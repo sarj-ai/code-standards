@@ -177,7 +177,7 @@ def run(
     selection = _selection(root, paths, policy=policy, default_scope=default_scope)
     selected = selection.formatter
     originals = _validated_sources(root, selected)
-    suppressed = _suppressed_paths(root, selected)
+    suppressed = _suppressed_paths(root, selected) if selection.typescript else frozenset[str]()
     held = suppressed | _accepted_paths(root)
     overlap = _started_overlap(
         root,
@@ -253,7 +253,11 @@ def _started_overlap(
     oxlint: bool,
 ) -> _CheckOverlap:
     relative = {path: policy.relative(path) for path in selection.formatter}
-    oxlint_fixes = oxlint and _oxlint_owns(root, [path for path, name in relative.items() if name not in held])
+    oxlint_fixes = (
+        oxlint
+        and bool(selection.typescript)
+        and _oxlint_owns(root, [path for path, name in relative.items() if name not in held])
+    )
     if oxlint_fixes and not suppressed.isdisjoint(relative.values()):
         overlap.check = _NO_CHECK
     early_ts = oxlint and bool(selection.typescript) and not oxlint_fixes
@@ -396,11 +400,11 @@ def _with_local_oxlint(command: Command, root: Path) -> Command:
 
 
 def _selection(root: Path, paths: Sequence[str], *, policy: Policy, default_scope: bool) -> _Selection:
-    from sarj_standards.libs.adoption import scaffold  # ruff: ignore[import-outside-top-level] -- only default fix discovery needs adopted ecosystem ownership.
-
     adopted = manifest.load(root) if default_scope else None
     python_roots = None
     if default_scope:
+        from sarj_standards.libs.adoption import scaffold  # ruff: ignore[import-outside-top-level] -- only default fix discovery needs adopted ecosystem ownership.
+
         ecosystems = scaffold.detect(root) if adopted is None else scaffold.detect_adopted(root, adopted)
         python_roots = () if ecosystems.python_root is None else (ecosystems.python_root,)
     grouped = runner.group_format_paths([str(root / path) for path in paths], policy=policy, python_roots=python_roots)
@@ -1322,15 +1326,23 @@ def _native(package: str, source: str, paths: Sequence[str]) -> _Engine:
     if not isinstance(registry, _Registry) or not isinstance(fixer, _Fixer):
         msg = f"{package} does not expose the expected safe-fix API"
         raise TypeError(msg)
-    codes = {
-        name: rule.code
-        for name, rule in registry.REGISTRY.items()
-        if getattr(  # sarj-noqa: SARJ557 -- Support native plugin rule classes whose legacy metadata omits enabled_by_default.
-            rule, "enabled_by_default", True
+    codes: dict[str, str] | None = None
+    if package == "sarj_python_lint":
+        from sarj_python_lint.rules import (  # ruff: ignore[import-outside-top-level] -- read canonical safe autofix rule codes without materializing all Python rules.
+            canonical_safe_autofix_codes,
         )
-        and rule.documentation is not None
-        and rule.documentation.autofix is AutofixPolicy.SAFE
-    }
+
+        codes = canonical_safe_autofix_codes(registry.REGISTRY)
+    if codes is None:
+        codes = {
+            name: rule.code
+            for name, rule in registry.REGISTRY.items()
+            if getattr(  # sarj-noqa: SARJ557 -- Support native plugin rule classes whose legacy metadata omits enabled_by_default.
+                rule, "enabled_by_default", True
+            )
+            and rule.documentation is not None
+            and rule.documentation.autofix is AutofixPolicy.SAFE
+        }
 
     def fix(path: Path, text: str, rules: Sequence[str]) -> str:
         return fixer.fix_source(path, text, rule_ids=rules)

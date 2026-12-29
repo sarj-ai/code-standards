@@ -3,20 +3,25 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager, suppress
 from dataclasses import (
     asdict,  # ruff: ignore[banned-api] -- serialize canonical guard contract dataclass entries to JSON.
     dataclass,
 )
 from datetime import timedelta
-from functools import cache, cached_property, lru_cache, partial
+from functools import cache, lru_cache, partial
 from itertools import batched, groupby
 import json
+import os
 import posixpath
 import re
+import selectors
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- immutable Git provenance, never deployment operations.
+import threading
+from time import monotonic
 import tomllib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from sarj_standards.libs.adoption.manifest import MANIFEST_NAME, as_table, load, terraform_guard_contract_option
 from sarj_standards.libs.json_boundary import parse_unique_json
@@ -24,11 +29,11 @@ from sarj_standards.libs.staged_git import isolated_environment, staged_environm
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
 from .bounded_query import run_bounded_query
-from .process import current_cancellation, initialize_process_cancellation
+from .process import current_cancellation, initialize_process_cancellation, raise_if_cancelled
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Generator, Iterator, Sequence
     from pathlib import Path
 
     from pydantic import PositiveInt
@@ -38,7 +43,11 @@ if TYPE_CHECKING:
 CONTRACT_PATH = ".sarj-terraform-guards.json"
 _OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _BLOB_HEADER = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64}) blob ([0-9]+)\n")
+_OBJECT_HEADER = re.compile(rb"^(?:[0-9a-f]{40}|[0-9a-f]{64}) ([a-z]+) ([0-9]+)\n$")
 _LIMIT = 500_000
+_BATCH_QUERY_CHUNK_BYTES: Final = 4096
+_BATCH_POLL_SECONDS: Final = 0.2
+_RELOCATION_WORKERS: Final = 4
 _SHOWN_OID = 12
 _MAX_RELOCATIONS = 8
 _MAX_HISTORY = 500
@@ -117,17 +126,232 @@ class _BlobKey:
     blob: str
 
 
+@dataclass(frozen=True, slots=True)
+class _DirectoryKey:
+    tree: str
+    directory: str
+
+
+@dataclass(frozen=True, slots=True)
+class _FollowResult:
+    entry: GuardContract
+    target: GuardContract | None
+
+
+class _SingleFlight[K, V]:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._values: dict[K, V] = {}
+        self._inflight: dict[K, threading.Event] = {}
+
+    def get_or_compute(self, key: K, compute: Callable[[], V]) -> V:
+        while True:
+            with self._lock:
+                if key in self._values:
+                    return self._values[key]
+                waiter = self._inflight.get(key)
+                if waiter is None:
+                    event = threading.Event()
+                    self._inflight[key] = event
+                    break
+            waiter.wait()
+        try:
+            value = compute()
+        except BaseException:
+            with self._lock:
+                self._inflight.pop(key, None)
+                event.set()
+            raise
+        with self._lock:
+            self._values[key] = value
+            self._inflight.pop(key, None)
+            event.set()
+        return value
+
+
+class _BatchCatFile:
+    def __init__(self, root: Path, environment: Mapping[str, str]) -> None:
+        self._root = root
+        self._environment = environment
+        self._lock = threading.Lock()
+        self._process: subprocess.Popen[bytes] | None = None
+        self._buffer = b""
+
+    def fetch(self, names: Sequence[str], *, strict: bool) -> dict[str, str]:
+        raise_if_cancelled(None)
+        if not names:
+            return {}
+        with self._lock:
+            results: dict[str, str] = {}
+            for chunk in _chunk_names(names):
+                try:
+                    self._fetch_chunk(chunk, strict=strict, results=results)
+                except BaseException:
+                    self.close()
+                    raise
+            return results
+
+    def close(self) -> None:
+        process = self._process
+        self._process = None
+        self._buffer = b""
+        if process is None:
+            return
+        for stream in (process.stdin, process.stdout):
+            if stream is not None:
+                with suppress(OSError):
+                    stream.close()
+        try:
+            process.terminate()
+            process.wait(timeout=2)
+        except OSError, subprocess.SubprocessError:
+            process.kill()
+            with suppress(OSError, subprocess.SubprocessError):
+                process.wait(timeout=2)
+
+    def _fetch_chunk(self, names: Sequence[str], *, strict: bool, results: dict[str, str]) -> None:
+        process = self._start()
+        stdin = process.stdin
+        stdout = process.stdout
+        if stdin is None or stdout is None:
+            message = "guard contract Git cat-file pipes unavailable"
+            raise ValueError(message)
+        stdin.write("".join(f"{name}\0" for name in names).encode())
+        stdin.flush()
+        stdout_fd = stdout.fileno()
+        deadline = monotonic() + _GIT_WALL_LIMIT.total_seconds()
+        for name in names:
+            matched = _OBJECT_HEADER.match(self._read_line(stdout_fd, deadline))
+            if matched is None:
+                if strict:
+                    message = f"missing immutable guard contract Git object: {name}"
+                    raise ValueError(message)
+                continue
+            obj_type = matched.group(1)
+            size = int(matched.group(2))
+            if size > _LIMIT:
+                message = "immutable guard contract Git input exceeds analysis limit"
+                raise ValueError(message)
+            body = self._read_exact(stdout_fd, size + 1, deadline)
+            if body[-1:] != b"\n":
+                message = "malformed Git cat-file --batch framing"
+                raise ValueError(message)
+            if obj_type != b"blob":
+                if strict:
+                    message = f"guard contract Git object is not a blob: {name}"
+                    raise ValueError(message)
+                continue
+            results[name] = body[:size].decode("utf-8")
+
+    def _start(self) -> subprocess.Popen[bytes]:
+        if self._process is not None and self._process.poll() is None:
+            return self._process
+        self.close()
+        if (git := shutil.which("git")) is None:
+            message = "guard contract provenance requires Git"
+            raise ValueError(message)
+        self._buffer = b""
+        self._process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git cat-file argv with shell disabled.
+            [
+                git,
+                "--no-replace-objects",
+                "--no-lazy-fetch",
+                "--literal-pathspecs",
+                "-C",
+                str(self._root),
+                "cat-file",
+                "--batch",
+                "-z",
+            ],
+            env=self._environment,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        return self._process
+
+    def _read_line(self, stdout_fd: int, deadline: float) -> bytes:
+        while True:
+            newline = self._buffer.find(b"\n")
+            if newline != -1:
+                line = self._buffer[: newline + 1]
+                self._buffer = self._buffer[newline + 1 :]
+                return line
+            chunk = self._fill(stdout_fd, deadline)
+            if not chunk:
+                message = "unexpected EOF from Git cat-file --batch"
+                raise ValueError(message)
+            self._buffer += chunk
+
+    def _read_exact(self, stdout_fd: int, count: PositiveInt, deadline: float) -> bytes:
+        while len(self._buffer) < count:
+            chunk = self._fill(stdout_fd, deadline)
+            if not chunk:
+                message = "unexpected EOF from Git cat-file --batch"
+                raise ValueError(message)
+            self._buffer += chunk
+        data = self._buffer[:count]
+        self._buffer = self._buffer[count:]
+        return data
+
+    def _fill(self, stdout_fd: int, deadline: float) -> bytes:
+        with selectors.DefaultSelector() as selector:
+            selector.register(stdout_fd, selectors.EVENT_READ)
+            while True:
+                raise_if_cancelled(None)
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    message = "guard contract Git cat-file query timed out"
+                    raise TimeoutError(message)
+                if selector.select(min(remaining, _BATCH_POLL_SECONDS)):
+                    return os.read(stdout_fd, 65_536)
+
+
+def _chunk_names(names: Sequence[str]) -> Iterator[list[str]]:
+    chunk: list[str] = []
+    chunk_bytes = 0
+    for name in names:
+        encoded_len = len(name.encode("utf-8")) + 1
+        if chunk and chunk_bytes + encoded_len > _BATCH_QUERY_CHUNK_BYTES:
+            yield chunk
+            chunk = []
+            chunk_bytes = 0
+        chunk.append(name)
+        chunk_bytes += encoded_len
+    if chunk:
+        yield chunk
+
+
 class CoreIAC:
     def __init__(self, root: Path, *, staged: bool = False) -> None:
         self.root = root.resolve()
         self.staged = staged
         self.environment = staged_environment(self.root) if staged else isolated_environment()
+        self._lock = threading.Lock()
+        self._batch: _BatchCatFile | None = None
         self._readers: dict[str, _Sources] = {}
+        self._directory_cache: _SingleFlight[_DirectoryKey, Mapping[str, str]] = _SingleFlight()
         self._fetched: dict[str, str] = {}
-        self._history_cache: dict[str, tuple[_PathVersion, ...]] = {}
+        self._history_cache: _SingleFlight[str, tuple[_PathVersion, ...]] = _SingleFlight()
         self._history_blobs: dict[str, str] = {}
         self._blob_contracts: dict[_BlobKey, frozenset[GuardContract] | None] = {}
-        self._next_relocation: dict[GuardContract, GuardContract | None] = {}
+        self._next_relocation: _SingleFlight[GuardContract, GuardContract | None] = _SingleFlight()
+        self._commit_changed_cache: _SingleFlight[str, str] = _SingleFlight()
+        self._pending_changes_cache: _SingleFlight[str, str] = _SingleFlight()
+        self._has_head_cached: bool | None = None
+
+    @contextmanager
+    def _batch_session(self) -> Generator[None]:
+        if type(self) is not CoreIAC or "_run" in vars(self):
+            yield
+            return
+        batch = _BatchCatFile(self.root, self.environment)
+        self._batch = batch
+        try:
+            yield
+        finally:
+            self._batch = None
+            batch.close()
 
     def initialize(self, paths: Sequence[str], *, original_revision: str) -> str:
         self._revision(original_revision)
@@ -144,15 +368,15 @@ class CoreIAC:
         return self._serialize(entries)
 
     def prepare(self) -> GuardContracts | None:
-        active = self._configured_manifest()
-        if active is None:
-            return None
-        introductions, current = active.introductions, active.source
-        paths = self._manifest_paths(current)
-        if len(introductions) == 1 and introductions[0].parents:
-            return self._prepare_parallel(introductions, current, paths, original_rev=introductions[0].parents[0])
-        self._fetched = self._fetch_proof_blobs(introductions, paths)
-        return self._prepare_with_proof(introductions, current, paths)
+        with self._batch_session():
+            if (active := self._configured_manifest()) is None:
+                return None
+            introductions, current = active.introductions, active.source
+            paths = self._manifest_paths(current)
+            if len(introductions) == 1 and introductions[0].parents:
+                return self._prepare_parallel(introductions, current, paths, original_rev=introductions[0].parents[0])
+            self._fetched = self._fetch_proof_blobs(introductions, paths)
+            return self._prepare_with_proof(introductions, current, paths)
 
     def _prepare_parallel(
         self,
@@ -235,7 +459,17 @@ class CoreIAC:
         recorded = frozenset(entries)
         found = self._current_contracts(entries, parse, prefetched_staged=prefetched_staged)
         gone, added = recorded - found, found - recorded
-        follow = cache(self._follow_relocations)
+        follow_results: dict[GuardContract, GuardContract | None] = {}
+        if added:
+            added_keys = frozenset((contract.kind, contract.shape) for contract in added)
+            self._warm_follow_results(
+                [entry for entry in gone if (entry.kind, entry.shape) in added_keys], follow_results
+            )
+
+        def follow(entry: GuardContract) -> GuardContract | None:
+            if entry not in follow_results:
+                follow_results[entry] = self._follow_relocations(entry)
+            return follow_results[entry]
 
         @cache
         def relocated(contract: GuardContract) -> bool:
@@ -247,16 +481,58 @@ class CoreIAC:
         if not all(relocated(contract) for contract in added):
             message = "new or changed Terraform guard contract"
             raise ValueError(message)
-        deleted = frozenset(entry.path for entry in gone if not self._exists(entry.path))
-        final = self._deleted_sources(deleted, prefetched_deleted)
-        for entry in gone:
-            if entry.path not in deleted or (entry.path in final and entry not in parse(entry.path, final[entry.path])):
-                continue
+        active_deleted = self._active_deleted_entries(gone, parse, prefetched_deleted)
+        self._warm_follow_results(active_deleted, follow_results)
+        for entry in active_deleted:
             target = follow(entry)
             if not (self._retired_after_move(entry, parse) if target is None else relocated(target)):
                 message = f"guarded file is missing: {entry.path}; merge the removal of its guards before deleting it"
                 raise ValueError(message)
         return GuardContracts(self.root, found & recorded, relocated)
+
+    def _active_deleted_entries(
+        self,
+        gone: frozenset[GuardContract],
+        parse: _ParseContracts,
+        prefetched_deleted: _PrefetchedDeleted | None,
+    ) -> list[GuardContract]:
+        deleted = frozenset(entry.path for entry in gone if not self._exists(entry.path))
+        if not deleted:
+            return []
+        final = self._deleted_sources(deleted, prefetched_deleted)
+        return [
+            entry
+            for entry in gone
+            if entry.path in deleted and not (entry.path in final and entry not in parse(entry.path, final[entry.path]))
+        ]
+
+    def _warm_follow_results(
+        self,
+        targets: Sequence[GuardContract],
+        results: dict[GuardContract, GuardContract | None],
+    ) -> None:
+        grouped: dict[str, list[GuardContract]] = {}
+        for entry in targets:
+            if entry not in results:
+                grouped.setdefault(entry.path, []).append(entry)
+        if len(grouped) <= 1:
+            return
+        self._warm_relocation_state()
+
+        def follow_group(group: Sequence[GuardContract]) -> list[_FollowResult]:
+            return [_FollowResult(entry, self._follow_relocations(entry)) for entry in group]
+
+        with ThreadPoolExecutor(
+            max_workers=min(_RELOCATION_WORKERS, len(grouped)),
+            thread_name_prefix="iac-relocations",
+            initializer=initialize_process_cancellation,
+            initargs=(current_cancellation(),),
+        ) as pool:
+            for batch in pool.map(follow_group, grouped.values()):
+                results.update({item.entry: item.target for item in batch})
+
+    def _warm_relocation_state(self) -> None:
+        self._has_head  # ruff: ignore[useless-expression] -- cache HEAD existence before spawning relocation workers.
 
     def _deleted_sources(
         self,
@@ -592,22 +868,23 @@ class CoreIAC:
             current = target
 
     def _single_relocation(self, current: GuardContract) -> GuardContract | None:
-        if current in self._next_relocation:
-            return self._next_relocation[current]
-        from sarj_iac_lint.guard_contracts import relocated_contract  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
+        def compute() -> GuardContract | None:
+            from sarj_iac_lint.guard_contracts import relocated_contract  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
 
-        evidence = self._removal_evidence(current)
-        target = (
-            None
-            if evidence is None
-            else relocated_contract(current, evidence.before, evidence.after, evidence.directories)
-        )
-        self._next_relocation[current] = target
-        return target
+            evidence = self._removal_evidence(current)
+            return (
+                None
+                if evidence is None
+                else relocated_contract(current, evidence.before, evidence.after, evidence.directories)
+            )
 
-    @cached_property
+        return self._next_relocation.get_or_compute(current, compute)
+
+    @property
     def _has_head(self) -> bool:
-        return bool(self._git("rev-parse", "--verify", "--quiet", "HEAD", absent_ok=True))
+        if self._has_head_cached is None:
+            self._has_head_cached = bool(self._git("rev-parse", "--verify", "--quiet", "HEAD", absent_ok=True))
+        return self._has_head_cached
 
     def _removal_evidence(self, entry: GuardContract) -> _Evidence | None:
         if not self._has_head or not (versions := self._path_history(entry.path)):
@@ -627,7 +904,7 @@ class CoreIAC:
         return None
 
     def _path_history(self, path: str) -> tuple[_PathVersion, ...]:
-        if path not in self._history_cache:
+        def compute() -> tuple[_PathVersion, ...]:
             history = self._git(
                 "log",
                 "--first-parent",
@@ -640,12 +917,14 @@ class CoreIAC:
                 "--",
                 path,
             )
-            self._history_cache[path] = tuple(_path_versions(history))
-        return self._history_cache[path]
+            return tuple(_path_versions(history))
+
+        return self._history_cache.get_or_compute(path, compute)
 
     def _ensure_history_blob(self, path: str, blob: str, remaining: Sequence[_PathVersion], batch_step: int) -> int:
-        if blob in self._history_blobs or _BlobKey(path, blob) in self._blob_contracts:
-            return batch_step
+        with self._lock:
+            if blob in self._history_blobs or _BlobKey(path, blob) in self._blob_contracts:
+                return batch_step
         limit = _HISTORY_BATCH_SIZES[min(batch_step, len(_HISTORY_BATCH_SIZES) - 1)]
         self._prefetch_history_blobs(path, remaining, limit=limit)
         return batch_step + 1
@@ -658,29 +937,33 @@ class CoreIAC:
     def _prefetch_history_blobs(self, path: str, versions: Sequence[_PathVersion], *, limit: PositiveInt) -> None:
         pending: list[str] = []
         seen: set[str] = set()
-        for version in versions:
-            blob = version.blob
-            if (
-                blob is None
-                or blob in seen
-                or blob in self._history_blobs
-                or _BlobKey(path, blob) in self._blob_contracts
-            ):
-                continue
-            seen.add(blob)
-            pending.append(blob)
-            if len(pending) == limit:
-                break
+        with self._lock:
+            for version in versions:
+                blob = version.blob
+                if (
+                    blob is None
+                    or blob in seen
+                    or blob in self._history_blobs
+                    or _BlobKey(path, blob) in self._blob_contracts
+                ):
+                    continue
+                seen.add(blob)
+                pending.append(blob)
+                if len(pending) == limit:
+                    break
         if pending:
-            for blob, source in zip(pending, self._blobs(pending), strict=True):
-                self._history_blobs[blob] = source
+            fetched = tuple(zip(pending, self._blobs(pending), strict=True))
+            with self._lock:
+                for blob, source in fetched:
+                    self._history_blobs[blob] = source
 
     def _blob_contains(self, entry: GuardContract, blob: str) -> bool:
         key = _BlobKey(entry.path, blob)
-        if key in self._blob_contracts:
-            cached = self._blob_contracts[key]
-            return cached is not None and entry in cached
-        source = self._history_blobs[blob]
+        with self._lock:
+            if key in self._blob_contracts:
+                cached = self._blob_contracts[key]
+                return cached is not None and entry in cached
+            source = self._history_blobs[blob]
         if not _may_contain_entry(entry, source):
             return False
         from sarj_iac_lint.guard_contracts import contracts_for_source  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
@@ -689,25 +972,34 @@ class CoreIAC:
             contracts: frozenset[GuardContract] | None = frozenset(contracts_for_source(entry.path, source))
         except ValueError, TypeError:
             contracts = None
-        self._blob_contracts[key] = contracts
+        with self._lock:
+            self._blob_contracts[key] = contracts
         return contracts is not None and entry in contracts
 
     def _commit_evidence(self, commit: str, entry: GuardContract) -> _Evidence:
-        changed = self._git("diff-tree", "-r", "-z", "--name-only", "--no-renames", f"{commit}^1", commit)
+        changed = self._commit_changed(commit)
         return _Evidence(self._reader(f"{commit}^1"), self._reader(commit), _evidence_directories(entry, changed))
+
+    def _commit_changed(self, commit: str) -> str:
+        return self._commit_changed_cache.get_or_compute(
+            commit, lambda: self._git("diff-tree", "-r", "-z", "--name-only", "--no-renames", f"{commit}^1", commit)
+        )
 
     def _pending_evidence(self, entry: GuardContract) -> _Evidence:
         return _Evidence(
             self._reader("HEAD"), self._reader(_PENDING), _evidence_directories(entry, self._pending_changes)
         )
 
-    @cached_property
+    @property
     def _pending_changes(self) -> str:
-        if self.staged:
-            return self._git("diff", "--cached", "-z", "--name-only", "--no-renames", "HEAD")
-        return self._git("diff", "-z", "--name-only", "--no-renames", "HEAD") + self._uncapped_git(
-            "ls-files", "-z", "--others", "--exclude-standard"
-        )
+        def compute() -> str:
+            if self.staged:
+                return self._git("diff", "--cached", "-z", "--name-only", "--no-renames", "HEAD")
+            return self._git("diff", "-z", "--name-only", "--no-renames", "HEAD") + self._uncapped_git(
+                "ls-files", "-z", "--others", "--exclude-standard"
+            )
+
+        return self._pending_changes_cache.get_or_compute(_PENDING, compute)
 
     def _present(self, contract: GuardContract) -> bool:
         from sarj_iac_lint.guard_contracts import holds_only_declaration  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
@@ -719,9 +1011,17 @@ class CoreIAC:
     def _reader(self, tree: str) -> _Sources:
         if tree == _PENDING and not self.staged:
             tree = _WORKTREE
-        if tree not in self._readers:
-            self._readers[tree] = cache(partial(self._directory_sources, tree))
-        return self._readers[tree]
+        with self._lock:
+            reader = self._readers.get(tree)
+            if reader is None:
+                reader = partial(self._cached_directory_sources, tree)
+                self._readers[tree] = reader
+            return reader
+
+    def _cached_directory_sources(self, tree: str, directory: str) -> Mapping[str, str]:
+        return self._directory_cache.get_or_compute(
+            _DirectoryKey(tree, directory), lambda: self._directory_sources(tree, directory)
+        )
 
     def _directory_sources(self, tree: str, directory: str) -> Mapping[str, str]:
         if tree == _WORKTREE:
@@ -787,12 +1087,19 @@ class CoreIAC:
         return candidate.read_text(encoding="utf-8")
 
     def _introductions(self, revision: str = "HEAD") -> tuple[_Introduction, ...]:
-        if not self._git("rev-parse", "--verify", "--quiet", "HEAD", absent_ok=True):
+        if (revision == "HEAD" and not self._has_head) or (
+            revision != "HEAD" and not self._git("rev-parse", "--verify", "--quiet", revision, absent_ok=True)
+        ):
             return ()
         history = self._git("log", "--first-parent", "--diff-filter=A", "--format=%H %P", revision, "--", CONTRACT_PATH)
         return tuple(_Introduction(commit, tuple(parents)) for commit, *parents in map(str.split, history.splitlines()))
 
     def _fetch(self, names: Sequence[str]) -> dict[str, str]:
+        if self._batch is not None:
+            try:
+                return self._batch.fetch(names, strict=False)
+            except OSError, TimeoutError, ValueError, UnicodeDecodeError:
+                return {}
         output = self._run(("cat-file", "--batch", "-z"), "".join(f"{name}\0" for name in names).encode()).stdout
         fetched: dict[str, str] = {}
         offset = 0
@@ -811,6 +1118,9 @@ class CoreIAC:
         fetched = self._fetched
         if all(name in fetched for name in names):
             return tuple(fetched[name] for name in names)
+        if self._batch is not None:
+            batch_result = self._batch.fetch(list(dict.fromkeys(names)), strict=True)
+            return tuple(batch_result[name] for name in names)
         output = self._run(("cat-file", "--batch", "-z"), "".join(f"{name}\0" for name in names).encode())
         output.check_returncode()
         blobs: list[str] = []
@@ -841,8 +1151,7 @@ class CoreIAC:
         return result.stdout.decode("utf-8")
 
     def _run(self, arguments: Sequence[str], stdin: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
-        git = shutil.which("git")
-        if git is None:
+        if (git := shutil.which("git")) is None:
             message = "guard contract provenance requires Git"
             raise ValueError(message)
         read = partial(

@@ -13,6 +13,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Return every expected failure from a function that returns a Result; do not also raise.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-empty-update-model"),
@@ -22,6 +23,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Reject an empty partial update when its Pydantic model is built.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-callback-protocol"),
@@ -31,6 +33,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare a callback Protocol for an injected async function that takes arguments and returns a value.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("stale-docstring-parameter"),
@@ -40,6 +43,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A Sphinx parameter field names an argument absent from the function signature.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("duplicate-branch-prefix"),
@@ -49,6 +53,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Every branch of an if statement starts with the same work.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("duplicate-branch-tail"),
@@ -58,6 +63,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Every branch of an if statement repeats the same final steps.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-clickhouse-final-prewhere"),
@@ -67,6 +73,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Set optimize_move_to_prewhere_if_final on filtered ClickHouse FINAL queries.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-redundant-hypothesis-max-examples"),
@@ -76,6 +83,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Leave out `max_examples=100` in Hypothesis `settings(...)` when it only restates the default example count.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-redundant-hypothesis-fixture-suppression"),
@@ -85,6 +93,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Keep the Hypothesis function-scoped fixture check enabled when `@given` supplies every test argument.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-default-only-field"),
@@ -94,6 +103,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Assign simple Pydantic defaults directly.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-asyncio-mark-in-auto-mode"),
@@ -103,6 +113,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Leave out `@pytest.mark.asyncio` where pytest-asyncio already runs every async test.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-match-for-early-return"),
@@ -112,6 +123,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Hand a failure back with a guard clause, not with a two-arm `match`.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unused-private-default"),
@@ -121,6 +133,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Give a private function's parameter a default only when some calls pass a value and others don't.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-single-arm-class-match"),
@@ -130,6 +143,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use `if isinstance(...)` instead of a single-arm class `match` with no fallback.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-single-class-wildcard-match"),
@@ -139,6 +153,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use `if isinstance(...)` instead of a single-class `match` with a wildcard fallback.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-hand-run-coroutine-test"),
@@ -148,6 +163,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Write an `async def` test directly instead of wrapping a coroutine in `asyncio.run(...)`.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-nonempty-only-assertion"),
@@ -157,6 +173,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Assert what a collection or text holds, not only that it is not empty.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-length-assert-before-unpacking"),
@@ -166,6 +183,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Unpack a result in a test instead of asserting its length first.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-assert-all-of-possibly-empty"),
@@ -175,6 +193,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Compare the set of values in a test instead of asserting `all(...)` on what may be empty.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-hidden-blocking-call-in-async"),
@@ -184,6 +203,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Keep blocking calls off the event loop when a helper or an inferred path hides them.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-trailing-bare-return"),
@@ -193,6 +213,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Delete a bare return at the end of a block after which the function ends anyway.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-bare-mock-call-assertion"),
@@ -202,6 +223,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Assert the arguments of a mocked call, not only that the call happened.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-connection-execute"),
@@ -211,6 +233,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Run a single statement whose result nobody reads on the Psycopg connection, not on a cursor of its own.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-contextlib-closing"),
@@ -220,6 +243,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Close an object with `with closing(...)` or `async with aclosing(...)`, not with try/finally.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("pytest-large-table-as-cases"),
@@ -229,6 +253,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Check a large table of inputs as subtests of one test instead of one test case per row.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-app-import-per-test-case"),
@@ -238,6 +263,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Start one interpreter for all cases instead of importing the application again for each parametrized case.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-contextvar-token-with"),
@@ -247,6 +273,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use a ContextVar token as a context manager instead of resetting it in `finally`.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-base-http-middleware"),
@@ -256,6 +283,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Write Starlette and FastAPI middleware as pure ASGI classes, not BaseHTTPMiddleware.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-vendor-exception-without-client"),
@@ -265,6 +293,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not import vendor SDK exceptions in modules that do not own the vendor client.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-vendor-sdk-import-outside-adapter"),
@@ -274,6 +303,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Restrict configured vendor SDK imports to declared adapter modules or packages.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-raising-abc-method-without-abstractmethod"),
@@ -283,6 +313,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Decorate raising NotImplementedError stubs on ABC classes with `@abstractmethod`.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-async-dependency-method"),
@@ -292,6 +323,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare a FastAPI dependency method async when it does no blocking work.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-quadratic-lookup-in-loop"),
@@ -301,6 +333,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Hoist repeated list or tuple lookups out of loops into a set or dict.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("limit-requires-order-by"),
@@ -310,6 +343,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A SELECT with LIMIT should have an ORDER BY unless its WHERE pins a unique key.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-bounded-fetchall"),
@@ -319,6 +353,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A fetchall() over a SELECT with no LIMIT and no key equality should bound its result.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-finite-timedelta-input"),
@@ -328,6 +363,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Reject infinity in signed Pydantic floats passed to timedelta.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-guarded-flag-pair"),
@@ -337,6 +373,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Replace two bool fields that a raise forbids in one combination with one three-state field.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-stringified-nominal-id"),
@@ -346,6 +383,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Type a `str` field or parameter with the NewType ID it receives instead of passing `str(id)`.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-erased-nominal-return"),
@@ -355,6 +393,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Annotate a function that returns a NewType ID with that ID instead of the bare carrier.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-read-only-container-parameter"),
@@ -364,6 +403,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Annotate a list, dict or set parameter that the function only reads as Sequence, Mapping or Collection.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-literal-mapping-value"),
@@ -373,6 +413,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Type a constant mapping's values with a `Literal` when they are fixed tokens fed into a `str` slot.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-read-only-container-attribute"),
@@ -382,6 +423,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Type a private list/dict/set attribute that is built in __init__ and only read as read-only.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-partial-zoneinfo-guard"),
@@ -391,6 +433,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A try around ZoneInfo(name) catches only some of the ways a zone name fails to load.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-erased-literal-argument"),
@@ -400,6 +443,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Type a `str` field or parameter with the string `Literal` it receives instead of erasing it.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-presence-mirror-flag"),
@@ -409,6 +453,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Derive a bool field that every construction fills from a sibling field's presence.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-carrier-slot-compared-to-nominal"),
@@ -418,6 +463,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Type a parameter or field with the NewType ID it is compared against instead of the bare carrier.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-nominal-route-parameter"),
@@ -427,6 +473,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare a route parameter with the NewType ID its handler wraps it in instead of the bare carrier.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-aware-datetime-input"),
@@ -436,6 +483,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare instants that a route parses from the client as AwareDatetime instead of datetime.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-duplicate-protocol"),
@@ -445,6 +493,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Import one shared Protocol instead of redeclaring the same interface in another module.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-duplicate-test-record-factory"),
@@ -454,6 +503,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Share one test factory for a first-party record instead of a private copy in each test module.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-read-only-mapping-constant"),
@@ -463,6 +513,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Annotate a module dict constant that the project only reads as Final[Mapping[K, V]].",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-sql-absence-sentinel"),
@@ -472,6 +523,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Return NULL from a Postgres result column instead of folding it into '' or -1 with COALESCE.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-erased-nominal-argument"),
@@ -481,6 +533,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Type an `id` parameter or field with the NewType ID its callers pass instead of the bare carrier.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-field-write-after-construction"),
@@ -490,6 +543,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Build a Pydantic model with its final values instead of patching it after construction.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-correlated-conditional-arguments"),
@@ -499,6 +553,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pass the value two arguments come from instead of choosing each of them on the same condition with a placeholder in the other branch.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-erased-enum-argument"),
@@ -508,6 +563,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Type a `str` field or parameter with the enum it receives instead of erasing the enum to text.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-nominal-wrap-of-raw-field"),
@@ -517,6 +573,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare a first-party field with the NewType or enum its readers wrap it in.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-redeclared-shared-constant"),
@@ -526,6 +583,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Import a constant from the project's constants module instead of redeclaring it.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-copied-enum-members"),
@@ -535,6 +593,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Compose or reuse an imported enum instead of declaring an enum that repeats all of its members.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-mutable-shared-cache-value"),
@@ -544,6 +603,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not hand every caller the same mutable object from a cache.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-literal-argument-domain"),
@@ -553,6 +613,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Annotate a private `str` parameter with a `Literal` when every call passes one of a few fixed values.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-optional-slot-composite"),
@@ -562,6 +623,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Hold nullable slots or locals that are always set together as one optional value.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-mirror-model"),
@@ -571,6 +633,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Reuse an imported Pydantic model instead of declaring a model with exactly its fields.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-erased-numeric-bound"),
@@ -580,6 +643,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Keep a numeric field's bounds when its value is copied between models or filled from a `len()` count or an HTTP status.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-placeholder-field-default"),
@@ -589,6 +653,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Set a field when its object or state is built instead of holding a placeholder until then.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-nominal-index-key"),
@@ -598,6 +663,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Key an index by the nominal type of the stored value's own identifier field.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-literal-over-choice-pattern"),
@@ -607,6 +673,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare a `Literal` or `StrEnum` instead of a regex pattern that only admits a fixed list of words.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unguarded-min-max"),
@@ -616,6 +683,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Provide a default or prove non-emptiness before calling single-iterable min() or max().",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unguarded-split-index"),
@@ -625,6 +693,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Guard split(), rsplit(), and splitlines() indexing or use partition() and rpartition().",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unguarded-next"),
@@ -634,6 +703,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Provide a default or explicit StopIteration/StopAsyncIteration guard for single-argument next() and anext() calls that can exhaust.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-bounded-while-loop"),
@@ -643,6 +713,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Bound production while loops that perform I/O with an explicit termination limit, deadline, or stop signal.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-mutable-module-state"),
@@ -652,6 +723,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Disallow module-level mutable containers that are mutated inside callables.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-impure-value-model-or-property"),
@@ -661,6 +733,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Keep value-model properties, computed fields, validators, and value dunders pure.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-logical-or-fallback"),
@@ -670,6 +743,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Avoid logical-or fallbacks on optional numeric, boolean, or duration values.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-mutable-field-on-frozen-model"),
@@ -679,6 +753,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Disallow mutable container fields on frozen dataclasses, Pydantic models and NamedTuples.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-nonempty-collection-contract"),
@@ -688,6 +763,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Encode non-empty collection requirements in the signature instead of indexing `[0]`/`[-1]` unguarded or raising at entry.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-nullable-tenant-scope"),
@@ -697,6 +773,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use an explicit tenant scope sum type instead of a nullable tenant identifier in stores and filters.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-check-then-subscript"),
@@ -706,6 +783,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Bind a mapping lookup with `.get()` and `:=` instead of checking `k in d` then subscripting `d[k]`.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-typed-range-object"),
@@ -715,6 +793,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Group paired range bounds into a typed range value object that enforces ordering.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-explicit-pydantic-model-config"),
@@ -724,6 +803,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare explicit frozen and extra policy in model_config on Pydantic domain models.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-future-annotations-py314"),
@@ -733,6 +813,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Drop obsolete `from __future__ import annotations` in Python 3.14+ projects.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-model-validate-json"),
@@ -742,6 +823,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use Pydantic's direct JSON validation and serialization methods instead of wrapping json.loads or json.dumps.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-dataclass-slots"),
@@ -751,6 +833,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare slots=True on compatible dataclasses to forbid dynamic attributes and cut per-instance memory.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-openai-sdk-client"),
@@ -760,6 +843,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use the OpenAI SDK client instead of a hand-written OpenAI-shaped HTTP request.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-call-time-credential-check"),
@@ -769,6 +853,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Validate a credential on the settings model or accept an authenticated client instead of checking it for absence at call time.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unused-suppression"),
@@ -778,6 +863,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Delete sarj-noqa codes that suppress nothing on their line.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-naive-cursor-datetime"),
@@ -787,6 +873,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Reject offset-less timestamps when decoding a page cursor.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-stringified-optional"),
@@ -796,6 +883,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="An optional value must not be stringified into a model field or stored value.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-fail-open-settings"),
@@ -805,6 +893,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A settings fallback must not fail open.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-empty-nominal-id"),
@@ -814,6 +903,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A nominal id must not be built from an empty string or display text.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-permissive-pydantic-input-config"),
@@ -823,6 +913,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Forbid unknown keys on first-party input models and keep settings and enum fields exact.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-missing-money-as-zero"),
@@ -832,6 +923,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Branch on a missing money amount instead of reading it as zero.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-imperative-enum-subset-rejection"),
@@ -841,6 +933,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Narrow the input contract instead of rejecting specific enum members imperatively.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-boolean-state-soup"),
@@ -850,6 +943,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Collapse correlated mutable lifecycle booleans into an explicit state enum or union.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("acquire-before-try"),
@@ -859,6 +953,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Acquire a lock, semaphore, or counter as the last statement before the try block that releases it.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("validator-returns-witness"),
@@ -868,6 +963,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Return a refined witness type from a validator instead of discarding its result and passing the raw value on.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-bool-coupled-nullable-slot"),
@@ -877,6 +973,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Replace a boolean flag coupled to a nullable slot with a tagged state union.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-explicit-state-union"),
@@ -886,6 +983,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Model mutually exclusive nullable slots as an explicit state union.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-session-advisory-lock-on-pooled-connection"),
@@ -895,6 +993,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Take Postgres advisory locks at transaction scope, or on a connection that is closed after use, never at session scope on a pooled connection.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-state-dependent-nullable"),
@@ -904,6 +1003,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Give a field that exists only in some states its own state type.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("inline-single-use-fixture"),
@@ -913,6 +1013,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Inline a small function-scoped fixture that only one test uses.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-duplicate-enum-subset"),
@@ -922,6 +1023,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare each named subset of an enum once.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-expired-entry-point"),
@@ -931,6 +1033,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Python entry points are removed when their declared retirement date passes.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-entry-point-lifecycle"),
@@ -940,6 +1043,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Python entry points declare what runs them, why they stay, or when they retire.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-package-for-module-family"),
@@ -949,6 +1053,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Sibling modules that share a name prefix and import each other belong in a package.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-formatted-error-return"),
@@ -958,6 +1063,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Return failure records instead of rendered failure text.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-result-over-caught-builtin-error"),
@@ -967,6 +1073,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Return a typed outcome for builtin errors handled by first-party callers.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-keyed-accessor-helper"),
@@ -976,6 +1083,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare the record a keyed accessor helper validates field by field.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-singleton-store-call-in-loop"),
@@ -985,6 +1093,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Add a bulk store operation instead of awaiting a singleton store method once per item.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-all-string-record"),
@@ -994,6 +1103,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Give all-string records explicit types for fields with known domains.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-digest-field-type"),
@@ -1003,6 +1113,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Give digest-named fields a type that states the accepted format.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-email-field-type"),
@@ -1012,6 +1123,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare email-named model fields with a validated or named email type.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-json-schema-example-values"),
@@ -1021,6 +1133,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not carry field example values in Pydantic json_schema_extra; use Field(examples=).",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-explicit-frozen-settings-model"),
@@ -1030,6 +1143,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pydantic Config and Settings classes must set frozen explicitly in model_config.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-none-default-in-override-settings"),
@@ -1039,6 +1153,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Fields of an override settings model must default to None so an omitted field keeps the lower level.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-optional-status-enum-field"),
@@ -1048,6 +1163,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A status or state field typed as an enum must not be optional or default to None.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-empty-string-default"),
@@ -1057,6 +1173,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A str model field must not use an empty string as its unset default.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-type-checking-only-model-annotation"),
@@ -1066,6 +1183,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Annotations of Pydantic models and FastAPI routes must not use names imported only under TYPE_CHECKING.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-repeated-isinstance-unwrap"),
@@ -1075,6 +1193,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Normalize generated-client fields in an adapter before repeated use.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-empty-string-absence-default"),
@@ -1084,6 +1203,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use a nullable type for a string field whose empty default signals absence.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-method-contradicting-route"),
@@ -1093,6 +1213,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A route's path and handler name must not contradict its HTTP method.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-http-exception-not-found"),
@@ -1102,6 +1223,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Raise a not-found domain exception instead of `HTTPException` with status 404.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("http-exception-detail-is-code"),
@@ -1111,6 +1233,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="`HTTPException` detail is a machine code, not a human sentence, and 403 and 500 always carry one.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-blob-bytes-response"),
@@ -1120,6 +1243,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Routes do not return stored file or object bytes through `Response`, `StreamingResponse` or `FileResponse`.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-transport-error-text-in-log"),
@@ -1129,6 +1253,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not log or raise the text of an HTTP transport error or a response body.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-credential-delete-on-any-error-status"),
@@ -1138,6 +1263,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not delete a stored credential on every error response.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-chained-logger-bind"),
@@ -1147,6 +1273,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Put values in the loguru message instead of binding them for one log call.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-request-model-length-bounds"),
@@ -1156,6 +1283,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="String and list fields of FastAPI request models declare max_length.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-raw-redirect-target-check"),
@@ -1165,6 +1293,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not validate a redirect target with a raw `startswith('/')` or `netloc` comparison.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-oauth-callback-error-params"),
@@ -1174,6 +1303,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="FastAPI authorization callbacks take `code` as optional and declare `error`.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-validation-error-text-in-log"),
@@ -1183,6 +1313,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not log the text of a Pydantic validation error, which repeats the rejected input.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-nested-pool-acquisition"),
@@ -1192,6 +1323,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not acquire a second connection from a pool while holding one from it.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-zoneinfo-type"),
@@ -1201,6 +1333,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A string is checked as a timezone by constructing and discarding ZoneInfo.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-model-dump-json-default"),
@@ -1210,6 +1343,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="json.dumps uses a Pydantic model_dump as its default encoder.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-enum-value-bridge"),
@@ -1219,6 +1353,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Convert between distinct enums with a shared type or a total mapping.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-model-fields-set-merge"),
@@ -1228,6 +1363,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use a typed patch for field-by-field Pydantic updates.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-optional-nominal-rewrap"),
@@ -1237,6 +1373,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Carry optional nominal IDs from their source instead of wrapping each use.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-unique-collection-type"),
@@ -1246,6 +1383,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Carry collection uniqueness in the type instead of raising on a set length check.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-named-sql-parameters"),
@@ -1255,6 +1393,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use named Psycopg parameters for repeated expressions or 15 or more positional values.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-none-passthrough-parameter"),
@@ -1264,6 +1403,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Type a parameter as its value instead of X | None when the function returns at once on None.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-field-by-field-model-copy"),
@@ -1273,6 +1413,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Project a model with from_attributes instead of copying six or more fields one by one.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-literal-flag-argument"),
@@ -1282,6 +1423,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Split a function whose keyword-only bool flag every caller passes as a literal.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-model-dump-revalidate"),
@@ -1291,6 +1433,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Copy or project a Pydantic model instead of re-validating its model_dump().",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-call-recording-double"),
@@ -1300,6 +1443,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Replace a test double that only records calls by a spec-checked mock.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-nullable-collaborator"),
@@ -1309,6 +1453,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pass a disabled implementation instead of None or a sentinel for a collaborator parameter.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unimplemented-test-double"),
@@ -1318,6 +1463,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Replace a test double that stubs contract methods with NotImplementedError by a spec-checked mock.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-collaborator-factory-parameter"),
@@ -1327,6 +1473,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pass a constructed collaborator instead of a factory whose inputs the caller already holds.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-raising-protocol-method"),
@@ -1336,6 +1483,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Give Protocol methods an ellipsis body instead of raising NotImplementedError.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("duplicate-module-helper"),
@@ -1345,6 +1493,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A module-level helper repeats another production module's helper body.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-shared-nonempty-str"),
@@ -1354,6 +1503,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use the shared non-empty string alias instead of a one-off min_length=1 constraint.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-duplicate-type-alias"),
@@ -1363,6 +1513,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Import one shared type alias instead of redeclaring the same alias in another module.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-duplicate-record-class"),
@@ -1372,6 +1523,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Import one shared record class instead of redeclaring the same class in another module.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-url-field-type"),
@@ -1381,6 +1533,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare URL-named model fields with a Pydantic URL type instead of str.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-fixed-message-property-on-model"),
@@ -1390,6 +1543,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Move fixed display text from model properties to a formatter.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("store-method-repeats-entity"),
@@ -1399,6 +1553,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Store and repository method names must not repeat the entity the class is named after.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("escape-like-pattern-input"),
@@ -1408,6 +1563,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Escape caller input before wrapping it in LIKE wildcards.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-dict-literal-from-dict"),
@@ -1417,6 +1573,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Construct typed objects directly instead of validating a field-by-field dict literal.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-per-call-client"),
@@ -1426,6 +1583,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Inject a client instead of constructing and closing one inside a single method call.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-wide-interface"),
@@ -1435,6 +1593,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Split an ABC or Protocol that declares more than 12 operations.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("stable-retry-idempotency-key"),
@@ -1444,6 +1603,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Retry only idempotent HTTP writes or unsent failures, and reuse any idempotency key across attempts.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-false-default-in-patch-model"),
@@ -1453,6 +1613,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Default nullable booleans on partial-update models to None.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-empty-before-validator-return"),
@@ -1462,6 +1623,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not return None or an empty mapping from a model before-validator.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-wall-clock-in-event-identity"),
@@ -1471,6 +1633,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Keep the wall clock out of event serialization and dedup keys.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-task-spawn-in-constructor"),
@@ -1480,6 +1643,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not spawn an unowned background task from a constructor.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-uninspected-speech-handle-await"),
@@ -1489,6 +1653,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Inspect a speech handle before acting as if the speech was heard.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-eager-asyncio-task-fanout"),
@@ -1498,6 +1663,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Bound task allocation before scheduling semaphore-guarded work.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("preserve-json-merge-patch-nulls"),
@@ -1507,6 +1673,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Preserve explicit nulls when applying a Pydantic JSON Merge Patch.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-per-call-type-adapter"),
@@ -1516,6 +1683,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Reuse pydantic TypeAdapters and named RootModel subclasses across calls.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-pydantic-validator-decorator"),
@@ -1525,6 +1693,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Encode Pydantic invariants in field types instead of validator hooks.",
         aliases=("prefer-pydantic-field-bounds",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-per-call-http-client"),
@@ -1534,6 +1703,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Inject an HTTP client instead of opening and closing one inside a single call.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("merge-converging-adjacent-guards"),
@@ -1543,6 +1713,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Adjacent if statements end in the same exit.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-pydantic-validation-opt-out"),
@@ -1552,6 +1723,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Report Pydantic strict-validation opt-outs.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-secret-field-type"),
@@ -1561,6 +1733,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use Pydantic secret types for credential fields.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-enum-literal-comparison"),
@@ -1570,6 +1743,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Compare enum values using named members.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-decimal-money"),
@@ -1579,6 +1753,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Carry monetary amounts as Decimal or a money type, not float.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-http-exception-in-services"),
@@ -1588,6 +1763,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Raise domain exceptions in service modules; map them to HTTP at the router.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-nominal-rebrand"),
@@ -1597,6 +1773,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Preserve NewType identity across constructor calls.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-failure-conflated-with-absence"),
@@ -1606,6 +1783,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Distinguish a caught failure from a missing result.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-frozen-dataclass"),
@@ -1615,6 +1793,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Freeze dataclass fields when their bindings are never reassigned.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-direct-iteration"),
@@ -1624,6 +1803,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Iterate a sequence directly when range(len()) only indexes it.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-itertools-batched"),
@@ -1633,6 +1813,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Iterate fixed-size chunks with itertools.batched instead of restating the batch size in a slice.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-total-enum-mapping"),
@@ -1642,6 +1823,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Cover every member of the declared key type in a constant dispatch mapping.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-injected-dependency-close"),
@@ -1651,6 +1833,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Leave closing an injected dependency to the owner that constructed it.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-gather-first-exception-reraise"),
@@ -1660,6 +1843,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Raise every gathered failure instead of only the first.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-swallowed-exception"),
@@ -1669,6 +1853,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Surface caught operational failures instead of recording them only at debug level.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-retained-feature-flag"),
@@ -1678,6 +1863,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Resolve feature flags once per unit of work instead of retaining them in process-lifetime state",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-raw-feature-flag-key"),
@@ -1687,6 +1873,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pass typed catalog flag definitions instead of raw string-literal keys to feature-flag evaluation calls.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("server-proxied-file-upload"),
@@ -1696,6 +1883,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Accept file uploads through short-lived pre-signed object-storage URLs instead of API request bodies",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("inline-single-use-local"),
@@ -1705,6 +1893,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Inline a local that only feeds the immediately following statement.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-result-over-nullable-exception"),
@@ -1714,6 +1903,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Return a tagged Success | Failure outcome instead of a nullable exception value.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-next-over-search-loop"),
@@ -1723,6 +1913,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Replace a first-match search loop with next() over a generator expression.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-match-none-check"),
@@ -1732,6 +1923,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Handle present values before an unconditional None arm in optional-value matches.",
         aliases=("prefer-walrus-none-guard",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("exit-stack-requires-lifecycle-owner"),
@@ -1741,6 +1933,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Own exit stacks only where resource lifetime is handed to the caller or the process root.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("pytest-test-size-budget"),
@@ -1750,6 +1943,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Keep collected pytest tests within 15 statements, 300 explicit cases per test and 754 per module, without branches or verifying loops.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-named-literal-alias"),
@@ -1759,6 +1953,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Name repeated multi-member Literal sets with a reusable type alias.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-named-state-transition"),
@@ -1768,6 +1963,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Name each state transition instead of choosing it by parameters: a source and target of one state enum, or a state with its payload.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-exception-propagation"),
@@ -1777,6 +1973,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Propagate exceptions instead of replacing them with message-only generic errors.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-required-prerequisite"),
@@ -1786,6 +1983,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Require complete SDK dependencies and review nullable execution prerequisites.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-single-parametrize-contract"),
@@ -1795,6 +1993,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer one explicit pytest parameter contract; preserve Cartesian products compactly.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-value-error-forwarder"),
@@ -1804,6 +2003,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Raise ValueError at the failure boundary instead of forwarding through a helper.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-defaultdict"),
@@ -1813,6 +2013,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use defaultdict or Counter for locally owned grouping and frequency-counting dictionaries.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-nonlocal-statement"),
@@ -1822,6 +2023,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Reject `nonlocal` statements; pass state explicitly or give it a typed owner.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unscoped-async-client-factory"),
@@ -1831,6 +2033,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Inject an HTTPX client instead of hiding a never-closed one inside a returned object.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("psycopg-sql-format-field-mismatch"),
@@ -1840,6 +2043,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Give psycopg SQL.format an argument for every replacement field.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unobserved-task-exception"),
@@ -1849,6 +2053,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Observe the outcome of every asyncio task and executor future.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-hidden-settings-input"),
@@ -1858,6 +2063,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Hide validation inputs on settings classes that load secrets.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-semantic-temporal-types"),
@@ -1867,6 +2073,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use semantic types for temporal fields and function boundaries, and name the unit of a numeric time constant.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-explicit-value-model-construction"),
@@ -1876,6 +2083,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer declared validation and explicit factories over value-model initialization hooks.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-outcome-variants"),
@@ -1885,6 +2093,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Represent distinct outcomes with named variants.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-magic-arithmetic"),
@@ -1894,6 +2103,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Name nontrivial numeric factors and operational limits.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-explicit-class-contract"),
@@ -1903,6 +2113,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare a contract for a stateful behavior class.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-nominal-mapping-keys"),
@@ -1912,6 +2123,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare record shapes or nominal keys at primitive-keyed mapping boundaries.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("numeric-literal-separators"),
@@ -1921,6 +2133,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Group long decimal numeric literals with thousands separators.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-coordinated-state-owner"),
@@ -1930,6 +2143,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Review dictionaries with repeated same-key writes and removals for one typed owner.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-injected-service"),
@@ -1939,6 +2153,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Inject a service instead of constructing it from dependencies already available to the consumer.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-configured-cloud-scope"),
@@ -1948,6 +2163,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Read Cloudflare account targets from validated deployment configuration.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("fastapi-route-declares-security"),
@@ -1957,6 +2173,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare an access decision on each state-changing FastAPI route.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-validated-uuid-comparison"),
@@ -1966,6 +2183,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Validate UUID identifiers at input boundaries before comparing them.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-single-psycopg-cursor"),
@@ -1975,6 +2193,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Reuse a Psycopg cursor for adjacent queries with the same row factory.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-psycopg-execution-in-loop"),
@@ -1984,6 +2203,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use bounded bulk queries instead of executing Psycopg operations inside item loops.",
         aliases=("prefer-psycopg-executemany",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-shared-mutable-default"),
@@ -1993,6 +2213,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not share mutable function defaults through aliases or read-only annotations.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-sys-path-mutation"),
@@ -2002,6 +2223,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not mutate the interpreter import search path.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-dynamic-builtins"),
@@ -2011,6 +2233,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use explicit typed state instead of dynamic Python builtin access.",
         aliases=("no-hasattr",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("service-singleton-delegates-to-bulk"),
@@ -2020,6 +2243,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Service singleton CRUD operations must delegate to a bulk primitive.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-async-client-in-constructor"),
@@ -2029,6 +2253,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Inject an HTTPX AsyncClient instead of constructing one during object construction.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-discarded-tagged-outcome"),
@@ -2038,6 +2263,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Handle a returned tagged outcome instead of discarding it.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("store-insert-requires-explicit-conflict-policy"),
@@ -2047,6 +2273,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare SQL conflict behavior for store INSERT statements, including fixture writes.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-application-model-joins"),
@@ -2056,6 +2283,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Compose distinct model records in application code instead of a cross-model SQL join.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-recording-store"),
@@ -2065,6 +2293,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use the PostgreSQL store in tests instead of a recording or in-memory store implementation.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-redundant-sql-alias"),
@@ -2074,6 +2303,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Remove SQL aliases that repeat the original relation or column name.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-custom-control-flow-exception"),
@@ -2083,6 +2313,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Enforce domain invariants at construction; represent expected rejection in typed outcomes.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-optional-composite"),
@@ -2092,6 +2323,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Review related optional fields as one optional composite value.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-optional-field-group"),
@@ -2101,6 +2333,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Group nullable fields that every constructor sets together into one optional nested model.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("async-subprocess-cancellation-cleanup"),
@@ -2110,6 +2343,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Settle locally owned asyncio subprocesses when their caller is cancelled.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("cancel-owned-task-without-join"),
@@ -2119,6 +2353,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Join a cancelled locally owned task before releasing its lifecycle.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("async-executor-shutdown"),
@@ -2128,6 +2363,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Run waiting executor shutdown outside the async event-loop thread.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("nan-hidden-by-builtin-min"),
@@ -2137,6 +2373,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Validate floating candidates before a built-in min/max can hide a NaN.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("failed-probe-zero-threshold"),
@@ -2146,6 +2383,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not let a failed subprocess count probe meet its threshold through a zero fallback.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-runtime-validation"),
@@ -2155,6 +2393,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer runtime validation to TypeGuard assertions.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-typed-cli"),
@@ -2164,6 +2403,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare CLI arguments with typed Typer commands.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-grouped-settings"),
@@ -2173,6 +2413,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Group settings fields that share a Python namespace prefix into a nested settings object.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-redundant-local-alias"),
@@ -2182,6 +2423,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Remove a local alias used only for its matching keyword argument.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("pytest-fixture-returns-closed-resource"),
@@ -2191,6 +2433,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Yield a managed fixture resource until its requesting test finishes.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("duplicate-pytest-fixture-params"),
@@ -2200,6 +2443,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Review repeated immutable values in a pytest fixture parameter list.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-typed-settings-field"),
@@ -2209,6 +2453,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare numeric domains and use typed choices for token-valued defaults.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-direct-import-module"),
@@ -2218,6 +2463,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer static imports for eager module loads with a literal module name.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-precise-object-contract"),
@@ -2227,6 +2473,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use a precise type for declared application contracts instead of object.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-pydantic-model-assertion"),
@@ -2236,6 +2483,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Compare a Pydantic model or an explicit field projection instead of consecutive property assertions.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-pytest-dependency-fixtures"),
@@ -2245,6 +2493,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Reuse supplied pytest fixtures and pass test collaborators through fixture dependencies.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-bulk-upsert"),
@@ -2254,6 +2503,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use declared compatible bulk APIs for repeated singleton reads and writes.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("store-field-update-reuses-upsert"),
@@ -2263,6 +2513,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Write ordinary fields through one typed store command instead of one setter per field.",
         aliases=("store-mutation-command-fanout",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("delete-route-returns-no-content"),
@@ -2272,6 +2523,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="FastAPI DELETE routes declare status code 204 No Content.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-exception-text-in-500-detail"),
@@ -2281,6 +2533,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="HTTP 5xx exception details must not carry exception text or tracebacks.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-exp-on-jwt-decode"),
@@ -2290,6 +2543,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="PyJWT decode calls require the exp claim.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-slash-collection-root-under-prefix"),
@@ -2299,6 +2553,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A collection-root route under a literal router prefix uses an empty path instead of a slash.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-work-verb-get-route"),
@@ -2308,6 +2563,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="GET routes must not end in a work verb such as run, send, trigger or retry.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-create-verb-in-post-path"),
@@ -2317,6 +2573,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="POST routes name their collection instead of ending in a create, add or new segment.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-folded-bad-request-not-found"),
@@ -2326,6 +2583,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not handle HTTP 400 and 404 statuses in one branch.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-defaulted-environment-setting"),
@@ -2335,6 +2593,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A settings field that names the deployment environment must not declare a default.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-duplicate-field-validator-body"),
@@ -2344,6 +2603,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pydantic field validators in one model repeat the same body.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("test-without-explicit-oracle"),
@@ -2353,6 +2613,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A collected test leaves a claimed outcome unobserved.",
         aliases=(),
         enabled_by_default=False,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-discriminated-model-union"),
@@ -2362,6 +2623,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Give data unions explicit Literal discriminators and express tag-dependent payloads as variants.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-invalid-pydantic-bypass"),
@@ -2371,6 +2633,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not create a provably invalid model through Pydantic validation bypass APIs.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-invalid-pydantic-validator-return"),
@@ -2380,6 +2643,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A terminal field validator must not return a literal contradicting its stored field type.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-partial-type-is"),
@@ -2389,6 +2653,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="TypeIs must not reject a value belonging to its declared target type.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-contradictory-type-guard"),
@@ -2398,6 +2663,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Type guards must agree with the predicate they return.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-shallow-record-type-guard"),
@@ -2407,6 +2673,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not promise a local record's contract from a container-only check.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-conflicting-pydantic-alias-validation"),
@@ -2416,6 +2683,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pydantic alias configuration must retain a validation path.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unknown-pydantic-validator-field"),
@@ -2425,6 +2693,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pydantic field decorators must target declared fields.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-impossible-pydantic-field-bounds"),
@@ -2434,6 +2703,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pydantic field bounds must admit at least one value.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-injectable-retry-sleep"),
@@ -2443,6 +2713,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pass an injectable sleep to a tenacity retry policy that waits between attempts.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-fixed-sleep-in-loop"),
@@ -2452,6 +2723,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not sleep for a fixed literal interval inside a production loop.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-interpreter-source-arguments"),
@@ -2461,6 +2733,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Keep interpreter programs in linted files or modules, outside process argv and literal Python stdin.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unused-copy-result"),
@@ -2470,6 +2743,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use the replacement returned by a resolved copy API.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-discarded-validation-result"),
@@ -2479,6 +2753,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Consume a value-producing validator's result instead of relying on its exceptions.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-mutating-container-transform"),
@@ -2488,6 +2763,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Return container replacements without mutating borrowed builtin inputs.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-before-validator-input-mutation"),
@@ -2497,6 +2773,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Preserve raw inputs in Pydantic before validators.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-input-model-mutation"),
@@ -2506,6 +2783,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Return replacement values instead of mutating caller-owned Pydantic models.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-database-programmability"),
@@ -2515,6 +2793,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Keep stored SQL functions and triggers out of embedded SQL.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-explicit-contract-implementation"),
@@ -2524,6 +2803,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Require owned substitutes to inherit an injected nominal abstract contract.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-required-constructor-parameters"),
@@ -2533,6 +2813,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer required constructor parameters so callers choose dependencies and configuration explicitly.",
         aliases=("discourage-nullable-constructor-parameters",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-public-dependency-contract"),
@@ -2542,6 +2823,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Reuse an existing substitutable contract instead of its concrete implementation annotation.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-precise-factory-signature"),
@@ -2551,6 +2833,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Give an injected callable a precise signature when its calls, its default or its dataclass field show one.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-explicit-service-contract"),
@@ -2560,6 +2843,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Require an explicit contract for services that invoke collaborators or perform HTTP operations.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("async-cleanup-registered-synchronously"),
@@ -2569,6 +2853,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not register a proven async cleanup function with ExitStack.callback.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("subprocess-kill-without-reap"),
@@ -2578,6 +2863,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Reap a locally owned subprocess after killing it on timeout.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-swallowed-asyncio-cancellation"),
@@ -2587,6 +2873,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Preserve cancellation when an async operation is cancelled.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-explicit-psycopg-transaction"),
@@ -2596,6 +2883,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Make Psycopg locking reads and related writes explicitly transactional.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("async-mock-call-without-await-assertion"),
@@ -2605,6 +2893,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pair positive AsyncMock call assertions with evidence that the mock was awaited.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-async-function-cache"),
@@ -2614,6 +2903,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Standard library cache decorates a coroutine function and retains single-use coroutine objects.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-loguru-exc-info"),
@@ -2623,6 +2913,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Loguru exc_info=True adds a field rather than retaining the exception traceback.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-loguru-printf-format"),
@@ -2632,6 +2923,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use brace formatting for positional values passed to Loguru.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("complex-postgres-query-requires-architecture-review"),
@@ -2641,6 +2933,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Complex executable PostgreSQL query shapes require architecture review.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("excessive-commentary"),
@@ -2650,6 +2943,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Production code carries no ordinary comments; express intent in names, types and code.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-walrus-awaited-none-guard"),
@@ -2659,6 +2953,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Bind a compact lookup in its immediately following terminal None guard.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("timestamp-order-requires-tiebreaker"),
@@ -2668,6 +2963,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Bounded store SQL whose final result-order key looks like a `*_at` timestamp should include a deterministic secondary key.",
         aliases=("created-at-order-requires-tiebreaker",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-string-concat-in-loop"),
@@ -2677,6 +2973,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Avoid growing a string, bytes, tuple, list or dict in a loop by copying it on every iteration.",
         aliases=("inefficient-string-concat-in-loop",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-class-row"),
@@ -2686,6 +2983,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Avoid fetching a Psycopg dictionary row only to construct the same model manually.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-collection-comprehension"),
@@ -2695,6 +2993,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Single-purpose fresh collection builder loop — prefer a direct comprehension.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-declarative-batch-validation"),
@@ -2704,6 +3003,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Validate a homogeneous Pydantic batch with a declared collection contract.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-str-enum"),
@@ -2713,6 +3013,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer `StrEnum` for application-owned string domains with explicit closed-set evidence.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-offset-pagination"),
@@ -2722,6 +3023,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Potentially unbounded `OFFSET` pagination, or a loop that replays earlier pages, in store SQL.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-excessive-cognitive-complexity"),
@@ -2731,6 +3033,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Error on cognitive complexity above 20; scores up to 20 pass.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-positional-tuple-record"),
@@ -2740,6 +3043,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Fixed tuple return records should use named fields instead of positional slots.",
         aliases=("prefer-namedtuple-over-tuple-return",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-cors-wildcard-with-credentials"),
@@ -2749,6 +3053,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Credentialed CORS must not allow a wildcard origin.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("named-record-at-boundaries"),
@@ -2758,6 +3063,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Public Python API returns an unnamed fixed-shape record.",
         aliases=("pydantic-at-boundaries", "named-fixed-record-return"),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("fastapi-explicit-openapi-contract"),
@@ -2767,6 +3073,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Visible FastAPI operations pin locally reviewable metadata and avoid statically provable OpenAPI gaps.",
         aliases=("fastapi-openapi-contract",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("fastapi-class-router-contract"),
@@ -2776,6 +3083,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="FastAPI HTTP routes use injected `*Router.build()` owners and explicit named object response models.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("fakes-in-shared-location"),
@@ -2785,6 +3093,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Keep a named test double that several modules define, copy or use in shared test support.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-constant-time-secret-compare"),
@@ -2794,6 +3103,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Externally supplied authenticators are compared with timing-sensitive equality.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-secret-in-log"),
@@ -2803,6 +3113,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A direct credential-like reference is passed to a recognized logging call.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-struct-over-namedtuple"),
@@ -2812,6 +3123,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer typed declarations for static application-owned `collections.namedtuple` records.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-comment-cruft"),
@@ -2821,6 +3133,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Commented-out code, mechanical narration, decorative banner, or untracked work marker.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-conftest-test-module-import"),
@@ -2830,6 +3143,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not import individual test modules from conftest.py.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("replay-contract-insert-requires-duplicate-policy"),
@@ -2839,6 +3153,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A literal INSERT in a replay-named store callable must declare duplicate behavior.",
         aliases=("store-insert-requires-on-conflict", "replay-named-store-insert-requires-duplicate-policy"),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-raw-source-text-test-oracle"),
@@ -2848,6 +3163,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Test uses raw text from a source-like project path as its oracle.",
         aliases=("source-coupled-test",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("iac-source-coupled-test"),
@@ -2857,6 +3173,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Test uses raw Terraform/HCL text as an infrastructure-behavior oracle.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-raw-connection-in-tests"),
@@ -2866,6 +3183,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not execute raw SQL or acquire raw database connections in tests.",
         aliases=("no-raw-sql-in-tests",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-fixed-sleep-before-assert"),
@@ -2875,6 +3193,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not sleep for a fixed interval and then assert in a test.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-analytical-aggregation-in-postgres-store"),
@@ -2884,6 +3203,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Keep DISTINCT, GROUP BY, SQL aggregates and pattern-matching searches in analytical databases.",
         aliases=("no-aggregation-in-store-query", "no-analytical-queries-in-transactional-db"),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-select-star"),
@@ -2893,6 +3213,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="SQL SELECT projections should list explicit result columns instead of wildcards.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-service-behavior-in-settings"),
@@ -2902,6 +3223,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Settings and configuration types should not orchestrate injected collaborators.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-generic-single-export-module"),
@@ -2911,6 +3233,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A generic module name should not conceal a single-definition responsibility.",
         aliases=("single-public-export",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("stepdown"),
@@ -2920,6 +3243,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A private helper used by one caller should be defined below that caller.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-repeated-structured-string-literal"),
@@ -2929,6 +3253,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Exact SQL or route literals repeated across callable scopes should share one named binding.",
         aliases=("no-repeated-string-literal",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-match-assert-never"),
@@ -2938,6 +3263,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Typed enum and class-union dispatch must not silently ignore unhandled members.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-keyword-only-swap-prone-params"),
@@ -2947,6 +3273,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Risky-name positional parameters sharing a primitive or `Path` annotation may be confused.",
         aliases=("kwonly-same-type-params",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-pydantic-for-external-json"),
@@ -2956,6 +3283,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Proven external JSON record fields are consumed before runtime schema validation.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-pydantic-for-mapping-shape"),
@@ -2965,6 +3293,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare named contracts for fixed fields read from opaque mappings.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-dual-shape-model-field-reader"),
@@ -2974,6 +3303,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Normalize a known model instead of reading its fields through a model-or-dict accessor.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-blanket-suppression"),
@@ -2983,6 +3313,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use named, line-local suppressions instead of blanket, file or range disables.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-module-level-constant"),
@@ -2992,6 +3323,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Hoist repeatedly read static values when a module constant preserves behavior.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-immutable-module-constant"),
@@ -3001,6 +3333,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Module collection constants should use native immutable containers or declare their bindings as Final.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-injected-dependency-over-monkeypatch"),
@@ -3010,6 +3343,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer explicit test dependencies; justify scoped attribute patches at the boundary.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-monkeypatch-for-process-state-in-test"),
@@ -3019,6 +3353,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Test mutates process-wide state without a restoring test scope.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("mock-without-spec"),
@@ -3028,6 +3363,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Unrestricted mock permits attributes outside the collaborator contract.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-mocked-pydantic-value-object"),
@@ -3037,6 +3373,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Build real Pydantic models when test doubles supply model field data.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-test-method-grafting"),
@@ -3046,6 +3383,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Avoid assigning replacement implementations directly onto resolved methods in tests.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-autospec-for-callable-mock"),
@@ -3055,6 +3393,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer autospec for specced function mocks called with explicit keywords.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("opaque-parametrize-case-needs-id"),
@@ -3064,6 +3403,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Opaque static pytest parameter cases lack table-local semantic IDs.",
         aliases=("parametrize-case-needs-id",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("pytest-fixture-returns-bare-tuple"),
@@ -3073,6 +3413,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pytest fixture exposes a fixed positional record as an unnamed tuple.",
         aliases=("fixture-returns-bare-tuple",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("store-get-delegates-to-bulk-read"),
@@ -3082,6 +3423,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A store singleton operation should reuse its equivalent bulk implementation.",
         aliases=("get-delegates-to-get-many",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("repeated-kwarg-heavy-call-in-test"),
@@ -3091,6 +3433,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Tests repeat at least seven explicit keyword names across calls to the same callee.",
         aliases=("kwarg-heavy-construction-in-test",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("repeated-test-composition"),
@@ -3100,6 +3443,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Sibling tests repeat service collaborator wiring or managed ASGI HTTP clients.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("defect-xfail-requires-explicit-strict"),
@@ -3109,6 +3453,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A deterministic known-defect `xfail` must set literal `strict=True` so XPASS fails the suite.",
         aliases=("defect-xfail-requires-strict", "xfail-requires-strict"),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-first-party-private-import"),
@@ -3118,6 +3463,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A first-party consumer imports a private name or private module across its package boundary.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-restated-comment"),
@@ -3127,6 +3473,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Short standalone comment lexically restates the immediately following simple action.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("redundant-docstring"),
@@ -3136,6 +3483,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Function or plain-method docstring only repeats its declaration.",
         aliases=("function-docstring-restates-declaration",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-trailing-numeric-unit-assignment-comment"),
@@ -3145,6 +3493,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A trailing comment redundantly labels a numeric assignment with its value and unit.",
         aliases=("trailing-value-narration",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-random-uuid-in-sql"),
@@ -3154,6 +3503,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Embedded SQL generates a random UUIDv4 instead of a time-ordered UUIDv7.",
         aliases=("no-gen-random-uuid-in-sql",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-redundant-module-alias-exports"),
@@ -3163,6 +3513,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not manufacture public APIs from private names or replace the current module.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-hidden-constructor-fallback"),
@@ -3172,6 +3523,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Constructor option silently falls back to application settings when omitted.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-injected-module-loader"),
@@ -3181,6 +3533,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Avoid a generic module-loader parameter used only to import one fixed module.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-nullable-dependency-fallback"),
@@ -3190,6 +3543,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Require concrete function dependencies instead of resolving a None default inside the function.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-shallow-container-type-guard"),
@@ -3199,6 +3553,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not claim typed container contents from a container-only type guard.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-file-level-escape-hatch-suppression"),
@@ -3208,6 +3563,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="File-level Ruff suppression disables an escape-hatch rule across the entire file.",
         aliases=("no-file-level-escape-hatch-noqa",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-invalid-argument-name-suppression"),
@@ -3217,6 +3573,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="External parameter spelling must use framework aliases instead of disabling snake_case naming.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-fastapi-on-event"),
@@ -3226,6 +3583,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Deprecated FastAPI or Starlette on_event lifecycle registration.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-statically-truthy-assertion"),
@@ -3235,6 +3593,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="An assertion condition is statically truthy, including deferred expressions and test-local scalar setup.",
         aliases=("no-tautological-expect",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-library-fake"),
@@ -3244,6 +3603,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer a maintained fake, emulator, recorder, or test service for substantial third-party protocols.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("over-mocked-test"),
@@ -3253,6 +3613,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Tests should not use more than five independently rooted test doubles or collaborator substitutions.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("invalid-pydantic-field-default"),
@@ -3262,6 +3623,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Require literal Pydantic model-field defaults to satisfy their resolved contract.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-frozen-after-validator-field-write"),
@@ -3271,6 +3633,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not assign declared fields in after-validators on frozen Pydantic models.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-repeated-test-body"),
@@ -3280,6 +3643,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Substantial sibling pytest tests repeat the same structural body.",
         aliases=("duplicate-test-body",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-provably-dead-mock-configuration"),
@@ -3289,6 +3653,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Remove mock behavior configuration proven unable to affect a test.",
         aliases=("unused-mock-setup",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("unused-test-factory-option"),
@@ -3298,6 +3663,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A private test factory exposes an invariant literal or unexercised local callable option.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-pytest-fixture-injection"),
@@ -3307,6 +3673,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Request shared database-pool setup through a pytest fixture.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-fstring-over-concat"),
@@ -3316,6 +3683,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer f-strings for short human-readable interpolation when they make the result clearer.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-or-pattern"),
@@ -3325,6 +3693,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Consider one or-pattern for `case` arms with identical bodies.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-pydantic-json-value"),
@@ -3334,6 +3703,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Recursive JSON value alias duplicates `pydantic.JsonValue`.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-port-for-service"),
@@ -3343,6 +3713,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Consider a consumer-owned port when visible service structure suggests a substitution boundary.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-non-nullable-collection"),
@@ -3352,6 +3723,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Avoid nullable list parameters that are immediately collapsed to an empty list.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-match-exception-dispatch"),
@@ -3361,6 +3733,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer guarded match/case for refined exception type dispatch.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-match-type-dispatch"),
@@ -3370,6 +3743,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer `match` for structural runtime type dispatch.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-match-value-dispatch"),
@@ -3379,6 +3753,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer match/case for repeated dispatch on one value with a fallback.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-walrus-regex-match"),
@@ -3388,6 +3763,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A proven regex Match-or-None result is assigned only for the following condition.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-walrus-comprehension-filter"),
@@ -3397,6 +3773,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="The same call runs in a comprehension filter and its result.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-walrus-stream-loop"),
@@ -3406,6 +3783,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Collapse a compact producer assignment and immediate sentinel break into a named-expression loop.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-self-type-annotation"),
@@ -3415,6 +3793,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer `Self` for self-returning methods and alternate constructors.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-set-isdisjoint"),
@@ -3424,6 +3803,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer `set.isdisjoint` when a built-in set intersection is used only as a boolean predicate.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-native-string-check"),
@@ -3433,6 +3813,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Avoid unconstrained adapters for string assertions or already encoded JSON mappings.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-self-documenting-constant"),
@@ -3442,6 +3823,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Encode a constant's units or HTTP status meaning in its name, type, or value.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-duplicate-dunder-all-entry"),
@@ -3451,6 +3833,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="static module `__all__` declarations should list each exported name once",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-pytest-fixture-contract"),
@@ -3460,6 +3843,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Expose existing abstract contracts from pytest fixtures and injected parameters.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-test-comments"),
@@ -3469,6 +3853,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Express test behavior in names and assertions instead of ordinary comments.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-generic-json-parser"),
@@ -3478,6 +3863,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Parse consumed JSON fields with a bespoke declarative model instead of an open JSON parser.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-constrained-api-integer"),
@@ -3487,6 +3873,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Declare numeric bounds for scalar integer FastAPI request parameters.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-redundant-attribute-unpacking"),
@@ -3496,6 +3883,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use an aggregate's named attributes instead of repeating their names in tuple aliases.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-dunder-all"),
@@ -3505,6 +3893,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="modules should not define or mutate `__all__`",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-delete-statement"),
@@ -3514,6 +3903,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Avoid `del` statements; prefer constructing an immutable replacement value.",
         aliases=("no-deleted-only-override-parameter",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-broad-keyword-capture"),
@@ -3523,6 +3913,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Prefer precise keyword interfaces over missing, Any- or object-valued captures.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-copied-inherited-docstring"),
@@ -3532,6 +3923,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="An override repeats the documentation of the single local base method it actually overrides.",
         aliases=("duplicated-override-docstring",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("redundant-class-docstring"),
@@ -3541,6 +3933,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Class docstring only repeats the class name.",
         aliases=("class-docstring-restates-name",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("redundant-module-docstring"),
@@ -3550,6 +3943,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Delete top-of-file module docstrings without a detected runtime or documentation consumer.",
         aliases=("module-docstring-restates-path",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("docstring-args-restate-signature"),
@@ -3559,6 +3953,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Remove a wholly redundant Google-style Args section when every entry only repeats the function signature.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("docstring-returns-restate-signature"),
@@ -3568,6 +3963,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Google-style Returns and Yields documentation must add facts beyond the corresponding annotated result type.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("restated-test-docstring"),
@@ -3577,6 +3973,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Collected test docstring only repeats names and visible code.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-bare-test-phase-comments"),
@@ -3586,6 +3983,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Test files must not use bare phase comments such as Arrange, Act, Assert, Given, When, or Then.",
         aliases=("test-phase-label-comment",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-nested-pydantic-field-validator"),
@@ -3595,6 +3993,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Outer-model Pydantic field validator is owned by a nested helper class.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-restated-closed-domain-description"),
@@ -3604,6 +4003,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not restate names, or a string Literal or local string Enum domain, in a Pydantic field or FastAPI parameter description.",
         aliases=("no-redundant-literal-description",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-docstring-type-restatement"),
@@ -3613,6 +4013,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A docstring type label repeats an annotation from the fully typed signature.",
         aliases=("no-typed-doc-sections",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unnecessary-docstring"),
@@ -3622,6 +4023,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="No docstring consumer detected — delete it; make author-controlled names, types, and structure explain the code.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unused-value-marker"),
@@ -3631,6 +4033,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not use standalone assignments to `_` to discard values.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unused-underscored-keyword-parameter"),
@@ -3640,6 +4043,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Remove unused underscore-prefixed keyword-only parameters instead of hiding them from lint.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-no-key-update-lock"),
@@ -3649,6 +4053,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Lock rows with FOR NO KEY UPDATE when the statement only updates their non-key columns.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-nominal-id-types"),
@@ -3658,6 +4063,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Preserve established domain types and distinguish swappable identifier roles.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-any-mapping-types"),
@@ -3667,6 +4073,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="String-keyed mapping types must not erase their values with `Any`.",
         aliases=("no-vague-annotations",),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-import-retention-constant"),
@@ -3676,6 +4083,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Delete a private constant that only lists imported names and is never read.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-unique-violation-message-match"),
@@ -3685,6 +4093,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Do not make unique-violation control flow depend on rendered exception text.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("negative-only-http-status-assertion"),
@@ -3694,6 +4103,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="HTTP test assertion only excludes a server error instead of identifying the intended response.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("production-derived-test-cases"),
@@ -3703,6 +4113,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Warn when pytest membership-contract cases are derived only from the first-party production collection.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-repeated-unseeded-stdlib-random-in-test"),
@@ -3712,6 +4123,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A collected test may repeatedly sample an unseeded standard-library PRNG.",
         aliases=("uncontrolled-randomness-in-test",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("repeated-static-call-cases"),
@@ -3721,6 +4133,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Three same-shape literal call assertions may be independent parameter cases.",
         aliases=("repeated-static-call-assertions",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-positional-psycopg-row-escape"),
@@ -3730,6 +4143,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A positional Psycopg record must not escape its function unchanged.",
         aliases=("require-validated-row-factory",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-psycopg-execution-outside-injected-owner"),
@@ -3739,6 +4153,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Psycopg execution occurs outside a constructor-injected persistence owner.",
         aliases=("sql-requires-injected-pool-owner",),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-pydantic-ordinal-lower-bound"),
@@ -3748,6 +4163,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A Pydantic ordinal field maps its first position to N but accepts smaller integers.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-pydantic-for-structured-payload"),
@@ -3757,6 +4173,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Structured nested FastAPI payloads must be parsed into a named Pydantic model before field access.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("require-nodecode-for-splitting-settings-field"),
@@ -3766,6 +4183,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Warn when an unconditional raw-string splitter lacks a pydantic-settings decoding policy.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-vague-suppression-description"),
@@ -3775,6 +4193,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Suppressions need a concrete description of the exception.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("no-whole-request-response-payload-in-log"),
@@ -3784,6 +4203,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Whole request or response payloads passed to logging calls require review.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("shared-mutable-pydantic-factory"),
@@ -3793,6 +4213,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Pydantic default factories should not return a captured mutable singleton.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-regex-fullmatch"),
@@ -3802,6 +4223,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="An anchored regex validation predicate does not require a full-string match.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("prefer-monotonic-for-elapsed-time"),
@@ -3811,6 +4233,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Use a monotonic clock for a local wall-clock value used only to measure elapsed time.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("redundant-test-constructor-forwarder"),
@@ -3820,6 +4243,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="A private test helper mirrors a resolved value-record constructor without adding a contract.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
     RuleDescriptor(
         rule_id=RuleId("duplicate-adjacent-exception-handler"),
@@ -3829,6 +4253,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Adjacent exception handlers repeat the same executable translation.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=True,
     ),
     RuleDescriptor(
         rule_id=RuleId("duplicate-closed-pure-helper"),
@@ -3838,5 +4263,6 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         description="Closed private helpers repeat one proven native regex/string transformation.",
         aliases=(),
         enabled_by_default=True,
+        safe_autofix=False,
     ),
 )

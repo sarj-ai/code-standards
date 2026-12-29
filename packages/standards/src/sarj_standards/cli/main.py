@@ -1528,12 +1528,12 @@ class _CheckScope:
 
 
 def _select_check_scope(args: _Args, root: Path, scope: _CheckScope) -> int | None:
-    from sarj_standards.libs.linting import external  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting only when this selected operation executes.
-
     if args.staged:
         return _select_staged_check(args, root, scope)
     if args.files:
         return _select_explicit_check(args, root)
+    from sarj_standards.libs.linting import external  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting only when pull-request or default-branch scope selection executes.
+
     if (root / ".git").exists() and (base := external.change_scope_base()):
         return _select_pull_request_check(args, root, scope, base)
     if (root / ".git").exists() and external.is_non_default_github_push():

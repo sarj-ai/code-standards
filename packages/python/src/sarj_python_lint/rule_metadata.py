@@ -3,7 +3,7 @@ from importlib import import_module
 import json
 from typing import TYPE_CHECKING, TypeIs
 
-from sarj_rule_contracts import RuleId
+from sarj_rule_contracts import AutofixPolicy, RuleId
 
 
 if TYPE_CHECKING:
@@ -23,6 +23,7 @@ class RuleDescriptor:
     description: str
     aliases: tuple[str, ...]
     enabled_by_default: bool
+    safe_autofix: bool = False
 
     def __post_init__(self) -> None:
         for value in (self.rule_id, self.module, self.class_name, self.code, self.description):
@@ -34,6 +35,9 @@ class RuleDescriptor:
             raise TypeError(msg)
         if type(self.enabled_by_default) is not bool:
             msg = "rule descriptor enabled_by_default must be a bool"
+            raise TypeError(msg)
+        if type(self.safe_autofix) is not bool:
+            msg = "rule descriptor safe_autofix must be a bool"
             raise TypeError(msg)
 
 
@@ -124,6 +128,7 @@ def _authored_descriptor(rule_id: RuleId, rule: type[Rule]) -> RuleDescriptor:
         rule.description,
         tuple(documentation.aliases),
         rule.enabled_by_default,
+        documentation.autofix is AutofixPolicy.SAFE,
     )
 
 
@@ -158,6 +163,7 @@ def render_authored_descriptors() -> str:
                 f"        description={json.dumps(item.description, ensure_ascii=False)},",
                 *alias_lines,
                 f"        enabled_by_default={item.enabled_by_default},",
+                f"        safe_autofix={item.safe_autofix},",
                 "    ),",
             )
         )

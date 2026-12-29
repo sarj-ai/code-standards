@@ -24,9 +24,9 @@ import tempfile
 from typing import TYPE_CHECKING, Final
 
 from sarj_standards.libs.json_boundary import parse_json
-from sarj_standards.libs.linting import mobile_tools, runner, security_tools
+from sarj_standards.libs.linting import runner
 
-from . import manifest, packagemanager, scaffold, transaction
+from . import manifest, packagemanager, transaction
 
 
 if TYPE_CHECKING:
@@ -34,6 +34,8 @@ if TYPE_CHECKING:
 
     from sarj_standards.libs.linting.oxlint import OxlintRequest
     from sarj_standards.libs.linting.policy import Policy
+
+    from . import scaffold
 
 
 TYPESCRIPT_CAPABILITY: Final = manifest.TYPESCRIPT_CONFIGS[0]
@@ -189,6 +191,11 @@ def _has_legacy_in_project_bundle(python_root: Path) -> bool:
 def security_install_commands(
     root: Path, ecosystems: scaffold.Ecosystems, adopted: manifest.Manifest | None
 ) -> list[Command]:
+    from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- defer mobile/security tool adapters off staged check startup.
+        mobile_tools,
+        security_tools,
+    )
+
     commands: list[Command] = []
     for name in security_tools.TOOLS:
         enabled = ecosystems.actions if name == "zizmor" else ecosystems.infrastructure
@@ -622,6 +629,8 @@ def verify_custom_rules(root: Path, *, paths: Iterable[str] = (".",)) -> int:
 
 
 def inspect(root: Path) -> Inspection:
+    from . import scaffold  # ruff: ignore[import-outside-top-level] -- defer scaffold and repo_standards imports off staged check startup.
+
     adopted = manifest.load(root)
     ecosystems = scaffold.detect(root)
     return Inspection(  # sarj-noqa: SARJ778 -- flat `inspect --json` output contract.

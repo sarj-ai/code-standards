@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from importlib import import_module
 from operator import or_ as _operator_union  # pyright: ignore[reportUnknownVariableType] -- typeshed leaves arbitrary reflected operator dispatch untyped; preserve Python's real union dispatch.
@@ -17,12 +18,12 @@ from types import (
 )
 from typing import TYPE_CHECKING, NamedTuple, TypeIs, final
 
-from sarj_python_lint.rule_base import Rule, RuleDocumentation
+from sarj_python_lint.rule_base import AutofixPolicy, Rule, RuleDocumentation
 from sarj_python_lint.rule_metadata import RuleDescriptor, is_alias_tuple, load_descriptors
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, ItemsView, Iterator, KeysView, Sequence, ValuesView
+    from collections.abc import Callable, Generator, ItemsView, Iterator, KeysView, Sequence, ValuesView
     from types import ModuleType
 
     from sarj_rule_contracts import RuleId
@@ -46,6 +47,8 @@ class _Observation(NamedTuple):
     description: str
     documentation: RuleDocumentation
     aliases: tuple[str, ...]
+    enabled_by_default: bool
+    safe_autofix: bool
     constructor_hooks: _ConstructorHooks
 
 
@@ -57,6 +60,13 @@ def _observe(rule: type[Rule]) -> _Observation | None:
     description = rule.description
     if not _is_text(code) or not _is_text(description):
         return None
+    enabled_by_default = (
+        getattr(  # sarj-noqa: SARJ557 -- Support legacy rule classes whose metadata omits enabled_by_default.
+            rule, "enabled_by_default", True
+        )
+    )
+    if type(enabled_by_default) is not bool:
+        return None
     hooks = _constructor_hooks(rule)
     if hooks is None:
         return None
@@ -65,6 +75,8 @@ def _observe(rule: type[Rule]) -> _Observation | None:
         description,
         documentation,
         tuple(documentation.aliases),
+        enabled_by_default,
+        documentation.autofix is AutofixPolicy.SAFE,
         hooks,
     )
 
@@ -197,6 +209,15 @@ class _RegistryState:
         self.complete[defaults] = complete
         return complete
 
+    @contextmanager
+    def record_internal_imports(self) -> Generator[None]:
+        before_modules = sys.modules.copy()
+        try:
+            yield
+        finally:
+            added_modules = sys.modules.copy().keys() - before_modules.keys()
+            self._internal_modules.update(name for name in added_modules if name.startswith("sarj_python_lint.rules."))
+
     def aliases(self) -> dict[str, str] | None:
         if self.bootstrap or self.external_modules:
             return None
@@ -297,6 +318,10 @@ REGISTRY: MappingProxyType[str, type[Rule]] = MappingProxyType(_RuleMapping(_STA
 DEFAULT_REGISTRY: MappingProxyType[str, type[Rule]] = MappingProxyType(_RuleMapping(_STATE, defaults=True))
 
 
+def record_internal_imports() -> AbstractContextManager[None]:
+    return _STATE.record_internal_imports()
+
+
 def canonical_aliases(registry: Mapping[str, type[Rule]]) -> dict[str, str] | None:
     return _STATE.aliases() if registry is REGISTRY else None
 
@@ -314,6 +339,47 @@ def canonical_rule_codes(registry: Mapping[str, type[Rule]], rule_ids: Sequence[
     return frozenset(by_id[rid].code for rid in rule_ids)
 
 
+def canonical_rule_codes_map(
+    registry: Mapping[str, type[Rule]], rule_ids: Sequence[RuleId]
+) -> dict[RuleId, str] | None:
+    if registry is not REGISTRY or _STATE.aliases() is None:
+        return None
+    by_id = _STATE.entries().by_id
+    if not all(rid in by_id for rid in rule_ids):
+        return None
+    return {rid: by_id[rid].code for rid in rule_ids}
+
+
+def canonical_safe_autofix_codes(registry: Mapping[str, object]) -> dict[str, str] | None:
+    if registry is not REGISTRY or _STATE.aliases() is None:
+        return None
+    return {
+        entry.rule_id: entry.code
+        for entry in _STATE.entries().descriptors
+        if entry.enabled_by_default and entry.safe_autofix
+    }
+
+
+def canonical_rule_metadata(
+    registry: Mapping[str, object], rule_ids: Sequence[RuleId] | None = None
+) -> dict[str, RuleDescriptor] | None:
+    if (registry is not REGISTRY and registry is not DEFAULT_REGISTRY) or _STATE.aliases() is None:
+        return None
+    catalog = _STATE.entries()
+    if rule_ids is None:
+        entries = (
+            tuple(entry for entry in catalog.descriptors if entry.enabled_by_default)
+            if registry is DEFAULT_REGISTRY
+            else catalog.descriptors
+        )
+        return {entry.code: entry for entry in entries}
+    by_id = catalog.by_id
+    defaults_only = registry is DEFAULT_REGISTRY
+    if not all(rid in by_id and (not defaults_only or by_id[rid].enabled_by_default) for rid in rule_ids):
+        return None
+    return {by_id[rid].code: by_id[rid] for rid in rule_ids}
+
+
 def _internal_module_matches(module: ModuleType, entry: RuleDescriptor) -> bool:
     value: object = getattr(  # sarj-noqa: SARJ557 -- Validate dynamically imported plugin classes and optional native constructor metadata.
         module, entry.class_name, None
@@ -326,5 +392,9 @@ def _internal_module_matches(module: ModuleType, entry: RuleDescriptor) -> bool:
 
 def _observation_matches(observed: _Observation, entry: RuleDescriptor) -> bool:
     return (
-        observed.code == entry.code and observed.description == entry.description and observed.aliases == entry.aliases
+        observed.code == entry.code
+        and observed.description == entry.description
+        and observed.aliases == entry.aliases
+        and observed.enabled_by_default == entry.enabled_by_default
+        and observed.safe_autofix == entry.safe_autofix
     )
