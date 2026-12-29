@@ -35,16 +35,25 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
+    from sqlglot.tokenizer_core import Token
+
 
 _SECTION = re.compile(r"(?:migrate:|\+(?:goose|migrate)[ \t]+)(up|down)\b", re.IGNORECASE)
 _EMPTY_DO = re.compile(
-    r"\bDO\s+(?:LANGUAGE\s+plpgsql\s+)?BEGIN\s*(?:NULL\s*;\s*)*END\s*"
-    r"(?:LANGUAGE\s+plpgsql\s*)?;",
+    r"\bDO\s+(?:LANGUAGE\s+plpgsql\s+)?BEGIN\s*(?:(?:NULL|RETURN)\s*;\s*)*END\s*(?:;\s*)?"
+    r"(?:LANGUAGE\s+plpgsql\s*)?(?:;|\Z)",
     re.IGNORECASE,
 )
 _DO_PREFIX = re.compile(r"\s*DO\s+(?:(LANGUAGE\s+plpgsql)\s+)?", re.IGNORECASE | re.ASCII)
 _DO_LANGUAGE = re.compile(r"LANGUAGE\s+plpgsql", re.IGNORECASE | re.ASCII)
 _DO_BODY_CHARACTERS = re.compile(r"[a-z;\s]*", re.IGNORECASE | re.ASCII)
+_EMPTY_DO_STATEMENT_PAIRS = frozenset(
+    {
+        ((TokenType.NULL, ""), (TokenType.SEMICOLON, "")),
+        ((TokenType.VAR, "RETURN"), (TokenType.SEMICOLON, "")),
+    }
+)
+_TRAILING_COMMA_FOLLOWERS = frozenset({TokenType.SEMICOLON, TokenType.R_PAREN})
 _NOOP_START = re.compile(r"\s*(?:(?:SELECT|SET|RESET|BEGIN|START|COMMIT|END|ROLLBACK|ABORT)\b|$)", re.IGNORECASE)
 _DOWN_FILE = re.compile(r"(?:^|[._-])down\.sql$", re.IGNORECASE)
 type _SqlArgument = exp.Expr | list[exp.Expr] | str | int | float | bool | None
@@ -55,6 +64,12 @@ class _DownSection:
     line: int
     up: str | None
     body: str
+
+
+@dataclass(frozen=True, slots=True)
+class _NormalizedSql:
+    source: str
+    masked: str
 
 
 @final
@@ -161,6 +176,23 @@ def _is_noop(source: str) -> bool:
     masked = mask_sql(source, mask_dollar_literals=True)
     if _DO_PREFIX.match(masked) is not None and _is_empty_do(source):
         return True
+    normalized = _blank_empty_do_blocks(source, masked)
+    if (
+        any(_NOOP_START.match(statement) is None for statement in normalized.masked.split(";"))
+        or _mask_complete_comments(normalized.source) is None
+    ):
+        return False
+    try:
+        tokens = PostgresForLint().tokenize(normalized.source)
+        statements = parse_postgres(normalized.source)
+    except ParseError, TokenError:
+        return False
+    return not _has_trailing_comma(tokens) and all(
+        statement is None or _is_noop_statement(statement) for statement in statements
+    )
+
+
+def _blank_empty_do_blocks(source: str, masked: str) -> _NormalizedSql:
     chars: list[str] = []
     masked_chars: list[str] = []
     for match in _EMPTY_DO.finditer(masked):
@@ -174,16 +206,9 @@ def _is_noop(source: str) -> bool:
         blank = ["\n" if char == "\n" else " " for char in match.group()]
         chars[start:end] = blank
         masked_chars[start:end] = blank
-    if chars:
-        source = "".join(chars)
-        masked = "".join(masked_chars)
-    if any(_NOOP_START.match(statement) is None for statement in masked.split(";")):
-        return False
-    try:
-        statements = parse_postgres(source)
-    except ParseError, TokenError:
-        return False
-    return all(statement is None or _is_noop_statement(statement) for statement in statements)
+    if not chars:
+        return _NormalizedSql(source, masked)
+    return _NormalizedSql("".join(chars), "".join(masked_chars))
 
 
 def _is_noop_statement(statement: exp.Expr) -> bool:
@@ -240,14 +265,26 @@ def _is_empty_block(body: str) -> bool:
     if masked is None or _DO_BODY_CHARACTERS.fullmatch(masked) is None:
         return False
     try:
-        tokens = [token.token_type for token in PostgresForLint().tokenize(body)]
+        tokens = PostgresForLint().tokenize(body)
     except TokenError:
         return False
-    if tokens and tokens[-1] is TokenType.SEMICOLON:
+    if tokens and tokens[-1].token_type is TokenType.SEMICOLON:
         tokens = tokens[:-1]
-    if tokens[:1] != [TokenType.BEGIN] or tokens[-1:] != [TokenType.END]:
+    if not tokens or tokens[0].token_type is not TokenType.BEGIN or tokens[-1].token_type is not TokenType.END:
         return False
-    return all(pair == (TokenType.NULL, TokenType.SEMICOLON) for pair in batched(tokens[1:-1], 2, strict=False))
+    body_tokens = [
+        (token.token_type, token.text.upper() if token.token_type is TokenType.VAR else "") for token in tokens[1:-1]
+    ]
+    return all(pair in _EMPTY_DO_STATEMENT_PAIRS for pair in batched(body_tokens, 2, strict=False))
+
+
+def _has_trailing_comma(tokens: Sequence[Token]) -> bool:
+    for index, token in enumerate(tokens):
+        if token.token_type is not TokenType.COMMA:
+            continue
+        if index + 1 >= len(tokens) or tokens[index + 1].token_type in _TRAILING_COMMA_FOLLOWERS:
+            return True
+    return False
 
 
 def _is_noop_select(arguments: Mapping[str, _SqlArgument], expressions: Sequence[exp.Expr]) -> bool:
