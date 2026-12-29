@@ -578,5 +578,6 @@
   "SARJ825": "duplicate-branch-prefix",
   "SARJ826": "stale-docstring-parameter",
   "SARJ827": "prefer-callback-protocol",
-  "SARJ828": "no-empty-update-model"
+  "SARJ828": "no-empty-update-model",
+  "SARJ829": "no-raise-in-result-function"
 }

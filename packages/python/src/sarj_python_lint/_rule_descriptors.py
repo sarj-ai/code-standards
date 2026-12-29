@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-raise-in-result-function"),
+        module="sarj_python_lint.rules.no_raise_in_result_function",
+        class_name="NoRaiseInResultFunction",
+        code="SARJ829",
+        description="Return every expected failure from a function that returns a Result; do not also raise.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-empty-update-model"),
         module="sarj_python_lint.rules.no_empty_update_model",
         class_name="NoEmptyUpdateModel",

@@ -2208,6 +2208,14 @@
       "outcome": "Promoted SARJ657 (no-quadratic-lookup-in-loop) to ERROR without autofix after 100% precision across consumer calibration and code-standards dogfood."
     },
     {
+      "task": "rule-audit/python/no-raise-in-result-function",
+      "family": "python",
+      "ruleId": "no-raise-in-result-function",
+      "state": "pending",
+      "evidence": "The largest consumer has 154 functions whose annotation names a Result and 42 raise statements inside them. All 23 findings across 4,280 Python files were inspected: 19 direct raises and 4 calls to a raising private method. 22 are failures the callers handle or map to a response; one is arguable because no caller handles its tenant-mismatch exception. The 23 raises left alone are re-raises, transaction rollbacks, assertion errors, a cancelled task and test doubles. A second repository with its own Result produced no findings in 694 files. Adding the rule to three existing Python rules over 979 files raised median CPU from 9.3 to 9.7 seconds.",
+      "outcome": "Warn at each raise, or at the call when a private method of the same class raises. Leave the edit to the author because the new error variant and any transaction rollback need a decision."
+    },
+    {
       "task": "rule-audit/python/no-raising-abc-method-without-abstractmethod",
       "family": "python",
       "ruleId": "no-raising-abc-method-without-abstractmethod",

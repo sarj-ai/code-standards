@@ -31861,6 +31861,120 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-raise-in-result-function": {
+      "sourceSha256": "902f6c96b57fca97fa12cecb718044e9148c3ba6c3c4aecaa655d10b0a9b7122",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/errors.py",
+              "source": "class AppError(Exception):\n    pass\n\n\nclass NotFoundError(AppError):\n    pass\n\n\nclass LabelTakenError(AppError):\n    pass\n"
+            },
+            {
+              "path": "app/result.py",
+              "source": "from dataclasses import dataclass\nfrom typing import Literal\n\n\n@dataclass(frozen=True, slots=True)\nclass Success[T]:\n    value: T\n    kind: Literal[\"success\"] = \"success\"\n\n\n@dataclass(frozen=True, slots=True)\nclass Failure[E]:\n    error: E\n    kind: Literal[\"failure\"] = \"failure\"\n\n\ntype Result[T, E] = Success[T] | Failure[E]\n"
+            },
+            {
+              "path": "app/store.py",
+              "source": "from dataclasses import dataclass\n\nfrom psycopg.errors import UniqueViolation\n\nfrom app.models import Webhook, WebhookId\nfrom app.result import Failure, Result, Success\n\n\n@dataclass(frozen=True, slots=True)\nclass LimitReached:\n    limit: int\n\n\n@dataclass(frozen=True, slots=True)\nclass WebhookNotFound:\n    webhook_id: WebhookId\n\n\n@dataclass(frozen=True, slots=True)\nclass LabelTaken:\n    label: str\n\n\ntype ReplaceRefusal = LimitReached | WebhookNotFound | LabelTaken\n\n\nclass WebhookStore:\n    async def replace(self, webhook: Webhook) -> Result[Webhook, ReplaceRefusal]:\n        if await self._count() >= 100:\n            return Failure(LimitReached(limit=100))\n        written = await self._write(webhook)\n        if isinstance(written, Failure):\n            return Failure(written.error)\n        if written.value is None:\n            return Failure(WebhookNotFound(webhook.id))\n        return Success(written.value)\n\n    async def _write(self, webhook: Webhook) -> Result[Webhook | None, LabelTaken]:\n        try:\n            return Success(await self.rows.upsert(webhook))\n        except UniqueViolation:\n            return Failure(LabelTaken(webhook.label))\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"webhooks\"\nversion = \"0.1.0\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/store.py",
+          "id": "every-failure-returned",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The error union names every way the write can fail"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/errors.py",
+              "source": "class AppError(Exception):\n    pass\n\n\nclass NotFoundError(AppError):\n    pass\n\n\nclass LabelTakenError(AppError):\n    pass\n"
+            },
+            {
+              "path": "app/result.py",
+              "source": "from dataclasses import dataclass\nfrom typing import Literal\n\n\n@dataclass(frozen=True, slots=True)\nclass Success[T]:\n    value: T\n    kind: Literal[\"success\"] = \"success\"\n\n\n@dataclass(frozen=True, slots=True)\nclass Failure[E]:\n    error: E\n    kind: Literal[\"failure\"] = \"failure\"\n\n\ntype Result[T, E] = Success[T] | Failure[E]\n"
+            },
+            {
+              "path": "app/store.py",
+              "source": "from dataclasses import dataclass\n\nfrom psycopg.errors import UniqueViolation\n\nfrom app.errors import LabelTakenError, NotFoundError\nfrom app.models import Webhook\nfrom app.result import Failure, Result, Success\n\n\n@dataclass(frozen=True, slots=True)\nclass LimitReached:\n    limit: int\n\n\nclass WebhookStore:\n    async def replace(self, webhook: Webhook) -> Result[Webhook, LimitReached]:\n        if await self._count() >= 100:\n            return Failure(LimitReached(limit=100))\n        saved = await self._write(webhook)\n        if saved is None:\n            raise NotFoundError(webhook.id)\n        return Success(saved)\n\n    async def _write(self, webhook: Webhook) -> Webhook | None:\n        try:\n            return await self.rows.upsert(webhook)\n        except UniqueViolation:\n            raise LabelTakenError(webhook.label) from None\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"webhooks\"\nversion = \"0.1.0\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/store.py",
+          "id": "failure-raised-beside-result",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A store returns one failure and raises two others"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/errors.py",
+              "source": "class AppError(Exception):\n    pass\n\n\nclass NotFoundError(AppError):\n    pass\n\n\nclass LabelTakenError(AppError):\n    pass\n"
+            },
+            {
+              "path": "app/result.py",
+              "source": "from dataclasses import dataclass\nfrom typing import Literal\n\n\n@dataclass(frozen=True, slots=True)\nclass Success[T]:\n    value: T\n    kind: Literal[\"success\"] = \"success\"\n\n\n@dataclass(frozen=True, slots=True)\nclass Failure[E]:\n    error: E\n    kind: Literal[\"failure\"] = \"failure\"\n\n\ntype Result[T, E] = Success[T] | Failure[E]\n"
+            },
+            {
+              "path": "app/store.py",
+              "source": "from dataclasses import dataclass\n\nfrom psycopg import AsyncConnection\n\nfrom app.errors import LabelTakenError\nfrom app.models import Webhook, insert_missing\nfrom app.result import Result, Success\n\n\n@dataclass(frozen=True, slots=True)\nclass LimitReached:\n    limit: int\n\n\nasync def create_many(\n    conn: AsyncConnection, drafts: list[Webhook]\n) -> Result[list[Webhook], LimitReached]:\n    async with conn.transaction():\n        created = await insert_missing(conn, drafts)\n        if len(created) != len(drafts):\n            raise LabelTakenError\n    return Success(created)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"webhooks\"\nversion = \"0.1.0\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/store.py",
+          "id": "failure-raised-in-transaction",
+          "outcome": "reject",
+          "scenarioId": "transaction",
+          "title": "The raise is hidden from the type and also rolls back"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/errors.py",
+              "source": "class AppError(Exception):\n    pass\n\n\nclass NotFoundError(AppError):\n    pass\n\n\nclass LabelTakenError(AppError):\n    pass\n"
+            },
+            {
+              "path": "app/result.py",
+              "source": "from dataclasses import dataclass\nfrom typing import Literal\n\n\n@dataclass(frozen=True, slots=True)\nclass Success[T]:\n    value: T\n    kind: Literal[\"success\"] = \"success\"\n\n\n@dataclass(frozen=True, slots=True)\nclass Failure[E]:\n    error: E\n    kind: Literal[\"failure\"] = \"failure\"\n\n\ntype Result[T, E] = Success[T] | Failure[E]\n"
+            },
+            {
+              "path": "app/store.py",
+              "source": "from dataclasses import dataclass\n\nfrom psycopg import AsyncConnection, Rollback\n\nfrom app.models import Webhook, insert_missing\nfrom app.result import Failure, Result, Success\n\n\n@dataclass(frozen=True, slots=True)\nclass LimitReached:\n    limit: int\n\n\n@dataclass(frozen=True, slots=True)\nclass LabelTaken:\n    pass\n\n\ntype CreateRefusal = LimitReached | LabelTaken\n\n\nasync def create_many(\n    conn: AsyncConnection, drafts: list[Webhook]\n) -> Result[list[Webhook], CreateRefusal]:\n    async with conn.transaction():\n        created = await insert_missing(conn, drafts)\n        result: Result[list[Webhook], CreateRefusal] = Success(created)\n        if len(created) != len(drafts):\n            result = Failure(LabelTaken())\n            raise Rollback\n    return result\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"webhooks\"\nversion = \"0.1.0\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/store.py",
+          "id": "rollback-then-failure",
+          "outcome": "accept",
+          "scenarioId": "transaction",
+          "title": "Rollback undoes the writes and the Failure is returned"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-raising-abc-method-without-abstractmethod": {
       "sourceSha256": "57b7c9cfb53ca8e8b9ecf5fffb4bd55016c938e81cf60fd33c2c780080457736",
       "examples": [
