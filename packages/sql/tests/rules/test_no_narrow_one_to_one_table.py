@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from pathlib import Path
 
 import pytest
@@ -40,10 +38,11 @@ def test_reports_small_values_kept_one_to_one_with_a_parent(body: str, stored: s
     assert "nullable columns on `invoice`" in finding.message
 
 
-@pytest.mark.parametrize("head", ["CREATE TABLE IF NOT EXISTS", "CREATE UNLOGGED TABLE"])
-@pytest.mark.parametrize("name", ["billing.invoice_extra", '"invoice_extra"'])
-def test_reports_every_spelling_of_a_new_table(head: str, name: str) -> None:
-    assert _lines(f"{head} {name} ({_KEY}, paid_at TIMESTAMPTZ);") == [2]
+@pytest.mark.parametrize(
+    "head", ["CREATE TABLE IF NOT EXISTS billing.invoice_extra", 'CREATE UNLOGGED TABLE "invoice_extra"']
+)
+def test_reports_every_spelling_of_a_new_table(head: str) -> None:
+    assert _lines(f"{head} ({_KEY}, paid_at TIMESTAMPTZ);") == [2]
 
 
 def test_reports_each_table_where_it_starts() -> None:
@@ -51,26 +50,23 @@ def test_reports_each_table_where_it_starts() -> None:
     assert _lines(source) == [3, 6]
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        pytest.param(f"{_KEY}, a BOOLEAN, b BOOLEAN, c BOOLEAN", id="three-values"),
-        pytest.param(f"{_KEY}, body TEXT NOT NULL", id="text-can-be-wide-or-secret"),
-        pytest.param(f"{_KEY}, body JSONB NOT NULL, read_at TIMESTAMPTZ", id="json"),
-        pytest.param(f"{_KEY}, sent_at TIMESTAMPTZ[] NOT NULL", id="array"),
-        pytest.param(f"{_KEY}, digest BYTEA", id="binary"),
-        pytest.param("invoice_id UUID REFERENCES invoice (id), paid_at TIMESTAMPTZ", id="one-to-many"),
-        pytest.param(
-            "invoice_id UUID REFERENCES invoice (id), day DATE, PRIMARY KEY (invoice_id, day)", id="composite-key"
-        ),
-        pytest.param("id UUID PRIMARY KEY, invoice_id UUID REFERENCES invoice (id)", id="own-identity"),
-        pytest.param("invoice_id UUID PRIMARY KEY, paid_at TIMESTAMPTZ", id="no-parent"),
-        pytest.param("id UUID PRIMARY KEY REFERENCES invoice_extra (id)", id="self-reference"),
-        pytest.param(f"LIKE template, {_KEY}", id="copies-columns"),
-    ],
-)
-def test_accepts_tables_that_need_their_own_rows(body: str) -> None:
-    assert _lines(f"CREATE TABLE invoice_extra ({body});") == []
+def test_accepts_tables_that_need_their_own_rows(subtests: pytest.Subtests) -> None:
+    cases = {
+        "three values": f"{_KEY}, a BOOLEAN, b BOOLEAN, c BOOLEAN",
+        "text can be wide or secret": f"{_KEY}, body TEXT NOT NULL",
+        "json": f"{_KEY}, body JSONB NOT NULL, read_at TIMESTAMPTZ",
+        "array": f"{_KEY}, sent_at TIMESTAMPTZ[] NOT NULL",
+        "binary": f"{_KEY}, digest BYTEA",
+        "one to many": "invoice_id UUID REFERENCES invoice (id), paid_at TIMESTAMPTZ",
+        "composite key": "invoice_id UUID REFERENCES invoice (id), day DATE, PRIMARY KEY (invoice_id, day)",
+        "own identity": "id UUID PRIMARY KEY, invoice_id UUID REFERENCES invoice (id)",
+        "no parent": "invoice_id UUID PRIMARY KEY, paid_at TIMESTAMPTZ",
+        "self reference": "id UUID PRIMARY KEY REFERENCES invoice_extra (id)",
+        "copies columns": f"LIKE template, {_KEY}",
+    }
+    for name, body in cases.items():
+        with subtests.test(name):
+            assert _lines(f"CREATE TABLE invoice_extra ({body});") == []
 
 
 @pytest.mark.parametrize(

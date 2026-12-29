@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Final, final, override
 
 from sqlglot import exp
@@ -24,7 +22,6 @@ from sarj_sql_lint.rules._org_schema import (
     table_facts,
 )
 from sarj_sql_lint.rules._schema_invariants import (
-    clean_column_key,
     is_numeric_column,
     is_temporal_column,
     parse_migration_schema,
@@ -105,21 +102,20 @@ class NoNarrowOneToOneTable(Rule):
         source = mask_copy_input(source)
         if "references" not in source.casefold() or not is_authored_migration(path, source):
             return []
-        extensions = [
-            (fact, parent) for fact in table_facts(source) if (parent := _one_to_one_parent(fact)) is not None
-        ]
-        if not extensions:
+        parents = {fact: parent for fact in table_facts(source) if (parent := _one_to_one_parent(fact)) is not None}
+        if not parents:
             return []
-        tables = {".".join(table.table_key): table for table in parse_migration_schema(source).tables}
+        narrow = {
+            ".".join(table.table_key): values
+            for table in parse_migration_schema(source).tables
+            if (values := _small_values(table)) is not None
+        }
         findings: list[Diagnostic] = []
-        for fact, parent in extensions:
-            if (table := tables.get(relation_key(fact.table))) is None:
-                continue
-            values = [column for column in table.column_order if _is_value(column, table)]
-            if len(values) > _MAX_VALUES or not all(_has_fixed_size(column) for column in values):
+        for fact, parent in parents.items():
+            if (values := narrow.get(relation_key(fact.table))) is None:
                 continue
             location = source_location(source, fact.start)
-            names = " and ".join(f"`{clean_column_key(column)}`" for column in values) or "a yes/no fact"
+            names = " and ".join(f"`{name}`" for name in values) or "a yes/no fact"
             findings.append(
                 Diagnostic(
                     path=path,
@@ -150,8 +146,15 @@ def _one_to_one_parent(fact: TableFacts) -> str | None:
     )
 
 
-def _is_value(column: exp.ColumnDef, table: TableDef) -> bool:
-    return (name := clean_column_key(column)) not in table.pk_columns and name not in _BOOKKEEPING
+def _small_values(table: TableDef) -> tuple[str, ...] | None:
+    values = {
+        name: column
+        for name, column in table.columns.items()
+        if name not in table.pk_columns and name not in _BOOKKEEPING
+    }
+    if len(values) > _MAX_VALUES or not all(map(_has_fixed_size, values.values())):
+        return None
+    return tuple(values)
 
 
 def _has_fixed_size(column: exp.ColumnDef) -> bool:
