@@ -6350,9 +6350,9 @@
       "task": "rule-audit/typescript/prefer-await-using",
       "family": "typescript",
       "ruleId": "prefer-await-using",
-      "state": "pending",
-      "evidence": "Three product repositories hold six findings, all read and right. Six of seven scripts of one repository, as they were before their conversion, are reported when checked against its current types; with their original types, which had no disposer, none are. A reproduction shows that a failed close in finally replaces the error of the work, while the declaration throws a SuppressedError with both. An independent review linted the Playwright sources: every finding was safe to convert, one after renaming a variable. The behaviour changes it found in samples, an early exit after handing over the resource and an awaited close without a promise, are now excluded and tested.",
-      "outcome": "Introduce at WARNING without a fixer, because unwrapping the try block moves its declarations into the outer scope. Types without a disposer, a try with a catch, cleanup of several statements and resources closed before later statements remain known false negatives. A closer that means something else than the disposer remains a known false positive."
+      "state": "complete",
+      "evidence": "Initial audit across three consumer TypeScript repositories found six test-file sites (four in one repository, two in another, zero in the third), all true positives and converted to await using. Follow-up verification across all three consumer TypeScript repositories and this repository (1,258 files across packages/typescript, packages/standards, .github/scripts, and apps/docs) found zero live warnings, zero errors, and zero inline suppressions. Unit tests (30/30) and executable documentation examples pass.",
+      "outcome": "Promote @sarj/prefer-await-using from WARNING to ERROR without autofix, because unwrapping the try block moves its declarations into the outer scope. Types without a disposer, a try with a catch, cleanup of several statements, and resources closed before later statements remain known false negatives; a closer that differs from the disposer remains a known false positive."
     },
     {
       "task": "rule-audit/typescript/prefer-cn-class-composition",

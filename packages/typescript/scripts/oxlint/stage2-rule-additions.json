@@ -1058,7 +1058,7 @@
       "level": "warn"
     },
     "@sarj/prefer-await-using": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-positional-boolean-option": {
       "level": "warn"
