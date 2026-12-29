@@ -5108,7 +5108,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:agree-noun-with-count": {
-      "sourceSha256": "eee4d1bf9991e663c14cb076243ec9c7659094d5d7de3174e98c462e0336b2df",
+      "sourceSha256": "2b18ace7370faa2526f9a56d9de52d98e6ba06f3323919f028e96422835491ce",
       "examples": [
         {
           "expectedCount": 0,

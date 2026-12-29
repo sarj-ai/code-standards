@@ -4676,9 +4676,9 @@
       "task": "rule-audit/typescript/agree-noun-with-count",
       "family": "typescript",
       "ruleId": "agree-noun-with-count",
-      "state": "pending",
-      "evidence": "Six repositories, about 27,000 TypeScript files: about 420 counts in front of a fixed plural and 107 plurals built from a suffix. All in the two product dashboards and about 80 random ones elsewhere were read, half of them by a second reader: each prints a wrong singular when the count is 1. Reading earlier drafts removed plural helpers, database intervals, class names, limits from constants, means, verbs and nouns such as news.",
-      "outcome": "Introduce at WARNING without a fixer, because the replacement needs each project's own plural helper. Promotion to error follows once the consumers are clean. Counts whose name does not say so, calls other than formatters, and languages other than English remain known false negatives."
+      "state": "complete",
+      "evidence": "Six repositories, about 27,000 TypeScript files: about 420 counts in front of a fixed plural and 107 plurals built from a suffix. All in the two product dashboards and about 80 random ones elsewhere were read, half of them by a second reader: each prints a wrong singular when the count is 1. Reading earlier drafts removed plural helpers, database intervals, class names, limits from constants, means, verbs and nouns such as news. Rechecked at @sarj/eslint-plugin 19.286.0 across three consumer TypeScript repositories (after clearing the final two findings in the third consumer repository) plus code-standards (packages/typescript and apps/docs): 0 warnings, 0 errors, and 0 baseline or suppression entries.",
+      "outcome": "Promoted to ERROR after all consumer TypeScript repositories and code-standards (packages/typescript and apps/docs) reached zero findings at @sarj/eslint-plugin 19.286.0. Counts whose name does not say so, calls other than formatters, and languages other than English remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/directive-no-duplicate-disable",
