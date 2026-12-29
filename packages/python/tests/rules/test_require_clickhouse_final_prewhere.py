@@ -1,6 +1,7 @@
 import ast
 from pathlib import Path
 
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.require_clickhouse_final_prewhere import RequireClickhouseFinalPrewhere
 
 
@@ -241,3 +242,12 @@ async def test_query(client: AsyncClient) -> object:
 def test_rule_metadata() -> None:
     assert RequireClickhouseFinalPrewhere.code == "SARJ823"
     assert RequireClickhouseFinalPrewhere.id == "require-clickhouse-final-prewhere"
+    assert RequireClickhouseFinalPrewhere.documentation is not None
+    assert RequireClickhouseFinalPrewhere.documentation.default_level is Severity.ERROR
+    [finding] = RequireClickhouseFinalPrewhere().check(
+        _PATH,
+        "from clickhouse_connect.driver.asyncclient import AsyncClient\n"
+        "async def f(c: AsyncClient) -> object:\n"
+        '    return await c.query("SELECT id FROM events FINAL WHERE id = 1")\n',
+    )
+    assert finding.severity is Severity.ERROR
