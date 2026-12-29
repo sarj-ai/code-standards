@@ -15,7 +15,6 @@ if TYPE_CHECKING:
 _ROWS = ", ".join(str(number) for number in range(8))
 _PAIRS = ", ".join(f"({number}, 'v{number}')" for number in range(8))
 _SIX_PAIRS = "(-1, False), (0, True), (+1.5, True), (2, True), (3, True), (4, False)"
-_FIVE_ROWS = "@pytest.mark.parametrize('value', [0, 1, 2, 3, 4])\n"
 _IDS = ", ".join(f"'n{number}'" for number in range(8))
 _PARAMS = ", ".join(f"pytest.param({number}, id='n{number}')" for number in range(8))
 _NAMED = "".join(f"        ('n{number}', {number}),\n" for number in range(8))
@@ -66,6 +65,33 @@ def _fixed(tmp_path: Path, body: str) -> str | None:
             "def test_value(subtests: pytest.Subtests):\n    for value in [0, 1, 2, 3]:\n"
             "        with subtests.test(value=value):\n            assert check(value)\n",
             id="four-literal-values",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [0, 1, 2, 3])\n"
+            "def test_value(value):\n    read = parse(value)\n    assert read\n",
+            "def test_value(subtests: pytest.Subtests):\n    for value in [0, 1, 2, 3]:\n"
+            "        with subtests.test(value=value):\n            read = parse(value)\n            assert read\n",
+            id="four-literal-rows-with-setup",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize(('items', 'tags', 'meta'), ["
+            "([1], {1}, {'a': 1}), ([2], {2}, {'a': 2}), ([3], {3}, {'a': 3}), ([4], {4}, {'a': -4})])\n"
+            "def test_value(items, tags, meta):\n    assert check(items, tags, meta)\n",
+            "def test_value(subtests: pytest.Subtests):\n"
+            "    for items, tags, meta in ["
+            "([1], {1}, {'a': 1}), ([2], {2}, {'a': 2}), ([3], {3}, {'a': 3}), ([4], {4}, {'a': -4})]:\n"
+            "        with subtests.test(items=items, tags=tags, meta=meta):\n"
+            "            assert check(items, tags, meta)\n",
+            id="four-literal-container-rows",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('payload', ["
+            + ", ".join(f"pytest.param({{'k': {number}}}, id='n{number}')" for number in range(4))
+            + "])\ndef test_value(payload):\n    parsed = parse(payload)\n    assert parsed\n",
+            "def test_value(subtests: pytest.Subtests):\n    for case, payload in [\n"
+            + "".join(f"        ('n{number}', {{'k': {number}}}),\n" for number in range(4))
+            + "    ]:\n        with subtests.test(case):\n            parsed = parse(payload)\n            assert parsed\n",
+            id="four-named-dict-rows-with-setup",
         ),
         pytest.param(
             "@pytest.mark.parametrize('value', ["
@@ -313,6 +339,11 @@ def test_turns_rows_into_subtests(tmp_path: Path, body: str, fixed: str) -> None
         pytest.param(f"@ pytest.mark.parametrize('value', [{_ROWS}])\n{_CHECK}", id="space-after-at"),
         pytest.param(f"@(pytest.mark.parametrize('value', [{_ROWS}]))\n{_CHECK}", id="parenthesised-decorator"),
         pytest.param(f"@pytest.mark.parametrize('msg', [{_ROWS}])\ndef test_value(msg):\n    assert msg\n", id="msg"),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [[1], [2], [3], [4]])\n"
+            "def test_value(value: list[int]) -> None:\n    assert check(value)\n",
+            id="four-annotated-list-rows",
+        ),
         pytest.param(f"@pytest.mark.parametrize('value', [{_ROWS}, pytest.param(9)])\n{_CHECK}", id="mixed-rows"),
     ],
 )
@@ -326,13 +357,25 @@ def test_reports_without_a_fix_when_the_rewrite_could_change_the_test(tmp_path: 
         pytest.param(f"@pytest.mark.parametrize('value', [0, 1, 2])\n{_CHECK}", id="three-rows"),
         pytest.param(f"@pytest.mark.parametrize('value', [0, 1, 2, -limit])\n{_CHECK}", id="negated-name"),
         pytest.param(
-            _FIVE_ROWS + "def test_value(value):\n    with other.raises(ValueError):\n        parse(value)\n",
-            id="different-context-manager",
+            "@pytest.mark.parametrize('value', [0, 1, 2, 3])\n"
+            "def test_value(value):\n    a = step_one(value)\n    b = step_two(a)\n    c = step_three(b)\n    assert c\n",
+            id="four-literal-rows-with-four-statements",
         ),
         pytest.param(
-            _FIVE_ROWS
-            + "def test_value(value):\n    with pytest.raises(ValueError):\n        prepare()\n        parse(value)\n",
-            id="setup-under-raises",
+            "@pytest.mark.parametrize('value', [{'a': 1}, {'a': 2}, {'a': 3}, {**extra, 'a': 4}])\n" + _CHECK,
+            id="four-rows-with-unpacked-dict",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [[1], [2], [3], [4, *more]])\n" + _CHECK,
+            id="four-rows-with-starred-list",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [[1], [2], [3], [build()]])\n" + _CHECK,
+            id="four-rows-with-call-in-list",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [{'a': 1}, {'a': 2}, {'a': 3}, {'a': limit}])\n" + _CHECK,
+            id="four-rows-with-name-in-dict",
         ),
         pytest.param(
             f"@pytest.mark.parametrize('value', [0, 1, 2, 3, pytest.param(build(), id='built')])\n{_CHECK}",
@@ -341,11 +384,6 @@ def test_reports_without_a_fix_when_the_rewrite_could_change_the_test(tmp_path: 
         pytest.param(
             f"@pytest.mark.parametrize('value', [0, 1, 2, 3, pytest.param(4, marks=pytest.mark.skip)])\n{_CHECK}",
             id="short-table-with-mark",
-        ),
-        pytest.param(
-            "@pytest.mark.parametrize('value', [0, 1, 2, 3, 4, 5, 6])\n"
-            "def test_value(value):\n    result = check(value)\n    assert result\n",
-            id="seven-rows-with-setup",
         ),
         pytest.param(
             f"@pytest.mark.parametrize('value', [0, 1, 2, 3, 4, 5, build()])\n{_CHECK}", id="seven-rows-with-a-call"

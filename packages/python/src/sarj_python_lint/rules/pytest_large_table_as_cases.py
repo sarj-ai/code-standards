@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 
 _MIN_ROWS = 8
-_MIN_ASSERT_ROWS = 4
+_MIN_LITERAL_ROWS = 4
 _MAX_STATEMENTS = 3
 _PYTEST_WITH_SUBTESTS = (9, 1)
 _BUILTINS = frozenset(dir(builtins))
@@ -125,7 +125,7 @@ class PytestLargeTableAsCases(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             f"Reports synchronous default-collected tests whose only decorator is one parametrize with a literal table, whose only parameters are the table's columns, and whose body is at most {_MAX_STATEMENTS} straight-line statements.",
-            f"The limit is {_MIN_ASSERT_ROWS} rows for one assert or one call under pytest.raises on constants or tuples of constants, including signed numbers and rows named with pytest.param. Other tables use {_MIN_ROWS} rows.",
+            f"The limit is {_MIN_LITERAL_ROWS} rows when every row contains only literal data (constants, signed numbers, and tuples, lists, sets, or dicts of literal data, including rows named with pytest.param). Other tables use {_MIN_ROWS} rows.",
             "The nearest pyproject.toml must require pytest 9.1 or later. Pytest 9.0 added the subtests fixture but fails under pytest-xdist when a row value, such as an enum member, cannot be serialized.",
             "Tests with loops, branches, nested functions, attribute or item assignment, returns or awaits are not reported. Neither are modules or classes with autouse fixtures, setup or teardown functions, or pytestmark, or decorated classes.",
             "The fix is withheld when a conftest.py up to the pytest configuration holds an autouse fixture or a per-test hook, or when that configuration sets `usefixtures`: these would run once for the whole table. A pytest-timeout limit then covers the whole table. Autouse fixtures and hooks of plugins or imported from another module are not visible to the rule. Suppress the finding when a row needs state they reset.",
@@ -276,7 +276,7 @@ def _table(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileCont
     if (
         names is None
         or not isinstance(values, (ast.List, ast.Tuple))
-        or not _large_table(test, values.elts, context)
+        or not _large_table(values.elts, context)
         or not _takes_only(test, names, context)
         or any(isinstance(row, ast.Starred) or _has_marks(row, context) for row in values.elts)
     ):
@@ -288,23 +288,11 @@ def _table(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileCont
     return _Table(test, decorator, names, unpacks, values, arguments.get("ids"))
 
 
-def _large_table(test: ast.FunctionDef, rows: Sequence[ast.expr], context: PythonFileContext) -> bool:
+def _large_table(rows: Sequence[ast.expr], context: PythonFileContext) -> bool:
     if len(rows) >= _MIN_ROWS:
         return True
-    if len(rows) < _MIN_ASSERT_ROWS:
+    if len(rows) < _MIN_LITERAL_ROWS:
         return False
-    match without_docstring(test.body):
-        case [ast.Assert()]:
-            pass
-        case [
-            ast.With(
-                items=[ast.withitem(context_expr=ast.Call(func=check), optional_vars=None)],
-                body=[ast.Expr(value=ast.Call())],
-            )
-        ] if context.imports.resolved_qualified_name(check) == "pytest.raises":
-            pass
-        case _:
-            return False
     return all(_literal_row(row, context) for row in rows)
 
 
@@ -321,8 +309,13 @@ def _literal_row(row: ast.expr, context: PythonFileContext) -> bool:
 
 def _literal_value(value: ast.expr) -> bool:
     match value:
-        case ast.Tuple(elts=items):
+        case ast.Tuple(elts=items) | ast.List(elts=items) | ast.Set(elts=items):
             return all(_literal_value(item) for item in items)
+        case ast.Dict(keys=keys, values=values):
+            return all(
+                key is not None and _literal_value(key) and _literal_value(item)
+                for key, item in zip(keys, values, strict=True)
+            )
         case ast.UnaryOp(op=ast.UAdd() | ast.USub(), operand=ast.Constant(value=number)):
             return type(number) in {int, float, complex}
         case _:
