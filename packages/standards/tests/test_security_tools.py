@@ -438,8 +438,36 @@ def test_host_network_requires_literal_true_on_reported_kubernetes_workload(
                 "        resources: [clusterroles]\n        verbs: [escalate]\n"
             ),
         ),
+        (
+            "CKV_K8S_155",
+            "ClusterRole.default.wildcard-admin",
+            "webhook",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                "metadata: {name: wildcard-admin}\nrules:\n"
+                "  - apiGroups: ['*']\n    resources: ['*']\n    verbs: ['*']\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "Role.team.mixed-list-entries",
+            "escalate",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: mixed-list-entries, namespace: team}\nrules:\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [[roles], roles]\n    verbs: [true, [escalate], escalate]\n"
+            ),
+        ),
     ],
-    ids=["webhooks", "csr-split-wildcard-subresource", "role-escalate", "listed-clusterrole-escalate"],
+    ids=[
+        "webhooks",
+        "csr-split-wildcard-subresource",
+        "role-escalate",
+        "listed-clusterrole-escalate",
+        "wildcard-admin",
+        "mixed-list-entries",
+    ],
 )
 def test_rbac_privilege_escalation_blocks_stable_kubernetes_roles(
     tmp_path: Path, code: str, resource: str, help_needle: str, source: str
@@ -493,6 +521,16 @@ def test_rbac_privilege_escalation_blocks_stable_kubernetes_roles(
             ),
         ),
         (
+            "CKV_K8S_156",
+            "ClusterRole.default.csr-only-signers",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                "metadata: {name: csr-only-signers}\nrules:\n"
+                "  - apiGroups: [certificates.k8s.io]\n"
+                "    resources: [signers]\n    verbs: [approve]\n"
+            ),
+        ),
+        (
             "CKV_K8S_158",
             "Role.team.string-verbs",
             (
@@ -527,7 +565,15 @@ def test_rbac_privilege_escalation_blocks_stable_kubernetes_roles(
             ),
         ),
     ],
-    ids=["crd-clusterrole", "namespaced-webhooks", "csr-half-grant", "non-list-verbs", "beta-rbac", "other-doc-isolated"],
+    ids=[
+        "crd-clusterrole",
+        "namespaced-webhooks",
+        "csr-half-grant",
+        "csr-only-signers",
+        "non-list-verbs",
+        "beta-rbac",
+        "other-doc-isolated",
+    ],
 )
 def test_rbac_privilege_escalation_skips_non_matching_or_non_rbac_resources(
     tmp_path: Path, code: str, resource: str, source: str

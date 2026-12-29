@@ -714,7 +714,8 @@ def _reserves_port(container: Mapping[object, object]) -> bool:
 
 def _grants_rbac_escalation(spec: _RbacEscalationSpec, path: Path, resource: str) -> bool:
     for document in _named_resources(path, resource):
-        if document.get("apiVersion") != "rbac.authorization.k8s.io/v1" or document.get("kind") not in spec.kinds:
+        kind = document.get("kind")
+        if document.get("apiVersion") != "rbac.authorization.k8s.io/v1" or not isinstance(kind, str) or kind not in spec.kinds:
             continue
         rules = document.get("rules")
         if not is_object_list(rules):
