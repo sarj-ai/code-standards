@@ -7,8 +7,8 @@ import type { Fixer, Suggestion } from "@oxlint/plugins";
 import type { Node as TsNode, SourceFile, TypeNode } from "tsrs/ast";
 import type { Symbol as TsSymbol, Type } from "tsrs/sync";
 
-import { type Context, defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, isWrittenOrDeleted, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
+import { type Context, defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { forEachAstChild, isErasedExpression, isWrittenOrDeleted, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
 import { declarationNode, nativeTypes, type NativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -40,6 +40,20 @@ const FC_TYPE_NAMES: ReadonlySet<string> = new Set([
   "SFC",
   "StatelessComponent",
 ]);
+const PRESERVING_UTILITY_TYPES: ReadonlySet<string> = new Set([
+  "Partial",
+  "Required",
+  "Pick",
+  "Omit",
+  "NonNullable",
+  "Readonly",
+]);
+
+interface PropsWriteTarget {
+  readonly param?: TsVariable | undefined;
+  readonly restParam?: TsVariable | undefined;
+  readonly typeNames?: ReadonlySet<string> | undefined;
+}
 
 type PropsDeclaration = ESTree.TSInterfaceDeclaration | ESTree.TSTypeAliasDeclaration;
 type ComponentFunction = ESTree.Function | ESTree.ArrowFunctionExpression;
@@ -136,7 +150,7 @@ export default defineRule({
       ) {
         const unwrapped = unwrapComponentInit(declaration);
         if (unwrapped !== null) {
-          inspectComponent(firstParamType(unwrapped.fn.params), unwrapped.forwardRefPropsType, unwrapped.fn.body);
+          inspectComponent(unwrapped.fn, unwrapped.forwardRefPropsType);
         }
       }
     }
@@ -170,7 +184,7 @@ export default defineRule({
     function inspectFunctionDeclaration(node: ESTree.Function, isDefaultExport: boolean): void {
       const isComponentName = node.id === null ? isDefaultExport : PASCAL_CASE_PATTERN.test(node.id.name);
       if (!isComponentName) return;
-      inspectComponent(firstParamType(node.params), undefined, node.body);
+      inspectComponent(node, undefined);
     }
 
     function inspectVariableDeclaration(declaration: ESTree.VariableDeclaration): void {
@@ -179,21 +193,19 @@ export default defineRule({
         const unwrapped = unwrapComponentInit(declarator.init);
         if (unwrapped === null) continue;
         const extraPropType = unwrapped.forwardRefPropsType ?? fcPropsType(declarator.id);
-        inspectComponent(firstParamType(unwrapped.fn.params), extraPropType, unwrapped.fn.body);
+        inspectComponent(unwrapped.fn, extraPropType);
       }
     }
 
-    function inspectComponent(
-      paramType: ESTree.TSType | undefined,
-      extraPropType: ESTree.TSType | undefined,
-      body: Node | null | undefined,
-    ): void {
-      if (body == null || (!hasInspectableType(paramType) && !hasInspectableType(extraPropType))) return;
+    function inspectComponent(fn: ComponentFunction, extraPropType: ESTree.TSType | undefined): void {
+      const paramType = firstParamType(fn.params);
+      if (fn.body == null || (!hasInspectableType(paramType) && !hasInspectableType(extraPropType))) return;
       const source = context.sourceCode;
-      const hasJsx = containsJsx(body, source.visitorKeys);
-      if (!hasJsx && !returnsBaseUiElement(source, body)) return;
-      // A computed write in a JSX-free renderer may target any of its prop fields.
-      const keepMutable = !hasJsx && writesPropsByKey(source, body);
+      const hasJsx = containsJsx(fn.body, source.visitorKeys);
+      if (!hasJsx && !returnsBaseUiElement(source, fn.body)) return;
+      const target = firstParamTarget(source, fn);
+      const keepMutable = (target.param !== undefined || target.restParam !== undefined) &&
+        writesPropsByKey(source, fn.body, target);
       if (paramType !== undefined) inspectTypeNode({ typeNode: paramType, collectRefs: true, keepMutable });
       if (extraPropType !== undefined) inspectTypeNode({ typeNode: extraPropType, collectRefs: true, keepMutable });
     }
@@ -204,7 +216,8 @@ export default defineRule({
 
     function inspectRecordedDeclarations(): void {
       const contracts = new Set([...declarations].flatMap(([name, entries]) => entries.some(({ exported }) => isPropsContract(name, exported)) ? [name] : []));
-      const writtenByKey = contracts.size > 0 && writesPropsByKey(context.sourceCode, context.sourceCode.ast, contracts);
+      const tracked = contracts.size > 0 ? expandPropTypeNames(contracts, declarations, context.sourceCode) : contracts;
+      const writtenByKey = tracked.size > 0 && writesPropsByKey(context.sourceCode, context.sourceCode.ast, { typeNames: tracked });
       for (const [name, entries] of declarations) {
         for (const { decl, exported } of entries) {
           if (!isPropsContract(name, exported)) continue;
@@ -259,7 +272,7 @@ export default defineRule({
         const writtenName = member.key.type === "Literal" ? String(member.key.value) : name;
         writtenNames ??= writtenMemberNames(source);
         const firstFinding = wrapper === undefined;
-        if (firstFinding) wrapper = literal === undefined ? null : readonlyWrapperSuggestion(literal, context) ?? null;
+        if (firstFinding) wrapper = keepMutable || literal === undefined ? null : readonlyWrapperSuggestion(literal, context) ?? null;
         const fixable = !(preferWrapper && wrapper) && !writtenNames.has(writtenName) && !keepMutable;
         context.report({
           node: member,
@@ -305,27 +318,346 @@ function writtenMemberNames(source: SourceCode): ReadonlySet<string> {
   return names;
 }
 
-/** Detect dynamic writes in a renderer, or restrict a file-wide search to annotated prop types. */
-function writesPropsByKey(source: SourceCode, root: Node, typeNames?: ReadonlySet<string>): boolean {
+/** Detect dynamic key writes targeting a component's props parameter, local aliases, or tracked prop types. */
+function writesPropsByKey(source: SourceCode, root: Node, target: PropsWriteTarget): boolean {
   const visit = (node: Node): boolean => {
-    if (node.type === "MemberExpression" && node.computed && isWrittenOrDeleted(node) && staticPropertyName(node, source) === null) {
-      if (!typeNames) return true;
-      const object = unwrapExpression(node.object);
-      const binding = object.type === "Identifier" ? findVariable(source.getScope(object), object.name)?.identifiers[0] : undefined;
-      const annotation = binding?.type === "Identifier" ? binding.typeAnnotation : undefined;
-      if (annotation != null && namesType(annotation.typeAnnotation, typeNames)) return true;
+    if (
+      node.type === "MemberExpression" &&
+      node.computed &&
+      isWrittenOrDeleted(node) &&
+      staticPropertyName(node, source) === null &&
+      exprIsPropsTarget(node.object, source, target, new Set())
+    ) {
+      return true;
     }
     return forEachAstChild(node, source.visitorKeys, visit);
   };
   return visit(root);
 }
 
-/** `BoxProps` or `Partial<BoxProps>`, but not a list or lookup of them. */
-function namesType(type: ESTree.TSType, typeNames: ReadonlySet<string>): boolean {
+/** Include top-level interfaces and type aliases in this file that inherit or preserve readonly from tracked props. */
+function expandPropTypeNames(
+  contracts: ReadonlySet<string>,
+  declarations: ReadonlyMap<string, readonly TopLevelPropsDecl[]>,
+  source: SourceCode,
+): ReadonlySet<string> {
+  const expanded = new Set(contracts);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const target: PropsWriteTarget = { typeNames: expanded };
+    for (const [name, entries] of declarations) {
+      if (expanded.has(name)) continue;
+      if (entries.some(({ decl }) => derivesFromPropType(decl, source, target))) {
+        expanded.add(name);
+        changed = true;
+      }
+    }
+  }
+  return expanded;
+}
+
+function derivesFromPropType(decl: PropsDeclaration, source: SourceCode, target: PropsWriteTarget): boolean {
+  if (decl.type === "TSInterfaceDeclaration") {
+    return decl.extends.some(
+      (heritage) => heritage.expression.type === "Identifier" && target.typeNames?.has(heritage.expression.name) === true,
+    );
+  }
+  return referencesPropsType(decl.typeAnnotation, source, target, new Set());
+}
+
+function firstParamTarget(source: SourceCode, fn: ComponentFunction): PropsWriteTarget {
+  const first = fn.params[0];
+  if (first === undefined) return {};
+  const binding = first.type === "AssignmentPattern" ? first.left : first;
+  if (binding.type === "Identifier") {
+    const param = findDeclaredVariable(source, fn, binding);
+    return param === undefined ? {} : { param };
+  }
+  if (binding.type === "RestElement" && binding.argument.type === "Identifier") {
+    const restParam = findDeclaredVariable(source, fn, binding.argument);
+    return restParam === undefined ? {} : { restParam };
+  }
+  return {};
+}
+
+function findDeclaredVariable(source: SourceCode, owner: Node, id: ESTree.BindingIdentifier): TsVariable | undefined {
+  return (source.getDeclaredVariables(owner) as TsVariable[]).find((variable) =>
+    variable.identifiers.some((identifier) => identifier === id),
+  );
+}
+
+function exprIsPropsTarget(
+  node: Node,
+  source: SourceCode,
+  target: PropsWriteTarget,
+  seen: Set<TsVariable>,
+): boolean {
+  let current = node;
+  while (isErasedExpression(current)) {
+    if (
+      (current.type === "TSAsExpression" ||
+        current.type === "TSSatisfiesExpression" ||
+        current.type === "TSTypeAssertion") &&
+      referencesPropsType(current.typeAnnotation, source, target, seen)
+    ) {
+      return true;
+    }
+    current = current.expression;
+  }
+  if (current.type === "ChainExpression") {
+    return exprIsPropsTarget(current.expression, source, target, seen);
+  }
+  if (current.type === "Identifier") {
+    const variable = findVariable(source.getScope(current), current.name);
+    return variable !== null && variableIsPropsTarget(variable, source, target, seen);
+  }
+  if (current.type === "ConditionalExpression") {
+    return (
+      exprIsPropsTarget(current.consequent, source, target, seen) ||
+      exprIsPropsTarget(current.alternate, source, target, seen)
+    );
+  }
+  if (current.type === "LogicalExpression") {
+    return (
+      exprIsPropsTarget(current.left, source, target, seen) ||
+      exprIsPropsTarget(current.right, source, target, seen)
+    );
+  }
+  if (current.type === "SequenceExpression") {
+    const last = current.expressions.at(-1);
+    return last !== undefined && exprIsPropsTarget(last, source, target, seen);
+  }
+  if (current.type === "AssignmentExpression") {
+    return exprIsPropsTarget(current.right, source, target, seen);
+  }
+  if (current.type === "CallExpression") {
+    const callee = unwrapExpression(current.callee);
+    const firstArg = current.arguments[0];
+    return (
+      callee.type === "Identifier" &&
+      callee.name === "structuredClone" &&
+      firstArg !== undefined &&
+      firstArg.type !== "SpreadElement" &&
+      exprIsPropsTarget(firstArg, source, target, seen)
+    );
+  }
+  return current.type === "MemberExpression" && current.computed &&
+    elementIsPropsTarget(current.object, source, target, seen, new Set());
+}
+
+function variableIsPropsTarget(
+  variable: TsVariable,
+  source: SourceCode,
+  target: PropsWriteTarget,
+  seen: Set<TsVariable>,
+): boolean {
+  if (variable === target.param) return true;
+  if (seen.has(variable)) return false;
+  seen.add(variable);
+  return (
+    variableHasPropsAnnotation(variable, source, target, seen) ||
+    variableInitializedFromProps(variable, source, target, seen) ||
+    variableAssignedFromProps(variable, source, target, seen)
+  );
+}
+
+function variableHasPropsAnnotation(
+  variable: TsVariable,
+  source: SourceCode,
+  target: PropsWriteTarget,
+  seen: Set<TsVariable>,
+): boolean {
+  return variable.identifiers.some(
+    (identifier) =>
+      identifier.type === "Identifier" &&
+      identifier.typeAnnotation != null &&
+      referencesPropsType(identifier.typeAnnotation.typeAnnotation, source, target, seen),
+  );
+}
+
+function variableInitializedFromProps(
+  variable: TsVariable,
+  source: SourceCode,
+  target: PropsWriteTarget,
+  seen: Set<TsVariable>,
+): boolean {
+  for (const def of variable.defs) {
+    if (def.node.type !== "VariableDeclarator" || def.node.id !== def.name) continue;
+    if (def.node.init !== null && exprIsPropsTarget(def.node.init, source, target, seen)) return true;
+    const decl = parentOf(def.node);
+    const loop = decl?.type === "VariableDeclaration" ? parentOf(decl) : null;
+    if (
+      loop?.type === "ForOfStatement" &&
+      loop.left === decl &&
+      elementIsPropsTarget(loop.right, source, target, seen, new Set())
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function variableAssignedFromProps(
+  variable: TsVariable,
+  source: SourceCode,
+  target: PropsWriteTarget,
+  seen: Set<TsVariable>,
+): boolean {
+  return variable.references.some((reference) => {
+    if (!reference.isWrite()) return false;
+    const parent = parentOf(reference.identifier);
+    return (
+      parent?.type === "AssignmentExpression" &&
+      parent.left === reference.identifier &&
+      exprIsPropsTarget(parent.right, source, target, seen)
+    );
+  });
+}
+
+function elementIsPropsTarget(
+  node: Node,
+  source: SourceCode,
+  target: PropsWriteTarget,
+  seen: Set<TsVariable>,
+  seenElements: Set<TsVariable>,
+): boolean {
+  const expr = unwrapExpression(node);
+  if (expr.type === "ChainExpression") {
+    return elementIsPropsTarget(expr.expression, source, target, seen, seenElements);
+  }
+  if (expr.type === "ArrayExpression") {
+    return expr.elements.some((element) => {
+      if (element === null) return false;
+      return element.type === "SpreadElement"
+        ? elementIsPropsTarget(element.argument, source, target, seen, seenElements)
+        : exprIsPropsTarget(element, source, target, seen);
+    });
+  }
+  if (expr.type === "ConditionalExpression") {
+    return (
+      elementIsPropsTarget(expr.consequent, source, target, seen, seenElements) ||
+      elementIsPropsTarget(expr.alternate, source, target, seen, seenElements)
+    );
+  }
+  if (expr.type === "LogicalExpression") {
+    return (
+      elementIsPropsTarget(expr.left, source, target, seen, seenElements) ||
+      elementIsPropsTarget(expr.right, source, target, seen, seenElements)
+    );
+  }
+  if (expr.type !== "Identifier") return false;
+  const variable = findVariable(source.getScope(expr), expr.name);
+  if (variable === null) return false;
+  if (variable === target.restParam) return true;
+  if (seenElements.has(variable)) return false;
+  seenElements.add(variable);
+  return variableHoldsPropsElements(variable, source, target, seen, seenElements);
+}
+
+function variableHoldsPropsElements(
+  variable: TsVariable,
+  source: SourceCode,
+  target: PropsWriteTarget,
+  seen: Set<TsVariable>,
+  seenElements: Set<TsVariable>,
+): boolean {
+  return (
+    variable.identifiers.some(
+      (identifier) =>
+        identifier.type === "Identifier" &&
+        identifier.typeAnnotation != null &&
+        referencesPropsElementType(identifier.typeAnnotation.typeAnnotation, source, target, seen),
+    ) ||
+    variable.defs.some(
+      (def) =>
+        def.node.type === "VariableDeclarator" &&
+        def.node.id === def.name &&
+        def.node.init !== null &&
+        elementIsPropsTarget(def.node.init, source, target, seen, seenElements),
+    ) ||
+    variable.references.some((reference) => {
+      if (!reference.isWrite()) return false;
+      const parent = parentOf(reference.identifier);
+      return (
+        parent?.type === "AssignmentExpression" &&
+        parent.left === reference.identifier &&
+        elementIsPropsTarget(parent.right, source, target, seen, seenElements)
+      );
+    })
+  );
+}
+
+/** `BoxProps`, `typeof p`, or readonly-preserving wrappers like `Partial<BoxProps>`, not lists or lookups. */
+function referencesPropsType(
+  type: ESTree.TSType,
+  source: SourceCode,
+  target: PropsWriteTarget,
+  seen: Set<TsVariable>,
+): boolean {
+  if (type.type === "TSParenthesizedType") {
+    return referencesPropsType(type.typeAnnotation, source, target, seen);
+  }
+  if (type.type === "TSUnionType" || type.type === "TSIntersectionType") {
+    return type.types.some((branch) => referencesPropsType(branch, source, target, seen));
+  }
+  if (type.type === "TSTypeQuery") {
+    if (type.exprName.type !== "Identifier") return false;
+    const variable = findVariable(source.getScope(type.exprName), type.exprName.name);
+    return variable !== null && variableIsPropsTarget(variable, source, target, seen);
+  }
+  if (type.type !== "TSTypeReference") return false;
+  if (isPropsWithChildren(type.typeName)) {
+    const wrapped = type.typeArguments?.params[0];
+    return wrapped !== undefined && referencesPropsType(wrapped, source, target, seen);
+  }
+  if (type.typeName.type !== "Identifier") return false;
+  if (target.typeNames?.has(type.typeName.name) === true) return true;
+  const wrapped = type.typeArguments?.params[0];
+  return (
+    wrapped !== undefined &&
+    PRESERVING_UTILITY_TYPES.has(type.typeName.name) &&
+    referencesPropsType(wrapped, source, target, seen)
+  );
+}
+
+/** Arrays, tuples, or records whose elements hold a tracked props contract (`RowProps[]`, `Record<string, RowProps>`). */
+function referencesPropsElementType(
+  type: ESTree.TSType,
+  source: SourceCode,
+  target: PropsWriteTarget,
+  seen: Set<TsVariable>,
+): boolean {
+  if (type.type === "TSParenthesizedType") {
+    return referencesPropsElementType(type.typeAnnotation, source, target, seen);
+  }
+  if (type.type === "TSUnionType" || type.type === "TSIntersectionType") {
+    return type.types.some((branch) => referencesPropsElementType(branch, source, target, seen));
+  }
+  if (type.type === "TSArrayType") {
+    return referencesPropsType(type.elementType, source, target, seen);
+  }
+  if (type.type === "TSTupleType") {
+    return type.elementTypes.some((element) => {
+      const member = element.type === "TSNamedTupleMember" ? element.elementType : element;
+      if (member.type === "TSOptionalType") {
+        return referencesPropsType(member.typeAnnotation, source, target, seen);
+      }
+      if (member.type === "TSRestType") {
+        return referencesPropsElementType(member.typeAnnotation, source, target, seen);
+      }
+      return referencesPropsType(member, source, target, seen);
+    });
+  }
   if (type.type !== "TSTypeReference" || type.typeName.type !== "Identifier") return false;
-  if (typeNames.has(type.typeName.name)) return true;
-  const [wrapped] = type.typeArguments?.params ?? [];
-  return type.typeName.name === "Partial" && wrapped !== undefined && namesType(wrapped, typeNames);
+  const params = type.typeArguments?.params ?? [];
+  if (type.typeName.name === "Array" || type.typeName.name === "ReadonlyArray") {
+    return params[0] !== undefined && referencesPropsType(params[0], source, target, seen);
+  }
+  if (type.typeName.name === "Record") {
+    return params[1] !== undefined && referencesPropsType(params[1], source, target, seen);
+  }
+  return false;
 }
 
 /** `document.title`, or a const made with `document.createElement(…)` or `new URL(…)`: a platform type, not a props contract. */
