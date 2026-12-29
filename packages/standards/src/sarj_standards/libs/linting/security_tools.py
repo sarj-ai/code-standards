@@ -24,12 +24,15 @@ SecurityTool = Literal["zizmor", "checkov"]
 VERSIONS: Final[Mapping[SecurityTool, str]] = MappingProxyType({"zizmor": "1.33.1", "checkov": "3.4.16"})
 TOOLS: Final[tuple[SecurityTool, ...]] = ("zizmor", "checkov")
 TERRAFORM_CHECKS: Final = ("CKV_GCP_114", "CKV_GCP_41", "CKV_GCP_95", "CKV_GCP_97")
-YAML_ONLY_CHECKS: Final = frozenset({"CKV_K8S_19", "CKV_K8S_25", "CKV_K8S_26"})
+YAML_ONLY_CHECKS: Final = frozenset({"CKV_K8S_19", "CKV_K8S_25", "CKV_K8S_26", "CKV_K8S_155", "CKV_K8S_156", "CKV_K8S_158"})
 CHECKOV_ERROR_CHECKS: Final = YAML_ONLY_CHECKS | frozenset(
     {"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_27", "CKV_K8S_39", "CKV_K8S_42", "CKV_K8S_49"}
 )
 _CHECKOV_HELP: Final = MappingProxyType(
     {
+        "CKV_K8S_155": "Remove create, update, and patch access on admission webhook configurations, or restrict it to a dedicated cluster operator with a documented skip.",
+        "CKV_K8S_156": "Remove certificatesigningrequests/approval or signers approve access so workloads cannot mint arbitrary client certificates.",
+        "CKV_K8S_158": "Remove the escalate verb on roles and clusterroles and grant only the specific permissions the workload needs.",
         "CKV_K8S_19": "Remove hostNetwork or set it to false and route traffic through pod networking and a Service.",
         "CKV_K8S_25": "Drop ALL capabilities and add back only NET_BIND_SERVICE if the container needs a low port.",
         "CKV_K8S_26": "Remove hostPort and route traffic to the pod through a Service.",
@@ -112,6 +115,60 @@ _CONTAINER_SPEC_PATHS: Final = MappingProxyType(
                 "StatefulSet",
             ),
             ("spec", "template", "spec"),
+        ),
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _RbacOperation:
+    api_groups: frozenset[str]
+    resources: frozenset[str]
+    verbs: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class _RbacEscalationSpec:
+    kinds: frozenset[str]
+    operations: tuple[_RbacOperation, ...]
+
+
+_RBAC_ESCALATION_CHECKS: Final[Mapping[str, _RbacEscalationSpec]] = MappingProxyType(
+    {
+        "CKV_K8S_155": _RbacEscalationSpec(
+            frozenset({"ClusterRole"}),
+            (
+                _RbacOperation(
+                    frozenset({"admissionregistration.k8s.io"}),
+                    frozenset({"mutatingwebhookconfigurations", "validatingwebhookconfigurations"}),
+                    frozenset({"create", "update", "patch"}),
+                ),
+            ),
+        ),
+        "CKV_K8S_156": _RbacEscalationSpec(
+            frozenset({"ClusterRole"}),
+            (
+                _RbacOperation(
+                    frozenset({"certificates.k8s.io"}),
+                    frozenset({"certificatesigningrequests/approval"}),
+                    frozenset({"update", "patch"}),
+                ),
+                _RbacOperation(
+                    frozenset({"certificates.k8s.io"}),
+                    frozenset({"signers"}),
+                    frozenset({"approve"}),
+                ),
+            ),
+        ),
+        "CKV_K8S_158": _RbacEscalationSpec(
+            frozenset({"Role", "ClusterRole"}),
+            (
+                _RbacOperation(
+                    frozenset({"rbac.authorization.k8s.io"}),
+                    frozenset({"roles", "clusterroles"}),
+                    frozenset({"escalate"}),
+                ),
+            ),
         ),
     }
 )
@@ -582,6 +639,8 @@ def _skip_kubernetes_finding(check: str, path: Path, resource: str) -> bool:
         return not any(
             _reserves_port(container) for spec in _pod_specs(path, resource) for container in _containers(spec)
         )
+    if (rbac_spec := _RBAC_ESCALATION_CHECKS.get(check)) is not None:
+        return not _grants_rbac_escalation(rbac_spec, path, resource)
     if check not in _COMPLETE_POD_CHECKS:
         return False
     documents = tuple(_named_resources(path, resource))
@@ -651,6 +710,43 @@ def _reserves_port(container: Mapping[object, object]) -> bool:
     if not is_object_list(ports):
         return False
     return any(is_object_mapping(port) and type(value := port.get("hostPort")) is int and value > 0 for port in ports)
+
+
+def _grants_rbac_escalation(spec: _RbacEscalationSpec, path: Path, resource: str) -> bool:
+    for document in _named_resources(path, resource):
+        if document.get("apiVersion") != "rbac.authorization.k8s.io/v1" or document.get("kind") not in spec.kinds:
+            continue
+        rules = document.get("rules")
+        if not is_object_list(rules):
+            continue
+        rule_mappings = tuple(rule for rule in rules if is_object_mapping(rule))
+        if all(any(_rbac_rule_allows(rule, operation) for rule in rule_mappings) for operation in spec.operations):
+            return True
+    return False
+
+
+def _rbac_rule_allows(rule: Mapping[object, object], operation: _RbacOperation) -> bool:
+    return (
+        _rbac_list_matches(rule.get("apiGroups"), operation.api_groups)
+        and _rbac_list_matches(rule.get("verbs"), operation.verbs)
+        and _rbac_resources_match(rule.get("resources"), operation.resources)
+    )
+
+
+def _rbac_list_matches(values: object, targets: frozenset[str]) -> bool:
+    return is_object_list(values) and any(
+        isinstance(value, str) and (value == "*" or value in targets) for value in values
+    )
+
+
+def _rbac_resources_match(values: object, targets: frozenset[str]) -> bool:
+    if not is_object_list(values):
+        return False
+    subresource_wildcards = frozenset(f"*/{target.split('/', 1)[1]}" for target in targets if "/" in target)
+    return any(
+        isinstance(value, str) and (value == "*" or value in targets or value in subresource_wildcards)
+        for value in values
+    )
 
 
 def _container_images(document: dict[object, object]) -> tuple[str | None, ...]:
