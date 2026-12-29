@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "cb85b08a37cb6970cf9d6d9502a81dcf7338c9c861dac2540c06039d07a5ead1",
+  "cliSha256": "391ab043102f751826fb0c31fafe73f05d85bb03af2ddef549413b7dd808db41",
   "formatterVersions": {
     "prettier": "3.10.3",
     "prettierPluginSh": "0.20.2",
@@ -50433,7 +50433,7 @@
       "show/ci": "code-standards show ci [-h] [--output OUTPUT]\n",
       "maintain": "code-standards maintain [-h] {setup,check,sync-ledger,comment-corpus,release,docs,hooks,rules,catalog,cli-reference}\n",
       "maintain/setup": "code-standards maintain setup [-h] [--check]\n",
-      "maintain/check": "code-standards maintain check [-h] [--only REPO_ONLY ...] [--commits COMMITS] [--policy-root POLICY_DEST] [--private-refs-file PRIVATE_REFS_FILE] [--quiet]\n",
+      "maintain/check": "code-standards maintain check [-h] [--only REPO_ONLY ...] [--commits COMMITS] [--policy-root POLICY_DEST] [--private-refs-file PRIVATE_REFS_FILE] [--text-file TEXT_FILES ...] [--quiet]\n",
       "maintain/sync-ledger": "code-standards maintain sync-ledger [-h] [--check]\n",
       "maintain/comment-corpus": "code-standards maintain comment-corpus [-h] ROOTS ... [--include-text PRIVATE_JSONL]\n",
       "maintain/release": "code-standards maintain release [-h] {check-tag,verify-tags,create-tags,changes,causality,lock-age,typescript,verify-wheel,status,verify-publications,publish}\n",

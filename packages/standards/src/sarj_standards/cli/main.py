@@ -136,6 +136,7 @@ class _Args:
     commits: str | None = None
     policy_dest: str | None = None
     private_refs_file: str | None = None  # sarj-noqa: SARJ541 -- Independent options for separate CLI commands.
+    text_files: list[str] = field(default_factory=list)
     quiet: bool = False
     roots: list[Path] = field(default_factory=list)
     include_text: Path | None = None
@@ -5146,6 +5147,10 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
             str | None,
             typer.Option("--private-refs-file", help="private-reference TOML outside the scanned repository"),
         ] = None,
+        text_files: Annotated[
+            list[str] | None,
+            typer.Option("--text-file", help="extra text file to scan for private references"),
+        ] = None,
         quiet: Annotated[bool, typer.Option("--quiet", help="hide finding details")] = False,
     ) -> int:
         return handler(
@@ -5157,6 +5162,7 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 commits=commits if commits is not None else None,
                 policy_dest=policy_dest if policy_dest is not None else None,
                 private_refs_file=private_refs_file if private_refs_file is not None else None,
+                text_files=list(text_files) if text_files is not None else [],
                 quiet=quiet,
             )
         )
@@ -5657,6 +5663,7 @@ def _run_repo_check(args: _Args) -> int:
         commits=args.commits,
         policy_root=_resolve_dest(args.policy_dest) if args.policy_dest else None,
         private_refs_path=Path(args.private_refs_file).resolve() if args.private_refs_file else None,
+        text_files=tuple(Path(item) for item in args.text_files),
     )
     if args.quiet:
         print("repository policy failed" if findings else "repository policy ✓")
