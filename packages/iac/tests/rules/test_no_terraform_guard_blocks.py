@@ -8,6 +8,7 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze, main
 from sarj_iac_lint.autofix import fix_source
+from sarj_iac_lint.guard_contracts import GuardContracts
 from sarj_iac_lint.rule_base import DefaultLevel, Diagnostic, RuleDocumentation
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
 
@@ -84,9 +85,8 @@ def test_reports_each_variable_validation() -> None:
     assert [finding.line for finding in _check(source)] == [3, 7]
 
 
-@pytest.mark.parametrize(
-    ("condition", "allowed"),
-    [
+def test_allows_only_closed_set_and_format_checks_of_the_variable(subtests: pytest.Subtests) -> None:
+    for condition, allowed in [
         ('contains(["off", "report", "delete"], var.mode)', True),
         ('var.mode == "off" || ("report" == var.mode)', True),
         ('can(regex("^[a-z]+$", var.mode))', True),
@@ -94,6 +94,14 @@ def test_reports_each_variable_validation() -> None:
         ("can(cidrhost(var.mode, 0))", True),
         ('var.mode == "" || can(regex("^https://[^/]+", var.mode))', True),
         ('contains(["off"], var.mode) || (can(cidrhost(var.mode, 0)))', True),
+        ('(var.mode == "off" || var.mode == "report") || var.mode == "delete"', True),
+        ('var.mode == "" || (var.mode == "off" || can(regex("^[a-z]+$", var.mode)))', True),
+        ('contains(["off", "report"], (var.mode))', True),
+        ('(var.mode) == ("off")', True),
+        ('can(regex(("^[a-z]+$"), (var.mode)))', True),
+        ("can(cidrhost((var.mode), (0)))", True),
+        ("contains([], var.mode)", False),
+        ('(var.mode == "off" || var.other == "report") || var.mode == "delete"', False),
         ('var.mode == "" || can(regex("^[a-z]+$", var.other))', False),
         ('can(regex("^[a-z]+$", var.mode)) || length(var.mode) > 3', False),
         ('can(regex("^[a-z]+$", var.mode)) && var.mode != "off"', False),
@@ -105,17 +113,15 @@ def test_reports_each_variable_validation() -> None:
         ('var.mode == null || contains(["off"], var.mode)', False),
         ("can(regex(var.pattern, var.mode))", False),
         ("length(var.mode) > 0", False),
-    ],
-)
-def test_allows_only_closed_set_and_format_checks_of_the_variable(condition: str, *, allowed: bool) -> None:
-    source = f'variable "mode" {{\n  type = string\n  validation {{\n    condition = {condition}\n    error_message = "Use a supported mode."\n  }}\n}}\n'
+    ]:
+        with subtests.test(condition=condition, allowed=allowed):
+            source = f'variable "mode" {{\n  type = string\n  validation {{\n    condition = {condition}\n    error_message = "Use a supported mode."\n  }}\n}}\n'
 
-    assert len(_check(source)) == (0 if allowed else 1)
+            assert len(_check(source)) == (0 if allowed else 1)
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_preserves_branching_provider_payloads_and_native_protection(subtests: pytest.Subtests) -> None:
+    for source in [
         'variable "ready" { type = bool }\n',
         'resource "example_service" "app" {\n  count = var.enabled ? 1 : 0\n}\n',
         'resource "example_service" "app" {\n  for_each = var.enabled ? var.services : {}\n}\n',
@@ -132,15 +138,15 @@ def test_allows_only_closed_set_and_format_checks_of_the_variable(condition: str
         '# check "ready" { assert { condition = true } }\n',
         '/* variable "ready" { validation { condition = true } } */\n',
         'resource "example_service" "app" { lifecycle { precondition "provider_label" {} } }\n',
-    ],
-)
-def test_preserves_branching_provider_payloads_and_native_protection(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
-@pytest.mark.parametrize("name", ["main.tftest.hcl", "terragrunt.hcl", "main.tf.json", "main.yaml"])
-def test_other_dialects_are_outside_the_rule(name: str) -> None:
-    assert NoTerraformGuardBlocks().check(Path(name), 'check "ready" { assert { condition = true } }\n') == []
+def test_other_dialects_are_outside_the_rule(subtests: pytest.Subtests) -> None:
+    for name in ["main.tftest.hcl", "terragrunt.hcl", "main.tf.json", "main.yaml"]:
+        with subtests.test(name=name):
+            assert NoTerraformGuardBlocks().check(Path(name), 'check "ready" { assert { condition = true } }\n') == []
 
 
 @pytest.mark.parametrize(
@@ -201,6 +207,21 @@ def test_suppressing_the_broad_ban_does_not_suppress_a_narrower_rule(
     assert [
         finding.code for finding in analyze([NoTerraformGuardBlocks.id, "no-redundant-variable-validation"], [path])
     ] == ["SARJ209"]
+
+
+def test_unsuppressible_contracted_ban_still_deduplicates_narrower_rules(tmp_path: Path) -> None:
+    path = tmp_path / "main.tf"
+    path.write_text(
+        f'variable "value" {{\n  type = string\n  validation {{ # sarj-noqa: {NoTerraformGuardBlocks.code} -- ignored under contracts\n    condition = can(tostring(var.value))\n    error_message = "Require a string."\n  }}\n}}\n'
+    )
+    contracts = GuardContracts(root=tmp_path, entries=frozenset())
+
+    assert [
+        finding.code
+        for finding in analyze(
+            [NoTerraformGuardBlocks.id, "no-redundant-variable-validation"], [path], guard_contracts=contracts
+        )
+    ] == [NoTerraformGuardBlocks.code]
 
 
 def test_promoted_ban_deduplicates_fake_resource_guards_and_retains_other_expression_checks(
