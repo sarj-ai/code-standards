@@ -47723,7 +47723,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-narrow-one-to-one-table": {
-      "sourceSha256": "0b46d08c35ed2d70b16f0b6f610e46057f7b3c1662745421a048182c7511196e",
+      "sourceSha256": "36d6b9707b6be3bf8dcf24c79394e726237bfed186f35109c6d6b61f7f7ea0c2",
       "examples": [
         {
           "expectedCount": 0,

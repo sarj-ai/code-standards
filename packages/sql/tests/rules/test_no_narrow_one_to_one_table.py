@@ -36,6 +36,7 @@ def test_reports_small_values_kept_one_to_one_with_a_parent(body: str, stored: s
     assert (finding.code, finding.line, finding.severity) == ("SARJ149", 2, DefaultLevel.WARNING)
     assert stored in finding.message
     assert "nullable columns on `invoice`" in finding.message
+    assert "[[exclude.overrides]]" in finding.message
 
 
 @pytest.mark.parametrize(

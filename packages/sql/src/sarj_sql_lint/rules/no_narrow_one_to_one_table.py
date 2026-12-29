@@ -56,8 +56,9 @@ class NoNarrowOneToOneTable(Rule):
         remediation=(
             "Add the values as nullable columns on the parent table. Keep the separate table only when the parent "
             "row must not be written or read with it, such as a busy or replicated parent, different access or "
-            "different retention, and say so in an exact SARJ149 suppression. For an already-applied migration, "
-            "leave it unchanged and move the values in forward migrations."
+            "different retention, and give that reason in an [[exclude.overrides]] entry in .sarj-standards.toml, because "
+            "SARJ128 rejects inline sarj-noqa in migrations. For an already-applied migration, leave it unchanged and "
+            "move the values in forward migrations."
         ),
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
@@ -124,8 +125,8 @@ class NoNarrowOneToOneTable(Rule):
                     code=self.code,
                     message=(
                         f"New table `{relation_name(fact.table)}` stores only {names} for each `{parent}` row. Use "
-                        f"nullable columns on `{parent}` instead, or say in an exact SARJ149 suppression why its rows "
-                        "cannot hold them."
+                        f"nullable columns on `{parent}` instead, or give the reason its rows cannot hold them in an "
+                        "[[exclude.overrides]] entry in .sarj-standards.toml."
                     ),
                     severity=DefaultLevel.WARNING,
                 )
