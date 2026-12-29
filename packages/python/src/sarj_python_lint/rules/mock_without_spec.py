@@ -92,11 +92,57 @@ _CANNED_RESULT_KEYWORDS = frozenset({"return_value", "side_effect"})
 
 _PYTEST_MOCK_FIXTURES = frozenset({"mocker", "class_mocker", "module_mocker", "package_mocker", "session_mocker"})
 
+_EXCEPTION_NAMES = frozenset(
+    {
+        "BaseExceptionGroup",
+        "ExceptionGroup",
+        "GeneratorExit",
+        "KeyboardInterrupt",
+        "StopAsyncIteration",
+        "StopIteration",
+        "SystemExit",
+    }
+)
+_EXCEPTION_SUFFIXES = ("Error", "Exception", "Warning")
+_ITERABLE_FACTORIES = frozenset({"iter", "list", "tuple", "set", "dict"})
+_NON_CALLABLE_SIDE_EFFECT_NODES = (
+    ast.Constant,
+    ast.List,
+    ast.Tuple,
+    ast.Set,
+    ast.Dict,
+    ast.ListComp,
+    ast.SetComp,
+    ast.DictComp,
+    ast.GeneratorExp,
+)
+
 type _ScopedName = tuple[int, str]
 
 
-def _diagnostic_message(label: str) -> str:
+def _diagnostic_message(label: str, call: ast.Call) -> str:
     if label.startswith("patch"):
+        has_new_callable = _has_new_callable(call)
+        has_class_callable_side_effect = _is_class_patch_with_callable_side_effect(call, label)
+        if has_new_callable and has_class_callable_side_effect:
+            return (
+                f"`{label}` on a class with `new_callable=` and `side_effect=` generates an unrestricted replacement. "
+                "Add `spec=True` or `spec_set=True` (without `assert_*_with` on instance methods), replace "
+                "`new_callable=` with `autospec=True` (updating `side_effect` to accept `self` for instance methods), "
+                "or pass a `new=` replacement matching the class binding instead of mock kwargs."
+            )
+        if has_new_callable:
+            return (
+                f"`{label}` with `new_callable=` generates an unrestricted replacement. Add `spec=True` or "
+                "`spec_set=True`, replace `new_callable=` with `autospec=True` (when the target itself is the right "
+                "callable type), or pass a concrete `new=` replacement instead of mock kwargs."
+            )
+        if has_class_callable_side_effect:
+            return (
+                f"`{label}` on a class with `side_effect=` generates an unrestricted replacement. Use `autospec=True` "
+                "(updating `side_effect` to accept `self` for instance methods), use `spec=True` for instance methods "
+                "without `assert_*_with`, or replace `side_effect=` with a `new=` callable matching the class binding."
+            )
         return (
             f"`{label}` generates an unrestricted replacement. Use `autospec=True` or `spec=True`, or pass a "
             "concrete `new=` replacement."
@@ -207,7 +253,7 @@ class MockWithoutSpec(Rule):
                 line=node.lineno,
                 col=node.col_offset + 1,
                 code=self.code,
-                message=_diagnostic_message(label),
+                message=_diagnostic_message(label, node),
                 severity=Severity.ERROR,
             )
             for node, label in _unspecced_calls(
@@ -767,3 +813,80 @@ def _render_callee(func: ast.expr, symbol: str) -> str:
     if isinstance(func, ast.Attribute) and func.attr == "object":
         return f"{symbol}.object"
     return symbol
+
+
+def _has_new_callable(call: ast.Call) -> bool:
+    value = _keyword_value(call, "new_callable")
+    return value is not None and not (isinstance(value, ast.Constant) and value.value is None)
+
+
+def _is_class_patch_with_callable_side_effect(call: ast.Call, label: str) -> bool:
+    side_effect = _keyword_value(call, "side_effect")
+    if side_effect is None or _is_non_callable_side_effect(side_effect):
+        return False
+    return _targets_class_attribute(call, label)
+
+
+def _is_non_callable_side_effect(expr: ast.expr) -> bool:
+    if isinstance(expr, _NON_CALLABLE_SIDE_EFFECT_NODES):
+        return True
+    if isinstance(expr, ast.Call):
+        if isinstance(expr.func, ast.Name) and expr.func.id in _ITERABLE_FACTORIES:
+            return True
+        callee = _terminal_name(expr.func)
+        return callee is not None and _looks_like_exception_name(callee)
+    name = _terminal_name(expr)
+    return name is not None and _looks_like_exception_name(name)
+
+
+def _looks_like_exception_name(name: str) -> bool:
+    return name in _EXCEPTION_NAMES or (bool(name) and name[0].isupper() and name.endswith(_EXCEPTION_SUFFIXES))
+
+
+def _targets_class_attribute(call: ast.Call, label: str) -> bool:
+    if (target := _patch_target(call)) is None:
+        return False
+    if label == "patch.object":
+        if isinstance(target, ast.Call) and isinstance(target.func, ast.Name) and target.func.id == "type":
+            return True
+        name = _terminal_name(target)
+        return name is not None and (name == "__class__" or _looks_like_class_name(name))
+    if label == "patch":
+        return _patch_string_targets_class(target)
+    return False
+
+
+def _patch_target(call: ast.Call) -> ast.expr | None:
+    if call.args:
+        return call.args[0]
+    return _keyword_value(call, "target")
+
+
+def _patch_string_targets_class(target: ast.expr) -> bool:
+    match target:
+        case ast.Constant(value=str() as text):
+            pass
+        case ast.JoinedStr(values=[*_, ast.Constant(value=str() as text)]):
+            pass
+        case ast.BinOp(op=ast.Add(), right=ast.Constant(value=str() as text)):
+            pass
+        case _:
+            return False
+    owner, sep, attr = text.rpartition(".")
+    if not sep or not attr or "." not in owner:
+        return False
+    return _looks_like_class_name(owner.rsplit(".", 1)[-1])
+
+
+def _terminal_name(expr: ast.expr) -> str | None:
+    match expr:
+        case ast.Name(id=name):
+            return name
+        case ast.Attribute(attr=name):
+            return name
+        case _:
+            return None
+
+
+def _keyword_value(call: ast.Call, name: str) -> ast.expr | None:
+    return next((keyword.value for keyword in call.keywords if keyword.arg == name), None)

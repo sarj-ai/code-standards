@@ -1033,3 +1033,152 @@ def test_thing():
     assert patch("a.b")
 """
     assert _check(src) == []
+
+
+_DEFAULT_PATCH_MESSAGE = (
+    "`patch` generates an unrestricted replacement. Use `autospec=True` or `spec=True`, or pass a "
+    "concrete `new=` replacement."
+)
+_DEFAULT_PATCH_OBJECT_MESSAGE = (
+    "`patch.object` generates an unrestricted replacement. Use `autospec=True` or `spec=True`, or pass a "
+    "concrete `new=` replacement."
+)
+
+
+def test_patch_with_new_callable_advises_spec_or_replacing_new_callable(subtests: pytest.Subtests) -> None:
+    cases = (
+        ('patch("asyncio.sleep", new_callable=AsyncMock)', "patch"),
+        ('patch("asyncio.sleep", new_callable=MagicMock)', "patch"),
+        ('patch("asyncio.sleep", new_callable=Mock)', "patch"),
+        ('patch("asyncio.sleep", new_callable=AsyncMock, return_value=None)', "patch"),
+        ('patch.object(Service, "run", new_callable=AsyncMock)', "patch.object"),
+        ('mocker.patch("asyncio.sleep", new_callable=AsyncMock)', "patch"),
+        ('mocker.patch.object(Service, "run", new_callable=MagicMock)', "patch.object"),
+    )
+    for call, expected_label in cases:
+        with subtests.test(call=call):
+            src = f"""
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
+
+def test_pause(mocker):
+    with {call}:
+        pass
+"""
+            [diag] = _check(src)
+            assert diag.message == (
+                f"`{expected_label}` with `new_callable=` generates an unrestricted replacement. Add `spec=True` or "
+                "`spec_set=True`, replace `new_callable=` with `autospec=True` (when the target itself is the right "
+                "callable type), or pass a concrete `new=` replacement instead of mock kwargs."
+            )
+
+
+def test_patch_with_new_callable_none_keeps_default_message() -> None:
+    src = """
+from unittest.mock import patch
+
+def test_pause():
+    with patch("asyncio.sleep", new_callable=None):
+        pass
+"""
+    [diag] = _check(src)
+    assert diag.message == _DEFAULT_PATCH_MESSAGE
+
+
+def test_class_patch_with_callable_side_effect_warns_against_autospec_self_binding(
+    subtests: pytest.Subtests,
+) -> None:
+    cases = (
+        ('patch.object(Reader, "read", side_effect=_respond)', "patch.object"),
+        ('patch.object(mod.Reader, "read", side_effect=_respond)', "patch.object"),
+        ('patch.object(target=Reader, attribute="read", side_effect=_respond)', "patch.object"),
+        ('patch.object(type(reader), "read", side_effect=_respond)', "patch.object"),
+        ('patch.object(reader.__class__, "read", side_effect=_respond)', "patch.object"),
+        ('patch.object(Reader, "read", side_effect=lambda index: index + 1)', "patch.object"),
+        ('patch.object(Reader, "read", side_effect=helper.respond)', "patch.object"),
+        ('patch.object(Reader, "read", side_effect=make_responder())', "patch.object"),
+        ('patch("httpx.HTTPTransport.handle_request", side_effect=respond)', "patch"),
+        ('patch(target="httpx.HTTPTransport.handle_request", side_effect=respond)', "patch"),
+        ('patch(f"{_MOD}.Reader.read", side_effect=_respond)', "patch"),
+        ('patch(_MOD + ".Reader.read", side_effect=_respond)', "patch"),
+        ('mocker.patch.object(Reader, "read", side_effect=_respond)', "patch.object"),
+        ('mocker.patch("httpx.HTTPTransport.handle_request", side_effect=respond)', "patch"),
+    )
+    for call, expected_label in cases:
+        with subtests.test(call=call):
+            src = f"""
+from unittest.mock import patch
+
+def test_read(mocker, reader):
+    with {call}:
+        pass
+"""
+            [diag] = _check(src)
+            assert diag.message == (
+                f"`{expected_label}` on a class with `side_effect=` generates an unrestricted replacement. Use "
+                "`autospec=True` (updating `side_effect` to accept `self` for instance methods), use `spec=True` for "
+                "instance methods without `assert_*_with`, or replace `side_effect=` with a `new=` callable matching "
+                "the class binding."
+            )
+
+
+def test_class_patch_with_both_new_callable_and_callable_side_effect_gives_combined_advice() -> None:
+    src = """
+from unittest.mock import AsyncMock, patch
+
+def test_read():
+    with patch.object(Reader, "read", new_callable=AsyncMock, side_effect=_respond):
+        pass
+"""
+    [diag] = _check(src)
+    assert diag.message == (
+        "`patch.object` on a class with `new_callable=` and `side_effect=` generates an unrestricted replacement. "
+        "Add `spec=True` or `spec_set=True` (without `assert_*_with` on instance methods), replace `new_callable=` "
+        "with `autospec=True` (updating `side_effect` to accept `self` for instance methods), or pass a `new=` "
+        "replacement matching the class binding instead of mock kwargs."
+    )
+
+
+def test_non_class_or_non_callable_side_effect_patches_keep_default_message(subtests: pytest.Subtests) -> None:
+    cases = (
+        ('patch.object(reader, "read", side_effect=_respond)', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(self.reader, "read", side_effect=_respond)', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader(), "read", side_effect=_respond)', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader, "read")', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader, "read", return_value=1)', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader, "read", side_effect=None)', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader, "read", side_effect=[1, 2])', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader, "read", side_effect=(1, 2))', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader, "read", side_effect={1, 2})', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader, "read", side_effect={"a": 1})', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader, "read", side_effect=iter([1, 2]))', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader, "read", side_effect=AssertionError("boom"))', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader, "read", side_effect=httpx.ConnectError("boom"))', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader, "read", side_effect=ValueError)', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch.object(Reader, "read", side_effect=StopIteration)', _DEFAULT_PATCH_OBJECT_MESSAGE),
+        ('patch("pkg.module.func", side_effect=_respond)', _DEFAULT_PATCH_MESSAGE),
+        ('patch("pkg.module.Reader", side_effect=make_reader)', _DEFAULT_PATCH_MESSAGE),
+        ('patch("PIL.open", side_effect=_respond)', _DEFAULT_PATCH_MESSAGE),
+        ('patch("IPython.embed", side_effect=_respond)', _DEFAULT_PATCH_MESSAGE),
+        ('patch("Reader", side_effect=_respond)', _DEFAULT_PATCH_MESSAGE),
+        ('patch("Reader.", side_effect=_respond)', _DEFAULT_PATCH_MESSAGE),
+        ('patch(f"{_MOD}.module.func", side_effect=_respond)', _DEFAULT_PATCH_MESSAGE),
+        ('patch(f"{_MOD}Something.read", side_effect=_respond)', _DEFAULT_PATCH_MESSAGE),
+        ('patch(_MOD + ".module.func", side_effect=_respond)', _DEFAULT_PATCH_MESSAGE),
+        ('patch(_MOD + "Something.read", side_effect=_respond)', _DEFAULT_PATCH_MESSAGE),
+        ('patch("httpx.HTTPTransport.handle_request")', _DEFAULT_PATCH_MESSAGE),
+        (
+            'patch("httpx.HTTPTransport.handle_request", side_effect=AssertionError("No real HTTP transport."))',
+            _DEFAULT_PATCH_MESSAGE,
+        ),
+    )
+    for call, expected_message in cases:
+        with subtests.test(call=call):
+            src = f"""
+from unittest.mock import patch
+
+def test_read(self, reader):
+    with {call}:
+        pass
+"""
+            [diag] = _check(src)
+            assert diag.message == expected_message
