@@ -62,7 +62,7 @@ def _joined_sql_value(node: ast.JoinedStr | ast.TemplateStr, *, interpolation_pl
     for value in node.values:
         if isinstance(value, ast.Constant) and isinstance(value.value, str):
             pieces.append(value.value)
-        elif isinstance(value, ast.Interpolation) and not _splices_sql(value):
+        elif isinstance(value, ast.Interpolation) and not splices_sql(value):
             pieces.append(_BOUND_VALUE)
         elif isinstance(value, ast.FormattedValue | ast.Interpolation):
             if interpolation_placeholder is None:
@@ -73,7 +73,7 @@ def _joined_sql_value(node: ast.JoinedStr | ast.TemplateStr, *, interpolation_pl
     return "".join(pieces)
 
 
-def _splices_sql(interpolation: ast.Interpolation) -> bool:
+def splices_sql(interpolation: ast.Interpolation) -> bool:
     match interpolation.format_spec:
         case None | ast.JoinedStr(values=[] | [ast.Constant(value="s" | "b" | "t")]):
             return False
@@ -90,7 +90,7 @@ def template_parameters(query: ast.expr) -> ast.Tuple | None:
             part.value
             for template in templates
             for part in template.values
-            if isinstance(part, ast.Interpolation) and not _splices_sql(part)
+            if isinstance(part, ast.Interpolation) and not splices_sql(part)
         ],
         ctx=ast.Load(),
     )
@@ -104,7 +104,7 @@ def spliced_sql(query: ast.expr) -> list[ast.expr]:
         part.value
         for template in templates
         for part in template.values
-        if isinstance(part, ast.Interpolation) and _splices_sql(part)
+        if isinstance(part, ast.Interpolation) and splices_sql(part)
     ]
 
 

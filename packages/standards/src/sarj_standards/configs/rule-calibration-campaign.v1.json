@@ -1229,6 +1229,14 @@
       "outcome": "Kept SARJ084, no-copied-inherited-docstring, and its alias; staged it as warning; limited resolution to one fully resolved local base; invalidated local base and alias bindings on imports and reassignment; abstained on multiple inheritance instead of guessing C3; excluded decorated methods; compared exact cleaned content without erasing internal formatting or punctuation; and rewrote UI guidance to disclose direct __doc__ behavior and preserve override-specific public documentation."
     },
     {
+      "task": "rule-audit/python/no-copied-time-condition",
+      "family": "python",
+      "ruleId": "no-copied-time-condition",
+      "state": "pending",
+      "evidence": "On 4,414 Python files of one consumer the rule reports 4 findings in 3 modules, all read and all true. Seven sampled earlier revisions add 2 modules, both true: two claim queries, and a read and a claim, that each spelled out the same limit. A first version also reported 4 assignments such as SET updated_at = GREATEST(NOW(), updated_at + ...), which are not conditions; SET assignments are now excluded and tested. About 21,400 installed third-party files, few of which hold SQL, yield no findings and no crash.",
+      "outcome": "Ship SARJ830 at WARNING without autofix. Compare conditions only after every column is tied to one table, and stay silent on positional values and str.format fields."
+    },
+    {
       "task": "rule-audit/python/no-correlated-conditional-arguments",
       "family": "python",
       "ruleId": "no-correlated-conditional-arguments",

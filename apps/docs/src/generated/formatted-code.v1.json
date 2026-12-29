@@ -25452,6 +25452,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-copied-time-condition": {
+      "sourceSha256": "e46584612e599878f4a1cbc8aca2d7109f173658fa8307cfa476fc71e679e1af",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/job_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass JobStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def count_due(self, lease) -> int:\n        async with self._pool.connection() as conn:\n            rows = await conn.execute(\n                \"\"\"\n                SELECT id FROM job\n                WHERE claimed_at IS NULL OR claimed_at < NOW() - %(lease)s\n                \"\"\",\n                {\"lease\": lease},\n            )\n            return rows.rowcount\n\n    async def claim_due(self, lease) -> None:\n        async with self._pool.connection() as conn:\n            await conn.execute(\n                \"\"\"\n                UPDATE job SET claimed_at = NOW()\n                WHERE claimed_at IS NULL OR claimed_at < NOW() - %(lease)s\n                \"\"\",\n                {\"lease\": lease},\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/job_store.py",
+          "id": "listed-and-claimed",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two queries decide separately which rows are due"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/job_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n_LEASE = 60\n_IS_DUE = t\"(job.claimed_at IS NULL OR job.claimed_at < NOW() - make_interval(secs => {_LEASE}))\"\n\n\nclass JobStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def count_due(self) -> int:\n        async with self._pool.connection() as conn:\n            return (\n                await conn.execute(t\"SELECT id FROM job WHERE {_IS_DUE:q}\")\n            ).rowcount\n\n    async def claim_due(self) -> None:\n        async with self._pool.connection() as conn:\n            await conn.execute(t\"UPDATE job SET claimed_at = NOW() WHERE {_IS_DUE:q}\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/job_store.py",
+          "id": "shared-condition",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Both queries use one condition"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-correlated-conditional-arguments": {
       "sourceSha256": "24d068f8cd53fe37fa16b13fd6e526ee64b997e02655c8ed8e01abcf1f6c9b52",
       "examples": [
