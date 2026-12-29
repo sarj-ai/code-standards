@@ -1070,7 +1070,7 @@
       "level": "warn"
     },
     "@sarj/no-server-data-in-handler": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-three-deep-conditional": {
       "level": "warn"

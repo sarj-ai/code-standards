@@ -7,7 +7,7 @@ const PACKAGE = {
 } as const;
 
 export const NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Let a handler store what was selected and load the server data for it with a query.",
   rationale:
     "A click handler that reads server data into state needs to track loading, errors and request order. Without an ordering guard a late answer can replace the current one.",

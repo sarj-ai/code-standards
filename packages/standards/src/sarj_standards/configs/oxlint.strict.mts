@@ -1213,7 +1213,7 @@ const RULES = {
   "@sarj/no-async-tail-recursion": "warn",
   "@sarj/prefer-await-using": "warn",
   "@sarj/no-server-data-in-effect": "warn",
-  "@sarj/no-server-data-in-handler": "warn",
+  "@sarj/no-server-data-in-handler": "error",
   "@sarj/no-unreleased-object-url-state": "error",
   "@sarj/no-mirroring-query-data-in-state": "error",
   "@sarj/no-raw-history-search-manipulation": "warn",

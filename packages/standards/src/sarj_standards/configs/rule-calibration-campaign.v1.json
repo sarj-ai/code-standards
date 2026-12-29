@@ -5933,9 +5933,9 @@
       "task": "rule-audit/typescript/no-server-data-in-handler",
       "family": "typescript",
       "ruleId": "no-server-data-in-handler",
-      "state": "pending",
-      "evidence": "Three product repositories hold 6 findings, all read: each handler reads server data into state and keeps its loading, error or request order by hand. One of them, a check before a removal, needs a query that never shows an old answer, which the message says. An earlier version that also reported lists edited later had 42 findings in ten open source applications; 32 were read, and one was wrong, a secret that is revealed once and must not be cached.",
-      "outcome": "Introduce at WARNING without a fixer, because the query key and the enabled condition need the author. Promotion to error follows once the consumers are clean. Snapshots, paid reads and wizard steps remain known false positives; useReducer, setters of another component and loading states without a telling name remain known false negatives."
+      "state": "complete",
+      "evidence": "Initial audit found 6 real sites across consumer repositories, all migrated to private queries with tests. Follow-up scan at @sarj/eslint-plugin 19.287.0 across six consumer TypeScript roots (4,320 + 544 + 379 + 402 + 2,011 + 22,907 = 30,563 files) and this repository including apps/docs (1,204 + 69 = 1,273 files) found 0 warnings, 0 errors, 0 baseline rows, and 0 inline suppressions.",
+      "outcome": "Promote @sarj/no-server-data-in-handler from WARNING to ERROR without a fixer, because the query key and enabled condition need the author. Detection, wording, and scope remain unchanged; snapshots, paid reads, wizard steps, useReducer, setters of another component, and unnamed loading states remain documented boundaries."
     },
     {
       "task": "rule-audit/typescript/no-server-env-in-client-component",
