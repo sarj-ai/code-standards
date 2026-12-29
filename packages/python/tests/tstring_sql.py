@@ -71,6 +71,10 @@ class _SplicedSql(ast.NodeTransformer):
     def visit_JoinedStr(self, node: ast.JoinedStr) -> ast.AST:
         return node
 
+    @override
+    def visit_TemplateStr(self, node: ast.TemplateStr) -> ast.AST:
+        return node
+
     def _composed(self, text: str) -> ast.Call | None:
         spliced = text
         for keyword, splice in self.splices:

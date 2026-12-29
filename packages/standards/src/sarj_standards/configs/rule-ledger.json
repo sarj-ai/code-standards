@@ -89,6 +89,7 @@
       "no-contradictory-type-guard",
       "no-copied-enum-members",
       "no-copied-inherited-docstring",
+      "no-copied-time-condition",
       "no-correlated-conditional-arguments",
       "no-cors-wildcard-with-credentials",
       "no-create-verb-in-post-path",
@@ -1378,7 +1379,8 @@
       "SARJ826",
       "SARJ827",
       "SARJ828",
-      "SARJ829"
+      "SARJ829",
+      "SARJ830"
     ],
     "sql": [
       "SARJ101",

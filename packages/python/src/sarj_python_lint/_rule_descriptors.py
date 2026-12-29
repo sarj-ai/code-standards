@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-copied-time-condition"),
+        module="sarj_python_lint.rules.no_copied_time_condition",
+        class_name="NoCopiedTimeCondition",
+        code="SARJ830",
+        description="Write a time condition that several queries share once.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-raise-in-result-function"),
         module="sarj_python_lint.rules.no_raise_in_result_function",
         class_name="NoRaiseInResultFunction",
