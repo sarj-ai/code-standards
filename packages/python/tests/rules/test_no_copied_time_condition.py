@@ -115,6 +115,10 @@ def test_stays_silent_when_the_condition_is_not_the_same_or_not_certain(subtests
             _sql("SELECT id FROM job WHERE claimed_at IS NULL OR claimed_at < NOW() - {lease}"),
             _sql("UPDATE job SET seen = TRUE WHERE claimed_at IS NULL OR claimed_at < NOW() - {lease}"),
         ),
+        "quoted-f-string-value": (
+            "f\"SELECT id FROM job WHERE claimed_at IS NULL OR claimed_at < NOW() - INTERVAL '{LEASE} s'\"",
+            "f\"SELECT id FROM job WHERE claimed_at IS NULL OR claimed_at < NOW() - INTERVAL '{GRACE} s'\"",
+        ),
         "shared-fragment": (
             't"SELECT id FROM job WHERE {_IS_DUE:q}"',
             't"UPDATE job SET claimed_at = NOW() WHERE {_IS_DUE:q}"',

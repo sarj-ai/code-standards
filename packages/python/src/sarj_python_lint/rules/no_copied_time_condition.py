@@ -257,7 +257,7 @@ def _comparable(condition: exp.Expr) -> str | None:
         or len(_columns(condition)) < _MIN_COLUMN_USES
         or condition.find(exp.Query) is not None
         or any(sql_child(value, "this") is None for value in condition.find_all(exp.Placeholder))
-        or any(_UNKNOWN_SQL in identifier.name for identifier in condition.find_all(exp.Identifier))
+        or _UNKNOWN_SQL in condition.sql(dialect="postgres", comments=False)
     ):
         return None
     tables = [_table_of(column) for column in _columns(condition)]
