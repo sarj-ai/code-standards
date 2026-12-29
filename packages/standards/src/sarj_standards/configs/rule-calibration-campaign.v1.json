@@ -4253,6 +4253,14 @@
       "outcome": "Retain the explicitly requested ERROR policy without autofix. Move invariants into SQL constraints and retain executable runner/dialect directives. COMMENT ON NULL and empty-string cleanup remain valid. Further independent corpus and migration-tool compatibility calibration remains pending."
     },
     {
+      "task": "rule-audit/sql/no-narrow-one-to-one-table",
+      "family": "sql",
+      "ruleId": "no-narrow-one-to-one-table",
+      "state": "pending",
+      "evidence": "All 6 findings across 610 SQL files of the largest consumer were inspected. 3 are true: two yes/no markers and one who-and-when pair that callers join to, or read right after, the parent row. 2 are the same assignment table created twice, which could be columns but is a fair design choice. 1 is a wrong suggestion, because the parent is a busy replicated table that the separate row avoids updating. The other one-to-one tables there hold JSON, text, arrays or more than two values and stay silent. A second repository with 45 SQL files and 4 migrations from open pull requests have no findings.",
+      "outcome": "Warn on CREATE TABLE only and without autofix. SQL cannot show write rate, access or retention, so the message asks for columns on the parent or a repository exception that gives the reason."
+    },
+    {
       "task": "rule-audit/sql/no-noop-migration-down",
       "family": "sql",
       "ruleId": "no-noop-migration-down",
