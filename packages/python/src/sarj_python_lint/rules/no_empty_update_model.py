@@ -66,7 +66,7 @@ class NonEmptyUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _require_change(self) -> Self:
-        if all(value is MISSING for _, value in self):
+        if all(value is MISSING for value in dict[str, object](self).values()):
             raise ValueError("Set at least one field")
         return self
 
