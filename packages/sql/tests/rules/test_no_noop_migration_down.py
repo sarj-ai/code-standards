@@ -167,3 +167,33 @@ def test_long_comment_between_body_and_terminator_keeps_noop_mixed_section(rule:
     comment = "explanation " * 100
     source = f"{UP}-- migrate:down\nDO $$BEGIN NULL; END$$ /* {comment} */; SELECT 1;\n"
     assert len(rule.check(MIGRATION, source)) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "DO $$ BEGIN NULL; END; $$; SELECT 1;",
+        "SET LOCAL lock_timeout = '5s'; DO $$ BEGIN NULL; END; $$;",
+        "SET LOCAL lock_timeout = '5s'; DO $$ BEGIN NULL; END; $$",
+        "DO $$ BEGIN NULL; END; $$ LANGUAGE plpgsql; SELECT 1;",
+        "DO $$ BEGIN RETURN; END; $$;",
+        "DO $$ BEGIN NULL; RETURN; END; $$; SELECT 1;",
+    ],
+)
+def test_reports_mixed_do_semicolons_and_return_blocks(body: str, rule: NoNoopMigrationDown) -> None:
+    [finding] = rule.check(MIGRATION, f"{UP}-- migrate:down\n{body}")
+    assert finding.code == "SARJ127"
+    assert finding.line == 3
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "DO $$ BEGIN NULL; END; $$; DROP TABLE work;",
+        "DO $$ BEGIN RETURN 1; END; $$;",
+        "SELECT 1,;",
+        "DO $$ BEGIN NULL; END; $$; /* unclosed",
+    ],
+)
+def test_preserves_substantive_or_invalid_mixed_do_blocks(body: str, rule: NoNoopMigrationDown) -> None:
+    assert rule.check(MIGRATION, f"{UP}-- migrate:down\n{body}") == []
