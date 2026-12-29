@@ -138,11 +138,10 @@ def test_leaves_literal_comparisons_to_ruff(expr: str):
     assert _count(f"def test_x():\n    assert {expr}\n") == 0, expr
 
 
-def test_leaves_unittest_assertions_to_ruff():
+def test_leaves_other_unittest_assertions_to_ruff():
     src = (
         "class TestThing(TestCase):\n"
         "    def test_x(self):\n"
-        "        self.assertTrue(True)\n"
         "        self.assertFalse(False)\n"
         "        self.assertEqual(1, 1)\n"
         '        self.assertIs("a", "a")\n'
@@ -150,11 +149,10 @@ def test_leaves_unittest_assertions_to_ruff():
     assert _count(src) == 0
 
 
-def test_leaves_unittest_literal_variants_and_legacy_alias_to_ruff():
+def test_leaves_unittest_falsy_and_literal_equality_variants_to_ruff():
     src = (
         "class TestThing(TestCase):\n"
         "    def test_x(self):\n"
-        "        self.assertTrue([value])\n"
         "        self.assertFalse(0)\n"
         "        self.assertFalse([])\n"
         "        self.assertEquals(-1, -1)\n"
@@ -254,9 +252,9 @@ def test_the_construction_shapes_stay_sarj064s():
 # Negative: self-comparison of a real value.
 
 
-@pytest.mark.parametrize("expr", ["i == i", "x is x", "obj == obj", "self.value == self.value"])
+@pytest.mark.parametrize("expr", ["i == i", "x is x", "obj == obj", "self.value is self.value"])
 def test_ignores_identifier_self_comparison(expr: str):
-    assert _count(f"def test_x(i, x, obj):\n    assert {expr}\n") == 0, expr
+    assert _count(f"def test_x(i, x, obj, self):\n    assert {expr}\n") == 0, expr
 
 
 @pytest.mark.parametrize("expr", ["hash(o) == hash(o)", "f(1) == f(1)", "parse('a') is parse('a')"])
@@ -279,9 +277,11 @@ def test_ignores_identical_containers_that_contain_runtime_values(expr: str):
     assert _count(f"def test_x(value):\n    assert {expr}\n") == 0, expr
 
 
-def test_ignores_unittest_self_comparison_of_a_value():
+def test_flags_unittest_self_comparison_of_a_name():
     src = "class TestThing(TestCase):\n    def test_x(self, i):\n        self.assertEqual(i, i)\n"
-    assert _count(src) == 0
+    diags = _check(src)
+    assert [(d.code, d.line) for d in diags] == [("SARJ057", 3)]
+    assert "`i` is compared with itself" in diags[0].message
 
 
 # Negative: the carve-outs.
@@ -611,3 +611,445 @@ def test_tracks_only_proven_local_setup_assertions(body: str, lines: list[int]) 
 @pytest.mark.parametrize("name", ["src/service.py", "tests/conftest.py"])
 def test_local_scalar_tracking_is_test_only(name: str) -> None:
     assert _check("def test_result():\n    ready = True\n    assert ready\n", name) == []
+
+
+@pytest.mark.parametrize(
+    "else_stmt",
+    [
+        pytest.param("assert False", id="assert-false"),
+        pytest.param('pytest.fail("expected error")', id="pytest-fail"),
+        pytest.param('self.fail("expected error")', id="unittest-fail"),
+        pytest.param("raise AssertionError('expected error')", id="raise"),
+    ],
+)
+def test_ignores_sole_assert_true_in_except_when_else_always_fails(else_stmt: str) -> None:
+    src = (
+        "def test_expected_error():\n"
+        "    try:\n"
+        "        do_work()\n"
+        "    except ValueError:\n"
+        "        assert True\n"
+        "    else:\n"
+        f"        {else_stmt}\n"
+    )
+    assert _count(src) == 0
+
+
+def test_ignores_sole_assert_true_in_except_star_when_else_always_fails() -> None:
+    src = (
+        "def test_expected_error_group():\n"
+        "    try:\n"
+        "        do_work()\n"
+        "    except* ValueError:\n"
+        "        assert True\n"
+        "    else:\n"
+        "        assert False\n"
+    )
+    assert _count(src) == 0
+
+
+def test_ignores_sole_assert_true_in_else_when_all_handlers_always_fail() -> None:
+    src = (
+        "def test_no_error():\n"
+        "    try:\n"
+        "        do_work()\n"
+        "    except ValueError:\n"
+        "        assert False\n"
+        "    except KeyError:\n"
+        '        pytest.fail("unexpected key error")\n'
+        "    else:\n"
+        "        assert True\n"
+    )
+    assert _count(src) == 0
+
+
+def test_ignores_sole_unittest_assert_true_marker_in_except_when_else_always_fails() -> None:
+    src = (
+        "class TestExpected(TestCase):\n"
+        "    def test_raises(self):\n"
+        "        try:\n"
+        "            do_work()\n"
+        "        except ValueError:\n"
+        "            self.assertTrue(True)\n"
+        "        else:\n"
+        '            self.fail("should raise")\n'
+    )
+    assert _count(src) == 0
+
+
+@pytest.mark.parametrize(
+    "finally_body",
+    [
+        pytest.param("cleanup()", id="cleanup-call"),
+        pytest.param("for item in items:\n            break", id="inner-loop-break"),
+        pytest.param("def helper():\n            return 1", id="nested-function-return"),
+    ],
+)
+def test_ignores_try_except_else_marker_with_non_jumping_finally(finally_body: str) -> None:
+    src = (
+        "def test_expected_error(items):\n"
+        "    try:\n"
+        "        do_work()\n"
+        "    except ValueError:\n"
+        "        assert True\n"
+        "    else:\n"
+        "        assert False\n"
+        "    finally:\n"
+        f"        {finally_body}\n"
+    )
+    assert _count(src) == 0
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "def test_finally_return():\n"
+            "    try:\n"
+            "        do_work()\n"
+            "    except ValueError:\n"
+            "        assert True\n"
+            "    else:\n"
+            "        assert False\n"
+            "    finally:\n"
+            "        return\n",
+            id="finally-return-swallows-else-failure",
+        ),
+        pytest.param(
+            "def test_finally_break(items):\n"
+            "    for _ in items:\n"
+            "        try:\n"
+            "            do_work()\n"
+            "        except ValueError:\n"
+            "            assert True\n"
+            "        else:\n"
+            "            assert False\n"
+            "        finally:\n"
+            "            break\n",
+            id="finally-break-swallows-else-failure",
+        ),
+        pytest.param(
+            "def test_finally_continue(items):\n"
+            "    for _ in items:\n"
+            "        try:\n"
+            "            do_work()\n"
+            "        except ValueError:\n"
+            "            assert True\n"
+            "        else:\n"
+            "            assert False\n"
+            "        finally:\n"
+            "            continue\n",
+            id="finally-continue-swallows-else-failure",
+        ),
+        pytest.param(
+            "def test_missing_else():\n    try:\n        do_work()\n    except ValueError:\n        assert True\n",
+            id="missing-else",
+        ),
+        pytest.param(
+            "def test_succeeding_else():\n"
+            "    try:\n"
+            "        do_work()\n"
+            "    except ValueError:\n"
+            "        assert True\n"
+            "    else:\n"
+            "        pass\n",
+            id="else-can-succeed",
+        ),
+        pytest.param(
+            "def test_extra_stmt_in_except():\n"
+            "    try:\n"
+            "        do_work()\n"
+            "    except ValueError:\n"
+            "        assert True\n"
+            "        cleanup()\n"
+            "    else:\n"
+            "        assert False\n",
+            id="handler-has-other-statements",
+        ),
+        pytest.param(
+            "def test_container_in_except():\n"
+            "    try:\n"
+            "        do_work()\n"
+            "    except ValueError:\n"
+            "        assert [1]\n"
+            "    else:\n"
+            "        assert False\n",
+            id="container-display-not-exempt",
+        ),
+        pytest.param(
+            "def test_one_handler_can_succeed():\n"
+            "    try:\n"
+            "        do_work()\n"
+            "    except ValueError:\n"
+            "        assert False\n"
+            "    except KeyError:\n"
+            "        pass\n"
+            "    else:\n"
+            "        assert True\n",
+            id="not-all-handlers-fail",
+        ),
+        pytest.param(
+            "def test_assert_true_with_message_in_except(res):\n"
+            "    try:\n"
+            "        do_work()\n"
+            "    except ValueError:\n"
+            "        assert True, res == 42\n"
+            "    else:\n"
+            "        assert False\n",
+            id="assert-true-with-message-in-except",
+        ),
+        pytest.param(
+            "def test_assert_true_with_message_in_else(res):\n"
+            "    try:\n"
+            "        do_work()\n"
+            "    except ValueError:\n"
+            "        assert False\n"
+            "    else:\n"
+            "        assert True, res == 42\n",
+            id="assert-true-with-message-in-else",
+        ),
+        pytest.param(
+            "def test_try_body_return_skips_else():\n"
+            "    try:\n"
+            "        do_work()\n"
+            "        return\n"
+            "    except ValueError:\n"
+            "        assert True\n"
+            "    else:\n"
+            "        assert False\n",
+            id="try-body-return-skips-else",
+        ),
+        pytest.param(
+            "def test_assert_true_outside_try():\n"
+            "    try:\n"
+            "        do_work()\n"
+            "    except ValueError:\n"
+            "        assert True\n"
+            "    else:\n"
+            "        assert False\n"
+            "    assert True\n",
+            id="assert-outside-try-still-flagged",
+        ),
+    ],
+)
+def test_flags_non_exempt_try_except_else_assert_true(source: str) -> None:
+    assert _count(source) == 1
+
+
+@pytest.mark.parametrize(
+    ("call", "expected_fragment"),
+    [
+        pytest.param("self.assertTrue(True)", "`True` is a constant truthy value", id="true-literal"),
+        pytest.param("self.assertTrue(1)", "`1` is a constant truthy value", id="int-literal"),
+        pytest.param("self.assertTrue([value])", "list display", id="nonempty-list"),
+        pytest.param(
+            'self.assertTrue(("title", "a", "b"), data["changed"])',
+            "tuple display",
+            id="nonempty-tuple-with-second-arg",
+        ),
+        pytest.param("self.assertTrue((*items, 1))", "tuple display", id="nonempty-tuple-with-star"),
+        pytest.param("self.assertTrue((x for x in items))", "generator expression", id="generator-arg"),
+        pytest.param("self.assertTrue(lambda: check())", "lambda expression", id="lambda-arg"),
+        pytest.param(
+            'self.assertTrue(True, "always passes")', "`True` is a constant truthy value", id="truthy-with-str-msg"
+        ),
+        pytest.param(
+            'self.assertTrue(True, msg="always passes")', "`True` is a constant truthy value", id="truthy-with-msg-kw"
+        ),
+        pytest.param("self.assertTrue(True, 200)", "`True` is a constant truthy value", id="both-a-and-b-single-diag"),
+        pytest.param("self.assertTrue(response.status_code, 200)", "failure-message slot", id="int-second-arg"),
+        pytest.param("self.assertTrue(len(price_rules), 1)", "failure-message slot", id="len-int-second-arg"),
+        pytest.param("self.assertTrue(detail.min_qty, 4)", "failure-message slot", id="attr-int-second-arg"),
+        pytest.param("self.assertTrue(balance, -10.5)", "failure-message slot", id="negative-float-second-arg"),
+        pytest.param("self.assertTrue(delta, +1)", "failure-message slot", id="positive-unary-second-arg"),
+        pytest.param("self.assertTrue(flag, True)", "failure-message slot", id="bool-second-arg"),
+        pytest.param("self.assertTrue(parent, None)", "failure-message slot", id="none-second-arg"),
+        pytest.param('self.assertTrue(items, ["a", "b"])', "failure-message slot", id="literal-list-second-arg"),
+        pytest.param('self.assertTrue(pair, ("a", 1))', "failure-message slot", id="literal-tuple-second-arg"),
+        pytest.param('self.assertTrue(meta, {"ok": True})', "failure-message slot", id="literal-dict-second-arg"),
+        pytest.param('self.assertTrue(tags, {"x", "y"})', "failure-message slot", id="literal-set-second-arg"),
+        pytest.param("self.assertFalse(flag, False)", "failure-message slot", id="assert-false-bool-second-arg"),
+        pytest.param("self.assertFalse(count, 0)", "failure-message slot", id="assert-false-int-second-arg"),
+        pytest.param("self.assertFalse(items, [])", "failure-message slot", id="assert-false-empty-list-second-arg"),
+    ],
+)
+def test_flags_unittest_assert_true_and_false_tautologies(call: str, expected_fragment: str) -> None:
+    src = f"class TestOrder(FrappeTestCase):\n    def test_case(self, value, data, items, response, price_rules, detail, balance, delta, flag, parent, pair, meta, tags, count):\n        {call}\n"
+    diags = _check(src)
+    assert [(d.code, d.line) for d in diags] == [("SARJ057", 3)]
+    assert expected_fragment in diags[0].message
+    assert "move it before the comma" not in diags[0].message
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param('self.assertTrue(response.ok, "expected ok")', id="str-msg"),
+        pytest.param('self.assertTrue(response.ok, b"expected ok")', id="bytes-msg"),
+        pytest.param('self.assertTrue(response.ok, f"status {response.status_code}")', id="fstring-msg"),
+        pytest.param("self.assertTrue(response.ok, msg_var)", id="variable-msg"),
+        pytest.param("self.assertTrue(response.ok, msg=200)", id="explicit-msg-keyword-int"),
+        pytest.param("self.assertFalse(response.errors, 'unexpected errors')", id="assert-false-str-msg"),
+        pytest.param('self.assertFalse(response.errors, f"errors: {response.errors}")', id="assert-false-fstring-msg"),
+        pytest.param("self.assertFalse(response.errors, msg_var)", id="assert-false-variable-msg"),
+        pytest.param("self.assertFalse(response.errors, msg=0)", id="assert-false-explicit-msg-keyword"),
+        pytest.param('self.assertTrue(response.ok, data["error"])', id="subscript-msg"),
+        pytest.param("self.assertTrue(response.ok, [msg_var])", id="non-literal-list-msg"),
+        pytest.param("self.assertTrue(response.ok, (msg_var, 1))", id="non-literal-tuple-msg"),
+        pytest.param("self.assertTrue(())", id="empty-tuple"),
+        pytest.param("self.assertTrue((*items,))", id="starred-only-tuple"),
+        pytest.param("self.assertTrue(response.ok, extra=200)", id="unknown-keyword"),
+        pytest.param("self.assertTrue(response.ok, 200, 'extra')", id="invalid-arity"),
+        pytest.param("self.assertTrue(*args)", id="starred-args"),
+        pytest.param("self.assertTrue(*args, 200)", id="starred-args-with-int-second-arg"),
+    ],
+)
+def test_ignores_valid_unittest_assert_true_and_false_calls(call: str) -> None:
+    src = (
+        f"class TestOrder(TestCase):\n    def test_case(self, response, msg_var, data, items, args):\n        {call}\n"
+    )
+    assert _count(src) == 0
+
+
+def test_assert_false_non_string_second_arg_suggests_assert_not_equal() -> None:
+    src = (
+        "class TestOrder(TestCase):\n    def test_case(self, resp):\n        self.assertFalse(resp.status_code, 200)\n"
+    )
+    diags = _check(src)
+    assert [(d.code, d.line) for d in diags] == [("SARJ057", 3)]
+    assert "self.assertNotEqual" in diags[0].message
+    assert "self.assertEqual" not in diags[0].message
+
+
+def test_ignores_non_method_and_non_self_unittest_calls() -> None:
+    src = (
+        "def test_free(recorder, self, response):\n"
+        "    recorder.assertTrue(True)\n"
+        "    recorder.assertTrue(response.status_code, 200)\n"
+        "    assertTrue(response.status_code, 200)\n"
+        "    self.assertTrue(response.status_code, 200)\n"
+        "    recorder.assertEqual(response.status_code, response.status_code)\n"
+        "    assertEqual(response.status_code, response.status_code)\n"
+        "class TestStatic(TestCase):\n"
+        "    @staticmethod\n"
+        "    def helper(self, response):\n"
+        "        self.assertTrue(response.status_code, 200)\n"
+        "        self.assertEqual(response.status_code, response.status_code)\n"
+        "    def test_shadowed_self(self, response):\n"
+        "        def run_check(self, response):\n"
+        "            self.assertTrue(response.status_code, 200)\n"
+        "        class LocalHelper:\n"
+        "            @staticmethod\n"
+        "            def check(self, resp):\n"
+        "                self.assertTrue(resp.status_code, 200)\n"
+        "        run_check(response, response)\n"
+        "        LocalHelper.check(response, response)\n"
+        "class RecordingAsserter:\n"
+        "    def assertTrue(self, value, expected=True):\n"
+        "        return value == expected\n"
+        "    def check(self, response):\n"
+        "        self.assertTrue(response.status_code, 200)\n"
+    )
+    assert _count(src) == 0
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        pytest.param("po.items[0].rate == po.items[0].rate", id="attr-subscript-attr"),
+        pytest.param("obj.a.b == obj.a.b", id="chained-attrs"),
+        pytest.param("self.value == self.value", id="self-attr"),
+        pytest.param('data["rate"] == data["rate"]', id="const-str-subscript"),
+        pytest.param("items[-1] == items[-1]", id="negative-int-subscript"),
+        pytest.param("items[idx] == items[idx]", id="name-subscript"),
+        pytest.param("items[:2] == items[:2]", id="slice-subscript"),
+        pytest.param("grid[0, idx] == grid[0, idx]", id="tuple-subscript"),
+    ],
+)
+def test_flags_pure_attribute_and_subscript_assert_self_comparisons(expr: str) -> None:
+    src = f"def test_x(po, obj, self, data, items, idx, grid):\n    assert {expr}\n"
+    diags = _check(src)
+    assert [(d.code, d.line) for d in diags] == [("SARJ057", 2)]
+    assert "compared with itself" in diags[0].message
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        pytest.param("x == x", id="bare-name-ruff-owned"),
+        pytest.param("credentials.signer is credentials.signer", id="is-caching-check"),
+        pytest.param("result.value != result.value", id="neq-nan-check"),
+        pytest.param("obj.a <= obj.a", id="non-eq-comparison"),
+        pytest.param("obj.a == obj.a == obj.a", id="chained-comparison"),
+        pytest.param("obj.get() == obj.get()", id="method-call"),
+        pytest.param("get_obj().a == get_obj().a", id="call-root"),
+        pytest.param("po.items[get_idx()].rate == po.items[get_idx()].rate", id="call-in-subscript"),
+        pytest.param("(await fetch()).rate == (await fetch()).rate", id="await-root"),
+        pytest.param("(x := obj).a == (x := obj).a", id="walrus-root"),
+        pytest.param("po.items[i := 0].rate == po.items[i := 0].rate", id="walrus-in-subscript"),
+        pytest.param("[x for x in items] == [x for x in items]", id="comprehension"),
+        pytest.param("obj.a == obj.b", id="different-attrs"),
+        pytest.param("po.items[0].rate == po.items[1].rate", id="different-subscripts"),
+    ],
+)
+def test_ignores_non_pure_and_non_eq_assert_self_comparisons(expr: str) -> None:
+    src = f"async def test_x(x, credentials, result, obj, po, items):\n    assert {expr}\n"
+    assert _count(src) == 0
+
+
+def test_ignores_yield_in_assert_self_comparison() -> None:
+    src = "def test_gen():\n    assert (yield).a == (yield).a\n"
+    assert _count(src) == 0
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param("self.assertEqual(schedule.journal_entry, schedule.journal_entry)", id="attr-chain"),
+        pytest.param("self.assertEqual(po.items[0].rate, po.items[0].rate)", id="subscript-attr-chain"),
+        pytest.param("self.assertEqual(x, x)", id="bare-name"),
+        pytest.param("self.assertEquals(x, x)", id="legacy-assert-equals"),
+        pytest.param('self.assertEqual(x, x, "still tautological")', id="with-positional-msg"),
+        pytest.param('self.assertEqual(x, x, msg="still tautological")', id="with-keyword-msg"),
+    ],
+)
+def test_flags_unittest_assert_equal_self_comparisons(call: str) -> None:
+    src = f"class TestLedger(TestCase):\n    def test_entry(self, schedule, po, x):\n        {call}\n"
+    diags = _check(src)
+    assert [(d.code, d.line) for d in diags] == [("SARJ057", 3)]
+    assert "compared with itself" in diags[0].message
+    assert "move it before the comma" not in diags[0].message
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param("self.assertEqual(x, y)", id="different-names"),
+        pytest.param("self.assertEqual(po.items[0].rate, po.items[1].rate)", id="different-subscripts"),
+        pytest.param("self.assertEqual(obj.get(), obj.get())", id="call"),
+        pytest.param("self.assertEqual(po.items[get_idx()].rate, po.items[get_idx()].rate)", id="call-in-subscript"),
+        pytest.param("self.assertEqual(await fetch(), await fetch())", id="await"),
+        pytest.param("self.assertEqual((x := obj).a, (x := obj).a)", id="walrus"),
+        pytest.param("self.assertEqual([v for v in items], [v for v in items])", id="comprehension"),
+        pytest.param("self.assertIs(credentials.signer, credentials.signer)", id="assert-is-excluded"),
+        pytest.param("self.assertNotEqual(x, x)", id="assert-not-equal-excluded"),
+        pytest.param("self.assertEqual(x, x, places=3)", id="non-msg-keyword"),
+        pytest.param("self.assertEqual(x, x, 'msg', 'extra')", id="invalid-arity"),
+    ],
+)
+def test_ignores_non_pure_and_other_unittest_equal_calls(call: str) -> None:
+    src = f"class TestLedger(TestCase):\n    async def test_entry(self, x, y, po, obj, items, credentials):\n        {call}\n"
+    assert _count(src) == 0
+
+
+@pytest.mark.parametrize("name", ["src/service.py", "tests/conftest.py"])
+def test_unittest_and_self_comparison_checks_are_test_only(name: str) -> None:
+    src = (
+        "class Helper:\n"
+        "    def run(self, response, po, x):\n"
+        "        self.assertTrue(response.status_code, 200)\n"
+        '        self.assertTrue(("a", "b"), response)\n'
+        "        self.assertEqual(x, x)\n"
+        "        assert po.items[0].rate == po.items[0].rate\n"
+    )
+    assert _check(src, name) == []

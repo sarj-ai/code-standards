@@ -34002,7 +34002,7 @@
       "optionsSchemaSource": null
     },
     "python:no-statically-truthy-assertion": {
-      "sourceSha256": "b3b1cadf41ea00cf56d039d6c840d11eef005a404baf05e0b77c5095b53c1475",
+      "sourceSha256": "1c7edf8538cfa13981d499cb11c72a0060150e67884721ebfb7851b4d92036d6",
       "examples": [
         {
           "expectedCount": 1,
