@@ -97,9 +97,9 @@ class NoUnreadConstructorDependency(Rule):
                 "text."
             ),
             (
-                "Two kinds of parameter are reported although they have a purpose: one that lets several classes be "
-                "created with the same arguments, and one that is stored only to keep an object alive, such as the owner "
-                "of a native handle."
+                "Three kinds of parameter are reported although they have a purpose: one that lets several classes be "
+                "created with the same arguments, one that is stored only to keep an object alive, such as the owner of a "
+                "native handle, and one added ahead of the code that will read it."
             ),
             "Tests, test support and generated files are not checked.",
         ),

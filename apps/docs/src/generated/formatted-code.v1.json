@@ -35610,7 +35610,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unread-constructor-dependency": {
-      "sourceSha256": "dfc6ee035d0efae86df549b89f9ffda946fda2bd59e5e7ef90b41e184b089f0a",
+      "sourceSha256": "06fba6e958fbf7c2c543d5a3d564c1e8d885286a33298e25f56cc4500116a7a5",
       "examples": [
         {
           "expectedCount": 1,
