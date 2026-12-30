@@ -57,6 +57,49 @@ def test_reports_a_list_written_out_again(subtests: pytest.Subtests) -> None:
             assert [(item.line, item.code) for item in _check(_module(first, second))] == [(3, "SARJ833")]
 
 
+def test_reports_the_columns_of_one_table_in_a_joined_list(subtests: pytest.Subtests) -> None:
+    joined = '"SELECT <qualified>, t.name AS team_name FROM job j JOIN team t ON t.id = j.team_id"'
+    pairs = {
+        "after-the-list": (_SELECT, joined),
+        "before-the-list": (joined, _SELECT),
+        "other-table-first": (
+            _SELECT,
+            '"SELECT t.name AS team, <qualified> FROM job j JOIN team t ON t.id = j.team_id"',
+        ),
+        "computed-from-both": (
+            _SELECT,
+            '"SELECT <qualified>, j.team_id = t.id AS same_team FROM job j JOIN team t ON t.id = j.team_id"',
+        ),
+        "two-joined-lists": (joined, joined.replace("t.name AS team_name", "t.city")),
+        "constants": (
+            'psycopg.sql.SQL("<columns>")',
+            'psycopg.sql.SQL("<qualified>, t.name AS team_name FROM job j JOIN team t ON t.id = j.team_id")',
+        ),
+        "subquery-in-a-join": (
+            _SELECT,
+            '"SELECT t.name, <qualified> FROM team t, LATERAL (SELECT * FROM job WHERE job.team_id = t.id) AS j"',
+        ),
+    }
+    for name, (first, second) in pairs.items():
+        with subtests.test(name):
+            assert [(item.line, item.code) for item in _check(_module(first, second))] == [(3, "SARJ833")]
+
+
+def test_a_joined_list_with_other_columns_of_the_table_stays_silent(subtests: pytest.Subtests) -> None:
+    joined = "FROM job j JOIN team t ON t.id = j.team_id"
+    others = {
+        "one-column-more": f'"SELECT <qualified>, j.team_id, t.name AS team_name {joined}"',
+        "one-column-less": f'"SELECT {_QUALIFIED.removesuffix(", j.updated_at")}, t.name AS team_name {joined}"',
+        "split-list": f'"SELECT {_QUALIFIED.replace("j.status", "t.city, j.status")} {joined}"',
+        "another-order": f'"SELECT {_QUALIFIED.replace("j.id, j.name", "j.name, j.id")}, t.name AS team_name {joined}"',
+        "another-table": '"SELECT <qualified>, t.name AS team_name FROM archived_job j JOIN team t ON t.id = j.team_id"',
+        "parameter": f'"SELECT <qualified>, t.name, %s AS kind {joined}"',
+    }
+    for name, other in others.items():
+        with subtests.test(name):
+            assert _check(_module(_SELECT, other)) == []
+
+
 def test_reports_each_later_copy_once() -> None:
     assert [item.line for item in _check(_module(_SELECT, _RETURNING, _SELECT))] == [3, 4]
 

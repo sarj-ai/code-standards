@@ -25357,7 +25357,7 @@
       "optionsSchemaSource": null
     },
     "python:no-copied-column-list": {
-      "sourceSha256": "c0a767844c3881327cb815263164ec928be2ac492d877d4b852e948714b482b3",
+      "sourceSha256": "eb59260097742a3b5cc922f5868b852c17d5234c9ef97046d4f9e4f4a2ede3b7",
       "examples": [
         {
           "expectedCount": 1,
