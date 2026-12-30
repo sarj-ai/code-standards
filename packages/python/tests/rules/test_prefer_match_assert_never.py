@@ -1238,3 +1238,127 @@ type Maybe = Literal[Status.OPEN, Status.CLOSED] | None
 {indent(_RETURN_GUARDS + "return 9", "        ")}
 """
     assert _check(source) == []
+
+
+_REFUSAL_PREAMBLE = """
+from dataclasses import dataclass
+from enum import StrEnum
+
+class Refusal(StrEnum):
+    TAKEN = "taken"
+    CHANGED = "changed"
+    MISSING = "missing"
+
+@dataclass(frozen=True)
+class Saved:
+    value: str
+
+@dataclass(frozen=True)
+class Failure:
+    error: Refusal
+    attempt: int = 0
+"""
+
+
+def _answer(arms: str, *, preamble: str = _REFUSAL_PREAMBLE) -> str:
+    return f"""{preamble}
+def answer(outcome: Saved | Failure) -> str | bool:
+    match outcome:
+        case Saved(value=value):
+            return value
+{indent(arms, "        ")}
+"""
+
+
+@pytest.mark.parametrize(
+    ("arms", "members"),
+    [
+        (
+            'case Failure(error=Refusal.TAKEN):\n    return "taken"\ncase Failure():\n    return "missing"',
+            "`Refusal.CHANGED`, `Refusal.MISSING`",
+        ),
+        (
+            'case Failure(error=Refusal.TAKEN | Refusal.CHANGED):\n    return "retry"\ncase Failure():\n    return "missing"',
+            "`Refusal.MISSING`",
+        ),
+        (
+            """case Failure(error=Refusal.TAKEN):
+    return "taken"
+case Failure(error=Refusal.CHANGED):
+    return "changed"
+case Failure() as failure:
+    return "missing"
+""",
+            "`Refusal.MISSING`",
+        ),
+        (
+            'case Failure(error=Refusal.TAKEN):\n    return True\ncase Failure():\n    return "missing"',
+            "`Refusal.CHANGED`, `Refusal.MISSING`",
+        ),
+    ],
+)
+def test_warns_when_a_bare_class_arm_answers_for_unnamed_enum_members(arms: str, members: str) -> None:
+    [finding] = _check(_answer(arms))
+
+    assert finding.severity.value == "warning"
+    assert finding.message == (
+        f"`Failure()` arm also covers {members}, which no arm names. Bind `error` and match its members."
+    )
+
+
+def test_class_arm_default_lists_four_members_of_an_imported_enum(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "answers"\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "refusals.py").write_text(
+        _REFUSAL_PREAMBLE.replace(
+            '"missing"\n', '"missing"\n    CLOSED = "closed"\n    EXPIRED = "expired"\n    LOCKED = "locked"\n'
+        ),
+        encoding="utf-8",
+    )
+    path = tmp_path / "answers.py"
+    path.write_text(
+        _answer(
+            'case Failure(error=Refusal.TAKEN):\n    return "taken"\ncase Failure():\n    return "missing"',
+            preamble="from refusals import Failure, Refusal, Saved\n",
+        ),
+        encoding="utf-8",
+    )
+
+    [finding] = analyze([PreferMatchAssertNever.id], [path], jobs=1)
+
+    assert finding.line == 9
+    assert finding.message == (
+        "`Failure()` arm also covers `Refusal.CHANGED`, `Refusal.CLOSED`, `Refusal.EXPIRED`, `Refusal.LOCKED` and 1 more, "
+        "which no arm names. Bind `error` and match its members."
+    )
+
+
+_TAKEN_ARM = 'case Failure(error=Refusal.TAKEN):\n    return "taken"\n'
+
+
+@pytest.mark.parametrize(
+    "arms",
+    [
+        _TAKEN_ARM
+        + 'case Failure(error=Refusal.CHANGED | Refusal.MISSING):\n    return "gone"\ncase Failure():\n    return "?"',
+        _TAKEN_ARM + "case Failure(error=error):\n    return describe(error)",
+        _TAKEN_ARM + "case Failure() as failure:\n    return describe(failure.error)",
+        _TAKEN_ARM + "case Failure():\n    return describe(outcome)",
+        _TAKEN_ARM + "case Failure():\n    raise ValueError",
+        _TAKEN_ARM + 'case Failure() if retrying():\n    return "retry"',
+        _TAKEN_ARM + 'case Failure(attempt=1):\n    return "first"',
+        "case Failure(error=Refusal.TAKEN):\n    return True\ncase Failure():\n    return False",
+        'case Failure(error=Refusal.TAKEN) if retrying():\n    return "retry"\ncase Failure():\n    return "missing"',
+        'case Failure(error=Refusal.TAKEN, attempt=1):\n    return "first"\ncase Failure():\n    return "missing"',
+        'case Failure(error=Unknown.TAKEN):\n    return "taken"\ncase Failure():\n    return "missing"',
+        'case Failure(Refusal.TAKEN):\n    return "taken"\ncase Failure():\n    return "missing"',
+        'case Failure():\n    return "missing"',
+    ],
+)
+def test_allows_class_arms_that_keep_the_enum_members_apart(arms: str) -> None:
+    assert _check(_answer(arms)) == []
+
+
+def test_class_arm_default_skips_an_open_enum() -> None:
+    preamble = _REFUSAL_PREAMBLE.replace('"missing"', "missing_code()")
+
+    assert _check(_answer(_TAKEN_ARM + 'case Failure():\n    return "missing"', preamble=preamble)) == []

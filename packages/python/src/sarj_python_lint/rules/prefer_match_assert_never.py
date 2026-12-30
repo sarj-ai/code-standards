@@ -69,6 +69,20 @@ class _EnumChain:
     branches: tuple[ast.If, ...]
 
 
+class _ClassArmEnum(NamedTuple):
+    attribute: str
+    coverage: _EnumCoverage
+    bodies: tuple[Sequence[ast.stmt], ...]
+
+    def joined(self, other: _ClassArmEnum) -> _ClassArmEnum:
+        if (self.attribute, self.coverage.domain) != (other.attribute, other.coverage.domain):
+            return self
+        covered = self.coverage.covered | other.coverage.covered
+        return _ClassArmEnum(
+            self.attribute, _EnumCoverage(self.coverage.domain, covered), (*self.bodies, *other.bodies)
+        )
+
+
 class _Binding(NamedTuple):
     name: str
     line: int
@@ -105,6 +119,7 @@ class PreferMatchAssertNever(ProjectRule):
             "The class-union defaulting check requires an unguarded match whose arms are only class patterns or `case None`, ending in a catch-all, on a parameter, single-binding annotated or attribute-initialized local, or attribute chain rooted in `self` or an annotated parameter. The declared annotation must resolve through unions, Optional, Annotated, and single-binding module aliases, including first-party imported ones, to first-party class or dataclass declarations only.",
             "The class-union defaulting check skips unresolved, third-party, builtin, or parameterised union members, pattern classes outside the union, dispatch naming fewer than two members, variants whose base class has an arm, dispatch nested in a match on the same subject, and variants named by an earlier isinstance check on the subject in the same function.",
             "For a stable parameter, an earlier match in the same function body can rule out variants covered by an unguarded bare class pattern in a leading arm that returns or raises. An earlier arm that can fall through to the later match ends this proof.",
+            "The class-pattern check warns when unguarded arms such as `Failure(error=Refusal.TAKEN)` name some members of a resolved closed enum and a later unguarded `Failure()` arm answers for the rest. It skips an arm that raises, reads the matched value, or completes a boolean predicate, and arms with positional patterns or more than one attribute.",
             "Independently warns on import-proven assert_never calls with a trailing blanket or argument-type ignore; module-wide disables are not analyzed.",
         ),
         examples={
@@ -176,6 +191,15 @@ class PreferMatchAssertNever(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "class-arm-default": RuleExample(
+                title="A bare class arm answers for refusals it does not name",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "answer.py": 'from dataclasses import dataclass\nfrom enum import StrEnum\n\nclass Refusal(StrEnum):\n    TAKEN = "taken"\n    CHANGED = "changed"\n    MISSING = "missing"\n\n@dataclass(frozen=True)\nclass Failure:\n    error: Refusal\n\ndef status(outcome: Failure) -> int:\n    match outcome:\n        case Failure(error=Refusal.TAKEN):\n            return 409\n        case Failure():\n            return 404\n'
+                },
+                focus_path="answer.py",
+                expected_count=1,
+            ),
             "explicit-closed-set-failure": RuleExample(
                 title="Closed-set match rejects an unhandled variant",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -236,6 +260,8 @@ class PreferMatchAssertNever(ProjectRule):
             )
             if finding is not None:
                 diags.append(finding)
+            if isinstance(node, ast.Match):
+                diags.extend(_class_arm_default_warnings(node, context, closed_enum, self.code))
         diags.sort(key=lambda d: (d.line, d.col))
         return diags
 
@@ -803,6 +829,86 @@ def _union_defaulting_error(
         code=code,
         severity=Severity.ERROR,
         message=f"Union dispatch routes {members} through the catch-all. {remedy}",
+    )
+
+
+def _class_arm_default_warnings(
+    node: ast.Match, context: PythonFileContext, lookup: _EnumLookup, code: str
+) -> Iterator[Diagnostic]:
+    named: dict[str, _ClassArmEnum] = {}
+    for case in node.cases:
+        if case.guard is not None:
+            continue
+        for pattern in _pattern_alternatives(case.pattern):
+            if not isinstance(pattern, ast.MatchClass) or pattern.patterns:
+                continue
+            owner = ast.unparse(pattern.cls)
+            if (arm := named.get(owner)) is not None and not pattern.kwd_patterns:
+                missing = arm.coverage.domain.members - arm.coverage.covered
+                predicate = _is_bool_return_body(case.body) and all(_is_bool_return_body(body) for body in arm.bodies)
+                if (
+                    missing
+                    and not predicate
+                    and not _reads_match_value(case, node.subject)
+                    and rejecting_body(case.body, node, context) is False
+                ):
+                    yield _class_arm_default_diagnostic(pattern, context, arm, missing, code)
+                del named[owner]
+            elif (found := _class_arm_enum(pattern, case.body, lookup)) is not None:
+                named[owner] = found if arm is None else arm.joined(found)
+
+
+def _pattern_alternatives(pattern: ast.pattern) -> Iterator[ast.pattern]:
+    match pattern:
+        case ast.MatchAs(pattern=ast.pattern() as inner):
+            yield from _pattern_alternatives(inner)
+        case ast.MatchOr(patterns=subpatterns):
+            for subpattern in subpatterns:
+                yield from _pattern_alternatives(subpattern)
+        case _:
+            yield pattern
+
+
+def _class_arm_enum(pattern: ast.MatchClass, body: Sequence[ast.stmt], lookup: _EnumLookup) -> _ClassArmEnum | None:
+    match pattern:
+        case ast.MatchClass(kwd_attrs=[attribute], kwd_patterns=[value]):
+            coverage = _enum_member_set(_pattern_values(value), lookup)
+            return _ClassArmEnum(attribute, coverage, (body,)) if coverage is not None else None
+        case _:
+            return None
+
+
+def _reads_match_value(case: ast.match_case, subject: ast.expr) -> bool:
+    names = {
+        found.name for found in walk_ast(case.pattern) if isinstance(found, ast.MatchAs) and found.name is not None
+    }
+    target = ast.dump(subject)
+    return any(
+        (isinstance(found, ast.Name) and found.id in names)
+        or (isinstance(found, ast.expr) and ast.dump(found) == target)
+        for statement in case.body
+        for found in walk_ast(statement)
+    )
+
+
+def _class_arm_default_diagnostic(
+    pattern: ast.MatchClass, context: PythonFileContext, arm: _ClassArmEnum, missing: frozenset[str], code: str
+) -> Diagnostic:
+    enum_name = arm.coverage.domain.declaration.name
+    listed = sorted(missing)
+    members = ", ".join(f"`{enum_name}.{member}`" for member in listed[:_MAX_LISTED_MEMBERS])
+    if len(listed) > _MAX_LISTED_MEMBERS:
+        members += f" and {len(listed) - _MAX_LISTED_MEMBERS} more"
+    return Diagnostic(
+        path=context.path,
+        line=pattern.lineno,
+        col=pattern.col_offset + 1,
+        code=code,
+        severity=Severity.WARNING,
+        message=(
+            f"`{ast.unparse(pattern.cls)}()` arm also covers {members}, which no arm names. "
+            f"Bind `{arm.attribute}` and match its members."
+        ),
     )
 
 
