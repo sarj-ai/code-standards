@@ -23,6 +23,13 @@ class RestatedConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class DoubledSettings:
+    statement: ast.stmt
+    names: tuple[str, ...]
+    differ: bool
+
+
+@dataclass(frozen=True, slots=True)
 class _WrittenConfig:
     statement: ast.stmt
     entries: Mapping[str, str]
@@ -39,6 +46,29 @@ def restated_config(
     if inherited is None or not written.entries.items() <= inherited.items():
         return None
     return RestatedConfig(written.statement, parent.name)
+
+
+def doubled_settings(model: ast.ClassDef, module_configs: Mapping[str, ast.expr]) -> DoubledSettings | None:
+    match _config_statements(model):
+        case [
+            ast.Assign(targets=[ast.Name()], value=value)
+            | ast.AnnAssign(target=ast.Name(), value=ast.expr() as value) as statement
+        ]:
+            entries = _literal_entries(value, module_configs) or {}
+        case _:
+            return None
+    keywords = {
+        keyword.arg: ast.dump(keyword.value)
+        for keyword in model.keywords
+        if keyword.arg in entries and isinstance(keyword.value, ast.Constant)
+    }
+    overridden = tuple(name for name, written in keywords.items() if written != entries[name])
+    overrides_shared_constant = bool(overridden) and not isinstance(value, ast.Call)
+    if overrides_shared_constant:
+        return None
+    if overridden:
+        return DoubledSettings(statement, overridden, differ=True)
+    return DoubledSettings(statement, tuple(keywords), differ=False) if keywords else None
 
 
 def _only_parent(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> ast.ClassDef | None:
