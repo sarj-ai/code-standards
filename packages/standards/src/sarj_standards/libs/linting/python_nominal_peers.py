@@ -1,4 +1,5 @@
 import ast
+from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 import os
@@ -58,11 +59,18 @@ class _ChangedPythonFile:
 class _FileTriggers:
     declarations: frozenset[_NominalDeclaration]
     shared_role_uses: frozenset[_RoleUse]
+    constructors: Mapping[str, Sequence[ast.Call]]
+
+
+@dataclass(frozen=True, slots=True)
+class _PeerTargets:
+    fields: frozenset[str]
+    models: frozenset[str]
 
 
 _EMPTY_DECLARATIONS: Final[frozenset[_NominalDeclaration]] = frozenset()
 _EMPTY_USES: Final[frozenset[_RoleUse]] = frozenset()
-_EMPTY_TRIGGERS: Final = _FileTriggers(_EMPTY_DECLARATIONS, _EMPTY_USES)
+_EMPTY_TRIGGERS: Final = _FileTriggers(_EMPTY_DECLARATIONS, _EMPTY_USES, {})
 
 
 def nominal_peers(
@@ -83,10 +91,10 @@ def nominal_peers(
     if not changed_python:
         return ()
     merge_base = _resolve_merge_base(git, root, base, git_environment)
-    target_fields = _changed_target_fields(git, root, policy, changed_python, merge_base, git_environment)
-    if not target_fields:
+    targets = _changed_targets(git, root, policy, changed_python, merge_base, git_environment)
+    if not targets.fields and not targets.models:
         return ()
-    return _matching_peer_files(git, root, policy, selected_files, target_fields, git_environment)
+    return _matching_peer_files(git, root, policy, selected_files, targets, git_environment)
 
 
 def _changed_python_entries(
@@ -158,14 +166,15 @@ def _resolve_merge_base(git: str, root: Path, base: str, git_environment: Mappin
     return base
 
 
-def _changed_target_fields(  # ruff: ignore[too-many-positional-parameters] -- internal helper grouping PR diff inputs.
+def _changed_targets(  # ruff: ignore[too-many-positional-parameters] -- internal helper grouping PR diff inputs.
     git: str,
     root: Path,
     policy: Policy,
     changed_python: Sequence[_ChangedPythonFile],
     merge_base: str,
     git_environment: Mapping[str, str],
-) -> frozenset[str]:
+) -> _PeerTargets:
+    models: set[str] = set()
     changed_declarations: set[_NominalDeclaration] = set()
     current_nominal_names: set[str] = set()
     changed_uses: set[_RoleUse] = set()
@@ -174,16 +183,29 @@ def _changed_target_fields(  # ruff: ignore[too-many-positional-parameters] -- i
         base_source = _read_git_blob(git, root, merge_base, entry.base_rel, git_environment) if entry.base_rel else b""
         current = _extract_triggers(current_source)
         previous = _extract_triggers(base_source)
+        models.update(_changed_constructors(previous, current))
         changed_declarations.update(current.declarations ^ previous.declarations)
         current_nominal_names.update(decl.name for decl in current.declarations)
         changed_uses.update(current.shared_role_uses ^ previous.shared_role_uses)
     fields = _expand_field_names(decl.field_key for decl in changed_declarations)
     if not changed_uses:
-        return frozenset(fields)
+        return _PeerTargets(frozenset(fields), frozenset(models))
     unresolved = frozenset(use.type_name for use in changed_uses if use.type_name not in current_nominal_names)
     confirmed = current_nominal_names | _confirmed_repo_nominals(git, root, policy, unresolved, git_environment)
     fields.update(_expand_field_names(use.slot for use in changed_uses if use.type_name in confirmed))
-    return frozenset(fields)
+    return _PeerTargets(frozenset(fields), frozenset(models))
+
+
+def _changed_constructors(previous: _FileTriggers, current: _FileTriggers) -> Iterator[str]:
+    for name in previous.constructors.keys() | current.constructors.keys():
+        before = previous.constructors.get(name, [])
+        after = current.constructors.get(name, [])
+        try:
+            same = len(before) == len(after) and all(ast.compare(a, b) for a, b in zip(before, after, strict=True))
+        except RecursionError:
+            same = False
+        if not same:
+            yield name
 
 
 def _read_current_source(root: Path, relative: str | None) -> bytes:
@@ -218,7 +240,34 @@ def _extract_triggers(source: bytes) -> _FileTriggers:
     declarations = (
         _declared_nominals(tree) if any(token in source for token in _NEW_TYPE_PREFILTER) else _EMPTY_DECLARATIONS
     )
-    return _FileTriggers(declarations=declarations, shared_role_uses=_shared_role_uses(tree))
+    return _FileTriggers(
+        declarations=declarations, shared_role_uses=_shared_role_uses(tree), constructors=_constructors(tree)
+    )
+
+
+def _constructors(tree: ast.Module) -> Mapping[str, Sequence[ast.Call]]:
+    aliases = _import_aliases(tree)
+    calls: defaultdict[str, list[ast.Call]] = defaultdict(list)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not (name := _tail(node.func)):
+            continue
+        names = {name}
+        if isinstance(node.func, ast.Name):
+            names.update(aliases.get(name, ()))
+        for candidate in names:
+            if candidate.lstrip("_")[:1].isupper():
+                calls[candidate].append(node)
+    return calls
+
+
+def _import_aliases(tree: ast.Module) -> Mapping[str, set[str]]:
+    aliases: defaultdict[str, set[str]] = defaultdict(set)
+    for statement in ast.walk(tree):
+        if isinstance(statement, ast.ImportFrom):
+            for alias in statement.names:
+                if alias.asname:
+                    aliases[alias.asname].add(alias.name)
+    return aliases
 
 
 def _declared_nominals(tree: ast.Module) -> frozenset[_NominalDeclaration]:
@@ -356,16 +405,17 @@ def _matching_peer_files(  # ruff: ignore[too-many-positional-parameters] -- int
     root: Path,
     policy: Policy,
     selected_files: Sequence[str],
-    target_fields: frozenset[str],
+    targets: _PeerTargets,
     git_environment: Mapping[str, str],
 ) -> tuple[str, ...]:
     from sarj_standards.libs.linting import runner  # ruff: ignore[import-outside-top-level] -- only PR checks need source routing.
 
-    candidates = _git_grep_python(git, root, sorted(target_fields), git_environment)
+    terms = sorted(targets.fields) + [f"class[[:space:]]+{name}" for name in sorted(targets.models)]
+    candidates = _git_grep_python(git, root, terms, git_environment, extended=bool(targets.models))
     if not candidates:
         return ()
     changed = frozenset(selected_files)
-    slot_pattern = _ascii_slot_pattern(target_fields)
+    pattern = _peer_pattern(targets)
     peers: list[str] = []
     for raw in candidates:
         if (relative := _eligible_python_rel(root, policy, raw)) is None:
@@ -374,36 +424,49 @@ def _matching_peer_files(  # ruff: ignore[too-many-positional-parameters] -- int
         full_str = str(full)
         if full_str in changed or not full.is_file() or not runner.accepts_hook_path(full, root=root):
             continue
-        if _has_typed_slot(read_prefix(full, _MAX_SOURCE_BYTES), slot_pattern, target_fields):
+        if _has_peer(read_prefix(full, _MAX_SOURCE_BYTES), pattern, targets):
             peers.append(full_str)
     return tuple(dict.fromkeys(peers))
 
 
-def _ascii_slot_pattern(target_fields: frozenset[str]) -> re.Pattern[bytes] | None:
-    if not all(name.isascii() for name in target_fields):
+def _peer_pattern(targets: _PeerTargets) -> re.Pattern[bytes] | None:
+    if not all(name.isascii() for name in targets.fields | targets.models):
         return None
-    return re.compile(
-        rb"\b(?:" + b"|".join(re.escape(name.encode("ascii")) for name in sorted(target_fields)) + rb")\s*:"
-    )
+    patterns: list[bytes] = []
+    if targets.fields:
+        fields = b"|".join(re.escape(name.encode("ascii")) for name in sorted(targets.fields))
+        patterns.append(rb"\b(?:" + fields + rb")\s*:")
+    if targets.models:
+        models = b"|".join(re.escape(name.encode("ascii")) for name in sorted(targets.models))
+        patterns.append(rb"\bclass\s+(?:" + models + rb")\b")
+    return re.compile(b"|".join(patterns))
 
 
-def _has_typed_slot(source: bytes, slot_pattern: re.Pattern[bytes] | None, target_fields: frozenset[str]) -> bool:
-    if slot_pattern is not None and not slot_pattern.search(source):
+def _has_peer(source: bytes, pattern: re.Pattern[bytes] | None, targets: _PeerTargets) -> bool:
+    if pattern is not None and not pattern.search(source):
         return False
     try:
         tree = ast.parse(source)
     except SyntaxError, ValueError:
         return True
     for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.ClassDef)
+            and node.name in targets.models
+            and any(isinstance(member, ast.AnnAssign) for member in node.body)
+        ):
+            return True
         slot = _annotated_slot(node)
-        if slot is not None and slot.name in target_fields:
+        if slot is not None and slot.name in targets.fields:
             return True
     return False
 
 
-def _git_grep_python(git: str, root: Path, terms: Sequence[str], git_environment: Mapping[str, str]) -> tuple[str, ...]:
+def _git_grep_python(
+    git: str, root: Path, terms: Sequence[str], git_environment: Mapping[str, str], *, extended: bool = False
+) -> tuple[str, ...]:
     completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git search over committed Python.
-        (git, "grep", "-lzF", "-f", "-", "HEAD", "--", "*.py"),
+        (git, "grep", "-lzE" if extended else "-lzF", "-f", "-", "HEAD", "--", "*.py"),
         input=b"\n".join(term.encode("utf-8") for term in terms),
         cwd=root,
         capture_output=True,
