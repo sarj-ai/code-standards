@@ -279,6 +279,7 @@
       "no-unknown-pydantic-validator-field",
       "no-unnecessary-docstring",
       "no-unobserved-task-exception",
+      "no-unread-constructor-dependency",
       "no-unscoped-async-client-factory",
       "no-unused-copy-result",
       "no-unused-private-default",
@@ -1396,7 +1397,8 @@
       "SARJ836",
       "SARJ837",
       "SARJ838",
-      "SARJ839"
+      "SARJ839",
+      "SARJ840"
     ],
     "sql": [
       "SARJ101",
