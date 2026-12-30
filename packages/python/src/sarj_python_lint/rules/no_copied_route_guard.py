@@ -29,10 +29,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._domain_boundaries import Function
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
-
-type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 _FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
 _BUILTINS: Final = frozenset(dir(builtins))
@@ -95,6 +94,7 @@ _LOOKUP_ROUTER: Final = (
 )
 _FOCUS: Final = "app/routers/refunds.py"
 _ALLOWED_ROUTE_COPIES: Final = 2
+_ANNOTATED: Final = frozenset({"typing.Annotated", "typing_extensions.Annotated"})
 _READ: Final = "order = await self.orders.find(order_id)\n            if order is None:\n                raise Missing"
 _ROUTES: Final = (
     "from fastapi import APIRouter\n\nfrom app.orders import Missing, OrderStore\n\n\n"
@@ -131,11 +131,31 @@ _CALLER_ROUTES: Final = (
     "@router.get('/{first}')\ndef {first}(request: Request) -> str:\n    {read}\n    return account\n\n\n"
     "@router.get('/{second}')\ndef {second}(request: Request) -> str:\n    {read}\n    return account\n"
 )
+_SCOPE_BASE: Final[Mapping[str, str]] = {
+    "app/__init__.py": '"""Application."""\n',
+    "app/scope.py": (
+        "from fastapi import HTTPException\n\n\n"
+        "class Scope:\n    def allows(self, account: str) -> bool: ...\n\n\n"
+        "def require_account(scope: Scope, account: str) -> None:\n    if not scope.allows(account):\n"
+        "        raise HTTPException(403, 'Not your account')\n"
+    ),
+    "app/routers/__init__.py": '"""Routers."""\n',
+}
+_SCOPE_CHECK: Final = "if not scope.allows(account):\n        raise HTTPException(403, 'Not your account')"
+_SCOPE_ROUTES: Final = (
+    "from typing import Annotated\n\nfrom fastapi import APIRouter, HTTPException, Path, Security\n\n"
+    "from app.scope import Scope, require_account\n\n\nrouter = APIRouter(prefix='/accounts/{{account}}')\n\n\n"
+    "@router.get('')\ndef show(account: Annotated[str, Path()], scope: Annotated[Scope, Security(Scope)]) -> str:\n"
+    "    {check}\n    return account\n\n\n"
+    "@router.get('/refunds')\ndef refunds(account: str, scope: Annotated[Scope, Security(Scope)]) -> str:\n"
+    "    {check}\n    return account\n\n\n"
+    "@router.delete('')\ndef close(account: str, scope: Annotated[Scope, Security(Scope)]) -> None:\n    {check}\n"
+)
 
 
 class _Guard(NamedTuple):
     path: Path
-    function: _Function
+    function: Function
     check: str
     injected: bool
 
@@ -152,16 +172,18 @@ class _Read(NamedTuple):
 
 
 class _RouteRead(NamedTuple):
-    route: _Function
+    route: Function
     statement: ast.stmt
 
 
 class _Refusal(NamedTuple):
     path: Path
-    route: str
+    function: str
     line: int
     column: int
     check: str
+    reads: bool = True
+    in_route: bool = True
 
 
 class _Copied[T](NamedTuple):
@@ -231,6 +253,12 @@ class NoCopiedRouteGuard(ProjectRule):
                 "only imported names and route parameters of the same name and annotation. A read of an attribute of "
                 "self, or one with a statement before the refusal, is not compared."
             ),
+            (
+                "A route is also reported when an `if` that only raises has the same condition and the same error as in "
+                "two other functions of linked modules that use APIRouter, Depends or Security. The condition must use a "
+                "parameter and the error an imported name. Apart from those, only built-ins are allowed, and parameters "
+                "must have the same name and type. Functions that are not routes count as copies but are not reported."
+            ),
         ),
         examples={
             "copied-flag-check": RuleExample(
@@ -291,6 +319,20 @@ class NoCopiedRouteGuard(ProjectRule):
                     ),
                     _FOCUS: _CALLER_ROUTES.format(first="refunds", second="disputes", read=_SHARED_CALLER),
                 },
+                focus_path=_FOCUS,
+                expected_count=0,
+            ),
+            "copied-parameter-refusal": RuleExample(
+                title="Three routes refuse on the same condition with the same error",
+                outcome=ExampleOutcome.MATCH,
+                files={**_SCOPE_BASE, _FOCUS: _SCOPE_ROUTES.format(check=_SCOPE_CHECK)},
+                focus_path=_FOCUS,
+                expected_count=3,
+            ),
+            "shared-parameter-refusal": RuleExample(
+                title="The routes call one function that refuses",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={**_SCOPE_BASE, _FOCUS: _SCOPE_ROUTES.format(check="require_account(scope, account)")},
                 focus_path=_FOCUS,
                 expected_count=0,
             ),
@@ -373,16 +415,26 @@ class NoCopiedRouteGuard(ProjectRule):
                 if other is not refusal
                 and (other.path == refusal.path or _linked(context, project, refusal.path, other.path))
             ]
-            if len(others) < _ALLOWED_ROUTE_COPIES or context.suppressions.is_suppressed(refusal.line, self.code):
+            if (
+                not refusal.in_route
+                or len(others) < _ALLOWED_ROUTE_COPIES
+                or context.suppressions.is_suppressed(refusal.line, self.code)
+            ):
                 continue
-            first, second = (f"`{other.route}` in `{other.path.name}`" for other in others[:_ALLOWED_ROUTE_COPIES])
+            first, second = (f"`{other.function}` in `{other.path.name}`" for other in others[:_ALLOWED_ROUTE_COPIES])
+            same = (
+                f"reads and refuses with the same code as {first} and {second}; "
+                "call one function that returns the value or raises."
+                if refusal.reads
+                else f"refuses on the same condition and with the same error as {first} and {second}; "
+                "call one function that makes this check."
+            )
             yield Diagnostic(
                 context.path,
                 refusal.line,
                 refusal.column + 1,
                 self.code,
-                f"`{refusal.route}` reads and refuses with the same code as {first} and {second}; "
-                "call one function that returns the value or raises.",
+                f"`{refusal.function}` {same}",
                 severity=Severity.WARNING,
             )
 
@@ -411,7 +463,7 @@ def _same_reads(context: PythonFileContext) -> Iterator[Sequence[_RouteRead]]:
         yield from (copies for copies in reads.values() if len(copies) > _ALLOWED_ROUTE_COPIES)
 
 
-def _refused_reads(route: _Function) -> Iterator[_Read]:
+def _refused_reads(route: Function) -> Iterator[_Read]:
     for block in statement_blocks(route.body):
         for statement, following in pairwise([*block, ast.Pass()]):
             match statement:
@@ -515,20 +567,50 @@ class _ModuleReader:
                     pass
 
     def refusals(self) -> Iterator[_Refusal]:
-        for route in walk_ast(self._tree):
-            if not isinstance(route, _FUNCTIONS) or not any(_is_route_decorator(item) for item in route.decorator_list):
+        for function in walk_ast(self._tree):
+            if not isinstance(function, _FUNCTIONS):
                 continue
-            seen: set[str] = set()
-            for read in _refused_reads(route):
-                if _awaits(read.value) or not isinstance(read.value, ast.Call):
+            in_route = any(_is_route_decorator(item) for item in function.decorator_list)
+            yield from self._parameter_refusals(function, in_route=in_route)
+            if in_route:
+                yield from self._read_refusals(function)
+
+    def _parameter_refusals(self, function: Function, *, in_route: bool) -> Iterator[_Refusal]:
+        seen: set[str] = set()
+        for statement in (statement for block in statement_blocks(function.body) for statement in block):
+            match statement:
+                case ast.If(test=test, body=[ast.Raise(exc=ast.expr()) as refusal], orelse=[]):
+                    pass
+                case _:
                     continue
-                try:
-                    check = _ReadCheck(self, route, read).describe()
-                except _NotComparableError:
-                    continue
-                if check is not None and check not in seen:
-                    seen.add(check)
-                    yield _Refusal(self._unit.path, route.name, read.statement.lineno, read.statement.col_offset, check)
+            try:
+                check = _ParameterCheck(self, function).describe(test, refusal)
+            except _NotComparableError:
+                continue
+            if check is not None and check not in seen:
+                seen.add(check)
+                yield _Refusal(
+                    self._unit.path,
+                    function.name,
+                    statement.lineno,
+                    statement.col_offset,
+                    check,
+                    reads=False,
+                    in_route=in_route,
+                )
+
+    def _read_refusals(self, route: Function) -> Iterator[_Refusal]:
+        seen: set[str] = set()
+        for read in _refused_reads(route):
+            if _awaits(read.value) or not isinstance(read.value, ast.Call):
+                continue
+            try:
+                check = _ReadCheck(self, route, read).describe()
+            except _NotComparableError:
+                continue
+            if check is not None and check not in seen:
+                seen.add(check)
+                yield _Refusal(self._unit.path, route.name, read.statement.lineno, read.statement.col_offset, check)
 
     def resolve(self, name: str) -> str:
         if name in self._own_names:
@@ -586,13 +668,55 @@ def _is_route_decorator(decorator: ast.expr) -> bool:
             return False
 
 
-@final
-class _ReadCheck(ast.NodeTransformer):
-    def __init__(self, module: _ModuleReader, route: _Function, read: _Read) -> None:
+class _ParameterNames(ast.NodeTransformer):
+    def __init__(self, module: _ModuleReader, function: Function) -> None:
         self._module = module
+        self._parameters = {parameter.arg: parameter for parameter, _ in parameters_with_defaults(function.args)}
+        self._assigned = frozenset(_local_names(function))
+
+    def visit_Name(self, node: ast.Name) -> ast.Name:
+        if node.id in self._assigned:
+            raise _NotComparableError
+        if (parameter := self._parameters.get(node.id)) is not None:
+            return ast.Name(f"<{node.id}: {self._type(parameter.annotation)}>")
+        return ast.Name(self._module.resolve(node.id))
+
+    def _type(self, annotation: ast.expr | None) -> str:
+        match annotation:
+            case ast.Subscript(value=ast.Name(id=name), slice=ast.Tuple(elts=[declared, *_])) if (
+                self._module.resolve(name) in _ANNOTATED
+            ):
+                pass
+            case ast.expr() as declared:
+                pass
+            case None:
+                raise _NotComparableError
+        nodes = tuple(walk_ast(declared))
+        if any(isinstance(node, ast.Constant) and isinstance(node.value, str) for node in nodes):
+            raise _NotComparableError
+        names = [self._module.resolve(node.id) for node in nodes if isinstance(node, ast.Name)]
+        return f"{ast.unparse(declared)} {names}"
+
+
+@final
+class _ParameterCheck(_ParameterNames):
+    def describe(self, condition: ast.expr, refusal: ast.Raise) -> str | None:
+        reads_parameter = not self._names(condition).isdisjoint(self._parameters)
+        if not reads_parameter or self._names(refusal) <= self._parameters.keys() | _BUILTINS:
+            return None
+        parts = [self.visit(copy.deepcopy(part)) for part in (condition, refusal)]
+        return " ".join(map(ast.dump, parts))
+
+    @staticmethod
+    def _names(node: ast.AST) -> set[str]:
+        return {item.id for item in walk_ast(node) if isinstance(item, ast.Name)}
+
+
+@final
+class _ReadCheck(_ParameterNames):
+    def __init__(self, module: _ModuleReader, route: Function, read: _Read) -> None:
+        super().__init__(module, route)
         self._read = read
-        self._parameters = {parameter.arg: parameter for parameter, _ in parameters_with_defaults(route.args)}
-        self._assigned = frozenset(_local_names(route))
         self._calls_import = False
         self._uses_value = False
 
@@ -615,27 +739,15 @@ class _ReadCheck(ast.NodeTransformer):
         )
         return self.generic_visit(node)
 
+    @override
     def visit_Name(self, node: ast.Name) -> ast.Name:
         if node.id == self._read.name:
             self._uses_value = True
             return ast.Name("<value>")
-        if node.id in self._assigned:
-            raise _NotComparableError
-        if (parameter := self._parameters.get(node.id)) is not None:
-            return ast.Name(f"<{node.id}: {self._annotation(parameter.annotation)}>")
-        return ast.Name(self._module.resolve(node.id))
-
-    def _annotation(self, annotation: ast.expr | None) -> str:
-        if annotation is None:
-            raise _NotComparableError
-        nodes = tuple(walk_ast(annotation))
-        if any(isinstance(node, ast.Constant) and isinstance(node.value, str) for node in nodes):
-            raise _NotComparableError
-        names = [self._module.resolve(node.id) for node in nodes if isinstance(node, ast.Name)]
-        return f"{ast.unparse(annotation)} {names}"
+        return super().visit_Name(node)
 
 
-def _can_be_shared(function: _Function) -> bool:
+def _can_be_shared(function: Function) -> bool:
     nodes = [node for statement in function.body for node in walk_ast(statement)]
     return (
         not function.decorator_list
@@ -649,7 +761,7 @@ def _can_be_shared(function: _Function) -> bool:
 @final
 class _Check(ast.NodeTransformer):
     def __init__(
-        self, module: _ModuleReader, function: _Function, owner: ast.ClassDef | None, *, injected: bool
+        self, module: _ModuleReader, function: Function, owner: ast.ClassDef | None, *, injected: bool
     ) -> None:
         self._module = module
         self._function = function
@@ -729,7 +841,7 @@ class _Check(ast.NodeTransformer):
         return f"{ast.unparse(annotation)} {names}"
 
 
-def _local_names(function: _Function) -> Iterator[str]:
+def _local_names(function: Function) -> Iterator[str]:
     for node in walk_ast(function):
         match node:
             case (
