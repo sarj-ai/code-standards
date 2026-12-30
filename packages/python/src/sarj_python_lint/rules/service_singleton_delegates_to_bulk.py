@@ -835,9 +835,9 @@ def _matches(bindings: Mapping[str, _Symbol], inputs: frozenset[_Symbol], collec
         return False
     for value in inputs:
         name = value.origin.removeprefix("input:")
-        if name in bindings and name != wrapped[0] and not _carries(bindings[name], value):
-            return False
-        if value not in carried and not any(_carries(binding, value) for binding in bindings.values()):
+        if (name in bindings and name != wrapped[0] and not _carries(bindings[name], value)) or (
+            value not in carried and not any(_carries(binding, value) for binding in bindings.values())
+        ):
             return False
     return True
 
