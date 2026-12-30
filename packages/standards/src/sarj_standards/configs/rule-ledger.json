@@ -91,6 +91,7 @@
       "no-copied-enum-members",
       "no-copied-inherited-docstring",
       "no-copied-route-guard",
+      "no-copied-row-handling",
       "no-copied-time-condition",
       "no-copied-validator",
       "no-correlated-conditional-arguments",
@@ -1394,7 +1395,8 @@
       "SARJ835",
       "SARJ836",
       "SARJ837",
-      "SARJ838"
+      "SARJ838",
+      "SARJ839"
     ],
     "sql": [
       "SARJ101",

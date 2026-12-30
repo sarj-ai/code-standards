@@ -1245,6 +1245,14 @@
       "outcome": "Ship SARJ836 at WARNING without autofix. Compare only checks that are passed to Depends or Security, raise and use an imported name. Stay silent when a name or an attribute of self cannot be traced to an import or a type."
     },
     {
+      "task": "rule-audit/python/no-copied-row-handling",
+      "family": "python",
+      "ruleId": "no-copied-row-handling",
+      "state": "pending",
+      "evidence": "On 4,424 Python files of one consumer the rule reports 7 methods in 4 groups of 2 stores. Fourteen older revisions, 2025-06 to 2026-12, add 5 groups in 4 stores. All 9 groups were read and every reported method repeats the code of the first two; in several of them only one or two lines follow the query. One consumer store that the rule reported in 8 revisions has since moved that code into shared methods. 21,410 installed third-party files, few of which hold SQL, yield none. No crash.",
+      "outcome": "Ship SARJ839 at WARNING without autofix, from the third copy on. A prototype that also counted methods which only return the fetched rows or the row count found mostly code that a shared method would not shorten, so those stay silent."
+    },
+    {
       "task": "rule-audit/python/no-copied-time-condition",
       "family": "python",
       "ruleId": "no-copied-time-condition",
