@@ -31980,7 +31980,7 @@
       "optionsSchemaSource": null
     },
     "python:no-pydantic-validator-decorator": {
-      "sourceSha256": "e0e46b388079375dcb559ef5a04cd87bb24d1161e0a23c0d1b75e977edea5ded",
+      "sourceSha256": "79a98ba96afaae54cf22ef89ca689e7c1faac77ffa1e8b012c8e4e8c9831fefd",
       "examples": [
         {
           "expectedCount": 1,

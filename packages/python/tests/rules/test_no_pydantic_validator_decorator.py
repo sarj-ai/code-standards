@@ -598,3 +598,95 @@ def test_validator_that_checks_more_than_emptiness_is_reported(old: str, new: st
     assert source != _EMPTY_UPDATE
     findings = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
     assert [finding.severity for finding in findings] == [Severity.ERROR]
+
+
+_TEXT_ALIAS = (
+    "from enum import Enum, StrEnum\nfrom typing import Annotated\nfrom uuid import UUID\n"
+    "from pydantic import AfterValidator, BeforeValidator, Field\n"
+    "class Colour(StrEnum):\n    RED = 'red'\n"
+    "def read(value: object) -> object:\n    return Colour(value) if isinstance(value, str) else value\n"
+    "Stored = Annotated[Colour, BeforeValidator(read)]\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param("", "", id="guarded-expression"),
+        pytest.param("isinstance(value, str)", "type(value) is str", id="exact-str"),
+        pytest.param(" if isinstance(value, str) else value", "", id="unconditional-enum"),
+        pytest.param(
+            "    return Colour(value) if isinstance(value, str) else value",
+            "    'Read it.'\n    if isinstance(value, str):\n        return Colour(value)\n    return value",
+            id="guard-statement",
+        ),
+        pytest.param("Colour(StrEnum)", "Colour(str, Enum)", id="str-mixin"),
+        pytest.param("[Colour, ", "[Colour, Field(description='x'), ", id="other-metadata"),
+    ],
+)
+def test_text_rebuilding_alias_is_a_warning(old: str, new: str) -> None:
+    source = _TEXT_ALIAS.replace(old, new) if old else _TEXT_ALIAS
+    [finding] = NoPydanticValidatorDecorator().check(Path("app/rows.py"), source)
+    assert finding.severity is Severity.WARNING
+    assert "Field(strict=False)" in finding.message
+    assert (
+        finding.line == source.splitlines().index(next(row for row in source.splitlines() if row[:6] == "Stored")) + 1
+    )
+
+
+@pytest.mark.parametrize("prefix", ["Stored = ", "type Stored = "])
+def test_uuid_alias_is_reported_in_both_alias_forms(prefix: str) -> None:
+    source = (
+        _TEXT_ALIAS.replace("Colour(value)", "UUID(value)").replace("[Colour", "[UUID").replace("Stored = ", prefix)
+    )
+    [finding] = NoPydanticValidatorDecorator().check(Path("app/rows.py"), source)
+    assert finding.severity is Severity.WARNING
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param("Stored = ", "type Stored = ", id="type-statement-over-enum"),
+        pytest.param("BeforeValidator(read)", "AfterValidator(read)", id="after"),
+        pytest.param("BeforeValidator(read)", "BeforeValidator(read, json_schema_input_type=str)", id="input-schema"),
+        pytest.param("BeforeValidator(read)", "Field(strict=False)", id="lax-field"),
+        pytest.param("else value", "else None", id="other-input-becomes-none"),
+        pytest.param("else value", "else Colour.RED", id="fallback"),
+        pytest.param("Colour(value) if", "Colour(value.lower()) if", id="normalizes"),
+        pytest.param("isinstance(value, str)", "value in {'red'}", id="unknown-test"),
+        pytest.param("isinstance(value, str)", "isinstance(value, bytes)", id="bytes"),
+        pytest.param(
+            "    return Colour(value) if isinstance(value, str) else value",
+            "    try:\n        return Colour(value)\n    except ValueError:\n        return Colour.RED",
+            id="unknown-value-kept-readable",
+        ),
+        pytest.param("def read(value: object)", "def read(value: object, strict: bool = True)", id="extra-parameter"),
+        pytest.param("[Colour, ", "[Colour | int, ", id="union"),
+        pytest.param("Colour(StrEnum)", "Colour(Enum)", id="not-proven-string-enum"),
+        pytest.param("class Colour(StrEnum):\n    RED = 'red'", "from paint import Colour", id="unresolved-type"),
+    ],
+)
+def test_converters_that_do_more_than_read_text_stay_silent(old: str, new: str) -> None:
+    assert old in _TEXT_ALIAS
+    assert NoPydanticValidatorDecorator().check(Path("app/rows.py"), _TEXT_ALIAS.replace(old, new)) == []
+
+
+def test_unconditional_uuid_converter_stays_silent() -> None:
+    source = _TEXT_ALIAS.replace("Colour(value) if isinstance(value, str) else value", "UUID(value)").replace(
+        "[Colour", "[UUID"
+    )
+    assert NoPydanticValidatorDecorator().check(Path("app/rows.py"), source) == []
+
+
+def test_text_alias_examples_read_the_same_values(tmp_path: Path) -> None:
+    documentation = NoPydanticValidatorDecorator.documentation
+    assert documentation is not None
+    path = tmp_path / "paint.py"
+    read = "\n\ndef accepted(value: object) -> bool:\n    try:\n        return PaintRow.model_validate({'colour': value}).colour is Colour.RED\n    except ValueError:\n        return False\n\n\nresults = [accepted(value) for value in ('red', Colour.RED, 'green', 1, None, ['red'])]\nschema = PaintRow.model_json_schema()\n"
+    outcomes: list[tuple[object, object]] = []
+    for example in ("text-rebuilding-alias", "lax-text-alias"):
+        path.write_text(documentation.examples[example].focus_source + read, encoding="utf-8")
+        namespace = runpy.run_path(str(path))
+        outcomes.append((namespace["results"], namespace["schema"]))
+    assert outcomes[0] == outcomes[1]
+    assert outcomes[0][0] == [True, True, False, False, False, False]
