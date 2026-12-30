@@ -277,20 +277,19 @@ class NoQuadraticLookupInLoop(Rule):
         if tree is None or context.generated or is_test_path(context.path) or is_test_support_path(context.path):
             return []
         sorts = ".index" in context.source and "sort" in context.source and "key" in context.source
-        if not sorts and not any(
-            token in context.source for token in (" in ", ".index(", ".count(", ".pop(", ".remove(", "del ")
-        ):
+        loops = any(token in context.source for token in (" in ", ".index(", ".count(", ".pop(", ".remove(", "del "))
+        if not sorts and not loops:
             return []
         names = RuntimeNames(context)
         constants = _small_module_constants(tree)
         rebuilds = _REBUILT_TEST.search(context.source) is not None
-        searches = _ITEM_SEARCH.search(context.source) is not None
+        searches = loops and _ITEM_SEARCH.search(context.source) is not None
         findings: list[Diagnostic] = []
         for function in walk(tree):
             if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             scan = _FunctionScan(function, names, constants, rebuilds=rebuilds)
-            errors = dict(scan.findings())
+            errors: dict[ast.expr, str] = dict(scan.findings()) if loops else {}
             findings.extend(self._finding(context, node, message, Severity.ERROR) for node, message in errors.items())
             findings.extend(
                 self._finding(context, node, message, Severity.WARNING)
@@ -356,13 +355,16 @@ class _FunctionScan:
     def _repeated_sort(self, node: ast.Call, order: ast.Name) -> bool:
         match node:
             case ast.Call(func=ast.Name(id="sorted") as function, args=[source]) if self._names.builtin(function):
-                if isinstance(source, ast.Name):
-                    source = self._names.assigned_value(source) or source
-                return not _small_iterable(source, self._constants)
+                return not self._small_sort_input(source)
             case ast.Call(func=ast.Attribute(value=ast.Name() as target, attr="sort"), args=[]):
                 return target.id != order.id and self._sortable_list(target)
             case _:
                 return False
+
+    def _small_sort_input(self, source: ast.expr) -> bool:
+        if isinstance(source, ast.Name):
+            source = self._names.assigned_value(source) or source
+        return _small_iterable(source, self._constants)
 
     def _sortable_list(self, target: ast.Name) -> bool:
         if target.id in self._list_params:
@@ -390,7 +392,7 @@ class _FunctionScan:
                     case ast.Call(args=[ast.Name() as source]):
                         return any(isinstance(item, ast.arg) for item in self._names.declarations(source))
                     case ast.ListComp(generators=[generator]):
-                        return not _small_iterable(generator.iter, self._constants)
+                        return not self._small_sort_input(generator.iter)
                     case ast.List() | ast.ListComp() | ast.Tuple():
                         return True
                     case _:

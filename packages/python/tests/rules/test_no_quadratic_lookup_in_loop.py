@@ -535,6 +535,7 @@ def test_warns_on_linear_sort_keys(subtests: pytest.Subtests) -> None:
 
 
 _OTHER_SORT_KEYS = {
+    "local-projection": "stages = (a, b)\nranks = [s.code for s in stages]\nreturn sorted(rows, key=ranks.index)",
     "fixed-ranking": "ranks = ('x', 'y')\nreturn sorted(rows, key=ranks.index)",
     "enum": "ranks = list(Group)\nreturn sorted(rows, key=lambda r: ranks.index(r.group))",
     "untyped-order": "return sorted(rows, key=items.index)",
@@ -576,3 +577,15 @@ def display(rows):
     return sorted(rows, key=lambda row: (order.index(row.stage), row.time))
 """
     assert NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source) == []
+
+
+def test_a_bound_sort_key_does_not_enable_unrelated_loop_errors() -> None:
+    source = """\
+def scan(rows: list[str], order: list[str]):
+    ordered = sorted(rows, key=order.index)
+    while rows:
+        del(rows[0])
+    return ordered
+"""
+    [finding] = NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source)
+    assert (finding.line, finding.severity) == (2, Severity.WARNING)
