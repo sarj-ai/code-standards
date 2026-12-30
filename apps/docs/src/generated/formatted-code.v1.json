@@ -32671,8 +32671,27 @@
       "optionsSchemaSource": null
     },
     "python:no-redeclared-shared-constant": {
-      "sourceSha256": "bcabfce8b93568cb30bbd51c245b46c8489581bdc323711482733aa612c13b09",
+      "sourceSha256": "cc9605504c6eccdc017ef483972bc7b677424ed99f3f03377313302afcd01511",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/mail.py",
+              "source": "import re\n\n_ORDER_CODE = re.compile(r\"ORD-[0-9]{4}-[A-Z]{2}[0-9]{6}\")\n\n\ndef order_codes(text: str) -> list[str]:\n    return _ORDER_CODE.findall(text)\n"
+            },
+            {
+              "path": "app/orders.py",
+              "source": "import re\n\n_ORDER_CODE = re.compile(r\"ORD-[0-9]{4}-[A-Z]{2}[0-9]{6}\")\n\n\ndef is_order_code(text: str) -> bool:\n    return _ORDER_CODE.fullmatch(text) is not None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/mail.py",
+          "id": "copied-regex",
+          "outcome": "reject",
+          "scenarioId": "regex",
+          "title": "Two modules compile the same pattern under the same name"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -32734,6 +32753,25 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A module redeclares the shared milliseconds-per-second constant"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/mail.py",
+              "source": "from app.orders import is_order_code\n\n\ndef order_codes(text: str) -> list[str]:\n    return [word for word in text.split() if is_order_code(word)]\n"
+            },
+            {
+              "path": "app/orders.py",
+              "source": "import re\n\n_ORDER_CODE = re.compile(r\"ORD-[0-9]{4}-[A-Z]{2}[0-9]{6}\")\n\n\ndef is_order_code(text: str) -> bool:\n    return _ORDER_CODE.fullmatch(text) is not None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/mail.py",
+          "id": "one-module-owns-the-regex",
+          "outcome": "accept",
+          "scenarioId": "regex",
+          "title": "One module owns the pattern and the other calls it"
         }
       ],
       "optionsSchemaSource": null
