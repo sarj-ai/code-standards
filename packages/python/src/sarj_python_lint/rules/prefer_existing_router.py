@@ -373,15 +373,13 @@ class _ModuleReader:
 
     def _dependency(self, node: ast.expr) -> ast.expr | None:
         match node:
-            case ast.Call(func=function, args=[dependency], keywords=[]) if unqualified_name(function) in _MARKERS:
+            case ast.Call(args=[dependency], keywords=[]) if _is_marker(node):
                 return dependency
-            case ast.Call(func=function) if unqualified_name(function) in _MARKERS:
-                return node
             case _:
-                return None
+                return node if _is_marker(node) else None
 
     def _all_named(self, nodes: Sequence[ast.expr]) -> frozenset[str] | None:
-        names = [self._named(node) for node in nodes]
+        names = [None if _is_marker(node) else self._named(node) for node in nodes]
         return None if None in names else frozenset(name for name in names if name is not None)
 
     def _imported(self, node: ast.expr) -> str | None:
@@ -405,8 +403,6 @@ class _ModuleReader:
                 return f"{owner}.{attribute}"
             case ast.Name():
                 return self._imported(node)
-            case ast.Call(func=function) if unqualified_name(function) in _MARKERS:
-                return None
             case ast.Call(func=function, args=arguments, keywords=keywords):
                 parts = [self._named(part, parameters) for part in (function, *arguments)]
                 named = [(keyword.arg, self._named(keyword.value, parameters)) for keyword in keywords]
@@ -416,6 +412,10 @@ class _ModuleReader:
                 return f"{parts[0]}({', '.join([*(str(part) for part in parts[1:]), *options])})"
             case _:
                 return None
+
+
+def _is_marker(node: ast.expr) -> bool:
+    return isinstance(node, ast.Call) and unqualified_name(node.func) in _MARKERS
 
 
 def _assigned_names(nodes: Iterable[ast.AST]) -> Iterator[str]:
