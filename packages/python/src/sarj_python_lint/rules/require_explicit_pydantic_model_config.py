@@ -311,7 +311,12 @@ class RequireExplicitPydanticModelConfig(Rule):
         return findings
 
 
-def _all_bases_resolved(node: ast.ClassDef, models: Mapping[str, ModelClass]) -> bool:
+def _all_bases_resolved(
+    node: ast.ClassDef, models: Mapping[str, ModelClass], seen: frozenset[str] = frozenset()
+) -> bool:
+    if node.name in seen:
+        return False
+    seen |= {node.name}
     for written_base in node.bases:
         match written_base:
             case ast.Subscript(value=base):
@@ -320,7 +325,7 @@ def _all_bases_resolved(node: ast.ClassDef, models: Mapping[str, ModelClass]) ->
                 pass
         match base:
             case ast.Name(id=base_name) if base_name in models:
-                if not _all_bases_resolved(models[base_name].node, models):
+                if not _all_bases_resolved(models[base_name].node, models, seen):
                     return False
             case _ if terminal_name(base) in _RESOLVED_PYDANTIC_BASES:
                 pass
