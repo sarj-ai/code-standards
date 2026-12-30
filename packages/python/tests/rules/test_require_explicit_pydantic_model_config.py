@@ -399,3 +399,72 @@ def test_a_subclass_of_a_model_without_config_gets_only_the_error(module: Path) 
     (finding,) = analyze([_RULE], [module])
     assert finding.severity == Severity.ERROR
     assert finding.message.startswith("`Order` leaves")
+
+
+_DOUBLED = (
+    "from pydantic import BaseModel, ConfigDict\n"
+    "from pydantic_settings import BaseSettings, SettingsConfigDict\n"
+    "_VALUE = ConfigDict(frozen=True, extra='forbid')\n\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            "class Order(BaseModel, frozen=True):\n    model_config = ConfigDict(frozen=True, extra='forbid')\n",
+            "sets `frozen` in its class line and again",
+        ),
+        (
+            "class Order(BaseModel, extra='forbid', frozen=True):\n    model_config = _VALUE\n",
+            "sets `extra` and `frozen` in its class line and again",
+        ),
+        (
+            "class Order(BaseModel, frozen=True):\n    model_config: ClassVar[ConfigDict] = _VALUE\n",
+            "sets `frozen` in its class line and again",
+        ),
+        (
+            "class Order(BaseModel, frozen=True):\n    model_config = ConfigDict(frozen=False, extra='forbid')\n",
+            "sets `frozen` to one value in its class line and another",
+        ),
+        (
+            "class Runtime(BaseSettings, frozen=True):\n    model_config = SettingsConfigDict(frozen=True)\n",
+            "sets `frozen` in its class line and again",
+        ),
+    ],
+    ids=["same", "shared-constant", "annotated", "different", "settings"],
+)
+def test_warns_when_a_setting_is_written_twice(module: Path, source: str, message: str) -> None:
+    module.write_text(_DOUBLED + source, encoding="utf-8")
+    (finding,) = analyze([_RULE], [module])
+    assert finding.severity == Severity.WARNING
+    assert message in finding.message
+    assert "model_config" in module.read_text(encoding="utf-8").splitlines()[finding.line - 1]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "class Order(BaseModel, frozen=True):\n    model_config = ConfigDict(extra='forbid')\n",
+        "class Order(BaseModel, frozen=True, extra='forbid'):\n    order_id: str\n",
+        "class Order(BaseModel, frozen=False):\n    model_config = _VALUE\n",
+        "class Order(BaseModel, frozen=is_frozen()):\n    model_config = _VALUE\n",
+        "class Order(BaseModel, frozen=True):\n    model_config = ConfigDict(**_VALUE)\n",
+        "class Order(BaseModel):\n    model_config = _VALUE\n\n\nclass Paid(Order, frozen=True):\n    cents: int\n",
+        "class Order(BaseModel, frozen=True):\n    model_config = _VALUE  # sarj-noqa: SARJ715 -- public example\n",
+        "class Order(Plain, frozen=True):\n    model_config = _VALUE\n",
+    ],
+    ids=[
+        "split",
+        "class-line-only",
+        "overrides-shared-constant",
+        "computed-keyword",
+        "unpacking",
+        "inherited",
+        "suppressed",
+        "not-a-model",
+    ],
+)
+def test_accepts_a_setting_written_once(module: Path, source: str) -> None:
+    module.write_text(_DOUBLED + source, encoding="utf-8")
+    assert analyze([_RULE], [module]) == []
