@@ -32114,7 +32114,7 @@
       "optionsSchemaSource": null
     },
     "python:no-pydantic-validator-decorator": {
-      "sourceSha256": "79a98ba96afaae54cf22ef89ca689e7c1faac77ffa1e8b012c8e4e8c9831fefd",
+      "sourceSha256": "dfb13ac192adad0c358e63be11d2c50974d788857397d3eac5f3df80184efcd6",
       "examples": [
         {
           "expectedCount": 1,
