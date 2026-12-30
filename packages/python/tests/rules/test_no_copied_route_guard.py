@@ -336,3 +336,124 @@ def test_suppression_on_one_copy(tmp_path: Path) -> None:
     modules = {"app/routers/invoices.py": _router(), "app/routers/refunds.py": kept}
 
     assert _findings(tmp_path, modules) == ["app/routers/invoices.py"]
+
+
+_READ = "order = await self.users.find(name)"
+_REFUSE = "if order is None:\n                raise LookupError"
+
+
+def _routes(*bodies: str, head: str = "", created: str = "APIRouter()") -> str:
+    handlers = "".join(
+        f"        @router.get('/{{name}}/{number}')\n"
+        f"        async def read_{number}(name: str) -> Staff:\n            {body}\n            return Staff()\n\n"
+        for number, body in enumerate(bodies)
+    )
+    return (
+        f"{_IMPORTS}{head}class Router:\n"
+        "    def __init__(self, users: Flag, other: Flag) -> None:\n"
+        "        self.users = users\n        self.other = other\n\n"
+        f"    def build(self) -> APIRouter:\n        router = {created}\n\n{handlers}        return router\n"
+    )
+
+
+_COPY = f"{_READ}\n            {_REFUSE}"
+
+
+@pytest.mark.parametrize(
+    "third",
+    [
+        pytest.param(_COPY, id="same-error"),
+        pytest.param(_COPY.replace("LookupError", "HTTPException(404, 'Unknown')"), id="other-error"),
+        pytest.param(_COPY.replace("order", "found"), id="other-name-of-the-value"),
+        pytest.param(_COPY.replace("order =", "order: Staff | None ="), id="annotated-value"),
+        pytest.param(
+            f"{_COPY}\n            if not order.open:\n                raise LookupError", id="one-more-refusal"
+        ),
+        pytest.param(
+            "if (order := await self.users.find(name)) is None:\n                raise LookupError", id="in-one-if"
+        ),
+        pytest.param(
+            _COPY.replace("raise", "print(name)\n                raise"),
+            id="other-statement-before-the-error",
+        ),
+        pytest.param(f"user_from(name)\n            {_COPY}\n            {_COPY}", id="twice-in-one-route"),
+    ],
+)
+def test_reports_the_third_route_that_reads_and_refuses_the_same(tmp_path: Path, third: str) -> None:
+    modules = {"app/routers/orders.py": _routes(_COPY, _COPY, third)}
+
+    assert _findings(tmp_path, modules) == ["app/routers/orders.py"]
+
+
+def test_names_the_first_two_routes_for_each_later_copy(tmp_path: Path) -> None:
+    source = _routes(_COPY, "pass", _COPY, _COPY, _COPY)
+    assert _findings(tmp_path, {"app/routers/orders.py": source}) == ["app/routers/orders.py"] * 2
+
+    found = analyze([NoCopiedRouteGuard.id], [tmp_path / "app/routers/orders.py"])
+    assert [(source.splitlines()[item.line - 1].strip(), item.message) for item in found] == [
+        (
+            _READ,
+            (
+                f"`{name}` reads and refuses with the same code as `read_0` and `read_2`; "
+                "move that code to one function that returns what was read."
+            ),
+        )
+        for name in ("read_3", "read_4")
+    ]
+
+
+@pytest.mark.parametrize(
+    "third",
+    [
+        pytest.param("pass", id="only-two-copies"),
+        pytest.param(_COPY.replace("find", "search"), id="other-method"),
+        pytest.param(_COPY.replace("self.users", "self.other"), id="other-field"),
+        pytest.param(_COPY.replace("(name)", "(name, name)"), id="other-argument"),
+        pytest.param(_COPY.replace("is None", "is not None"), id="other-condition"),
+        pytest.param(_COPY.replace("await ", ""), id="nothing-awaited"),
+        pytest.param(_COPY.replace("raise LookupError", "return Staff()"), id="answer-instead-of-an-error"),
+        pytest.param(f"{_COPY}\n            else:\n                user_from(name)", id="else-branch"),
+        pytest.param(
+            f"{_READ}\n            user_from(name)\n            {_REFUSE}", id="something-between-read-and-refusal"
+        ),
+        pytest.param(
+            "async def later():\n                " + _COPY.replace("\n", "\n    "),
+            id="nested-function",
+        ),
+    ],
+)
+def test_ignores_a_third_route_that_differs(tmp_path: Path, third: str) -> None:
+    assert _findings(tmp_path, {"app/routers/orders.py": _routes(_COPY, _COPY, third)}) == []
+
+
+def test_ignores_routes_of_two_classes(tmp_path: Path) -> None:
+    second = _routes(_COPY, _COPY).removeprefix(_IMPORTS).replace("class Router", "class OtherRouter")
+
+    assert _findings(tmp_path, {"app/routers/orders.py": f"{_routes(_COPY, _COPY)}\n\n{second}"}) == []
+
+
+def test_reports_module_level_routes(tmp_path: Path) -> None:
+    handlers = "".join(
+        f"\n\n@router.get('/{number}')\nasync def read_{number}(name: str) -> None:\n"
+        "    if not (user := await user_from(name)):\n        raise LookupError\n"
+        for number in range(3)
+    )
+    source = f"{_IMPORTS}router = APIRouter()\n{handlers}"
+
+    assert _findings(tmp_path, {"app/routers/orders.py": source}) == ["app/routers/orders.py"]
+
+
+@pytest.mark.parametrize(
+    ("module", "source"),
+    [
+        pytest.param("tests/test_orders.py", _routes(_COPY, _COPY, _COPY), id="test"),
+        pytest.param("app/routers/orders.py", _routes(_COPY, _COPY, _COPY, created="make()"), id="not-a-router"),
+        pytest.param(
+            "app/routers/orders.py",
+            _routes(_COPY, _COPY, _COPY.replace(_READ, f"{_READ}  # sarj-noqa: SARJ836 -- other product")),
+            id="suppressed",
+        ),
+    ],
+)
+def test_ignores_copied_reads_outside_checked_routes(tmp_path: Path, module: str, source: str) -> None:
+    assert _findings(tmp_path, {module: source}) == []

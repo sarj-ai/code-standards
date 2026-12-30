@@ -2,6 +2,7 @@ import ast
 import builtins
 from collections import defaultdict
 import copy
+from itertools import pairwise
 import re
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 from weakref import WeakKeyDictionary
@@ -16,8 +17,8 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._ast_names import assigned_names, parameters_with_defaults, self_field
+from sarj_python_lint.rules._ast_index import parent_map, statement_blocks, walk as walk_ast
+from sarj_python_lint.rules._ast_names import assigned_names, enclosing_scope, parameters_with_defaults, self_field
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -92,6 +93,23 @@ _LOOKUP_ROUTER: Final = (
     "            case order:\n                return order\n"
 )
 _FOCUS: Final = "app/routers/refunds.py"
+_ALLOWED_ROUTE_COPIES: Final = 2
+_READ: Final = "order = await self.orders.find(order_id)\n            if order is None:\n                raise Missing"
+_ROUTES: Final = (
+    "from fastapi import APIRouter\n\nfrom app.orders import Missing, OrderStore\n\n\n"
+    "class OrderRouter:\n    def __init__(self, orders: OrderStore) -> None:\n        self.orders = orders\n\n"
+    "    def build(self) -> APIRouter:\n        router = APIRouter(prefix='/orders/{{order_id}}')\n\n"
+    "        @router.get('')\n        async def show(order_id: str) -> str:\n"
+    "            {read}\n            return order\n\n"
+    "        @router.get('/lines')\n        async def lines(order_id: str) -> str:\n"
+    "            {read}\n            return order.lines\n\n"
+    "        @router.delete('')\n        async def cancel(order_id: str) -> None:\n"
+    "            {read}\n            await self.orders.cancel(order)\n\n"
+    "        return router\n\n"
+    "    async def _order(self, order_id: str) -> str:\n"
+    "        if (order := await self.orders.find(order_id)) is None:\n            raise Missing\n"
+    "        return order\n"
+)
 
 
 class _Guard(NamedTuple):
@@ -103,6 +121,11 @@ class _Guard(NamedTuple):
 
 class _NotComparableError(Exception):
     pass
+
+
+class _RouteRead(NamedTuple):
+    route: _Function
+    statement: ast.stmt
 
 
 class _CopiedGuard(NamedTuple):
@@ -121,15 +144,17 @@ class NoCopiedRouteGuard(ProjectRule):
     code = "SARJ836"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Write an access check that several routers share once.",
+        summary="Write an access check that several routers or routes share once.",
         rationale=(
             "Each new router that brings its own copy of an access check adds a place to change when the check does. "
-            "A copy that is missed lets requests through that the other routers refuse, and nothing fails."
+            "A copy that is missed lets requests through that the other routers refuse, and nothing fails. The same holds "
+            "for routes of one router that each read the record and check who may see it."
         ),
         remediation=(
             "Write one function that takes what differs, such as the flag and the error, and returns the dependency. "
             "Pass its result to Depends in each router and delete the copies. For a lookup that routes call "
-            "themselves, write one function that takes the store and the errors, and call it from each router."
+            "themselves, write one function that takes the store and the errors, and call it from each router. Within "
+            "one router, a private method that returns the record is enough."
         ),
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
@@ -151,9 +176,15 @@ class NoCopiedRouteGuard(ProjectRule):
                 "module, another method or an attribute without such an annotation is not compared."
             ),
             (
-                "Copies in one module, in tests, in generated files and in packages that nothing links are not "
+                "Copied functions in one module, in tests, in generated files and in packages that nothing links are not "
                 "reported. Module-level copies of three or more statements that also raise the same error are "
                 "reported by SARJ760 too."
+            ),
+            (
+                "Within one class, or among the module-level routes of one file, the third and each later route is "
+                "reported when it awaits a value and refuses on the same first condition as two routes before it: "
+                "an assignment followed by an `if` that ends in `raise`, or both in one `if`. The awaited expression "
+                "and the condition must be equal apart from the name of the value. The error may differ."
             ),
         ),
         examples={
@@ -180,6 +211,20 @@ class NoCopiedRouteGuard(ProjectRule):
                 focus_path=_FOCUS,
                 expected_count=1,
             ),
+            "copied-route-read": RuleExample(
+                title="Three routes of one router each read the order and refuse when it is missing",
+                outcome=ExampleOutcome.MATCH,
+                files={**_LOOKUP_BASE, _FOCUS: _ROUTES.format(read=_READ)},
+                focus_path=_FOCUS,
+                expected_count=1,
+            ),
+            "shared-route-read": RuleExample(
+                title="The routes call one method that reads the order or refuses",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={**_LOOKUP_BASE, _FOCUS: _ROUTES.format(read="order = await self._order(order_id)")},
+                focus_path=_FOCUS,
+                expected_count=0,
+            ),
             "shared-flag-check": RuleExample(
                 title="One function makes the check for each router",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -194,14 +239,28 @@ class NoCopiedRouteGuard(ProjectRule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if context.generated or _for_tests(context.path):
+            return []
+        return [*self._copied_reads(context), *self._copied_functions(context)]
+
+    def _copied_reads(self, context: PythonFileContext) -> Iterator[Diagnostic]:
+        for first, second, *copies in _same_reads(context):
+            for route, statement in copies:
+                if context.suppressions.is_suppressed(statement.lineno, self.code):
+                    continue
+                yield Diagnostic(
+                    context.path,
+                    statement.lineno,
+                    statement.col_offset + 1,
+                    self.code,
+                    f"`{route.name}` reads and refuses with the same code as `{first.route.name}` and "
+                    f"`{second.route.name}`; move that code to one function that returns what was read.",
+                    severity=Severity.WARNING,
+                )
+
+    def _copied_functions(self, context: PythonFileContext) -> list[Diagnostic]:
         project = self.project_indexes
-        if (
-            project is None
-            or context.generated
-            or _for_tests(context.path)
-            or _MARKER.search(context.source) is None
-            or (unit := project.unit(context.path)) is None
-        ):
+        if project is None or _MARKER.search(context.source) is None or (unit := project.unit(context.path)) is None:
             return []
         findings: list[Diagnostic] = []
         for guard, copies in _copied_guards(project).get(unit.path, ()):
@@ -229,6 +288,60 @@ class NoCopiedRouteGuard(ProjectRule):
 
 def _for_tests(path: Path) -> bool:
     return is_test_path(path) or is_test_support_path(path)
+
+
+def _same_reads(context: PythonFileContext) -> Iterator[Sequence[_RouteRead]]:
+    if (
+        context.tree is None
+        or "fastapi" not in context.source
+        or context.source.count("raise ") <= _ALLOWED_ROUTE_COPIES
+    ):
+        return
+    parents = parent_map(context.tree)
+    groups: dict[ast.AST | None, dict[str, list[_RouteRead]]] = defaultdict(lambda: defaultdict(list))
+    for route in sorted(context.nodes(*_FUNCTIONS), key=lambda function: function.lineno):
+        if not route.decorator_list or not context.fastapi.routes(route):
+            continue
+        reads = groups[enclosing_scope(parents, route, (ast.ClassDef,))]
+        for shape, statement in dict(reversed(tuple(_refused_reads(route)))).items():
+            reads[shape].append(_RouteRead(route, statement))
+    for reads in groups.values():
+        yield from (copies for copies in reads.values() if len(copies) > _ALLOWED_ROUTE_COPIES)
+
+
+def _refused_reads(route: _Function) -> Iterator[tuple[str, ast.stmt]]:
+    for block in statement_blocks(route.body):
+        for statement, following in pairwise([*block, ast.Pass()]):
+            match statement:
+                case (
+                    ast.Assign(targets=[ast.Name(id=name)], value=value)
+                    | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+                ) if (refusal := _refusal(following)) is not None:
+                    condition = ast.dump(refusal)
+                case ast.If(test=test) if _refusal(statement) is not None and (named := _awaited_name(test)):
+                    name, value = named.target.id, named.value
+                    condition = ast.dump(test).replace(ast.dump(named), ast.dump(ast.Name(name, ast.Load())))
+                case _:
+                    continue
+            if _awaits(value):
+                yield f"{ast.dump(value)} {condition}".replace(f"Name(id={name!r}", "Name(id=''"), statement
+
+
+def _refusal(statement: ast.stmt) -> ast.expr | None:
+    match statement:
+        case ast.If(test=test, body=[*_, ast.Raise()], orelse=[]):
+            return test
+        case _:
+            return None
+
+
+def _awaited_name(test: ast.expr) -> ast.NamedExpr | None:
+    named = [node for node in walk_ast(test) if isinstance(node, ast.NamedExpr)]
+    return named[0] if len(named) == 1 else None
+
+
+def _awaits(value: ast.expr) -> bool:
+    return any(isinstance(node, ast.Await) for node in walk_ast(value))
 
 
 def _same_use_first(guard: _Guard, copies: Sequence[_Guard]) -> Sequence[_Guard]:

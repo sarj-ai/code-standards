@@ -64,7 +64,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_copied_route_guard",
         class_name="NoCopiedRouteGuard",
         code="SARJ836",
-        description="Write an access check that several routers share once.",
+        description="Write an access check that several routers or routes share once.",
         aliases=(),
         enabled_by_default=True,
     ),
