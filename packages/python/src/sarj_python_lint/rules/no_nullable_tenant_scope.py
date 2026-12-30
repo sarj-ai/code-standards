@@ -345,11 +345,11 @@ def _nullable_scope(name: str, annotation: ast.expr, context: PythonFileContext)
         if container.lower() != "tuple" or not element.elts:
             return None
         element = element.elts[0]
-    if (parsed := parse_annotation(element)) is None or (
-        nominal := _nominal_id_name(_unwrap_annotated(parsed), context)
-    ) is None:
-        return None
-    if name not in _TENANT_COLLECTION_NAMES and not nominal.endswith(_TENANT_TYPE_SUFFIXES):
+    if (
+        (parsed := parse_annotation(element)) is None
+        or (nominal := _nominal_id_name(_unwrap_annotated(parsed), context)) is None
+        or (name not in _TENANT_COLLECTION_NAMES and not nominal.endswith(_TENANT_TYPE_SUFFIXES))
+    ):
         return None
     return _NullableScope(f"{container}[{nominal}]", Severity.WARNING)
 
