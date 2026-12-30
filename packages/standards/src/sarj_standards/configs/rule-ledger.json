@@ -92,6 +92,7 @@
       "no-copied-inherited-docstring",
       "no-copied-route-guard",
       "no-copied-time-condition",
+      "no-copied-validator",
       "no-correlated-conditional-arguments",
       "no-cors-wildcard-with-credentials",
       "no-create-verb-in-post-path",
@@ -1392,7 +1393,8 @@
       "SARJ834",
       "SARJ835",
       "SARJ836",
-      "SARJ837"
+      "SARJ837",
+      "SARJ838"
     ],
     "sql": [
       "SARJ101",

@@ -25638,6 +25638,66 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-copied-validator": {
+      "sourceSha256": "c3bec7ed5b3125dc4377abaef403229fac585409fc1ac87a9cbd7c3862b4ed10",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/orders.py",
+              "source": "from typing import Annotated\n\nfrom pydantic import AfterValidator\n\nfrom app.types import canonical_uuid\n\nOrderId = Annotated[str, AfterValidator(canonical_uuid)]\n"
+            },
+            {
+              "path": "app/refunds.py",
+              "source": "from typing import Annotated\nfrom uuid import UUID\n\nfrom pydantic import AfterValidator\n\n\ndef _refund_id(raw: str) -> str:\n    return str(UUID(raw))\n\n\nRefundId = Annotated[str, AfterValidator(_refund_id)]\n"
+            },
+            {
+              "path": "app/types.py",
+              "source": "from uuid import UUID\n\n\ndef canonical_uuid(value: str) -> str:\n    \"\"\"Return the usual spelling of a UUID.\"\"\"\n    return str(UUID(value))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refunds.py",
+          "id": "copied-validator",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A second module writes the shared validator again"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/orders.py",
+              "source": "from typing import Annotated\n\nfrom pydantic import AfterValidator\n\nfrom app.types import canonical_uuid\n\nOrderId = Annotated[str, AfterValidator(canonical_uuid)]\n"
+            },
+            {
+              "path": "app/refunds.py",
+              "source": "from typing import Annotated\n\nfrom pydantic import AfterValidator\n\nfrom app.types import canonical_uuid\n\nRefundId = Annotated[str, AfterValidator(canonical_uuid)]\n"
+            },
+            {
+              "path": "app/types.py",
+              "source": "from uuid import UUID\n\n\ndef canonical_uuid(value: str) -> str:\n    \"\"\"Return the usual spelling of a UUID.\"\"\"\n    return str(UUID(value))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refunds.py",
+          "id": "imported-validator",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The second module imports the shared validator"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-correlated-conditional-arguments": {
       "sourceSha256": "24d068f8cd53fe37fa16b13fd6e526ee64b997e02655c8ed8e01abcf1f6c9b52",
       "examples": [

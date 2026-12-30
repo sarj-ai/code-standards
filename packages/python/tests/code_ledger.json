@@ -586,5 +586,6 @@
   "SARJ834": "prefer-existing-router",
   "SARJ835": "no-numbered-row-columns",
   "SARJ836": "no-copied-route-guard",
-  "SARJ837": "no-nearly-copied-model"
+  "SARJ837": "no-nearly-copied-model",
+  "SARJ838": "no-copied-validator"
 }
