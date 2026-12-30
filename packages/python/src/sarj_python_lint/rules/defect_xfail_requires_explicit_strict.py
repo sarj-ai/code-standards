@@ -3,9 +3,11 @@ from __future__ import annotations
 import ast
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
@@ -16,16 +18,19 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._annotation_origins import type_parameter_shadow
 from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_names import assigned_values, root_name
+from sarj_python_lint.rules._local_source import unshadowed_import_namespace
 from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
 
 
 _XFAIL = "xfail"
+_MAX_FLAG_IMPORTS = 2
 
 _DEFECT_RE = re.compile(r"\b(bug|broken|defect|regression|incorrect|wrong|fixme)\b", re.IGNORECASE)
 _SHOULD_CONTRAST_RE = re.compile(r"\bshould\b.+\b(but|instead)\b", re.IGNORECASE)
@@ -146,6 +151,7 @@ class DefectXfailRequiresExplicitStrict(Rule):
                 severity=Severity.ERROR,
             )
             for node in _rotting_bug_pins(tree, imports)
+            if not _named_platform_gate(node, context)
         ]
         diags.sort(key=lambda d: (d.line, d.col))
         return diags
@@ -317,6 +323,115 @@ def _is_environment_gated(dec: ast.Call, imports: ImportIndex) -> bool:
         if _has_environment_probe(parsed_condition, imports):
             return True
     return False
+
+
+def _named_platform_gate(marker: ast.Call, context: PythonFileContext) -> bool:
+    conditions = [*marker.args, *(kw.value for kw in marker.keywords if kw.arg == "condition")]
+    match conditions:
+        case [ast.Name(id=name) as flag]:
+            scope = context.binding_inventory.scope(flag)
+            if scope is not context.tree and (
+                not isinstance(scope, ast.ClassDef)
+                or name.startswith("__")
+                or name in context.binding_inventory.bindings.get(scope, {})
+            ):
+                return False
+            return not type_parameter_shadow(name, flag, context) and _platform_flag(context, name, hops=0)
+        case _:
+            return False
+
+
+@dataclass(frozen=True, slots=True)
+class _FlagImport:
+    module: str
+    level: int
+    symbol: str
+
+
+def _platform_flag(context: PythonFileContext, name: str, *, hops: int) -> bool:
+    if (value := _module_value(context, name)) is not None:
+        return _platform_comparison(context, value)
+    if hops >= _MAX_FLAG_IMPORTS or (origin := _flag_import(context, name)) is None:
+        return False
+    symbol = origin.symbol
+    sources = context.session.local_source
+    path = sources.resolve_module(context.path, origin.module, origin.level, facts=context.session.first_party)
+    if path is None or (provider := sources.read_module(path)) is None:
+        return False
+    owner = PythonFileContext(path, provider.source, context.session)
+    if symbol == "*":
+        if not _explicitly_exported(owner, name):
+            return False
+        symbol = name
+    return _platform_flag(owner, symbol, hops=hops + 1)
+
+
+def _module_value(context: PythonFileContext, name: str) -> ast.expr | None:
+    tree = context.tree
+    inventory = context.binding_inventory
+    if tree is None or inventory.wildcard or name in inventory.external_bindings:
+        return None
+    bindings = inventory.bindings.get(tree, {}).get(name, ())
+    if len(bindings) != 1:
+        return None
+    return next((value for target, value in assigned_values(tree.body) if target is bindings[0]), None)
+
+
+def _platform_comparison(context: PythonFileContext, value: ast.expr) -> bool:
+    match value:
+        case ast.Compare(left=probe, ops=[ast.Eq() | ast.NotEq()], comparators=[ast.Constant(value=str())]):
+            pass
+        case _:
+            return False
+    if isinstance(probe, ast.Call) and not probe.args and not probe.keywords:
+        if not unshadowed_import_namespace(context.path, "platform", facts=context.session.first_party):
+            return False
+        probe = probe.func
+        allowed = {"platform.system", "platform.machine", "platform.python_implementation"}
+    else:
+        allowed = {"sys.platform", "sys.implementation.name", "os.name"}
+    root = root_name(probe)
+    inventory = context.binding_inventory
+    return (
+        root is not None
+        and root not in inventory.external_bindings
+        and root not in inventory.mutated
+        and len(inventory.bindings.get(context.tree, {}).get(root, ())) == 1
+        and context.module_imports.resolved_qualified_name(probe) in allowed
+    )
+
+
+def _flag_import(context: PythonFileContext, name: str) -> _FlagImport | None:
+    inventory = context.binding_inventory
+    bindings = inventory.bindings.get(context.tree, {})
+    aliases = bindings.get(name, ())
+    if name in inventory.external_bindings or (inventory.wildcard and aliases):
+        return None
+    if not aliases:
+        aliases = bindings.get("*", ())
+    origins: set[_FlagImport] = set()
+    for alias in aliases:
+        if not isinstance(alias, ast.alias):
+            return None
+        statement = context.parents[alias]
+        if (
+            not isinstance(statement, ast.ImportFrom)
+            or not statement.module
+            or context.parents[statement] is not context.tree
+        ):
+            return None
+        origins.add(_FlagImport(module=statement.module, level=statement.level, symbol=alias.name))
+    return next(iter(origins)) if len(origins) == 1 else None
+
+
+def _explicitly_exported(context: PythonFileContext, name: str) -> bool:
+    exports = _module_value(context, "__all__")
+    return (
+        isinstance(exports, ast.List | ast.Tuple)
+        and "__all__" not in context.binding_inventory.reads
+        and all(isinstance(item, ast.Constant) and isinstance(item.value, str) for item in exports.elts)
+        and any(isinstance(item, ast.Constant) and item.value == name for item in exports.elts)
+    )
 
 
 def _is_fixture(decorators: Sequence[ast.expr], imports: ImportIndex) -> bool:
