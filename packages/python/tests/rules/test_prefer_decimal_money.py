@@ -16,6 +16,8 @@ _HEADER = "from pydantic import BaseModel, Field\nfrom typing import Annotated, 
     "source",
     [
         _HEADER + "class Deal(BaseModel):\n    purchase_price: float\n",
+        _HEADER + "class Quote(BaseModel):\n    SourceAmount: Annotated[float, Field(gt=0)]\n    SourceCurrency: str\n",
+        "from typing import TypedDict\nclass Quote(TypedDict):\n    toCurrency: str\n    toAmount: float | None\n",
         "def transfer(amount: float) -> None: pass\n",
         "class Limits:\n    def max_amount(self) -> float | None: return None\n",
         "from dataclasses import dataclass as record\n@record\nclass Quote:\n    annual_fee_sar: float\n",
@@ -68,6 +70,11 @@ def test_monetary_float_annotations_warn(source: str) -> None:
         "price: list[float]",
         "price: float | str",
         "price: ClassVar[float]",
+        "scrollAmount: float",
+        "toAmount: float\n    fromCurrency: str",
+        "toAmount: float\n    toCurrency: ClassVar[str]",
+        "rateAmount: float\n    rateCurrency: str",
+        "toAmount: Decimal\n    toCurrency: str",
     ],
 )
 def test_money_near_misses(field: str) -> None:

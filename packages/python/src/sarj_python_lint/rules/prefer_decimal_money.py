@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._comments import split_identifier
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path
@@ -23,7 +24,7 @@ from sarj_python_lint.rules._value_models import value_model
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Container, Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -84,6 +85,7 @@ class PreferDecimalMoney(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Checks annotated function parameters and returns, plus fields on module-level classes proven to be Pydantic models, dataclasses or TypedDicts. Monetary role names and currency suffixes are a naming heuristic, so ambiguous names and generated files and tests are excluded.",
+            "A model field ending in `Amount`, such as `sourceAmount`, also qualifies when the model declares the matching `sourceCurrency` field.",
             "Looks for builtin float and import-proven Pydantic binary float aliases (`FiniteFloat`, `PositiveFloat`, `NonNegativeFloat`, `NegativeFloat`, `NonPositiveFloat`, `StrictFloat`, `confloat`) through transparent annotation wrappers, including Optional and Annotated. It does not infer monetary roles from values or change arithmetic and serialization automatically.",
             "At the same field, this warning takes precedence over the generic SARJ530 numeric advice. An exact suppression of the money warning preserves the generic advice.",
             "Skips parameters and returns of `@override` methods, whose signature belongs to the overridden base API.",
@@ -168,7 +170,9 @@ def _monetary_model_fields(tree: ast.Module, context: PythonFileContext) -> Iter
         for declaration in tree.body
         if isinstance(declaration, ast.ClassDef)
         and any(
-            isinstance(field, ast.AnnAssign) and isinstance(field.target, ast.Name) and _monetary_role(field.target.id)
+            isinstance(field, ast.AnnAssign)
+            and isinstance(field.target, ast.Name)
+            and (_monetary_role(field.target.id) or field.target.id.endswith("Amount"))
             for field in declaration.body
         )
     ]
@@ -180,7 +184,16 @@ def _monetary_model_fields(tree: ast.Module, context: PythonFileContext) -> Iter
     for declaration in candidates:
         model = DeclaredClass(contracts.unit, declaration)
         if value_model(model, contracts, include_typed_dict=True):
-            yield from (field for name, field in contracts.model_fields(model).items() if _monetary_role(name))
+            fields = contracts.model_fields(model)
+            yield from (field for name, field in fields.items() if _monetary_field(name, fields))
+
+
+def _monetary_field(name: str, fields: Container[str]) -> bool:
+    return _monetary_role(name) or (
+        name.endswith("Amount")
+        and f"{name.removesuffix('Amount')}Currency" in fields
+        and _NON_MONEY_ROLES.isdisjoint(split_identifier(name))
+    )
 
 
 def _combined_parameters(context: PythonFileContext) -> frozenset[ast.expr]:

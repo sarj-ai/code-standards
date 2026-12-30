@@ -37731,7 +37731,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-decimal-money": {
-      "sourceSha256": "e2d1fb9b54b138662730aace7672507e2673d62bbf572c37dd54cdca70408b2d",
+      "sourceSha256": "00c1a2d63fba25bc462508190e2a59756dae514f95587e093fd712bd33093011",
       "examples": [
         {
           "expectedCount": 0,
