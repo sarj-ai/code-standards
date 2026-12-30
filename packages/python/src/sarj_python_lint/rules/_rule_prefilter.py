@@ -184,6 +184,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-copied-time-condition": RulePrefilter(
             "prod", ((False, ("psycopg", "psycopg2", "psycopg_pool", "asyncpg")),)
         ),
+        "no-numbered-row-columns": RulePrefilter(
+            "prod", ((False, ("fetchone", "fetchall", "fetchmany", "first_row", "result_rows")),)
+        ),
         "no-empty-update-model": RulePrefilter("prod", ((False, ("MISSING", "model_fields_set", "exclude_unset")),)),
         "no-erased-enum-argument": RulePrefilter("prod"),
         "no-erased-literal-argument": RulePrefilter("prod"),

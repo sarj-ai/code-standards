@@ -31000,6 +31000,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-numbered-row-columns": {
+      "sourceSha256": "0e2b9de77785979446cf1bf5eb2f582f9ae64350927e0472ebbe6c295d791ff9",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/job_store.py",
+              "source": "from psycopg import AsyncConnection\nfrom psycopg.rows import class_row\n\n\nasync def load(conn: AsyncConnection, job_id: str) -> Job | None:\n    async with conn.cursor(row_factory=class_row(Job)) as cursor:\n        await cursor.execute(\n            \"SELECT name, attempts, failures FROM job WHERE id = %s\", (job_id,)\n        )\n        return await cursor.fetchone()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/job_store.py",
+          "id": "columns-by-name",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The row factory matches columns by name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/job_store.py",
+              "source": "from psycopg import AsyncConnection\n\n\nasync def load(conn: AsyncConnection, job_id: str) -> Job:\n    async with conn.cursor() as cursor:\n        await cursor.execute(\n            \"SELECT name, attempts, failures FROM job WHERE id = %s\", (job_id,)\n        )\n        row = await cursor.fetchone()\n    return Job(name=row[0], attempts=row[1], failures=row[2])\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/job_store.py",
+          "id": "columns-by-number",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three columns get their names from their position"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-offset-pagination": {
       "sourceSha256": "80374ff85f13f5fb24879489c8f6a7912f614bfdc1f383150b13be17968640b6",
       "examples": [
