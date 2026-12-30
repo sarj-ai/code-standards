@@ -1,9 +1,18 @@
 from __future__ import annotations
 
+from enum import StrEnum
 import re
 from typing import TYPE_CHECKING, final, override
 
-from sarj_standards.libs.linting.shell_ast import ShellSyntaxError, may_carry_options, parse_shell, shell_nodes
+from sarj_standards.libs.linting.devops_programs import ProgramProjectionError, execution_blocks
+from sarj_standards.libs.linting.shell_ast import (
+    SHELL_SCRIPT_SUFFIXES,
+    ShellSyntaxError,
+    may_carry_options,
+    parse_shell,
+    shell_nodes,
+)
+from sarj_standards.libs.linting.shell_code_lines import shell_code_lines
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
@@ -18,10 +27,17 @@ if TYPE_CHECKING:
 _STATUS_OPTIONS = frozenset({"--fail", "--fail-with-body", "--write-out", "--head", "--config", "--help", "--version"})
 _STATUS_SHORT = frozenset("fwIKhV")
 _ARGUMENT_SHORT = frozenset("AbcCdDeEFHKmoPQrTtuUwxXyYz")
+_DOCKER_VALUE_OPTIONS = frozenset({"--header", "--output", "--proxy", "--referer", "--user-agent"})
+_DOCKER_BEFORE_URL = frozenset(
+    {"--compressed", "--insecure", "--location", "--remote-name", "--show-error", "--silent", "--url", "--verbose"}
+)
 _CONTENT_TESTS = frozenset({"==", "!=", "=~", "="})
 _BODY_READERS = frozenset({"jq", "grep"})
 _BODY_PRINTERS = frozenset({"echo", "printf"})
 _SHELL_SHEBANG = re.compile(r"\t*#!\s*\S*/(?:env\s+)?(?:ba|da)?sh\b")
+_RUN = re.compile(r"\s*RUN\s", re.IGNORECASE)
+_HTTP_SCHEME = re.compile(r"https?://", re.IGNORECASE)
+_AMBIGUOUS_CONTINUATION = re.compile(r"(?:[^\s;&|][\\`]|[\\`][ \t]+)$")
 _EXAMPLE_PATH = "setup-rtpengine.sh"
 _EXAMPLE = """#!/usr/bin/env bash
 set -euo pipefail
@@ -29,6 +45,11 @@ private_ip=$(curl -s -H "Metadata-Flavor: Google" \\
   http://169.254.169.254/computeMetadata/v1/instance/network-interfaces/1/ip)
 sed -i "s|PRIVATE_IP|${private_ip}|" /etc/rtpengine/rtpengine.conf
 """
+
+
+class _Context(StrEnum):
+    SCRIPT = "script"
+    DOCKER = "docker"
 
 
 @final
@@ -49,7 +70,7 @@ class CurlWithoutFail(Rule):
         ),
         category=RuleCategory.CORRECTNESS,
         languages=frozenset({Language.SHELL}),
-        file_patterns=("**/*.sh", "**/*.bash"),
+        file_patterns=("**/*.sh", "**/*.bash", "**/Dockerfile*", "**/*.Dockerfile"),
         limitations=(
             (
                 "Reads only literal curl options. An option array, an unquoted expansion or --config can supply "
@@ -63,6 +84,13 @@ class CurlWithoutFail(Rule):
             (
                 "A script written through a heredoc is read when it starts with a shell shebang and its body has no "
                 "expansions, as with a quoted delimiter. Other heredoc text is data."
+            ),
+            (
+                "Dockerfiles report once per shell-form RUN with a literal http:// or https:// URL prefix, on the "
+                "instruction's first line. Exec form, custom SHELL, heredocs, RUN instructions that define a curl "
+                "function and other directives are skipped. A URL directly after an unknown long option may be its "
+                "value and is ignored. Dynamic flags and continuations that split words or have trailing spaces "
+                "can hide --fail, so the rule skips those cases."
             ),
         ),
         references=("https://curl.se/docs/manpage.html#-f",),
@@ -88,7 +116,7 @@ class CurlWithoutFail(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Finding]:
-        if path.suffix.casefold() not in {".sh", ".bash"} or "curl" not in source:
+        if "curl" not in source:
             return []
         return [
             Finding(
@@ -98,18 +126,60 @@ class CurlWithoutFail(Rule):
                 "curl exits 0 on an HTTP error status here, so the error page becomes data. "
                 "Add --fail, or capture the status with --write-out.",
             )
-            for line in _unchecked_lines(source)
+            for line in _lines(path, source)
         ]
 
 
-def _unchecked_lines(source: str) -> Iterator[int]:
+def _lines(path: Path, source: str) -> Iterator[int]:
+    if path.suffix.casefold() in SHELL_SCRIPT_SUFFIXES:
+        yield from _unchecked_lines(source)
+        return
+    name = path.name.casefold()
+    if not (name == "dockerfile" or name.startswith("dockerfile.") or name.endswith(".dockerfile")):
+        return
+    try:
+        blocks = execution_blocks(name, source)
+    except ProgramProjectionError:
+        return
+    lines = re.split(r"\r\n?|\n", source)
+    outside_heredocs = set(shell_code_lines("\n".join(lines))) if "<<" in source else None
+    for block in blocks:
+        in_heredoc = outside_heredocs is not None and (
+            block.line not in outside_heredocs or block.end_line not in outside_heredocs
+        )
+        if (
+            "curl" not in block.source
+            or not _HTTP_SCHEME.search(block.source)
+            or not _RUN.match(lines[block.line - 1])
+            or in_heredoc
+            or _ambiguous_continuation(lines[block.line - 1 : block.end_line])
+        ):
+            continue
+        try:
+            if any(_unchecked_lines(block.source, _Context.DOCKER)):
+                yield block.line
+        except ShellSyntaxError:
+            continue
+
+
+def _ambiguous_continuation(lines: Sequence[str]) -> bool:
+    return any(_AMBIGUOUS_CONTINUATION.search(line) for line in lines if not line.lstrip().startswith("#"))
+
+
+def _unchecked_lines(source: str, context: _Context = _Context.SCRIPT) -> Iterator[int]:
     nodes = list(shell_nodes(dict(parse_shell(source))))
+    if context is _Context.DOCKER and any(
+        node.get("Type") == "FuncDecl" and isinstance(name := node.get("Name"), dict) and name.get("Value") == "curl"
+        for node in nodes
+    ):
+        return
     inspected = _inspected_names(nodes)
     handled = {id(call) for node in nodes if _assigned_name(node) in inspected for call in shell_nodes(node)}
     for node in nodes:
-        if id(node) not in handled and (line := _unchecked_curl_line(node)) is not None:
+        if id(node) not in handled and (line := _unchecked_curl_line(node, context)) is not None:
             yield line
-        yield from _heredoc_script_lines(node)
+        if context is _Context.SCRIPT:
+            yield from _heredoc_script_lines(node)
 
 
 def _heredoc_script_lines(node: Mapping[str, JsonValue]) -> Iterator[int]:
@@ -154,33 +224,71 @@ def _command(node: JsonValue) -> list[str | None]:
             return []
 
 
-def _unchecked_curl_line(node: dict[str, JsonValue]) -> int | None:
+def _unchecked_curl_line(node: dict[str, JsonValue], context: _Context) -> int | None:
     match node:
         case {"Type": "CallExpr", "Args": [_, *arguments], "Pos": {"Line": int(line)}} if _command(node)[:1] == [
             "curl"
         ]:
-            pass
+            return line if _unchecked_arguments(arguments, context) else None
         case _:
             return None
+
+
+def _unchecked_arguments(arguments: Sequence[JsonValue], context: _Context) -> bool:
     expects_value = False
-    for argument in arguments:
-        text = _literal(argument)
+    found_url = context is _Context.SCRIPT
+    for index, argument in enumerate(arguments):
         if expects_value:
             expects_value = False
-        elif text is None:
-            if may_carry_options(argument):
-                return None
-        elif text == "--":
-            break
-        elif text.split("=", 1)[0] in _STATUS_OPTIONS:
-            return None
-        elif text.startswith("-") and not text.startswith("--"):
-            match _short_options(text[1:]):
-                case bool(takes_next):
-                    expects_value = takes_next
-                case None:
-                    return None
-    return line
+            continue
+        found_url = found_url or _http_url(argument)
+        text = _literal(argument)
+        if text == "--":
+            return found_url or any(_http_url(word) for word in arguments[index + 1 :])
+        if text is None and _unknown_options(argument, context):
+            return False
+        following = arguments[index + 1] if index + 1 < len(arguments) else None
+        expects_value = _option_takes_value(text or "", following, context)
+        if expects_value is None:
+            return False
+    return found_url
+
+
+def _unknown_options(argument: JsonValue, context: _Context) -> bool:
+    if may_carry_options(argument):
+        return True
+    prefix = _literal_prefix(argument)
+    return context is _Context.DOCKER and (not prefix or prefix.startswith("-")) and not prefix.startswith("--url=")
+
+
+def _option_takes_value(text: str, following: JsonValue, context: _Context) -> bool | None:
+    if text.split("=", 1)[0] in _STATUS_OPTIONS:
+        return None
+    if text.startswith("--"):
+        return context is _Context.DOCKER and (
+            text in _DOCKER_VALUE_OPTIONS
+            or ("=" not in text and text not in _DOCKER_BEFORE_URL and _http_url(following))
+        )
+    return _short_options(text[1:]) if text.startswith("-") else False
+
+
+def _http_url(word: JsonValue) -> bool:
+    match word:
+        case {"Parts": [{"Type": "Lit", "Value": "--url="}, *value]}:
+            prefix = _literal_prefix({"Parts": value})
+        case _:
+            prefix = _literal_prefix(word).removeprefix("--url=")
+    return prefix.casefold().startswith(("http://", "https://"))
+
+
+def _literal_prefix(word: JsonValue) -> str:
+    match word:
+        case {"Parts": [{"Type": "Lit" | "SglQuoted", "Value": str(prefix)}, *_]}:
+            return prefix
+        case {"Parts": [{"Type": "DblQuoted"} as quoted, *_]}:
+            return _literal_prefix(quoted)
+        case _:
+            return ""
 
 
 def _short_options(letters: str) -> bool | None:

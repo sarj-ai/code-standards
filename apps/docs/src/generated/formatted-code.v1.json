@@ -50337,7 +50337,7 @@
       "optionsSchemaSource": null
     },
     "text:curl-without-fail": {
-      "sourceSha256": "12cb780fe96f675d7392f608c744d26447a11491d78bb907a646afa06c6fd7b1",
+      "sourceSha256": "321e8017b6c057eafa628d4ed230b6f723ddac9146c9c6d8e0f0cff874a6b7f9",
       "examples": [
         {
           "expectedCount": 0,
