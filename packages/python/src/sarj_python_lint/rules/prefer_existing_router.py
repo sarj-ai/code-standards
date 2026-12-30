@@ -16,13 +16,13 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._ast_names import parameters_with_defaults, unqualified_name
+from sarj_python_lint.rules._ast_names import assigned_names, parameters_with_defaults, unqualified_name
 from sarj_python_lint.rules._fastapi import HTTP_METHODS, route_path
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -272,10 +272,10 @@ class _ModuleReader:
             name
             for node in tree.body
             if isinstance(node, (ast.Assign, ast.AnnAssign, ast.TypeAlias))
-            for name in _assigned_names(walk_ast(node))
+            for name in assigned_names(walk_ast(node))
         )
         self._rebound = (
-            frozenset(_assigned_names(nodes))
+            frozenset(assigned_names(nodes))
             | {node.arg for node in nodes if isinstance(node, ast.arg)}
             | {node.name for node in nodes if isinstance(node, (*_FUNCTIONS, ast.ClassDef))}
         )
@@ -416,12 +416,6 @@ class _ModuleReader:
 
 def _is_marker(node: ast.expr) -> bool:
     return isinstance(node, ast.Call) and unqualified_name(node.func) in _MARKERS
-
-
-def _assigned_names(nodes: Iterable[ast.AST]) -> Iterator[str]:
-    for node in nodes:
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-            yield node.id
 
 
 def _literal(node: ast.expr) -> str | None:

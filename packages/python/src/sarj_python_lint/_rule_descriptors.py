@@ -15,6 +15,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-copied-route-guard"),
+        module="sarj_python_lint.rules.no_copied_route_guard",
+        class_name="NoCopiedRouteGuard",
+        code="SARJ836",
+        description="Write an access check that several routers share once.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-existing-router"),
         module="sarj_python_lint.rules.prefer_existing_router",
         class_name="PreferExistingRouter",
