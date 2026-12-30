@@ -400,6 +400,7 @@ from sarj_python_lint.rules.no_redundant_hypothesis_fixture_suppression import N
 from sarj_python_lint.rules.no_redundant_hypothesis_max_examples import NoRedundantHypothesisMaxExamples
 from sarj_python_lint.rules.no_redundant_local_alias import NoRedundantLocalAlias
 from sarj_python_lint.rules.no_redundant_sql_alias import NoRedundantSqlAlias
+from sarj_python_lint.rules.no_repeated_call_arguments import NoRepeatedCallArguments
 from sarj_python_lint.rules.no_repeated_isinstance_unwrap import NoRepeatedIsinstanceUnwrap
 from sarj_python_lint.rules.no_retained_feature_flag import NoRetainedFeatureFlag
 from sarj_python_lint.rules.no_session_advisory_lock_on_pooled_connection import NoSessionAdvisoryLockOnPooledConnection
@@ -515,6 +516,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoRepeatedCallArguments.id: NoRepeatedCallArguments,
         NoConstantRouteDependency.id: NoConstantRouteDependency,
         NoCopiedGuardedTry.id: NoCopiedGuardedTry,
         NoUnreadConstructorDependency.id: NoUnreadConstructorDependency,

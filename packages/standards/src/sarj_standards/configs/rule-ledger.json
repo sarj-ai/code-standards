@@ -239,6 +239,7 @@
       "no-redundant-local-alias",
       "no-redundant-module-alias-exports",
       "no-redundant-sql-alias",
+      "no-repeated-call-arguments",
       "no-repeated-isinstance-unwrap",
       "no-repeated-structured-string-literal",
       "no-repeated-test-body",
@@ -1408,7 +1409,8 @@
       "SARJ839",
       "SARJ840",
       "SARJ841",
-      "SARJ842"
+      "SARJ842",
+      "SARJ843"
     ],
     "sql": [
       "SARJ101",

@@ -570,13 +570,7 @@ class NominalProjectFacts:
             return None
         own_sources = self._distribution_sources(owner, project, include_generated=False)
         scope = NominalScope((own_sources, *dependencies))
-        indexes = [dependency.literal_domains for dependency in dependencies]
-        return LiteralDomainIndex(
-            _importable_domains(scope, (index.aliases for index in indexes)),
-            _importable_domains(scope, (index.enums for index in indexes)),
-            _summed_counts(index.inline for index in indexes),
-            _importable_domains(scope, (index.fields for index in indexes)),
-        )
+        return _importable_index(scope, [dependency.literal_domains for dependency in dependencies])
 
     def _dependency_domains_for_members(
         self,
@@ -602,15 +596,12 @@ class NominalProjectFacts:
         scope = NominalScope(
             (self._distribution_sources_with_lookup(owner, unit_lookup, include_generated=False), *dependencies)
         )
-        indexes = [
-            dependency.literal_domains_for_members(member_sets, include_tests=include_tests)
-            for dependency in dependencies
-        ]
-        return LiteralDomainIndex(
-            _importable_domains(scope, (index.aliases for index in indexes)),
-            _importable_domains(scope, (index.enums for index in indexes)),
-            _summed_counts(index.inline for index in indexes),
-            _importable_domains(scope, (index.fields for index in indexes)),
+        return _importable_index(
+            scope,
+            [
+                dependency.literal_domains_for_members(member_sets, include_tests=include_tests)
+                for dependency in dependencies
+            ],
         )
 
     def _manifest(self, root: Path) -> _Distribution | None:
@@ -892,6 +883,15 @@ def _declared_closure(owner: _Distribution | None, distributions: Iterable[_Dist
                 return None
             pending.extend(distribution.declared_dependencies)
     return frozenset(visited)
+
+
+def _importable_index(scope: NominalScope, indexes: Sequence[LiteralDomainIndex]) -> LiteralDomainIndex:
+    return LiteralDomainIndex(
+        _importable_domains(scope, (index.aliases for index in indexes)),
+        _importable_domains(scope, (index.enums for index in indexes)),
+        _summed_counts(index.inline for index in indexes),
+        _importable_domains(scope, (index.fields for index in indexes)),
+    )
 
 
 def _summed_counts(counts: Iterable[Mapping[frozenset[str], int]]) -> dict[frozenset[str], int]:

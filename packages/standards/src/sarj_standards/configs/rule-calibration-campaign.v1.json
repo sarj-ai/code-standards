@@ -2416,6 +2416,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce an existing bounded source convention: identical validator bodies, a proven single-use alias, an identifier self-alias, or a slash root under a literal router prefix. Manual remediation preserves validation and public route contracts. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/python/no-repeated-call-arguments",
+      "family": "python",
+      "ruleId": "no-repeated-call-arguments",
+      "state": "pending",
+      "evidence": "On about 4,400 Python files of one consumer the rule reports 2 findings, both read: one step started twice with the same five arguments, and one arguable pair where a branch and the helper beside it pass on the same four fields. Eight older revisions add 9 distinct findings, all read and all true: tool wiring, settings and event records, and test-call checks built twice. This repository had 9 findings, all read and true; 8 are fixed with the rule. 21,417 installed third-party files give 77 findings and no crash. 16 of those are a synchronous and an asynchronous version of one function, which such libraries keep on purpose.",
+      "outcome": "Ship SARJ843 at WARNING without autofix. Report only a call written the same way in two functions of one file with at least four different arguments read from the function's own names. Stay silent on plain names, constants, star arguments, self of different classes and differently annotated parameters."
+    },
+    {
       "task": "rule-audit/python/no-repeated-isinstance-unwrap",
       "family": "python",
       "ruleId": "no-repeated-isinstance-unwrap",

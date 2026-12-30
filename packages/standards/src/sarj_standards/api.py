@@ -626,11 +626,7 @@ class Standards:
 
     def doctor(self) -> Result:
         diagnosed = diagnose(self.root)
-        findings = tuple(
-            Finding(item.id, item.level.value, item.detail, item.where, item.remediation) for item in diagnosed
-        )
-        status = _doctor_status(diagnosed)
-        return _operation_result(status, findings=findings)
+        return _operation_result(_doctor_status(diagnosed), findings=_doctor_findings(diagnosed))
 
     def update(
         self,
