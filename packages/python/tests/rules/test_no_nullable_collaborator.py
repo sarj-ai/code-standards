@@ -269,6 +269,21 @@ def test_ignores_a_class_that_may_be_created_without_the_function(tmp_path: Path
             "\n    def listen(self, done) -> None:\n        self._on_finished = done\n",
             id="filled-later",
         ),
+        pytest.param(
+            "on_finished: Callable[[], None] | None",
+            "\n    @classmethod\n    def silent(cls):\n        return cls('q', None)\n",
+            id="class-method-creates-it",
+        ),
+        pytest.param(
+            "on_finished: Callable[[], None] | None",
+            "\n    def copy(self):\n        return type(self)('q', None)\n",
+            id="method-creates-its-own-type",
+        ),
+        pytest.param(
+            "on_finished: Callable[[], None] | None",
+            "\n    def copy(self):\n        return self.__class__('q', None)\n",
+            id="method-creates-its-own-class",
+        ),
     ],
 )
 def test_ignores_other_parameters(tmp_path: Path, parameter: str, method: str) -> None:

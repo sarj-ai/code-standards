@@ -310,13 +310,21 @@ def _top_level_classes(context: PythonFileContext) -> list[ast.ClassDef]:
 
 def _required_parameters(owner: ast.ClassDef) -> list[ConstructorParameter]:
     match [item for item in owner.body if isinstance(item, _FUNCTIONS) and item.name == "__init__"]:
-        case [ast.FunctionDef(decorator_list=[]) as constructor]:
+        case [ast.FunctionDef(decorator_list=[]) as constructor] if not any(map(_creates_own_class, walk_ast(owner))):
             defaulted = {
                 item.parameter for item in parameters_with_defaults(constructor.args) if item.default is not None
             }
             return [item for item in constructor_parameters(constructor) if item.argument not in defaulted]
         case _:
             return []
+
+
+def _creates_own_class(node: ast.AST) -> bool:
+    match node:
+        case ast.Call(func=ast.Name(id="cls") | ast.Attribute(attr="__class__") | ast.Call(func=ast.Name(id="type"))):
+            return True
+        case _:
+            return False
 
 
 def _is_function_type(project: ProjectIndexSet, unit: SourceUnit, member: ast.expr, context: PythonFileContext) -> bool:
