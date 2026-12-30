@@ -66,7 +66,7 @@ class _Statements:
         self._units: Sequence[SourceUnit] = tuple(
             unit
             for unit in project.source_units
-            if _is_production(unit.path)
+            if is_reusable_module(unit.path)
             and project.unit_may_match_regex(unit, _VERB_BYTES, _VERB_TEXT)
             and not project.is_generated_unit(unit)
         )
@@ -90,7 +90,7 @@ _PROJECTS: WeakKeyDictionary[ProjectIndexSet, _Statements] = WeakKeyDictionary()
 
 
 def statements_in_other_modules(context: PythonFileContext, project: ProjectIndexSet) -> Iterator[RepeatedStatement]:
-    if context.tree is None or not _is_production(context.path):
+    if context.tree is None or not is_reusable_module(context.path):
         return
     here = context.path.resolve()
     seen: set[str] = set()
@@ -108,7 +108,7 @@ def statements_in_other_modules(context: PythonFileContext, project: ProjectInde
                 break
 
 
-def _is_production(path: Path) -> bool:
+def is_reusable_module(path: Path) -> bool:
     return not (
         path.suffix == ".pyi"
         or is_test_path(path)
