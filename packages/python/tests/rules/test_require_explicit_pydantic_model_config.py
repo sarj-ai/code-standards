@@ -413,7 +413,11 @@ _DOUBLED = (
     [
         (
             "class Order(BaseModel, frozen=True):\n    model_config = ConfigDict(frozen=True, extra='forbid')\n",
-            "sets `frozen` in its class line and again",
+            "Keep `frozen` in the class line",
+        ),
+        (
+            "class Order(BaseModel, extra='forbid'):\n    model_config = ConfigDict(frozen=True, extra='forbid')\n",
+            "Set it in one of them",
         ),
         (
             "class Order(BaseModel, extra='forbid', frozen=True):\n    model_config = _VALUE\n",
@@ -432,7 +436,7 @@ _DOUBLED = (
             "sets `frozen` in its class line and again",
         ),
     ],
-    ids=["same", "shared-constant", "annotated", "different", "settings"],
+    ids=["same", "same-extra", "shared-constant", "annotated", "different", "settings"],
 )
 def test_warns_when_a_setting_is_written_twice(module: Path, source: str, message: str) -> None:
     module.write_text(_DOUBLED + source, encoding="utf-8")

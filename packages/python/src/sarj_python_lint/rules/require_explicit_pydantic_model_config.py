@@ -369,7 +369,12 @@ def _doubled_message(name: str, doubled: DoubledSettings) -> str:
             f"`{name}` sets {settings} to one value in its class line and another in `model_config`. Pydantic uses the "
             "class line. Keep only the value you want."
         )
-    return f"`{name}` sets {settings} in its class line and again in `model_config`. Set it in one of them."
+    advice = (
+        "Keep `frozen` in the class line: Pyright does not read it from `model_config`."
+        if "frozen" in doubled.names
+        else "Set it in one of them."
+    )
+    return f"`{name}` sets {settings} in its class line and again in `model_config`. {advice}"
 
 
 def _format_message(name: str, missing: tuple[str, ...]) -> str:
