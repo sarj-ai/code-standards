@@ -1,4 +1,5 @@
 import ast
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -30,6 +31,8 @@ from sarj_python_lint.rules.prefer_aware_datetime_input import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import SourceUnit
     from sarj_python_lint.rules.no_nominal_rebrand import _Brand  # pyright: ignore[reportPrivateUsage] -- the resolver returns the shared brand.
@@ -128,6 +131,68 @@ async def show_shipment(shipment_id: Annotated[int, Path(ge=1)]) -> None:
 _DIRECT_FIXED: Final = _DIRECT.replace("Annotated[int,", "Annotated[ShipmentId,").replace(
     "ShipmentId(shipment_id)", "shipment_id"
 )
+_REPEATED: Final = """\
+from typing import Annotated, NewType
+from uuid import UUID
+
+from fastapi import APIRouter, Path
+
+ShipmentId = NewType("ShipmentId", str)
+
+router = APIRouter()
+
+
+def load(shipment_id: ShipmentId) -> None: ...
+
+
+def cancel(shipment_id: ShipmentId) -> None: ...
+
+
+@router.get("/shipments/{shipment_id}")
+async def show_shipment(shipment_id: Annotated[UUID, Path()]) -> None:
+    load(ShipmentId(str(shipment_id)))
+
+
+@router.post("/shipments/{shipment_id}/cancel")
+async def cancel_shipment(shipment_id: Annotated[UUID, Path()]) -> None:
+    cancel(ShipmentId(str(shipment_id)))
+"""
+_REPEATED_FIXED: Final = """\
+from typing import Annotated, NewType
+from uuid import UUID
+
+from fastapi import APIRouter, Path
+from pydantic import AfterValidator, WithJsonSchema
+
+ShipmentId = NewType("ShipmentId", str)
+
+
+def canonical_uuid(value: str) -> str:
+    return str(UUID(value))
+
+
+ValidatedShipmentId = Annotated[
+    ShipmentId, AfterValidator(canonical_uuid), WithJsonSchema({"type": "string", "format": "uuid"})
+]
+
+router = APIRouter()
+
+
+def load(shipment_id: ShipmentId) -> None: ...
+
+
+def cancel(shipment_id: ShipmentId) -> None: ...
+
+
+@router.get("/shipments/{shipment_id}")
+async def show_shipment(shipment_id: Annotated[ValidatedShipmentId, Path()]) -> None:
+    load(shipment_id)
+
+
+@router.post("/shipments/{shipment_id}/cancel")
+async def cancel_shipment(shipment_id: Annotated[ValidatedShipmentId, Path()]) -> None:
+    cancel(shipment_id)
+"""
 _MAX_ALIAS_DEPTH: Final = 4
 _BUILTIN_CARRIERS: Final = frozenset({"str", "int"})
 _BUILTINS: Final = frozenset({"builtins"})
@@ -143,12 +208,20 @@ class _Carrier:
 
 
 @dataclass(frozen=True, slots=True)
+class _Wrap:
+    call: ast.Call
+    brand: _Brand
+    rendered: bool
+
+
+@dataclass(frozen=True, slots=True)
 class _Wrapped:
     function: ast.FunctionDef | ast.AsyncFunctionDef
     parameter: ast.arg
     carrier: _Carrier
     brand: _Brand
     wraps: tuple[ast.Call, ...]
+    rendered: bool
 
 
 @final
@@ -167,7 +240,9 @@ class PreferNominalRouteParameter(ProjectRule):
         ),
         remediation=(
             "Annotate the parameter with the NewType, keeping any validators and `Path`/`Query` metadata in "
-            "`Annotated[...]` (for example `Annotated[ShipmentId, AfterValidator(...), Path()]`), and drop the wraps."
+            "`Annotated[...]` (for example `Annotated[ShipmentId, AfterValidator(...), Path()]`), and drop the wraps. "
+            "When the routes render a `UUID` into a string ID, declare one shared type whose validator still parses the "
+            "UUID and returns `str(UUID(value))`; add `WithJsonSchema` if clients rely on the `uuid` format."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.SAFE,
@@ -184,6 +259,11 @@ class PreferNominalRouteParameter(ProjectRule):
                 "Every read of the parameter must be the only argument of a call to one first-party `NewType` over "
                 "that carrier. A parameter that is reassigned, shadowed, used raw or wrapped in two NewTypes is "
                 "skipped, as are helpers, tests and generated files."
+            ),
+            (
+                "Warns on a `UUID` parameter whose every read is `ShipmentId(str(shipment_id))`, when two or more route "
+                "parameters in the module render into the same `NewType` over `str`. A single conversion, and one hidden "
+                "in a helper, are not reported. This shape has no fix, because the shared type needs a validator."
             ),
             (
                 "The fix needs the carrier written in the signature, no default value, only route decorators, a handler "
@@ -227,6 +307,24 @@ class PreferNominalRouteParameter(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "repeated-uuid-rendering": RuleExample(
+                title="Two routes render a UUID parameter into the same string ID",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _REPEATED},
+                focus_path=_PATH,
+                expected_count=2,
+                public=True,
+                scenario="uuid-rendering",
+            ),
+            "shared-validated-id": RuleExample(
+                title="The routes share one ID type that checks the UUID",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={_PATH: _REPEATED_FIXED},
+                focus_path=_PATH,
+                expected_count=0,
+                public=True,
+                scenario="uuid-rendering",
+            ),
             "raw-or-mixed-use": RuleExample(
                 title="A raw use, two NewTypes or a helper function",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -268,22 +366,42 @@ class PreferNominalRouteParameter(ProjectRule):
             if (wrapped := _wrapped(context, contracts, bindings, function, parameter)) is not None
         ]
         return [
-            Diagnostic(
-                context.path,
-                item.parameter.lineno,
-                item.parameter.col_offset + 1,
-                self.code,
-                (
-                    f"Route parameter `{item.parameter.arg}` is declared `{item.carrier.name.rpartition('.')[2]}` but every use wraps it in "
-                    f"`{item.brand.declaration.id}`; declare it `{item.brand.declaration.id}` (keep validators in "
-                    "`Annotated`) and use it unchanged."
-                ),
-                severity=Severity.ERROR,
-                fixes=_fixes(context, bindings, item),
-            )
-            for item in found
+            _diagnostic(context, bindings, item)
+            for item in _reportable(found)
             if not context.suppressions.is_suppressed(item.parameter.lineno, self.code)
         ]
+
+
+def _diagnostic(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> Diagnostic:
+    return Diagnostic(
+        context.path,
+        item.parameter.lineno,
+        item.parameter.col_offset + 1,
+        PreferNominalRouteParameter.code,
+        _message(item),
+        severity=Severity.WARNING if item.rendered else Severity.ERROR,
+        fixes=() if item.rendered else _fixes(context, bindings, item),
+    )
+
+
+def _reportable(found: Sequence[_Wrapped]) -> list[_Wrapped]:
+    rendered = Counter(item.brand.declaration for item in found if item.rendered)
+    return [item for item in found if not item.rendered or rendered[item.brand.declaration] > 1]
+
+
+def _message(item: _Wrapped) -> str:
+    nominal = item.brand.declaration.id
+    if item.rendered:
+        return (
+            f"Route parameter `{item.parameter.arg}` is a `UUID` that is only used as `{nominal}(str(...))`, and another "
+            f"route parameter here repeats that; share one `Annotated[{nominal}, AfterValidator(...)]` that still "
+            "checks the UUID, and use the parameter unchanged."
+        )
+    return (
+        f"Route parameter `{item.parameter.arg}` is declared `{item.carrier.name.rpartition('.')[2]}` but every use wraps it in "
+        f"`{nominal}`; declare it `{nominal}` (keep validators in "
+        "`Annotated`) and use it unchanged."
+    )
 
 
 def _wrapped(
@@ -298,23 +416,38 @@ def _wrapped(
         return None
     if (carrier := _carrier(contracts, parameter.annotation, unit, 0)) is None:
         return None
-    brand: _Brand | None = None
-    wraps: list[ast.Call] = []
+    wraps: list[_Wrap] = []
     for use in _reads(function, parameter.arg):
-        match context.parents.get(use):
-            case ast.Call(func=constructor, args=[argument], keywords=[]) as wrap if argument is use:
-                target = bindings.brand(constructor, constructor, runtime=True)
-            case _:
-                return None
-        if (
-            target is None
-            or target.carrier != carrier.name
-            or (brand is not None and brand.declaration is not target.declaration)
-        ):
+        if (wrap := _wrap(context, bindings, carrier, use)) is None:
             return None
-        brand = target
         wraps.append(wrap)
-    return _Wrapped(function, parameter, carrier, brand, tuple(wraps)) if brand is not None else None
+    if not wraps or any(wrap.brand.declaration is not wraps[0].brand.declaration for wrap in wraps):
+        return None
+    calls = tuple(wrap.call for wrap in wraps)
+    return _Wrapped(function, parameter, carrier, wraps[0].brand, calls, wraps[0].rendered)
+
+
+def _wrap(context: PythonFileContext, bindings: _NominalBindings, carrier: _Carrier, use: ast.Name) -> _Wrap | None:
+    rendering = _rendering(context, bindings, use) if carrier.name == "uuid.UUID" else None
+    wrapped = use if rendering is None else rendering
+    match context.parents.get(wrapped):
+        case ast.Call(func=constructor, args=[argument], keywords=[]) as call if argument is wrapped:
+            brand = bindings.brand(constructor, constructor, runtime=True)
+        case _:
+            return None
+    if brand is None or brand.carrier != (carrier.name if rendering is None else "builtins.str"):
+        return None
+    return _Wrap(call, brand, rendering is not None)
+
+
+def _rendering(context: PythonFileContext, bindings: _NominalBindings, use: ast.Name) -> ast.Call | None:
+    match context.parents.get(use):
+        case ast.Call(func=ast.Name(id="str") as renderer, args=[argument], keywords=[]) as call if (
+            argument is use and bindings.origins.builtin(renderer, "str", renderer)
+        ):
+            return call
+        case _:
+            return None
 
 
 def _fixes(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> tuple[Fix, ...]:

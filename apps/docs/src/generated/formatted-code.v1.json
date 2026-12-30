@@ -40161,7 +40161,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-nominal-route-parameter": {
-      "sourceSha256": "e2e9feb95538334527ac7a9818afd9459f6876c5a0b2e043396b75aa10f627d2",
+      "sourceSha256": "3c29e52d2bd1719fd2f6518dbf636b494e1aae6cf0eae8cfb3773cd28ff6b068",
       "examples": [
         {
           "expectedCount": 0,
@@ -40212,6 +40212,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The route parameters declare the NewType"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import Annotated, NewType\nfrom uuid import UUID\n\nfrom fastapi import APIRouter, Path\n\nShipmentId = NewType(\"ShipmentId\", str)\n\nrouter = APIRouter()\n\n\ndef load(shipment_id: ShipmentId) -> None: ...\n\n\ndef cancel(shipment_id: ShipmentId) -> None: ...\n\n\n@router.get(\"/shipments/{shipment_id}\")\nasync def show_shipment(shipment_id: Annotated[UUID, Path()]) -> None:\n    load(ShipmentId(str(shipment_id)))\n\n\n@router.post(\"/shipments/{shipment_id}/cancel\")\nasync def cancel_shipment(shipment_id: Annotated[UUID, Path()]) -> None:\n    cancel(ShipmentId(str(shipment_id)))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "repeated-uuid-rendering",
+          "outcome": "reject",
+          "scenarioId": "uuid-rendering",
+          "title": "Two routes render a UUID parameter into the same string ID"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import Annotated, NewType\nfrom uuid import UUID\n\nfrom fastapi import APIRouter, Path\nfrom pydantic import AfterValidator, WithJsonSchema\n\nShipmentId = NewType(\"ShipmentId\", str)\n\n\ndef canonical_uuid(value: str) -> str:\n    return str(UUID(value))\n\n\nValidatedShipmentId = Annotated[\n    ShipmentId,\n    AfterValidator(canonical_uuid),\n    WithJsonSchema({\"type\": \"string\", \"format\": \"uuid\"}),\n]\n\nrouter = APIRouter()\n\n\ndef load(shipment_id: ShipmentId) -> None: ...\n\n\ndef cancel(shipment_id: ShipmentId) -> None: ...\n\n\n@router.get(\"/shipments/{shipment_id}\")\nasync def show_shipment(shipment_id: Annotated[ValidatedShipmentId, Path()]) -> None:\n    load(shipment_id)\n\n\n@router.post(\"/shipments/{shipment_id}/cancel\")\nasync def cancel_shipment(shipment_id: Annotated[ValidatedShipmentId, Path()]) -> None:\n    cancel(shipment_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "shared-validated-id",
+          "outcome": "accept",
+          "scenarioId": "uuid-rendering",
+          "title": "The routes share one ID type that checks the UUID"
         },
         {
           "expectedCount": 2,
