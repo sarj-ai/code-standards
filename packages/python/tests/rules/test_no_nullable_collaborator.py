@@ -227,7 +227,6 @@ def test_reads_every_way_to_write_a_function_type(tmp_path: Path, parameter: str
 @pytest.mark.parametrize(
     ("before", "arguments"),
     [
-        pytest.param("pass", "queue, None", id="none"),
         pytest.param("pass", "queue, given", id="passed-on"),
         pytest.param("pass", "queue, queue.announce", id="bound-method"),
         pytest.param("pass", "queue, finisher(enabled)", id="built"),
@@ -297,6 +296,49 @@ def test_reports_a_callable_collaborator_once(tmp_path: Path) -> None:
 
 def test_ignores_a_class_that_only_tests_create(tmp_path: Path) -> None:
     assert _check_function(tmp_path, creates_in="tests/helpers.py") == []
+
+
+@pytest.mark.parametrize("arguments", ["queue, None", "queue, on_finished=None"])
+def test_warns_when_production_never_passes_a_function(tmp_path: Path, arguments: str) -> None:
+    [finding] = _check_function(tmp_path, arguments=arguments)
+    assert finding.severity is Severity.WARNING
+    assert finding.message.startswith(
+        "`on_finished` accepts a function, but outside tests every `Sweeper` is created with None;"
+    )
+
+
+_ONLY_NONE = (
+    " But outside tests every `Sweeper` is created with None, so it needs no disabled one: delete the parameter "
+)
+
+
+def test_advises_against_a_disabled_collaborator_that_production_never_passes(tmp_path: Path) -> None:
+    [finding] = _check_function(tmp_path, parameter="on_finished: Recorder | None", arguments="queue, None")
+    assert finding.severity is Severity.ERROR
+    assert _ONLY_NONE in finding.message
+
+
+@pytest.mark.parametrize(
+    ("parameter", "arguments", "rest"),
+    [
+        pytest.param("on_finished: Recorder | None", "queue, given", "", id="passed-on"),
+        pytest.param("on_finished: Recorder | None", "queue, **options", "", id="unpacked"),
+        pytest.param("on_finished: Recorder | None = None", "queue", "", id="default-belongs-to-sarj468"),
+        pytest.param("on_finished: Recorder | Literal[Mode.OFF]", "queue, None", "", id="sentinel"),
+        pytest.param(
+            "on_finished: Recorder | None",
+            "queue, None",
+            "\n\ndef command(given):\n    return Sweeper('q', given)\n",
+            id="another-call-may-pass-one",
+        ),
+        pytest.param("on_finished: Recorder | None", "queue, None", "\n\nKINDS = [Sweeper]\n", id="class-as-a-value"),
+    ],
+)
+def test_keeps_the_advice_for_a_collaborator_that_may_be_passed(
+    tmp_path: Path, parameter: str, arguments: str, rest: str
+) -> None:
+    [finding] = _check_function(tmp_path, parameter=parameter, arguments=arguments, rest=rest)
+    assert finding.message.endswith("so call sites stay unconditional.")
 
 
 def test_honours_a_suppression(tmp_path: Path) -> None:
