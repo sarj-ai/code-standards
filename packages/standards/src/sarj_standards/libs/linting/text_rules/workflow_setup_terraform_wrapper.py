@@ -41,7 +41,7 @@ class WorkflowSetupTerraformWrapper(Rule):
     id = "workflow-setup-terraform-wrapper"
     documentation = RuleMeta(
         code=_CODE,
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Set terraform_wrapper explicitly on every hashicorp/setup-terraform step.",
         rationale=(
             "When terraform_wrapper is omitted, hashicorp/setup-terraform defaults to true and replaces the "
