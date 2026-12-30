@@ -87,6 +87,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-forwarding-service"),
+        module="sarj_python_lint.rules.no_forwarding_service",
+        class_name="NoForwardingService",
+        code="SARJ831",
+        description="Use a collaborator directly instead of a class that only forwards to it.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-existing-factory"),
         module="sarj_python_lint.rules.prefer_existing_factory",
         class_name="PreferExistingFactory",

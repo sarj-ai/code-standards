@@ -1697,6 +1697,14 @@
       "outcome": "Enforce SARJ787 at ERROR after its warning release. Review record fields and consumer-side formatting during migration."
     },
     {
+      "task": "rule-audit/python/no-forwarding-service",
+      "family": "python",
+      "ruleId": "no-forwarding-service",
+      "state": "pending",
+      "evidence": "On 4,413 Python files of one consumer the rule reports 2 findings in 1 module, both read and both true. Nine earlier revisions of that consumer add 1 more class, reported in four of them and later deleted. A wider search of 81 revisions for classes that only forward found one other class with two or more methods, a decorator that shares the interface of the object it wraps; it stays silent and is tested. 21,410 installed third-party files yield no findings and no crash, also when the project and base-class conditions are lifted.",
+      "outcome": "Ship SARJ831 at WARNING without autofix. Require at least two methods, the same method name, unchanged parameters and a collaborator class of the same project, so adapters over libraries and classes with a rule stay silent."
+    },
+    {
       "task": "rule-audit/python/no-frozen-after-validator-field-write",
       "family": "python",
       "ruleId": "no-frozen-after-validator-field-write",

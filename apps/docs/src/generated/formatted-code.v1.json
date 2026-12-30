@@ -28872,6 +28872,66 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-forwarding-service": {
+      "sourceSha256": "b6b7c924750e95dd08d3207dbbb3a98357bdf53e16c10d4b14cc8068251caad5",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n"
+            },
+            {
+              "path": "shop/__init__.py",
+              "source": "\"\"\"Shop.\"\"\"\n"
+            },
+            {
+              "path": "shop/coupon_service.py",
+              "source": "from shop.coupon_store import CouponStore\n\n\nclass CouponRouter:\n    def __init__(self, coupons: CouponStore) -> None:\n        self._coupons = coupons\n"
+            },
+            {
+              "path": "shop/coupon_store.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass CouponStore(ABC):\n    @abstractmethod\n    async def add(self, code: str) -> None: ...\n\n    @abstractmethod\n    async def list_all(self) -> list[str]: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "shop/coupon_service.py",
+          "id": "direct-store",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The router uses the store"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n"
+            },
+            {
+              "path": "shop/__init__.py",
+              "source": "\"\"\"Shop.\"\"\"\n"
+            },
+            {
+              "path": "shop/coupon_service.py",
+              "source": "from shop.coupon_store import CouponStore\n\n\nclass CouponService:\n    def __init__(self, store: CouponStore) -> None:\n        self._store = store\n\n    async def add(self, code: str) -> None:\n        await self._store.add(code)\n\n    async def list_all(self) -> list[str]:\n        return await self._store.list_all()\n\n\nclass CouponRouter:\n    def __init__(self, coupons: CouponService) -> None:\n        self._coupons = coupons\n"
+            },
+            {
+              "path": "shop/coupon_store.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass CouponStore(ABC):\n    @abstractmethod\n    async def add(self, code: str) -> None: ...\n\n    @abstractmethod\n    async def list_all(self) -> list[str]: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "shop/coupon_service.py",
+          "id": "forwarding-service",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The service repeats the store's methods"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-frozen-after-validator-field-write": {
       "sourceSha256": "61efe54655e4486f4da55908c50e1a7e7e35c57d7dcfa759c9162b70a3ea1d08",
       "examples": [

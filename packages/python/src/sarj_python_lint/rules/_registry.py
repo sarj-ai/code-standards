@@ -352,6 +352,7 @@ from sarj_python_lint.rules.no_field_by_field_model_copy import NoFieldByFieldMo
 from sarj_python_lint.rules.no_fixed_message_property_on_model import NoFixedMessagePropertyOnModel
 from sarj_python_lint.rules.no_folded_bad_request_not_found import NoFoldedBadRequestNotFound
 from sarj_python_lint.rules.no_formatted_error_return import NoFormattedErrorReturn
+from sarj_python_lint.rules.no_forwarding_service import NoForwardingService
 from sarj_python_lint.rules.no_future_annotations_py314 import NoFutureAnnotationsPy314
 from sarj_python_lint.rules.no_gather_first_exception_reraise import NoGatherFirstExceptionReraise
 from sarj_python_lint.rules.no_http_exception_in_services import NoHttpExceptionInServices
@@ -523,6 +524,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoCopiedRouteGuard.id: NoCopiedRouteGuard,
         PreferExistingRouter.id: PreferExistingRouter,
         NoNumberedRowColumns.id: NoNumberedRowColumns,
+        NoForwardingService.id: NoForwardingService,
         PreferExistingFactory.id: PreferExistingFactory,
         NoCopiedColumnList.id: NoCopiedColumnList,
         NoCopiedTimeCondition.id: NoCopiedTimeCondition,
