@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, final
 from sarj_rule_contracts import TextEdit
 
 from sarj_python_lint._autofix_docs import private_unescaped_function
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules import REGISTRY
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
@@ -38,10 +39,11 @@ class RepeatedLiteralFixes:
         return frozenset(
             (diagnostic.line, diagnostic.col)
             for diagnostic in REGISTRY["no-repeated-structured-string-literal"]().check_context(self.context)
+            if diagnostic.severity is Severity.ERROR
         )
 
     def fixes(self, diagnostic: Diagnostic) -> list[TextEdit]:
-        if diagnostic.code != "SARJ024":
+        if diagnostic.code != "SARJ024" or (diagnostic.line, diagnostic.col) not in self.locations:
             return []
         literals = {
             (node.lineno, node.col_offset + 1): node

@@ -160,3 +160,18 @@ def test_suppressed_member_preserves_the_entire_repeated_group() -> None:
         f"return len({_LITERAL!r})", f"return len({_LITERAL!r})  # sarj-noqa: SARJ024 -- independent ownership", 1
     )
     assert fix_source(_PATH, source, rule_ids=[_RULE]) == source
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        pytest.param("'SELECT id, name, created_at  FROM organization WHERE id = %s'", id="other-spacing"),
+        pytest.param("t'SELECT id, name, created_at FROM organization WHERE id = {owner}'", id="t-string"),
+    ],
+)
+def test_a_copy_written_another_way_is_left_alone_and_does_not_stop_other_fixes(copy: str) -> None:
+    written = "'SELECT id, name, created_at FROM organization WHERE id = %s'"
+    copies = f"\n\ndef load(cursor):\n    cursor.execute({written})\n\n\ndef lock(cursor, owner):\n    cursor.execute({copy})\n"
+    source = _source() + copies
+    assert len(REGISTRY[_RULE]().check(_PATH, source)) == 3
+    assert fix_source(_PATH, source, rule_ids=[_RULE]) == _source().replace(f"len({_LITERAL!r})", "len(query)") + copies
