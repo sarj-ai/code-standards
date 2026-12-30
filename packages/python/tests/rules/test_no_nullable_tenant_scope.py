@@ -220,7 +220,13 @@ def test_reports_stringified_and_aliased_tenant_scope_and_allows_nested_fastapi_
         ("class OrderSweepImpl:\n    def find(self, tenant_ids: list[OrganizationId] | None) -> int: ...\n", 1),
         ("@dataclass\nclass ListOrdersInput:\n    organization_ids: list[OrganizationId] | None = None\n", 1),
         ("class OrderStore:\n    def find(self, organization_ids: 'list[\"OrganizationId\"] | None') -> int: ...\n", 1),
+        ("class OrderStore:\n    def find(self, allowed_ids: Collection[OrganizationId] | None) -> int: ...\n", 1),
+        ("class OrderStore:\n    def find(self, buyer_organization_ids: list[_OrgRef] | None) -> int: ...\n", 1),
         ("class OrderStore:\n    def find(self, organization_ids: Collection[OrganizationId]) -> int: ...\n", 0),
+        ("class OrderStore:\n    def find(self, allowed_ids: Collection[OrganizationId]) -> int: ...\n", 0),
+        ("class OrderStore:\n    def find(self, allowed_ids: Collection[ScenarioId] | None) -> int: ...\n", 0),
+        ("class OrderStore:\n    def find(self, names: dict[OrganizationId, str] | None) -> int: ...\n", 0),
+        ("def allow(requested: list[OrganizationId] | None) -> list[OrganizationId]: ...\n", 0),
         ("class OrderStore:\n    def find(self, organization_ids: dict[OrganizationId, str] | None) -> int: ...\n", 0),
         ("class OrderStore:\n    def find(self, organization_ids: Collection[str] | None) -> int: ...\n", 0),
         ("class OrderStore:\n    def find(self, scenario_ids: Collection[ScenarioId] | None) -> int: ...\n", 0),
@@ -232,7 +238,13 @@ def test_reports_stringified_and_aliased_tenant_scope_and_allows_nested_fastapi_
         "impl-owner",
         "filter-model",
         "quoted",
+        "other-name",
+        "aliased-type",
         "required",
+        "other-name-required",
+        "other-name-other-ids",
+        "other-name-mapping",
+        "module-function",
         "mapping",
         "plain-strings",
         "other-ids",
@@ -243,7 +255,7 @@ def test_warns_on_nullable_tenant_collections(tmp_path: Path, declaration: str, 
     path = tmp_path / "orders.py"
     path.write_text(
         "from collections.abc import Collection\nfrom dataclasses import dataclass\n"
-        f"from app.types import OrganizationId, ScenarioId\n\n{declaration}",
+        f"from app.types import OrganizationId, OrganizationId as _OrgRef, ScenarioId\n\n{declaration}",
         encoding="utf-8",
     )
     findings = analyze([_RULE], [path])
