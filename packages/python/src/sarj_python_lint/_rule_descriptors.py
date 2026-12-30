@@ -64,7 +64,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_copied_time_condition",
         class_name="NoCopiedTimeCondition",
         code="SARJ830",
-        description="Write a time condition that several queries share once.",
+        description="Write a time or `EXISTS` condition that several queries share once.",
         aliases=(),
         enabled_by_default=True,
     ),

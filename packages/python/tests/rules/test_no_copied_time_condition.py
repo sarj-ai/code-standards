@@ -9,6 +9,7 @@ from sarj_python_lint.rules.no_copied_time_condition import NoCopiedTimeConditio
 
 
 _DUE = "claimed_at IS NULL OR claimed_at < NOW() - %(lease)s"
+_NEWER = "SELECT 1 FROM job AS newer WHERE newer.order_id = job.order_id AND newer.id > job.id"
 
 
 def _module(*queries: str, driver: str = "import psycopg") -> str:
@@ -17,6 +18,10 @@ def _module(*queries: str, driver: str = "import psycopg") -> str:
 
 def _sql(text: str, condition: str = _DUE) -> str:
     return f'"""{text.replace("DUE", condition)}"""'
+
+
+def _exists(text: str, subquery: str = _NEWER) -> str:
+    return f'"""{text.replace("NEWER", subquery)}"""'
 
 
 def _check(source: str, path: str = "app/job_store.py") -> list[Diagnostic]:
@@ -67,6 +72,61 @@ def test_reports_a_condition_repeated_in_another_query(first: str, second: str) 
     assert [(item.line, item.code) for item in diagnostics] == [(3, "SARJ830")]
 
 
+@pytest.mark.parametrize(
+    "second",
+    [
+        pytest.param("DELETE FROM job WHERE NOT EXISTS (NEWER)", id="same-text"),
+        pytest.param(
+            "SELECT j.id FROM job AS j WHERE NOT EXISTS (SELECT 1 FROM job AS n WHERE n.order_id = j.order_id AND n.id > j.id)",
+            id="other-aliases",
+        ),
+        pytest.param("SELECT EXISTS (NEWER) AS replaced FROM job", id="select-list"),
+    ],
+)
+def test_reports_an_exists_condition_repeated_in_another_query(second: str) -> None:
+    first = _exists("SELECT id FROM job WHERE done_at IS NULL AND NOT EXISTS (NEWER)")
+    diagnostics = _check(_module(first, _exists(second)))
+
+    assert [(item.line, item.code) for item in diagnostics] == [(3, "SARJ830")]
+    assert "an `EXISTS` condition on `job`" in diagnostics[0].message
+
+
+def test_exists_stays_silent_when_it_is_small_different_or_not_certain(subtests: pytest.Subtests) -> None:
+    query = "SELECT id FROM job WHERE EXISTS (NEWER)"
+    member = "SELECT 1 FROM member AS m WHERE m.team_id = job.team_id AND m.user_id = %(user)s AND m.active"
+    pairs = {
+        "only-a-key-link": ("SELECT 1 FROM team AS t WHERE t.id = job.team_id",) * 2,
+        "another-comparison": (_NEWER, _NEWER.replace(">", "<")),
+        "another-parameter": (member, member.replace("%(user)s", "%(owner)s")),
+        "positional-value": (member.replace("%(user)s", "%s"),) * 2,
+        "numbered-value": (member.replace("%(user)s", "$1"),) * 2,
+        "format-field": (member.replace("%(user)s", "{user}"),) * 2,
+        "column-without-a-table": (_NEWER.replace("newer.id", "id"),) * 2,
+        "same-table-twice-inside": (
+            "SELECT 1 FROM job AS a JOIN job AS b ON b.id = a.parent_id WHERE a.order_id = job.order_id",
+            "SELECT 1 FROM job AS a JOIN job AS b ON a.id = b.parent_id WHERE a.order_id = job.order_id",
+        ),
+    }
+    for name, (first, second) in pairs.items():
+        with subtests.test(name):
+            assert _check(_module(_exists(query, first), _exists(query, second))) == []
+    with subtests.test("another-outer-table"):
+        assert (
+            _check(
+                _module(
+                    _exists(query, member),
+                    _exists("SELECT id FROM task AS job WHERE EXISTS (NEWER)", member),
+                )
+            )
+            == []
+        )
+    with subtests.test("table-is-a-cte"):
+        active = "SELECT 1 FROM member AS m, picked WHERE m.team_id = job.team_id AND m.active"
+        first = "WITH picked AS (SELECT id FROM a) SELECT id FROM job WHERE EXISTS (NEWER)"
+        second = first.replace("FROM a", "FROM b")
+        assert _check(_module(_exists(first, active), _exists(second, active))) == []
+
+
 def test_reports_each_later_query_once() -> None:
     query = _sql("SELECT id FROM job WHERE DUE")
 
@@ -110,6 +170,10 @@ def test_stays_silent_when_the_condition_is_not_the_same_or_not_certain(subtests
         "positional-value": (
             _sql("SELECT id FROM job WHERE claimed_at IS NULL OR claimed_at < NOW() - %s"),
             _sql("UPDATE job SET seen = TRUE WHERE claimed_at IS NULL OR claimed_at < NOW() - %s"),
+        ),
+        "numbered-value": (
+            _sql("SELECT id FROM job WHERE claimed_at IS NULL OR claimed_at < NOW() - $1"),
+            _sql("UPDATE job SET seen = TRUE WHERE claimed_at IS NULL OR claimed_at < NOW() - $1"),
         ),
         "format-field": (
             _sql("SELECT id FROM job WHERE claimed_at IS NULL OR claimed_at < NOW() - {lease}"),
