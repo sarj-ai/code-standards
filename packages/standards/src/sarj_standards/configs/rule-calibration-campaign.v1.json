@@ -3056,8 +3056,8 @@
       "family": "python",
       "ruleId": "prefer-existing-router",
       "state": "pending",
-      "evidence": "On 4,422 Python files of one consumer the rule reports 3 router modules, all read and all true. Over 22 sampled revisions of that consumer it reports 6 different modules: 5 are true and 1 is arguable, a settings route next to another settings router of the same resource. Four of the 5 belong to one group of routers, so the evidence is narrow. Comparing the prefix alone was wrong about half of the time, because routes of one resource often have different access checks.",
-      "outcome": "Ship SARJ834 at WARNING without autofix. Require one route, the same resource and an equal set of imported access checks, and stay silent when any check cannot be compared."
+      "evidence": "On 4,422 Python files of one consumer the rule reports 3 router modules, all read and all true. Over 22 sampled revisions of that consumer it reports 6 different modules: 5 are true and 1 is arguable, a settings route next to another settings router of the same resource. Four of the 5 belong to one group of routers, so the evidence is narrow. Comparing the prefix alone was wrong about half of the time, because routes of one resource often have different access checks. Reading the tags the application gives both routers adds 6 modules on 4,424 files, all read: 4 are true and 2 are arguable, a route for administrators or behind its own switch. Over 21 sampled revisions it adds one more module, which was wrong: the existing router was already very large and the new one soon had a second route.",
+      "outcome": "Ship SARJ834 at WARNING without autofix. Require one route, the same resource and an equal set of imported access checks. When a check cannot be compared, require that the application lists both routers under the same literal tags with the same options, and stay silent otherwise."
     },
     {
       "task": "rule-audit/python/prefer-explicit-class-contract",

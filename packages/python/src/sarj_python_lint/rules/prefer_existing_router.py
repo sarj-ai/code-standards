@@ -19,6 +19,7 @@ from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import assigned_names, parameters_with_defaults, unqualified_name
 from sarj_python_lint.rules._fastapi import HTTP_METHODS, route_path
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._router_registrations import literal_tags, router_registrations
 
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
+    from sarj_python_lint.rules._router_registrations import RouterRegistration
 
 
 _FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -61,17 +63,32 @@ _SEPARATE: Final = (
     "        async def get_totals() -> InvoiceTotals:\n            return await self.store.totals()\n\n"
     "        return router\n"
 )
+_SWITCHED: Final = _SEPARATE.replace("(staff_only)", "(self.staff_when_enabled)")
+_MAIN: Final = (
+    "from fastapi import FastAPI\n\nfrom app.routers.invoice_totals import InvoiceTotalsRouter\n"
+    "from app.routers.invoices import InvoiceRouter\n\n\n"
+    "def create_app(store) -> FastAPI:\n    app = FastAPI()\n"
+    "    app.include_router(InvoiceRouter(store).build(), tags=['invoices'])\n"
+    "    app.include_router(InvoiceTotalsRouter(store).build(), tags=['invoices'])\n    return app\n"
+)
+_MAIN_WITH_TWO_TAGS: Final = _MAIN.replace(
+    "InvoiceTotalsRouter(store).build(), tags=['invoices']", "InvoiceTotalsRouter(store).build(), tags=['totals']"
+)
 
 
 class _Route(NamedTuple):
     path: str
     guards: frozenset[str] | None
+    listed: frozenset[str]
 
 
 class _Router(NamedTuple):
     construction: ast.Call
     prefix: str
     guards: frozenset[str] | None
+    listed: frozenset[str] = frozenset()
+    tags: frozenset[str] | None = None
+    in_schema: str = "True"
 
 
 class _Decorated(NamedTuple):
@@ -96,7 +113,7 @@ class PreferExistingRouter(ProjectRule):
     code = "SARJ834"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Add a route to the router that already serves its resource behind the same access check.",
+        summary="Add a route to the router that already serves its resource behind the same access check or tag.",
         rationale=(
             "A new router module for one route repeats the prefix, the access check, the constructor and the "
             "registration of a router that exists. Readers then have to look in several files to see what a resource "
@@ -122,12 +139,20 @@ class PreferExistingRouter(ProjectRule):
             (
                 "Access checks are the dependencies passed to Depends and Security. All of them must be imported "
                 "names, and the route's set must equal that of a route in the other router. A dependency that is "
-                "local, read from self or hidden in an imported annotation cannot be compared, so nothing is reported. "
+                "local, read from self or hidden in an imported annotation cannot be compared. "
                 "The same holds for Depends() without a function and for Security with scopes."
             ),
             (
-                "The other router must have at least two routes. When all of them lie below one named part of the "
-                "resource, such as /{invoice_id}/lines, the new route must lie there too."
+                "When the access checks cannot be compared, the module is reported only if the application lists both "
+                "routers together: the same literal prefix and tags, one include_router call each on the same application "
+                "in the same function, equal other options there and the same include_in_schema. The existing router must not carry a "
+                "dependency of its own that the new route does not name. The access checks may still differ, so keep "
+                "them on the route when it moves."
+            ),
+            (
+                "The other router must have at least two routes. When the access checks are compared and all of those "
+                "routes lie below one named part of the resource, such as /{invoice_id}/lines, the new route must lie "
+                "there too."
             ),
             "Whether the existing router has grown too large to take the route is not judged.",
         ),
@@ -139,6 +164,24 @@ class PreferExistingRouter(ProjectRule):
                 focus_path=_FOCUS,
                 expected_count=1,
                 public=True,
+            ),
+            "same-tag": RuleExample(
+                title="A switch hides the access check, but both routers are listed under one tag",
+                outcome=ExampleOutcome.MATCH,
+                files={**_BASE, "app/main.py": _MAIN, _FOCUS: _SWITCHED},
+                focus_path=_FOCUS,
+                expected_count=1,
+                public=True,
+                scenario="one-tag",
+            ),
+            "other-tag": RuleExample(
+                title="The application lists the route under a tag of its own",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={**_BASE, "app/main.py": _MAIN_WITH_TWO_TAGS, _FOCUS: _SWITCHED},
+                focus_path=_FOCUS,
+                expected_count=0,
+                public=True,
+                scenario="one-tag",
             ),
             "different-access": RuleExample(
                 title="The route is for customers and the existing router is for staff",
@@ -171,11 +214,19 @@ class PreferExistingRouter(ProjectRule):
             or (unit := project.unit(context.path)) is None
         ):
             return []
-        modules = _router_modules(project).get(unit.path.parent, ())
-        module = next((module for module in modules if module.path == unit.path), None)
-        if module is None or not _has_one_comparable_route(module) or _has_imported_dependency(context):
+        modules = {module.path: module for module in _router_modules(project).get(unit.path.parent, ())}
+        module = modules.pop(unit.path, None)
+        if module is None or len(module.routes) != 1 or module.registers_elsewhere:
             return []
-        served = [other for other in modules if other is not module and _serves(other, module)]
+        others = [
+            other for other in modules.values() if len(other.routes) > 1 and other.router.prefix == module.router.prefix
+        ]
+        if module.routes[0].guards is None or _has_imported_dependency(context):
+            message = "under the same tag; add this route there, with its own access check,"
+            served = _listed_together(others, module, project)
+        else:
+            message = "behind the same access check; add this route there"
+            served = [other for other in others if _has_same_access(other, module)]
         if not served:
             return []
         existing = max(served, key=lambda other: (len(other.routes), other.path.name))
@@ -188,8 +239,8 @@ class PreferExistingRouter(ProjectRule):
                 line,
                 module.router.construction.col_offset + 1,
                 self.code,
-                f"`{existing.path.name}` already serves `{_resource(module, module.routes[0])}` behind the same access "
-                "check; add this route there instead of a router for one route.",
+                f"`{existing.path.name}` already serves `{_resource(module, module.routes[0])}` {message} "
+                "instead of a router for one route.",
                 severity=Severity.WARNING,
             )
         ]
@@ -217,27 +268,46 @@ def _router_modules(project: ProjectIndexSet) -> Mapping[Path, Sequence[_RouterM
     return found
 
 
-def _has_one_comparable_route(module: _RouterModule) -> bool:
-    return len(module.routes) == 1 and not module.registers_elsewhere and bool(module.routes[0].guards)
-
-
 def _has_imported_dependency(context: PythonFileContext) -> bool:
     index = context.fastapi
     return any(index.is_imported_dependency_alias(node.annotation) for node in context.nodes(ast.arg))
 
 
-def _serves(existing: _RouterModule, module: _RouterModule) -> bool:
+def _has_same_access(existing: _RouterModule, module: _RouterModule) -> bool:
     [route] = module.routes
     resource = _resource(module, route)
     paths = [_static_segments(other.path) for other in existing.routes]
     shared = [names[0] for names in takewhile(lambda names: len(set(names)) == 1, zip(*paths, strict=False))]
     return (
         resource is not None
-        and len(existing.routes) > 1
-        and existing.router.prefix == module.router.prefix
+        and bool(route.guards)
         and _static_segments(route.path)[: len(shared)] == shared
         and any(other.guards == route.guards and _resource(existing, other) == resource for other in existing.routes)
     )
+
+
+def _listed_together(
+    others: Sequence[_RouterModule], module: _RouterModule, project: ProjectIndexSet
+) -> list[_RouterModule]:
+    if not others or not _named_segments(module.router.prefix):
+        return []
+    registrations = router_registrations(project)
+    if (own := _listing(module, registrations.get(module.path))) is None:
+        return []
+    return [
+        other
+        for other in others
+        if _listing(other, registrations.get(other.path)) == own
+        and other.router.listed <= module.router.listed | module.routes[0].listed
+    ]
+
+
+def _listing(module: _RouterModule, registration: RouterRegistration | None) -> RouterRegistration | None:
+    if registration is None or module.router.tags is None:
+        return None
+    tags = registration.tags | module.router.tags
+    options = registration.options | {f"router include_in_schema={module.router.in_schema}"}
+    return registration._replace(tags=tags, options=options) if tags else None
 
 
 def _resource(module: _RouterModule, route: _Route) -> str | None:
@@ -296,7 +366,8 @@ class _ModuleReader:
         for function, decorator, _ in decorated:
             if (path := route_path(decorator)) is None:
                 return None
-            routes.append(_Route(path, _union(router.guards, self._listed(decorator), self._parameters(function))))
+            guards = _union(router.guards, self._listed(decorator), self._parameters(function))
+            routes.append(_Route(path, guards, _written_dependencies(decorator)))
         return _RouterModule(self._unit.path, router, tuple(routes), self._registers_elsewhere)
 
     def _router(self, receiver: str) -> _Router | None:
@@ -314,7 +385,12 @@ class _ModuleReader:
             built = self._built_by_factory(call)
             return None if built is None else _Router(call, "", frozenset({built}))
         prefix = next((_literal(keyword.value) for keyword in call.keywords if keyword.arg == "prefix"), "")
-        return None if prefix is None else _Router(call, prefix, self._listed(call))
+        if prefix is None:
+            return None
+        in_schema = next(
+            (ast.unparse(keyword.value) for keyword in call.keywords if keyword.arg == "include_in_schema"), "True"
+        )
+        return _Router(call, prefix, self._listed(call), _written_dependencies(call), literal_tags(call), in_schema)
 
     def _built_by_factory(self, call: ast.Call) -> str | None:
         if (name := self._imported(call.func)) is None:
@@ -412,6 +488,17 @@ class _ModuleReader:
                 return f"{parts[0]}({', '.join([*(str(part) for part in parts[1:]), *options])})"
             case _:
                 return None
+
+
+def _written_dependencies(call: ast.Call) -> frozenset[str]:
+    value = next((keyword.value for keyword in call.keywords if keyword.arg == "dependencies"), None)
+    match value:
+        case ast.List(elts=items) | ast.Tuple(elts=items):
+            return frozenset(map(ast.unparse, items))
+        case ast.expr():
+            return frozenset({ast.unparse(value)})
+        case None:
+            return frozenset()
 
 
 def _is_marker(node: ast.expr) -> bool:
