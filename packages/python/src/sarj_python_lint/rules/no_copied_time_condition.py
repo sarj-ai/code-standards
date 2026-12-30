@@ -1,4 +1,5 @@
 import ast
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -43,6 +44,9 @@ _NAMED_TABLE: Final = re.compile(
     re.IGNORECASE,
 )
 _BRACKET: Final = re.compile(r"""'(?:[^']|'')*'|"[^"]*"|--[^\n]*|/\*.*?\*/|(?P<bracket>[()])""", re.DOTALL)
+_SUBQUERY_MARK: Final = " \x00 "
+_CLOSED_BRACKETS: Final = re.compile(r"\([^()\x00]*\)")
+_CTE_OF_WHOLE_QUERY: Final = re.compile(r"[^(]*\bAS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\x00", re.IGNORECASE)
 _CLOCK_FUNCTIONS: Final = frozenset({"clock_timestamp", "statement_timestamp", "transaction_timestamp"})
 _FORMAT_FIELD: Final = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
 _UNKNOWN_SQL: Final = "__sarj_unknown_sql__"
@@ -154,6 +158,13 @@ class JobStore:
 
 
 @final
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Subquery:
+    text: str
+    outside: str
+
+
+@final
 class NoCopiedTimeCondition(Rule):
     id = "no-copied-time-condition"
     code = "SARJ830"
@@ -204,8 +215,10 @@ class NoCopiedTimeCondition(Rule):
                 "A subquery is a `SELECT` in parentheses, also in a `WITH`, whose `WHERE` and `ON` clauses hold at least "
                 "three conditions in total. It is compared as text apart from white space, so it is found in a query that "
                 "does not parse because of an inserted fragment. A `str.format` field inside the subquery keeps it silent, "
-                "and so does an outer alias that stands for another table. Two CTEs with the same name count as the same "
-                "table."
+                "and so does an outer alias that stands for another table. When a column in it names no table, the queries "
+                "around it must also read the same first table, because the column can belong to them; a `WITH` of the "
+                "whole statement has no query around it. A table joined later can still own such a column and is not "
+                "checked. Two CTEs with the same name count as the same table."
             ),
             (
                 "Two conditions are the same when their parsed SQL is equal after each column is resolved to its "
@@ -388,12 +401,13 @@ def _described_subqueries(text: str) -> dict[str, str]:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
 
     return {
-        f"subquery {' '.join(subquery.split())} of {_outer_tables(select, text)}": (
+        f"subquery {' '.join(subquery.text.split())} of {_outer_tables(select, subquery.outside)}": (
             f"a subquery on {_listed(table.name.lower() for table in _own_tables(select))}"
         )
-        for subquery in _subquery_texts(text)
-        if _UNKNOWN_SQL not in subquery and len(_CONDITION_LINK.findall(subquery)) >= _MIN_SUBQUERY_CONDITIONS - 1
-        for select in parse_store_sql(subquery)
+        for subquery in _subqueries(text)
+        if _UNKNOWN_SQL not in subquery.text
+        and len(_CONDITION_LINK.findall(subquery.text)) >= _MIN_SUBQUERY_CONDITIONS - 1
+        for select in parse_store_sql(subquery.text)
         if isinstance(select, exp.Select)
         and len(_conditions_of(select)) >= _MIN_SUBQUERY_CONDITIONS
         and _names_every_value(select)
@@ -404,17 +418,29 @@ def _outer_tables(select: exp.Select, text: str) -> str:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
 
     own = {source.alias_or_name for source in select.find_all(exp.Table, exp.Subquery)}
-    outer = {column.table for column in _columns(select)} - own - {""}
+    read = {column.table for column in _columns(select)}
+    outer = read - own - {""}
     named = {
         (name, found["table"])
         for found in _NAMED_TABLE.finditer(text)
         for name in (found["alias"], found["table"].rpartition(".")[2])
         if name in outer
     }
-    return f"{sorted(outer)} {sorted(named)}"
+    return f"{sorted(outer)} {sorted(named)} {_first_table_around(text) if '' in read else None}"
 
 
-def _subquery_texts(text: str) -> Iterator[str]:
+def _first_table_around(text: str) -> str | None:
+    text = _BRACKET.sub(lambda found: found["bracket"] or " ", text)
+    closed = 1
+    while closed:
+        text, closed = _CLOSED_BRACKETS.subn(" ", text)
+    if _CTE_OF_WHOLE_QUERY.match(text) is not None:
+        return None
+    first = _NAMED_TABLE.search(text, text.rfind("(", 0, text.index(_SUBQUERY_MARK)) + 1)
+    return None if first is None else first["table"].rpartition(".")[2].lower()
+
+
+def _subqueries(text: str) -> Iterator[_Subquery]:
     opened: list[int] = []
     for bracket in _BRACKET.finditer(text):
         if bracket["bracket"] == "(":
@@ -422,7 +448,10 @@ def _subquery_texts(text: str) -> Iterator[str]:
         elif bracket["bracket"] == ")" and opened:
             start = opened.pop()
             if _SUBQUERY.match(text, start) is not None:
-                yield text[start + 1 : bracket.start()]
+                yield _Subquery(
+                    text=text[start + 1 : bracket.start()],
+                    outside=f"{text[:start]}{_SUBQUERY_MARK}{text[bracket.end() :]}",
+                )
 
 
 def _listed(names: Iterable[str]) -> str:

@@ -13,6 +13,7 @@ _LAST = (
     "SELECT run.state FROM run WHERE run.team_id = job.team_id AND run.job_id = job.id AND run.state IS NOT NULL "
     "ORDER BY run.id DESC LIMIT 1"
 )
+_UNNAMED = "SELECT 1 FROM run WHERE run.kind = %(kind)s AND run.live AND run.owner_id = boss_id"
 _NEWER = "SELECT 1 FROM job AS newer WHERE newer.order_id = job.order_id AND newer.id > job.id"
 
 
@@ -292,6 +293,56 @@ def test_subquery_stays_silent_when_it_is_small_different_or_not_certain(subtest
         assert _check(_module(query, query)) == []
     with subtests.test("repeated-inside-one-query"):
         assert _check(_module(_last("SELECT (LAST) AS a, (LAST) AS b FROM job"), _sql("SELECT id FROM job"))) == []
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(
+            "SELECT id FROM job WHERE EXISTS (LAST) AND id IN (SELECT job_id FROM team)",
+            "UPDATE public.Job SET seen = TRUE WHERE id = %(id)s AND EXISTS (LAST)",
+            id="same-outer-table",
+        ),
+        pytest.param(
+            "SELECT id FROM job WHERE EXISTS (LAST)",
+            "SELECT 1 FROM team WHERE id = (SELECT max(id) FROM job WHERE EXISTS (LAST))",
+            id="same-enclosing-table",
+        ),
+        pytest.param(
+            "WITH open AS (LAST) SELECT 1 FROM open JOIN job ON TRUE",
+            "WITH team AS (SELECT 1 FROM job), open AS NOT MATERIALIZED (LAST) UPDATE task SET seen = TRUE FROM open",
+            id="with-of-the-whole-statement",
+        ),
+    ],
+)
+def test_reports_a_repeated_subquery_with_a_column_that_names_no_table(first: str, second: str) -> None:
+    assert [item.line for item in _check(_module(_last(first, _UNNAMED), _last(second, _UNNAMED)))] == [3]
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(
+            "SELECT id FROM job WHERE EXISTS (LAST)",
+            "SELECT id FROM team WHERE EXISTS (LAST)",
+            id="another-outer-table",
+        ),
+        pytest.param(
+            "SELECT 1 FROM task WHERE id IN (SELECT id FROM job WHERE EXISTS (LAST))",
+            "SELECT 2 FROM task WHERE id IN (SELECT id FROM team WHERE EXISTS (LAST))",
+            id="another-enclosing-table",
+        ),
+        pytest.param(
+            "WITH open AS (LAST) SELECT 1 FROM open",
+            "SELECT id FROM team WHERE EXISTS (LAST)",
+            id="with-and-outer-table",
+        ),
+    ],
+)
+def test_subquery_stays_silent_when_a_column_that_names_no_table_can_mean_another_table(
+    first: str, second: str
+) -> None:
+    assert _check(_module(_last(first, _UNNAMED), _last(second, _UNNAMED))) == []
 
 
 def test_reports_each_later_query_once() -> None:
