@@ -80,6 +80,22 @@ def test_the_second_function_to_make_the_call_is_reported(tmp_path: Path, source
     assert "the same 4 values" in found[0].message
 
 
+_LONG = (
+    "Notice(kind, sorted(loan.titles.names()), due=sorted(loan.dates.names()), "
+    "late=[fee for fee in loan.fees if fee.open])"
+)
+_AT_THE_LIMIT = "Notice(loan.id, reader.email, str(loan.desk.name) if reader else None)"
+
+
+@pytest.mark.parametrize("call", [pytest.param(_LONG, id="long"), pytest.param(_AT_THE_LIMIT, id="at-the-limit")])
+def test_three_long_values_are_enough(tmp_path: Path, call: str) -> None:
+    found = _findings(tmp_path, _functions(call, call))
+
+    assert len(found) == 1
+    assert "`close` repeats the whole `Notice(...)` call that `renew` makes" in found[0].message
+    assert "the same 3 values" in found[0].message
+
+
 def test_an_outer_call_is_reported_without_the_calls_inside_it(tmp_path: Path) -> None:
     outer = f"send({_CALL}, loan.desk, reader.phone, loan.language)"
 
@@ -106,6 +122,18 @@ def test_every_later_function_is_reported_once(tmp_path: Path) -> None:
         pytest.param(
             _functions(*["Receipt(loan.id, reader.email, loan.due_on, Kind.PAID, 1, 'x')"] * 2),
             id="three-values-and-constants",
+        ),
+        pytest.param(_functions(*[_AT_THE_LIMIT.replace(".desk", "")] * 2), id="three-values-one-part-short"),
+        pytest.param(
+            _functions(_LONG, _LONG.replace("fee.open", "fee.late")), id="three-long-values-with-a-difference-inside"
+        ),
+        pytest.param(
+            _functions(*["show(sorted(loan.titles.names()), [fee for fee in loan.fees if fee.open], 'x')"] * 2),
+            id="two-long-values",
+        ),
+        pytest.param(
+            _functions(*["log.info('x', kind=loan.kind.value, id=str(loan.id), desk=str(loan.desk_id))"] * 2),
+            id="three-short-values",
         ),
         pytest.param(_functions(*["Receipt(loan.id, loan.id, loan.id, loan.id)"] * 2), id="one-value-four-times"),
         pytest.param(_functions(*["Receipt(Kind.A, Size.B, Tone.C, Unit.D)"] * 2), id="constants-only"),

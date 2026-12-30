@@ -10,7 +10,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_repeated_call_arguments",
         class_name="NoRepeatedCallArguments",
         code="SARJ843",
-        description="Two functions of a file make the same call with the same four or more values they read.",
+        description="Two functions of a file make the same call with the same four values they read, or three long ones.",
         aliases=(),
         enabled_by_default=True,
     ),

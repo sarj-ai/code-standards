@@ -33771,7 +33771,7 @@
       "optionsSchemaSource": null
     },
     "python:no-repeated-call-arguments": {
-      "sourceSha256": "6cc8377ea6bb616bcd502fde6f0b11ecaf6adeba9bfde968e9bdad3862d0cb5a",
+      "sourceSha256": "79ae48a1f1ee6a6fa2df01b90d40f056d1a53ad2fd27ca4ea67ca80a53eaf67f",
       "examples": [
         {
           "expectedCount": 1,
