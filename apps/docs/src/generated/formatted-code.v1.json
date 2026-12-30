@@ -50489,7 +50489,7 @@
       "optionsSchemaSource": null
     },
     "text:curl-without-fail": {
-      "sourceSha256": "321e8017b6c057eafa628d4ed230b6f723ddac9146c9c6d8e0f0cff874a6b7f9",
+      "sourceSha256": "62aac1635539c9357d57ad257d68902533b8be5399c201e2dc71f765c0944da0",
       "examples": [
         {
           "expectedCount": 0,
