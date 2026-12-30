@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from contextlib import nullcontext
 from dataclasses import dataclass
 import json
 import os
@@ -645,6 +646,17 @@ class NativePinRepository:
     runner: rollout.SubprocessRunner
     source: Path
 
+    @property
+    def relative(self) -> str:
+        return self.source.relative_to(self.repo).as_posix()
+
+    def commit_source(self, message: str) -> None:
+        self.runner.run(("git", "add", "--", self.relative), cwd=self.repo)
+        self.runner.run(("git", "commit", "-m", message), cwd=self.repo)
+
+    def rewrites(self, revision: str) -> dict[str, retirement.NativePinRewrite]:
+        return rollout.native_bootstrap_rewrites(self.repo, revision, (self.relative,), self.runner, version="1.2.4")
+
 
 @pytest.fixture(
     params=("bootstrap.sh", ".github/actions/bootstrap/action.yml", ".github/actions/bootstrap/action.yaml")
@@ -688,41 +700,25 @@ class TestNativePinPermissions:
         source = native_pin_repository.source
         original = source.read_bytes()
         source.write_bytes(b"printf unrelated\n")
-        expected = rollout.native_bootstrap_rewrites(
-            native_pin_repository.repo,
-            native_pin_repository.base,
-            (source.relative_to(native_pin_repository.repo).as_posix(),),
-            native_pin_repository.runner,
-            version="1.2.4",
-        )
+        expected = native_pin_repository.rewrites(native_pin_repository.base)
         assert expected == {
-            source.relative_to(native_pin_repository.repo).as_posix(): retirement.NativePinRewrite(
-                original.replace(b"1.2.3", b"1.2.4"), "100644"
-            )
+            native_pin_repository.relative: retirement.NativePinRewrite(original.replace(b"1.2.3", b"1.2.4"), "100644")
         }
         assert "canonical native bootstrap" in _failed(
             rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
         )
-        source.write_bytes(expected[source.relative_to(native_pin_repository.repo).as_posix()].contents)
+        source.write_bytes(expected[native_pin_repository.relative].contents)
         allowed = _succeeded(
             rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
         )
-        rollout.reject_unsafe_diff(
-            (source.relative_to(native_pin_repository.repo).as_posix(),), allowed_source_paths=allowed
-        )
+        rollout.reject_unsafe_diff((native_pin_repository.relative,), allowed_source_paths=allowed)
 
     def test_amend_rejects_an_unproven_native_pin_source_with_the_retirement_detail(
         self, native_pin_repository: NativePinRepository
     ) -> None:
         source = native_pin_repository.source
-        relative = source.relative_to(native_pin_repository.repo).as_posix()
-        expected = rollout.native_bootstrap_rewrites(
-            native_pin_repository.repo,
-            native_pin_repository.base,
-            (relative,),
-            native_pin_repository.runner,
-            version="1.2.4",
-        )
+        relative = native_pin_repository.relative
+        expected = native_pin_repository.rewrites(native_pin_repository.base)
         source.write_bytes(expected[relative].contents + b"printf unauthorized-body\n")
 
         with pytest.raises(rollout.RolloutError) as raised:
@@ -743,31 +739,20 @@ class TestNativePinPermissions:
         original = source.read_bytes()
         source.write_bytes(original + b"printf unauthorized-body\n")
         source.chmod(0o755)
-        native_pin_repository.runner.run(
-            ("git", "add", source.relative_to(native_pin_repository.repo).as_posix()), cwd=native_pin_repository.repo
-        )
-        native_pin_repository.runner.run(("git", "commit", "-m", "replacement tree"), cwd=native_pin_repository.repo)
+        native_pin_repository.commit_source("replacement tree")
         replacement = rollout.stdout(
             native_pin_repository.runner.run(("git", "rev-parse", "HEAD"), cwd=native_pin_repository.repo)
         )
         native_pin_repository.runner.run(
             ("git", "replace", native_pin_repository.base, replacement), cwd=native_pin_repository.repo
         )
-        expected = rollout.native_bootstrap_rewrites(
-            native_pin_repository.repo,
-            native_pin_repository.base,
-            (source.relative_to(native_pin_repository.repo).as_posix(),),
-            native_pin_repository.runner,
-            version="1.2.4",
-        )
+        expected = native_pin_repository.rewrites(native_pin_repository.base)
         source.write_bytes(original.replace(b"1.2.3", b"1.2.4"))
         source.chmod(0o644)
         allowed = _succeeded(
             rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
         )
-        rollout.reject_unsafe_diff(
-            (source.relative_to(native_pin_repository.repo).as_posix(),), allowed_source_paths=allowed
-        )
+        rollout.reject_unsafe_diff((native_pin_repository.relative,), allowed_source_paths=allowed)
         source.write_bytes(original.replace(b"1.2.3", b"1.2.4") + b"printf unauthorized-body\n")
         assert "canonical native bootstrap" in _failed(
             rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
@@ -800,66 +785,47 @@ class TestNativePinPermissions:
     ) -> None:
         source = native_pin_repository.source
         source.write_bytes(source.read_bytes().rstrip(b"\n") + body)
-        native_pin_repository.runner.run(
-            ("git", "add", source.relative_to(native_pin_repository.repo).as_posix()), cwd=native_pin_repository.repo
-        )
-        native_pin_repository.runner.run(("git", "commit", "-m", "different bytes"), cwd=native_pin_repository.repo)
+        native_pin_repository.commit_source("different bytes")
         base = rollout.stdout(
             native_pin_repository.runner.run(("git", "rev-parse", "HEAD"), cwd=native_pin_repository.repo)
         )
-        assert (
-            rollout.native_bootstrap_rewrites(
-                native_pin_repository.repo,
-                base,
-                (source.relative_to(native_pin_repository.repo).as_posix(),),
-                native_pin_repository.runner,
-                version="1.2.4",
-            )
-            == {}
+        assert native_pin_repository.rewrites(base) == {}
+
+    @pytest.mark.parametrize(
+        ("suffix", "mode", "metadata_error"),
+        [
+            pytest.param(b"printf unrelated\n", 0o644, None, id="body"),
+            pytest.param(b"", 0o755, "change file modes", id="mode"),
+            pytest.param(b"\0", 0o644, "binary files", id="binary"),
+        ],
+    )
+    def test_committed_native_body_is_checked_even_if_worktree_bytes_are_restored(
+        self, native_pin_repository: NativePinRepository, suffix: bytes, mode: int, metadata_error: str | None
+    ) -> None:
+        pin = native_pin_repository
+        expected = pin.rewrites(pin.base)
+        canonical = expected[pin.relative].contents
+        pin.source.write_bytes(canonical + suffix)
+        pin.source.chmod(mode)
+        pin.commit_source("altered candidate")
+        pin.source.write_bytes(canonical)
+        pin.source.chmod(0o644)
+        assert "committed native bootstrap" in _failed(
+            rollout.validate_rollout_native_pins(pin.repo, expected, pin.runner, revision="HEAD")
         )
 
-    @pytest.mark.parametrize("mutation", ["body", "mode"])
-    def test_committed_native_body_is_checked_even_if_worktree_bytes_are_restored(
-        self, native_pin_repository: NativePinRepository, mutation: str
-    ) -> None:
-        source = native_pin_repository.source
-        expected = rollout.native_bootstrap_rewrites(
-            native_pin_repository.repo,
-            native_pin_repository.base,
-            (source.relative_to(native_pin_repository.repo).as_posix(),),
-            native_pin_repository.runner,
-            version="1.2.4",
-        )
-        source.write_bytes(
-            expected[source.relative_to(native_pin_repository.repo).as_posix()].contents
-            + (b"printf unrelated\n" if mutation == "body" else b"")
-        )
-        source.chmod(0o755 if mutation == "mode" else 0o644)
-        native_pin_repository.runner.run(
-            ("git", "add", source.relative_to(native_pin_repository.repo).as_posix()), cwd=native_pin_repository.repo
-        )
-        native_pin_repository.runner.run(("git", "commit", "-m", "altered candidate"), cwd=native_pin_repository.repo)
-        source.write_bytes(expected[source.relative_to(native_pin_repository.repo).as_posix()].contents)
-        source.chmod(0o644)
-        assert "committed native bootstrap" in _failed(
-            rollout.validate_rollout_native_pins(
-                native_pin_repository.repo, expected, native_pin_repository.runner, revision="HEAD"
-            )
-        )
+        pin.runner.run(("git", "add", "--", pin.relative), cwd=pin.repo)
+        check = nullcontext() if metadata_error is None else pytest.raises(rollout.RolloutError, match=metadata_error)
+        with check:
+            rollout.reject_git_metadata(pin.repo, (pin.relative,), pin.runner, comparison=f"{pin.base}...HEAD")
 
     @pytest.mark.parametrize("mutation", ["body", "mode", "wrong-target", "deleted", "symlink"])
     def test_verification_cannot_amend_an_unproven_native_pin_change(
         self, native_pin_repository: NativePinRepository, mutation: str
     ) -> None:
         source = native_pin_repository.source
-        expected = rollout.native_bootstrap_rewrites(
-            native_pin_repository.repo,
-            native_pin_repository.base,
-            (source.relative_to(native_pin_repository.repo).as_posix(),),
-            native_pin_repository.runner,
-            version="1.2.4",
-        )
-        source.write_bytes(expected[source.relative_to(native_pin_repository.repo).as_posix()].contents)
+        expected = native_pin_repository.rewrites(native_pin_repository.base)
+        source.write_bytes(expected[native_pin_repository.relative].contents)
         match mutation:
             case "mode":
                 source.chmod(0o755)
@@ -902,7 +868,7 @@ def test_action_pins_are_updated_before_rollout_permissions_are_planned(
     expected = rollout.native_bootstrap_rewrites(
         native_pin_repository.repo, native_pin_repository.base, changed, native_pin_repository.runner, version="1.2.4"
     )
-    assert set(expected) == {native_pin_repository.source.relative_to(native_pin_repository.repo).as_posix()}
+    assert set(expected) == {native_pin_repository.relative}
     allowed = _succeeded(
         rollout.validate_rollout_native_pins(native_pin_repository.repo, expected, native_pin_repository.runner)
     )
@@ -981,21 +947,11 @@ def test_unproven_action_commands_remain_protected(
     native_pin_repository: NativePinRepository, before: str, after: str
 ) -> None:
     _write(native_pin_repository.source, native_pin_repository.source.read_text().replace(before, after))
-    native_pin_repository.runner.run(("git", "add", "."), cwd=native_pin_repository.repo)
-    native_pin_repository.runner.run(("git", "commit", "-m", "different action"), cwd=native_pin_repository.repo)
+    native_pin_repository.commit_source("different action")
     base = rollout.stdout(
         native_pin_repository.runner.run(("git", "rev-parse", "HEAD"), cwd=native_pin_repository.repo)
     )
-    assert (
-        rollout.native_bootstrap_rewrites(
-            native_pin_repository.repo,
-            base,
-            (native_pin_repository.source.relative_to(native_pin_repository.repo).as_posix(),),
-            native_pin_repository.runner,
-            version="1.2.4",
-        )
-        == {}
-    )
+    assert native_pin_repository.rewrites(base) == {}
 
 
 @pytest.mark.parametrize("native_pin_repository", [".github/actions/bootstrap/action.yml"], indirect=True)
@@ -1005,15 +961,12 @@ def test_aliased_action_step_rewrites_each_literal_only_once(native_pin_reposito
         + "    - *bootstrap\n"
     )
     _write(native_pin_repository.source, original)
-    native_pin_repository.runner.run(("git", "add", "."), cwd=native_pin_repository.repo)
-    native_pin_repository.runner.run(("git", "commit", "-m", "shared action step"), cwd=native_pin_repository.repo)
+    native_pin_repository.commit_source("shared action step")
     base = rollout.stdout(
         native_pin_repository.runner.run(("git", "rev-parse", "HEAD"), cwd=native_pin_repository.repo)
     )
-    path = native_pin_repository.source.relative_to(native_pin_repository.repo).as_posix()
-    expected = rollout.native_bootstrap_rewrites(
-        native_pin_repository.repo, base, (path,), native_pin_repository.runner, version="1.2.4"
-    )
+    path = native_pin_repository.relative
+    expected = native_pin_repository.rewrites(base)
     assert expected == {path: retirement.NativePinRewrite(original.replace("1.2.3", "1.2.4").encode(), "100644")}
     native_pin_repository.source.write_bytes(expected[path].contents)
     allowed = _succeeded(
