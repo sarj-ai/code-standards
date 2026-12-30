@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
 _MIN_ROWS = 8
 _MIN_LITERAL_ROWS = 4
+_MIN_NAMED_LITERAL_ROWS = 3
 _MAX_STATEMENTS = 3
 _PYTEST_WITH_SUBTESTS = (9, 1)
 _BUILTINS = frozenset(dir(builtins))
@@ -125,7 +126,7 @@ class PytestLargeTableAsCases(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             f"Reports synchronous default-collected tests whose only decorator is one parametrize with a literal table, whose only parameters are the table's columns, and whose body is at most {_MAX_STATEMENTS} straight-line statements.",
-            f"The limit is {_MIN_LITERAL_ROWS} rows when every row contains only literal data (constants, signed numbers, and tuples, lists, sets, or dicts of literal data, including rows named with pytest.param). Other tables use {_MIN_ROWS} rows.",
+            f"The limit is {_MIN_LITERAL_ROWS} rows when every row contains only literal data (constants, signed numbers, and tuples, lists, sets, or dicts of literal data, including rows named with pytest.param). With distinct literal string IDs for every row, the literal-data limit is {_MIN_NAMED_LITERAL_ROWS}. Other tables use {_MIN_ROWS} rows.",
             "The nearest pyproject.toml must require pytest 9.1 or later. Pytest 9.0 added the subtests fixture but fails under pytest-xdist when a row value, such as an enum member, cannot be serialized.",
             "Tests with loops, branches, nested functions, attribute or item assignment, returns or awaits are not reported. Neither are modules or classes with autouse fixtures, setup or teardown functions, or pytestmark, or decorated classes.",
             "The fix is withheld when a conftest.py up to the pytest configuration holds an autouse fixture or a per-test hook, or when that configuration sets `usefixtures`: these would run once for the whole table. A pytest-timeout limit then covers the whole table. Autouse fixtures and hooks of plugins or imported from another module are not visible to the rule. Suppress the finding when a row needs state they reset.",
@@ -276,7 +277,7 @@ def _table(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileCont
     if (
         names is None
         or not isinstance(values, (ast.List, ast.Tuple))
-        or not _large_table(values.elts, context)
+        or len(values.elts) < _MIN_NAMED_LITERAL_ROWS
         or not _takes_only(test, names, context)
         or any(isinstance(row, ast.Starred) or _has_marks(row, context) for row in values.elts)
     ):
@@ -285,15 +286,16 @@ def _table(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileCont
     unpacks = len(names) > 1 or not (
         isinstance(argnames, ast.Constant) and isinstance(argnames.value, str) and "," not in argnames.value
     )
-    return _Table(test, decorator, names, unpacks, values, arguments.get("ids"))
+    table = _Table(test, decorator, names, unpacks, values, arguments.get("ids"))
+    return table if _large_table(table, context) else None
 
 
-def _large_table(rows: Sequence[ast.expr], context: PythonFileContext) -> bool:
-    if len(rows) >= _MIN_ROWS:
+def _large_table(table: _Table, context: PythonFileContext) -> bool:
+    if len(table.rows) >= _MIN_ROWS:
         return True
-    if len(rows) < _MIN_LITERAL_ROWS:
+    if len(table.rows) < _MIN_LITERAL_ROWS and not _row_names(table, context):
         return False
-    return all(_literal_row(row, context) for row in rows)
+    return all(_literal_row(row, context) for row in table.rows)
 
 
 def _literal_row(row: ast.expr, context: PythonFileContext) -> bool:
