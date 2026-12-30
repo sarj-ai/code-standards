@@ -24,7 +24,7 @@ from sarj_python_lint.rules._store_sql import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Sequence
 
     from sqlglot import exp
 
@@ -35,11 +35,13 @@ _CLOCK: Final = re.compile(
     r"\b(?:now|clock_timestamp|statement_timestamp|transaction_timestamp)\s*\(|\bcurrent_timestamp\b", re.IGNORECASE
 )
 _EXISTS: Final = re.compile(r"\bEXISTS\s*\(", re.IGNORECASE)
+_CONDITION_LINK: Final = re.compile(r"\b(?:AND|ON)\b", re.IGNORECASE)
 _CLOCK_FUNCTIONS: Final = frozenset({"clock_timestamp", "statement_timestamp", "transaction_timestamp"})
 _FORMAT_FIELD: Final = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
 _UNKNOWN_SQL: Final = "__sarj_unknown_sql__"
 _MIN_COLUMN_USES: Final = 2
 _MIN_EXISTS_COLUMN_USES: Final = 3
+_MIN_LOOKUP_CONDITIONS: Final = 4
 _MIN_QUERIES: Final = 2
 _PATH: Final = "app/job_store.py"
 _STORE: Final = '''\
@@ -87,6 +89,19 @@ WHERE job.id = %(id)s AND NOT EXISTS (
 )
 """
 '''
+_LOOKUP: Final = '''\
+import psycopg
+
+LOCK = """
+SELECT 1 FROM job JOIN team ON team.id = job.team_id
+WHERE job.id = %(id)s AND team.owner_id = %(owner)s AND job.done_at IS NULL
+FOR UPDATE OF job
+"""
+READ = """
+SELECT job.name, team.name AS team_name FROM job JOIN team ON team.id = job.team_id
+WHERE job.id = %(id)s AND team.owner_id = %(owner)s AND job.done_at IS NULL
+"""
+'''
 _SHARED: Final = """\
 from psycopg_pool import AsyncConnectionPool
 
@@ -114,17 +129,19 @@ class NoCopiedTimeCondition(Rule):
     code = "SARJ830"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Write a time or `EXISTS` condition that several queries share once.",
+        summary="Write a time condition, an `EXISTS` condition or a row lookup that several queries share once.",
         rationale=(
             "Whether a row is due, leased, stale or expired is a rule about the table. When one query lists the rows "
             "and another claims, updates or counts them, both must apply the same rule. A copy that changes alone "
             "makes a worker visit rows it never claims, or skip rows that are waiting, and neither query fails. The "
-            "same is true of an `EXISTS` subquery that decides which rows are newest, in use or allowed."
+            "same is true of an `EXISTS` subquery that decides which rows are newest, in use or allowed, and of a "
+            "lookup with the same tables, joins and conditions, as when one query locks a row and the next reads it."
         ),
         remediation=(
             'Put the condition in one constant, such as `_IS_DUE = t"(job.claimed_at IS NULL OR ...)"`, and insert it '
             "in each query with `{_IS_DUE:q}`; without template strings, use a `psycopg.sql.SQL` constant. Qualify its "
-            "columns with the table name so it reads the same everywhere. When the queries are meant to differ later, "
+            "columns with the table name so it reads the same everywhere. For a lookup, keep the `FROM`, the joins and "
+            "the `WHERE` together in the constant. When the queries are meant to differ later, "
             "suppress the finding and say why."
         ),
         category=RuleCategory.MAINTAINABILITY,
@@ -143,8 +160,14 @@ class NoCopiedTimeCondition(Rule):
             (
                 "An `EXISTS` or `NOT EXISTS` subquery counts when it uses columns at least three times, so one that only "
                 "links two tables by a key stays silent. Every column in it must name its table or alias, because a "
-                "column without one can belong to the inner or the outer query. Other subqueries, joins and `CASE` "
-                "expressions are not compared."
+                "column without one can belong to the inner or the outer query. `CASE` expressions are not compared."
+            ),
+            (
+                "A lookup is the `FROM`, the joins and the `WHERE` of one `SELECT`, whatever it returns, orders or locks. "
+                "It counts when its `WHERE` and `ON` clauses hold at least four conditions in total, so a read by key "
+                "stays silent. The `WHERE` of an `UPDATE` or `DELETE` is not compared, because two guarded writes can "
+                "need the same state for different reasons. A column without a table counts only where no outer query "
+                "can own it. Two queries with the same text are left to SARJ024."
             ),
             (
                 "Two conditions are the same when their parsed SQL is equal after each column is resolved to its "
@@ -183,6 +206,14 @@ class NoCopiedTimeCondition(Rule):
                 expected_count=1,
                 public=False,
             ),
+            "copied-lookup": RuleExample(
+                title="One query locks a row and the next finds it again by the same conditions",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _LOOKUP},
+                focus_path=_PATH,
+                expected_count=1,
+                public=False,
+            ),
             "different-condition": RuleExample(
                 title="A different limit is a different rule",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -211,11 +242,14 @@ class NoCopiedTimeCondition(Rule):
         if len(queries) < _MIN_QUERIES:
             return []
         seen: set[str] = set()
+        seen_texts: set[str] = set()
         findings: list[Diagnostic] = []
         for node, text in sorted(queries, key=lambda query: (query[0].lineno, query[0].col_offset)):
-            conditions = _shared_conditions(text)
+            same_text = " ".join(text.split())
+            conditions = _shared_conditions(text, with_lookups=same_text not in seen_texts)
             repeated = next((subject for condition, subject in conditions.items() if condition in seen), None)
             seen.update(conditions)
+            seen_texts.add(same_text)
             if repeated is not None and not context.suppressions.is_suppressed(node.lineno, self.code):
                 findings.append(
                     Diagnostic(
@@ -232,7 +266,11 @@ class NoCopiedTimeCondition(Rule):
 
 
 def _may_hold_condition(text: str) -> bool:
-    return _CLOCK.search(text) is not None or _EXISTS.search(text) is not None
+    return (
+        _CLOCK.search(text) is not None
+        or _EXISTS.search(text) is not None
+        or len(_CONDITION_LINK.findall(text)) >= _MIN_LOOKUP_CONDITIONS - 1
+    )
 
 
 def _query_text(node: ast.expr) -> str:
@@ -256,7 +294,7 @@ def _part_text(part: ast.expr) -> str:
             return _UNKNOWN_SQL
 
 
-def _shared_conditions(text: str) -> dict[str, str]:
+def _shared_conditions(text: str, *, with_lookups: bool) -> dict[str, str]:
     from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- malformed SQL abstains.
 
     from sarj_python_lint.rules._postgres import parse_postgres  # ruff: ignore[import-outside-top-level] -- preserve private SQL logging policy.
@@ -266,7 +304,10 @@ def _shared_conditions(text: str) -> dict[str, str]:
             key: subject
             for statement in parse_postgres(text)
             if statement is not None
-            for key, subject in _described_conditions(statement)
+            for key, subject in (
+                *_described_conditions(statement),
+                *(_described_lookups(statement) if with_lookups else ()),
+            )
         }
     except SqlglotError, RecursionError:
         return {}
@@ -284,6 +325,14 @@ def _described_conditions(statement: exp.Expr) -> Iterator[tuple[str, str]]:
                 key,
                 f"an `EXISTS` condition on {_listed(table.name.lower() for table in condition.find_all(exp.Table))}",
             )
+
+
+def _described_lookups(statement: exp.Expr) -> Iterator[tuple[str, str]]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
+
+    for select in statement.find_all(exp.Select):
+        if (key := _comparable_lookup(select)) is not None:
+            yield f"lookup {key}", f"a lookup of rows in {_listed(table.name.lower() for table in _own_tables(select))}"
 
 
 def _listed(names: Iterable[str]) -> str:
@@ -339,17 +388,77 @@ def _has_known_values(condition: exp.Expr) -> bool:
 
 
 def _comparable_exists(condition: exp.Expr) -> str | None:
+    columns = _columns(condition)
+    if len(columns) < _MIN_EXISTS_COLUMN_USES or not all(column.table for column in columns):
+        return None
+    return _with_table_names((condition,))
+
+
+def _comparable_lookup(select: exp.Select) -> str | None:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
 
-    columns = _columns(condition)
-    if (
-        len(columns) < _MIN_EXISTS_COLUMN_USES
-        or not all(column.table for column in columns)
-        or any(_table_name(table) is None for table in condition.find_all(exp.Table))
-        or not _has_known_values(condition)
+    where = sql_child(select, "where")
+    parts = _lookup_parts(select)
+    if where is None or not _sources(select):
+        return None
+    clauses = [where, *(join for join in sql_children(select, "joins") if sql_child(join, "on") is not None)]
+    conditions = [
+        part for clause in clauses for part in _and_parts(sql_child(clause, "on") or sql_child(clause, "this"))
+    ]
+    if len(conditions) < _MIN_LOOKUP_CONDITIONS:
+        return None
+    owns_every_column = _has_no_outer_query(select)
+    if any(
+        not column.table and not (owns_every_column and column.find_ancestor(exp.Select) is select)
+        for column in _columns(*parts)
     ):
         return None
-    own = {id(table) for table in condition.find_all(exp.Table)}
+    return _with_table_names(parts)
+
+
+def _lookup_parts(select: exp.Select) -> tuple[exp.Expr, ...]:
+    return tuple(part for key in ("from_", "joins", "where") for part in sql_children(select, key))
+
+
+def _own_tables(select: exp.Select) -> list[exp.Expr]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
+
+    return [source for source in _sources(select) if isinstance(source, exp.Table)]
+
+
+def _and_parts(condition: exp.Expr | None) -> tuple[exp.Expr, ...]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
+
+    if condition is None:
+        return ()
+    return tuple(condition.flatten()) if isinstance(condition, exp.And) else (condition,)
+
+
+def _has_no_outer_query(select: exp.Select) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
+
+    outer = select.find_ancestor(exp.CTE, exp.Select, exp.Update, exp.Delete)
+    while isinstance(outer, exp.Select) and not _sources(outer):
+        outer = outer.find_ancestor(exp.CTE, exp.Select, exp.Update, exp.Delete)
+    return outer is None or isinstance(outer, exp.CTE)
+
+
+def _with_table_names(parts: Sequence[exp.Expr]) -> str | None:
+    tables = _tables(*parts)
+    if any(_table_name(table) is None for table in tables) or not all(map(_has_known_values, parts)):
+        return None
+    names = _table_names_of(_columns(*parts), own=frozenset(map(id, tables)))
+    if names is None:
+        return None
+    compared = [part.copy() for part in parts]
+    for column, name in zip(_columns(*compared), names, strict=True):
+        _requalify(column, name)
+    for table in _tables(*compared):
+        table.set("alias", None)
+    return " ".join(part.sql(dialect="postgres", comments=False) for part in compared)
+
+
+def _table_names_of(columns: Iterable[exp.Column], *, own: frozenset[int]) -> list[str] | None:
     names: list[str] = []
     sources: dict[str, int] = {}
     for column in columns:
@@ -359,12 +468,7 @@ def _comparable_exists(condition: exp.Expr) -> str | None:
         if sources.setdefault(name, id(source)) != id(source):
             return None
         names.append(name)
-    compared = condition.copy()
-    for column, name in zip(_columns(compared), names, strict=True):
-        _requalify(column, name)
-    for table in compared.find_all(exp.Table):
-        table.set("alias", None)
-    return compared.sql(dialect="postgres", comments=False)
+    return names
 
 
 def _reads_clock(node: exp.Expr) -> bool:
@@ -375,10 +479,16 @@ def _reads_clock(node: exp.Expr) -> bool:
     )
 
 
-def _columns(condition: exp.Expr) -> list[exp.Column]:
+def _columns(*parts: exp.Expr) -> list[exp.Column]:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
 
-    return list(condition.find_all(exp.Column))
+    return [column for part in parts for column in part.find_all(exp.Column)]
+
+
+def _tables(*parts: exp.Expr) -> list[exp.Table]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
+
+    return [table for part in parts for table in part.find_all(exp.Table)]
 
 
 def _source_of(column: exp.Column) -> exp.Expr | None:
