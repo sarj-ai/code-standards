@@ -3,6 +3,7 @@
   "name": "sarj-code-standards",
   "main": "./src/worker.ts",
   "compatibility_date": "2026-08-08",
+  "logpush": true,
   "workers_dev": false,
   "preview_urls": false,
   "assets": {

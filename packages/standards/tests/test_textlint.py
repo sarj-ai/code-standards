@@ -1613,6 +1613,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "workflow-artifact-retention",
         "workflow-pull-request-concurrency",
         "workflow-setup-terraform-wrapper",
+        "worker-logpush-enabled",
         "hidden-markdown-heading",
         "iac-source-coupled-test",
         "large-shell-program",

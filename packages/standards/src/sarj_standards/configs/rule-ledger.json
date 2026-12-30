@@ -957,6 +957,7 @@
       "slack-event-text-in-mrkdwn",
       "subshell-masked-pipeline-failure",
       "test-file-outside-testpaths",
+      "worker-logpush-enabled",
       "workflow-artifact-missing-files",
       "workflow-artifact-retention",
       "workflow-embedded-program",
@@ -1579,7 +1580,8 @@
       "SARJ337",
       "SARJ338",
       "SARJ339",
-      "SARJ340"
+      "SARJ340",
+      "SARJ341"
     ]
   },
   "retired": [

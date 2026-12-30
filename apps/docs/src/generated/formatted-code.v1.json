@@ -51200,6 +51200,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:worker-logpush-enabled": {
+      "sourceSha256": "0ce074d93d859dcd01eec76f9715b69eb7a57529d4f3a2d6ef5ef9fa9a5e62b7",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "wrangler.jsonc",
+              "source": "{\n  \"name\": \"orders-api\",\n  \"main\": \"src/index.ts\",\n  \"compatibility_date\": \"2026-12-01\",\n  \"logpush\": true,\n  \"observability\": {\n    \"enabled\": true\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "wrangler.jsonc",
+          "id": "explicit-logpush",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The Worker opts in to the account's Logpush job"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "wrangler.jsonc",
+              "source": "{\n  \"name\": \"orders-api\",\n  \"main\": \"src/index.ts\",\n  \"compatibility_date\": \"2026-12-01\",\n  \"observability\": {\n    \"enabled\": true\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "wrangler.jsonc",
+          "id": "implicit-logpush",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A new Worker without logpush exports no request events"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-artifact-missing-files": {
       "sourceSha256": "a131d5a66f72319e8fd9f70749b8e1304e6fe17d5021f9e167cad8c1c8e1d712",
       "examples": [

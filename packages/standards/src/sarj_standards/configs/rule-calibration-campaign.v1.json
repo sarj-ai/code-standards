@@ -4737,6 +4737,14 @@
       "outcome": "Keep SARJ321 at warning for test files outside configured testpaths. Explicit CI path arguments stay out of scope."
     },
     {
+      "task": "rule-audit/text/worker-logpush-enabled",
+      "family": "text",
+      "ruleId": "worker-logpush-enabled",
+      "state": "pending",
+      "evidence": "Across 166 wrangler.jsonc and wrangler.toml files from public repositories, found by code search and deliberately including files that mention logpush, the rule reports 89 in 76 repositories. A separate line-based check agreed on 163; the three differences were read and all are true: two configs enable logpush in only one of their environments and one sets it inside another TOML table. Thirty reported files chosen at random (seed 341) were read and every one runs code without logpush: true. Many public configs set logpush: false on purpose, so the rule states an organization policy rather than a universal defect.",
+      "outcome": "Ship SARJ341 at WARNING without autofix, because turning on the export also sends console output when the account's Logpush job includes it. Promote to ERROR after consumer configs set the value."
+    },
+    {
       "task": "rule-audit/text/workflow-artifact-missing-files",
       "family": "text",
       "ruleId": "workflow-artifact-missing-files",
