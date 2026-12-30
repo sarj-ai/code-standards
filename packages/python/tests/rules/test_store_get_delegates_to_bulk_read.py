@@ -832,43 +832,28 @@ def test_warns_when_differently_named_reads_share_one_query() -> None:
     assert "`OrderStore.get_by_order_id` repeats the `orders` query of `list_by_order_ids`" in finding.message
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        _order_store(one=_ONE.replace("_FIELDS", "_SUMMARY_FIELDS")),
-        _order_store(one=_ONE.replace("{_FIELDS:q}", "id, total")),
-        _order_store(one=_ONE + " AND deleted_at IS NULL"),
-        _order_store(one=_ONE.replace("FROM orders", "FROM archived_orders")),
-        _order_store(one=_ONE.replace("AND id =", "AND parent_id =")),
-        _order_store(one=_ONE + " ORDER BY created_at DESC"),
-        _order_store(one=_ONE + " LIMIT 1"),
-        _order_store(one=_ONE + " FOR UPDATE"),
-        _order_store(many=_MANY + " LIMIT 10"),
-        _order_store(many=_MANY.replace("ANY({order_ids}::uuid[])", "ANY(ARRAY(SELECT order_id FROM recent_orders))")),
-        _order_store(result="OrderSummary | None"),
-        _order_store(tail='await self.connection.execute("SELECT 1")'),
-        _order_store().replace('t"SELECT {_FIELDS:q}', '"SELECT " + _FIELDS + t"'),
-        _order_store().replace("class OrderStore", "class OrderReader"),
-    ],
-    ids=[
-        "other-fragment",
-        "other-columns",
-        "extra-filter",
-        "other-table",
-        "other-key-column",
-        "newest-row",
-        "row-limit",
-        "row-lock",
-        "limited-list",
-        "keys-from-a-query",
-        "other-row-type",
-        "second-statement",
-        "concatenated-sql",
-        "not-a-store",
-    ],
-)
-def test_differently_named_reads_that_differ_are_not_reported(source: str) -> None:
-    assert _check(source) == []
+def test_differently_named_reads_that_differ_are_not_reported(subtests: pytest.Subtests) -> None:
+    sources = {
+        "other-fragment": _order_store(one=_ONE.replace("_FIELDS", "_SUMMARY_FIELDS")),
+        "other-columns": _order_store(one=_ONE.replace("{_FIELDS:q}", "id, total")),
+        "extra-filter": _order_store(one=_ONE + " AND deleted_at IS NULL"),
+        "other-table": _order_store(one=_ONE.replace("FROM orders", "FROM archived_orders")),
+        "other-key-column": _order_store(one=_ONE.replace("AND id =", "AND parent_id =")),
+        "newest-row": _order_store(one=_ONE + " ORDER BY created_at DESC"),
+        "row-limit": _order_store(one=_ONE + " LIMIT 1"),
+        "row-lock": _order_store(one=_ONE + " FOR UPDATE"),
+        "limited-list": _order_store(many=_MANY + " LIMIT 10"),
+        "keys-from-a-query": _order_store(
+            many=_MANY.replace("ANY({order_ids}::uuid[])", "ANY(ARRAY(SELECT order_id FROM recent_orders))")
+        ),
+        "other-row-type": _order_store(result="OrderSummary | None"),
+        "second-statement": _order_store(tail='await self.connection.execute("SELECT 1")'),
+        "concatenated-sql": _order_store().replace('t"SELECT {_FIELDS:q}', '"SELECT " + _FIELDS + t"'),
+        "not-a-store": _order_store().replace("class OrderStore", "class OrderReader"),
+    }
+    for difference, source in sources.items():
+        with subtests.test(difference):
+            assert _check(source) == []
 
 
 def test_formatted_queries_compare_the_values_put_into_them() -> None:

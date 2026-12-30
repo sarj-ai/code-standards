@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -35,9 +33,11 @@ def shared_read_table(pair: MethodPair, context: PythonFileContext) -> str | Non
     if single is None or bulk is None or sql_child(single.statement, "order") is not None:
         return None
     spliced = _spliced_sql(single)
-    if spliced is None or spliced != _spliced_sql(bulk):
-        return None
-    if set(_keyed_reads(single.statement, many=False)).isdisjoint(_keyed_reads(bulk.statement, many=True)):
+    if (
+        spliced is None
+        or spliced != _spliced_sql(bulk)
+        or set(_keyed_reads(single.statement, many=False)).isdisjoint(_keyed_reads(bulk.statement, many=True))
+    ):
         return None
     source = sql_child(single.statement, "from_")
     relation = relation_key(sql_arg(source, "this")) if source is not None else None
