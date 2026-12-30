@@ -122,7 +122,8 @@ class PreferExistingRouter(ProjectRule):
             (
                 "Access checks are the dependencies passed to Depends and Security. All of them must be imported "
                 "names, and the route's set must equal that of a route in the other router. A dependency that is "
-                "local, read from self or hidden in an imported annotation cannot be compared, so nothing is reported."
+                "local, read from self or hidden in an imported annotation cannot be compared, so nothing is reported. "
+                "The same holds for Depends() without a function and for Security with scopes."
             ),
             (
                 "The other router must have at least two routes. When all of them lie below one named part of the "
@@ -372,7 +373,7 @@ class _ModuleReader:
 
     def _dependency(self, node: ast.expr) -> ast.expr | None:
         match node:
-            case ast.Call(func=function, args=[dependency]) if unqualified_name(function) in _MARKERS:
+            case ast.Call(func=function, args=[dependency], keywords=[]) if unqualified_name(function) in _MARKERS:
                 return dependency
             case ast.Call(func=function) if unqualified_name(function) in _MARKERS:
                 return node
@@ -404,6 +405,8 @@ class _ModuleReader:
                 return f"{owner}.{attribute}"
             case ast.Name():
                 return self._imported(node)
+            case ast.Call(func=function) if unqualified_name(function) in _MARKERS:
+                return None
             case ast.Call(func=function, args=arguments, keywords=keywords):
                 parts = [self._named(part, parameters) for part in (function, *arguments)]
                 named = [(keyword.arg, self._named(keyword.value, parameters)) for keyword in keywords]
