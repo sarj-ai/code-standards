@@ -368,6 +368,22 @@ def test_reports_without_a_fix_when_the_rewrite_could_change_the_test(tmp_path: 
     assert _fixed(tmp_path, body) is None
 
 
+def test_a_class_fixture_only_exempts_its_own_table(tmp_path: Path) -> None:
+    source = (
+        "import pytest\n\n"
+        "class TestClock:\n"
+        "    @pytest.fixture(autouse=True)\n"
+        "    def reset(self): reset_clock()\n\n"
+        f"    {_TABLE}    def test_time(self, value):\n        assert check(value)\n\n"
+        "class TestPrice:\n"
+        f"    {_TABLE}    def test_price(self, value):\n        assert check(value)\n\n"
+        f"{_TABLE}{_CHECK}"
+    )
+    findings = _diagnostics(tmp_path, source)
+    assert [item.line for item in findings] == [13, 17]
+    assert not any(item.fixes for item in findings)
+
+
 @pytest.mark.parametrize(
     "body",
     [

@@ -128,7 +128,7 @@ class PytestLargeTableAsCases(Rule):
             f"Reports synchronous default-collected tests whose only decorator is one parametrize with a literal table, whose only parameters are the table's columns, and whose body is at most {_MAX_STATEMENTS} straight-line statements.",
             f"The limit is {_MIN_LITERAL_ROWS} rows when every row contains only literal data (constants, signed numbers, and tuples, lists, sets, or dicts of literal data, including rows named with pytest.param). With distinct literal string IDs for every row, the literal-data limit is {_MIN_NAMED_LITERAL_ROWS}. Other tables use {_MIN_ROWS} rows.",
             "The nearest pyproject.toml must require pytest 9.1 or later. Pytest 9.0 added the subtests fixture but fails under pytest-xdist when a row value, such as an enum member, cannot be serialized.",
-            "Tests with loops, branches, nested functions, attribute or item assignment, returns or awaits are not reported. Neither are modules or classes with autouse fixtures, setup or teardown functions, or pytestmark, or decorated classes.",
+            "Tests with loops, branches, nested functions, attribute or item assignment, returns or awaits are not reported. Neither are decorated classes. An autouse fixture, setup or teardown function, or pytestmark exempts its whole module when declared at module level and only its own class when declared inside a class. Either way, the fix is withheld throughout the file.",
             "The fix is withheld when a conftest.py up to the pytest configuration holds an autouse fixture or a per-test hook, or when that configuration sets `usefixtures`: these would run once for the whole table. A pytest-timeout limit then covers the whole table. Autouse fixtures and hooks of plugins or imported from another module are not visible to the rule. Suppress the finding when a row needs state they reset.",
             "Tables built at runtime and rows carrying marks are not reported.",
             "The fix keeps distinct literal row ids as subtest names. It is withheld for other ids, aliases of pytest.param, tests that use self or inspect local variables, and visible overrides of the subtests fixture.",
@@ -166,19 +166,23 @@ class PytestLargeTableAsCases(Rule):
             or context.generated
             or "parametrize" not in context.symbol_source
             or not is_test_path(context.path)
-            or _prepares_each_case(tree)
         ):
+            return []
+        prepared = _prepared_scopes(tree)
+        if tree in prepared:
             return []
         tables = [
             table
             for test in collected_unit_tests(tree, context.imports)
-            if (table := _table(test, context)) is not None
+            if (table := _table(test, context)) is not None and context.parents[test] not in prepared
         ]
         if not tables or not context.session.python_target.requires_minimum(
             context.path, "pytest", _PYTEST_WITH_SUBTESTS
         ):
             return []
-        isolated = _runs_each_case_alone(context) and not _shadows_subtests(tree) and not _reads_scope(tree)
+        isolated = (
+            not prepared and _runs_each_case_alone(context) and not _shadows_subtests(tree) and not _reads_scope(tree)
+        )
         return [
             Diagnostic(
                 path=context.path,
@@ -211,7 +215,17 @@ class _Table:
         return self.values.elts
 
 
-def _prepares_each_case(tree: ast.Module) -> bool:
+def _prepared_scopes(tree: ast.Module) -> set[ast.AST]:
+    scopes: set[ast.AST] = set()
+    for statement in tree.body:
+        if _prepares_each_case(statement):
+            if not isinstance(statement, ast.ClassDef):
+                return {tree}
+            scopes.add(statement)
+    return scopes
+
+
+def _prepares_each_case(tree: ast.AST) -> bool:
     return any(
         (isinstance(node, ast.keyword) and node.arg == "autouse")
         or (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in _PER_CASE_HOOKS)
