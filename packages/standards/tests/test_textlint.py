@@ -1605,6 +1605,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "config-comment-wall",
         "curl-without-fail",
         "declarative-deployment-boundary",
+        "docker-uv-sync-cache",
         "ephemeral-execution-artifact",
         "exact-config-comment-restatement",
         "gh-list-filter-without-limit",
