@@ -94,7 +94,7 @@ class SharedPodLabels(Rule):
     id = "shared-pod-labels"
     code = "SARJ266"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Name the labels that select a group of pods once and read them everywhere.",
         rationale=(
             "A Service, disruption budget, network policy or monitor finds its pods by labels. When each writes the "
@@ -120,7 +120,7 @@ class SharedPodLabels(Rule):
                 "values, affinity terms and the peers of a network policy are not."
             ),
             "Each file reports a map once per namespace and provider alias, at its first selector or, for a manifest, at the manifest argument. .tf.json files are not reported.",
-            "Modules with an override file are skipped.",
+            "The rule requires a static metadata block or an inline manifest metadata object. Modules with an override file are skipped.",
         ),
         examples={
             "repeated-labels": RuleExample(
@@ -170,7 +170,6 @@ class SharedPodLabels(Rule):
                 self.code,
                 f"{users[pods]} resources select the same pods by the literal labels {', '.join(sorted(pods.labels))}; "
                 "name the labels once in a local and use it in every selector and in the pod template",
-                severity=DefaultLevel.WARNING,
             )
             for pods, at in first.items()
         ]
@@ -199,10 +198,10 @@ def _typed_selector(block: Block, cluster: str) -> _Selector | None:
         at is None
         or (selector is not None and selector.blocks)
         or (labels := _literal_labels(tokens(at.value))) is None
+        or (metadata := block.child("metadata")) is None
     ):
         return None
-    metadata = block.child("metadata")
-    namespace = None if metadata is None else metadata.attribute("namespace")
+    namespace = metadata.attribute("namespace")
     return _Selector(_Pods(labels, "" if namespace is None else "".join(tokens(namespace.value)), cluster), at)
 
 
@@ -224,7 +223,9 @@ def _manifest_selector(block: Block, cluster: str) -> _Selector | None:
             pass
     if (pods := _literal_labels(selector)) is None:
         return None
-    metadata = object_members(manifest.get("metadata", ())) or {}
+    metadata = object_members(manifest.get("metadata", ()))
+    if metadata is None:
+        return None
     return _Selector(_Pods(pods, "".join(metadata.get("namespace", ())), cluster), at)
 
 
