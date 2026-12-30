@@ -48,6 +48,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("no-repeated-structured-string-literal", "repeated-sql-across-modules"): Severity.WARNING,
     ("no-redeclared-shared-constant", "copied-regex"): Severity.WARNING,
     ("prefer-nominal-route-parameter", "repeated-uuid-rendering"): Severity.WARNING,
+    ("store-get-delegates-to-bulk-read", "duplicate-insert"): Severity.WARNING,
     ("prefer-module-level-constant", "pattern-looked-up-in-loop"): Severity.WARNING,
     ("prefer-match-value-dispatch", "finite-format-partition"): Severity.WARNING,
     ("prefer-nominal-id-types", "established-string-domain"): Severity.WARNING,

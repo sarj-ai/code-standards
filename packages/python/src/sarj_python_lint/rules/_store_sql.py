@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_HOLE = "__sarj_store_sql_hole__"
+SQL_HOLE = "__sarj_store_sql_hole__"
 _FORMAT_HOLE = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
 _MAX_RECOVERY_DEPTH = 8
 _MAX_APPEND_VARIANTS = 16
@@ -215,7 +215,7 @@ def parse_store_sql(text: str) -> list[exp.Expr]:
     from sarj_python_lint.rules._postgres import parse_postgres  # ruff: ignore[import-outside-top-level] -- avoid private-source unsupported SQL logs.
 
     try:
-        statements = parse_postgres(_FORMAT_HOLE.sub(_HOLE, text))
+        statements = parse_postgres(_FORMAT_HOLE.sub(SQL_HOLE, text))
     except SqlglotError, RecursionError:
         return []
     return [statement for statement in statements if statement is not None]
@@ -332,7 +332,7 @@ def relation_key(node: exp.Expr | None) -> tuple[str, ...] | None:
     if any(not part.args.get("quoted") and not part.name.isascii() for part in identifiers):
         return None
     names = tuple(part.name if part.args.get("quoted") else part.name.lower() for part in identifiers)
-    return None if any(_HOLE in name for name in names) else names
+    return None if any(SQL_HOLE in name for name in names) else names
 
 
 def sql_child(node: exp.Expr, key: str) -> exp.Expr | None:
@@ -347,7 +347,7 @@ def _query_text(expression: ast.expr, context: PythonFileContext, *, seen: froze
     if id(expression) in seen or len(seen) >= _MAX_RECOVERY_DEPTH:
         return None
     seen |= {id(expression)}
-    if (literal := sql_string_value(expression, interpolation_placeholder=_HOLE)) is not None:
+    if (literal := sql_string_value(expression, interpolation_placeholder=SQL_HOLE)) is not None:
         return literal
     match expression:
         case ast.Name():
@@ -364,7 +364,7 @@ def _query_text(expression: ast.expr, context: PythonFileContext, *, seen: froze
             left_sql = _query_text(left, context, seen=seen)
             right_sql = _query_text(right, context, seen=seen)
             if left_sql is not None or right_sql is not None:
-                return (left_sql or _HOLE) + (right_sql or _HOLE)
+                return (left_sql or SQL_HOLE) + (right_sql or SQL_HOLE)
         case _:
             pass
     return None
