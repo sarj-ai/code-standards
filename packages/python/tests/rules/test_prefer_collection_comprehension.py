@@ -1015,6 +1015,96 @@ def test_counting_and_first_match_loops_warn(source: str, expected_snippet: str)
     assert expected_snippet in findings[0].message
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "return len([row for row in rows if row.duration > budget])",
+        "return len([row for row in rows if row is None])",
+        "return len([score for score in rows.scores if score >= budget])",
+        "return len([depth for depth in rows.values() if depth == 0])",
+        "return len([row for row in rows.by_key.ready.values() if row.active])",
+        "return len([row for row in rows if row.startswith('manual:')]) > 0",
+        "return len([row for batch in batches for row in batch if row.unread])",
+        "return {key: len([row for row in rows if row.key == key]) for key in keys}",
+        "if len([row for row in rows if row.get('time') == latest]) != 1:\n        fail()",
+        "total = len(\n        [row for row in rows if row.status in {'ready', 'queued'}]\n    )",
+    ],
+)
+def test_filtered_list_count_is_review_only(body: str) -> None:
+    source = f"def count(rows, budget, batches, keys, latest):\n    {body}\n"
+    [finding] = _check(source)
+    assert finding.severity is Severity.WARNING
+    assert (finding.line, finding.col) == (2, source.splitlines()[1].index("len(") + 1)
+    assert "sum(1 for ... if ...)" in finding.message
+    assert fix_source(Path("app/service.py"), source, rule_ids=[PreferCollectionComprehension.id]) == source
+
+
+def test_filtered_count_suppression_is_local() -> None:
+    source = (
+        "async def counts(rows):\n"
+        "    ready = len([r for r in rows if r.ready])  # sarj-noqa: SARJ430 -- retain matching rows\n"
+        "    missing = len([r for r in rows if r.called is None])\n"
+        "    return ready, missing\n"
+    )
+    [finding] = _check(source)
+    assert (finding.code, finding.line) == ("SARJ430", 3)
+
+
+def test_filtered_count_preserves_other_projections_and_consumers(subtests: pytest.Subtests) -> None:
+    for expression in [
+        "sum(1 for row in rows if row.active)",
+        "len([row for row in rows])",
+        "len([visit(row) for row in rows if row.active])",
+        "len([row.value for row in rows if row.active])",
+        "len([other for row in rows if row.active])",
+        "len([row for row in (1, 2) if row > 0])",
+        "len([row for row in rows.values(key) if row.active])",
+        "len([row for row in rows.values(flat=True) if row.active])",
+        "len([row for row in query().values() if row.active])",
+        "len([row for row in (await fetch()).rows if row.active])",
+        "len([row for batch in rows for row in batch.values() if row.active])",
+        "len([label for label, ready in rows.items() if ready])",
+        "len([1 for row in rows if row.active])",
+        "len([row for row in rows if (value := parse(row))])",
+        "len([row for row in rows if next(flags)])",
+        "len([row for row in rows if super().valid(row)])",
+        "len([row for row in rows if locals()])",
+        "len([row for row in rows if any(x for x in row)])",
+        "len([row async for row in rows if row.active])",
+        "len([row for row in rows if await valid(row)])",
+        "len({row for row in rows if row.active})",
+        "stats.len([row for row in rows if row.active])",
+        "sorted([row for row in rows if row.active])",
+    ]:
+        with subtests.test(expression=expression):
+            assert _check(f"async def count(rows):\n    return {expression}\n") == []
+
+
+def test_filtered_count_requires_function_body_and_stable_builtins(subtests: pytest.Subtests) -> None:
+    count = "len([row for row in rows if row.active])"
+    function = f"def count(rows):\n    return {count}\n"
+    for path in ["tests/service.py", "app/test_service.py", "app/service_test.py", "testing/helpers.py"]:
+        with subtests.test(path=path):
+            assert _check(function, path) == []
+    for source in [
+        f"total = {count}\n",
+        f"class Stats:\n    total = {count}\n",
+        f"def count(total={count}):\n    return total\n",
+        f"def count(rows):\n    return lambda: {count}\n",
+        f"def check(rows):\n    assert {count} == 2\n",
+        f"def count(rows):\n    try:\n        return {count}\n    except StopIteration:\n        return 0\n",
+        f"def count(rows, len):\n    return {count}\n",
+        f"def count[sum](rows):\n    return {count}\n",
+        f"def count(rows):\n    from stats import sum\n    return {count}\n",
+        f"len = custom_length\n{function}",
+        f"from stats import *\n{function}",
+        f"import builtins as b\nb.sum = custom_sum\n{function}",
+        f"globals()['sum'] = custom_sum\n{function}",
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
+
+
 def test_counting_and_first_match_loop_boundaries(subtests: pytest.Subtests) -> None:
     for source in [
         "def shadowed_sum(rows, sum):\n    total = 0\n    for row in rows:\n        if row.active:\n            total += 1\n    return total\n",

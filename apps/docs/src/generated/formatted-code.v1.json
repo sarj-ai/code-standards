@@ -37483,7 +37483,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-collection-comprehension": {
-      "sourceSha256": "6e2dceb7f2918e21cdfd664ea1c2f5132bd8d41f2ebe200cfca2c94096fab7dc",
+      "sourceSha256": "73ea45461d85b910678bae14415841291278423509924368601d8a016c7b43cc",
       "examples": [
         {
           "expectedCount": 0,

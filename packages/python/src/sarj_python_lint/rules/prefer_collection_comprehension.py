@@ -19,7 +19,9 @@ from sarj_python_lint.rule_base import (
     is_suppressed,
 )
 from sarj_python_lint.rules._ast_index import children, walk as walk_ast
+from sarj_python_lint.rules._ast_names import dotted_parts
 from sarj_python_lint.rules._comments import comment_line_numbers
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
@@ -44,6 +46,7 @@ _PROHIBITED_EXPRESSION_NODES = (
 )
 _MAX_REPLACEMENT_WIDTH = 120
 _MIN_ORDERED_FILTERS = 2
+_COUNT_BUILTINS = frozenset({"len", "sum"})
 
 
 class _CollectionKind(StrEnum):
@@ -131,6 +134,14 @@ class PreferCollectionComprehension(Rule):
                 "loops (`count = 0; for x in xs: if cond: count += 1`), and first-match search loops "
                 "(`found = None; for x in xs: if cond: found = expr; break`) are reported as warnings and remain "
                 "review-only."
+            ),
+            (
+                "In production function bodies, `len([item for item in items if condition])` also warns when "
+                "the element is a loop variable and all clauses are synchronous. The first iterable can be a name, "
+                "an attribute chain or a no-argument `.values()` call on either. Later iterables must be names. Use "
+                "`sum(1 for item in items if condition)` to avoid retaining every match. Review object lifetimes "
+                "and predicates that may raise StopIteration, which becomes RuntimeError inside a generator. "
+                "Tests, assertions and uncertain builtin bindings are excluded. No automatic fix applies."
             ),
         ),
         examples={
@@ -353,7 +364,95 @@ class PreferCollectionComprehension(Rule):
                     existing=diagnostics,
                 )
             )
+        diagnostics.extend(_filtered_count_findings(context, namespace_observers))
         return sorted(diagnostics, key=lambda diagnostic: (diagnostic.line, diagnostic.col))
+
+
+def _filtered_count_findings(context: PythonFileContext, namespace_observers: frozenset[int]) -> Iterator[Diagnostic]:
+    if "len" not in context.symbol_source or is_test_path(context.path) or is_test_support_path(context.path):
+        return
+    checked_builtins = False
+    for items in context.nodes(ast.ListComp):
+        match context.parents.get(items):
+            case ast.Call(func=ast.Name(id="len"), args=[_], keywords=[]) as call:
+                pass
+            case _:
+                continue
+        if not _filtered_identity(items, namespace_observers) or not _in_count_body(call, context):
+            continue
+        if not checked_builtins and not _stable_count_builtins(context):
+            return
+        checked_builtins = True
+        if not context.suppressions.is_suppressed(call.lineno, "SARJ430"):
+            yield Diagnostic(
+                context.path,
+                call.lineno,
+                call.col_offset + 1,
+                "SARJ430",
+                "This count stores all matches in a temporary list — prefer `sum(1 for ... if ...)`.",
+                severity=Severity.WARNING,
+            )
+
+
+def _stable_count_builtins(context: PythonFileContext) -> bool:
+    inventory = context.binding_inventory
+    return (
+        not inventory.wildcard
+        and not context.dynamic_namespace
+        and _COUNT_BUILTINS.isdisjoint(context.type_parameter_names)
+        and all(_COUNT_BUILTINS.isdisjoint(names) for names in inventory.bindings.values())
+        and not any(
+            node.attr in _COUNT_BUILTINS and isinstance(node.ctx, (ast.Store, ast.Del))
+            for node in context.nodes(ast.Attribute)
+        )
+    )
+
+
+def _filtered_identity(items: ast.ListComp, namespace_observers: frozenset[int]) -> bool:
+    if not isinstance(items.elt, ast.Name) or not any(clause.ifs for clause in items.generators):
+        return False
+    targets: set[str] = set()
+    for index, clause in enumerate(items.generators):
+        if (
+            clause.is_async
+            or not isinstance(clause.target, ast.Name)
+            or not _count_iterable(clause.iter, first=index == 0)
+        ):
+            return False
+        targets.add(clause.target.id)
+    return items.elt.id in targets and not any(
+        isinstance(node, _PROHIBITED_EXPRESSION_NODES)
+        or id(node) in namespace_observers
+        or (isinstance(node, ast.Name) and node.id in {"next", "super"})
+        or (isinstance(node, ast.Attribute) and node.attr in {"next", "__next__", "super"})
+        for clause in items.generators
+        for condition in clause.ifs
+        for node in walk_ast(condition)
+    )
+
+
+def _count_iterable(node: ast.expr, *, first: bool) -> bool:
+    if not first:
+        return isinstance(node, ast.Name)
+    match node:
+        case ast.Call(func=ast.Attribute(value=source, attr="values"), args=[], keywords=[]):
+            return dotted_parts(source) is not None
+        case _:
+            return dotted_parts(node) is not None
+
+
+def _in_count_body(node: ast.AST, context: PythonFileContext) -> bool:
+    while (parent := context.parents.get(node)) is not None:
+        match parent:
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                return isinstance(node, ast.stmt)
+            case ast.Assert() | ast.Lambda() | ast.ClassDef() | ast.Try() | ast.TryStar() | ast.TypeAlias():
+                return False
+            case ast.AnnAssign(annotation=annotation) if node is annotation:
+                return False
+            case _:
+                node = parent
+    return False
 
 
 def _boolean_search_findings(
@@ -1201,11 +1300,11 @@ def _bounded_list_projection(node: ast.expr, names: frozenset[str]) -> bool:
         return True
     match node:
         case ast.Call(func=func, args=args, keywords=keywords):
-            if any(isinstance(argument, ast.Starred) for argument in args):
-                return False
-            if any(keyword.arg is None for keyword in keywords):
-                return False
-            if not _dotted_name(func):
+            if (
+                any(isinstance(argument, ast.Starred) for argument in args)
+                or any(keyword.arg is None for keyword in keywords)
+                or not _dotted_name(func)
+            ):
                 return False
             values = (*args, *(keyword.value for keyword in keywords))
             return all(
