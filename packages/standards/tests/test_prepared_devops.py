@@ -54,22 +54,19 @@ def _receipt(root: Path, *, kind: str = "kubernetes") -> _ReceiptFixture:
         "kubernetes_version": "1.33.0",
         "manifests": ["resource.yaml"],
         "schema_bindings": {"v1/ConfigMap": "schema.json"},
-        "artifacts": {
-            name: sha256((directory / name).read_bytes()).hexdigest() for name in ("resource.yaml", "schema.json")
-        },
     }
-    path = directory / "receipt.json"
-    _write_receipt(path, target)
-    return _ReceiptFixture(path, target)
+    fixture = _ReceiptFixture(directory / "receipt.json", target)
+    _refresh_artifacts(fixture)
+    return fixture
 
 
 def _write_receipt(path: Path, target: dict[str, JsonValue]) -> None:
     _write(path, json.dumps({"version": 1, "targets": [target]}))
 
 
-def _refresh_artifacts(fixture: _ReceiptFixture) -> None:
+def _refresh_artifacts(fixture: _ReceiptFixture, manifest: str = "resource.yaml") -> None:
     fixture.target["artifacts"] = {
-        name: sha256((fixture.path.parent / name).read_bytes()).hexdigest() for name in ("resource.yaml", "schema.json")
+        name: sha256((fixture.path.parent / name).read_bytes()).hexdigest() for name in (manifest, "schema.json")
     }
     _write_receipt(fixture.path, fixture.target)
 
@@ -212,12 +209,9 @@ def _helm_receipt(root: Path, stage: str) -> _ReceiptFixture:
             "archive": archive.name,
             "archive_sha256": sha256(archive.read_bytes()).hexdigest(),
             "schema_bindings": {"v1/Pod": "schema.json"},
-            "artifacts": {
-                name: sha256((directory / name).read_bytes()).hexdigest() for name in ("resource.yaml", "schema.json")
-            },
         }
     )
-    _write_receipt(fixture.path, fixture.target)
+    _refresh_artifacts(fixture)
     return fixture
 
 
@@ -248,48 +242,67 @@ def _hook_resource(hook: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("key", "value"),
-    [("id", "unknown"), ("source", "other.yaml"), ("source_sha256", "0" * 64), ("kind", "unrecognized")],
+    ("key", "value", "expected"),
+    [
+        ("id", "unknown", "duplicated, undeclared, or bound to the wrong source"),
+        ("source", "other.yaml", "duplicated, undeclared, or bound to the wrong source"),
+        ("source_sha256", "0" * 64, "hash does not match"),
+        ("kind", "unrecognized", "Input should be"),
+        ("unexpected", "extra", "unsupported fields"),
+    ],
 )
-def test_rejects_unknown_identity_and_stale_source(tmp_path: Path, key: str, value: str) -> None:
+def test_rejects_unknown_identity_and_stale_source(tmp_path: Path, key: str, value: str, expected: str) -> None:
     fixture = _receipt(tmp_path)
     fixture.target[key] = value
     _write_receipt(fixture.path, fixture.target)
-    reports = _analyze(tmp_path, fixture.path, _native)
-    assert reports[0].completion is Completion.FAILED
-    assert reports[0].issues
-    assert not reports[0].diagnostics
+    [report] = _analyze(tmp_path, fixture.path, _native)
+    assert report.completion is Completion.FAILED
+    assert expected in report.issues[0].message
+    assert not report.diagnostics
+
+
+def _assert_target_failure(
+    root: Path,
+    receipts: Sequence[Path],
+    targets: Sequence[PreparedTarget],
+    selected: Sequence[str],
+    expected: str,
+) -> None:
+    [report] = analyze_prepared(
+        receipts, root=root, declared=targets, selected=selected, runner=FakeProcessExecutor(_native)
+    )
+    assert report.completion is Completion.FAILED
+    assert expected in report.issues[0].message
 
 
 def test_missing_and_duplicate_targets_are_infrastructure_failures(tmp_path: Path) -> None:
     path = _receipt(tmp_path).path
     declared = (PreparedTarget("example", "deploy.yaml"), PreparedTarget("second", "deploy.yaml"))
-    assert analyze_prepared((path,), root=tmp_path, declared=declared, runner=FakeProcessExecutor(_native))[0].issues
-    assert analyze_prepared(
-        (path, path), root=tmp_path, declared=declared, selected=("example",), runner=FakeProcessExecutor(_native)
-    )[0].issues
-    assert analyze_prepared(
-        (path,), root=tmp_path, declared=declared, selected=("unknown",), runner=FakeProcessExecutor(_native)
-    )[0].issues
-    assert (
-        analyze_prepared(
-            (path,), root=tmp_path, declared=declared, selected=("example",), runner=FakeProcessExecutor(_native)
-        )[0].completion
-        is Completion.COMPLETE
+    _assert_target_failure(tmp_path, (path,), (), (), "at least one declared target")
+    _assert_target_failure(tmp_path, (path,), declared, (), "missing prepared targets")
+    _assert_target_failure(tmp_path, (path, path), declared, ("example",), "multiple receipts")
+    _assert_target_failure(tmp_path, (path,), declared, ("example", "example"), "duplicate or undeclared")
+    _assert_target_failure(tmp_path, (path,), declared, ("unknown",), "duplicate or undeclared")
+    [ok] = analyze_prepared(
+        (path,), root=tmp_path, declared=declared, selected=("example",), runner=FakeProcessExecutor(_native)
     )
+    assert ok.completion is Completion.COMPLETE
 
 
-@pytest.mark.parametrize("name", ["../resource.yaml", "/private/tmp/resource.yaml", "resource\\file.yaml"])
+@pytest.mark.parametrize(
+    "name", ["../resource.yaml", "{directory}/resource.yaml", "resource\\file.yaml", "sub/../resource.yaml"]
+)
 def test_artifacts_cannot_escape_receipt_directory(tmp_path: Path, name: str) -> None:
     fixture = _receipt(tmp_path)
+    directory = fixture.path.parent
+    resource = directory / "resource.yaml"
+    name = name.format(directory=directory.as_posix())
+    _write(directory / name, resource.read_text(encoding="utf-8"))
     fixture.target["manifests"] = [name]
-    fixture.target["artifacts"] = {
-        name: "0" * 64,
-        "schema.json": sha256((fixture.path.parent / "schema.json").read_bytes()).hexdigest(),
-    }
-    _write_receipt(fixture.path, fixture.target)
-    reports = _analyze(tmp_path, fixture.path, _native)
-    assert reports[0].issues
+    _refresh_artifacts(fixture, name)
+    [report] = _analyze(tmp_path, fixture.path, _native)
+    assert report.completion is Completion.FAILED
+    assert "must stay beneath its directory" in report.issues[0].message
 
 
 def test_hashes_cover_values_and_manifests(tmp_path: Path) -> None:

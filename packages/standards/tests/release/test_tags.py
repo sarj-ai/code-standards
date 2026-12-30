@@ -15,6 +15,7 @@ from sarj_standards.libs.release import (
     ReleaseTarget,
     ReleaseTargetId,
     create_release_tags,
+    has_verified_release_tag,
     missing_remote_release_tags,
     validate_release_tag,
     verify_remote_release_tags,
@@ -42,30 +43,19 @@ def test_release_target_id_rejects_unknown_packages() -> None:
         ReleaseTargetId("unknown")
 
 
-def test_validate_release_tag_reads_json(tmp_path: Path) -> None:
-    manifest = tmp_path / "package.json"
-    manifest.write_text('{"version":"1.2.3"}', encoding="utf-8")
-
-    result = validate_release_tag(
-        "typescript-v1.2.3",
-        tmp_path,
-        targets={"typescript": ReleaseTarget(Path("package.json"), "json")},
-    )
-
-    assert result.version == "1.2.3"
-    assert result.manifest == Path("package.json")
-
-
-def test_validate_release_tag_reads_toml(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "2.0.0"\n', encoding="utf-8")
-
-    result = validate_release_tag(
-        "python-v2.0.0",
-        tmp_path,
-        targets={"python": ReleaseTarget(Path("pyproject.toml"), "toml")},
-    )
-
-    assert result.target == "python"
+@pytest.mark.parametrize(
+    ("target", "version", "manifest", "contents"),
+    [
+        ("typescript", "1.2.3", ReleaseTarget(Path("package.json"), "json"), '{"version":"1.2.3"}'),
+        ("python", "2.0.0", ReleaseTarget(Path("pyproject.toml"), "toml"), '[project]\nversion = "2.0.0"\n'),
+    ],
+)
+def test_validate_release_tag_reads_manifests(
+    tmp_path: Path, target: str, version: str, manifest: ReleaseTarget, contents: str
+) -> None:
+    (tmp_path / manifest.manifest).write_text(contents, encoding="utf-8")
+    result = validate_release_tag(f"{target}-v{version}", tmp_path, targets={target: manifest})
+    assert (result.target, result.version, result.manifest) == (target, version, manifest.manifest)
 
 
 @pytest.mark.parametrize("tag", ["", "unknown-v1.0.0", "python-1.0.0", "python-v1.0.0/evil"])
@@ -128,77 +118,61 @@ def test_missing_remote_release_tags_derives_names_from_manifests(tmp_path: Path
     assert len(missing) == len(RELEASE_TARGETS) - 1
 
 
-def test_verify_remote_release_tags_accepts_exact_and_unchanged_existing_tags(tmp_path: Path) -> None:
-    _write_release_manifests(tmp_path)
-    exact = "a" * 40
-    older = "b" * 40
+def _remote_tags(
+    tag_commit: str, *, changed: bool = False, python_only: bool = False, peeled_only: bool = False
+) -> ProcessRunner:
+    published = "published-commit"
 
     @process_runner
     def runner(argv: tuple[str, ...]) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
-            revision = argv[-1]
-            resolved = older if revision == f"{older}^{{commit}}" else exact
-            return ProcessResult(0, stdout=f"{resolved}\n")
-        if argv[:2] == ("git", "ls-remote") and len(argv) == 7:
-            tag = argv[-2].removesuffix("^{}")
-            target = tag.removeprefix("refs/tags/").split("-v", 1)[0]
-            actual = older if target == "python" else exact
-            return ProcessResult(
-                0,
-                stdout=f"{actual}\t{tag}\n{actual}\t{tag}^{{}}\n",
+            if argv[-1] == "publish-sha^{commit}":
+                return ProcessResult(0, published)
+            if argv[-1] == "tree^{commit}":
+                raise ProcessFailureError(argv, 128)
+            assert argv[-1] in {f"{tag_commit}^{{commit}}", f"{published}^{{commit}}"}
+            return ProcessResult(0, argv[-1].removesuffix("^{commit}"))
+        if argv[:5] == ("git", "ls-remote", "--exit-code", "--tags", "origin"):
+            if len(argv) == 6:
+                return ProcessResult(0)
+            ref, peeled = argv[5:]
+            assert peeled == f"{ref}^{{}}"
+            commit = published if python_only and ref != "refs/tags/python-v1.2.3" else tag_commit
+            raw = "" if peeled_only else f"tag-object\t{ref}\n"
+            return ProcessResult(0, f"{raw}{commit}\t{peeled}\n")
+        if argv == ("git", "merge-base", "--is-ancestor", tag_commit, published):
+            if tag_commit == "future-commit":
+                raise ProcessFailureError(argv, 1)
+            return ProcessResult(0)
+        if argv[:3] == ("git", "diff", "--quiet"):
+            assert tag_commit != "future-commit"
+            if changed:
+                raise ProcessFailureError(argv, 1)
+            assert argv[3:] == (
+                tag_commit,
+                published,
+                "--",
+                "packages/python/pyproject.toml",
+                "packages/python/LICENSE",
+                "packages/python/src/",
             )
-        if argv[:2] == ("git", "ls-remote") or argv[:3] == ("git", "merge-base", "--is-ancestor"):
-            return ProcessResult(0)
-        if argv[:3] == ("git", "diff", "--quiet"):
             return ProcessResult(0)
         raise AssertionError(argv)
 
-    assert verify_remote_release_tags(tmp_path, commit="publish-sha", runner=runner) == ()
+    return runner
 
 
-def test_verify_remote_release_tags_leaves_changed_ancestor_tags_awaiting_the_stamp(tmp_path: Path) -> None:
+@pytest.mark.parametrize("changed", [False, True], ids=("exact-and-unchanged", "changed-ancestor-awaiting-stamp"))
+def test_verify_remote_release_tags_accepts_existing_ancestor_tags(tmp_path: Path, *, changed: bool) -> None:
     _write_release_manifests(tmp_path)
-    exact = "a" * 40
-    wrong = "b" * 40
-
-    @process_runner
-    def runner(argv: tuple[str, ...]) -> ProcessResult:
-        if argv[:3] == ("git", "rev-parse", "--verify"):
-            revision = argv[-1]
-            resolved = wrong if revision == f"{wrong}^{{commit}}" else exact
-            return ProcessResult(0, stdout=f"{resolved}\n")
-        if argv[:2] == ("git", "ls-remote") and len(argv) == 7:
-            tag = argv[-2].removesuffix("^{}")
-            return ProcessResult(0, stdout=f"{wrong}\t{tag}^{{}}\n")
-        if argv[:2] == ("git", "ls-remote") or argv[:3] == ("git", "merge-base", "--is-ancestor"):
-            return ProcessResult(0)
-        if argv[:3] == ("git", "diff", "--quiet"):
-            raise ProcessFailureError(argv, 1)
-        raise AssertionError(argv)
-
+    runner = _remote_tags("older-commit", changed=changed, python_only=not changed, peeled_only=changed)
     assert verify_remote_release_tags(tmp_path, commit="publish-sha", runner=runner) == ()
 
 
 def test_verify_remote_release_tags_rejects_tag_that_does_not_peel_to_a_commit(tmp_path: Path) -> None:
     _write_release_manifests(tmp_path)
-    exact = "a" * 40
-    tree = "b" * 40
-
-    @process_runner
-    def runner(argv: tuple[str, ...]) -> ProcessResult:
-        if argv[:3] == ("git", "rev-parse", "--verify"):
-            if argv[-1] == f"{tree}^{{commit}}":
-                raise ProcessFailureError(argv, 128)
-            return ProcessResult(0, stdout=f"{exact}\n")
-        if argv[:2] == ("git", "ls-remote") and len(argv) == 7:
-            tag = argv[-2]
-            return ProcessResult(0, stdout=f"{tree}\t{tag}^{{}}\n")
-        if argv[:2] == ("git", "ls-remote"):
-            return ProcessResult(0)
-        raise AssertionError(argv)
-
     with pytest.raises(ValueError, match="does not resolve to a commit"):
-        verify_remote_release_tags(tmp_path, commit="publish-sha", runner=runner)
+        verify_remote_release_tags(tmp_path, commit="publish-sha", runner=_remote_tags("tree", peeled_only=True))
 
 
 def _create(
@@ -300,7 +274,17 @@ def test_create_release_tags_handles_real_git_missing_tag_exit_code(
     assert retry.existing == ("python-v1.2.3",)
 
 
-def test_create_release_tags_rejects_an_unpublished_manifest_version(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("target", "available", "missing"),
+    [
+        ("python", None, "sarj-python-lint"),
+        ("standards", "code-standards", "sarj-standards"),
+        ("standards", "sarj-standards", "code-standards"),
+    ],
+)
+def test_create_release_tags_requires_every_registry_project(
+    tmp_path: Path, target: str, available: str | None, missing: str
+) -> None:
     _write_release_manifests(tmp_path)
     calls: list[tuple[str, ...]] = []
 
@@ -311,28 +295,13 @@ def test_create_release_tags_rejects_an_unpublished_manifest_version(tmp_path: P
             return ProcessResult(0)
         raise ProcessFailureError(argv, 2)
 
-    with pytest.raises(ValueError, match=r"pypi publication is unavailable: sarj-python-lint@1\.2\.3"):
-        _create(tmp_path, runner, "python", publication_checker=lambda _requirement: False, attempts=1)
+    with pytest.raises(ValueError, match=rf"pypi publication is unavailable: {missing}@1\.2\.3"):
+        _create(tmp_path, runner, target, publication_checker=lambda requirement: requirement.name == available)
 
     assert calls == [
         ("git", "rev-parse", "--verify", "publish-sha^{commit}"),
-        ("git", "ls-remote", "--exit-code", "--tags", "origin", "refs/tags/python-v1.2.3"),
+        ("git", "ls-remote", "--exit-code", "--tags", "origin", f"refs/tags/{target}-v1.2.3"),
     ]
-
-
-def test_create_standards_tag_requires_both_registry_projects(tmp_path: Path) -> None:
-    _write_release_manifests(tmp_path)
-
-    @process_runner
-    def runner(argv: tuple[str, ...]) -> ProcessResult:
-        if argv[:3] == ("git", "rev-parse", "--verify"):
-            return ProcessResult(0)
-        raise ProcessFailureError(argv, 2)
-
-    with pytest.raises(ValueError, match=r"sarj-standards@1\.2\.3"):
-        _create(
-            tmp_path, runner, "standards", publication_checker=lambda requirement: requirement.name == "code-standards"
-        )
 
 
 def test_create_release_tags_retries_registry_propagation(tmp_path: Path) -> None:
@@ -366,90 +335,77 @@ def test_create_release_tags_retries_registry_propagation(tmp_path: Path) -> Non
     assert sleeps == [2.0, 2.0]
 
 
-def test_create_release_tags_keeps_a_changed_ancestor_tag_without_retagging(tmp_path: Path) -> None:
+@pytest.mark.parametrize("changed", [True, False], ids=("changed-ancestor", "unchanged-older-commit"))
+def test_create_release_tags_keeps_existing_ancestor_tags(tmp_path: Path, *, changed: bool) -> None:
     _write_release_manifests(tmp_path)
-
-    @process_runner
-    def runner(argv: tuple[str, ...]) -> ProcessResult:
-        if argv[:3] == ("git", "rev-parse", "--verify"):
-            resolved = "different-commit" if argv[-1] == "different-commit^{commit}" else "published-commit"
-            return ProcessResult(0, f"{resolved}\n")
-        if argv[-1] == "refs/tags/python-v1.2.3":
-            return ProcessResult(0)
-        if argv[-1] == "refs/tags/python-v1.2.3^{}":
-            return ProcessResult(
-                0,
-                "tag-object\trefs/tags/python-v1.2.3\ndifferent-commit\trefs/tags/python-v1.2.3^{}\n",
-            )
-        if argv[:3] == ("git", "merge-base", "--is-ancestor"):
-            return ProcessResult(0)
-        if argv[:3] == ("git", "diff", "--quiet"):
-            raise ProcessFailureError(argv, 1)
-        raise AssertionError(argv)
-
-    result = _create(tmp_path, runner, "python")
-    assert result.created == ()
-    assert result.existing == ("python-v1.2.3",)
-
-
-def test_create_release_tags_accepts_unchanged_target_tagged_on_older_commit(tmp_path: Path) -> None:
-    _write_release_manifests(tmp_path)
-
-    @process_runner
-    def runner(argv: tuple[str, ...]) -> ProcessResult:
-        if argv[:3] == ("git", "rev-parse", "--verify"):
-            resolved = "older-commit" if argv[-1] == "older-commit^{commit}" else "published-commit"
-            return ProcessResult(0, f"{resolved}\n")
-        if argv[-1] == "refs/tags/python-v1.2.3":
-            return ProcessResult(0)
-        if argv[-1] == "refs/tags/python-v1.2.3^{}":
-            return ProcessResult(
-                0,
-                "tag-object\trefs/tags/python-v1.2.3\nolder-commit\trefs/tags/python-v1.2.3^{}\n",
-            )
-        if argv[:3] == ("git", "merge-base", "--is-ancestor"):
-            return ProcessResult(0)
-        if argv == (
-            "git",
-            "diff",
-            "--quiet",
-            "older-commit",
-            "published-commit",
-            "--",
-            "packages/python/pyproject.toml",
-            "packages/python/LICENSE",
-            "packages/python/src/",
-        ):
-            return ProcessResult(0)
-        raise AssertionError(argv)
-
-    result = _create(tmp_path, runner, "python")
-
+    result = _create(tmp_path, _remote_tags("older-commit", changed=changed), "python")
     assert result.created == ()
     assert result.existing == ("python-v1.2.3",)
 
 
 def test_create_release_tags_rejects_non_ancestor_with_unchanged_target_tree(tmp_path: Path) -> None:
     _write_release_manifests(tmp_path)
-
-    @process_runner
-    def runner(argv: tuple[str, ...]) -> ProcessResult:
-        if argv[:3] == ("git", "rev-parse", "--verify"):
-            resolved = "future-commit" if argv[-1] == "future-commit^{commit}" else "published-commit"
-            return ProcessResult(0, f"{resolved}\n")
-        if argv[-1] == "refs/tags/python-v1.2.3":
-            return ProcessResult(0)
-        if argv[-1] == "refs/tags/python-v1.2.3^{}":
-            return ProcessResult(0, "future-commit\trefs/tags/python-v1.2.3^{}\n")
-        if argv[:3] == ("git", "merge-base", "--is-ancestor"):
-            raise ProcessFailureError(argv, 1)
-        if argv[:3] == ("git", "diff", "--quiet"):
-            msg = "non-ancestor tags must be rejected before tree comparison"
-            raise AssertionError(msg)
-        raise AssertionError(argv)
-
     with pytest.raises(ValueError, match="not an ancestor of publishing commit"):
-        _create(tmp_path, runner, "python")
+        _create(tmp_path, _remote_tags("future-commit", peeled_only=True), "python")
+
+
+@process_runner
+def _never_run(argv: tuple[str, ...]) -> ProcessResult:
+    raise AssertionError(argv)
+
+
+@pytest.mark.parametrize("commit", ["", "-flag", "--verify"])
+def test_tag_operations_reject_missing_or_option_like_commits_before_git(tmp_path: Path, commit: str) -> None:
+    with pytest.raises(ValueError, match="explicit publishing commit"):
+        verify_remote_release_tags(tmp_path, commit=commit, runner=_never_run)
+    with pytest.raises(ValueError, match="explicit publishing commit"):
+        has_verified_release_tag(tmp_path, ReleaseTargetId.PYTHON, version="1.2.3", commit=commit, runner=_never_run)
+    with pytest.raises(ValueError, match="explicit publishing commit"):
+        create_release_tags(tmp_path, ("python",), commit=commit, runner=_never_run)
+
+
+@pytest.mark.parametrize("version", ["", "1.2 3", "1.2/3"])
+def test_invalid_tag_version_never_reaches_git(tmp_path: Path, version: str) -> None:
+    with pytest.raises(ValueError, match="invalid release version"):
+        has_verified_release_tag(tmp_path, ReleaseTargetId.PYTHON, version=version, commit="HEAD", runner=_never_run)
+
+
+@pytest.mark.parametrize(
+    ("attempts", "delay", "expected"),
+    [
+        (0, 0, "attempts must be at least one"),
+        (-1, 0, "attempts must be at least one"),
+        (1, -1, "finite and non-negative"),
+    ],
+)
+def test_create_release_tags_rejects_invalid_retry_limits_before_git(
+    tmp_path: Path, attempts: int, delay: int, expected: str
+) -> None:
+    with pytest.raises(ValueError, match=expected):
+        create_release_tags(
+            tmp_path, ("python",), commit="HEAD", runner=_never_run, attempts=attempts, delay=timedelta(seconds=delay)
+        )
+
+
+def test_has_verified_release_tag_checks_remote_presence_and_ancestry(tmp_path: Path) -> None:
+    @process_runner
+    def missing_runner(argv: tuple[str, ...]) -> ProcessResult:
+        assert argv == ("git", "ls-remote", "--exit-code", "--tags", "origin", "refs/tags/python-v1.2.3")
+        raise ProcessFailureError(argv, 2)
+
+    target = ReleaseTargetId.PYTHON
+    assert not has_verified_release_tag(tmp_path, target, version="1.2.3", commit="publish-sha", runner=missing_runner)
+    assert has_verified_release_tag(
+        tmp_path, target, version="1.2.3", commit="publish-sha", runner=_remote_tags("published-commit")
+    )
+    with pytest.raises(ValueError, match="not an ancestor of publishing commit"):
+        has_verified_release_tag(
+            tmp_path,
+            target,
+            version="1.2.3",
+            commit="publish-sha",
+            runner=_remote_tags("future-commit", peeled_only=True),
+        )
 
 
 def test_create_release_tags_rejects_a_local_tag_on_another_commit(tmp_path: Path) -> None:
