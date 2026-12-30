@@ -25603,7 +25603,7 @@
       "optionsSchemaSource": null
     },
     "python:no-copied-row-handling": {
-      "sourceSha256": "8f3b016c69c7321a32b30e74760c113d65e126e8ae44aaee3b39e549f1cfeb89",
+      "sourceSha256": "2e687e6b337bbc890f774258df0b71357758ef7752025607bd07aaec961ac7ad",
       "examples": [
         {
           "expectedCount": 1,

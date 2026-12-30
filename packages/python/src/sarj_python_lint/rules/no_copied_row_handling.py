@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 _EXECUTIONS: Final = frozenset({"execute", "executemany"})
 _FETCHES: Final = frozenset({"fetchall", "fetchmany", "fetchone"})
+_TRANSACTION_CALLS: Final = frozenset({"commit", "transaction"})
 _SIMPLE_CALLS: Final = frozenset({"bool", "dict", "float", "frozenset", "int", "len", "list", "set", "str", "tuple"})
 _ALLOWED_COPIES: Final = 2
 _PATH: Final = "app/shelf_store.py"
@@ -155,8 +156,9 @@ class NoCopiedRowHandling(Rule):
                 "differ, but not their number. Everything else must be equal, including local names."
             ),
             (
-                "The code after the query must raise, or call something other than a fetch, a builtin such as `bool` "
-                "or one function around the fetch. Methods that only return the fetched rows or the row count stay silent."
+                "Outside the query, the code must raise, or call something other than a fetch, `commit`, `transaction`, "
+                "a builtin such as `bool` or one function around the fetch. Methods that only commit, or only return the "
+                "fetched rows or the row count, stay silent."
             ),
             "Generators, and copies in different classes, are not compared.",
         ),
@@ -260,7 +262,7 @@ def _handles_rows(node: ast.AST, opened: frozenset[str]) -> bool:
         case ast.Raise():
             return True
         case ast.Call(func=ast.Attribute(attr=name)):
-            return name not in _FETCHES
+            return name not in _FETCHES | _TRANSACTION_CALLS
         case ast.Call(func=ast.Name(id=name)) if name in _SIMPLE_CALLS:
             return False
         case (

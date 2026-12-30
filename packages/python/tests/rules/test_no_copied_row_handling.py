@@ -69,6 +69,7 @@ def test_stays_silent_when_little_or_no_code_is_shared(subtests: pytest.Subtests
         "builtin": "return bool(await cur.fetchone())",
         "rows-by-key": "return {row.id: row for row in await cur.fetchall()}",
         "nothing": "pass",
+        "commit": "await conn.commit()\nreturn cur.rowcount",
         "generator": "yield cur.to_shelf()",
         "second-query": f"await cur.execute('SELECT 4')\n{_CONVERT}",
     }
