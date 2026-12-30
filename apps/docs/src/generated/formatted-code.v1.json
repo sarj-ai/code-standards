@@ -37896,7 +37896,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-existing-router": {
-      "sourceSha256": "ddf8c505eb8d414a38d2d60d6c6486b265735ba78e265c37a9afa1c5d2d42a74",
+      "sourceSha256": "4334927b383038f6373674ac0e76b2205b9593b814b3fb576f3ad4a050c57a69",
       "examples": [
         {
           "expectedCount": 0,
@@ -37959,6 +37959,76 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "One more invoice route gets its own router"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/access.py",
+              "source": "def staff_only() -> None:\n    pass\n\n\ndef customer() -> None:\n    pass\n"
+            },
+            {
+              "path": "app/main.py",
+              "source": "from fastapi import FastAPI\n\nfrom app.routers.invoice_totals import InvoiceTotalsRouter\nfrom app.routers.invoices import InvoiceRouter\n\n\ndef create_app(store) -> FastAPI:\n    app = FastAPI()\n    app.include_router(InvoiceRouter(store).build(), tags=[\"invoices\"])\n    app.include_router(InvoiceTotalsRouter(store).build(), tags=[\"totals\"])\n    return app\n"
+            },
+            {
+              "path": "app/routers/__init__.py",
+              "source": "\"\"\"Routers.\"\"\"\n"
+            },
+            {
+              "path": "app/routers/invoice_totals.py",
+              "source": "from fastapi import APIRouter, Security\n\nfrom app.access import staff_only\n\n\nclass InvoiceTotalsRouter:\n    def __init__(self, store) -> None:\n        self.store = store\n\n    def build(self) -> APIRouter:\n        router = APIRouter(prefix=\"/v1/invoices\")\n\n        @router.get(\"/totals\", dependencies=[Security(self.staff_when_enabled)])\n        async def get_totals() -> InvoiceTotals:\n            return await self.store.totals()\n\n        return router\n"
+            },
+            {
+              "path": "app/routers/invoices.py",
+              "source": "from fastapi import APIRouter, Security\n\nfrom app.access import staff_only\n\n\nclass InvoiceRouter:\n    def __init__(self, store) -> None:\n        self.store = store\n\n    def build(self) -> APIRouter:\n        router = APIRouter(prefix=\"/v1/invoices\")\n\n        @router.get(\"\", dependencies=[Security(staff_only)])\n        async def list_invoices() -> InvoiceList:\n            return await self.store.list()\n\n        @router.get(\"/{invoice_id}\", dependencies=[Security(staff_only)])\n        async def get_invoice(invoice_id: str) -> Invoice:\n            return await self.store.get(invoice_id)\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routers/invoice_totals.py",
+          "id": "other-tag",
+          "outcome": "accept",
+          "scenarioId": "one-tag",
+          "title": "The application lists the route under a tag of its own"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/access.py",
+              "source": "def staff_only() -> None:\n    pass\n\n\ndef customer() -> None:\n    pass\n"
+            },
+            {
+              "path": "app/main.py",
+              "source": "from fastapi import FastAPI\n\nfrom app.routers.invoice_totals import InvoiceTotalsRouter\nfrom app.routers.invoices import InvoiceRouter\n\n\ndef create_app(store) -> FastAPI:\n    app = FastAPI()\n    app.include_router(InvoiceRouter(store).build(), tags=[\"invoices\"])\n    app.include_router(InvoiceTotalsRouter(store).build(), tags=[\"invoices\"])\n    return app\n"
+            },
+            {
+              "path": "app/routers/__init__.py",
+              "source": "\"\"\"Routers.\"\"\"\n"
+            },
+            {
+              "path": "app/routers/invoice_totals.py",
+              "source": "from fastapi import APIRouter, Security\n\nfrom app.access import staff_only\n\n\nclass InvoiceTotalsRouter:\n    def __init__(self, store) -> None:\n        self.store = store\n\n    def build(self) -> APIRouter:\n        router = APIRouter(prefix=\"/v1/invoices\")\n\n        @router.get(\"/totals\", dependencies=[Security(self.staff_when_enabled)])\n        async def get_totals() -> InvoiceTotals:\n            return await self.store.totals()\n\n        return router\n"
+            },
+            {
+              "path": "app/routers/invoices.py",
+              "source": "from fastapi import APIRouter, Security\n\nfrom app.access import staff_only\n\n\nclass InvoiceRouter:\n    def __init__(self, store) -> None:\n        self.store = store\n\n    def build(self) -> APIRouter:\n        router = APIRouter(prefix=\"/v1/invoices\")\n\n        @router.get(\"\", dependencies=[Security(staff_only)])\n        async def list_invoices() -> InvoiceList:\n            return await self.store.list()\n\n        @router.get(\"/{invoice_id}\", dependencies=[Security(staff_only)])\n        async def get_invoice(invoice_id: str) -> Invoice:\n            return await self.store.get(invoice_id)\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routers/invoice_totals.py",
+          "id": "same-tag",
+          "outcome": "reject",
+          "scenarioId": "one-tag",
+          "title": "A switch hides the access check, but both routers are listed under one tag"
         }
       ],
       "optionsSchemaSource": null

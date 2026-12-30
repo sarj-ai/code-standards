@@ -28,7 +28,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.prefer_existing_router",
         class_name="PreferExistingRouter",
         code="SARJ834",
-        description="Add a route to the router that already serves its resource behind the same access check.",
+        description="Add a route to the router that already serves its resource behind the same access check or tag.",
         aliases=(),
         enabled_by_default=True,
     ),

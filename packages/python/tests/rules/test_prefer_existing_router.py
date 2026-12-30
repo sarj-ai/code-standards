@@ -223,3 +223,172 @@ def test_ignores_two_routers_with_one_route_each(tmp_path: Path) -> None:
 @pytest.mark.parametrize("path", ["app/exports/totals.py", "tests/routers/totals.py"])
 def test_ignores_other_directories_and_tests(tmp_path: Path, path: str) -> None:
     assert _findings(tmp_path, {path: _NEW}) == []
+
+
+_SWITCHED = _router(_get("/totals", "self.staff_when_enabled"))
+_TAGGED = "['invoices']"
+
+
+def _main(*registrations: str, more: str = "") -> str:
+    return (
+        "from fastapi import FastAPI\nfrom app.routers import invoices, totals\n"
+        "from app.routers.invoices import Router as InvoiceRouter\n"
+        "from app.routers.totals import Router as TotalsRouter\n\n\n"
+        "def create_app(settings) -> FastAPI:\n    app = FastAPI()\n"
+        + "".join(f"    {line}\n" for line in (*registrations, *more.splitlines()))
+        + "    return app\n"
+    )
+
+
+def _include(router: str, options: str = f", tags={_TAGGED}") -> str:
+    return f"app.include_router({router}{options})"
+
+
+_INVOICES = _include("InvoiceRouter().build(settings)")
+_TOTALS = _include("TotalsRouter().build(settings)")
+
+
+@pytest.mark.parametrize(
+    ("new", "main"),
+    [
+        pytest.param(_SWITCHED, _main(_INVOICES, _TOTALS), id="check-from-self"),
+        pytest.param(
+            _router(_get("/totals", "gate"), head="gate = require('read')\n"),
+            _main(_INVOICES, _TOTALS),
+            id="local-check",
+        ),
+        pytest.param(
+            _SWITCHED,
+            _main("built = TotalsRouter()", _INVOICES, _include("built.build(settings)")),
+            id="router-in-a-variable",
+        ),
+        pytest.param(
+            _SWITCHED,
+            _main(_include("invoices.Router().build(settings)"), _include("totals.Router().build(settings)")),
+            id="router-through-its-module",
+        ),
+        pytest.param(
+            _router(_get("/totals", "self.gate"), construction=f"APIRouter(prefix='/v1/invoices', tags={_TAGGED})"),
+            _main(_INVOICES, _include("TotalsRouter().build(settings)", "")),
+            id="tag-on-the-router",
+        ),
+        pytest.param(
+            _SWITCHED,
+            _main(
+                _include("InvoiceRouter().build(settings)", f", tags={_TAGGED}, dependencies=[Security(signed_in)]"),
+                _include("TotalsRouter().build(settings)", f", dependencies=[Security(signed_in)], tags={_TAGGED}"),
+            ),
+            id="same-options",
+        ),
+    ],
+)
+def test_reports_an_unreadable_access_check_when_both_routers_have_one_tag(tmp_path: Path, new: str, main: str) -> None:
+    modules = {"app/routers/totals.py": new, "app/main.py": main}
+
+    assert _findings(tmp_path, modules) == ["app/routers/totals.py"]
+
+
+@pytest.mark.parametrize(
+    "main",
+    [
+        pytest.param(_main(_INVOICES, _include("TotalsRouter().build(settings)", ", tags=['totals']")), id="other-tag"),
+        pytest.param(
+            _main(*[_include(f"{name}Router().build(settings)", "") for name in ("Invoice", "Totals")]), id="no-tag"
+        ),
+        pytest.param(
+            _main(*[_include(f"{name}Router().build(settings)", ", tags=[TAG]") for name in ("Invoice", "Totals")]),
+            id="tag-not-written-out",
+        ),
+        pytest.param(
+            _main(*[_include(f"{name}Router().build(settings)", ", **options") for name in ("Invoice", "Totals")]),
+            id="unpacked-options",
+        ),
+        pytest.param(
+            _main(
+                _INVOICES,
+                _include("TotalsRouter().build(settings)", f", tags={_TAGGED}, dependencies=[Security(signed_in)]"),
+            ),
+            id="other-dependencies",
+        ),
+        pytest.param(
+            _main(_INVOICES, _include("TotalsRouter().build(settings)", f", tags={_TAGGED}, prefix='/internal'")),
+            id="other-prefix",
+        ),
+        pytest.param(_main(_INVOICES, _TOTALS.replace("app.", "internal.")), id="other-application"),
+        pytest.param(
+            _main(_INVOICES) + _main(_TOTALS).replace("create_app", "create_internal_app"), id="other-function"
+        ),
+        pytest.param(_main(_INVOICES), id="never-registered"),
+        pytest.param(_main(_INVOICES, _TOTALS, _TOTALS), id="registered-twice"),
+        pytest.param(
+            _main("built = TotalsRouter()", "built = other(built)", _INVOICES, _include("built.build(settings)")),
+            id="variable-assigned-twice",
+        ),
+    ],
+)
+def test_ignores_an_unreadable_access_check_without_one_shared_tag(tmp_path: Path, main: str) -> None:
+    assert _findings(tmp_path, {"app/routers/totals.py": _SWITCHED, "app/main.py": main}) == []
+
+
+@pytest.mark.parametrize(
+    ("existing", "new"),
+    [
+        pytest.param(_EXISTING, _router(_get("/totals", "customer")), id="readable-and-different-check"),
+        pytest.param(_EXISTING, _router("get('/totals')"), id="no-access-check"),
+        pytest.param(
+            _EXISTING,
+            _router(
+                _get("/totals", "self.gate"), construction="APIRouter(prefix='/v1/invoices', include_in_schema=False)"
+            ),
+            id="hidden-from-the-docs",
+        ),
+        pytest.param(
+            _EXISTING,
+            _router(_get("/totals", "self.gate"), _get("/overdue", "self.gate")),
+            id="two-routes",
+        ),
+        pytest.param(
+            _router(
+                _get("/"),
+                _get("/all"),
+                construction="APIRouter(prefix='/v1/invoices', dependencies=[Depends(self.enabled)])",
+            ),
+            _SWITCHED,
+            id="existing-router-has-its-own-gate",
+        ),
+        pytest.param(
+            _router(_get("/jobs"), _get("/jobs/all"), construction="APIRouter(prefix='/api/v1')"),
+            _router(_get("/totals", "self.gate"), construction="APIRouter(prefix='/api/v1')"),
+            id="only-the-version-is-shared",
+        ),
+    ],
+)
+def test_one_tag_is_not_enough(tmp_path: Path, existing: str, new: str) -> None:
+    modules = {
+        "app/routers/invoices.py": existing,
+        "app/routers/totals.py": new,
+        "app/main.py": _main(_INVOICES, _TOTALS),
+    }
+
+    assert _findings(tmp_path, modules) == []
+
+
+def test_one_tag_covers_every_part_of_the_resource(tmp_path: Path) -> None:
+    modules = {
+        "app/routers/invoices.py": _router(_get("/{invoice_id}/lines"), _get("/{invoice_id}/lines/all")),
+        "app/routers/totals.py": _router(_get("/{invoice_id}/totals", "self.gate")),
+        "app/main.py": _main(_INVOICES, _TOTALS),
+    }
+
+    assert _findings(tmp_path, modules) == ["app/routers/totals.py"]
+
+
+def test_reports_a_gate_that_both_routers_carry(tmp_path: Path) -> None:
+    gated = "APIRouter(prefix='/v1/invoices', dependencies=[Depends(self.enabled)])"
+    modules = {
+        "app/routers/invoices.py": _router(_get("/"), _get("/all"), construction=gated),
+        "app/routers/totals.py": _router(_get("/totals"), construction=gated),
+        "app/main.py": _main(_INVOICES, _TOTALS),
+    }
+
+    assert _findings(tmp_path, modules) == ["app/routers/totals.py"]
