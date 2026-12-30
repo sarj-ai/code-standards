@@ -14,6 +14,7 @@ export const REQUIRE_BRANDED_ID_SCHEMA_DOCUMENTATION = {
   limitations: [
     "Scalar chains and object factories must resolve to direct value imports from zod or zod/v4. Generated files and opaque chains are skipped.",
     "Object checks inspect direct ID fields and follow one earlier inferred local alias for an optional, nullable, or nullish schema. An opaque schema reference named *IdSchema counts as a brand signal by convention.",
+    "A bare id needs type information. The public output must expose it alongside two distinct branded ID roles with the same primitive representation. This check covers module-level object constants exposed by a direct export, a public z.infer or z.output type, an exported z.array or an exported transform that spreads the record without replacing identifiers. It skips extensions and opaque transformations.",
     "Role names can describe the same domain, such as sourceId and targetId. Wire contracts may need to keep primitive types until they are parsed into application types.",
   ],
   examples: [
