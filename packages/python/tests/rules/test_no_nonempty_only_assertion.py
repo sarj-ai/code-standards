@@ -83,6 +83,7 @@ def test_reports_an_assertion_that_only_checks_for_something(tmp_path: Path, con
         "try:\n        pass\n    except ValueError:\n        assert len(found) > 0",
         "match store:\n        case _:\n            assert len(found) > 0",
         "assert len(search('tea')) > 0\n    assert search('tea') == ['Green tea']",
+        "assert len(store.get('rows')) > 0\n    assert store.get('rows')[0] == 'Green tea'",
         "assert len(store.rows) > 0\n    assert store.columns == ['title']",
         "assert found[0] == 'Green tea'\n    assert len(found) > 0",
         "assert found is not None\n    assert len(found) > 0",
@@ -160,7 +161,6 @@ def test_ignores_other_conditions(tmp_path: Path, statements: str) -> None:
         "assert found == set()\n    store.add('tea')\n    assert len(found) > 0",
         "assert found == frozenset()\n    store.add('tea')\n    assert len(found) > 0",
         "assert len(store.rows) == 0\n    store.add('tea')\n    assert len(store.rows) > 0",
-        "assert len(store.get('rows')) > 0\n    assert store.get('rows')[0] == 'Green tea'",
     ],
 )
 def test_ignores_a_value_that_is_read_later_or_was_empty_before(tmp_path: Path, statements: str) -> None:
@@ -196,6 +196,12 @@ def test_ignores_helpers_doubles_and_tests_of_many_inputs(tmp_path: Path, source
         "from unittest.mock import patch\n\n\n@patch('app.search.index')\ndef test_search(index) -> None:\n    assert len(search('tea')) > 0\n",
         "import pytest\n\n\n@pytest.mark.slow\ndef test_search() -> None:\n    assert len(search('tea')) > 0\n",
         "import pytest\n\n\n@pytest.mark.usefixtures('store')\ndef test_search() -> None:\n    assert len(search('tea')) > 0\n",
+        "__test__ = 1\n\n\ndef test_search():\n    assert len(search('tea')) > 0\n",
+        "def test_search():\n    assert len(search('tea')) > 0\n\n\ntest_search.__test__ = False\ntest_search.__test__ = True\n",
+        "def test_search(self):\n    self.assertFalse(found)\n    assert len(found) > 0\n",
+        "class TestSearch:\n    def test_rows(self):\n        assert len(self.rows) > 0\n\n    test_rows.__test__ = False\n\n\nTestSearch.test_rows.__test__ = True\n",
+        "class TestSearch:\n    def test_rows(self):\n        assert len(self.rows) > 0\n\n    def test_other(self):\n        assert len(self.rows) > 0\n\n\nTestSearch.test_other.__test__ = False\n",
+        "class TestSearch:\n    class TestResults:\n        def test_rows(self):\n            assert len(self.rows) > 0\n",
     ],
 )
 def test_reports_in_every_kind_of_collected_test(tmp_path: Path, source: str) -> None:
@@ -224,22 +230,7 @@ def test_ignores_production_code(tmp_path: Path) -> None:
         "self.assertTrue(1 <= len(found))",
         "self.assertTrue(0 != len(found))",
         "self.assertTrue(len(found))",
-        "self.assertNotEqual(found, [])",
-        "self.assertNotEqual([], found)",
-        "self.assertNotEqual(found, ())",
-        "self.assertNotEqual((), found)",
-        "self.assertNotEqual(found, {})",
-        "self.assertNotEqual({}, found)",
-        "self.assertNotEqual(found, '')",
-        "self.assertNotEqual('', found)",
-        "self.assertNotEqual(found, b'')",
-        "self.assertNotEqual(b'', found)",
-        "self.assertNotEqual(found, set())",
-        "self.assertNotEqual(set(), found)",
-        "self.assertNotEqual(found, frozenset())",
-        "self.assertNotEqual(frozenset(), found)",
         "self.assertGreater(len(self.rows), 0)",
-        "self.assertNotEqual(search('tea'), [])",
         "self.assertGreater(len(found), 0, 'nothing found')",
         "self.assertGreater(len(found), 0, msg='nothing found')",
         "self.assertTrue(len(found) > 0, 'nothing found')",
@@ -264,19 +255,24 @@ def test_reports_unittest_nonempty_only_assertions(tmp_path: Path, assertion: st
     [
         "with self.subTest(term='tea'):\n            self.assertGreater(len(found), 0)",
         "self.assertGreater(\n            len(found),\n            0,\n            f'nothing in {found}',\n        )",
-        "self.assertNotEqual(\n            found,\n            [],\n            msg=f'nothing in {found}',\n        )",
+        "self.assertNotEqual(\n            len(found),\n            0,\n            msg=f'nothing in {found}',\n        )",
         "self.assertTrue(\n            len(found) > 0,\n            msg=f'nothing in {found}',\n        )",
-        "self.assertNotEqual(search('tea'), [])\n        self.assertEqual(search('tea'), ['Green tea'])",
+        "self.assertNotEqual(len(search('tea')), 0)\n        self.assertEqual(search('tea'), ['Green tea'])",
         "self.assertEqual(found[0], 'Green tea')\n        self.assertGreater(len(found), 0)",
         "self.assertEqual(len(found), False)\n        self.assertGreater(len(found), 0)",
-        "self.assertEqual(found, ['other'])\n        self.assertNotEqual(found, [])",
-        "store.assertEqual(found, [])\n        self.assertNotEqual(found, [])",
+        "self.assertEqual(found, ['other'])\n        self.assertNotEqual(len(found), 0)",
+        "store.assertEqual(found, [])\n        self.assertNotEqual(len(found), 0)",
         "self.assertGreaterEqual(len(sq.get('taxes')), 1)",
         "self.assertGreater(len(pp.get('po_items')), 0)\n        self.assertEqual(pp.get('other')[0], 'tea')",
         "self.assertGreater(len(get_pp().get('po_items')), 0)\n        self.assertEqual(get_pp().get('po_items')[0], 'tea')",
         "self.assertGreater(len(pp.get(key)), 0)\n        self.assertEqual(pp.get(key)[0], 'tea')",
         "self.assertGreater(len(pp.get('po_items', [])), 0)\n        self.assertEqual(pp.get('po_items', [])[0], 'tea')",
         "self.assertGreater(\n            len(pp.get('po_items')),\n            0,\n            msg=f\"nothing in {pp.get('po_items')}\",\n        )",
+        "alias = found\n        self.assertGreater(len(found), 0)",
+        "alias = found\n        alias = other\n        self.assertGreater(len(found), 0)\n        self.assertEqual(alias[0], 'tea')",
+        "alias = found\n        found = other\n        self.assertGreater(len(found), 0)\n        self.assertEqual(alias[0], 'tea')",
+        "self.assertFalse(expr=other)\n        self.assertGreater(len(found), 0)",
+        "self.assertEqual(first=found, second=['tea'])\n        self.assertGreater(len(found), 0)",
     ],
 )
 def test_reports_unittest_assertions_that_remain_unexplained(tmp_path: Path, statements: str) -> None:
@@ -295,6 +291,15 @@ def test_reports_unittest_assertions_that_remain_unexplained(tmp_path: Path, sta
         "self.assertLess(len(found), 1)",
         "self.assertGreater(0, len(found))",
         "self.assertNotEqual(len(found), 1)",
+        "self.assertNotEqual(found, [])",
+        "self.assertNotEqual([], found)",
+        "self.assertNotEqual(found, ())",
+        "self.assertNotEqual(found, {})",
+        "self.assertNotEqual(found, '')",
+        "self.assertNotEqual(found, b'')",
+        "self.assertNotEqual(found, set())",
+        "self.assertNotEqual(found, frozenset())",
+        "self.assertNotEqual(search('tea'), [])",
         "self.assertNotEqual(found, [1])",
         "self.assertNotEqual(found, other)",
         "self.assertNotEqual(found, None)",
@@ -329,6 +334,9 @@ def test_reports_unittest_assertions_that_remain_unexplained(tmp_path: Path, sta
         "self.assertTrue(len(found), 'a', 'b')",
         "store.assertGreater(len(found), 0)",
         "check(self.assertGreater(len(found), 0))",
+        "self.assertGreater(a=len(found), b=0)",
+        "self.assertTrue(expr=len(found))",
+        "self.assertNotEqual(first=len(found), second=0)",
     ],
 )
 def test_ignores_other_unittest_assertions(tmp_path: Path, statements: str) -> None:
@@ -339,22 +347,22 @@ def test_ignores_other_unittest_assertions(tmp_path: Path, statements: str) -> N
     "statements",
     [
         "self.assertGreater(len(found), 0)\n        self.assertEqual(found[0], 'Green tea')",
-        "self.assertNotEqual(found, [])\n        for title in found:\n            self.assertIn('tea', title)",
+        "self.assertNotEqual(len(found), 0)\n        for title in found:\n            self.assertIn('tea', title)",
         "self.assertEqual(len(found), 0)\n        self.populate()\n        self.assertGreater(len(found), 0)",
         "self.assertEqual(0, len(found))\n        self.populate()\n        self.assertNotEqual(len(found), 0)",
-        "self.assertEqual(found, [])\n        self.populate()\n        self.assertNotEqual(found, [])",
+        "self.assertEqual(found, [])\n        self.populate()\n        self.assertNotEqual(len(found), 0)",
         "self.assertEqual([], found)\n        self.populate()\n        self.assertGreater(len(found), 0)",
-        "self.assertEqual(found, ())\n        self.populate()\n        self.assertNotEqual(found, ())",
-        "self.assertEqual(found, {})\n        self.populate()\n        self.assertNotEqual(found, {})",
-        "self.assertEqual(found, '')\n        self.populate()\n        self.assertNotEqual(found, '')",
-        "self.assertEqual(found, b'')\n        self.populate()\n        self.assertNotEqual(found, b'')",
-        "self.assertEqual(found, set())\n        self.populate()\n        self.assertNotEqual(found, set())",
-        "self.assertEqual(found, frozenset())\n        self.populate()\n        self.assertNotEqual(found, frozenset())",
-        "self.assertFalse(found)\n        self.populate()\n        self.assertNotEqual(found, [])",
+        "self.assertEqual(found, ())\n        self.populate()\n        self.assertNotEqual(len(found), 0)",
+        "self.assertEqual(found, {})\n        self.populate()\n        self.assertNotEqual(len(found), 0)",
+        "self.assertEqual(found, '')\n        self.populate()\n        self.assertNotEqual(len(found), 0)",
+        "self.assertEqual(found, b'')\n        self.populate()\n        self.assertNotEqual(len(found), 0)",
+        "self.assertEqual(found, set())\n        self.populate()\n        self.assertNotEqual(len(found), 0)",
+        "self.assertEqual(found, frozenset())\n        self.populate()\n        self.assertNotEqual(len(found), 0)",
+        "self.assertFalse(found)\n        self.populate()\n        self.assertNotEqual(len(found), 0)",
         "self.assertFalse(len(found))\n        self.populate()\n        self.assertGreater(len(found), 0)",
         "self.assertTrue(not found)\n        self.populate()\n        self.assertGreater(len(found), 0)",
         "self.assertTrue(len(found) == 0)\n        self.populate()\n        self.assertGreater(len(found), 0)",
-        "self.assertEqual(found, [], msg='starts empty')\n        self.populate()\n        self.assertNotEqual(found, [])",
+        "self.assertEqual(found, [], msg='starts empty')\n        self.populate()\n        self.assertNotEqual(len(found), 0)",
         "self.assertGreater(len(pp.get('po_items')), 0)\n        self.assertEqual(pp.get('po_items')[0].sales_order, so.name)",
         "self.assertGreater(len(self.doc.get('taxes')), 0)\n        self.assertEqual(self.doc.get('taxes')[0].rate, 5)",
         "self.assertEqual(pp.get('po_items'), [])\n        self.populate()\n        self.assertGreater(len(pp.get('po_items')), 0)",
@@ -369,6 +377,17 @@ def test_ignores_other_unittest_assertions(tmp_path: Path, statements: str) -> N
         "self.assertSequenceEqual(found, [], seq_type=list)\n        self.populate()\n        self.assertGreater(len(found), 0)",
         "self.assertSequenceEqual(found, [], 'starts empty', seq_type=list)\n        self.populate()\n        self.assertGreater(len(found), 0)",
         "self.assertSequenceEqual(found, [], 'starts empty', list)\n        self.populate()\n        self.assertGreater(len(found), 0)",
+        "alias = found\n        self.assertGreater(len(found), 0)\n        self.assertEqual(alias[0], 'tea')",
+        "self.assertFalse(expr=found)\n        self.populate()\n        self.assertGreater(len(found), 0)",
+        "self.assertTrue(expr=not found)\n        self.populate()\n        self.assertGreater(len(found), 0)",
+        "self.assertEqual(second=[], first=found)\n        self.populate()\n        self.assertGreater(len(found), 0)",
+        "self.assertEqual(len(found), second=0)\n        self.populate()\n        self.assertGreater(len(found), 0)",
+        "self.assertListEqual(list1=found, list2=[])\n        self.populate()\n        self.assertGreater(len(found), 0)",
+        "self.assertDictEqual(d1=found, d2={})\n        self.populate()\n        self.assertGreater(len(found), 0)",
+        "self.assertTupleEqual(tuple1=found, tuple2=())\n        self.populate()\n        self.assertGreater(len(found), 0)",
+        "self.assertSetEqual(set1=found, set2=set())\n        self.populate()\n        self.assertGreater(len(found), 0)",
+        "self.assertCountEqual(first=found, second=[])\n        self.populate()\n        self.assertGreater(len(found), 0)",
+        "self.assertSequenceEqual(seq1=found, seq2=[], seq_type=list)\n        self.populate()\n        self.assertGreater(len(found), 0)",
     ],
 )
 def test_ignores_unittest_assertions_explained_by_later_read_or_empty_state(tmp_path: Path, statements: str) -> None:
@@ -379,13 +398,14 @@ def test_ignores_unittest_assertions_explained_by_later_read_or_empty_state(tmp_
     "source",
     [
         "from unittest import TestCase\n\n\nclass SearchSuite(TestCase):\n    def test_search(self) -> None:\n        self.assertGreater(len(search('tea')), 0)\n",
-        "import unittest\n\n\nclass SearchSuite(unittest.TestCase):\n    def testSearch(self) -> None:\n        self.assertNotEqual(search('tea'), [])\n",
+        "import unittest\n\n\nclass SearchSuite(unittest.TestCase):\n    def testSearch(self) -> None:\n        self.assertNotEqual(len(search('tea')), 0)\n",
         "import unittest\n\n\nclass SearchSuite(unittest.TestCase):\n    async def test_search(self) -> None:\n        self.assertGreater(len(await search('tea')), 0)\n",
         "class TestSearch(CustomBase):\n    def test_search(self) -> None:\n        self.assertGreater(len(search('tea')), 0)\n",
         "import unittest\n\n\nclass BackgroundTaskSuite(unittest.IsolatedAsyncioTestCase):\n    async def test_search(self) -> None:\n        self.assertGreater(len(await search('tea')), 0)\n",
-        "from unittest import IsolatedAsyncioTestCase\n\n\nclass BackgroundTaskSuite(IsolatedAsyncioTestCase):\n    async def test_search(self) -> None:\n        self.assertNotEqual(await search('tea'), [])\n",
+        "from unittest import IsolatedAsyncioTestCase\n\n\nclass BackgroundTaskSuite(IsolatedAsyncioTestCase):\n    async def test_search(self) -> None:\n        self.assertNotEqual(len(await search('tea')), 0)\n",
         "class OrderSuite(IntegrationTestCase):\n    def test_order(self) -> None:\n        self.assertGreaterEqual(len(sq.get('taxes')), 1)\n",
         "import django.test\n\n\nclass OrderSuite(django.test.TransactionTestCase):\n    def test_order(self) -> None:\n        self.assertGreater(len(search('tea')), 0)\n",
+        "from unittest import TestCase\n\n\nclass TestSearch(TestCase):\n    def __init__(self, methodName='runTest'):\n        super().__init__(methodName)\n\n    def test_rows(self):\n        self.assertGreater(len(self.rows), 0)\n",
     ],
 )
 def test_reports_in_unittest_testcase_subclasses(tmp_path: Path, source: str) -> None:
@@ -407,7 +427,37 @@ def test_reports_in_unittest_testcase_subclasses(tmp_path: Path, source: str) ->
         "import unittest\n\n\nclass SearchBase(unittest.TestCase):\n    __test__ = False\n\n    def test_search(self) -> None:\n        self.assertGreater(len(search('tea')), 0)\n",
         "__test__ = False\n\n\ndef test_search() -> None:\n    assert len(search('tea')) > 0\n",
         "def test_helper() -> None:\n    assert len(search('tea')) > 0\n\n\ntest_helper.__test__ = False\n",
+        "def test_search(self):\n    self.assertGreater(len(search('tea')), 0)\n",
+        "class TestSearch:\n    def test_rows(case, self):\n        self.assertGreater(len(case.rows), 0)\n",
+        "class TestSearch:\n    @staticmethod\n    def test_rows(self):\n        self.assertGreater(len(self.rows), 0)\n",
+        "class TestHelper:\n    def __init__(self, rows):\n        self.rows = rows\n\n    def test_rows(self):\n        self.assertGreater(len(self.rows), 0)\n",
+        "class TestHelper:\n    def __new__(cls):\n        return object.__new__(cls)\n\n    def test_rows(self):\n        assert len(self.rows) > 0\n",
+        "import builtins\n\n\nclass TestSearch:\n    @builtins.property\n    def test_rows(self):\n        self.assertGreater(len(self.rows), 0)\n        return self.build_frame()\n",
+        "class TestSearch:\n    def test_rows(self):\n        self.assertGreater(len(self.rows), 0)\n\n\nTestSearch.test_rows.__test__ = False\n",
+        "import unittest\n\n\nclass SearchSuite(unittest.TestCase):\n    class TestStub:\n        def test_rows(self):\n            assert len(self.rows) > 0\n",
     ],
 )
 def test_ignores_unittest_helpers_nested_functions_and_parametrized_classes(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("accessor", "parameters"),
+    [("getter", "self"), ("setter", "self, rows"), ("deleter", "self")],
+)
+def test_ignores_property_accessors_named_like_tests(tmp_path: Path, accessor: str, parameters: str) -> None:
+    source = f"""\
+import unittest
+
+
+class SearchSuite(unittest.TestCase):
+    @property
+    def test_rows(self):
+        return self._rows
+
+    @test_rows.{accessor}
+    def test_rows({parameters}):
+        self.assertGreater(len(self._rows), 0)
+"""
+
     assert _analyze(tmp_path, source) == []
