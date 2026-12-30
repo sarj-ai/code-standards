@@ -955,7 +955,6 @@ def _two_queries(first: str, second: str) -> str:
 
 _COLUMNS_TEMPLATE = "SELECT {columns} FROM orders WHERE id = %s AND shop_id = %s"
 _SPACED_TEMPLATE = _COLUMNS_TEMPLATE.replace(" FROM", "\n    FROM")
-_QUOTED_TEMPLATE = 'SELECT state, total FROM "{shop}"."orders" WHERE id = %s AND region = %s'
 
 
 @pytest.mark.parametrize(
@@ -995,11 +994,6 @@ def test_warns_when_a_second_function_writes_the_statement_another_way(first: st
             f"SQL({_SPACED_TEMPLATE!r}).format(columns=_SUMMARY_COLUMNS)",
             id="format-template-with-other-arguments",
         ),
-        pytest.param(
-            f"{_QUOTED_TEMPLATE!r}.format(shop=_SHOP)",
-            f"{_QUOTED_TEMPLATE.replace(' FROM', '  FROM')!r}.format(shop=_OTHER_SHOP)",
-            id="quoted-format-field-with-other-arguments",
-        ),
         pytest.param(repr(_COLUMNS_TEMPLATE), repr(_SPACED_TEMPLATE), id="template-filled-elsewhere"),
         pytest.param(
             't"SELECT {columns:q} FROM orders WHERE id = {order} AND shop_id = {shop} FOR UPDATE"',
@@ -1016,6 +1010,14 @@ def test_warns_when_a_second_function_writes_the_statement_another_way(first: st
 )
 def test_ignores_statements_in_one_module_that_differ_or_are_not_whole(first: str, second: str) -> None:
     assert _check(_two_queries(first, second)) == []
+
+
+def test_a_quoted_format_field_needs_equal_arguments() -> None:
+    template = 'SELECT state, total FROM "{shop}"."orders" WHERE id = %s AND region = %s'
+    first, spaced = repr(template), repr(template.replace(" FROM", "  FROM"))
+    assert _check(_two_queries(f"{first}.format(shop=_SHOP)", f"{spaced}.format(shop=_OTHER_SHOP)")) == []
+    [found] = _check(_two_queries(f"{first}.format(shop=_SHOP)", f"{spaced}.format(shop=_SHOP)"))
+    assert found.severity is Severity.WARNING
 
 
 def test_warns_when_a_function_writes_a_constant_again() -> None:
