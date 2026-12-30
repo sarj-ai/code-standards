@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import has_own_yield, walk
 from sarj_python_lint.rules._paths import is_test_path
-from sarj_python_lint.rules._store_sql import imports_postgres_driver
+from sarj_python_lint.rules._store_sql import imports_postgres_driver, query_owner
 
 
 if TYPE_CHECKING:
@@ -28,6 +28,8 @@ _FETCHES: Final = frozenset({"fetchall", "fetchmany", "fetchone"})
 _TRANSACTION_CALLS: Final = frozenset({"commit", "transaction"})
 _SIMPLE_CALLS: Final = frozenset({"bool", "dict", "float", "frozenset", "int", "len", "list", "set", "str", "tuple"})
 _ALLOWED_COPIES: Final = 2
+_MIN_PARAMETERS: Final = 3
+_RECEIVERS: Final = frozenset({"self", "cls"})
 _PATH: Final = "app/shelf_store.py"
 _COPIED: Final = """\
 from psycopg.rows import class_row
@@ -116,6 +118,52 @@ class ShelfStore:
             await cur.execute("SELECT id, name FROM shelf WHERE NOT active ORDER BY id")
             return await cur.fetchall()
 """
+_REPEATED_VALUES: Final = """\
+from psycopg_pool import AsyncConnectionPool
+
+_LOANS = "SELECT count(*) FROM loan WHERE branch = %(branch)s AND shelf = %(shelf)s AND days > %(days)s"
+
+
+class LoanStore:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self._pool = pool
+
+    async def overdue(self, branch: str, shelf: str, days: int):
+        async with self._pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(_LOANS, {"branch": branch, "shelf": shelf, "days": days})
+            return await cur.fetchone()
+
+    async def close_shelf(self, branch: str, shelf: str, days: int) -> None:
+        async with self._pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(_LOANS, {"branch": branch, "shelf": shelf, "days": days})
+            if await cur.fetchone() == (0,):
+                await cur.execute("UPDATE shelf SET open = FALSE WHERE name = %s", (shelf,))
+"""
+_BOUND_VALUES: Final = """\
+from string.templatelib import Template
+
+from psycopg_pool import AsyncConnectionPool
+
+
+def _loans(branch: str, shelf: str, days: int) -> Template:
+    return t"SELECT count(*) FROM loan WHERE branch = {branch} AND shelf = {shelf} AND days > {days}"
+
+
+class LoanStore:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self._pool = pool
+
+    async def overdue(self, branch: str, shelf: str, days: int):
+        async with self._pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(_loans(branch, shelf, days))
+            return await cur.fetchone()
+
+    async def close_shelf(self, branch: str, shelf: str, days: int) -> None:
+        async with self._pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(_loans(branch, shelf, days))
+            if await cur.fetchone() == (0,):
+                await cur.execute(t"UPDATE shelf SET open = FALSE WHERE name = {shelf}")
+"""
 
 
 type _Method = ast.FunctionDef | ast.AsyncFunctionDef
@@ -124,6 +172,12 @@ type _Method = ast.FunctionDef | ast.AsyncFunctionDef
 class _QueryRun(NamedTuple):
     statements: Sequence[ast.stmt]
     execution: ast.Call
+
+
+class _RepeatedCall(NamedTuple):
+    call: ast.Call
+    parameters: int
+    first: str
 
 
 @final
@@ -136,12 +190,16 @@ class NoCopiedRowHandling(Rule):
         rationale=(
             "When three methods of a store open a connection, run a query and convert its rows with the same code, "
             "only the SQL says what each one does. A change to that code, such as a cheaper way to read or a new error "
-            "for a missing row, must then be made in every copy, and a copy that is missed still works."
+            "for a missing row, must then be made in every copy, and a copy that is missed still works. A shared "
+            "statement that two methods run with the same written-out parameters has the same problem: a new parameter "
+            "must reach both, and the copy that is missed fails only when it runs."
         ),
         remediation=(
             "Move the shared code to one private method that takes the query, such as "
             "`_read(self, matching: Template)` or `_update(self, id_, change: Template)`, and pass it the part that "
-            "differs. Setters that callers always use together can become one update instead."
+            "differs. Setters that callers always use together can become one update instead. For a statement run with "
+            "the same parameters, write a function that returns it with its values bound, such as "
+            "`def _loans(branch: str, shelf: str, days: int) -> Template`, and execute its result in both methods."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
@@ -161,6 +219,14 @@ class NoCopiedRowHandling(Rule):
                 "fetched rows or the row count, stay silent."
             ),
             "Generators, and copies in different classes, are not compared.",
+            (
+                "Two methods or functions of a module also match when both pass `execute` or `executemany` the same "
+                "statement and the same dict, tuple or list of at least three entries, written out in the call. The "
+                "statement must be named: a module constant, an attribute of `self` or `cls`, or `SQL(...)` and "
+                "`.format(...)` around such names. An attribute of `self` or `cls` is compared in one class only. A "
+                "statement that uses a local name or a text written in the call, fewer parameters, and a repeat in "
+                "the same method stay silent."
+            ),
         ),
         examples={
             "copied-update": RuleExample(
@@ -178,6 +244,24 @@ class NoCopiedRowHandling(Rule):
                 focus_path=_PATH,
                 expected_count=0,
                 public=True,
+            ),
+            "repeated-values": RuleExample(
+                title="Two methods write out the parameters of one shared statement",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/loan_store.py": _REPEATED_VALUES},
+                focus_path="app/loan_store.py",
+                expected_count=1,
+                public=True,
+                scenario="repeated-values",
+            ),
+            "bound-values": RuleExample(
+                title="One function binds the parameters and both methods execute its result",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/loan_store.py": _BOUND_VALUES},
+                focus_path="app/loan_store.py",
+                expected_count=0,
+                public=True,
+                scenario="repeated-values",
             ),
             "only-fetched": RuleExample(
                 title="Methods that only return the fetched rows",
@@ -197,11 +281,11 @@ class NoCopiedRowHandling(Rule):
             context.generated
             or context.tree is None
             or is_test_path(context.path)
-            or context.source.count(".execute") <= _ALLOWED_COPIES
+            or context.source.count(".execute") < _ALLOWED_COPIES
             or not imports_postgres_driver(context)
         ):
             return []
-        return [
+        copied = [
             Diagnostic(
                 context.path,
                 method.lineno,
@@ -216,6 +300,59 @@ class NoCopiedRowHandling(Rule):
             for method in copies
             if not context.suppressions.is_suppressed(method.lineno, self.code)
         ]
+        repeated = [
+            Diagnostic(
+                context.path,
+                call.lineno,
+                call.col_offset + 1,
+                self.code,
+                f"This runs the same statement as `{first}` and writes out the same {parameters} parameters again; "
+                "write one function that returns the statement with its values bound, and execute that in both.",
+                severity=Severity.WARNING,
+            )
+            for call, parameters, first in _repeated_calls(context)
+            if not context.suppressions.is_suppressed(call.lineno, self.code)
+        ]
+        return [*copied, *repeated]
+
+
+def _repeated_calls(context: PythonFileContext) -> Iterator[_RepeatedCall]:
+    first: dict[tuple[ast.ClassDef | None, str], _Method] = {}
+    for call in sorted(context.nodes(ast.Call), key=lambda node: (node.lineno, node.col_offset)):
+        match call:
+            case ast.Call(
+                func=ast.Attribute(attr=name),
+                args=[
+                    statement,
+                    ast.Dict(values=values) | ast.Tuple(elts=values) | ast.List(elts=values) as parameters,
+                ],
+                keywords=[],
+            ) if name in _EXECUTIONS and len(values) >= _MIN_PARAMETERS and _is_shared_statement(statement, context):
+                scope = query_owner(call, context)
+            case _:
+                continue
+        if scope.method is None:
+            continue
+        receiver = (
+            scope.owner
+            if any(isinstance(node, ast.Name) and node.id in _RECEIVERS for node in walk(statement))
+            else None
+        )
+        earlier = first.setdefault((receiver, f"{ast.dump(statement)}{ast.dump(parameters)}"), scope.method)
+        if earlier is not scope.method:
+            yield _RepeatedCall(call, len(values), earlier.name)
+
+
+def _is_shared_statement(statement: ast.expr, context: PythonFileContext) -> bool:
+    nodes = [*walk(statement)]
+    return not any(
+        isinstance(node, ast.Constant | ast.JoinedStr | ast.TemplateStr | ast.Lambda) for node in nodes
+    ) and all(node.id in _RECEIVERS or _is_module_name(node, context) for node in nodes if isinstance(node, ast.Name))
+
+
+def _is_module_name(name: ast.Name, context: PythonFileContext) -> bool:
+    binding = context.static_resource_provenance.runtime_binding(name.id, name)
+    return binding is not None and query_owner(binding, context).method is None
 
 
 def _same_handling(owner: ast.ClassDef) -> Iterator[Sequence[_Method]]:
