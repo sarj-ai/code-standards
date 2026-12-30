@@ -1,7 +1,7 @@
 /**
  * @fileoverview prefer-nominal-id-types — distinguish identifier roles at callable boundaries.
  *
- * Port of the 18.x `prefer-nominal-id-types` rule. The rule is untyped.
+ * Port of the 18.x `prefer-nominal-id-types` rule. Only the private caller check needs types.
  * The original only follows a type alias whose `typeParameters` is
  * `undefined`; Oxlint gives null there, so under Oxlint the original never
  * resolves an alias to its primitive carrier. This port accepts null and
@@ -12,11 +12,15 @@
 
 import { defineRule, type Context, type ESTree, type Node, type SourceCode } from "../types.js";
 import { directArgumentCall, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { nativeTypes, type NativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isPresent } from "../utils/is-present.js";
 import { isGeneratedFile } from "../utils/paths.js";
+import { exportedSymbols } from "../utils/private-scalar-consumer.js";
 import { enclosingFunction, stableFunctionDeclaration } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { tsrsServices } from "../utils/tsrs-services.js";
+import { findTypeBinding } from "../utils/type-binding.js";
 import { existingOverloadBrandFix } from "./_existing-overload-brand-fix.js";
 import { identifierRole, rawCarrier, type Carrier } from "./_nominal-id-roles.js";
 import { contractUsesEstablishedId, establishedIdBrand } from "./_type-shapes-established-id.js";
@@ -30,7 +34,15 @@ interface NamedId {
   readonly identifier: Identifier;
 }
 
-function checkBoundary(node: Boundary, context: Context): void {
+interface PrivateHelper {
+  readonly name: Identifier;
+  readonly parameter: Identifier;
+  readonly brand: Identifier;
+  readonly inputs: readonly Identifier[];
+  readonly read: Identifier;
+}
+
+function checkBoundary(node: Boundary, context: Context, helpers: PrivateHelper[]): void {
   const roles = new Map<Carrier, NamedId>();
   let id: Identifier | undefined;
   let established: { readonly node: Identifier; readonly brand: string } | undefined;
@@ -40,15 +52,8 @@ function checkBoundary(node: Boundary, context: Context): void {
     if (identifier.name === "id") id = identifier;
     const role = identifierRole(identifier.name);
     if (role === undefined) continue;
-    const carrier = rawCarrier(
-      identifier.typeAnnotation.typeAnnotation,
-      context,
-    );
-    if (
-      carrier === undefined ||
-      (/(?:Ids|_ids)$/u.test(identifier.name) && !carrier.endsWith("[]"))
-    )
-      continue;
+    const carrier = parameterCarrier(identifier, context);
+    if (carrier === undefined) continue;
     const previous = roles.get(carrier);
     if (previous !== undefined && previous.role !== role) {
       const fix = existingOverloadBrandFix(context.sourceCode, node);
@@ -71,6 +76,94 @@ function checkBoundary(node: Boundary, context: Context): void {
     messageId: "useEstablishedId",
     data: { brand: established.brand },
   });
+  else if (node.type === "FunctionDeclaration") {
+    const parameter = roles.get("string")?.identifier;
+    if (parameter !== undefined) collectHelper(node, parameter, context.sourceCode, helpers);
+  }
+}
+
+function parameterCarrier(identifier: Identifier, context: Context): Carrier | undefined {
+  const carrier = rawCarrier(identifier.typeAnnotation?.typeAnnotation, context);
+  if (/(?:Ids|_ids)$/u.test(identifier.name) && !carrier?.endsWith("[]")) return undefined;
+  return carrier;
+}
+
+/** Every reference must supply a known input at the same position. */
+function collectHelper(node: ESTree.Function, parameter: Identifier, source: SourceCode, helpers: PrivateHelper[]): void {
+  if (node.id === null || parentOf(node)?.type !== "Program" || isPresent(node.typeParameters) ||
+    parameter.typeAnnotation?.typeAnnotation.type !== "TSStringKeyword" || parameter.optional ||
+    !parameter.name.endsWith("Id") || node.params.some(p => p.type !== "Identifier" || p.name === "this")) return;
+  const name = parameter.name.charAt(0).toUpperCase() + parameter.name.slice(1);
+  const brand = findTypeBinding(source.getScope(parameter), name);
+  const declaration = brand?.defs[0]?.node;
+  if (brand?.scope.type !== "module" || brand.defs.length !== 1 ||
+    (declaration?.type !== "ImportSpecifier" && declaration?.type !== "TSTypeAliasDeclaration")) return;
+
+  const variables = source.getDeclaredVariables(node);
+  const binding = variables.find(v => v.identifiers.some(id => id === node.id));
+  const input = variables.find(v => v.identifiers.some(id => id === parameter));
+  if (binding?.defs.length !== 1 || binding.references.length === 0 || input?.defs.length !== 1 ||
+    input.references.length !== 1) return;
+  const read = input.references[0]?.identifier;
+  if (!read || enclosingFunction(read) !== node) return;
+  const index = node.params.findIndex(p => p === parameter);
+  const inputs: Identifier[] = [];
+  for (const ref of binding.references) {
+    const call = parentOf(ref.identifier);
+    if (!ref.isReadOnly() || call?.type !== "CallExpression" || call.callee !== ref.identifier ||
+      call.arguments.some(arg => arg.type === "SpreadElement")) return;
+    const argument = call.arguments[index];
+    if (argument?.type !== "Identifier") return;
+    inputs.push(argument);
+  }
+  helpers.push({ name: node.id, parameter, read, brand: declaration.type === "ImportSpecifier" ? declaration.local : declaration.id, inputs });
+}
+
+function callersPreserveBrand(helper: PrivateHelper, native: NativeTypes, exports: ReadonlySet<number>): boolean {
+  const { ast, checker, sync } = native;
+  const [first, ...rest] = native.file.typesOf(helper.inputs);
+  if (!first?.isIntersectionType() || rest.some(type => type?.id !== first.id)) return false;
+  const name = native.node(helper.name);
+  const brand = native.node(helper.brand);
+  if (!name || !brand || !ast.isFunctionDeclaration(name.parent)) return false;
+  // Both explicit and inferred predicates can be part of the caller's narrowing proof.
+  const signature = checker.getSignatureFromDeclaration(name.parent);
+  if (!signature || checker.getTypePredicateOfSignature(signature)) return false;
+  const [binding, reference] = checker.getSymbolAtLocation([name, brand]);
+  if (binding?.declarations.length !== 1 || exports.has(binding.id) || !reference) return false;
+  const symbol = (reference.flags & sync.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(reference) : reference;
+  const declaration = symbol.declarations[0]?.resolve();
+  if (!declaration || !ast.isTypeAliasDeclaration(declaration) || declaration.typeParameters?.length) return false;
+  const type = checker.getDeclaredTypeOfSymbol(symbol);
+  if (type.id !== first.id || !type.isIntersectionType() || checker.isTypeAssignableTo(checker.getStringType(), type)) return false;
+  const parts = type.getTypes();
+  const marker = parts.find(p => (p.flags & sync.TypeFlags.Object) !== 0);
+  if (parts.length !== 2 || !parts.some(p => p.flags === sync.TypeFlags.String) || !marker) return false;
+  const [field, extra] = checker.getPropertiesOfType(marker);
+  if (!field || extra || (field.flags & sync.SymbolFlags.Optional) !== 0) return false;
+  // The brand can use a unique symbol as its value or as its key (Zod).
+  const member = field.declarations[0]?.resolve();
+  const branded = checker.getTypeOfSymbol(field).flags === sync.TypeFlags.UniqueESSymbol ||
+    (member !== undefined && ast.isPropertySignatureDeclaration(member) && ast.isComputedPropertyName(member.name) &&
+      checker.getTypeAtLocation(member.name.expression).flags === sync.TypeFlags.UniqueESSymbol);
+  return branded && consumesString(helper.read, native);
+}
+
+/** Avoid inferring narrower storage, changing overloads or using the parameter in a type. */
+function consumesString(read: Identifier, native: NativeTypes): boolean {
+  const { checker, sync } = native;
+  const usage = parentOf(read);
+  if (usage?.type === "BinaryExpression" && (usage.operator === "===" || usage.operator === "!==" || usage.operator === "+")) {
+    const other = native.node(usage.left === read ? usage.right : usage.left);
+    return other !== undefined && checker.getTypeAtLocation(other).isStringLiteralType();
+  }
+  if (usage?.type !== "CallExpression" || usage.arguments.some(arg => arg.type === "SpreadElement")) return false;
+  const callee = native.node(usage.callee);
+  if (!callee) return false;
+  const [signature, extra] = checker.getSignaturesOfType(checker.getTypeAtLocation(callee), sync.SignatureKind.Call);
+  if (!signature || extra || signature.typeParameters?.length || checker.getTypePredicateOfSignature(signature)) return false;
+  const parameter = signature.getParameters()[usage.arguments.findIndex(arg => arg === read)];
+  return parameter !== undefined && checker.getTypeOfSymbol(parameter).flags === sync.TypeFlags.String;
 }
 
 function forwardsDistinctIds(node: Boundary, id: Identifier, roles: ReadonlyMap<Carrier, NamedId>, context: Context): boolean {
@@ -182,9 +275,11 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    const check = (node: Boundary): void => checkBoundary(node, context);
+    let helpers: PrivateHelper[] = [];
+    const check = (node: Boundary): void => checkBoundary(node, context, helpers);
     return {
       before() {
+        helpers = [];
         if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
         return undefined;
       },
@@ -198,6 +293,18 @@ export default defineRule({
       TSConstructorType: check,
       TSFunctionType: check,
       TSMethodSignature: check,
+      "Program:exit"() {
+        if (helpers.length === 0) return;
+        const matches = tsrsServices(context)?.run(file => {
+          const native = nativeTypes(file);
+          if (!native.ast.isExternalModule(native.source)) return [];
+          const exports = exportedSymbols(native, native.source);
+          return helpers.filter(helper => callersPreserveBrand(helper, native, exports));
+        });
+        for (const { parameter, brand } of matches ?? []) {
+          context.report({ node: parameter, messageId: "useEstablishedId", data: { brand: brand.name } });
+        }
+      },
     };
   },
 });
