@@ -290,3 +290,98 @@ def test_handles_malformed_syntax_and_inline_suppression(tmp_path: Path) -> None
         'def parse(s: str) -> str:\n    return s.split(":")[1]  # sarj-noqa: SARJ718 -- verified invariant\n'
     )
     assert analyze([NoUnguardedSplitIndex.id], [target]) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "preferred"),
+    [
+        pytest.param('def parse(s: str):\n    _, value = s.split(".", 1)', "partition", id="split-pair"),
+        pytest.param('def parse(s: str):\n    _, value = (s.split)(":", 1)', "partition", id="wrapped-method"),
+        pytest.param('def parse(s: str):\n    _, विभाजन = s.split(":", 1)', "partition", id="combining-marks"),
+        pytest.param(
+            'async def parse(s: bytes):\n    [head, tail] = s.rsplit(maxsplit=1, sep=b"::")',
+            "rpartition",
+            id="rsplit-bytes-keywords",
+        ),
+        pytest.param(
+            'def parse(s: str):\n    if "@" in s:\n        return s\n    s, tag = s.rsplit(":", maxsplit=1)',
+            "rpartition",
+            id="earlier-branch-rejects-substring",
+        ),
+        pytest.param(
+            'def parse(*, s: str):\n    count = 0\n    a, b = (\n        s.split("::", 1)\n    )',
+            "partition",
+            id="first-use-after-unrelated-statement",
+        ),
+        pytest.param(
+            'def parse(s: str):\n    (a,  # key\n     b,) = (\n        (s)  # input\n        .rsplit(\n            ":", maxsplit=1\n        )\n    )',
+            "rpartition",
+            id="multiline-pair",
+        ),
+        pytest.param(
+            'class Metrics:\n    bytes: int\ndef parse(_raw: bytes, /):\n    _, _raw = _raw.split(sep=b":", maxsplit=1)',
+            "partition",
+            id="unrelated-class-field",
+        ),
+    ],
+)
+def test_warns_on_unguarded_split_pair(source: str, preferred: str) -> None:
+    [finding] = _check(source)
+    assert finding.code == "SARJ718"
+    assert finding.severity is Severity.WARNING
+    assert "`ValueError`" in finding.message
+    assert f"`{preferred}()`" in finding.message
+    assert not finding.fixes
+
+
+def test_skips_guarded_or_out_of_scope_split_pair(subtests: pytest.Subtests) -> None:
+    cases = {
+        "in-guard": 'def parse(s: str):\n    if ":" in s:\n        a, b = s.split(":", 1)',
+        "stronger-guard-before-unpack": 'def parse(s: str):\n    if ": " not in s:\n        return\n    a, b = s.split(":", 1)',
+        "surviving-positive-membership": 'def parse(s: str):\n    if ":" in s:\n        pass\n    else:\n        return\n    a, b = s.split(":", 1)',
+        "prior-check": 'def parse(s: str):\n    s.index(":")\n    a, b = s.split(":", 1)',
+        "assigned-format-check": 'def parse(s: str, pattern):\n    match = pattern.fullmatch(s)\n    if match is None:\n        return\n    a, b = s.split(":", 1)',
+        "handled-value-error": 'def parse(s: str):\n    try:\n        a, b = s.split(":", 1)\n    except ValueError:\n        return',
+        "sliced-receiver": 'def parse(s: str):\n    a, b = s[1:].split(":", 1)',
+        "reassigned-parameter": 'def parse(s: str):\n    s = f"prefix:{s}"\n    a, b = s.split(":", 1)',
+        "variadic-args": 'def parse(*s: str):\n    a, b = s.split(":", 1)',
+        "variadic-kwargs": 'def parse(**s: str):\n    a, b = s.split(":", 1)',
+        "custom-split": 'def parse(s: Parser):\n    a, b = s.split(":", 1)',
+        "shadowed-str": 'from custom import str\ndef parse(s: str):\n    a, b = s.split(":", 1)',
+        "relative": 'from .formats import Pair as str\ndef parse(s: str):\n    a, b = s.split(":", 1)',
+        "type-only-import": 'from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from formats import Pair as str\ndef parse(s: str):\n    a, b = s.split(":", 1)',
+        "wildcard": 'from formats import *\ndef parse(s: str):\n    a, b = s.split(":", 1)',
+        "type-parameter": 'class Reader[str: Pair]:\n    def parse(self, s: str):\n        a, b = s.split(":", 1)',
+        "private-name-guard": 'class Reader:\n    def parse(self, __s: str):\n        if ":" not in _Reader__s:\n            return\n        a, b = __s.split(":", 1)',
+        "dynamic-namespace": 'def parse(s: str):\n    if ":" not in locals()["s"]:\n        return\n    a, b = s.split(":", 1)',
+        "dynamic-format": 'def parse(s: str):\n    if ":" not in "{s}".format(**vars()):\n        return\n    a, b = s.split(":", 1)',
+        "nonlocal-binding": 'def parse(s: str):\n    def normalize():\n        nonlocal s\n        match "a:b":\n            case s:\n                pass\n    normalize()\n    a, b = s.split(":", 1)',
+        "always-exits": 'def parse(s: bytes):\n    if b"" in s:\n        return\n    a, b = s.split(b":", 1)',
+        "starred": 'def parse(s: str):\n    a, *b = s.split(":", 1)',
+        "not-a-pair": 'def parse(s: str):\n    a, b, c = s.split(":", 1)',
+        "different-maxsplit": 'def parse(s: str):\n    a, b = s.split(":", 2)',
+        "whitespace": "def parse(s: str):\n    a, b = s.split(None, 1)",
+        "empty-separator": 'def parse(s: str):\n    a, b = s.split("", 1)',
+        "wrong-separator-type": 'def parse(s: str):\n    a, b = s.split(b":", 1)',
+        "splitlines": "def parse(s: str):\n    a, b = s.splitlines(1)",
+    }
+    for case, source in cases.items():
+        with subtests.test(case=case):
+            assert _check(source) == []
+
+
+def test_split_pair_warning_keeps_index_error_in_same_file() -> None:
+    findings = _check(
+        'def parse(s: str, raw: bytes):\n    _, value = s.split(":", 1)\n    return raw.rsplit(b"=", 1)[1], value\n'
+    )
+    assert [(finding.line, finding.severity) for finding in findings] == [(2, Severity.WARNING), (3, Severity.ERROR)]
+
+
+def test_unpack_prefilter_does_not_activate_index_diagnostics() -> None:
+    source = (
+        'def index(s: str) -> str:\n    return (s.split  # literal delimiter\n    (":", 1)[1])\n'
+        'def f(v: str) -> list[str]:\n    maxsplit = 1\n    return v.split(";", maxsplit)\n'
+    )
+    assert _check(source) == []
+    [finding] = _check(source + 'def parse(v: str):\n    a, b = v.split(":", 1)\n')
+    assert finding.severity is Severity.WARNING

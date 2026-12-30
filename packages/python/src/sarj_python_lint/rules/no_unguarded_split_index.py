@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_index import NodeIndex, children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._nonempty_guards import assigned_value, in_try_except
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -38,6 +39,11 @@ _CASE_METHODS: Final = frozenset({"casefold", "lower", "upper"})
 _FIND_METHODS: Final = frozenset({"find", "rfind"})
 _SPLIT_CALL_RE: Final = re.compile(r"\.(?:r?split|splitlines)\s*\(")
 _CALL_SUBSCRIPT_RE: Final = re.compile(r"\)(?:[\s\\]|#[^\n]*)*\[")
+_PAIR_SPLIT_RE: Final = re.compile(
+    r",(?:[\s\\(]|#[^\n]*+)*+(?:\w|[^\x00-\x7f])++(?:[\s\\),\]]|#[^\n]*+)*+="
+    r"(?:[\s\\(]|#[^\n]*+)*+(?:\w|[^\x00-\x7f])++(?:[\s\\)]|#[^\n]*+)*+\."
+    r"(?:[\s\\]|#[^\n]*+)*+r?split(?:[\s\\)]|#[^\n]*+)*+\("
+)
 _MAX_GUARD_DEPTH: Final = 4
 _TWO_PARTS: Final = 2
 _MIN_NEG_OUT_OF_RANGE: Final = -2
@@ -104,17 +110,30 @@ class NoUnguardedSplitIndex(Rule):
         summary="Guard split(), rsplit(), and splitlines() indexing or use partition() and rpartition().",
         rationale=(
             "Indexing `s.split(...)[1]` without proving the delimiter is present raises `IndexError` on malformed "
-            "input, while `s.rsplit(sep, 1)[-1]` silently returns the entire input when `sep` is absent."
+            "input, while `s.rsplit(sep, 1)[-1]` silently returns the entire input when `sep` is absent. "
+            "A limit of one split guarantees at most two parts. Unpacking into two targets raises `ValueError` "
+            "when there is only one part."
         ),
         remediation=(
             "Use `head, sep, tail = s.partition(sep)` / `rpartition(sep)` and check `sep`, or guard with "
-            "`if sep in s:` or `try ... except IndexError` before indexing."
+            "`if sep in s:` or `try ... except IndexError` before indexing. Catch `ValueError` if unpacking instead."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Flags `s.split(...)[k]`, `s.rsplit(...)[k]`, and `s.splitlines()[k]` in production code when `k >= 1`, `k <= -2`, `splitlines()[0]` or `splitlines()[-1]`, or when `k == -1` on `split(sep)`/`rsplit(sep)` with an explicit non-leaf delimiter (excluding `.`, `/`, `_`, `,`, `\\n`, `\\r` and their `bytes` equivalents).",
             "Exempts constant, f-string, and literal-loop receivers with sufficient parts, non-`str` splits (`re`, `regex`, `os.path`, `posixpath`, `ntpath`, `shlex`, `numpy`, `torch`, and compiled regexes), `s.split(sep)[0]`, `try ... except IndexError`, and dominating `in`, `startswith`/`endswith` (including `.strip()`/`.lower()`/`.casefold()` wrappers and single-assignment boolean flags), `count()`, `find()`/`rfind()`, `len(s.split(...))`, and non-emptiness guards for `splitlines()[0]`/`[-1]`, with invalidation on receiver rebinding.",
+            (
+                "Warns on direct two-name unpacking of `split(sep, 1)` or `rsplit(sep, 1)` in the function body, "
+                "outside nested blocks. Requires a nonempty matching literal separator and the first direct use of a "
+                "`str` or `bytes` parameter. Ignores earlier branches that reject inputs containing a nonempty literal "
+                "substring. Skips dynamic namespaces, wildcard imports, potentially mangled names and other bindings "
+                "of the parameter except reuse as an unpack target."
+            ),
+            (
+                "The unpacking warning does not infer caller guarantees, overload contracts, control flow across "
+                "functions or whether the function deliberately raises `ValueError`."
+            ),
             "Test files, test-support modules, and generated files are excluded.",
         ),
         examples={
@@ -140,19 +159,27 @@ class NoUnguardedSplitIndex(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if (
-            is_test_path(context.path)
-            or is_test_support_path(context.path)
-            or not _has_split_subscript(context.symbol_source)
-            or context.generated
-            or (tree := context.tree) is None
-        ):
+        if is_test_path(context.path) or is_test_support_path(context.path):
             return []
-        return [
-            finding
-            for node in _candidate_subscripts(context, tree)
-            if (finding := _check_subscript(node, context, self.code)) is not None
-        ]
+        source = context.symbol_source
+        check_subscripts = _has_split_subscript(source)
+        check_pairs = "split" in source and "1" in source and _PAIR_SPLIT_RE.search(source) is not None
+        if not (check_subscripts or check_pairs) or context.generated or (tree := context.tree) is None:
+            return []
+        findings: list[Diagnostic] = []
+        if check_pairs:
+            findings.extend(
+                finding
+                for node in context.nodes(ast.Assign)
+                if (finding := _check_unpack(node, context, self.code)) is not None
+            )
+        if check_subscripts:
+            findings.extend(
+                finding
+                for node in _candidate_subscripts(context, tree)
+                if (finding := _check_subscript(node, context, self.code)) is not None
+            )
+        return findings
 
 
 def _has_split_subscript(source: str) -> bool:
@@ -173,6 +200,78 @@ def _candidate_subscripts(context: PythonFileContext, tree: ast.Module) -> list[
         and isinstance(node.value.func, ast.Attribute)
         and node.value.func.attr in _SPLIT_METHODS
     ]
+
+
+def _check_unpack(node: ast.Assign, context: PythonFileContext, code: str) -> Diagnostic | None:
+    match node:
+        case ast.Assign(
+            targets=[ast.Tuple(elts=targets) | ast.List(elts=targets)],
+            value=ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="split" | "rsplit" as method)) as call,
+        ) if len(targets) == _TWO_PARTS and all(isinstance(target, ast.Name) for target in targets):
+            pass
+        case _:
+            return None
+    sep = _separator_arg(call, method)
+    if (
+        sep is None
+        or not (value := _str_or_bytes_literal(sep))
+        or _maxsplit_literal(call, method) != 1
+        or len(call.args) + len(call.keywords) != _MAXSPLIT_ARG_COUNT
+        or not _first_parameter_use(node, name, targets, value, context)
+    ):
+        return None
+    preferred = "rpartition" if method == "rsplit" else "partition"
+    return Diagnostic(
+        path=context.path,
+        line=node.lineno,
+        col=node.col_offset + 1,
+        code=code,
+        severity=Severity.WARNING,
+        message=(
+            f"Unpacking `.{method}(sep, 1)` into two values raises `ValueError` when the delimiter is absent. "
+            f"Use `{preferred}()` and check the separator or handle `ValueError`."
+        ),
+    )
+
+
+def _first_parameter_use(
+    node: ast.Assign, name: str, targets: Sequence[ast.expr], separator: str | bytes, context: PythonFileContext
+) -> bool:
+    if name.startswith("_") and "__" in name:
+        return False
+    scope = context.parents.get(node)
+    if (
+        not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef)
+        or context.binding_inventory.wildcard
+        or name in context.binding_inventory.external_bindings
+    ):
+        return False
+    bindings = context.binding_inventory.bindings.get(scope, {}).get(name, ())
+    match [binding for binding in bindings if binding not in targets]:
+        case [ast.arg(annotation=ast.Name() as annotation) as arg] if (
+            arg is not scope.args.vararg
+            and arg is not scope.args.kwarg
+            and not any(_may_check_input(stmt, name) for stmt in previous_statements(node, scope))
+        ):
+            return not context.dynamic_namespace and AnnotationOrigins(context).builtin(
+                annotation, type(separator).__name__, annotation
+            )
+        case _:
+            return False
+
+
+def _may_check_input(stmt: ast.stmt, name: str) -> bool:
+    match stmt:
+        case ast.If(
+            test=ast.Compare(
+                left=ast.Constant(value=str() | bytes() as literal), ops=[ast.In()], comparators=[ast.Name(id=receiver)]
+            ),
+            body=[*_, ast.Return() | ast.Raise()],
+            orelse=[],
+        ) if receiver == name and literal:
+            return False
+        case _:
+            return any(isinstance(part, ast.Name) and part.id == name for part in walk_ast(stmt))
 
 
 def _check_subscript(node: ast.Subscript, context: PythonFileContext, code: str) -> Diagnostic | None:
