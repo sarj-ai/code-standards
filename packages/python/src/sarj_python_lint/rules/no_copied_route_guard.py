@@ -47,8 +47,9 @@ _OPAQUE: Final = (
 )
 _MARKERS: Final = ("Depends", "Security")
 _FASTAPI: Final = frozenset({"fastapi", "fastapi.param_functions"})
-_MARKER: Final = re.compile(r"\b(?:Depends|Security)\s*\(")
-_MARKER_BYTES: Final = re.compile(rb"\b(?:Depends|Security)\s*\(")
+_ROUTER_SOURCES: Final = frozenset({"fastapi", "fastapi.routing"})
+_MARKER: Final = re.compile(r"\b(?:APIRouter|Depends|Security)\s*\(")
+_MARKER_BYTES: Final = re.compile(rb"\b(?:APIRouter|Depends|Security)\s*\(")
 _BASE: Final[Mapping[str, str]] = {
     "app/__init__.py": '"""Application."""\n',
     "app/flags.py": "class Flag:\n    def on(self) -> bool: ...\n",
@@ -71,6 +72,25 @@ _SHARED: Final = (
     "        guard = require_flag(self.enabled, detail='Refunds are off')\n"
     "        return APIRouter(prefix='/refunds', dependencies=[Depends(guard)])\n"
 )
+_LOOKUP_BASE: Final[Mapping[str, str]] = {
+    "app/__init__.py": '"""Application."""\n',
+    "app/orders.py": (
+        "class Missing: ...\n\n\nclass OrderStore:\n    async def find(self, order_id: str) -> str | Missing: ...\n"
+    ),
+    "app/routers/__init__.py": '"""Routers."""\n',
+}
+_LOOKUP_ROUTER: Final = (
+    "from fastapi import APIRouter, HTTPException\n\nfrom app.orders import Missing, OrderStore\n\n\n"
+    "class {name}Router:\n    def __init__(self, orders: OrderStore) -> None:\n        self.orders = orders\n\n"
+    "    def build(self) -> APIRouter:\n        router = APIRouter()\n\n"
+    "        @router.get('/orders/{{order_id}}/{name}')\n"
+    "        async def read(order_id: str) -> str:\n            return await self._order(order_id)\n\n"
+    "        return router\n\n"
+    "    async def _order(self, order_id: str) -> str:\n"
+    "        match await self.orders.find(order_id):\n"
+    "            case Missing():\n                raise HTTPException(404, 'No order for {name}')\n"
+    "            case order:\n                return order\n"
+)
 _FOCUS: Final = "app/routers/refunds.py"
 
 
@@ -78,6 +98,7 @@ class _Guard(NamedTuple):
     path: Path
     function: _Function
     check: str
+    injected: bool
 
 
 class _NotComparableError(Exception):
@@ -107,19 +128,21 @@ class NoCopiedRouteGuard(ProjectRule):
         ),
         remediation=(
             "Write one function that takes what differs, such as the flag and the error, and returns the dependency. "
-            "Pass its result to Depends in each router and delete the copies."
+            "Pass its result to Depends in each router and delete the copies. For a lookup that routes call "
+            "themselves, write one function that takes the store and the errors, and call it from each router."
         ),
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Only checks that a module passes to FastAPI's Depends or Security by name are compared: its "
-                "undecorated module-level functions, and methods passed as self.method inside their own class. The "
-                "check must raise and must use at least one imported name."
+                "Only undecorated functions that raise and use an imported name outside the raise are compared: module-level "
+                "functions and methods that the module passes to FastAPI's Depends or Security by name, and methods "
+                "that a class which creates an APIRouter calls as self.method()."
             ),
             (
-                "Everything but the raised error must be equal. Parameters keep their names, annotations and "
-                "defaults, because FastAPI reads the request from them. Local variables may have other names, and "
+                "Everything but the raised error must be equal. Parameters of an injected check keep their names, "
+                "annotations and defaults, because FastAPI reads the request from them. Parameters of a method that "
+                "is only called may have other names and annotations. Local variables may have other names, and "
                 "async def equals def."
             ),
             (
@@ -145,6 +168,17 @@ class NoCopiedRouteGuard(ProjectRule):
                 focus_path=_FOCUS,
                 expected_count=1,
                 public=True,
+            ),
+            "copied-lookup": RuleExample(
+                title="Two routers find a record or refuse in the same way",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    **_LOOKUP_BASE,
+                    "app/routers/invoices.py": _LOOKUP_ROUTER.format(name="invoices"),
+                    _FOCUS: _LOOKUP_ROUTER.format(name="refunds"),
+                },
+                focus_path=_FOCUS,
+                expected_count=1,
             ),
             "shared-flag-check": RuleExample(
                 title="One function makes the check for each router",
@@ -172,7 +206,10 @@ class NoCopiedRouteGuard(ProjectRule):
         findings: list[Diagnostic] = []
         for guard, copies in _copied_guards(project).get(unit.path, ()):
             line = guard.function.lineno
-            original = next((other for other in copies if _shares_code(context, project, guard, other)), None)
+            original = next(
+                (other for other in _same_use_first(guard, copies) if _shares_code(context, project, guard, other)),
+                None,
+            )
             if original is None or context.suppressions.is_suppressed(line, self.code):
                 continue
             findings.append(
@@ -182,7 +219,8 @@ class NoCopiedRouteGuard(ProjectRule):
                     guard.function.col_offset + 1,
                     self.code,
                     f"`{guard.function.name}` makes the same check as `{original.function.name}` in "
-                    f"`{original.path.name}`; share one dependency that takes the error to raise.",
+                    f"`{original.path.name}`; share one {'dependency' if guard.injected else 'function'} "
+                    "that takes the error to raise.",
                     severity=Severity.WARNING,
                 )
             )
@@ -191,6 +229,10 @@ class NoCopiedRouteGuard(ProjectRule):
 
 def _for_tests(path: Path) -> bool:
     return is_test_path(path) or is_test_support_path(path)
+
+
+def _same_use_first(guard: _Guard, copies: Sequence[_Guard]) -> Sequence[_Guard]:
+    return sorted(copies, key=lambda other: other.injected != guard.injected)
 
 
 def _shares_code(context: PythonFileContext, project: ProjectIndexSet, guard: _Guard, other: _Guard) -> bool:
@@ -239,6 +281,7 @@ class _ModuleReader:
                 case ast.ClassDef(body=body):
                     methods = {name for node in self._injected(statement) if (name := self_field(node)) is not None}
                     yield from self._guards(body, methods, statement)
+                    yield from self._guards(body, self._called(statement) - methods, statement, injected=False)
                 case _:
                     pass
 
@@ -261,21 +304,32 @@ class _ModuleReader:
                 case _:
                     pass
 
+    def _called(self, owner: ast.ClassDef) -> set[str]:
+        calls = [node.func for node in walk_ast(owner) if isinstance(node, ast.Call)]
+        if not any(self._imports.resolves(call, sources=_ROUTER_SOURCES, symbol="APIRouter") for call in calls):
+            return set()
+        return {name for call in calls if (name := self_field(call)) is not None}
+
     def _is_marker(self, node: ast.expr) -> bool:
         return any(self._imports.resolves(node, sources=_FASTAPI, symbol=marker) for marker in _MARKERS)
 
     def _guards(
-        self, statements: Sequence[ast.stmt], injected: Collection[str], owner: ast.ClassDef | None
+        self,
+        statements: Sequence[ast.stmt],
+        names: Collection[str],
+        owner: ast.ClassDef | None,
+        *,
+        injected: bool = True,
     ) -> Iterator[_Guard]:
         for function in statements:
-            if not isinstance(function, _FUNCTIONS) or function.name not in injected or not _can_be_shared(function):
+            if not isinstance(function, _FUNCTIONS) or function.name not in names or not _can_be_shared(function):
                 continue
             try:
-                check = _Check(self, function, owner).describe()
+                check = _Check(self, function, owner, injected=injected).describe()
             except _NotComparableError:
                 continue
             if check is not None:
-                yield _Guard(self._unit.path, function, check)
+                yield _Guard(self._unit.path, function, check, injected)
 
 
 def _can_be_shared(function: _Function) -> bool:
@@ -291,39 +345,53 @@ def _can_be_shared(function: _Function) -> bool:
 
 @final
 class _Check(ast.NodeTransformer):
-    def __init__(self, module: _ModuleReader, function: _Function, owner: ast.ClassDef | None) -> None:
+    def __init__(
+        self, module: _ModuleReader, function: _Function, owner: ast.ClassDef | None, *, injected: bool
+    ) -> None:
         self._module = module
         self._function = function
         self._owner = owner
-        self._known = {parameter.arg: parameter.arg for parameter, _ in parameters_with_defaults(function.args)}
+        self._injected = injected
+        self._parameters = parameters_with_defaults(function.args)
+        self._known = {
+            parameter.arg: parameter.arg if injected or parameter.arg == "self" else f"<{position}>"
+            for position, (parameter, _) in enumerate(self._parameters)
+        }
         self._fields: dict[str, int] = {}
         self._uses_import = False
-        for node in walk_ast(function):
-            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-                self._known.setdefault(node.id, f"<{len(self._known)}>")
+        for name in _local_names(function):
+            self._known.setdefault(name, f"<{len(self._known)}>")
 
     def describe(self) -> str | None:
-        for parameter, _ in parameters_with_defaults(self._function.args):
-            match parameter.annotation:
-                case ast.Constant(value=str()):
-                    raise _NotComparableError
-                case _:
-                    pass
         absent = ast.Constant(...)
-        request = [
-            part or absent
-            for parameter, default in parameters_with_defaults(self._function.args)
-            for part in (parameter.annotation, default)
-        ]
+        request = [part or absent for parameter in self._parameters for part in self._request_parts(*parameter)]
         signature = self.generic_visit(ast.Tuple(copy.deepcopy(request)))
         self._uses_import = False
         body = self._function.body[ast.get_docstring(self._function) is not None :]
         check = self.generic_visit(ast.Module(copy.deepcopy(body), []))
-        parameters = [parameter.arg for parameter, _ in parameters_with_defaults(self._function.args)]
+        parameters = [self._known[parameter.arg] for parameter, _ in self._parameters]
         return f"{parameters} {ast.dump(signature)} {ast.dump(check)}" if self._uses_import else None
+
+    def _request_parts(self, parameter: ast.arg, default: ast.expr | None) -> Sequence[ast.expr | None]:
+        match parameter.annotation if self._injected else None:
+            case ast.Constant(value=str()):
+                raise _NotComparableError
+            case annotation:
+                return annotation, default
 
     def visit_Raise(self, node: ast.Raise) -> ast.Raise:
         return ast.copy_location(ast.Raise(), node)
+
+    def visit_MatchAs(self, node: ast.MatchAs) -> ast.AST:
+        return self._with_known_name(node)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:
+        return self._with_known_name(node)
+
+    def _with_known_name(self, node: ast.MatchAs | ast.ExceptHandler) -> ast.AST:
+        if node.name is not None:
+            node.name = self._known[node.name]
+        return self.generic_visit(node)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST:
         if node.value is None:
@@ -356,6 +424,19 @@ class _Check(ast.NodeTransformer):
             raise _NotComparableError
         names = [self._module.resolve(node.id) for node in nodes if isinstance(node, ast.Name)]
         return f"{ast.unparse(annotation)} {names}"
+
+
+def _local_names(function: _Function) -> Iterator[str]:
+    for node in walk_ast(function):
+        match node:
+            case (
+                ast.Name(id=name, ctx=ast.Store())
+                | ast.MatchAs(name=str() as name)
+                | ast.ExceptHandler(name=str() as name)
+            ):
+                yield name
+            case _:
+                pass
 
 
 def _own_names(tree: ast.Module) -> Iterator[str]:

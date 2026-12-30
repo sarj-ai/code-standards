@@ -12,6 +12,10 @@ _IMPORTS = (
     "from app.flags import Flag, Limit, current_tenant\nfrom app.users import Staff, user_from\n\n\n"
 )
 _FLAG_CHECK = "if not self.enabled.on(current_tenant()):\n            raise HTTPException(404, 'Not found')"
+_LOOKUP = (
+    "match await self.users.find(name):\n            case Limit():\n                raise HTTPException(404, 'Unknown')\n"
+    "            case Staff() as found:\n                return found"
+)
 _STAFF_CHECK = "if not isinstance(user_from(request), Staff):\n        raise HTTPException(403, 'Staff only')"
 
 
@@ -41,6 +45,27 @@ def _function(
     head: str = "",
 ) -> str:
     return f"{_IMPORTS}{head}def staff_only({parameters}):\n    {check}\n\n\nrouter = APIRouter(dependencies=[{injected}])\n"
+
+
+def _lookup(
+    body: str = _LOOKUP,
+    *,
+    signature: str = "async def _user(self, name: str) -> Staff:",
+    head: str = "",
+    created: str = "APIRouter()",
+    use: str = "return await self._user(name)",
+) -> str:
+    return (
+        f"{_IMPORTS}{head}class Router:\n"
+        "    def __init__(self, users: Flag, other: Flag) -> None:\n"
+        "        self.users = users\n        self.other = other\n\n"
+        f"    def build(self) -> APIRouter:\n        router = {created}\n\n"
+        "        @router.get('/{name}')\n"
+        f"        async def read(name: str) -> Staff:\n            {use}\n\n"
+        "        return router\n\n"
+        "    def _allowed(self) -> bool:\n        return True\n\n"
+        f"    {signature}\n        {body}\n"
+    )
 
 
 def _findings(root: Path, modules: dict[str, str]) -> list[str]:
@@ -186,6 +211,118 @@ def test_ignores_checks_that_cannot_be_shared(tmp_path: Path, first: str, second
 )
 def test_ignores_copies_outside_production_routers(tmp_path: Path, module: str, source: str) -> None:
     assert _findings(tmp_path, {"app/routers/invoices.py": _router(), module: source}) == []
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(_lookup(), _lookup(), id="same-error"),
+        pytest.param(
+            _lookup(), _lookup(_LOOKUP.replace("HTTPException(404, 'Unknown')", "LookupError")), id="other-error"
+        ),
+        pytest.param(_lookup(), _lookup(_LOOKUP.replace("found", "staff")), id="other-capture-name"),
+        pytest.param(
+            _lookup(),
+            _lookup(
+                _LOOKUP.replace("(name)", "(key)"),
+                signature="async def _member(self, key: 'Key') -> Staff:",
+                use="return await self._member(name)",
+            ),
+            id="other-method-parameter-and-annotation",
+        ),
+        pytest.param(
+            _lookup(), _lookup(_LOOKUP.replace("self.users", "self.other")), id="other-field-of-the-same-type"
+        ),
+        pytest.param(
+            _lookup(
+                "try:\n            return user_from(name)\n        except KeyError as error:\n            raise LookupError from error"
+            ),
+            _lookup(
+                "try:\n            return user_from(name)\n        except KeyError as exc:\n            raise TypeError from exc"
+            ),
+            id="other-name-of-the-caught-error",
+        ),
+        pytest.param(
+            _router(),
+            _lookup(
+                _FLAG_CHECK.replace("enabled", "users"),
+                signature="def _require_enabled(self) -> None:",
+                use="self._require_enabled()",
+            ),
+            id="injected-in-one-router-and-called-in-the-other",
+        ),
+    ],
+)
+def test_reports_each_copy_of_a_lookup_that_routes_call(tmp_path: Path, first: str, second: str) -> None:
+    modules = {"app/routers/invoices.py": first, "app/routers/refunds.py": second}
+
+    assert _findings(tmp_path, modules) == ["app/routers/invoices.py", "app/routers/refunds.py"]
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        pytest.param(_lookup(_LOOKUP.replace(".find(", ".search(")), id="other-store-method"),
+        pytest.param(_lookup(_LOOKUP.replace("return found", "return found.owner")), id="other-result"),
+        pytest.param(_lookup(_LOOKUP.replace("Limit()", "Limit() | None")), id="one-more-case"),
+        pytest.param(_lookup(use="return Staff()"), id="never-called"),
+        pytest.param(_lookup(created="make_router()"), id="class-that-creates-no-router"),
+        pytest.param(_lookup(head="class Staff: ...\n\n\n"), id="own-class-with-an-imported-name"),
+        pytest.param(
+            _lookup(signature="async def _user(self, name: str = 'me') -> Staff:"),
+            id="other-default",
+        ),
+        pytest.param(
+            _lookup(signature="async def _user(self, first: str, name: str) -> Staff:"),
+            id="other-parameter-position",
+        ),
+        pytest.param(
+            _lookup(signature="@cached\n    async def _user(self, name: str) -> Staff:"),
+            id="decorated",
+        ),
+    ],
+)
+def test_ignores_a_lookup_that_may_differ(tmp_path: Path, second: str) -> None:
+    modules = {"app/routers/invoices.py": _lookup(), "app/routers/refunds.py": second}
+
+    assert _findings(tmp_path, modules) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("return user_from(name)", id="no-refusal"),
+        pytest.param("if not name:\n            raise LookupError\n        return name", id="no-imported-name"),
+        pytest.param(
+            "if user_from(name) and not self._allowed():\n            raise LookupError", id="uses-another-method"
+        ),
+    ],
+)
+def test_ignores_equal_methods_that_are_not_a_shareable_lookup(tmp_path: Path, body: str) -> None:
+    modules = {"app/routers/invoices.py": _lookup(body), "app/routers/refunds.py": _lookup(body)}
+
+    assert _findings(tmp_path, modules) == []
+
+
+def test_names_a_copy_with_the_same_use_first(tmp_path: Path) -> None:
+    called = _lookup(
+        _FLAG_CHECK.replace("enabled", "users"),
+        signature="def _refuse(self) -> None:",
+        use="self._refuse()",
+    )
+    modules = {"app/routers/a.py": called, "app/routers/b.py": _router(), "app/routers/c.py": _router()}
+
+    assert _findings(tmp_path, modules) == ["app/routers/a.py", "app/routers/b.py", "app/routers/c.py"]
+    messages = [item.message for item in analyze([NoCopiedRouteGuard.id], sorted(tmp_path.rglob("*.py")))]
+    assert messages == [
+        f"`{name}` makes the same check as `_require_enabled` in `{other}.py`; "
+        f"share one {shared} that takes the error to raise."
+        for name, other, shared in (
+            ("_refuse", "b", "function"),
+            ("_require_enabled", "c", "dependency"),
+            ("_require_enabled", "b", "dependency"),
+        )
+    ]
 
 
 def test_reports_one_module_with_two_copies_only_with_a_second_module(tmp_path: Path) -> None:
