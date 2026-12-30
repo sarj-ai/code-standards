@@ -1,6 +1,7 @@
 import ast
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 import sys
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
@@ -21,6 +22,7 @@ from sarj_python_lint.rules._api_contract import call_argument
 from sarj_python_lint.rules._ast_index import children, walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_parts, root_name
 from sarj_python_lint.rules._comments import comment_line_numbers
+from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 from sarj_python_lint.rules._one_line import on_one_line
 
 
@@ -54,8 +56,17 @@ _GROWING_METHODS: Final = frozenset({"add", "append", "extend", "insert", "updat
 _CONTAINER_TYPES: Final = frozenset({"bytearray", "deque", "dict", "list", "set"})
 _PATCH_CALL_NAMES: Final = frozenset({"patch", "setattr", "delattr", "setitem"})
 _PATCH_METHOD_ATTRS: Final = frozenset({"setattr", "delattr", "setitem", "__setattr__", "__delattr__"})
+_MODULE_PATCH_ATTRS: Final = _PATCH_METHOD_ATTRS | {"patch", "MonkeyPatch"}
+_PATCH_IMPORT_SYMBOLS: Final[Mapping[str, frozenset[str]]] = {
+    "unittest": frozenset({"mock"}),
+    "builtins": frozenset({"setattr", "delattr"}),
+    "operator": frozenset({"setitem", "delitem"}),
+    "pytest": frozenset({"MonkeyPatch"}),
+    "_pytest.monkeypatch": frozenset({"MonkeyPatch"}),
+}
 _PATCH_SUBATTRS: Final = frozenset({"dict", "multiple", "object"})
 _MOCK_OWNER_NAMES: Final = frozenset({"mock", "mocker", "monkeypatch"})
+_PATCH_ARG_NAMES: Final = _MOCK_OWNER_NAMES | {"patch"}
 _EQUALITY_ASSERTS: Final = frozenset({"assertCountEqual", "assertEqual", "assertListEqual"})
 _PARAMETERIZED: Final = frozenset({"parameterized", "parameterized.parameterized"})
 _VIEWS: Final = frozenset({"copy", "items", "keys", "values"})
@@ -91,6 +102,12 @@ class _ReadMark(NamedTuple):
 class _ShrinkEvent(NamedTuple):
     start: _Pos
     end: _Pos
+
+
+@dataclass(frozen=True, slots=True)
+class _GroupingTargets:
+    init: ast.Name
+    loop: ast.Name
 
 
 _UNBOUNDED_POS: Final = _Pos(sys.maxsize, sys.maxsize)
@@ -162,9 +179,23 @@ class NoAssertAllOfPossiblyEmpty(Rule):
                 "some cases may have none. Starred rows do not count. Ambiguous or mutated imports keep the usual advice."
             ),
             (
-                "Elements that a fixture or a helper always provides are not recognised; the set comparison is still "
-                "the stronger check there. Assertions in helpers, nested functions and fixtures, and in tests or classes with a "
-                "`parametrize` or `given` decorator, are not read, because an empty result can be right for some of the "
+                "A direct lookup `groups[key]` can prove an unfiltered `assert all(...)` checks at least one element. "
+                "The test must call the builtin `all` and assign `groups` once from a module-level helper. "
+                "The helper starts with a fresh empty dict, "
+                "fills it in one loop with `buckets.setdefault(key, []).append(value)` and returns it directly. "
+                "Every present key then has an element, and an absent key raises `KeyError`. The test may index, "
+                "iterate or unpack the buckets. Mutating them, aliasing them or passing them to calls prevents this proof."
+            ),
+            (
+                "The rule keeps the warning inside `try` or `with`, on decorated tests or helpers, and when a class "
+                "has bases or decorators. It also checks for rebinding, explicitly mangled names, references "
+                "to the test, `pytestmark`, dynamic xfail markers, runtime patching and dynamic namespace access in "
+                "the module. It cannot see patches from other files such as autouse fixtures in `conftest.py`."
+            ),
+            (
+                "Other elements that a fixture or helper always provides are not recognised. The set comparison "
+                "is still the stronger check there. The rule skips helpers, nested functions, fixtures and tests or "
+                "classes with a `parametrize` or `given` decorator because an empty result can be right for some of the "
                 "inputs. An alias of such a decorator is not recognised."
             ),
             (
@@ -532,7 +563,17 @@ class _Evidence:
 
     def proves_elements(self, claim: _Claim) -> bool:
         [clause] = claim.generator.generators
-        return not clause.ifs and self._has_elements(clause.iter, frozenset(), check=claim.check)
+        if clause.ifs:
+            return False
+        if self._has_elements(clause.iter, frozenset(), check=claim.check):
+            return True
+        match clause.iter:
+            case ast.Subscript(value=ast.Name() as owner, slice=key) if not isinstance(key, ast.Slice):
+                return self._is_unshadowed_builtin(claim.check, "all") and self._grouped_bucket_has_elements(
+                    owner, check=claim.check
+                )
+            case _:
+                return False
 
     def _has_elements(self, items: ast.expr, seen: frozenset[str], *, check: ast.stmt) -> bool:
         if isinstance(items, ast.Name):
@@ -918,6 +959,187 @@ class _Evidence:
             for element in elements
         )
 
+    def _grouped_bucket_has_elements(self, owner: ast.Name, *, check: ast.Assert) -> bool:
+        name = owner.id
+        if (
+            _looks_mangled(name)
+            or self._is_unsafe_test_container()
+            or self._has_runtime_patch
+            or self._shadowed_inside_function(owner, name)
+            or self._may_suppress_key_error(check)
+        ):
+            return False
+        call = self._single_local_call_assignment(name, before=check)
+        if call is None or not isinstance(call.func, ast.Name):
+            return False
+        helper = self._resolve_grouping_helper(call.func)
+        if (
+            helper is None
+            or not _is_non_empty_grouping_helper(self._context, helper)
+            or not self._grouped_dict_reads_are_safe(name)
+        ):
+            return False
+        return (
+            not _has_module_runtime_patch(self._context)
+            and not _has_module_attribute_mutation(self._context, helper.name)
+            and not dynamic_namespace_access(
+                self._context.nodes(ast.AST), self._context.module_imports, self._context.parents
+            )
+        )
+
+    def _is_unsafe_test_container(self) -> bool:
+        tree = self._context.tree
+        inventory = self._context.binding_inventory
+        if (
+            self._function.decorator_list
+            or self._is_rebound_or_mutated_definition(self._function)
+            or (tree is not None and "pytestmark" in inventory.bindings.get(tree, {}))
+            or any(_may_mark_xfail(self._context, attribute) for attribute in self._context.nodes(ast.Attribute))
+        ):
+            return True
+        parent = self._context.parents.get(self._function)
+        while parent is not None:
+            if isinstance(parent, ast.ClassDef) and self._is_unsafe_enclosing_class(parent):
+                return True
+            parent = self._context.parents.get(parent)
+        return False
+
+    def _is_unsafe_enclosing_class(self, owner: ast.ClassDef) -> bool:
+        inventory = self._context.binding_inventory
+        return bool(
+            owner.decorator_list
+            or owner.bases
+            or owner.keywords
+            or "pytestmark" in inventory.bindings.get(owner, {})
+            or self._is_rebound_or_mutated_definition(owner)
+        )
+
+    def _is_rebound_or_mutated_definition(self, definition: _Function | ast.ClassDef) -> bool:
+        inventory = self._context.binding_inventory
+        defining_scope = inventory.scope(definition)
+        name = definition.name
+        if (
+            len(inventory.bindings.get(defining_scope, {}).get(name, ())) != 1
+            or name in inventory.external_bindings
+            or name in inventory.mutated
+            or any(attribute.attr == name for attribute in self._context.nodes(ast.Attribute))
+        ):
+            return True
+        if isinstance(definition, ast.ClassDef):
+            return any(
+                isinstance(node.ctx, ast.Load) and node.id == name and not self._is_attr_load_owner(node)
+                for node in self._context.nodes(ast.Name)
+            )
+        return any(isinstance(node.ctx, ast.Load) and node.id == name for node in self._context.nodes(ast.Name))
+
+    def _is_attr_load_owner(self, node: ast.Name) -> bool:
+        parent = self._context.parents.get(node)
+        return isinstance(parent, ast.Attribute) and parent.value is node and isinstance(parent.ctx, ast.Load)
+
+    def _may_suppress_key_error(self, check: ast.Assert) -> bool:
+        parent = self._context.parents.get(check)
+        while parent is not None and parent is not self._function:
+            if isinstance(parent, ast.Try | ast.TryStar | ast.With | ast.AsyncWith):
+                return True
+            parent = self._context.parents.get(parent)
+        return False
+
+    def _single_local_call_assignment(self, name: str, *, before: ast.stmt) -> ast.Call | None:
+        if name in self._multi_target_names or name in self._context.binding_inventory.external_bindings:
+            return None
+        all_bindings = self._function_bindings.get(name, ())
+        if any(isinstance(binding, ast.arg) for binding in all_bindings):
+            return None
+        match self._value_bindings(name):
+            case [ast.Name() as binding]:
+                parent = self._context.parents.get(binding)
+                match parent:
+                    case ast.Assign(targets=[target], value=ast.Call() as call) if target is binding:
+                        stmt: ast.stmt = parent
+                    case ast.AnnAssign(target=target, value=ast.Call() as call) if target is binding:
+                        stmt = parent
+                    case _:
+                        return None
+                return call if _node_pos(stmt) < _node_pos(before) else None
+            case _:
+                return None
+
+    def _mangled_private_name(self, name: str) -> str | None:
+        owner = self._context.parents.get(self._function)
+        if not isinstance(owner, ast.ClassDef) or not name.startswith("__") or name.endswith("__"):
+            return None
+        return f"_{owner.name.lstrip('_')}{name}"
+
+    def _resolve_grouping_helper(self, callee: ast.Name) -> ast.FunctionDef | None:
+        name = callee.id
+        tree = self._context.tree
+        inventory = self._context.binding_inventory
+        private_name = _looks_mangled(name) or self._mangled_private_name(name) is not None
+        if (
+            tree is None
+            or inventory.wildcard
+            or private_name
+            or any(name in scope for scope in (inventory.mutated, inventory.external_bindings, self._function_bindings))
+            or self._shadowed_inside_function(callee, name)
+        ):
+            return None
+        match inventory.bindings.get(tree, {}).get(name):
+            case [ast.FunctionDef() as helper] if (
+                self._context.parents.get(helper) is tree and not helper.decorator_list
+            ):
+                return helper
+            case _:
+                return None
+
+    def _grouped_dict_reads_are_safe(self, name: str) -> bool:
+        alternate = self._mangled_private_name(name)
+        if alternate is not None and alternate in (
+            self._function_bindings.keys() | self._context.binding_inventory.external_bindings
+        ):
+            return False
+        for node in walk_ast(self._function):
+            if isinstance(node, ast.Name) and node.id == alternate:
+                return False
+            if not (isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load)):
+                continue
+            if self._inside_nested_callable(node):
+                return False
+            parent = self._context.parents.get(node)
+            match parent:
+                case ast.Subscript(value=owner, slice=key, ctx=ast.Load()) if owner is node and not isinstance(
+                    key, ast.Slice
+                ):
+                    if not self._grouped_bucket_read_is_safe(parent):
+                        return False
+                case _:
+                    return False
+        return True
+
+    def _inside_nested_callable(self, node: ast.AST) -> bool:
+        parent = self._context.parents.get(node)
+        while parent is not None and parent is not self._function:
+            if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
+                return True
+            parent = self._context.parents.get(parent)
+        return False
+
+    def _grouped_bucket_read_is_safe(self, bucket: ast.Subscript) -> bool:
+        parent = self._context.parents.get(bucket)
+        match parent:
+            case ast.Subscript(value=owner, ctx=ast.Load()) if owner is bucket:
+                return True
+            case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable) if (
+                iterable is bucket
+            ):
+                return True
+            case ast.Starred(value=owner, ctx=ast.Load()) if owner is bucket:
+                container = self._context.parents.get(parent)
+                return isinstance(container, ast.Set) or (
+                    isinstance(container, ast.List | ast.Tuple) and isinstance(container.ctx, ast.Load)
+                )
+            case _:
+                return False
+
 
 def _shrink_events(
     context: PythonFileContext, function: _Function, values: defaultdict[str, list[ast.expr]]
@@ -1029,6 +1251,159 @@ def _has_runtime_patch(context: PythonFileContext, function: _Function) -> bool:
             if isinstance(node, ast.Call) and _is_runtime_patch_call(context, node):
                 return True
     return False
+
+
+def _may_mark_xfail(context: PythonFileContext, attribute: ast.Attribute) -> bool:
+    if attribute.attr not in {"add_marker", "applymarker"}:
+        return attribute.attr == "pytestmark"
+    call = context.parents.get(attribute)
+    if not isinstance(call, ast.Call) or call.func is not attribute:
+        return True
+    marker = call_argument(call, 0, "marker")
+    if isinstance(marker, ast.Constant) and isinstance(marker.value, str):
+        return marker.value == "xfail"
+    mark = marker.func if isinstance(marker, ast.Call) else marker
+    return not (
+        isinstance(mark, ast.Attribute)
+        and mark.attr != "xfail"
+        and context.module_imports.resolved_qualified_name(mark.value) == "pytest.mark"
+    )
+
+
+def _has_module_runtime_patch(context: PythonFileContext) -> bool:
+    patch_names = _imported_patch_names(context) | {"setattr", "delattr", "MonkeyPatch"}
+    return (
+        any(attribute.attr in _MODULE_PATCH_ATTRS for attribute in context.nodes(ast.Attribute))
+        or any(arg.arg in _PATCH_ARG_NAMES for arg in context.nodes(ast.arg))
+        or any(isinstance(node.ctx, ast.Load) and node.id in patch_names for node in context.nodes(ast.Name))
+        or any(_is_runtime_patch_call(context, call) for call in context.nodes(ast.Call))
+    )
+
+
+def _imported_patch_names(context: PythonFileContext) -> set[str]:
+    names: set[str] = set()
+    for node in context.nodes(ast.Import, ast.ImportFrom):
+        match node:
+            case ast.Import(names=aliases):
+                names.update(alias.asname or "unittest" for alias in aliases if alias.name == "unittest.mock")
+            case ast.ImportFrom(module=module, names=aliases):
+                names.update(bound for alias in aliases if (bound := _imported_patch_alias(module, alias)) is not None)
+    return names
+
+
+def _imported_patch_alias(module: str | None, alias: ast.alias) -> str | None:
+    if alias.name in {"patch", "MonkeyPatch"} or (
+        module is not None and alias.name in _PATCH_IMPORT_SYMBOLS.get(module, ())
+    ):
+        return alias.asname or alias.name
+    return None
+
+
+def _has_module_attribute_mutation(context: PythonFileContext, name: str) -> bool:
+    return any(
+        attribute.attr == "__dict__" or (attribute.attr == name and isinstance(attribute.ctx, ast.Store | ast.Del))
+        for attribute in context.nodes(ast.Attribute)
+    )
+
+
+def _looks_mangled(name: str) -> bool:
+    return name.startswith("_") and "__" in name.lstrip("_") and not name.endswith("__")
+
+
+def _is_non_empty_grouping_helper(context: PythonFileContext, helper: ast.FunctionDef) -> bool:
+    if not helper.body:
+        return False
+    match helper.body[-1]:
+        case ast.Return(value=ast.Name(id=buckets_name, ctx=ast.Load()) as return_value) as return_stmt:
+            pass
+        case _:
+            return False
+    inventory = context.binding_inventory
+    if _looks_mangled(buckets_name) or (targets := _find_grouping_targets(helper.body[:-1], buckets_name)) is None:
+        return False
+    return (
+        inventory.bindings.get(helper, {}).get(buckets_name) == (targets.init,)
+        and not any(
+            isinstance(node, ast.Yield | ast.YieldFrom) or (isinstance(node, ast.Return) and node is not return_stmt)
+            for node in _own_nodes(helper)
+        )
+        and not _has_disallowed_bucket_use(helper, buckets_name, {targets.init, targets.loop, return_value})
+    )
+
+
+def _find_grouping_targets(statements: Sequence[ast.stmt], buckets_name: str) -> _GroupingTargets | None:
+    init_index: int | None = None
+    init_target: ast.Name | None = None
+    loop_index: int | None = None
+    loop_target: ast.Name | None = None
+    for index, statement in enumerate(statements):
+        if (found_init := _empty_dict_init(statement, buckets_name)) is not None:
+            if init_target is not None:
+                return None
+            init_index, init_target = index, found_init
+        elif (found_loop := _setdefault_append_loop(statement, buckets_name)) is not None:
+            if loop_target is not None:
+                return None
+            loop_index, loop_target = index, found_loop
+    if (
+        init_index is None
+        or init_target is None
+        or loop_index is None
+        or loop_target is None
+        or init_index >= loop_index
+    ):
+        return None
+    return _GroupingTargets(init=init_target, loop=loop_target)
+
+
+def _has_disallowed_bucket_use(helper: ast.FunctionDef, buckets_name: str, allowed_names: Collection[ast.Name]) -> bool:
+    return any(
+        (isinstance(node, ast.Name) and node.id == buckets_name and node not in allowed_names)
+        or (isinstance(node, ast.Nonlocal) and buckets_name in node.names)
+        for node in walk_ast(helper)
+    )
+
+
+def _empty_dict_init(statement: ast.stmt, name: str) -> ast.Name | None:
+    match statement:
+        case ast.Assign(targets=[ast.Name(id=target_name) as target], value=ast.Dict(keys=[], values=[])) if (
+            target_name == name
+        ):
+            return target
+        case ast.AnnAssign(target=ast.Name(id=target_name) as target, value=ast.Dict(keys=[], values=[])) if (
+            target_name == name
+        ):
+            return target
+        case _:
+            return None
+
+
+def _setdefault_append_loop(statement: ast.stmt, name: str) -> ast.Name | None:
+    match statement:
+        case ast.For(
+            orelse=[],
+            body=[
+                ast.Expr(
+                    value=ast.Call(
+                        func=ast.Attribute(
+                            value=ast.Call(
+                                func=ast.Attribute(
+                                    value=ast.Name(id=target_name, ctx=ast.Load()) as target, attr="setdefault"
+                                ),
+                                args=[key_arg, ast.List(elts=[])],
+                                keywords=[],
+                            ),
+                            attr="append",
+                        ),
+                        args=[value_arg],
+                        keywords=[],
+                    )
+                )
+            ],
+        ) if target_name == name and not isinstance(key_arg, ast.Starred) and not isinstance(value_arg, ast.Starred):
+            return target
+        case _:
+            return None
 
 
 def _is_runtime_patch_call(context: PythonFileContext, call: ast.Call) -> bool:
