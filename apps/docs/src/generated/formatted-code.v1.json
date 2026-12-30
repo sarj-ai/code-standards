@@ -32330,7 +32330,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raising-abc-method-without-abstractmethod": {
-      "sourceSha256": "57b7c9cfb53ca8e8b9ecf5fffb4bd55016c938e81cf60fd33c2c780080457736",
+      "sourceSha256": "e5645d7faa139ba2dd418b483e80c70a4004a0beca0365c5ce572aff2be511a7",
       "examples": [
         {
           "expectedCount": 0,
@@ -32361,6 +32361,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "ABC method raises NotImplementedError without @abstractmethod"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ports/store.py",
+              "source": "from abc import ABC, abstractmethod\nfrom typing import override\n\n\nclass SeatHolds(ABC):\n    @abstractmethod\n    async def hold(self, seats: list[str]) -> list[str]: ...\n\n    @abstractmethod\n    async def release(self, seats: list[str]) -> None: ...\n\n\nclass StoredSeatHolds(SeatHolds):\n    @override\n    async def hold(self, seats: list[str]) -> list[str]:\n        return await self.table.insert(seats)\n\n    @override\n    async def release(self, seats: list[str]) -> None:\n        await self.table.delete(seats)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ports/store.py",
+          "id": "required-operation",
+          "outcome": "accept",
+          "scenarioId": "stand-in",
+          "title": "Every implementation must provide the operation"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ports/store.py",
+              "source": "from abc import ABC, abstractmethod\nfrom typing import override\n\n\nclass SeatHolds(ABC):\n    @abstractmethod\n    async def hold(self, seats: list[str]) -> list[str]: ...\n\n    async def release(self, _seats: list[str], /) -> None:\n        return\n\n\nclass StoredSeatHolds(SeatHolds):\n    @override\n    async def hold(self, seats: list[str]) -> list[str]:\n        return await self.table.insert(seats)\n\n    @override\n    async def release(self, seats: list[str]) -> None:\n        await self.table.delete(seats)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ports/store.py",
+          "id": "stand-in-body",
+          "outcome": "reject",
+          "scenarioId": "stand-in",
+          "title": "A default body hides a missing implementation"
         }
       ],
       "optionsSchemaSource": null

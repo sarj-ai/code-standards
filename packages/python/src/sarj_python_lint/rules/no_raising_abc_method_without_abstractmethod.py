@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final, final, override
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
+    DiagnosticSeverity,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -14,6 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_position import ast_position
+from sarj_python_lint.rules._docstrings import without_docstring
 from sarj_python_lint.rules._imports import ABC_SOURCES, TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._suite_flow import control_condition, statement_dominates
@@ -50,16 +52,43 @@ _GOOD: Final = (
     "    @abstractmethod\n"
     "    async def delete(self, document_id: str) -> None: ...\n"
 )
+_STAND_IN: Final = (
+    "from abc import ABC, abstractmethod\nfrom typing import override\n\n\nclass SeatHolds(ABC):\n"
+    "    @abstractmethod\n"
+    "    async def hold(self, seats: list[str]) -> list[str]: ...\n\n"
+    "    async def release(self, _seats: list[str], /) -> None:\n"
+    "        return\n\n\n"
+    "class StoredSeatHolds(SeatHolds):\n"
+    "    @override\n"
+    "    async def hold(self, seats: list[str]) -> list[str]:\n"
+    "        return await self.table.insert(seats)\n\n"
+    "    @override\n"
+    "    async def release(self, seats: list[str]) -> None:\n"
+    "        await self.table.delete(seats)\n"
+)
+_REQUIRED: Final = _STAND_IN.replace(
+    "    async def release(self, _seats: list[str], /) -> None:\n        return\n",
+    "    @abstractmethod\n    async def release(self, seats: list[str]) -> None: ...\n",
+)
 _MESSAGE: Final = (
     "ABC method `{owner}.{method}` raises NotImplementedError without `@abstractmethod`; "
     "decorate it with `@abstractmethod` so incomplete subclasses fail at instantiation instead of at call time."
 )
+_STAND_IN_MESSAGE: Final = (
+    "`{owner}.{method}` ignores its parameters and returns a fixed value, and every implementation in this file "
+    "replaces it; decorate it with `@abstractmethod` so that an implementation that leaves it out fails at instantiation."
+)
+_EMPTY_CONTAINERS: Final = frozenset({"dict", "frozenset", "list", "set", "tuple"})
+
+type _Method = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 @dataclass(frozen=True, slots=True)
 class _MissingAbstractMethod:
     owner: str
-    method: ast.FunctionDef | ast.AsyncFunctionDef
+    method: _Method
+    severity: DiagnosticSeverity
+    message: str
 
 
 @final
@@ -68,10 +97,12 @@ class NoRaisingAbcMethodWithoutAbstractmethod(Rule):
     code = "SARJ759"
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Decorate raising NotImplementedError stubs on ABC classes with `@abstractmethod`.",
+        summary="Decorate ABC methods that every implementation must provide with `@abstractmethod`.",
         rationale=(
             "A method on an `abc.ABC` class whose body only raises `NotImplementedError` without `@abstractmethod` "
-            "looks like a required contract operation, but Python allows subclasses to omit it and only fails at call time."
+            "looks like a required contract operation, but Python allows subclasses to omit it and only fails at call time. "
+            "A body that ignores its parameters and returns a fixed value is worse: a subclass that omits the method "
+            "never fails, and callers keep a branch for an implementation that does not exist."
         ),
         remediation=(
             "Add `@abstractmethod` (from `abc`) to the method so incomplete subclasses fail immediately at "
@@ -85,6 +116,14 @@ class NoRaisingAbcMethodWithoutAbstractmethod(Rule):
                 "`metaclass=abc.ABCMeta`, or subclassing a same-file ABC class (excluding `Protocol` subclasses) "
                 "whose body (after an optional docstring) is a single `raise NotImplementedError` (or "
                 "`builtins.NotImplementedError`) without `@abstractmethod`, `@overload`, or `@final`."
+            ),
+            (
+                "A method that ignores its parameters is a warning. It must be public and undecorated, name every "
+                "parameter with a leading underscore, and only return nothing, a literal, an empty container or an "
+                "enum member, on a module-level ABC class that also has an abstract method. At least one class in the "
+                "same file must subclass the ABC, all of them must define the method, and one must do more than return "
+                "a fixed value. A default that the ABC itself or a `super()` call uses is excluded. Bodies of only "
+                "`pass` or `...` belong to Ruff B027, and implementations in other files are not looked at."
             ),
             "Test files and test support modules are excluded.",
         ),
@@ -105,18 +144,31 @@ class NoRaisingAbcMethodWithoutAbstractmethod(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "stand-in-body": RuleExample(
+                title="A default body hides a missing implementation",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _STAND_IN},
+                focus_path=_PATH,
+                expected_count=1,
+                public=True,
+                scenario="stand-in",
+            ),
+            "required-operation": RuleExample(
+                title="Every implementation must provide the operation",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={_PATH: _REQUIRED},
+                focus_path=_PATH,
+                expected_count=0,
+                public=True,
+                scenario="stand-in",
+            ),
         },
     )
     description = documentation.summary
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if (
-            context.tree is None
-            or context.generated
-            or _is_skipped_path(context.path)
-            or "NotImplementedError" not in context.symbol_source
-        ):
+        if context.tree is None or context.generated or _is_skipped_path(context.path):
             return []
         return [
             Diagnostic(
@@ -124,10 +176,10 @@ class NoRaisingAbcMethodWithoutAbstractmethod(Rule):
                 line=finding.method.lineno,
                 col=finding.method.col_offset + 1,
                 code=self.code,
-                severity=Severity.ERROR,
-                message=_MESSAGE.format(owner=finding.owner, method=finding.method.name),
+                severity=finding.severity,
+                message=finding.message.format(owner=finding.owner, method=finding.method.name),
             )
-            for finding in _findings(context)
+            for finding in (*_findings(context), *_stand_ins(context, context.tree))
             if not _is_suppressed(finding.method, context, self.code)
         ]
 
@@ -142,6 +194,8 @@ def _is_suppressed(method: ast.FunctionDef | ast.AsyncFunctionDef, context: Pyth
 
 
 def _findings(context: PythonFileContext) -> Iterator[_MissingAbstractMethod]:
+    if "NotImplementedError" not in context.symbol_source:
+        return
     methods = _raising_methods(context)
     if not methods:
         return
@@ -149,7 +203,98 @@ def _findings(context: PythonFileContext) -> Iterator[_MissingAbstractMethod]:
     classes = [node for node in context.nodes(ast.ClassDef) if not _is_inside_function(node, parents)]
     for node in _abc_classes(classes, context):
         for method in methods.get(node, ()):
-            yield _MissingAbstractMethod(owner=node.name, method=method)
+            yield _MissingAbstractMethod(node.name, method, Severity.ERROR, _MESSAGE)
+
+
+def _stand_ins(context: PythonFileContext, module: ast.Module) -> Iterator[_MissingAbstractMethod]:
+    if "abstractmethod" not in context.symbol_source:
+        return
+    classes = [node for node in module.body if isinstance(node, ast.ClassDef)]
+    stand_ins = {owner: _stand_in_methods(owner, context) for owner in classes}
+    if not any(stand_ins.values()):
+        return
+    for owner in _abc_classes(classes, context):
+        implementations = _implementations(owner, classes, context) if stand_ins[owner] else []
+        for method in stand_ins[owner]:
+            if _is_always_replaced(method, implementations, context) and not _is_default_used(method, owner, context):
+                yield _MissingAbstractMethod(owner.name, method, Severity.WARNING, _STAND_IN_MESSAGE)
+
+
+def _stand_in_methods(owner: ast.ClassDef, context: PythonFileContext) -> list[_Method]:
+    methods = _methods(owner).values()
+    if not any(_is_abstract(method, context.module_imports) for method in methods):
+        return []
+    return [method for method in methods if _is_stand_in(method, context)]
+
+
+def _methods(owner: ast.ClassDef) -> dict[str, _Method]:
+    return {item.name: item for item in owner.body if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)}
+
+
+def _is_stand_in(method: _Method, context: PythonFileContext) -> bool:
+    arguments = method.args
+    names = [parameter.arg for parameter in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)][1:]
+    return (
+        not method.decorator_list
+        and not method.name.startswith("_")
+        and arguments.vararg is None
+        and arguments.kwarg is None
+        and bool(names)
+        and all(name.startswith("_") for name in names)
+        and _returns_fixed_value(method, context)
+    )
+
+
+def _returns_fixed_value(method: _Method, context: PythonFileContext) -> bool:
+    match without_docstring(method.body):
+        case [ast.Return(value=None | ast.Constant() | ast.List(elts=[]) | ast.Tuple(elts=[]) | ast.Dict(keys=[]))]:
+            return True
+        case [ast.Return(value=ast.Call(func=ast.Name(id=name), args=[], keywords=[]))]:
+            return name in _EMPTY_CONTAINERS and context.imports.builtin_is_unshadowed(name)
+        case [ast.Return(value=ast.Attribute(value=ast.Name(id=enum), attr=member))]:
+            return enum != "self" and member.isupper()
+        case _:
+            return False
+
+
+def _implementations(
+    owner: ast.ClassDef, classes: Sequence[ast.ClassDef], context: PythonFileContext
+) -> list[Mapping[str, _Method]]:
+    inventory = context.binding_inventory
+    if inventory.wildcard or len(inventory.bindings[context.tree].get(owner.name, ())) != 1:
+        return []
+    return [
+        _methods(node)
+        for node in classes
+        if any(
+            isinstance(target := base.value if isinstance(base, ast.Subscript) else base, ast.Name)
+            and target.id == owner.name
+            for base in node.bases
+        )
+    ]
+
+
+def _is_always_replaced(
+    method: _Method, implementations: Sequence[Mapping[str, _Method]], context: PythonFileContext
+) -> bool:
+    replacements = [methods.get(method.name) for methods in implementations]
+    return None not in replacements and any(
+        replacement is not None and not _returns_fixed_value(replacement, context) for replacement in replacements
+    )
+
+
+def _is_default_used(method: _Method, owner: ast.ClassDef, context: PythonFileContext) -> bool:
+    for node in context.nodes(ast.Attribute):
+        if node.attr != method.name:
+            continue
+        match node.value:
+            case ast.Call(func=ast.Name(id="super")):
+                return True
+            case ast.Name(id="self") if owner.lineno <= node.lineno <= (owner.end_lineno or owner.lineno):
+                return True
+            case _:
+                continue
+    return False
 
 
 def _raising_methods(context: PythonFileContext) -> dict[ast.ClassDef, list[ast.FunctionDef | ast.AsyncFunctionDef]]:
@@ -267,12 +412,18 @@ def _is_dunder(name: str) -> bool:
 
 
 def _has_exempt_decorator(method: ast.FunctionDef | ast.AsyncFunctionDef, imports: ImportIndex) -> bool:
-    return any(
-        any(imports.resolves(decorator, sources=ABC_SOURCES, symbol=symbol) for symbol in _ABSTRACT_DECORATORS)
-        or any(
-            imports.resolves(decorator, sources=TYPING_SOURCES, symbol=symbol) for symbol in _EXEMPT_TYPING_DECORATORS
-        )
+    return _is_abstract(method, imports) or any(
+        imports.resolves(decorator, sources=TYPING_SOURCES, symbol=symbol)
         for decorator in method.decorator_list
+        for symbol in _EXEMPT_TYPING_DECORATORS
+    )
+
+
+def _is_abstract(method: _Method, imports: ImportIndex) -> bool:
+    return any(
+        imports.resolves(decorator, sources=ABC_SOURCES, symbol=symbol)
+        for decorator in method.decorator_list
+        for symbol in _ABSTRACT_DECORATORS
     )
 
 
@@ -285,14 +436,8 @@ def _is_inside_function(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bo
     return False
 
 
-def _only_raises_not_implemented(method: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
-    body = method.body
-    match body:
-        case [ast.Expr(value=ast.Constant(value=str())), *rest]:
-            body = rest
-        case _:
-            pass
-    match body:
+def _only_raises_not_implemented(method: _Method, context: PythonFileContext) -> bool:
+    match without_docstring(method.body):
         case [ast.Raise(exc=error, cause=None | ast.Constant(value=None))] if error is not None:
             target = error.func if isinstance(error, ast.Call) else error
             return _is_not_implemented_error(target, context)

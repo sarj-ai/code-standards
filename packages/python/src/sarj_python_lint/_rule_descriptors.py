@@ -361,7 +361,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_raising_abc_method_without_abstractmethod",
         class_name="NoRaisingAbcMethodWithoutAbstractmethod",
         code="SARJ759",
-        description="Decorate raising NotImplementedError stubs on ABC classes with `@abstractmethod`.",
+        description="Decorate ABC methods that every implementation must provide with `@abstractmethod`.",
         aliases=(),
         enabled_by_default=True,
     ),
