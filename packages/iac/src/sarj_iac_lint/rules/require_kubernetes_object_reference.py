@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
-from sarj_iac_lint._hcl import blocks, literal_string, object_members, tokens
+from sarj_iac_lint._hcl import blocks, literal_string, nested_attributes, object_members, template_expressions, tokens
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -14,6 +14,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_iac_lint.rules._literal_policy import local_collections, resolve_local_tokens
 from sarj_iac_lint.terraform import TerraformSession
 
 
@@ -150,7 +151,8 @@ class RequireKubernetesObjectReference(Rule):
         limitations=(
             (
                 "Only plain string names are compared, and only with an object of the same kind in the same module directory whose "
-                "namespace expression and provider alias are written the same way. A name that two resources declare is skipped, and so "
+                "provider alias and namespace match. Namespace expressions must match exactly unless a local resolves to a string literal. "
+                "A name that two resources declare is skipped, and so "
                 "are a namespace that reads each or count and metadata that is not a plain object. A reference with a namespace of its own is "
                 "compared by that namespace in Gateway API fields and skipped elsewhere."
             ),
@@ -163,7 +165,7 @@ class RequireKubernetesObjectReference(Rule):
             "A Secret counts as declared by a Secret, by an ExternalSecret that owns its target, or by a Certificate. The last two are skipped when their spec or target is not a plain object.",
             "In a google_ resource, a member that spells out namespace/name in svc.id.goog[...] is compared with service accounts declared as typed resources; the namespace is followed through locals, namespace resources and Helm releases. The project of the identity pool is not compared. A members list, a name read from a local and an account declared as a manifest are not.",
             "A declaration with count is matched only by a resource with the same count expression. Those with for_each are skipped.",
-            "Dependency cycles are not detected: an object that its declaring resource depends on must keep the written name. The parentRefs of an issuer's HTTP solver are skipped, because the Gateway usually waits for its certificate.",
+            "Direct references from the declaring resource back to the reader are skipped. Indirect cycles are not detected. The parentRefs of an issuer's HTTP solver are skipped, because the Gateway usually waits for its certificate.",
             "Modules with an override file are skipped. .tf.json files are not reported.",
         ),
         examples={
@@ -220,7 +222,8 @@ class RequireKubernetesObjectReference(Rule):
             )
 
     def _written_names(self, path: Path, here: Sequence[Block], module_blocks: Sequence[Block]) -> list[Diagnostic]:
-        if not (owners := _owners(module_blocks)):
+        local_values = local_collections(tuple(module_blocks))
+        if not (owners := _owners(module_blocks, local_values)):
             return []
         return [
             Diagnostic(
@@ -235,10 +238,11 @@ class RequireKubernetesObjectReference(Rule):
             for block in here
             if _is_kubernetes(block)
             for reference in dict.fromkeys(_references(block))
-            if (target := _target(block, reference)) is not None
+            if (target := _object(block, reference.kind, reference.name, local_values, reference.namespace)) is not None
             and (owner := owners.get(target)) is not None
             and owner.block.labels != block.labels
             and owner.count in {None, _text(block.attribute("count"))}
+            and not _reads(owner.block, block)
         ]
 
 
@@ -256,7 +260,7 @@ def _account(module_blocks: Sequence[Block], reader: Block, written: re.Match[st
     if len(found) != 1 or found[0].attribute("for_each") is not None or _PER_INSTANCE.search(namespace) is not None:
         return None
     count = _text(found[0].attribute("count"))
-    if count not in {None, _text(reader.attribute("count"))}:
+    if count not in {None, _text(reader.attribute("count"))} or _reads(found[0], reader):
         return None
     return ".".join(found[0].labels) + ("" if count is None else "[0]")
 
@@ -308,23 +312,40 @@ def _name(parts: Sequence[str]) -> str | None:
     return literal_string("".join(parts))
 
 
-def _target(block: Block, reference: _Reference) -> _Object | None:
-    return _object(block, reference.kind, reference.name, reference.namespace)
+def _reads(owner: Block, reader: Block) -> bool:
+    address = re.escape(".".join(reader.labels))
+    reference = re.compile(rf"(?<![\w.-])(?:resource\.)?{address}(?![\w-])")
+    return any(
+        reference.search(_traversals(expression, attribute.name))
+        for attribute in nested_attributes(owner)
+        for expression in (attribute.value, *template_expressions(attribute.value))
+    )
 
 
-def _object(block: Block, kind: str, name: str, foreign: str | None = None) -> _Object | None:
+def _traversals(expression: str, field: str) -> str:
+    text = " ".join(token for token in tokens(expression) if field == "depends_on" or not token.startswith(('"', "<<")))
+    return re.sub(r"\s*\.\s*", ".", text)
+
+
+def _object(
+    block: Block, kind: str, name: str, local_values: Mapping[str, str], foreign: str | None = None
+) -> _Object | None:
     namespace = "" if kind in _CLUSTER_SCOPED else foreign or _namespace(block)
     if namespace is None or _PER_INSTANCE.search(namespace) is not None:
         return None
+    if namespace.startswith("local."):
+        resolved = resolve_local_tokens((namespace,), local_values)
+        if resolved and len(resolved) == 1 and literal_string(resolved[0]) is not None:
+            namespace = resolved[0]
     return _Object(kind, name, namespace, _text(block.attribute("provider")) or "")
 
 
 def _namespace(block: Block) -> str | None:
     if block.labels[0] == _MANIFEST:
-        metadata = object_members(_manifest(block).get("metadata", ()))
+        metadata = _static_keys(_manifest(block).get("metadata", ()))
         return None if metadata is None else "".join(metadata.get("namespace", ()))
     typed = block.child("metadata")
-    return "" if typed is None else _text(typed.attribute("namespace")) or ""
+    return None if typed is None else _text(typed.attribute("namespace")) or ""
 
 
 def _manifest(block: Block) -> Mapping[str, tuple[str, ...]]:
@@ -333,10 +354,15 @@ def _manifest(block: Block) -> Mapping[str, tuple[str, ...]]:
 
 
 def _members(parts: tuple[str, ...] | None) -> Mapping[str, tuple[str, ...]]:
-    return object_members(parts or ()) or {}
+    return _static_keys(parts or ()) or {}
 
 
-def _owners(module_blocks: Sequence[Block]) -> Mapping[_Object, _Owner]:
+def _static_keys(parts: tuple[str, ...]) -> Mapping[str, tuple[str, ...]] | None:
+    members = object_members(parts)
+    return None if members is None or any(key.startswith('"') for key in members) else members
+
+
+def _owners(module_blocks: Sequence[Block], local_values: Mapping[str, str]) -> Mapping[_Object, _Owner]:
     found: defaultdict[_Object, list[_Owner]] = defaultdict(list)
     for block in module_blocks:
         if not _is_kubernetes(block):
@@ -346,7 +372,7 @@ def _owners(module_blocks: Sequence[Block]) -> Mapping[_Object, _Owner]:
             continue
         count = _text(block.attribute("count"))
         index = "" if count is None else "[0]"
-        if (owned := _object(block, declared.kind, declared.name)) is not None:
+        if (owned := _object(block, declared.kind, declared.name, local_values)) is not None:
             found[owned].append(_Owner(block, f"{'.'.join(block.labels)}{index}.{declared.field}", count))
     return {
         declared: owners[0]
@@ -367,14 +393,14 @@ def _manifest_owner(block: Block) -> _Declaration | None:
     manifest = _manifest(block)
     kind = _name(manifest.get("kind", ()))
     parts, field = _members(manifest.get("metadata")).get("name", ()), "manifest.metadata.name"
-    spec = object_members(manifest.get("spec", ("{", "}")))
+    spec = _static_keys(manifest.get("spec", ("{", "}")))
     if spec is None and kind in {"Certificate", "ExternalSecret"}:
         return None
     spec = spec or {}
     if kind == "Certificate":
         kind, parts, field = "Secret", spec.get("secretName", ()), "manifest.spec.secretName"
     elif kind == "ExternalSecret":
-        target = object_members(spec.get("target", ("{", "}")))
+        target = _static_keys(spec.get("target", ("{", "}")))
         if target is None or _name(target.get("creationPolicy", ('"Owner"',))) != "Owner":
             return None
         kind = "Secret"
@@ -423,7 +449,7 @@ def _manifest_references(attribute: Attribute) -> Iterator[_Reference]:
             if not compared and (name := literal_string(parts[index + 2])) is not None:
                 yield _Reference(key, named, name, attribute)
         elif (default := _GATEWAY_DEFAULT_KINDS.get(key)) is not None:
-            if key == "parentRefs" and _name(_members(parts).get("kind", ())) in _ISSUERS:
+            if key == "parentRefs" and _name(_members(parts).get("kind", ())) in {None, *_ISSUERS}:
                 continue
             yield from _gateway_references(key, default, _group(parts, index + 2), attribute)
         elif key in _MANIFEST_REFERENCES or key in _KIND_REFERENCES:
