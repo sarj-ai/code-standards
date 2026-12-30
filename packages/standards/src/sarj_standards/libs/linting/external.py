@@ -86,7 +86,12 @@ from .result_cache import (
     file_identity,
 )
 from .runner import GroupedPaths, accepts_hook_path, group_paths
-from .shell_policy import ERROR_RULES as SHELLCHECK_ERROR_RULES, SHELLCHECK_ARGS, quotes_foreign_program
+from .shell_policy import (
+    ERROR_RULES as SHELLCHECK_ERROR_RULES,
+    SHELLCHECK_ARGS,
+    quotes_foreign_program,
+    terraform_shell_variables,
+)
 
 
 _MILLISECONDS_PER_SECOND = 1_000
@@ -2400,23 +2405,48 @@ def _invoke_shellcheck(
         file_count=len(files),
     )
     documents: dict[Path, SourceDocument | None] = {}
-    return ToolReport(
-        report.name,
-        report.completion,
-        diagnostics=tuple(
-            item
-            for item in report.diagnostics
-            if item.rule_id != "SC2016"
-            or not quotes_foreign_program(item.location, _document(root / item.location.path, documents))
-        ),
-        issues=report.issues,
-        analyzer_id=report.analyzer_id,
-        invocation_id=report.invocation_id,
-        version=_SHELLCHECK_VERSION,
-        duration_ms=report.duration_ms,
-        file_count=report.file_count,
-        cache_status=report.cache_status,
+    findings = tuple(
+        item
+        for item in report.diagnostics
+        if item.rule_id != "SC2016"
+        or not quotes_foreign_program(item.location, _document(root / item.location.path, documents))
     )
+    report = replace(report, diagnostics=findings, version=_SHELLCHECK_VERSION)
+    if report.completion is not Completion.COMPLETE:
+        return report
+    for name in files:
+        if name.endswith(".tftpl"):
+            report = _check_template_variables(report, _document(root / name, documents), root=root, runner=runner)
+            if report.completion is not Completion.COMPLETE:
+                break
+    return report
+
+
+def _check_template_variables(
+    report: ToolReport, document: SourceDocument, *, root: Path, runner: ProcessExecutor
+) -> ToolReport:
+    rendered = terraform_shell_variables(document.text)
+    if rendered == document.text:
+        return report
+    variables = _invoke(
+        "shellcheck",
+        ("shellcheck", *SHELLCHECK_ARGS, "--", "-"),
+        cwd=root,
+        root=root,
+        runner=runner,
+        parser=partial(parse_shellcheck, source=document, path=document.path),
+        input_bytes=rendered.encode("utf-8", errors="surrogateescape"),
+        file_count=1,
+    )
+    duration = (report.duration_ms or 0) + (variables.duration_ms or 0)
+    if variables.completion is not Completion.COMPLETE:
+        return replace(report, completion=variables.completion, issues=variables.issues, duration_ms=duration)
+    if any(item.rule_id in {"SC1072", "SC1073"} for item in variables.diagnostics):
+        return replace(report, duration_ms=duration)
+    path = _relative(document.path, root)
+    retained = tuple(item for item in report.diagnostics if item.rule_id != "SC2154" or item.location.path != path)
+    unassigned = tuple(item for item in variables.diagnostics if item.rule_id == "SC2154")
+    return replace(report, diagnostics=retained + unassigned, duration_ms=duration)
 
 
 def shellcheck_is_absent(root: Path) -> bool:

@@ -323,3 +323,37 @@ def test_single_quoted_terraform_interpolation_is_not_a_missing_expansion(
     )
     assert report.completion is Completion.COMPLETE
     assert ("SC2016" in {item.rule_id for item in report.diagnostics}) is reported
+
+
+@pytest.mark.parametrize(
+    ("name", "source", "references"),
+    [
+        pytest.param("job.sh", 'echo "${project}"', ["${project}"], id="ordinary-shell"),
+        pytest.param("job.sh.tftpl", 'URI=${bundle_uri}\necho "$URI" "${project}"', [], id="terraform-inputs"),
+        pytest.param("job.sh.tftpl", 'echo "🌐 ${host}:$host"', ["$host"], id="same-name-in-both-languages"),
+        pytest.param("job.sh.tftpl", 'echo "$${missing}"', ["${missing}"], id="escaped-interpolation"),
+        pytest.param("job.sh.tftpl", 'echo "$${name:-fallback}"', [], id="shell-default"),
+        pytest.param("job.sh.tftpl", r'echo "\$${literal}"', [], id="quoted-dollar"),
+        pytest.param("job.sh.tftpl", 'echo "$real" "$${missing"', ["$real"], id="malformed-expansion"),
+        pytest.param("job.sh.tftpl", 'echo "$prefix${name}"', ["$prefix"], id="adjacent-variable"),
+        pytest.param("job.sh.tftpl", "echo '$${missing}'", [], id="single-quoted-shell-literal"),
+        pytest.param("job.sh.tftpl", '# shellcheck disable=SC2154\necho "$${missing}"', [], id="native-directive"),
+    ],
+)
+def test_unassigned_references_belong_to_the_rendered_shell(
+    tmp_path: Path, name: str, source: str, references: list[str]
+) -> None:
+    path = tmp_path / name
+    path.write_text(f"#!/bin/sh\n{source}\n")
+    [report] = analyze_external(
+        (str(path),), root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"shellcheck"})
+    )
+    assert report.completion is Completion.COMPLETE
+    findings = [item for item in report.diagnostics if item.rule_id == "SC2154"]
+    assert all(item.severity is Severity.ERROR and item.location.path == name for item in findings)
+    data = path.read_bytes()
+    assert [
+        data[region.start.byte_offset : region.end.byte_offset].decode()
+        for item in findings
+        if (region := item.location.region) is not None
+    ] == references
