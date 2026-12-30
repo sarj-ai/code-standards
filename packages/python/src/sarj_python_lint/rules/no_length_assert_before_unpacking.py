@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._ast_index import children, walk as walk_ast
-from sarj_python_lint.rules._ast_names import dotted_name, expression_root, unqualified_name
+from sarj_python_lint.rules._ast_names import dotted_name, expression_root, terminal_name, unqualified_name
 from sarj_python_lint.rules._awaited_failures import attempt_blocks, awaited_blocks, is_inside
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._one_line import on_one_line
@@ -35,6 +35,10 @@ if TYPE_CHECKING:
 
 _MINIMUM_READS: Final = 2
 _PARAMETRIZE_ARGS: Final = 2
+_EQUALITY_HOOKS: Final = frozenset(
+    {"assertEqual", "_getAssertEqualityFunc", "_baseAssertEqual", "failureException", "__getattribute__"}
+)
+_CHECK_HOOKS: Final = _EQUALITY_HOOKS | {"len"}
 _PATH: Final = "tests/test_search.py"
 _HEAD: Final = """\
 from app.search import search
@@ -114,7 +118,7 @@ class _ScopedBlock:
 
 @dataclass(frozen=True, slots=True)
 class _RawUnpacking:
-    check: ast.Assert
+    check: ast.Assert | ast.Expr
     assignment: ast.Assign
     replacement: str
     counted: ast.expr
@@ -236,6 +240,13 @@ class NoLengthAssertBeforeUnpacking(Rule):
                 "attribute or a literal subscript, so evaluating it once instead of twice changes nothing."
             ),
             (
+                "In an undecorated test method, also checks a list comprehension followed immediately by "
+                "`self.assertEqual(len(rows), 1)` and `row = rows[0]` in the method body. This warning has no edit. "
+                "Imported bases and dynamic patches can customize assertion behavior. Unpack only if "
+                "`len` and `assertEqual` behave normally without side effects on lookup or call, and a wrong size "
+                "may raise `ValueError`."
+            ),
+            (
                 "Also reports a local assignment `x = ...` followed by `assert len(x) == 1` and two or more "
                 "consecutive `assert` statements reading `x[0]` in a `test_` function when `x` is only used there and "
                 "is not a recognised mapping (its edit is a suggestion, `[only_match] = ...`, so you can choose a name), "
@@ -346,6 +357,8 @@ class NoLengthAssertBeforeUnpacking(Rule):
         if ae_guards.skip_module:
             return []
         raw_found = list(_raw_unpackings(context.tree, context.source, ae_guards))
+        if "assertEqual" in context.symbol_source:
+            raw_found.extend(_unittest_unpackings(context.tree, context, ae_guards))
         raw_repeated = _collect_raw_repeated_reads(context, context.tree, ae_guards)
         if not raw_found and not raw_repeated:
             return []
@@ -426,6 +439,18 @@ def _unpacking_diagnostic(
     *,
     managers: frozenset[ast.With | ast.AsyncWith],
 ) -> Diagnostic:
+    if isinstance(item.check, ast.Expr):
+        return Diagnostic(
+            path=context.path,
+            line=item.check.lineno,
+            col=item.check.col_offset + 1,
+            code=code,
+            message=(
+                f"write `{item.replacement}` if len and assertEqual behave normally without side effects "
+                "on lookup or call, and a wrong size may raise ValueError"
+            ),
+            severity=Severity.WARNING,
+        )
     protected = is_inside(item.check, managers, context)
     can_fix = (
         not protected
@@ -641,6 +666,106 @@ def _raw_unpackings(tree: ast.Module, source: str, ae_guards: _AssertionErrorGua
                     counted=length.counted,
                     enclosing=scoped.enclosing,
                 )
+
+
+def _unittest_unpackings(
+    tree: ast.Module, context: PythonFileContext, ae_guards: _AssertionErrorGuards
+) -> Iterator[_RawUnpacking]:
+    for cls in tree.body:
+        if not isinstance(cls, ast.ClassDef) or cls.decorator_list or not cls.name.startswith("Test"):
+            continue
+        for frame in _class_test_methods(cls, ae_guards):
+            method = frame.function
+            if method.decorator_list or (ae_guards.active and _mentions_assertion_error(method)):
+                continue
+            yield from _method_unpackings(cls, frame, context)
+
+
+def _method_unpackings(cls: ast.ClassDef, frame: _ScopeFrame, context: PythonFileContext) -> Iterator[_RawUnpacking]:
+    method = frame.function
+    for index, (check, assignment) in enumerate(pairwise(method.body)):
+        if not index or not isinstance(check, ast.Expr) or not isinstance(assignment, ast.Assign):
+            continue
+        counted = _singleton_comprehension(method.body[index - 1], check, context)
+        if counted is None or not _ordinary_assertion(cls, method, context):
+            continue
+        match assignment.targets, assignment.value:
+            case [ast.Name() as target], ast.Subscript() as read if _is_index_zero_read(read, counted.id):
+                replacement = f"[{on_one_line(target, context.source)}] = {on_one_line(counted, context.source)}"
+                yield _RawUnpacking(check, assignment, replacement, counted, (frame,))
+            case _:
+                pass
+
+
+def _singleton_comprehension(setup: ast.stmt, check: ast.Expr, context: PythonFileContext) -> ast.Name | None:
+    match setup, check.value:
+        case (
+            ast.Assign(targets=[ast.Name(id=name)], value=ast.ListComp()),
+            ast.Call(
+                func=ast.Attribute(value=ast.Name(id="self"), attr="assertEqual"),
+                args=[
+                    ast.Call(func=ast.Name(id="len") as predicate, args=[ast.Name() as counted], keywords=[]),
+                    ast.Constant(value=int(size)),
+                ],
+                keywords=[],
+            ),
+        ) if counted.id == name and size == 1 and not isinstance(size, bool):
+            if "len" not in context.binding_inventory.external_bindings and RuntimeNames(context).builtin(predicate):
+                return counted
+        case _:
+            pass
+    return None
+
+
+def _ordinary_assertion(
+    cls: ast.ClassDef, method: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> bool:
+    bindings = context.binding_inventory.bindings
+    match method.args:
+        case ast.arguments(posonlyargs=[], args=[ast.arg(arg="self") as receiver], defaults=[]):
+            if bindings.get(method, {}).get("self") != (receiver,):
+                return False
+        case _:
+            return False
+    names = RuntimeNames(context)
+    match cls.bases:
+        case [ast.Name() as base]:
+            declarations = names.declarations(base)
+            if len(declarations) != 1 or not isinstance(declarations[0], ast.alias):
+                return False
+        case [ast.Attribute() as qualified] if names.imported_qualified(qualified) == "unittest.TestCase":
+            pass
+        case _:
+            return False
+    custom = _EQUALITY_HOOKS | {"__init__", "__test__"}
+    if not custom.isdisjoint(bindings.get(cls, {})) or any(
+        isinstance(node.value, ast.Name)
+        and node.value.id == cls.name
+        and node.attr in _EQUALITY_HOOKS
+        and not isinstance(node.ctx, ast.Load)
+        for node in context.nodes(ast.Attribute)
+    ):
+        return False
+    return not any(_custom_comparison(node) for node in walk_ast(cls))
+
+
+def _custom_comparison(node: ast.AST) -> bool:
+    if isinstance(node, ast.Attribute):
+        return node.attr in {"addTypeEqualityFunc", "_type_equality_funcs", "failureException"} or (
+            node.attr in _CHECK_HOOKS and not isinstance(node.ctx, ast.Load)
+        )
+    if (
+        not isinstance(node, ast.Call)
+        or terminal_name(node.func) not in {"patch", "object", "multiple", "dict", "setattr", "setitem", "spy"}
+        or (isinstance(node.func, ast.Name) and node.func.id == "dict")
+    ):
+        return False
+    if any(option.arg in _CHECK_HOOKS for option in node.keywords):
+        return True
+    return any(
+        isinstance(part, ast.Constant) and isinstance(part.value, str) and part.value.rsplit(".", 1)[-1] in _CHECK_HOOKS
+        for part in walk_ast(node)
+    )
 
 
 def _blocks(
