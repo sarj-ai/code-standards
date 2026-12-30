@@ -13,6 +13,7 @@ _IDS = (
     "from uuid import UUID\n\n"
     'ShipmentId = NewType("ShipmentId", str)\n'
     'DepotId = NewType("DepotId", UUID)\n'
+    'CarrierId = NewType("CarrierId", str)\n'
 )
 _VALIDATION = (
     "from typing import Annotated\n"
@@ -39,7 +40,7 @@ Chained = Annotated[Current, "shipment"]
 """
 
 
-def _analyze(tmp_path: Path, routes: str) -> list[str]:
+def _analyze(tmp_path: Path, routes: str, severity: Severity = Severity.ERROR) -> list[str]:
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n', encoding="utf-8")
     files = {
         "app/__init__.py": "",
@@ -55,7 +56,7 @@ def _analyze(tmp_path: Path, routes: str) -> list[str]:
         path.write_text(source)
         paths.append(path)
     diagnostics = analyze([PreferNominalRouteParameter.id], paths)
-    assert all(diagnostic.severity is Severity.ERROR for diagnostic in diagnostics)
+    assert all(diagnostic.severity is severity for diagnostic in diagnostics)
     return sorted(f"{diagnostic.path.name}:{diagnostic.line}" for diagnostic in diagnostics)
 
 
@@ -398,3 +399,137 @@ def test_no_fix_for_a_dotted_newtype(tmp_path: Path) -> None:
     )
     assert len(_analyze(tmp_path, routes)) == 1
     assert _fixed(tmp_path, routes) == routes
+
+
+_RENDERED = """\
+from typing import Annotated
+import uuid
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Path, Query
+
+from app.ids import CarrierId, DepotId, ShipmentId
+
+router = APIRouter()
+
+
+@router.get("/shipments/{shipment_id}")
+async def show(shipment_id: Annotated[UUID, Path()]) -> ShipmentId:
+    return ShipmentId(str(shipment_id))
+
+
+{second}
+"""
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        pytest.param(
+            '@router.delete("/shipments/{shipment_id}")\n'
+            "async def remove(shipment_id: uuid.UUID) -> ShipmentId:\n"
+            "    return ShipmentId(str(shipment_id))",
+            id="qualified-uuid",
+        ),
+        pytest.param(
+            '@router.get("/labels")\n'
+            "async def labels(shipment: Annotated[UUID, Query()]) -> list[ShipmentId]:\n"
+            "    return [ShipmentId(str(shipment)), ShipmentId(str(shipment))]",
+            id="query-read-twice",
+        ),
+        pytest.param(
+            "class Routes:\n"
+            "    def build(self) -> None:\n"
+            '        @router.get("/labels/{shipment_id}")\n'
+            '        async def label(raw: Annotated[UUID, Path(alias="shipment_id")]) -> ShipmentId:\n'
+            "            return ShipmentId(str(raw))",
+            id="aliased-in-a-builder",
+        ),
+    ],
+)
+def test_warns_when_routes_repeat_a_uuid_rendering(tmp_path: Path, second: str) -> None:
+    routes = _RENDERED.replace("{second}", second)
+    assert len(_analyze(tmp_path, routes, Severity.WARNING)) == 2
+    assert fix_source(tmp_path / "app" / "routes.py", routes, rule_ids=[PreferNominalRouteParameter.id]) == routes
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        pytest.param("", id="single-conversion"),
+        pytest.param(
+            '@router.get("/a/{other}")\nasync def other(other: UUID) -> CarrierId:\n    return CarrierId(str(other))',
+            id="another-newtype",
+        ),
+        pytest.param(
+            '@router.get("/a/{other}")\nasync def other(other: UUID) -> tuple[ShipmentId, UUID]:\n'
+            "    return ShipmentId(str(other)), other",
+            id="raw-use-too",
+        ),
+        pytest.param(
+            '@router.get("/a/{other}")\nasync def other(other: UUID) -> tuple[ShipmentId, DepotId]:\n'
+            "    return ShipmentId(str(other)), DepotId(other)",
+            id="uuid-newtype-too",
+        ),
+        pytest.param(
+            '@router.get("/a/{other}")\nasync def other(other: UUID) -> tuple[ShipmentId, str]:\n'
+            "    return ShipmentId(str(other)), str(other)",
+            id="plain-text-too",
+        ),
+        pytest.param(
+            '@router.get("/a/{other}")\nasync def other(other: UUID) -> ShipmentId:\n    return ShipmentId(other.hex)',
+            id="another-rendering",
+        ),
+        pytest.param(
+            '@router.get("/a")\nasync def other(other: UUID | None = None) -> ShipmentId | None:\n'
+            "    return None if other is None else ShipmentId(str(other))",
+            id="optional",
+        ),
+        pytest.param(
+            'def chosen() -> UUID:\n    return UUID(int=1)\n\n\n@router.get("/a")\n'
+            "async def other(other: Annotated[UUID, Depends(chosen)]) -> ShipmentId:\n"
+            "    return ShipmentId(str(other))",
+            id="injected",
+        ),
+        pytest.param(
+            "def other(other: UUID) -> ShipmentId:\n    return ShipmentId(str(other))",
+            id="helper-function",
+        ),
+        pytest.param(
+            '@router.get("/a/{other}")\nasync def other(other: UUID) -> ShipmentId:\n    return ShipmentId(str(other))\n\n\n'
+            "def str(value: object) -> object:\n    return value",
+            id="shadowed-str",
+        ),
+        pytest.param(
+            '@router.get("/a/{other}")\nasync def other(other: int) -> ShipmentId:\n    return ShipmentId(str(other))',
+            id="integer-parameter",
+        ),
+    ],
+)
+def test_silent_unless_routes_repeat_the_same_uuid_rendering(tmp_path: Path, second: str) -> None:
+    assert _analyze(tmp_path, _RENDERED.replace("{second}", second), Severity.WARNING) == []
+
+
+def test_reports_a_wrap_as_an_error_beside_repeated_renderings(tmp_path: Path) -> None:
+    second = (
+        '@router.delete("/shipments/{shipment_id}")\nasync def remove(shipment_id: UUID, depot: UUID) -> DepotId:\n'
+        "    show(ShipmentId(str(shipment_id)))\n    return DepotId(depot)"
+    )
+    _analyze(tmp_path, "", Severity.ERROR)
+    path = tmp_path / "app" / "routes.py"
+    path.write_text(_RENDERED.replace("{second}", second))
+    diagnostics = analyze([PreferNominalRouteParameter.id], [path])
+    assert sorted((diagnostic.line, diagnostic.severity) for diagnostic in diagnostics) == [
+        (13, Severity.WARNING),
+        (18, Severity.ERROR),
+        (18, Severity.WARNING),
+    ]
+
+
+def test_a_suppressed_rendering_still_counts_for_the_other_route(tmp_path: Path) -> None:
+    second = (
+        '@router.delete("/shipments/{shipment_id}")\n'
+        "async def remove(shipment_id: UUID) -> ShipmentId:  # sarj-noqa: SARJ743 -- example\n"
+        "    return ShipmentId(str(shipment_id))"
+    )
+    assert _analyze(tmp_path, _RENDERED.replace("{second}", second), Severity.WARNING) == ["routes.py:13"]
