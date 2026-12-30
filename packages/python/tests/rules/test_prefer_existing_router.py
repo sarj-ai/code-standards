@@ -424,6 +424,22 @@ def test_one_tag_does_not_join_routes_whose_checks_are_known_to_differ(
     assert len(_findings(tmp_path, modules)) == expected
 
 
+def test_a_check_in_an_imported_annotation_of_the_existing_router_is_unknown(tmp_path: Path) -> None:
+    alias = "from typing import Annotated\nfrom fastapi import Depends\nCustomer = Annotated[str, Depends(customer)]\n"
+    modules = {
+        "app/access.py": f"{_ACCESS}{alias}",
+        "app/routers/invoices.py": _router(
+            "get('/') -> user: Customer",
+            "get('/{invoice_id}') -> user: Customer",
+            head="from app.access import Customer\n",
+        ),
+        "app/routers/totals.py": _router(_get("/totals", "gate"), head="gate = customer()\n"),
+        "app/main.py": _main(_INVOICES, _TOTALS),
+    }
+
+    assert _findings(tmp_path, modules) == ["app/routers/totals.py"]
+
+
 def test_one_tag_covers_every_part_of_the_resource(tmp_path: Path) -> None:
     modules = {
         "app/routers/invoices.py": _router(_get("/{invoice_id}/lines"), _get("/{invoice_id}/lines/all")),

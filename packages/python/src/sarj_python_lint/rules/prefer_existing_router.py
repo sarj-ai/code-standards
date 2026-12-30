@@ -22,7 +22,7 @@ from sarj_python_lint.rules._ast_names import (
     parameters_with_defaults,
     unqualified_name,
 )
-from sarj_python_lint.rules._fastapi import HTTP_METHODS, route_path
+from sarj_python_lint.rules._fastapi import HTTP_METHODS, FastapiIndex, route_path
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._router_registrations import literal_tags, router_registrations
 
@@ -240,7 +240,7 @@ class PreferExistingRouter(ProjectRule):
         others = [
             other for other in modules.values() if len(other.routes) > 1 and other.router.prefix == module.router.prefix
         ]
-        if module.routes[0].guards is None or _has_imported_dependency(context):
+        if module.routes[0].guards is None or _has_imported_dependency(context.fastapi, context.nodes(ast.arg)):
             message = "under the same tag; add this route there, with its own access check,"
             served = _listed_together(others, module, project)
         else:
@@ -287,9 +287,8 @@ def _router_modules(project: ProjectIndexSet) -> Mapping[Path, Sequence[_RouterM
     return found
 
 
-def _has_imported_dependency(context: PythonFileContext) -> bool:
-    index = context.fastapi
-    return any(index.is_imported_dependency_alias(node.annotation) for node in context.nodes(ast.arg))
+def _has_imported_dependency(index: FastapiIndex, nodes: Iterable[ast.AST]) -> bool:
+    return any(index.is_imported_dependency_alias(node.annotation) for node in nodes if isinstance(node, ast.arg))
 
 
 def _has_same_access(existing: _RouterModule, module: _RouterModule) -> bool:
@@ -318,14 +317,18 @@ def _listed_together(
         for other in others
         if _listing(other, registrations.get(other.path)) == own
         and other.router.listed <= module.router.listed | module.routes[0].listed
-        and not _uses_another_check(module, other)
+        and not _uses_another_check(module, other, project)
     ]
 
 
-def _uses_another_check(module: _RouterModule, existing: _RouterModule) -> bool:
+def _uses_another_check(module: _RouterModule, existing: _RouterModule, project: ProjectIndexSet) -> bool:
     known = _union(*(route.functions for route in existing.routes))
     used = module.routes[0].functions
-    return used is not None and known is not None and not used <= known
+    if used is None or known is None or used <= known:
+        return False
+    unit = project.unit(existing.path)
+    tree = None if unit is None else unit.tree_without_keeping_it()
+    return tree is not None and not _has_imported_dependency(FastapiIndex(tree, path=existing.path), walk_ast(tree))
 
 
 def _listing(module: _RouterModule, registration: RouterRegistration | None) -> RouterRegistration | None:
