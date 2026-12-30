@@ -791,6 +791,7 @@
       "no-trivial-reexport-module",
       "no-typed-doc-sections",
       "no-unbounded-promise-all-fanout",
+      "no-unchecked-error-status-in-response",
       "no-unchecked-numeric-parse",
       "no-unchecked-user-media-ref",
       "no-unguarded-async-transition",

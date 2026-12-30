@@ -15352,6 +15352,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unchecked-error-status-in-response": {
+      "sourceSha256": "bc652a8d87d65f824e8f9405cf316a7abf2cf2d0c3bf5867f07049bb55780de7",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders/route.ts",
+              "source": "function failureStatus(error: unknown): number {\n  const status = errorDetails(error)?.status ?? 500;\n  return status >= 400 && status < 600 ? status : 500;\n}\nexport async function GET() {\n  try {\n    return Response.json(await loadOrders());\n  } catch (error) {\n    return Response.json(\n      { error: \"Could not load orders\" },\n      { status: failureStatus(error) },\n    );\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders/route.ts",
+          "id": "checked-status",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Answer 500 when the error does not carry a failure status"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders/route.ts",
+              "source": "export async function GET() {\n  try {\n    return Response.json(await loadOrders());\n  } catch (error) {\n    return Response.json(\n      { error: \"Could not load orders\" },\n      { status: errorDetails(error)?.status ?? 500 },\n    );\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders/route.ts",
+          "id": "unchecked-status",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A fallback for a missing status does not stop a success status"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unchecked-numeric-parse": {
       "sourceSha256": "25fc2562f817c0f3fec9fb7f6bd6cb5f2681e1b24879b406f15d5451bb4d6de1",
       "examples": [

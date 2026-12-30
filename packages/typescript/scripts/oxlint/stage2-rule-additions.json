@@ -1069,6 +1069,9 @@
     "@sarj/no-restated-extended-schema-type": {
       "level": "warn"
     },
+    "@sarj/no-unchecked-error-status-in-response": {
+      "level": "warn"
+    },
     "@sarj/require-time-unit-in-name": {
       "level": "warn"
     },
