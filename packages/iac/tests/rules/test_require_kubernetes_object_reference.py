@@ -419,9 +419,15 @@ def test_matches_a_local_in_a_foreign_gateway_namespace() -> None:
 
 def test_skips_ambiguous_or_computed_namespace_locals(subtests: pytest.Subtests) -> None:
     owner = _typed("kubernetes_secret_v1", "keys", namespace="local.space")
-    for value in ('"other"', "var.namespace", 'var.on ? "voice" : "other"', "local.space"):
+    for value in (
+        '"other"',
+        "var.namespace",
+        'var.on ? "voice" : "other"',
+        "local.space",
+        "chomp(<<-EOT\nvoice\nEOT\n  )",
+    ):
         with subtests.test(value):
-            assert _messages(f"locals {{ space = {value} }}\n" + owner + _deployment(_KEY_REF)) == []
+            assert _messages(f"locals {{\n  space = {value}\n}}\n" + owner + _deployment(_KEY_REF)) == []
     second = _manifest("Secret", "keys")
     assert _messages('locals { space = "voice" }\n' + owner + second + _deployment(_KEY_REF)) == []
 

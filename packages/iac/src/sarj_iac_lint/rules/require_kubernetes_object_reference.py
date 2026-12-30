@@ -335,8 +335,8 @@ def _object(
         return None
     if namespace.startswith("local."):
         resolved = resolve_local_tokens((namespace,), local_values)
-        if resolved and _name(resolved) is not None:
-            namespace = "".join(resolved)
+        if resolved and len(resolved) == 1 and literal_string(resolved[0]) is not None:
+            namespace = resolved[0]
     return _Object(kind, name, namespace, _text(block.attribute("provider")) or "")
 
 
