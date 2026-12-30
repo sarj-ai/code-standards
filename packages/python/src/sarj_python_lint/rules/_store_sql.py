@@ -335,6 +335,27 @@ def relation_key(node: exp.Expr | None) -> tuple[str, ...] | None:
     return None if any(SQL_HOLE in name for name in names) else names
 
 
+def inserts_without_conflict_policy(statement: exp.Expr) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- parser types load only for recovered SQL queries.
+
+    if not isinstance(statement, exp.Query | exp.Insert | exp.Update | exp.Delete | exp.Merge | exp.Copy):
+        return False
+    for identifier in statement.find_all(exp.Identifier):
+        if SQL_HOLE not in identifier.name:
+            continue
+        boundary = identifier.find_ancestor(exp.Returning, exp.Insert)
+        if not isinstance(boundary, exp.Returning) or not isinstance(boundary.parent, exp.Insert):
+            return False
+    for insert in statement.find_all(exp.Insert):
+        if insert.args.get("conflict") is not None:
+            continue
+        relation = sql_child(insert, "this")
+        relation = sql_child(relation, "this") if isinstance(relation, exp.Schema) else relation
+        if relation_key(relation) is not None:
+            return True
+    return False
+
+
 def sql_child(node: exp.Expr, key: str) -> exp.Expr | None:
     return next((child for child in node.iter_expressions() if child.arg_key == key), None)
 
