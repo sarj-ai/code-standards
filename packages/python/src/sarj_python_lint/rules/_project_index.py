@@ -3738,6 +3738,31 @@ def _alias_candidate_units(token_index: _ImportTokenIndex, frontier: AbstractSet
     return tuple(candidates.values())
 
 
+def _build_import_token_index(units: Sequence[SourceUnit]) -> _ImportTokenIndex:
+    return _extend_import_token_index(_ImportTokenIndex({}, {}, (), (), {}), units, units)
+
+
+def _extend_import_token_index(
+    base: _ImportTokenIndex,
+    extra_units: Sequence[SourceUnit],
+    all_units: Sequence[SourceUnit],
+) -> _ImportTokenIndex:
+    by_token: dict[str, list[SourceUnit]] = {k: list(v) for k, v in base.by_token.items()}
+    aliased_by_token: dict[str, list[SourceUnit]] = {k: list(v) for k, v in base.aliased_by_token.items()}
+    star_units = list(base.star_units)
+    non_ascii_units = list(base.non_ascii_units)
+    for unit in extra_units:
+        _index_unit_import_region(unit, by_token, aliased_by_token, star_units, non_ascii_units)
+    unit_order = {unit.path: idx for idx, unit in enumerate(all_units)}
+    return _ImportTokenIndex(
+        by_token=MappingProxyType({k: tuple(v) for k, v in by_token.items()}),
+        aliased_by_token=MappingProxyType({k: tuple(v) for k, v in aliased_by_token.items()}),
+        star_units=tuple(star_units),
+        non_ascii_units=tuple(non_ascii_units),
+        unit_order=MappingProxyType(unit_order),
+    )
+
+
 def _index_unit_import_region(
     unit: SourceUnit,
     by_token: dict[str, list[SourceUnit]],
@@ -3768,44 +3793,6 @@ def _index_unit_import_region(
             if token not in seen_aliased:
                 seen_aliased.add(token)
                 aliased_by_token.setdefault(token, []).append(unit)
-
-
-def _build_import_token_index(units: Sequence[SourceUnit]) -> _ImportTokenIndex:
-    by_token: dict[str, list[SourceUnit]] = {}
-    aliased_by_token: dict[str, list[SourceUnit]] = {}
-    star_units: list[SourceUnit] = []
-    non_ascii_units: list[SourceUnit] = []
-    unit_order = {unit.path: idx for idx, unit in enumerate(units)}
-    for unit in units:
-        _index_unit_import_region(unit, by_token, aliased_by_token, star_units, non_ascii_units)
-    return _ImportTokenIndex(
-        by_token=MappingProxyType({k: tuple(v) for k, v in by_token.items()}),
-        aliased_by_token=MappingProxyType({k: tuple(v) for k, v in aliased_by_token.items()}),
-        star_units=tuple(star_units),
-        non_ascii_units=tuple(non_ascii_units),
-        unit_order=MappingProxyType(unit_order),
-    )
-
-
-def _extend_import_token_index(
-    base: _ImportTokenIndex,
-    extra_units: Sequence[SourceUnit],
-    all_units: Sequence[SourceUnit],
-) -> _ImportTokenIndex:
-    by_token: dict[str, list[SourceUnit]] = {k: list(v) for k, v in base.by_token.items()}
-    aliased_by_token: dict[str, list[SourceUnit]] = {k: list(v) for k, v in base.aliased_by_token.items()}
-    star_units = list(base.star_units)
-    non_ascii_units = list(base.non_ascii_units)
-    for unit in extra_units:
-        _index_unit_import_region(unit, by_token, aliased_by_token, star_units, non_ascii_units)
-    unit_order = {unit.path: idx for idx, unit in enumerate(all_units)}
-    return _ImportTokenIndex(
-        by_token=MappingProxyType({k: tuple(v) for k, v in by_token.items()}),
-        aliased_by_token=MappingProxyType({k: tuple(v) for k, v in aliased_by_token.items()}),
-        star_units=tuple(star_units),
-        non_ascii_units=tuple(non_ascii_units),
-        unit_order=MappingProxyType(unit_order),
-    )
 
 
 def _unit_may_import_name_or_star(unit: SourceUnit, name: str) -> bool:

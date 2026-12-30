@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-repeated-call-arguments"),
+        module="sarj_python_lint.rules.no_repeated_call_arguments",
+        class_name="NoRepeatedCallArguments",
+        code="SARJ843",
+        description="Two functions of a file make the same call with the same four or more values they read.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-constant-route-dependency"),
         module="sarj_python_lint.rules.no_constant_route_dependency",
         class_name="NoConstantRouteDependency",

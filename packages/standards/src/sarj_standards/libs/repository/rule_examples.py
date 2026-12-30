@@ -17,9 +17,10 @@ from sarj_standards.libs.rules import Language, RuleEngine, RuleSelector, RuleSp
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
-    from sarj_rule_contracts.examples import NativeAnalyzer, NativeRule
+    from sarj_rule_contracts.examples import NativeAnalyzer, NativeFinding, NativeRule
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,12 +102,8 @@ def _iac(rule_id: str) -> SelectedRule:
             for path in root.rglob("*")
             if path.is_file() and path.name.endswith((".tf", ".tf.json"))
         }
-        return [
-            ExampleFinding(d.path, d.line, d.col, d.code, d.message)
-            for d in (
-                NoUnusedModuleOutputs if rule_id == NoUnusedModuleOutputs.id else NoUnusedModuleInputs
-            ).check_project(root, sources, internal_modules=terraform_internal_modules(options))
-        ]
+        rule = NoUnusedModuleOutputs if rule_id == NoUnusedModuleOutputs.id else NoUnusedModuleInputs
+        return _findings(rule.check_project(root, sources, internal_modules=terraform_internal_modules(options)))
 
     return SelectedRule(selected_rule.spec, run)
 
@@ -122,19 +119,13 @@ def _terraform_sources(root: Path, suffixes: tuple[str, ...] = (".tf", ".tf.json
 def _unreachable_environment_defaults(root: Path, _focus: Path) -> list[ExampleFinding]:
     from sarj_iac_lint.rules.no_unreachable_environment_default import NoUnreachableEnvironmentDefault  # ruff: ignore[import-outside-top-level] -- this rule reads every environment of the example.
 
-    return [
-        ExampleFinding(d.path, d.line, d.col, d.code, d.message)
-        for d in NoUnreachableEnvironmentDefault.check_project(root, _terraform_sources(root, (".tf", ".tfvars")))
-    ]
+    return _findings(NoUnreachableEnvironmentDefault.check_project(root, _terraform_sources(root, (".tf", ".tfvars"))))
 
 
 def _unused_module_defaults(root: Path, _focus: Path) -> list[ExampleFinding]:
     from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault  # ruff: ignore[import-outside-top-level] -- this rule reads the complete example graph.
 
-    return [
-        ExampleFinding(d.path, d.line, d.col, d.code, d.message)
-        for d in NoUnusedModuleDefault.check_project(root, _terraform_sources(root))
-    ]
+    return _findings(NoUnusedModuleDefault.check_project(root, _terraform_sources(root)))
 
 
 def _module_default_fix(root: Path, path: Path, source: str) -> str:
@@ -147,10 +138,7 @@ def _module_default_fix(root: Path, path: Path, source: str) -> str:
 def _delayed_module_reads(root: Path, _focus: Path) -> list[ExampleFinding]:
     from sarj_iac_lint.rules.no_delayed_module_reads import NoDelayedModuleReads  # ruff: ignore[import-outside-top-level] -- this rule reads the complete example graph.
 
-    return [
-        ExampleFinding(d.path, d.line, d.col, d.code, d.message)
-        for d in NoDelayedModuleReads.check_project(root, _terraform_sources(root))
-    ]
+    return _findings(NoDelayedModuleReads.check_project(root, _terraform_sources(root)))
 
 
 def _declaration_fix(root: Path, path: Path, source: str) -> str:
@@ -175,6 +163,10 @@ def _environment_input_fix(root: Path, path: Path, source: str) -> str:
     return remove_stale_assignments(sources, selected=tuple(sources)).get(path, source)
 
 
+def _findings(diagnostics: Iterable[NativeFinding]) -> list[ExampleFinding]:
+    return [ExampleFinding(d.path, d.line, d.col, d.code, d.message) for d in diagnostics]
+
+
 def _native(rule_id: str, engine: RuleEngine, rule: type[NativeRule] | None, analyze: NativeAnalyzer) -> SelectedRule:
     if rule is None or (native := rule.native_spec()) is None:
         msg = f"unknown or undocumented live rule selector: {engine}:{rule_id}"
@@ -182,7 +174,7 @@ def _native(rule_id: str, engine: RuleEngine, rule: type[NativeRule] | None, ana
     spec = rule_catalog_artifact.native_spec(native, engine=engine, languages=frozenset({Language(engine.value)}))
 
     def run(_root: Path, focus: Path) -> list[ExampleFinding]:
-        return [ExampleFinding(d.path, d.line, d.col, d.code, d.message) for d in analyze([rule_id], [focus])]
+        return _findings(analyze([rule_id], [focus]))
 
     def fix(_root: Path, path: Path, source: str) -> str:
         match engine:

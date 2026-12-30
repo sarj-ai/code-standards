@@ -33740,6 +33740,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-repeated-call-arguments": {
+      "sourceSha256": "6cc8377ea6bb616bcd502fde6f0b11ecaf6adeba9bfde968e9bdad3862d0cb5a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/loans.py",
+              "source": "class LoanDesk:\n    def renew(self, loan, reader):\n        return Receipt(loan.id, reader.email, loan.due_on, self.branch.name)\n\n    def close(self, loan, reader):\n        loan.close()\n        return Receipt(loan.id, reader.email, loan.due_on, self.branch.name)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/loans.py",
+          "id": "repeats-the-call",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two methods build the same receipt"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/loans.py",
+              "source": "class LoanDesk:\n    def renew(self, loan, reader):\n        return self._receipt(loan, reader)\n\n    def close(self, loan, reader):\n        loan.close()\n        return self._receipt(loan, reader)\n\n    def _receipt(self, loan, reader):\n        return Receipt(loan.id, reader.email, loan.due_on, self.branch.name)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/loans.py",
+          "id": "shares-the-call",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One method builds the receipt for both"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-repeated-isinstance-unwrap": {
       "sourceSha256": "1a36d4213347b49a421aa289f065e6f2598158f584fa4b729b83781916c7d231",
       "examples": [
