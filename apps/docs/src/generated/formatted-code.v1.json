@@ -46881,8 +46881,23 @@
       "optionsSchemaSource": null
     },
     "python:store-field-update-reuses-upsert": {
-      "sourceSha256": "e05ac8536ac594637e404b40f1895ef3c7117fbebd51276cd8bf5f34dc1ac746",
+      "sourceSha256": "506282e0489bf520e03dbccb67722312c8419783375813797a1f216a2fba0971",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/item_store.py",
+              "source": "from psycopg import AsyncCursor\n\n\nclass ItemStore:\n    def __init__(self, cursor: AsyncCursor):\n        self.cursor = cursor\n\n    async def upsert(self, item):\n        await self.cursor.execute(\n            \"INSERT INTO item(id, owner) VALUES(%s, %s) ON CONFLICT(id) DO UPDATE SET owner=EXCLUDED.owner\",\n            (item.id, item.name),\n        )\n\n    async def set_name_before_start(self, key, name):\n        await self.cursor.execute(\n            \"UPDATE item SET name=%s WHERE id=%s AND started_at IS NULL\", (name, key)\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/item_store.py",
+          "id": "column-the-upsert-leaves-alone",
+          "outcome": "accept",
+          "scenarioId": "setter-review",
+          "title": "Keep a setter for a column the upsert never writes"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -46897,21 +46912,6 @@
           "outcome": "reject",
           "scenarioId": "setter-review",
           "title": "Review a separate guarded setter"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/item_store.py",
-              "source": "from psycopg import AsyncCursor\n\n\nclass ItemStore:\n    def __init__(self, cursor: AsyncCursor):\n        self.cursor = cursor\n\n    async def upsert(self, item):\n        await self.cursor.execute(\n            \"INSERT INTO item(id, name) VALUES(%s, %s) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name\",\n            (item.id, item.name),\n        )\n\n    async def set_name_before_start(self, key, name):\n        await self.cursor.execute(\n            \"UPDATE other SET name=%s WHERE id=%s AND started_at IS NULL\", (name, key)\n        )\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/item_store.py",
-          "id": "different-relation",
-          "outcome": "accept",
-          "scenarioId": "setter-review",
-          "title": "Different relation ownership is preserved"
         },
         {
           "expectedCount": 1,

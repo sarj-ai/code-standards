@@ -474,11 +474,76 @@ def test_upsert_can_delegate_to_direct_class_helper() -> None:
     assert len(StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)) == 1
 
 
-def test_name_upsert_does_not_prove_its_duplicate_policy() -> None:
+def test_setter_beside_an_insert_only_upsert_is_not_told_to_use_it() -> None:
     source = _FANOUT_BASE.replace(" ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name", "")
-    setter, upsert = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)
-    assert (setter.line, upsert.line) == (7, 5)
+    [upsert] = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)
     assert upsert.message.startswith("`upsert` only inserts into `item`")
+
+
+_WRITES_NAME = (
+    "DO UPDATE SET name=upper(EXCLUDED.name)",
+    "DO UPDATE SET name=%s",
+    "DO UPDATE SET name=COALESCE(EXCLUDED.name, item.name)",
+    "DO UPDATE SET (owner, name)=(EXCLUDED.owner, EXCLUDED.name)",
+    "DO UPDATE SET name=EXCLUDED.name, state=CASE WHEN item.gone THEN EXCLUDED.state ELSE item.state END",
+)
+
+
+def test_setter_repeats_a_column_the_upsert_writes(subtests: pytest.Subtests) -> None:
+    for conflict in _WRITES_NAME:
+        with subtests.test(conflict):
+            source = _FANOUT_BASE.replace("DO UPDATE SET name=EXCLUDED.name", conflict)
+            [finding] = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)
+            assert finding.message.startswith("Review `set_name` beside the model upsert")
+
+
+_LEAVES_NAME = (
+    ("keeps the row", "DO NOTHING"),
+    ("other column", "DO UPDATE SET owner=EXCLUDED.owner"),
+    ("keeps the value", "DO UPDATE SET name=item.name"),
+    ("fills only an empty value", "DO UPDATE SET name=COALESCE(item.name, EXCLUDED.name)"),
+    ("only in one state", "DO UPDATE SET name=CASE WHEN item.gone THEN EXCLUDED.name ELSE item.name END"),
+    ("conditional update", "DO UPDATE SET name=EXCLUDED.name WHERE item.started_at IS NULL"),
+    ("fixed value", "DO UPDATE SET name=TRUE"),
+)
+
+
+def test_setter_of_a_column_the_upsert_does_not_write_is_kept(subtests: pytest.Subtests) -> None:
+    for reason, conflict in _LEAVES_NAME:
+        with subtests.test(reason):
+            source = _FANOUT_BASE.replace("DO UPDATE SET name=EXCLUDED.name", conflict)
+            assert StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source) == []
+
+
+def test_setter_that_also_writes_another_column_is_kept() -> None:
+    source = _FANOUT_BASE.replace("SET name=%s WHERE", "SET name=%s, renamed_at=NOW() WHERE")
+    assert StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source) == []
+
+
+def test_setters_beside_an_upsert_that_leaves_their_columns_have_one_class_finding() -> None:
+    upsert = """    async def upsert(self, item):
+        await self.connection.execute('INSERT INTO item (id, owner) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET owner = EXCLUDED.owner', (item.id, item.owner))
+"""
+    [finding] = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, _SETTERS + upsert)
+    assert "through 2 field setters (`set_name`, `set_policy`)" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("between", "base"), [("", "ItemContract"), ("class ItemReads(ItemContract):\n    pass\n", "ItemReads")]
+)
+def test_interface_with_an_implementation_in_the_module_is_judged_by_its_sql(between: str, base: str) -> None:
+    interface = """import abc
+class ItemContract(abc.ABC):
+    @abc.abstractmethod
+    async def upsert(self, item): pass
+    @abc.abstractmethod
+    async def set_name(self, key, name): pass
+"""
+    source = interface + between + _FANOUT_BASE.replace("class ItemStore:", f"class ItemStore({base}):")
+    [finding] = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)
+    assert finding.line > interface.count("\n")
+    kept = source.replace("DO UPDATE SET name=EXCLUDED.name", "DO NOTHING")
+    assert StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, kept) == []
 
 
 def test_abstract_setter_policy_uses_actual_abstract_decorator() -> None:
@@ -743,7 +808,7 @@ def test_per_field_reads_are_not_reported() -> None:
 
 def test_method_findings_replace_the_class_finding() -> None:
     upsert = """    async def upsert(self, item):
-        await self.connection.execute('INSERT INTO item(id, name) VALUES (%s, %s) ON CONFLICT(id) DO UPDATE SET name = EXCLUDED.name', (item.id, item.name))
+        await self.connection.execute('INSERT INTO item(id, name, policy) VALUES (%s, %s, %s) ON CONFLICT(id) DO UPDATE SET name = EXCLUDED.name, policy = EXCLUDED.policy', (item.id, item.name, item.policy))
 """
     findings = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, _SETTERS + upsert)
     assert [finding.line for finding in findings] == [5, 7]
