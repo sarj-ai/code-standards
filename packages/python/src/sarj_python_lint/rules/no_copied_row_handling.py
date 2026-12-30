@@ -174,6 +174,12 @@ class _QueryRun(NamedTuple):
     execution: ast.Call
 
 
+class _SharedRun(NamedTuple):
+    owner: ast.ClassDef | None
+    statement: str
+    parameters: str
+
+
 class _RepeatedCall(NamedTuple):
     call: ast.Call
     parameters: int
@@ -317,7 +323,7 @@ class NoCopiedRowHandling(Rule):
 
 
 def _repeated_calls(context: PythonFileContext) -> Iterator[_RepeatedCall]:
-    first: dict[tuple[ast.ClassDef | None, str], _Method] = {}
+    first: dict[_SharedRun, _Method] = {}
     for call in sorted(context.nodes(ast.Call), key=lambda node: (node.lineno, node.col_offset)):
         match call:
             case ast.Call(
@@ -338,7 +344,7 @@ def _repeated_calls(context: PythonFileContext) -> Iterator[_RepeatedCall]:
             if any(isinstance(node, ast.Name) and node.id in _RECEIVERS for node in walk(statement))
             else None
         )
-        earlier = first.setdefault((receiver, f"{ast.dump(statement)}{ast.dump(parameters)}"), scope.method)
+        earlier = first.setdefault(_SharedRun(receiver, ast.dump(statement), ast.dump(parameters)), scope.method)
         if earlier is not scope.method:
             yield _RepeatedCall(call, len(values), earlier.name)
 
