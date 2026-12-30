@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules.no_quadratic_lookup_in_loop import NoQuadraticLookupInLoop
@@ -17,12 +18,12 @@ def _check(body: str, path: str = "app/lookups.py") -> list[Diagnostic]:
     return NoQuadraticLookupInLoop().check(Path(path), f"def scan(rows, items, more):\n{indented}")
 
 
-def test_warning_without_autofix_is_enabled_by_default() -> None:
+def test_error_with_safe_autofix_is_enabled_by_default() -> None:
     rule = DEFAULT_REGISTRY["no-quadratic-lookup-in-loop"]
     assert rule is NoQuadraticLookupInLoop
     assert rule.documentation is not None
     assert rule.documentation.default_level is Severity.ERROR
-    assert rule.documentation.autofix is AutofixPolicy.NONE
+    assert rule.documentation.autofix is AutofixPolicy.SAFE
 
 
 @pytest.mark.parametrize(
@@ -589,3 +590,200 @@ def scan(rows: list[str], order: list[str]):
 """
     [finding] = NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source)
     assert (finding.line, finding.severity) == (2, Severity.WARNING)
+
+
+@pytest.mark.parametrize("copy", ["rows.copy()", "rows[:]"])
+def test_full_list_copies_keep_the_cost_of_front_removal(copy: str) -> None:
+    source = f"def drain(rows: list[str]):\n    queue = {copy}\n    while queue:\n        use(queue.pop(0))\n"
+    [finding] = NoQuadraticLookupInLoop().check(Path("app/drain.py"), source)
+    assert (finding.line, finding.severity) == (4, Severity.ERROR)
+    assert "popleft" in finding.message
+
+
+def test_next_consumes_one_result_but_can_repeat_the_filter_and_run_in_an_outer_loop() -> None:
+    source = """\
+def scan(rows: list[str], keys, groups):
+    lookup = rows.copy()
+    first = next((key in lookup for key in keys), False)
+    match = next((key for key in keys if key in lookup), None)
+    flags = [next((key in lookup for key in group), False) for group in groups]
+    return first, match, flags
+"""
+    findings = NoQuadraticLookupInLoop().check(Path("app/scan.py"), source)
+    assert sorted(finding.line for finding in findings) == [4, 5]
+
+
+def test_a_shadowed_next_can_consume_the_whole_generator() -> None:
+    source = """\
+def scan(rows: list[str], keys, next):
+    lookup = rows[:]
+    return next(key in lookup for key in keys)
+"""
+    [finding] = NoQuadraticLookupInLoop().check(Path("app/scan.py"), source)
+    assert finding.severity is Severity.ERROR
+
+
+@pytest.mark.parametrize(
+    "setup",
+    ["queue = rows[:2]", "queue = rows.copy(2)", "rows = factory()\n    queue = rows.copy()"],
+)
+def test_a_bounded_or_unknown_copy_is_not_a_proven_list(setup: str) -> None:
+    source = f"def scan(rows: list[str]):\n    {setup}\n    while queue:\n        use(queue.pop(0))\n"
+    assert NoQuadraticLookupInLoop().check(Path("app/scan.py"), source) == []
+
+
+_PATH = Path("app/drain.py")
+_RULES = (NoQuadraticLookupInLoop.id,)
+_DRAIN = """\
+def send(rows):
+    queue = list(rows)
+    while queue:
+        row = queue.pop(0)
+        deliver(row)
+"""
+
+
+def test_safe_fix_preserves_order_and_releases_items_as_it_goes() -> None:
+    fixed = fix_source(_PATH, _DRAIN, rule_ids=_RULES)
+    assert fixed == (
+        "def send(rows):\n    queue = list(rows)\n    queue.reverse()\n"
+        "    while queue:\n        row = queue.pop()\n        deliver(row)\n"
+    )
+    assert fix_source(_PATH, fixed, rule_ids=_RULES) == fixed
+    assert NoQuadraticLookupInLoop().check(_PATH, fixed) == []
+
+
+def test_no_fix_when_the_mangled_name_can_observe_the_queue() -> None:
+    source = """\
+class Sender:
+    def send(self, rows):
+        __queue = list(rows)
+        while __queue:
+            row = __queue.pop(0)
+            self.deliver(row, _Sender__queue)
+"""
+    [finding] = NoQuadraticLookupInLoop().check(_PATH, source)
+    assert not finding.fixes
+
+
+def test_a_mapping_pattern_can_replace_a_list_parameter_with_a_dict() -> None:
+    source = """\
+def select(rows: list[str], data, keys):
+    match data:
+        case {**rows}:
+            lookup = rows.copy()
+            return [key for key in keys if key in lookup]
+"""
+    assert NoQuadraticLookupInLoop().check(_PATH, source) == []
+
+
+@pytest.mark.parametrize("target", ["rows", "lookup"])
+def test_a_nested_function_can_replace_a_list_with_a_dict(target: str) -> None:
+    source = f"""\
+def select(rows: list[str], keys):
+    lookup = rows.copy()
+    def replace():
+        nonlocal {target}
+        {target} = {{}}
+    replace()
+    after = rows.copy()
+    return [key for key in keys if key in {"after" if target == "rows" else "lookup"}]
+"""
+    assert NoQuadraticLookupInLoop().check(_PATH, source) == []
+
+
+@pytest.mark.parametrize(
+    ("definition", "expected"),
+    [
+        ("def helper(cache=(rows := {})): pass", 0),
+        ("def helper(): return (rows := {})", 1),
+    ],
+)
+def test_only_a_binding_in_the_enclosing_function_replaces_the_list(definition: str, expected: int) -> None:
+    source = f"""\
+def select(rows: list[str], keys):
+    {definition}
+    lookup = rows.copy()
+    return [key for key in keys if key in lookup]
+"""
+    assert len(NoQuadraticLookupInLoop().check(_PATH, source)) == expected
+
+
+def test_a_nonlocal_in_a_helper_can_refer_to_an_intermediate_scope() -> None:
+    source = """\
+def select(rows, keys):
+    lookup = list(rows)
+    def helper():
+        lookup = {}
+        def reset():
+            nonlocal lookup
+            lookup = {}
+        return reset
+    return [key for key in keys if key in lookup]
+"""
+    [finding] = NoQuadraticLookupInLoop().check(_PATH, source)
+    assert finding.severity is Severity.ERROR
+
+
+def test_a_nonlocal_cannot_replace_a_small_module_constant() -> None:
+    source = """\
+keys = (1, 2)
+
+def outer():
+    keys = {}
+    def reset():
+        nonlocal keys
+        keys = {}
+    return reset
+
+def select(rows):
+    lookup = list(rows)
+    return [key for key in keys if key in lookup]
+"""
+    assert NoQuadraticLookupInLoop().check(_PATH, source) == []
+
+
+def test_a_mangled_name_can_replace_a_parameter_or_its_copy() -> None:
+    source = """\
+class Reader:
+    def select(self, __rows: list[str], items: list[str], keys):
+        _Reader__rows = {}
+        lookup = __rows.copy()
+        __other = items[:]
+        _Reader__other = {}
+        return [key for key in keys if key in lookup and key in __other]
+"""
+    assert NoQuadraticLookupInLoop().check(_PATH, source) == []
+
+
+def test_a_class_can_shadow_the_annotated_argument() -> None:
+    source = """\
+def select(rows: list[str], keys):
+    class rows:
+        copy = dict
+    lookup = rows.copy()
+    return [key for key in keys if key in lookup]
+"""
+    assert NoQuadraticLookupInLoop().check(_PATH, source) == []
+
+
+_OTHER_DRAINS = {
+    "partial": _DRAIN.replace("deliver(row)", "if row.done:\n            break"),
+    "generator": _DRAIN.replace("deliver(row)", "yield row"),
+    "grows": _DRAIN.replace("deliver(row)", "queue.append(row)"),
+    "passes-list": _DRAIN.replace("deliver(row)", "deliver(row, queue)"),
+    "reads-locals": _DRAIN.replace("deliver(row)", "deliver(row, locals())"),
+    "closure": _DRAIN.replace("deliver(row)", "deliver(lambda: queue)"),
+    "alias": _DRAIN.replace("while queue:", "saved = queue\n    while queue:"),
+    "parameter": _DRAIN.replace("list(rows)", "rows"),
+    "comment": _DRAIN.replace("pop(0)", "pop(0)  # keep this"),
+    "extra-condition": _DRAIN.replace("while queue:", "while queue and ready():"),
+    "global": _DRAIN.replace("    queue =", "    global queue\n    queue ="),
+    "returned": _DRAIN + "    return queue\n",
+}
+
+
+def test_no_fix_if_the_queue_escapes_changes_or_has_comments(subtests: pytest.Subtests) -> None:
+    for name, source in _OTHER_DRAINS.items():
+        with subtests.test(name):
+            assert fix_source(_PATH, source, rule_ids=_RULES) == source

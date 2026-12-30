@@ -55,7 +55,7 @@ def own_item_searches(
     answered: set[ast.AST] = set()
     small_locals: frozenset[str] | None = None
     for loop in _scope_nodes(function):
-        if (first := _first_answer(loop, names)) is not None:
+        if (first := first_answer(loop, names)) is not None:
             answered.add(first)
         for iteration in _iterations(loop, runs_once=loop in answered):
             searches = _searches_in(iteration, names, is_small)
@@ -91,7 +91,7 @@ def _scope_nodes(function: _Function) -> Iterator[ast.AST]:
         pending.extend(children(node))
 
 
-def _first_answer(node: ast.AST, names: RuntimeNames) -> ast.GeneratorExp | None:
+def first_answer(node: ast.AST, names: RuntimeNames) -> ast.GeneratorExp | None:
     match node:
         case ast.Call(func=ast.Name(id="next") as function, args=[ast.GeneratorExp() as generator, *_]) if (
             names.builtin(function)
@@ -149,7 +149,7 @@ def _run_per_item(node: ast.AST, names: RuntimeNames) -> Iterator[ast.Call]:
                 pending.extend(children(command))
                 continue
             case ast.Call():
-                if (first := _first_answer(current, names)) is not None:
+                if (first := first_answer(current, names)) is not None:
                     pending.extend(first.generators)
                     continue
                 yield current
