@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-copied-guarded-try"),
+        module="sarj_python_lint.rules.no_copied_guarded_try",
+        class_name="NoCopiedGuardedTry",
+        code="SARJ841",
+        description="Write a check and its catch-all once, in a function that takes the work.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-unread-constructor-dependency"),
         module="sarj_python_lint.rules.no_unread_constructor_dependency",
         class_name="NoUnreadConstructorDependency",

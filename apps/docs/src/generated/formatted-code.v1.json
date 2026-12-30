@@ -25490,6 +25490,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-copied-guarded-try": {
+      "sourceSha256": "5aba7c93492071aaa38c8fae320c1ca3b00696d0670ddeaaba38d37c9298fd41",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/loans.py",
+              "source": "from app.log import logger\nfrom app.settings import is_usage_enabled\n\n\nasync def report_loan(loan, readers, usage):\n    if not is_usage_enabled():\n        return\n    try:\n        usage.loan_started(loan, await readers.get(loan.reader_id))\n    except Exception:\n        logger.exception(\"Could not report the loan\", loan_id=loan.id)\n"
+            },
+            {
+              "path": "app/usage.py",
+              "source": "from app.log import logger\nfrom app.settings import is_usage_enabled\n\n\nasync def report_usage(event, work):\n    if not is_usage_enabled():\n        return\n    try:\n        await work()\n    except Exception:\n        logger.exception(\"Could not report usage\", usage_event=event)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"library\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/loans.py",
+          "id": "copies-the-shared-function",
+          "outcome": "reject",
+          "scenarioId": "shared",
+          "title": "A function writes the check and the catch-all that a shared one already has"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/loans.py",
+              "source": "from app.usage import report_usage\n\n\nasync def report_loan(loan, readers, usage):\n    async def send():\n        usage.loan_started(loan, await readers.get(loan.reader_id))\n\n    await report_usage(\"loan_started\", send)\n"
+            },
+            {
+              "path": "app/usage.py",
+              "source": "from app.log import logger\nfrom app.settings import is_usage_enabled\n\n\nasync def report_usage(event, work):\n    if not is_usage_enabled():\n        return\n    try:\n        await work()\n    except Exception:\n        logger.exception(\"Could not report usage\", usage_event=event)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"library\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/loans.py",
+          "id": "passes-the-work",
+          "outcome": "accept",
+          "scenarioId": "shared",
+          "title": "The function passes its work to the shared one"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-copied-inherited-docstring": {
       "sourceSha256": "95137f41b555252f80e43a8b462b39684cf3768f041425282e6e7cec0e7c055d",
       "examples": [
