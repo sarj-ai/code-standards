@@ -121,6 +121,17 @@ def test_many_models_are_compared_quickly() -> None:
     assert _check(_module(*classes)) == []
 
 
+def test_compares_a_union_that_is_deeper_than_the_recursion_limit() -> None:
+    union = " | ".join(["str"] * 3000)
+    original = _model("NewTicket", *_SHARED, f"value: {union} | None")
+
+    (finding,) = _check(_module(original, _model("Ticket", *_SHARED, f"value: {union} | None", "id: str")))
+    (other,) = _check(_module(original, _model("Ticket", *_SHARED, f"value: {union} | int")))
+
+    assert "declares 7 fields" in finding.message
+    assert "The two differ in `value`." in other.message
+
+
 def test_tests_stay_silent() -> None:
     source = _module(_model("NewTicket", *_SHARED), _model("Ticket", *_SHARED, "id: str"))
 

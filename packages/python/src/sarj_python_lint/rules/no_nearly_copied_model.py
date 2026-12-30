@@ -1,5 +1,5 @@
 import ast
-from typing import TYPE_CHECKING, Final, NamedTuple, final, override
+from typing import TYPE_CHECKING, Final, NamedTuple, TypeIs, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -79,7 +79,7 @@ class Label(BaseModel):
 
 class _Field(NamedTuple):
     annotation: str
-    default: str | None
+    default: str
 
 
 class _Model(NamedTuple):
@@ -187,25 +187,46 @@ class NoNearlyCopiedModel(Rule):
 
 
 def _comparable_models(context: PythonFileContext) -> list[_Model]:
-    models = [
-        _Model(
-            model.node,
-            tuple(ast.dump(base) for base in model.node.bases),
-            {
-                field.target.id: _written_field(field)
-                for field in field_statements(model.node)
-                if isinstance(field.target, ast.Name)
-            },
-        )
+    candidates = [
+        (model.node, fields)
         for model in pydantic_models(context).values()
-        if not model.node.type_params
+        if not model.node.type_params and len(fields := list(field_statements(model.node))) >= _MIN_SHARED
     ]
-    return [model for model in models if len(model.fields) >= _MIN_SHARED]
+    return [
+        _Model(
+            node,
+            tuple(_written(base) for base in node.bases),
+            {field.target.id: _written_field(field) for field in fields if isinstance(field.target, ast.Name)},
+        )
+        for node, fields in candidates
+    ]
 
 
 def _written_field(field: ast.AnnAssign) -> _Field:
     annotation = parse_annotation(field.annotation) or field.annotation
-    return _Field(ast.dump(annotation), None if field.value is None else ast.dump(field.value))
+    return _Field(_written(annotation), _written(field.value))
+
+
+def _written(node: ast.expr | None) -> str:
+    # ast.dump recurses, so a union of a few thousand members would exceed the recursion limit.
+    parts: list[str] = []
+    pending: list[object] = [node]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, ast.AST):
+            parts.append(type(value).__name__)
+            fields: dict[str, object] = dict(ast.iter_fields(value))
+            pending.extend(reversed(fields.values()))
+        elif _is_list(value):
+            parts.append(f"[{len(value)}]")
+            pending.extend(reversed(value))
+        else:
+            parts.append(repr(value))
+    return " ".join(parts)
+
+
+def _is_list(value: object) -> TypeIs[list[object]]:
+    return isinstance(value, list)
 
 
 def _closest_copy(model: _Model, earlier: Sequence[_Model]) -> _Copy | None:
