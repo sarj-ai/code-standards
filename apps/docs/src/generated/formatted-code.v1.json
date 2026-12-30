@@ -4239,14 +4239,14 @@
       "optionsSchemaSource": null
     },
     "iac:require-https-proxy-tls-policy": {
-      "sourceSha256": "8e6e7e1dcee192552b407405fdadfd12f81d64c9e2a5235bc09f3435c128264e",
+      "sourceSha256": "1b6dc50f222ea4d35014712e9f04085ae0f85e63c0c870b64c02e2d0b0c689c7",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "lb.tf",
-              "source": "resource \"google_compute_target_https_proxy\" \"api\" {\n  url_map = google_compute_url_map.api.id\n}\n"
+              "source": "resource \"google_compute_target_https_proxy\" \"api\" {\n  name             = \"api-proxy\"\n  url_map          = google_compute_url_map.api.id\n  ssl_certificates = [google_compute_ssl_certificate.api.id]\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4254,14 +4254,14 @@
           "id": "default-policy",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "HTTPS proxy falls back to the default TLS policy"
+          "title": "Global HTTPS proxy falls back to the default TLS policy"
         },
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "lb.tf",
-              "source": "resource \"google_compute_target_https_proxy\" \"api\" {\n  url_map    = google_compute_url_map.api.id\n  ssl_policy = google_compute_ssl_policy.modern.id\n}\n"
+              "source": "resource \"google_compute_ssl_policy\" \"modern\" {\n  name            = \"api-tls\"\n  profile         = \"MODERN\"\n  min_tls_version = \"TLS_1_2\"\n}\n\nresource \"google_compute_target_https_proxy\" \"api\" {\n  name             = \"api-proxy\"\n  url_map          = google_compute_url_map.api.id\n  ssl_certificates = [google_compute_ssl_certificate.api.id]\n  ssl_policy       = google_compute_ssl_policy.modern.id\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4269,7 +4269,37 @@
           "id": "explicit-policy",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "HTTPS proxy uses an explicit TLS policy"
+          "title": "Attach a global SSL policy to the global HTTPS proxy"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "lb.tf",
+              "source": "resource \"google_compute_region_target_https_proxy\" \"api\" {\n  name             = \"api-proxy\"\n  region           = var.region\n  url_map          = google_compute_region_url_map.api.id\n  ssl_certificates = [google_compute_region_ssl_certificate.api.id]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "lb.tf",
+          "id": "regional-default-policy",
+          "outcome": "reject",
+          "scenarioId": "regional",
+          "title": "Regional HTTPS proxy falls back to the default TLS policy"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "lb.tf",
+              "source": "resource \"google_compute_region_ssl_policy\" \"modern\" {\n  name            = \"api-tls\"\n  region          = var.region\n  profile         = \"MODERN\"\n  min_tls_version = \"TLS_1_2\"\n}\n\nresource \"google_compute_region_target_https_proxy\" \"api\" {\n  name             = \"api-proxy\"\n  region           = var.region\n  url_map          = google_compute_region_url_map.api.id\n  ssl_certificates = [google_compute_region_ssl_certificate.api.id]\n  ssl_policy       = google_compute_region_ssl_policy.modern.id\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "lb.tf",
+          "id": "regional-explicit-policy",
+          "outcome": "accept",
+          "scenarioId": "regional",
+          "title": "Attach an SSL policy in the same region as the HTTPS proxy"
         }
       ],
       "optionsSchemaSource": null
