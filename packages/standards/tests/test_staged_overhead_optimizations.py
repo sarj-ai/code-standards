@@ -4,6 +4,7 @@ import json
 import shutil
 import subprocess
 import sys
+from threading import Event
 from typing import TYPE_CHECKING
 
 import pytest
@@ -31,6 +32,7 @@ from sarj_standards.libs.linting import (
     repository_process,
 )
 from sarj_standards.libs.linting.policy import Policy
+from sarj_standards.libs.linting.process import ProcessCancelledError, initialize_process_cancellation
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
 
@@ -469,3 +471,141 @@ def test_format_only_python_scopes_ls_files_and_detects_index_mutation(
 
     assert not any(args == ("ls-files", "--stage", "--full-name", "-z") for args in git_calls)
     assert any("--" in args and "app.py" in args for args in git_calls)
+
+
+def test_collect_native_reports_runs_python_before_guard_proof_when_no_iac_staged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "sample.py"
+    target.write_text("VALUE = 1\n", encoding="utf-8")
+    order: list[str] = []
+
+    def fake_native_report(
+        name: str,
+        _package: str,
+        _files: object,
+        _root: Path,
+        *,
+        sources: object = None,  # ruff: ignore[unused-function-parameter] -- match _native_report signature.
+        python_baseline: object = None,  # ruff: ignore[unused-function-parameter] -- match _native_report signature.
+        rule_ids: object = None,  # ruff: ignore[unused-function-parameter] -- match _native_report signature.
+        only_python_rules: object = None,  # ruff: ignore[unused-function-parameter] -- match _native_report signature.
+        python_jobs: object = None,  # ruff: ignore[unused-function-parameter] -- match _native_report signature.
+        guard_contracts: object = None,  # ruff: ignore[unused-function-parameter] -- match _native_report signature.
+        module_summaries: object = None,  # ruff: ignore[unused-function-parameter] -- match _native_report signature.
+        policy: object = None,  # ruff: ignore[unused-function-parameter] -- match _native_report signature.
+        staged: bool = False,  # ruff: ignore[unused-function-parameter] -- match _native_report signature.
+        use_cache: bool = True,  # ruff: ignore[unused-function-parameter] -- match _native_report signature.
+    ) -> ToolReport | None:
+        if name == "sarj-python-lint":
+            order.append("python")
+            return ToolReport(name, Completion.COMPLETE)
+        return None
+
+    def fake_iac_contracts(
+        _root: Path,
+        *,
+        staged: bool,  # ruff: ignore[unused-function-parameter] -- match _iac_contracts signature.
+        enabled: bool,  # ruff: ignore[unused-function-parameter] -- match _iac_contracts signature.
+        has_sources: bool,  # ruff: ignore[unused-function-parameter] -- match _iac_contracts signature.
+    ) -> object:
+        order.append("iac_contracts")
+        return analysis._NoGuardContracts()  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify native report call ordering directly.
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- record native analyzer execution order.
+        analysis, "_native_report", fake_native_report
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- record guard proof timing relative to Python analysis.
+        analysis, "_iac_contracts", fake_iac_contracts
+    )
+
+    def no_outputs(
+        _root: Path,
+        *,
+        staged: bool,  # ruff: ignore[unused-function-parameter] -- match _iac_outputs_report signature.
+        rule_ids: object,  # ruff: ignore[unused-function-parameter] -- match _iac_outputs_report signature.
+        revision_only: bool,
+    ) -> None:
+        assert not revision_only
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- isolate native ordering from module-outputs inspection.
+        analysis, "_iac_outputs_report", no_outputs
+    )
+
+    report = analysis.analyze([str(target)], root=tmp_path, staged=True)
+
+    assert report.completion is Completion.COMPLETE
+    assert order == ["python", "iac_contracts"]
+
+
+def test_external_import_defers_scaffold_and_optional_tool_adapters() -> None:
+    probe = (
+        "import sys; "
+        "import sarj_standards.libs.linting.external as ext; "
+        "assert 'sarj_standards.libs.adoption.scaffold' not in sys.modules; "
+        "assert 'sarj_standards.libs.linting.mobile_tools' not in sys.modules; "
+        "assert 'sarj_standards.libs.linting.security_tools' not in sys.modules; "
+        "assert ext.mobile_tools is sys.modules['sarj_standards.libs.linting.mobile_tools']"
+    )
+    completed = subprocess.run([sys.executable, "-c", probe], check=False, capture_output=True, text=True, timeout=30)
+    assert completed.returncode == 0, completed.stderr
+
+
+def _init_moved_guards_repo(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "--quiet", "--template=")
+    _git(tmp_path, "config", "user.name", "Standards fixture")
+    _git(tmp_path, "config", "user.email", "standards-fixture@example.invalid")
+    guard_a = (
+        'variable "a_count" {\n  type = number\n  validation {\n'
+        '    condition     = var.a_count > 0\n    error_message = "a > 0"\n  }\n}\n'
+    )
+    guard_b = (
+        'variable "b_count" {\n  type = number\n  validation {\n'
+        '    condition     = var.b_count > 0\n    error_message = "b > 0"\n  }\n}\n'
+    )
+    for name, content in (("mod_a", guard_a), ("mod_b", guard_b)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "main.tf").write_text(content, encoding="utf-8")
+    _git(tmp_path, "add", "--all")
+    _git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "initial")
+    base_rev = subprocess.check_output(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], text=True).strip()
+    contract_json = iac_guard_contracts.CoreIAC(tmp_path).initialize(
+        ("mod_a/main.tf", "mod_b/main.tf"), original_revision=base_rev
+    )
+    (tmp_path / iac_guard_contracts.CONTRACT_PATH).write_text(contract_json, encoding="utf-8")
+    (tmp_path / manifest.MANIFEST_NAME).write_text(
+        manifest.Manifest(
+            manifest.adopted_version(), (), ".", ".", terraform_guard_contracts=iac_guard_contracts.CONTRACT_PATH
+        ).render(),
+        encoding="utf-8",
+    )
+    _git(tmp_path, "add", "--all")
+    _git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "adopt")
+    for name, moved, content in (("mod_a", "moved_a.tf", guard_a), ("mod_b", "moved_b.tf", guard_b)):
+        (tmp_path / name / moved).write_text(content, encoding="utf-8")
+        (tmp_path / name / "main.tf").unlink()
+    _git(tmp_path, "add", "--all")
+    _git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "move both guards")
+
+
+def test_core_iac_parallel_relocations_verify_multiple_moved_files(tmp_path: Path) -> None:
+    _init_moved_guards_repo(tmp_path)
+
+    prepared = iac_guard_contracts.CoreIAC(tmp_path, staged=True).prepare()
+    assert prepared is not None
+    assert prepared.entries == frozenset()
+
+
+def test_batch_cat_file_respects_cancellation(tmp_path: Path) -> None:
+    cancelled = Event()
+    cancelled.set()
+    batch = iac_guard_contracts._BatchCatFile(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify cooperative cancellation on the batch helper directly.
+        tmp_path, {}
+    )
+    initialize_process_cancellation(cancelled)
+    try:
+        with pytest.raises(ProcessCancelledError):
+            batch.fetch(["HEAD:.sarj-terraform-guards.json"], strict=True)
+    finally:
+        initialize_process_cancellation(None)
+        batch.close()

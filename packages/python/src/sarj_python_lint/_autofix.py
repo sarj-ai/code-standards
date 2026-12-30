@@ -9,9 +9,9 @@ from io import StringIO
 from itertools import pairwise
 import re
 import tokenize
-from typing import TYPE_CHECKING, Final, Literal, NamedTuple
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple, Self
 
-from sarj_rule_contracts import TextEdit, apply_edits
+from sarj_rule_contracts import RuleId, TextEdit, apply_edits
 from sarj_rule_contracts.files import fix_file
 
 from sarj_python_lint._autofix_aliases import AliasFixes
@@ -1927,10 +1927,11 @@ def fix_source_around(
 ) -> str:
     from sarj_python_lint.__main__ import check_context  # ruff: ignore[import-outside-top-level] -- the CLI imports this entry point lazily.
 
-    fixable = _select_fix_rules(source, list(REGISTRY) if rules is None else rules)
     if path.suffix.lower() not in {".py", ".pyi"}:
         return source
-    selected_codes = frozenset(rule.code for rule in fixable)
+    selected_ids = list(REGISTRY) if rules is None else list(rules)
+    selector = _FixRuleSelector.for_selection(source, selected_ids)
+    selected_codes = selector.selected_codes
     judge_rules: tuple[Rule, ...] | None = None
     seen: set[bytes] = set()
     applied_codes: set[str] = set()
@@ -1939,7 +1940,7 @@ def fix_source_around(
     while (fingerprint := sha256(current.encode("utf-8")).digest()) not in seen:
         seen.add(fingerprint)
         context = PythonFileContext(path, current)
-        pass_rules = _pass_rules(current, fixable, selected_codes, judge_rules)
+        pass_rules = _pass_rules(current, selector.rules_for(path, current), selected_codes, judge_rules)
         judge_rules = pass_rules.judge_rules
         candidates = _candidate_edits(
             context, _filter_diagnostics(check_context(pass_rules.active, context), selected_codes)
@@ -1961,11 +1962,73 @@ def fix_source_around(
     raise _convergence_error(path, reason="source cycle", passes=passes, codes=applied_codes)
 
 
+def _has_unusual_line_breaks(source: str) -> bool:
+    return any(character in source for character in "\v\f\x1c\x1d\x1e\x85\u2028\u2029") or "\r" in source.replace(
+        "\r\n", ""
+    )
+
+
+class _FixRuleSelector:
+    __slots__ = ("_cache", "_candidate_ids", "_eager", "selected_codes")
+
+    def __init__(
+        self,
+        *,
+        selected_codes: frozenset[str],
+        candidate_ids: tuple[RuleId, ...] | None,
+        eager: tuple[Rule, ...] | None,
+    ) -> None:
+        self.selected_codes = selected_codes
+        self._candidate_ids = candidate_ids
+        self._eager = eager
+        self._cache: dict[str, Rule] = {}
+
+    @classmethod
+    def for_selection(cls, source: str, selected: Sequence[str]) -> Self:
+        from sarj_python_lint.rules._runtime_registry import (  # ruff: ignore[import-outside-top-level] -- skip importing non-applicable fix rules when the canonical runtime registry is active.
+            can_prefilter_rules,
+            canonical_rule_codes_map,
+        )
+
+        unusual_breaks = _has_unusual_line_breaks(source)
+        selected_ids = tuple(RuleId(rule_id) for rule_id in selected)
+        if can_prefilter_rules(REGISTRY) and (code_map := canonical_rule_codes_map(REGISTRY, selected_ids)) is not None:
+            builder_ids = tuple(
+                rule_id
+                for rule_id in selected_ids
+                if (code := code_map[rule_id]) in _BUILDERS and (not unusual_breaks or code in {"SARJ531", "SARJ567"})
+            )
+            return cls(
+                selected_codes=frozenset(code_map[rule_id] for rule_id in builder_ids),
+                candidate_ids=builder_ids,
+                eager=None,
+            )
+        eager = tuple(_select_fix_rules(source, selected))
+        return cls(selected_codes=frozenset(rule.code for rule in eager), candidate_ids=None, eager=eager)
+
+    def rules_for(self, path: Path, current: str) -> Sequence[Rule]:
+        if self._eager is not None:
+            return self._eager
+        if not self._candidate_ids:
+            return ()
+        from sarj_python_lint.rules._rule_prefilter import (  # ruff: ignore[import-outside-top-level] -- filter fixable rules lazily against the current pass text.
+            filter_applicable_rule_ids,
+        )
+
+        applicable = filter_applicable_rule_ids(self._candidate_ids, {path: current})
+        resolved: list[Rule] = []
+        for rule_id in applicable:
+            rule = self._cache.get(rule_id)
+            if rule is None:
+                rule = REGISTRY[rule_id]()
+                self._cache[rule_id] = rule
+            resolved.append(rule)
+        return resolved
+
+
 def _select_fix_rules(source: str, selected: Sequence[str]) -> list[Rule]:
     rules = [REGISTRY[rule_id]() for rule_id in selected if REGISTRY[rule_id].code in _BUILDERS]
-    if any(character in source for character in "\v\f\x1c\x1d\x1e\x85\u2028\u2029") or "\r" in source.replace(
-        "\r\n", ""
-    ):
+    if _has_unusual_line_breaks(source):
         return [rule for rule in rules if rule.code in {"SARJ531", "SARJ567"}]
     return rules
 
@@ -1978,7 +2041,12 @@ def _pass_rules(
 ) -> _PassRules:
     if "SARJ709" not in selected_codes or _SARJ_NOQA_HINT.search(current) is None:
         return _PassRules(active=rules, judge_rules=judge_rules)
-    resolved = _suppression_judge_rules(rules) if judge_rules is None else judge_rules
+    if judge_rules is None:
+        resolved = _suppression_judge_rules(rules)
+    else:
+        existing_ids = {rule.id for rule in judge_rules}
+        missing = tuple(rule for rule in rules if rule.id not in existing_ids)
+        resolved = (*judge_rules, *missing) if missing else judge_rules
     return _PassRules(active=resolved, judge_rules=resolved)
 
 

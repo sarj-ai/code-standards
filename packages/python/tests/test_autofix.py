@@ -1010,3 +1010,24 @@ def test_stepdown_template_syntax_proves_deferred_annotation_evaluation(
 )
 def test_stepdown_constant_header_expansion_keeps_runtime_boundaries(source: str) -> None:
     assert fix_source(Path("app/service.py"), source, rule_ids=["stepdown"]) == source
+
+
+def test_multipass_autofix_with_suppression_preserves_project_rule_fixes() -> None:
+    source = (
+        "def parse(value: str) -> int:\n"
+        "    # --------\n"
+        "    try:\n"
+        "        return int(value)  # sarj-noqa: SARJ016 -- stale suppression\n"
+        "    except ValueError:\n"
+        "        return 0\n"
+        "    except TypeError:\n"
+        "        return 0\n"
+    )
+    fixed = fix_source(
+        Path("app/service.py"),
+        source,
+        rule_ids=["no-unused-suppression", "no-comment-cruft", "duplicate-adjacent-exception-handler"],
+    )
+    assert "# --------" not in fixed
+    assert "except (ValueError, TypeError):" in fixed or "except ValueError, TypeError:" in fixed
+    assert "sarj-noqa" not in fixed

@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- report bounded immutable Git provenance failures.
+import sys
 import time
 from typing import TYPE_CHECKING, ClassVar, Final, Literal, NamedTuple, Protocol, final, override, runtime_checkable
 
@@ -432,9 +433,6 @@ def _collect_native_reports(
             if outputs_pool is not None
             else None
         )
-        iac_contracts = _iac_contracts(
-            root, staged=staged, enabled=use_guard_contracts and not revision_only, has_sources=bool(routed.iac)
-        )
         python_report = _native_report(
             "sarj-python-lint",
             "sarj_python_lint",
@@ -455,6 +453,20 @@ def _collect_native_reports(
             sources=sources,
             rule_ids=_selected_ids(rule_selection, RuleEngine.SQL),
         )
+        text_report = (
+            _text_report(
+                routed,
+                root,
+                sources=sources,
+                rule_ids=_selected_ids(rule_selection, RuleEngine.TEXT),
+                use_cache=not revision_only,
+            )
+            if not routed.iac
+            else None
+        )
+        iac_contracts = _iac_contracts(
+            root, staged=staged, enabled=use_guard_contracts and not revision_only, has_sources=bool(routed.iac)
+        )
         iac_report = _native_report(
             "sarj-iac-lint",
             "sarj_iac_lint",
@@ -467,13 +479,14 @@ def _collect_native_reports(
             policy=policy,
             staged=staged,
         )
-        text_report = _text_report(
-            routed,
-            root,
-            sources=sources,
-            rule_ids=_selected_ids(rule_selection, RuleEngine.TEXT),
-            use_cache=not revision_only,
-        )
+        if routed.iac:
+            text_report = _text_report(
+                routed,
+                root,
+                sources=sources,
+                rule_ids=_selected_ids(rule_selection, RuleEngine.TEXT),
+                use_cache=not revision_only,
+            )
         outputs_report = (
             outputs_future.result()
             if outputs_future is not None
@@ -710,9 +723,7 @@ def _run_native(
     if unknown:
         msg = f"unknown {package} rule(s): {', '.join(unknown)}"
         raise ValueError(msg)
-    metadata = native_metadata(
-        registry if rule_ids is None else {rule_id: registry[rule_id] for rule_id in selected_rules}
-    )
+    metadata = native_metadata(registry, selected_rules=None if rule_ids is None else selected_rules)
     paths = [Path(item) for item in files]
     native_result: Sequence[_NativeDiagnostic]
     if package == "sarj_python_lint":
@@ -817,9 +828,25 @@ def _load_native(package: str) -> _LoadedNative:
             raise ValueError(msg)
 
 
-def native_metadata(registry: Mapping[str, type[_RuleMetadata]]) -> dict[str, _NativeRuleMetadata]:
+def native_metadata(
+    registry: Mapping[str, type[_RuleMetadata]],
+    *,
+    selected_rules: Sequence[str] | None = None,
+) -> dict[str, _NativeRuleMetadata]:
+    if "sarj_python_lint.rules" in sys.modules:
+        from sarj_python_lint.rules import (  # ruff: ignore[import-outside-top-level] -- reuse descriptor metadata without materializing lazy Python rules.
+            canonical_rule_metadata,
+        )
+
+        selected_ids = None if selected_rules is None else tuple(RuleId(rule_id) for rule_id in selected_rules)
+        if (canonical := canonical_rule_metadata(registry, selected_ids)) is not None:
+            return {
+                code: _NativeRuleMetadata(descriptor.rule_id, descriptor.description)
+                for code, descriptor in canonical.items()
+            }
+    items = registry.items() if selected_rules is None else ((rule_id, registry[rule_id]) for rule_id in selected_rules)
     by_code: dict[str, _NativeRuleMetadata] = {}
-    for rule_id, rule_type in registry.items():
+    for rule_id, rule_type in items:
         rule = rule_type()
         by_code[rule.code] = _NativeRuleMetadata(rule_id, rule.description)
     return by_code

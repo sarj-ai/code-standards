@@ -59,7 +59,7 @@ from sarj_standards.libs.staged_git import staged_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
-from . import mobile_tools, oxlint, oxlint_overlay, oxlint_results, security_tools, stylelint
+from . import oxlint, oxlint_overlay, oxlint_results
 from .cpu_wait import CpuWaitClock
 from .execution_plan import RuffProjectPlan, ShellCheckFamilyPlan
 from .process import (
@@ -86,7 +86,10 @@ from .result_cache import (
     file_identity,
 )
 from .runner import GroupedPaths, accepts_hook_path, group_paths
-from .shell_policy import ERROR_RULES as SHELLCHECK_ERROR_RULES, SHELLCHECK_ARGS, quotes_foreign_program
+
+
+if TYPE_CHECKING:
+    from . import security_tools
 
 
 _MILLISECONDS_PER_SECOND = 1_000
@@ -819,6 +822,8 @@ def _stylesheet_reports(
 ) -> tuple[ToolReport, ...]:
     if not enabled or not files:
         return ()
+    from . import stylelint  # ruff: ignore[import-outside-top-level] -- load stylelint adapter only when CSS files are analyzed.
+
     if trust is not TrustMode.TRUSTED:
         issue = ExecutionIssue("stylelint", "trust-required", "CSS analysis requires trusted local Node tooling")
         return (ToolReport("stylelint", Completion.FAILED, issues=(issue,)),)
@@ -1105,6 +1110,8 @@ def _security_reports(
 ) -> tuple[ToolReport, ...]:
     if capabilities is not None and capabilities.isdisjoint({"zizmor", "checkov"}):
         return ()
+    from . import security_tools  # ruff: ignore[import-outside-top-level] -- load security tool adapters only when security capabilities are enabled.
+
     checkov_checks = security_selection.native_ids_for(RuleEngine.CHECKOV) if security_selection is not None else None
     zizmor_selected = security_selection is not None and RuleEngine.ZIZMOR in security_selection.engines
     try:
@@ -1157,6 +1164,8 @@ def _checkov_reports(
     runner: ProcessExecutor,
     checkov_checks: frozenset[str] | None,
 ) -> tuple[ToolReport, ...]:
+    from . import security_tools  # ruff: ignore[import-outside-top-level] -- load security tool adapters only when Checkov executes.
+
     reports: list[ToolReport] = []
     for framework, paths in (("terraform", selected.terraform), ("kubernetes", selected.kubernetes)):
         checks = security_tools.CHECKOV_CHECKS if checkov_checks is None else checkov_checks
@@ -1209,6 +1218,8 @@ _OFFLINE_MISS: Final = re.compile(
 def _security_runner(
     runner: ProcessExecutor, request: ProcessRequest, *, name: security_tools.SecurityTool
 ) -> ProcessOutput:
+    from . import security_tools  # ruff: ignore[import-outside-top-level] -- load security tool adapters only when security tools execute.
+
     output = runner.run(replace(request, timeout_seconds=min(request.timeout_seconds, 300)))
     if output.returncode > 0 and not output.stdout.strip() and security_tool_is_absent(name, request.cwd, runner):
         msg = (
@@ -1223,6 +1234,8 @@ def _security_runner(
 
 
 def security_tool_is_absent(name: security_tools.SecurityTool, root: Path, runner: ProcessExecutor) -> bool:
+    from . import security_tools  # ruff: ignore[import-outside-top-level] -- load security tool adapters only when probing missing security tools.
+
     probe = process_request(
         security_tools.offline_probe(name), cwd=root, timeout_seconds=_OFFLINE_PROBE_TIMEOUT.total_seconds()
     )
@@ -1354,6 +1367,8 @@ def _mobile_source_reports(
 
     def collect_mobile_security() -> None:
         if mobile_files and enabled("mobile-security"):
+            from . import mobile_tools  # ruff: ignore[import-outside-top-level] -- load mobile tool adapters only when mobile files are analyzed.
+
             config = (
                 _PACKAGED_MOBILE_CONFIGS / "mobsf.strict.yml"
                 if managed_tools
@@ -1415,12 +1430,22 @@ def _mobile_language_paths(
 
 
 def _mobile_command(name: Literal["detekt", "ktlint"], *, managed: bool) -> tuple[str, ...]:
-    return mobile_tools.command(name) if managed else (name,)
+    if not managed:
+        return (name,)
+    from . import mobile_tools  # ruff: ignore[import-outside-top-level] -- load mobile tool adapters only when mobile tools execute.
+
+    return mobile_tools.command(name)
 
 
 def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) -> tuple[str, ...]:
+    if managed:
+        from . import mobile_tools  # ruff: ignore[import-outside-top-level] -- load mobile tool adapters only when managed Semgrep executes.
+
+        semgrep_argv = mobile_tools.semgrep_command()
+    else:
+        semgrep_argv = ("semgrep",)
     argv = [
-        *(mobile_tools.semgrep_command() if managed else ("semgrep",)),
+        *semgrep_argv,
         "scan",
         "--metrics=off",
         "--disable-version-check",
@@ -1489,6 +1514,8 @@ def _read_mobile_config(path: Path) -> str:
 
 def _swift_command(root: Path, executable: Literal["swiftformat", "swiftlint"], *, managed: bool) -> tuple[str, ...]:
     if managed and executable == "swiftlint":
+        from . import mobile_tools  # ruff: ignore[import-outside-top-level] -- load mobile tool adapters only when Swift tools execute.
+
         return mobile_tools.command("swiftlint")
     mintfile = (
         _PACKAGED_MOBILE_CONFIGS / "Mintfile.mobile.strict"
@@ -1496,7 +1523,12 @@ def _swift_command(root: Path, executable: Literal["swiftformat", "swiftlint"], 
         else _first_existing(root, ("Mintfile.mobile.strict", "Mintfile"))
     )
     if mintfile is not None:
-        mint = mobile_tools.command("mint") if managed else ("mint",)
+        if managed:
+            from . import mobile_tools  # ruff: ignore[import-outside-top-level] -- load mobile tool adapters only when managed Mint executes.
+
+            mint = mobile_tools.command("mint")
+        else:
+            mint = ("mint",)
         return (*mint, "run", "--silent", "--mintfile", str(mintfile), executable)
     return (executable,)
 
@@ -2384,6 +2416,8 @@ def _execute_shellcheck_family(plan: ShellCheckFamilyPlan) -> tuple[ToolReport, 
 def _invoke_shellcheck(
     files: Sequence[str], *, root: Path, runner: ProcessExecutor, invocation_id: InvocationId
 ) -> ToolReport:
+    from .shell_policy import SHELLCHECK_ARGS, quotes_foreign_program  # ruff: ignore[import-outside-top-level] -- load shell policy only when ShellCheck executes.
+
     report = _invoke(
         "shellcheck",
         (
@@ -3065,11 +3099,7 @@ def _invoke_unchecked(
         message = stderr or f"{name} returned invalid structured JSON at line {exc.lineno}, column {exc.colno}"
         issue = ExecutionIssue(name, "protocol-mismatch", redact_message(message, root), output.returncode)
         return ToolReport(name, Completion.FAILED, issues=(issue,))
-    if (
-        output.returncode == 1
-        and not diagnostics
-        and not (name == "checkov" and security_tools.only_yaml_policy_failures(output.stdout, root=root))
-    ):
+    if output.returncode == 1 and not diagnostics and not _is_checkov_yaml_only(name, output.stdout, root=root):
         message = redact_message(output.stderr.strip() or f"{name} exited 1 but reported no diagnostics", root)
         issue = ExecutionIssue(name, "protocol-mismatch", message, output.returncode)
         return ToolReport(name, Completion.FAILED, issues=(issue,))
@@ -3085,6 +3115,14 @@ def _invoke_unchecked(
         issue = ExecutionIssue(name, "incomplete-rule-execution", "one or more requested rule executions failed")
         return ToolReport(name, Completion.FAILED, diagnostics=diagnostics, issues=(issue,), rule_executions=executions)
     return ToolReport(name, Completion.COMPLETE, diagnostics=diagnostics, rule_executions=executions)
+
+
+def _is_checkov_yaml_only(name: str, payload: str, *, root: Path) -> bool:
+    if name != "checkov":
+        return False
+    from . import security_tools  # ruff: ignore[import-outside-top-level] -- load security tool helpers only for Checkov output validation.
+
+    return security_tools.only_yaml_policy_failures(payload, root=root)
 
 
 class _TypeCheck(Protocol):
@@ -3424,6 +3462,8 @@ def _private_helper_lines(path: Path) -> frozenset[int] | None:
 def parse_shellcheck(
     payload: str, *, root: Path, source: SourceDocument | None = None, path: Path | None = None
 ) -> tuple[Diagnostic, ...]:
+    from .shell_policy import ERROR_RULES as SHELLCHECK_ERROR_RULES  # ruff: ignore[import-outside-top-level] -- load shell policy only when ShellCheck output is parsed.
+
     report = _ShellCheckReport.model_validate_json(payload)
     documents = _shellcheck_documents(root, source, path)
     virtual = None if path is None else path.resolve()
@@ -3855,3 +3895,20 @@ def _validate_mobsfscan_coverage(report: Mapping[str, object], root: Path, expec
     if scanned != expected:
         msg = f"mobsfscan coverage mismatch: expected {len(expected)} selected file(s), scanned {len(scanned)}"
         raise ValueError(msg)
+
+
+def __getattr__(name: str) -> object:
+    if name == "mobile_tools":
+        from . import mobile_tools  # ruff: ignore[import-outside-top-level] -- preserve lazy module attribute compatibility.
+
+        return mobile_tools
+    if name == "security_tools":
+        from . import security_tools  # ruff: ignore[import-outside-top-level] -- preserve lazy module attribute compatibility.
+
+        return security_tools
+    if name == "stylelint":
+        from . import stylelint  # ruff: ignore[import-outside-top-level] -- preserve lazy module attribute compatibility.
+
+        return stylelint
+    msg = f"module {__name__!r} has no attribute {name!r}"
+    raise AttributeError(msg)

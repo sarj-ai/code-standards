@@ -396,3 +396,37 @@ def test_descriptor_records_reject_mutable_aliases_and_non_boolean_flags() -> No
         replace(descriptor, aliases=["mutable"])
     with pytest.raises(TypeError, match="must be a bool"):
         replace(descriptor, enabled_by_default=1)
+    with pytest.raises(TypeError, match="must be a bool"):
+        replace(descriptor, safe_autofix=1)
+
+
+_LAZY_AUTOFIX_AND_METADATA = """
+from dataclasses import replace
+from sarj_rule_contracts import AutofixPolicy
+from sarj_python_lint.autofix import fix_source
+from sarj_python_lint.rules import (
+    DEFAULT_REGISTRY,
+    REGISTRY,
+    canonical_rule_metadata,
+    canonical_safe_autofix_codes,
+)
+assert 'sarj_python_lint.rules._registry' not in sys.modules
+codes = canonical_safe_autofix_codes(REGISTRY)
+assert codes is not None and 'no-comment-cruft' in codes
+meta = canonical_rule_metadata(REGISTRY)
+assert meta is not None and 'SARJ016' in meta
+assert canonical_rule_metadata(DEFAULT_REGISTRY) is not None
+assert 'sarj_python_lint.rules._registry' not in sys.modules
+source = Path(sys.argv[2])
+assert fix_source(source, source.read_text(encoding='utf-8'), rule_ids=list(codes)) == 'value = 1\\n'
+assert 'sarj_python_lint.rules._registry' not in sys.modules
+rule = REGISTRY['no-comment-cruft']
+rule.documentation = replace(rule.documentation, autofix=AutofixPolicy.NONE)
+assert canonical_safe_autofix_codes(REGISTRY) is None
+"""
+
+
+def test_installed_autofix_and_metadata_keep_registry_lazy_and_detect_autofix_edits(tmp_path: Path) -> None:
+    source = tmp_path / "app.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    assert not _fresh(tmp_path, _LAZY_AUTOFIX_AND_METADATA, str(source))
