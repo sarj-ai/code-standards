@@ -1033,7 +1033,7 @@
       "level": "warn"
     },
     "@sarj/no-redundant-mock-clear-hook": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-form-get-values-in-render": {
       "level": "error"

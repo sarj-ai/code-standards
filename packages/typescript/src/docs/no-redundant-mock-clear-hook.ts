@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_REDUNDANT_MOCK_CLEAR_HOOK_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Leave out mock clearing that Vitest already does before each test.",
   rationale:
     "Vitest 5 turned `clearMocks` on by default: it empties the recorded calls of every mock before each test and ahead of the `beforeEach` hooks. A hook that only calls `vi.clearAllMocks()` or `mock.mockClear()` does the same work again, costs each test file several lines, and suggests to the reader that files without it leak calls.",
