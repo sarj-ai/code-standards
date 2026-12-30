@@ -291,7 +291,7 @@ def test_a_bucket_that_can_become_public_is_reported(tmp_path: Path) -> None:
         ("CKV_K8S_18", Severity.ERROR),
         ("CKV_K8S_27", Severity.ERROR),
         ("CKV_K8S_39", Severity.ERROR),
-        ("CKV_K8S_37", Severity.WARNING),
+        ("CKV_K8S_31", Severity.WARNING),
     ],
 )
 def test_host_access_is_an_error(tmp_path: Path, code: str, severity: Severity) -> None:
@@ -803,6 +803,84 @@ def test_pod_hardening_ignores_merge_patches_and_cloud_run(
     assert len(security_tools.parse_checkov(json.dumps(report), root=tmp_path)) == reported
 
 
+@pytest.mark.parametrize("field", ["containers", "initContainers"])
+@pytest.mark.parametrize(
+    ("code", "context", "remedy"),
+    [
+        ("CKV_K8S_20", "{allowPrivilegeEscalation: true}", "allowPrivilegeEscalation"),
+        ("CKV_K8S_20", "{capabilities: {drop: [ALL]}}", "allowPrivilegeEscalation"),
+        ("CKV_K8S_37", "{allowPrivilegeEscalation: false}", "[ALL]"),
+        ("CKV_K8S_37", "{capabilities: {drop: [NET_RAW]}}", "[ALL]"),
+    ],
+)
+def test_linux_container_errors_include_the_remedy(
+    tmp_path: Path, field: str, code: str, context: str, remedy: str
+) -> None:
+    path = _write(
+        tmp_path / "pod.yaml",
+        "apiVersion: v1\nkind: Pod\nmetadata: {name: app}\nspec:\n"
+        "  containers:\n    - name: web\n      image: web:1\n"
+        "      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}\n"
+        + ("  initContainers:\n" if field == "initContainers" else "")
+        + f"    - name: helper\n      image: helper:1\n      securityContext: {context}\n",
+    )
+    report = _checkov(path, code=code, resource="Pod.default.app")
+    (finding,) = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
+    assert finding.severity is Severity.ERROR
+    assert finding.help is not None
+    assert remedy in finding.help
+
+
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_37"])
+@pytest.mark.parametrize(
+    ("api", "os_name", "restart", "container", "severity"),
+    [
+        ("batch/v1", "linux", "Never", "image: app:1", Severity.ERROR),
+        ("batch/v1", "linux", "OnFailure", "image: app:1", Severity.ERROR),
+        ("batch/v1", "windows", "Never", "image: app:1", Severity.WARNING),
+        ("batch/v1", '"${OS}"', "Never", "image: app:1", Severity.WARNING),
+        ("batch/v1", "linux", "null", "image: app:1", Severity.WARNING),
+        ("custom.example/v1", "linux", "Never", "image: app:1", Severity.WARNING),
+        ("batch/v1", "linux", "Never", 'image: app:1, securityContext: "${CONTEXT}"', Severity.WARNING),
+    ],
+)
+def test_container_errors_require_an_applicable_linux_workload(
+    tmp_path: Path, *, code: str, api: str, os_name: str, restart: str, container: str, severity: Severity
+) -> None:
+    source = _workload(api, f"{{name: main, {container}}}").replace(
+        "      containers:", f"      restartPolicy: {restart}\n      os: {{name: {os_name}}}\n      containers:"
+    )
+    path = _write(tmp_path / "job.yaml", source)
+    report = _checkov(path, code=code, resource="Job.default.app")
+    (finding,) = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
+    assert finding.severity is severity
+
+
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_37"])
+def test_ambiguous_job_name_across_api_groups_stays_advisory(tmp_path: Path, code: str) -> None:
+    job = _workload().replace("      containers:", "      restartPolicy: Never\n      containers:")
+    path = _write(tmp_path / "jobs.yaml", job + "---\n" + _workload("run.googleapis.com/v1"))
+    report = _checkov(path, code=code, resource="Job.default.app")
+    (finding,) = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
+    assert finding.severity is Severity.WARNING
+
+
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_37"])
+def test_deployment_image_patch_stays_advisory_beside_full_workload(tmp_path: Path, code: str) -> None:
+    patch = (
+        "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: patch}\nspec:\n"
+        "  template:\n    spec:\n      containers: [{name: worker, image: worker:1}]\n"
+    )
+    full = patch.replace("name: patch", "name: full").replace(
+        "  template:", "  selector: {matchLabels: {app: worker}}\n  template:\n    metadata: {labels: {app: worker}}"
+    )
+    cleared = patch.replace("name: patch", "name: cleared").replace("  template:", "  selector: null\n  template:")
+    path = _write(tmp_path / "deploy.yaml", f"{patch}---\n{cleared}---\n{full}")
+    reports = [_checkov(path, code=code, resource=f"Deployment.default.{name}") for name in ("patch", "cleared", "full")]
+    findings = security_tools.parse_checkov(json.dumps(reports), root=tmp_path)
+    assert [d.severity for d in findings] == [Severity.WARNING, Severity.WARNING, Severity.ERROR]
+
+
 @pytest.mark.parametrize("code", ["CKV_K8S_10", "CKV_K8S_12", "CKV_K8S_13", "CKV_K8S_43"])
 @pytest.mark.parametrize(
     ("api", "container", "reported"), [("batch/v1", "name: app", 0), ("run.googleapis.com/v1", "image: app:1", 1)]
@@ -926,11 +1004,13 @@ def test_filtered_patch_requires_valid_source_lines(tmp_path: Path, lines: list[
     assert _patch_scan(tmp_path, path, report).completion is Completion.FAILED
 
 
-def test_terraform_pod_hardening_findings_are_always_reported(tmp_path: Path) -> None:
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_30", "CKV_K8S_37"])
+def test_terraform_pod_hardening_findings_remain_advisory(tmp_path: Path, code: str) -> None:
     path = _write(tmp_path / "main.tf", 'resource "kubernetes_deployment_v1" "app" {}\n')
-    report = _checkov(path, code="CKV_K8S_30", resource="kubernetes_deployment_v1.app")
+    report = _checkov(path, code=code, resource="kubernetes_deployment_v1.app")
     report["check_type"] = "terraform"
-    assert len(security_tools.parse_checkov(json.dumps(report), root=tmp_path)) == 1
+    (finding,) = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
+    assert finding.severity is Severity.WARNING
 
 
 def test_a_privileged_merge_patch_is_still_an_error(tmp_path: Path) -> None:
