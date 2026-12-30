@@ -198,6 +198,7 @@ import noTransitionAll from "./rules/no-transition-all.js";
 import noTrivialReexportModule from "./rules/no-trivial-reexport-module.js";
 import noTypedDocSections from "./rules/no-typed-doc-sections.js";
 import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout.js";
+import noUncheckedErrorStatusInResponse from "./rules/no-unchecked-error-status-in-response.js";
 import noUncheckedNumericParse from "./rules/no-unchecked-numeric-parse.js";
 import noUncheckedUserMediaRef from "./rules/no-unchecked-user-media-ref.js";
 import noUnguardedAsyncTransition from "./rules/no-unguarded-async-transition.js";
@@ -527,6 +528,7 @@ const RULES = {
   "no-trivial-reexport-module": noTrivialReexportModule,
   "no-typed-doc-sections": noTypedDocSections,
   "no-unbounded-promise-all-fanout": noUnboundedPromiseAllFanout,
+  "no-unchecked-error-status-in-response": noUncheckedErrorStatusInResponse,
   "no-unchecked-numeric-parse": noUncheckedNumericParse,
   "no-unchecked-user-media-ref": noUncheckedUserMediaRef,
   "no-unguarded-async-transition": noUnguardedAsyncTransition,
