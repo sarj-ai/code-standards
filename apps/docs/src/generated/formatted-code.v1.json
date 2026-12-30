@@ -22817,8 +22817,27 @@
       "optionsSchemaSource": null
     },
     "python:duplicate-module-helper": {
-      "sourceSha256": "e2479515e699ed94600cedcd907433d5cd7c031f70311b922651c34c76b9d80e",
+      "sourceSha256": "9693b64ed26c4b9c243b88a160532af5b04a5ba7e5f62ffc3ed7589624ba2c9f",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/invoices.py",
+              "source": "_NO_PRICE = \"free\"\n\n\ndef _price_label(cents: int, currency: str) -> str:\n    return (\n        f\"{cents // 100}.{cents % 100:02d} {currency.upper()}\" if cents else _NO_PRICE\n    )\n"
+            },
+            {
+              "path": "app/receipts.py",
+              "source": "_NO_PRICE = \"free\"\n\n\ndef price_label(cents: int, currency: str) -> str:\n    return (\n        f\"{cents // 100}.{cents % 100:02d} {currency.upper()}\" if cents else _NO_PRICE\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "copied-price-label",
+          "outcome": "reject",
+          "scenarioId": "short",
+          "title": "Two modules carry the same one-line label"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -22837,6 +22856,25 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Two modules carry the same timezone check"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/invoices.py",
+              "source": "_NO_PRICE = \"free\"\n\n\ndef price_label(cents: int, currency: str) -> str:\n    return (\n        f\"{cents // 100}.{cents % 100:02d} {currency.upper()}\" if cents else _NO_PRICE\n    )\n"
+            },
+            {
+              "path": "app/receipts.py",
+              "source": "from app.invoices import price_label\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "imported-price-label",
+          "outcome": "accept",
+          "scenarioId": "short",
+          "title": "One module owns the label and the other imports it"
         },
         {
           "expectedCount": 0,

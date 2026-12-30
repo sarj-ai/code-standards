@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, ClassVar, Final, final, override
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
+    DiagnosticSeverity,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -19,10 +20,11 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
+from sarj_python_lint.rules._short_helpers import is_substantial, short_copy
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -43,6 +45,11 @@ _HELPER = (
     "    return value\n"
 )
 _IMPORTS = "from zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\n\n"
+_PRICE_LABEL = (
+    '_NO_PRICE = "{no_price}"\n\n\n'
+    "def {name}(cents: int, currency: str) -> str:\n"
+    '    return f"{{cents // 100}}.{{cents % 100:02d}} {{currency.upper()}}" if cents else _NO_PRICE\n'
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +57,13 @@ class _Helper:
     path: Path
     name: str
     line: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Repeated:
+    helper: _Helper
+    severity: DiagnosticSeverity = Severity.ERROR
+    advice: str = "keep one implementation and import it."
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,7 +190,8 @@ class DuplicateModuleHelper(ProjectRule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only undecorated module-level functions and static methods of module-level classes with at least three executable statements are compared. Methods, nested functions and other decorated functions are skipped.",
+            "Only undecorated module-level functions and static methods of module-level classes are compared. Methods, nested functions and other decorated functions are skipped.",
+            "Copies of three or more executable statements are errors. A shorter copy is a warning, and only when both helpers have the same name (leading underscores aside), the body has at least 16 syntax nodes and every name in it stands for the same import, builtin or module constant. One literal constant may differ, because the shared helper can take it as a parameter. A short helper that uses a function or class of its own module is not compared.",
             "Bodies are compared after renaming parameters and local names in order of first use and dropping annotations, docstrings and the function name. Constants, attribute names and called names must match exactly, so a copy that changed one literal is not reported.",
             "Both copies must be production sources in the analysed project; tests, test support, stubs and generated files are neither reported nor used as evidence. Without a project index there is no second module and nothing is reported. Every copy is reported, and there is no automatic fix.",
             "Copies in two packages of one repository are ignored when nothing links the packages: their manifests are static, reach neither each other nor a shared repository package through runtime, optional or group dependencies, and neither package imports the other. If any pyproject.toml of the repository has neither a readable [project] table nor a uv workspace table, the copies are reported.",
@@ -204,6 +219,30 @@ class DuplicateModuleHelper(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "copied-price-label": RuleExample(
+                title="Two modules carry the same one-line label",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/invoices.py": _PRICE_LABEL.format(name="_price_label", no_price="free"),
+                    "app/receipts.py": _PRICE_LABEL.format(name="price_label", no_price="free"),
+                },
+                focus_path="app/receipts.py",
+                expected_count=1,
+                public=True,
+                scenario="short",
+            ),
+            "imported-price-label": RuleExample(
+                title="One module owns the label and the other imports it",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/invoices.py": _PRICE_LABEL.format(name="price_label", no_price="free"),
+                    "app/receipts.py": "from app.invoices import price_label\n",
+                },
+                focus_path="app/receipts.py",
+                expected_count=0,
+                public=True,
+                scenario="short",
+            ),
         },
     )
     description = documentation.summary
@@ -228,15 +267,17 @@ class DuplicateModuleHelper(ProjectRule):
         here = _resolved(context.path)
         findings: list[Diagnostic] = []
         for item in local:
-            other = next(
-                (
-                    helper
-                    for helper in index.copies(item.function, item.shape, current_path=here)
-                    if helper.path != here and not _unrelated(context, project, helper.path)
-                ),
-                None,
+            others = (
+                helper
+                for helper in index.copies(item.function, item.shape, current_path=here)
+                if helper.path != here and not _unrelated(context, project, helper.path)
             )
-            if other is None or context.suppressions.is_suppressed(item.function.lineno, self.code):
+            repeated = (
+                next((_Repeated(other) for other in others), None)
+                if len(item.shape) >= _MINIMUM_STATEMENTS
+                else _short_repeat(project, here, item.function, others)
+            )
+            if repeated is None or context.suppressions.is_suppressed(item.function.lineno, self.code):
                 continue
             findings.append(
                 Diagnostic(
@@ -244,10 +285,10 @@ class DuplicateModuleHelper(ProjectRule):
                     line=item.function.lineno,
                     col=item.function.col_offset + 1,
                     code=self.code,
-                    severity=Severity.ERROR,
+                    severity=repeated.severity,
                     message=(
-                        f"`{item.function.name}` repeats `{other.name}` at {other.path.name}:{other.line}; "
-                        "keep one implementation and import it."
+                        f"`{item.function.name}` repeats `{repeated.helper.name}` at "
+                        f"{repeated.helper.path.name}:{repeated.helper.line}; {repeated.advice}"
                     ),
                 )
             )
@@ -531,6 +572,35 @@ def _record_structural_anchor(
             pass
 
 
+def _short_repeat(
+    project: ProjectIndexSet, here: Path, function: _Function, others: Iterable[_Helper]
+) -> _Repeated | None:
+    if (unit := project.unit(here)) is None:
+        return None
+    names = _free_names(function)
+    for other in others:
+        if (
+            other.name.lstrip("_") != function.name.lstrip("_")
+            or (other_unit := project.unit(other.path)) is None
+            or (found := short_copy(names, unit, other_unit)) is None
+        ):
+            continue
+        advice = (
+            "keep one implementation and import it."
+            if found.differing_constant is None
+            else f"keep one implementation that takes `{found.differing_constant}` as a parameter."
+        )
+        return _Repeated(other, Severity.WARNING, advice)
+    return None
+
+
+def _free_names(function: _Function) -> frozenset[str]:
+    bound = _bound_names(function)
+    defaults = (*function.args.defaults, *(default for default in function.args.kw_defaults if default is not None))
+    nodes = (*_walk_normalized_body(_body(function)), *(node for default in defaults for node in walk_ast(default)))
+    return frozenset(node.id for node in nodes if isinstance(node, ast.Name) and node.id not in bound)
+
+
 def _unrelated(context: PythonFileContext, project: ProjectIndexSet, other: Path) -> bool:
     session = context.session
     return session.nominal_project.proves_unlinked(_resolved(context.path), other, session.first_party, project)
@@ -564,16 +634,20 @@ def _candidates(tree: ast.Module) -> Iterator[_ShapedFunction]:
         match node:
             case ast.FunctionDef(decorator_list=[]) | ast.AsyncFunctionDef(decorator_list=[]):
                 shape = _shape(node)
-                if len(shape) >= _MINIMUM_STATEMENTS:
+                if _is_long_enough(node, shape):
                     yield _ShapedFunction(node, shape)
             case ast.ClassDef(body=body):
                 for member in body:
                     if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef) and _static(member):
                         shape = _shape(member)
-                        if len(shape) >= _MINIMUM_STATEMENTS:
+                        if _is_long_enough(member, shape):
                             yield _ShapedFunction(member, shape)
             case _:
                 pass
+
+
+def _is_long_enough(function: _Function, shape: tuple[str, ...]) -> bool:
+    return len(shape) >= _MINIMUM_STATEMENTS or is_substantial(_body(function))
 
 
 def _static(function: _Function) -> bool:
