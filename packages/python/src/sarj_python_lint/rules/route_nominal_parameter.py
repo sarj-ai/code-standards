@@ -1,7 +1,7 @@
 import ast
 from collections import Counter
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, final, override
+from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name
+from sarj_python_lint.rules._closed_helpers import direct_call
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_nominal_rebrand import (
@@ -36,6 +37,8 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import SourceUnit
     from sarj_python_lint.rules.no_nominal_rebrand import _Brand  # pyright: ignore[reportPrivateUsage] -- the resolver returns the shared brand.
+
+    type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 _PATH: Final = "app/shipments.py"
@@ -193,7 +196,35 @@ async def show_shipment(shipment_id: Annotated[ValidatedShipmentId, Path()]) -> 
 async def cancel_shipment(shipment_id: Annotated[ValidatedShipmentId, Path()]) -> None:
     cancel(shipment_id)
 """
+_HELPER: Final = """\
+from typing import Annotated, NewType
+from uuid import UUID
+
+from fastapi import APIRouter, Path
+
+ShipmentId = NewType("ShipmentId", str)
+
+router = APIRouter()
+
+
+def find(shipment_id: ShipmentId) -> None: ...
+
+
+def readable(shipment_id: UUID) -> None:
+    return find(ShipmentId(str(shipment_id)))
+
+
+@router.get("/shipments/{shipment_id}")
+async def show_shipment(shipment_id: Annotated[UUID, Path()]) -> None:
+    readable(shipment_id)
+
+
+@router.post("/shipments/{shipment_id}/cancel")
+async def cancel_shipment(shipment_id: Annotated[UUID, Path()]) -> None:
+    readable(shipment_id)
+"""
 _MAX_ALIAS_DEPTH: Final = 4
+_FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
 _BUILTIN_CARRIERS: Final = frozenset({"str", "int"})
 _BUILTINS: Final = frozenset({"builtins"})
 _UUID: Final = frozenset({"uuid"})
@@ -212,6 +243,7 @@ class _Wrap:
     call: ast.Call
     brand: _Brand
     rendered: bool
+    helper: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,6 +254,18 @@ class _Wrapped:
     brand: _Brand
     wraps: tuple[ast.Call, ...]
     rendered: bool
+    helper: str | None
+
+
+class _Callee(NamedTuple):
+    function: _Function
+    receivers: int
+
+
+class _Handover(NamedTuple):
+    call: ast.Call
+    helper: _Function
+    parameter: str
 
 
 @final
@@ -262,8 +306,13 @@ class PreferNominalRouteParameter(ProjectRule):
             ),
             (
                 "Warns on a `UUID` parameter whose every read is `ShipmentId(str(shipment_id))`, when two or more route "
-                "parameters in the module render into the same `NewType` over `str`. A single conversion, and one hidden "
-                "in a helper, are not reported. This shape has no fix, because the shared type needs a validator."
+                "parameters in the module render into the same `NewType` over `str`. A single conversion is not reported. "
+                "This shape has no fix, because the shared type needs a validator."
+            ),
+            (
+                "A read may also hand the `UUID` to a function of the same module, a nested function or a method of the "
+                "same class whose every read of it is that conversion. A helper from another module, a decorated one "
+                "and one that also uses the `UUID` itself are not followed."
             ),
             (
                 "The fix needs the carrier written in the signature, no default value, only route decorators, a handler "
@@ -314,6 +363,15 @@ class PreferNominalRouteParameter(ProjectRule):
                 focus_path=_PATH,
                 expected_count=2,
                 public=True,
+                scenario="uuid-rendering",
+            ),
+            "repeated-rendering-in-helper": RuleExample(
+                title="Two routes pass a UUID parameter to a helper that renders it into a string ID",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _HELPER},
+                focus_path=_PATH,
+                expected_count=2,
+                public=False,
                 scenario="uuid-rendering",
             ),
             "shared-validated-id": RuleExample(
@@ -391,6 +449,12 @@ def _reportable(found: Sequence[_Wrapped]) -> list[_Wrapped]:
 
 def _message(item: _Wrapped) -> str:
     nominal = item.brand.declaration.id
+    if item.helper is not None:
+        return (
+            f"Route parameter `{item.parameter.arg}` is a `UUID` that `{item.helper}` only uses as `{nominal}(str(...))`, "
+            f"and another route parameter here repeats that; share one `Annotated[{nominal}, AfterValidator(...)]` that "
+            f"still checks the UUID, and drop the conversion behind `{item.helper}`."
+        )
     if item.rendered:
         return (
             f"Route parameter `{item.parameter.arg}` is a `UUID` that is only used as `{nominal}(str(...))`, and another "
@@ -416,15 +480,99 @@ def _wrapped(
         return None
     if (carrier := _carrier(contracts, parameter.annotation, unit, 0)) is None:
         return None
-    wraps: list[_Wrap] = []
-    for use in _reads(function, parameter.arg):
-        if (wrap := _wrap(context, bindings, carrier, use)) is None:
-            return None
-        wraps.append(wrap)
-    if not wraps or any(wrap.brand.declaration is not wraps[0].brand.declaration for wrap in wraps):
+    wraps = _agreeing_wraps(context, bindings, carrier, parameter.arg, (function,))
+    if not wraps:
         return None
     calls = tuple(wrap.call for wrap in wraps)
-    return _Wrapped(function, parameter, carrier, wraps[0].brand, calls, wraps[0].rendered)
+    helper = next((wrap.helper for wrap in wraps if wrap.helper is not None), None)
+    return _Wrapped(function, parameter, carrier, wraps[0].brand, calls, wraps[0].rendered, helper)
+
+
+def _agreeing_wraps(
+    context: PythonFileContext,
+    bindings: _NominalBindings,
+    carrier: _Carrier,
+    name: str,
+    followed: tuple[_Function, ...],
+) -> list[_Wrap]:
+    wraps: list[_Wrap] = []
+    for use in _reads(followed[-1], name):
+        wrap = _wrap(context, bindings, carrier, use) or _helper_wrap(context, bindings, carrier, use, followed)
+        if wrap is None or (wraps and wrap.brand.declaration is not wraps[0].brand.declaration):
+            return []
+        wraps.append(wrap)
+    return wraps
+
+
+def _helper_wrap(
+    context: PythonFileContext,
+    bindings: _NominalBindings,
+    carrier: _Carrier,
+    use: ast.Name,
+    followed: tuple[_Function, ...],
+) -> _Wrap | None:
+    if (
+        carrier.name != "uuid.UUID"
+        or (handover := _handover(context, bindings, use)) is None
+        or handover.helper in followed
+    ):
+        return None
+    wraps = _agreeing_wraps(context, bindings, carrier, handover.parameter, (*followed, handover.helper))
+    if not wraps or not all(wrap.rendered for wrap in wraps):
+        return None
+    return _Wrap(handover.call, wraps[0].brand, rendered=True, helper=handover.helper.name)
+
+
+def _handover(context: PythonFileContext, bindings: _NominalBindings, use: ast.Name) -> _Handover | None:
+    parent = context.parents.get(use)
+    call = context.parents.get(parent) if isinstance(parent, ast.keyword) else parent
+    if (
+        not isinstance(call, ast.Call)
+        or not isinstance(call.func, ast.Name | ast.Attribute)
+        or direct_call(call.func, context) is None
+        or (callee := _local_function(context, bindings, call.func)) is None
+        or not all(map(_route_decorator, callee.function.decorator_list))
+    ):
+        return None
+    helper = callee.function
+    positional = [*helper.args.posonlyargs, *helper.args.args][callee.receivers :]
+    slots = [
+        *(slot for slot, value in zip(positional, call.args, strict=False) if value is use),
+        *(
+            slot
+            for slot in (*helper.args.args, *helper.args.kwonlyargs)
+            if isinstance(parent, ast.keyword) and slot.arg == parent.arg
+        ),
+    ]
+    return _Handover(call, helper, slots[0].arg) if len(slots) == 1 else None
+
+
+def _local_function(
+    context: PythonFileContext, bindings: _NominalBindings, callee: ast.Name | ast.Attribute
+) -> _Callee | None:
+    provenance = bindings.origins.provenance
+    match callee:
+        case ast.Name(id=name):
+            function = provenance.runtime_binding(name, callee)
+            return _Callee(function, 0) if isinstance(function, _FUNCTIONS) else None
+        case ast.Attribute(value=ast.Name(id=receiver) as owner, attr=name):
+            instance = provenance.runtime_binding(receiver, owner)
+        case _:
+            return None
+    arguments = context.parents.get(instance) if isinstance(instance, ast.arg) else None
+    method = context.parents.get(arguments) if isinstance(arguments, ast.arguments) else None
+    declaring = context.parents.get(method) if isinstance(method, _FUNCTIONS) else None
+    if (
+        not isinstance(arguments, ast.arguments)
+        or not isinstance(declaring, ast.ClassDef)
+        or [*arguments.posonlyargs, *arguments.args][:1] != [instance]
+    ):
+        return None
+    match provenance.bindings.get(declaring, {}).get(name):
+        case [ast.FunctionDef() | ast.AsyncFunctionDef() as function]:
+            return _Callee(function, 1)
+        case _:
+            return None
 
 
 def _wrap(context: PythonFileContext, bindings: _NominalBindings, carrier: _Carrier, use: ast.Name) -> _Wrap | None:
