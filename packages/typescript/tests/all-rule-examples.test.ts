@@ -177,14 +177,17 @@ function queryExample() {
     return {
       QueryClient,
       queryOptions: (options: unknown) => options,
-      useQuery(options: { queryKey: unknown[]; enabled?: boolean; queryFn: () => Promise<unknown> }, owner: unknown) {
+      useQuery(options: { queryKey: unknown[]; enabled?: boolean; throwOnError?: boolean; queryFn: () => Promise<unknown> }, owner: unknown) {
         expect(owner).toBeInstanceOf(QueryClient);
         expect(owner).toBe(client);
         expect(options).toMatchObject({
           gcTime: 0, staleTime: Infinity, retry: false, networkMode: "always",
           refetchOnReconnect: false, refetchOnWindowFocus: false,
         });
-        if (options.queryKey[0] === "approval") expect(options.enabled).toBe(keys.length > 0);
+        if (options.queryKey[0] === "approval") {
+          expect(options.enabled).toBe(keys.length > 0);
+          expect(options.throwOnError ?? false).toBe(false);
+        }
         if (options.enabled) read = options.queryFn;
         keys.push(options.queryKey);
         return result;
@@ -244,4 +247,27 @@ it("no-server-data-in-handler checks each opening and requires a positive verdic
   await expect(check({ error: "Unavailable" })).rejects.toThrow("Check unavailable");
   await expect(check(false)).resolves.toBe(false);
   await expect(check(true)).resolves.toBe(true);
+});
+
+it.each([false, true])("no-server-data-in-handler passes navigation signals to the router (required = %s)", async (required) => {
+  const { globals, check } = queryExample();
+  const source = focusSource("no-server-data-in-handler", "query-for-the-selection");
+  const redirect = new Error("Redirect");
+  const rethrowNavigation = (error: unknown) => {
+    if (error === redirect) throw redirect;
+  };
+  const scope = { ...globals, required, rethrowNavigation };
+  expect(execute(source, `
+    useReview(required, rethrowNavigation).open("a");
+    useReview(required, rethrowNavigation);
+  `, scope)).toMatchObject({ disabled: true, warning: null });
+  await expect(check(Promise.reject(redirect))).rejects.toBe(redirect);
+  expect(execute(source, `
+    Object.assign(result, { isPending: false, isError: true, error: redirect });
+    try { useReview(required, rethrowNavigation); } catch (error) { error; }
+  `, { ...scope, redirect })).toBe(redirect);
+  expect(execute(source, `
+    Object.assign(result, { isPending: false, isError: true, error: new Error("Offline") });
+    useReview(required, rethrowNavigation);
+  `, scope)).toMatchObject({ disabled: required, warning: "Check unavailable" });
 });

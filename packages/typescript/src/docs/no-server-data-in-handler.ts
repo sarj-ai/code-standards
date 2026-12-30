@@ -12,7 +12,7 @@ export const NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION = {
   rationale:
     "A click handler that reads server data into state needs to track loading, errors and request order. Without an ordering guard a late answer can replace the current one.",
   remediation:
-    "Keep the handler if callers await completion or failure. Otherwise store the selection and give `useQuery` a serializable `queryKey` covering all inputs. Use `enabled` to control reads. Guard the output separately if cached data must be hidden. For a fresh check on every opening, increment an opening number in the key, even for the same id. Scope that counter to a private client. Neither `staleTime: 0` nor `gcTime: 0` separates active requests. For one attempt per opening, turn off retries and background refresh. Block while checking. If the read resolves with an error object, throw in `queryFn` so the query reports failure. On advisory failure, show a warning and let the user continue. For a required check, wait for explicit approval from the current request and enforce it on the server. After a write, invalidate affected shared queries. For independent requests per click, consider a mutation.",
+    "Keep the handler if callers await completion or failure. Only the currently observed query reaches render, so keep the handler when failures from superseded requests must still propagate. Otherwise store the selection and give `useQuery` a serializable `queryKey` covering all inputs. Use `enabled` to control reads. Guard the output separately if cached data must be hidden. For a fresh check on every opening, increment an opening number in the key, even for the same id. Scope that counter to a private client. Neither `staleTime: 0` nor `gcTime: 0` separates active requests. For one attempt per opening, turn off retries and background refresh. Block while checking. If the read resolves with an error object, throw in `queryFn` so the query reports failure. In Next.js, pass `unstable_rethrow` from `next/navigation` to `useReview` so redirects and `notFound()` reach the router during render before you handle ordinary failures. On advisory failure, show a warning and let the user continue. For a required check, wait for explicit approval from the current request and enforce it on the server. After a write, invalidate affected shared queries. For independent requests per click, consider a mutation.",
   category: "correctness",
   limitations: [
     "Which calls count as a server read is the same as in `no-server-data-in-effect`: the name starts with `get`, `list`, `load` or the like, and the function comes from another module of the project or from a prop.",
@@ -81,7 +81,7 @@ import { useState } from "react";
 
 import { getApproval } from "./approval-actions";
 
-export function useReview(required: boolean) {
+export function useReview(required: boolean, rethrowNavigation?: (error: unknown) => void) {
   const [client] = useState(() => new QueryClient());
   const [selection, select] = useState({ id: "", opening: 0 });
   const open = (id: string) => select((last) => ({ id, opening: last.opening + 1 }));
@@ -101,6 +101,7 @@ export function useReview(required: boolean) {
     retry: false,
     staleTime: Infinity,
   }), client);
+  if (check.isError) rethrowNavigation?.(check.error);
   return {
     open,
     disabled: check.isPending || check.isFetching || (required && !(check.isSuccess && check.data)),
