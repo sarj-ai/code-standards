@@ -33533,8 +33533,23 @@
       "optionsSchemaSource": null
     },
     "python:no-repeated-structured-string-literal": {
-      "sourceSha256": "1ed7e8c248c5abc62d75a22931f077b3c649025e67dfdb87a5f20eaf8169e088",
+      "sourceSha256": "f8cab336c78a2d749db389845558edb968f154d80cfb071fb7712bbd3bc6fac5",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "class Orders:\n    def get(self, cursor, order_id, shop_id):\n        cursor.execute(\n            \"SELECT state, total FROM orders WHERE id = %s AND shop_id = %s\",\n            (order_id, shop_id),\n        )\n        return cursor.fetchone()\n\n    def cancel(self, cursor, order_id, shop_id):\n        cursor.execute(\n            \"UPDATE orders SET state = 'cancelled' WHERE id = %s\", (order_id,)\n        )\n        return self.get(cursor, order_id, shop_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "one-method-owns-the-query",
+          "outcome": "accept",
+          "scenarioId": "spacing",
+          "title": "One method owns the query and the other calls it"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -33587,6 +33602,21 @@
           "outcome": "reject",
           "scenarioId": "modules",
           "title": "Two modules write the same row lock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "class Orders:\n    def get(self, cursor, order_id, shop_id):\n        cursor.execute(\n            \"SELECT state, total FROM orders WHERE id = %s AND shop_id = %s\",\n            (order_id, shop_id),\n        )\n        return cursor.fetchone()\n\n    def cancel(self, cursor, order_id, shop_id):\n        cursor.execute(\n            \"UPDATE orders SET state = 'cancelled' WHERE id = %s\", (order_id,)\n        )\n        cursor.execute(\n            \"\"\"\n            SELECT state, total FROM orders\n            WHERE id = %s AND shop_id = %s\n        \"\"\",\n            (order_id, shop_id),\n        )\n        return cursor.fetchone()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "repeated-sql-with-other-spacing",
+          "outcome": "reject",
+          "scenarioId": "spacing",
+          "title": "Two methods write the same query with other line breaks"
         },
         {
           "expectedCount": 0,

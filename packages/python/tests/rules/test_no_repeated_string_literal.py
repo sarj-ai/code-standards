@@ -947,3 +947,87 @@ def test_repeats_within_a_module_keep_their_own_finding(project: Path) -> None:
         (2, Severity.WARNING),
         (6, Severity.ERROR),
     ]
+
+
+def _two_queries(first: str, second: str) -> str:
+    return _query(first) + "\n\n" + _query(second).replace("run", "again")
+
+
+_COLUMNS_TEMPLATE = "SELECT {columns} FROM orders WHERE id = %s AND shop_id = %s"
+_SPACED_TEMPLATE = _COLUMNS_TEMPLATE.replace(" FROM", "\n    FROM")
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(
+            repr(_LOCK), f'"""\n    {_LOCK.replace(" FROM", chr(10) + "    FROM")};\n    """', id="line-breaks"
+        ),
+        pytest.param(repr(_LOCK), repr(_LOCK.replace("id = %s", "id = %(order)s", 1)), id="named-value"),
+        pytest.param(repr(_LOCK), repr(_LOCK.replace(" FROM", " /* the order */ FROM")), id="comment"),
+        pytest.param(
+            repr(_LOCK),
+            't"SELECT state, total FROM orders WHERE id = {order} AND shop_id = {shop} FOR UPDATE"',
+            id="t-string",
+        ),
+        pytest.param(
+            f"SQL({_COLUMNS_TEMPLATE!r}).format(columns=_COLUMNS)",
+            f"SQL({_SPACED_TEMPLATE!r}).format(columns=_COLUMNS)",
+            id="format-template-with-equal-arguments",
+        ),
+    ],
+)
+def test_warns_when_a_second_function_writes_the_statement_another_way(first: str, second: str) -> None:
+    [found] = _check(_two_queries(first, second))
+    assert (found.line, found.severity) == (6, Severity.WARNING)
+    assert "is already written at line 2" in found.message
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(repr(_LOCK), repr(_LOCK.replace(" FOR UPDATE", "  FOR SHARE")), id="other-lock"),
+        pytest.param(repr(_LOCK), repr(_LOCK.replace(" FOR UPDATE", " ")), id="one-reads-without-the-lock"),
+        pytest.param(repr(_LOCK), repr(_LOCK.replace("shop_id = %s", "shop_id  = 7")), id="fixed-value"),
+        pytest.param(
+            f"SQL({_COLUMNS_TEMPLATE!r}).format(columns=_COLUMNS)",
+            f"SQL({_SPACED_TEMPLATE!r}).format(columns=_SUMMARY_COLUMNS)",
+            id="format-template-with-other-arguments",
+        ),
+        pytest.param(repr(_COLUMNS_TEMPLATE), repr(_SPACED_TEMPLATE), id="template-filled-elsewhere"),
+        pytest.param(
+            't"SELECT {columns:q} FROM orders WHERE id = {order} AND shop_id = {shop} FOR UPDATE"',
+            't"SELECT {columns:q}  FROM orders WHERE id = {order} AND shop_id = {shop} FOR UPDATE"',
+            id="t-string-that-inserts-sql",
+        ),
+        pytest.param(f"f{_LOCK!r}", f"f{_LOCK.replace(' FROM', '  FROM')!r}", id="f-string"),
+        pytest.param(
+            repr("SELECT total FROM orders WHERE id = %s"),
+            repr("SELECT total  FROM orders WHERE id = %s"),
+            id="one-column-by-one-key",
+        ),
+    ],
+)
+def test_ignores_statements_in_one_module_that_differ_or_are_not_whole(first: str, second: str) -> None:
+    assert _check(_two_queries(first, second)) == []
+
+
+def test_warns_when_a_function_writes_a_constant_again() -> None:
+    [found] = _check(f"LOCK_ORDER = {_LOCK!r}\n\n\n" + _query(repr(_LOCK.replace(" FROM", "  FROM"))))
+    assert (found.line, found.severity) == (5, Severity.WARNING)
+
+
+def test_one_function_and_the_constants_may_repeat_a_statement() -> None:
+    spaced = _LOCK.replace(" FROM", "  FROM")
+    assert _check(f"def run(cursor):\n    cursor.execute({_LOCK!r})\n    cursor.execute({spaced!r})\n") == []
+    assert _check(f"LOCK_ORDER = {_LOCK!r}\nLOCK_REFUND = {spaced!r}\n") == []
+
+
+def test_an_exact_copy_is_reported_once_beside_one_with_other_spacing() -> None:
+    source = _two_queries(repr(_LOCK), repr(_LOCK)) + "\n\n" + _query(repr(_LOCK.replace(" FROM", "  FROM")))
+    assert [(found.line, found.severity) for found in _check(source)] == [(6, Severity.ERROR), (10, Severity.WARNING)]
+
+
+def test_a_scripts_directory_may_write_a_statement_another_way() -> None:
+    source = _two_queries(repr(_LOCK), repr(_LOCK.replace(" FROM", "  FROM")))
+    assert _check(source, "scripts/seed_orders.py") == []

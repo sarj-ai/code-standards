@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
+_MIN_COPIES: Final = 2
 _MIN_WORDS: Final = 9
 _VERBS: Final = r"(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|WITH)\s"
 _STATEMENT: Final = re.compile(r"INSERT INTO |DELETE FROM |(?:SELECT|UPDATE|WITH) .*\b(?:FROM|INTO|SET) ", re.DOTALL)
@@ -54,6 +55,14 @@ class RepeatedStatement(NamedTuple):
 class _Statement(NamedTuple):
     node: ast.expr
     text: str
+    scope: ast.AST | None
+    inserted: str
+
+
+class _Visit(NamedTuple):
+    node: ast.AST
+    scope: ast.AST | None
+    inserted: str
 
 
 class _Lines(NamedTuple):
@@ -89,13 +98,27 @@ class _Statements:
 _PROJECTS: WeakKeyDictionary[ProjectIndexSet, _Statements] = WeakKeyDictionary()
 
 
+def statements_written_again(context: PythonFileContext) -> Iterator[RepeatedStatement]:
+    if (
+        context.tree is None
+        or not is_reusable_module(context.path)
+        or len(_VERB_TEXT.findall(context.source)) < _MIN_COPIES
+    ):
+        return
+    first: dict[str, _Statement] = {}
+    for statement in _statements(context.tree):
+        earlier = first.setdefault(statement.text + statement.inserted, statement)
+        if statement.scope is not None and statement.scope is not earlier.scope:
+            yield RepeatedStatement(statement.node, statement.text, context.path, earlier.node.lineno)
+
+
 def statements_in_other_modules(context: PythonFileContext, project: ProjectIndexSet) -> Iterator[RepeatedStatement]:
     if context.tree is None or not is_reusable_module(context.path):
         return
     here = context.path.resolve()
     seen: set[str] = set()
-    for node, text in _statements(context.tree):
-        if text in seen:
+    for node, text, _scope, inserted in _statements(context.tree):
+        if inserted or text in seen:
             continue
         seen.add(text)
         if (statements := _PROJECTS.get(project)) is None:
@@ -119,24 +142,46 @@ def is_reusable_module(path: Path) -> bool:
 
 def _first_lines(tree: ast.Module) -> Mapping[str, int]:
     lines: dict[str, int] = {}
-    for node, text in _statements(tree):
-        lines.setdefault(text, node.lineno)
+    for node, text, _scope, inserted in _statements(tree):
+        if not inserted:
+            lines.setdefault(text, node.lineno)
     return lines
 
 
 def _statements(tree: ast.Module) -> Iterator[_Statement]:
-    pending: list[ast.AST] = [tree]
+    pending = [_Visit(tree, scope=None, inserted="")]
     while pending:
-        match node := pending.pop():
-            case ast.Constant(value=str()) | ast.TemplateStr():
-                if (text := _normalized(node)) is not None:
-                    yield _Statement(node, text)
-            case ast.Expr(value=ast.Constant()) | ast.JoinedStr():
-                pass
-            case ast.BinOp():
-                pending.extend(side for side in (node.right, node.left) if not _is_text(side))
-            case _:
-                pending.extend(reversed(children(node)))
+        visit = pending.pop()
+        if isinstance(visit.node, ast.Constant | ast.TemplateStr):
+            if (statement := _statement(visit.node, visit)) is not None:
+                yield statement
+        else:
+            pending.extend(reversed(_inside(visit)))
+
+
+def _statement(node: ast.expr, visit: _Visit) -> _Statement | None:
+    if (text := _normalized(node)) is None:
+        return None
+    if "{" not in _QUOTED.sub("", text):
+        return _Statement(node, text, visit.scope, inserted="")
+    return _Statement(node, text, visit.scope, visit.inserted) if visit.inserted else None
+
+
+def _inside(visit: _Visit) -> Sequence[_Visit]:
+    node, scope, inserted = visit
+    match node:
+        case ast.Expr(value=ast.Constant()) | ast.JoinedStr():
+            return ()
+        case ast.BinOp():
+            return [_Visit(side, scope, "") for side in (node.left, node.right) if not _is_text(side)]
+        case ast.Call(func=ast.Attribute(value=template, attr="format"), args=args, keywords=keywords):
+            arguments = " ".join(ast.dump(part) for part in (*args, *keywords))
+            values = (*args, *(keyword.value for keyword in keywords))
+            return [_Visit(template, scope, arguments), *(_Visit(value, scope, "") for value in values)]
+        case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda():
+            return [_Visit(child, node, "") for child in children(node)]
+        case _:
+            return [_Visit(child, scope, inserted) for child in children(node)]
 
 
 def _is_text(node: ast.expr) -> bool:
@@ -147,11 +192,7 @@ def _normalized(node: ast.expr) -> str | None:
     if (text := sql_string_value(node, interpolation_placeholder=None)) is None:
         return None
     normalized = _LEXEME.sub(_plain, text).strip(" ;")
-    if (
-        _STATEMENT.match(normalized) is None
-        or len(normalized.split()) < _MIN_WORDS
-        or "{" in _QUOTED.sub("", normalized)
-    ):
+    if _STATEMENT.match(normalized) is None or len(normalized.split()) < _MIN_WORDS:
         return None
     return normalized
 
