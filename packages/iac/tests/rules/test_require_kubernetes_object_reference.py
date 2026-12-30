@@ -398,3 +398,71 @@ def test_finds_an_owner_in_another_file_and_skips_overrides() -> None:
     files = {Path("main.tf"): reader, Path("secrets.tf"): owner}
     assert len(_messages(reader, session=TerraformSession(files))) == 1
     assert _messages(reader, session=TerraformSession(files | {Path("x_override.tf"): ""})) == []
+
+
+def test_matches_literal_namespace_locals_across_files() -> None:
+    owner = _typed("kubernetes_secret_v1", "keys", namespace="local.space")
+    reader = _deployment(_KEY_REF)
+    files = {Path("main.tf"): reader, Path("keys.tf"): owner, Path("locals.tf"): 'locals { space = "voice" }'}
+    (message,) = _messages(reader, session=TerraformSession(files))
+    assert "use kubernetes_secret_v1.keys.metadata[0].name" in message
+
+
+def test_matches_a_local_in_a_foreign_gateway_namespace() -> None:
+    edge = _gateway("Gateway", "edge")
+    route = _gateway(
+        "HTTPRoute", "web", spec='parentRefs = [{ name = "edge", namespace = local.space }]', namespace='"other"'
+    )
+    (message,) = _messages('locals { space = "voice" }\n' + edge + route)
+    assert "use kubernetes_manifest.edge.manifest.metadata.name" in message
+
+
+def test_skips_ambiguous_or_computed_namespace_locals(subtests: pytest.Subtests) -> None:
+    owner = _typed("kubernetes_secret_v1", "keys", namespace="local.space")
+    for value in ('"other"', "var.namespace", 'var.on ? "voice" : "other"', "local.space"):
+        with subtests.test(value):
+            assert _messages(f"locals {{ space = {value} }}\n" + owner + _deployment(_KEY_REF)) == []
+    second = _manifest("Secret", "keys")
+    assert _messages('locals { space = "voice" }\n' + owner + second + _deployment(_KEY_REF)) == []
+
+
+def test_requires_known_metadata_for_the_implicit_namespace() -> None:
+    omit = '    namespace = "voice"\n'
+    owner = _typed("kubernetes_secret_v1", "keys").replace(omit, "")
+    reader = _deployment(_KEY_REF).replace(omit, "")
+    assert len(_messages(owner + reader)) == 1
+    dynamic = reader.replace(
+        '  metadata {\n    name      = "api"\n  }',
+        '  dynamic "metadata" {\n    for_each = ["other"]\n    content {\n      name = "api"\n      namespace = metadata.value\n    }\n  }',
+    )
+    assert _messages(owner + dynamic) == []
+    computed = _manifest("Pod", "api", spec='volumes = [{ secret = { secretName = "keys" } }]').replace(
+        'namespace = "voice"', '"${var.field}" = "other"'
+    )
+    assert _messages(owner + computed) == []
+    route = _gateway("HTTPRoute", "web", spec='parentRefs = [{ name = "edge", "${var.field}" = "other" }]')
+    assert _messages(_gateway("Gateway", "edge") + route) == []
+
+
+def test_skips_direct_reverse_dependencies(subtests: pytest.Subtests) -> None:
+    for dependency in (
+        "  depends_on = [kubernetes_deployment_v1.api]\n",
+        "  depends_on = [kubernetes_deployment_v1 . api]\n",
+        '  data = { id = "${kubernetes_deployment_v1.api.metadata[0].name}" }\n',
+        "  data = { id = kubernetes_deployment_v1.api[0].id }\n",
+    ):
+        with subtests.test(dependency):
+            assert _messages(_typed("kubernetes_secret_v1", "keys", extra=dependency) + _deployment(_KEY_REF)) == []
+    account = _typed(
+        "kubernetes_service_account_v1", "runner", extra="  depends_on = [google_service_account_iam_member.bind]\n"
+    )
+    assert _messages(account + _binding("voice/runner")) == []
+
+
+def test_keeps_forward_dependencies_and_similar_addresses() -> None:
+    owner = _typed(
+        "kubernetes_secret_v1",
+        "keys",
+        extra='  depends_on = [kubernetes_deployment_v1.api_v2]\n  data = { id = "kubernetes_deployment_v1.api" }\n',
+    )
+    assert len(_messages(owner + _deployment(_KEY_REF, extra="  depends_on = [kubernetes_secret_v1.keys]\n"))) == 1
