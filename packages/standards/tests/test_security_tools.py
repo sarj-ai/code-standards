@@ -831,7 +831,41 @@ def test_linux_container_errors_include_the_remedy(
     assert remedy in finding.help
 
 
-@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_37"])
+@pytest.mark.parametrize(
+    ("pod", "helper", "severity"),
+    [
+        ("null", "null", Severity.ERROR),
+        ("{type: RuntimeDefault}", "{type: Unconfined}", Severity.ERROR),
+        ("{type: Unconfined}", "null", Severity.ERROR),
+        ("null", "{type: RuntimeDefault}", Severity.WARNING),
+        ("{type: RuntimeDefault}", "null", Severity.WARNING),
+        ("{type: Localhost, localhostProfile: profiles/app.json}", "null", Severity.WARNING),
+        ("null", '{type: "${PROFILE}"}', Severity.WARNING),
+        ('"${PROFILE}"', "null", Severity.WARNING),
+    ],
+)
+def test_cronjob_seccomp_errors_require_an_unprotected_container(
+    tmp_path: Path, pod: str, helper: str, severity: Severity
+) -> None:
+    path = _write(
+        tmp_path / "cron.yaml",
+        "apiVersion: batch/v1\nkind: CronJob\nmetadata: {name: app}\nspec:\n"
+        "  schedule: '@daily'\n  jobTemplate:\n    spec:\n      template:\n        spec:\n"
+        "          restartPolicy: Never\n"
+        f"          securityContext: {{seccompProfile: {pod}}}\n"
+        "          containers:\n            - name: app\n              image: app:1\n"
+        "              securityContext: {seccompProfile: {type: RuntimeDefault}}\n"
+        "          initContainers:\n            - name: helper\n              image: helper:1\n"
+        f"              securityContext: {{seccompProfile: {helper}}}\n",
+    )
+    report = _checkov(path, code="CKV_K8S_31", resource="CronJob.default.app")
+    (finding,) = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
+    assert finding.severity is severity
+    assert finding.help is not None
+    assert "RuntimeDefault" in finding.help
+
+
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_31", "CKV_K8S_37"])
 @pytest.mark.parametrize(
     ("api", "os_name", "restart", "container", "severity"),
     [
@@ -856,7 +890,7 @@ def test_container_errors_require_an_applicable_linux_workload(
     assert finding.severity is severity
 
 
-@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_37"])
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_31", "CKV_K8S_37"])
 def test_ambiguous_job_name_across_api_groups_stays_advisory(tmp_path: Path, code: str) -> None:
     job = _workload().replace("      containers:", "      restartPolicy: Never\n      containers:")
     path = _write(tmp_path / "jobs.yaml", job + "---\n" + _workload("run.googleapis.com/v1"))
@@ -865,7 +899,7 @@ def test_ambiguous_job_name_across_api_groups_stays_advisory(tmp_path: Path, cod
     assert finding.severity is Severity.WARNING
 
 
-@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_37"])
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_31", "CKV_K8S_37"])
 def test_deployment_image_patch_stays_advisory_beside_full_workload(tmp_path: Path, code: str) -> None:
     patch = (
         "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: patch}\nspec:\n"
