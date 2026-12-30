@@ -1,4 +1,5 @@
 import ast
+import builtins
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final, final, override
@@ -15,12 +16,13 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._alias_structures import structure
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -29,6 +31,7 @@ if TYPE_CHECKING:
 
 _MINIMUM_MEMBERS: Final = 2
 _RECORD_FIELDS: Final = 2
+_BUILTIN_NAMES: Final = frozenset(dir(builtins))
 _FULL_PROTOCOL_SCAN_THRESHOLD: Final = 64
 
 
@@ -39,6 +42,14 @@ class _ProtocolIndex:
 
 
 _PROJECT_PROTOCOLS: WeakKeyDictionary[ProjectIndexSet, _ProtocolIndex] = WeakKeyDictionary()
+
+
+@dataclass(frozen=True, slots=True)
+class _PlainProtocol:
+    declared: ast.ClassDef
+    members: frozenset[str]
+    names_a_role: bool
+
 
 _ORIGINAL = """\
 from typing import Protocol
@@ -69,6 +80,25 @@ class _TokenSource(Protocol):
 _DIFFERENT = _COPY.replace(
     "    def refresh(", "    @property\n    def token(self) -> str | None: ...\n\n    def refresh("
 )
+_REPEATED_PART = """\
+from typing import Protocol
+
+from app.orders import Order, OrderId
+
+
+class _OrderReads(Protocol):
+    async def find(self, order_id: OrderId) -> Order | None: ...
+
+
+class OrderApi(Protocol):
+    async def find(self, order_id: OrderId) -> Order | None: ...
+
+    async def cancel(self, order_id: OrderId) -> None: ...
+"""
+_INHERITED_PART = _REPEATED_PART.replace(
+    "class OrderApi(Protocol):\n    async def find(self, order_id: OrderId) -> Order | None: ...\n\n",
+    "class OrderApi(_OrderReads, Protocol):\n",
+)
 _SHARED: Final[Mapping[str, str]] = {
     "pyproject.toml": '[project]\nname = "example"\n',
     "app/__init__.py": '"""Application."""\n',
@@ -82,15 +112,17 @@ class NoDuplicateProtocol(ProjectRule):
     code = "SARJ737"
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Import one shared Protocol instead of redeclaring the same interface in another module.",
+        summary="Reuse one Protocol instead of declaring its members again, in another module or in the same one.",
         rationale=(
             "Two modules that each declare a Protocol with the same name, bases and members describe one interface "
             "twice. A later change to one copy, such as a new member or a narrower signature, silently leaves the "
-            "other behind, and readers cannot tell that both describe the same collaborator."
+            "other behind, and readers cannot tell that both describe the same collaborator. The same happens inside one "
+            "module when a wider Protocol writes out every member of a narrower one."
         ),
         remediation=(
             "Keep one definition in a module both users can import, or annotate with the library type the "
-            "Protocol describes, and delete the copy."
+            "Protocol describes, and delete the copy. In one module, let the wider Protocol inherit the narrower one, "
+            "or delete the narrower one when every caller already passes the wider one."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
@@ -103,6 +135,12 @@ class NoDuplicateProtocol(ProjectRule):
             ),
             "Protocols with two or more annotated fields are left to no-duplicate-record-class.",
             "The definition in the first module by dotted name is treated as the shared one; every other copy is reported.",
+            (
+                "Within one module, a Protocol that repeats every member of another is a warning, whatever the two are "
+                "called. Both must have typing.Protocol as their only base. A narrower Protocol is left alone when it "
+                "has only special methods, such as a callback's __call__, two or more annotated fields, or one member "
+                "too common to name a role: no parameter, and a result of None or a builtin type, such as close()."
+            ),
         ),
         examples={
             "copied-protocol": RuleExample(
@@ -121,27 +159,72 @@ class NoDuplicateProtocol(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "repeated-part": RuleExample(
+                title="A wider Protocol writes out the members of a narrower one",
+                outcome=ExampleOutcome.MATCH,
+                files={**_SHARED, "app/models.py": _REPEATED_PART},
+                focus_path="app/models.py",
+                expected_count=1,
+            ),
+            "inherited-part": RuleExample(
+                title="The wider Protocol inherits the narrower one",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={**_SHARED, "app/models.py": _INHERITED_PART},
+                focus_path="app/models.py",
+                expected_count=0,
+            ),
         },
     )
     description = documentation.summary
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        project = self.project_indexes
-        if (
-            project is None
-            or context.tree is None
-            or not _production(context)
-            or (unit := project.unit(context.path)) is None
-            or unit.module is None
-        ):
+        if context.tree is None or not _production(context):
             return []
         if "Protocol" not in context.source and context.source.isascii():
             return []
         imports = ImportIndex.from_tree(context.tree, module_scope_only=True)
+        return [
+            *self._repeated_from_other_modules(context, context.tree, imports),
+            *self._repeated_in_module(context, context.tree, imports),
+        ]
+
+    def _repeated_in_module(
+        self, context: PythonFileContext, tree: ast.Module, imports: ImportIndex
+    ) -> list[Diagnostic]:
+        plain = [
+            protocol
+            for declared in tree.body
+            if isinstance(declared, ast.ClassDef) and (protocol := _plain_protocol(declared, imports)) is not None
+        ]
+        findings: list[Diagnostic] = []
+        for position, wider in enumerate(plain):
+            narrower = _repeated_by(position, plain)
+            if not narrower or context.suppressions.is_suppressed(wider.declared.lineno, self.code):
+                continue
+            names = " and ".join(f"`{other.declared.name}`" for other in narrower)
+            findings.append(
+                Diagnostic(
+                    context.path,
+                    wider.declared.lineno,
+                    wider.declared.col_offset + 1,
+                    self.code,
+                    f"`{wider.declared.name}` declares every member of {names} again; "
+                    f"inherit {'it' if len(narrower) == 1 else 'them'}, or keep one Protocol.",
+                    severity=Severity.WARNING,
+                )
+            )
+        return findings
+
+    def _repeated_from_other_modules(
+        self, context: PythonFileContext, tree: ast.Module, imports: ImportIndex
+    ) -> list[Diagnostic]:
+        project = self.project_indexes
+        if project is None or (unit := project.unit(context.path)) is None or unit.module is None:
+            return []
         local = [
             (declared, key)
-            for declared in context.tree.body
+            for declared in tree.body
             if isinstance(declared, ast.ClassDef)
             and not context.suppressions.is_suppressed(declared.lineno, self.code)
             and (key := _protocol_key(declared, imports)) is not None
@@ -273,6 +356,66 @@ def _protocol_key(declared: ast.ClassDef, imports: ImportIndex) -> str | None:
         *(_member(statement, imports) for statement in members),
     ]
     return "\n".join(parts)
+
+
+def _plain_protocol(declared: ast.ClassDef, imports: ImportIndex) -> _PlainProtocol | None:
+    if (
+        declared.keywords
+        or declared.type_params
+        or len(declared.bases) != 1
+        or not imports.resolves(declared.bases[0], sources=TYPING_SOURCES, symbol="Protocol")
+    ):
+        return None
+    members = [statement for statement in declared.body if not _docstring(statement)]
+    if not members:
+        return None
+    return _PlainProtocol(
+        declared, frozenset(_member(statement, imports) for statement in members), _names_a_role(members)
+    )
+
+
+def _names_a_role(members: Sequence[ast.stmt]) -> bool:
+    methods = [member for member in members if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef)]
+    if len(members) - len(methods) >= _RECORD_FIELDS or all(_special(method.name) for method in methods):
+        return False
+    return len(members) >= _MINIMUM_MEMBERS or _names_more_than_builtins(methods[0])
+
+
+def _special(name: str) -> bool:
+    return name.startswith("__") and name.endswith("__")
+
+
+def _names_more_than_builtins(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    arguments = method.args
+    if len([*arguments.posonlyargs, *arguments.args]) > 1 or arguments.kwonlyargs or arguments.vararg:
+        return True
+    return method.returns is not None and any(
+        isinstance(node, ast.Attribute) or (isinstance(node, ast.Name) and node.id not in _BUILTIN_NAMES)
+        for node in walk_ast(method.returns)
+    )
+
+
+def _repeated_by(position: int, plain: Sequence[_PlainProtocol]) -> list[_PlainProtocol]:
+    wider = plain[position]
+    return _widest(
+        [
+            other
+            for index, other in enumerate(plain)
+            if other.names_a_role
+            and (other.members < wider.members or (other.members == wider.members and index < position))
+        ]
+    )
+
+
+def _widest(protocols: Sequence[_PlainProtocol]) -> list[_PlainProtocol]:
+    return [
+        protocol
+        for position, protocol in enumerate(protocols)
+        if not any(
+            protocol.members < other.members or (protocol.members == other.members and index < position)
+            for index, other in enumerate(protocols)
+        )
+    ]
 
 
 def _protocol_base(base: ast.expr, imports: ImportIndex) -> bool:

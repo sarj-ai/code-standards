@@ -541,7 +541,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_duplicate_protocol",
         class_name="NoDuplicateProtocol",
         code="SARJ737",
-        description="Import one shared Protocol instead of redeclaring the same interface in another module.",
+        description="Reuse one Protocol instead of declaring its members again, in another module or in the same one.",
         aliases=(),
         enabled_by_default=True,
     ),

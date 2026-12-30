@@ -27066,7 +27066,7 @@
       "optionsSchemaSource": null
     },
     "python:no-duplicate-protocol": {
-      "sourceSha256": "b9ee9792bc711054b8953dc1a403daccdd0c75abef8636f97f090282da38fb0c",
+      "sourceSha256": "17205d2a87ddfaabbc39dfe3ec63c95f8405d5e4d88e95706931f2ec81096c93",
       "examples": [
         {
           "expectedCount": 1,
