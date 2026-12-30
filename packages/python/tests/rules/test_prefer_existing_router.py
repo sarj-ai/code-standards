@@ -253,11 +253,6 @@ _TOTALS = _include("TotalsRouter().build(settings)")
     [
         pytest.param(_SWITCHED, _main(_INVOICES, _TOTALS), id="check-from-self"),
         pytest.param(
-            _router(_get("/totals", "gate"), head="gate = require('read')\n"),
-            _main(_INVOICES, _TOTALS),
-            id="local-check",
-        ),
-        pytest.param(
             _SWITCHED,
             _main("built = TotalsRouter()", _INVOICES, _include("built.build(settings)")),
             id="router-in-a-variable",
@@ -371,6 +366,78 @@ def test_one_tag_is_not_enough(tmp_path: Path, existing: str, new: str) -> None:
     }
 
     assert _findings(tmp_path, modules) == []
+
+
+_READS = _router(_get("/", "gate"), _get("/{invoice_id}", "gate"), head="gate = require('read')\n")
+
+
+@pytest.mark.parametrize(
+    ("existing", "new", "expected"),
+    [
+        pytest.param(
+            _READS, _router(_get("/totals", "gate"), head="gate = require('totals')\n"), 1, id="same-function"
+        ),
+        pytest.param(_READS, _router(_get("/totals", "gate"), head="gate = customer()\n"), 0, id="another-function"),
+        pytest.param(
+            _READS,
+            _router(
+                "get('/totals', dependencies=[Security(gate), Depends(also)])",
+                head="gate = require('totals')\nalso = customer()\n",
+            ),
+            0,
+            id="one-more-function",
+        ),
+        pytest.param(_READS, _router(_get("/totals", "self.gate")), 1, id="new-check-from-self"),
+        pytest.param(_READS, _router(_get("/totals", "customer(self.enabled)")), 1, id="switch-from-self"),
+        pytest.param(
+            _router(_get("/", "gate"), _get("/{invoice_id}", "self.gate"), head="gate = require('read')\n"),
+            _router(_get("/totals", "gate"), head="gate = customer()\n"),
+            1,
+            id="existing-check-from-self",
+        ),
+        pytest.param(
+            _READS,
+            _router(_get("/totals", "gate"), head="gate = customer()\ngate = require('totals')\n"),
+            1,
+            id="assigned-twice",
+        ),
+        pytest.param(
+            _READS,
+            _router(_get("/totals", "gate"), head="def customer():\n    pass\n\n\ngate = customer()\n"),
+            1,
+            id="function-of-this-module",
+        ),
+        pytest.param(
+            _READS, _router(_get("/totals", "gate"), head="gate = other()\nother = gate()\n"), 1, id="names-in-a-circle"
+        ),
+    ],
+)
+def test_one_tag_does_not_join_routes_whose_checks_are_known_to_differ(
+    tmp_path: Path, existing: str, new: str, expected: int
+) -> None:
+    modules = {
+        "app/routers/invoices.py": existing,
+        "app/routers/totals.py": new,
+        "app/main.py": _main(_INVOICES, _TOTALS),
+    }
+
+    assert len(_findings(tmp_path, modules)) == expected
+
+
+def test_a_check_in_an_imported_annotation_of_the_existing_router_is_unknown(tmp_path: Path) -> None:
+    alias = "from typing import Annotated\nfrom fastapi import Depends\nCustomer = Annotated[str, Depends(customer)]\n"
+    modules = {
+        "app/access.py": f"{_ACCESS}{alias}",
+        "app/routers/invoices.py": _router(
+            "get('/') -> user: Customer",
+            "get('/{invoice_id}') -> user: Customer",
+            head="from app.access import Customer\n",
+        ),
+        "app/routers/totals.py": _router(_get("/totals", "gate"), head="gate = customer()\n"),
+        "app/main.py": _main(_INVOICES, _TOTALS),
+    }
+
+    assert _findings(tmp_path, modules) == ["app/routers/totals.py"]
 
 
 def test_one_tag_covers_every_part_of_the_resource(tmp_path: Path) -> None:
