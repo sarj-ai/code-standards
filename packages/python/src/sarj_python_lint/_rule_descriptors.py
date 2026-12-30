@@ -15,6 +15,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-copied-column-list"),
+        module="sarj_python_lint.rules.no_copied_column_list",
+        class_name="NoCopiedColumnList",
+        code="SARJ833",
+        description="Write the list of columns that several queries return once.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-copied-time-condition"),
         module="sarj_python_lint.rules.no_copied_time_condition",
         class_name="NoCopiedTimeCondition",

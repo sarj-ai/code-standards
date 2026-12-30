@@ -25356,6 +25356,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-copied-column-list": {
+      "sourceSha256": "c0a767844c3881327cb815263164ec928be2ac492d877d4b852e948714b482b3",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/job_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass JobStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def get(self, job_id):\n        async with self._pool.connection() as conn:\n            return await conn.execute(\n                \"\"\"\n                SELECT id, name, status, attempts, created_at, updated_at\n                FROM job WHERE id = %s\n                \"\"\",\n                (job_id,),\n            )\n\n    async def finish(self, job_id):\n        async with self._pool.connection() as conn:\n            return await conn.execute(\n                \"\"\"\n                UPDATE job SET status = 'done' WHERE id = %s\n                RETURNING id, name, status, attempts, created_at, updated_at\n                \"\"\",\n                (job_id,),\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/job_store.py",
+          "id": "read-and-update",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two queries spell out the same columns"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/job_store.py",
+              "source": "from psycopg.sql import SQL\nfrom psycopg_pool import AsyncConnectionPool\n\n_FIELDS = SQL(\n    \"job.id, job.name, job.status, job.attempts, job.created_at, job.updated_at\"\n)\n\n\nclass JobStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def get(self, job_id):\n        async with self._pool.connection() as conn:\n            return await conn.execute(\n                t\"SELECT {_FIELDS:q} FROM job WHERE id = {job_id}\"\n            )\n\n    async def finish(self, job_id):\n        async with self._pool.connection() as conn:\n            return await conn.execute(\n                t\"UPDATE job SET status = 'done' WHERE id = {job_id} RETURNING {_FIELDS:q}\"\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/job_store.py",
+          "id": "shared-list",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Both queries use one list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-copied-enum-members": {
       "sourceSha256": "4b6622524326831ba0e0ae5d9c513b108c67f0a7a4d731f8d13146424386db72",
       "examples": [

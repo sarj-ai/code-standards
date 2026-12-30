@@ -1213,6 +1213,14 @@
       "outcome": "Stage SARJ513 at warning severity without autofix. Report only source-proven contradictions; abstain at ambiguous domain or runtime boundaries. Preserve external contracts and intentional refinements. Require exact-head CI before administrative merge."
     },
     {
+      "task": "rule-audit/python/no-copied-column-list",
+      "family": "python",
+      "ruleId": "no-copied-column-list",
+      "state": "pending",
+      "evidence": "On 4,413 Python files of one consumer the rule reports 15 findings in 10 modules, all read and all true: the same row type is filled from the same table, or from a CTE that returns its rows. Seven sampled earlier revisions add 9 modules, all true. Lists of four or five columns and the target columns of INSERT statements were excluded after a text prototype matched them. About 21,400 installed third-party files, few of which hold SQL, yield no findings and no crash.",
+      "outcome": "Ship SARJ833 at WARNING without autofix, for returned lists of at least six columns. Stay silent on different tables, parameters, stars and inserted fragments."
+    },
+    {
       "task": "rule-audit/python/no-copied-enum-members",
       "family": "python",
       "ruleId": "no-copied-enum-members",
