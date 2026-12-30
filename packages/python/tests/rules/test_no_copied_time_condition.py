@@ -294,6 +294,52 @@ def test_subquery_stays_silent_when_it_is_small_different_or_not_certain(subtest
         assert _check(_module(_last("SELECT (LAST) AS a, (LAST) AS b FROM job"), _sql("SELECT id FROM job"))) == []
 
 
+_BARE_COLUMNS = "SELECT state FROM run WHERE owner_id = boss_id AND live AND kind = 'a' ORDER BY id DESC LIMIT 1"
+
+
+def test_reports_a_subquery_whose_bare_columns_have_the_same_possible_tables(subtests: pytest.Subtests) -> None:
+    pairs = {
+        "same-outer-table": ("SELECT id, (LAST) FROM job", "UPDATE job SET state = (LAST) WHERE id = 1"),
+        "inserted-fields": ("SELECT {fields}, (LAST) FROM job", "SELECT id, (LAST) FROM job"),
+        "ctes-see-no-outer-table": (
+            "WITH last AS (LAST) SELECT state FROM last, job",
+            "WITH last AS (LAST) SELECT state FROM last, team",
+        ),
+        "outer-query-reads-the-same-table": (
+            "WITH last AS (LAST) SELECT state FROM last",
+            "SELECT id FROM run WHERE state = (LAST)",
+        ),
+    }
+    for name, (first, second) in pairs.items():
+        with subtests.test(name):
+            diagnostics = _check(_module(_last(first, _BARE_COLUMNS), _last(second, _BARE_COLUMNS)))
+            assert [(item.line, item.code) for item in diagnostics] == [(3, "SARJ830")]
+
+
+def test_subquery_stays_silent_when_a_bare_column_can_belong_to_another_outer_table(subtests: pytest.Subtests) -> None:
+    pairs = {
+        "other-outer-table": ("SELECT id, (LAST) FROM job", "SELECT id, (LAST) FROM team"),
+        "one-more-outer-table": (
+            "SELECT id, (LAST) FROM job",
+            "SELECT id, (LAST) FROM job JOIN team ON team.id = job.team_id",
+        ),
+        "inserted-join": ("SELECT id, (LAST) FROM job {joins}", "SELECT id, (LAST) FROM job"),
+        "only-a-fragment": ("COALESCE((LAST), 'new')", "(LAST) = 'new'"),
+        "query-that-does-not-parse": ("FROM job, LATERAL (LAST) AS last", "SELECT (LAST) FROM job"),
+        "outer-cte": (
+            "WITH job AS (SELECT * FROM a) SELECT id, (LAST) FROM job",
+            "WITH job AS (SELECT * FROM b) SELECT id, (LAST) FROM job",
+        ),
+        "cte-inside-another-query": (
+            "SELECT (WITH last AS (LAST) SELECT state FROM last) FROM job",
+            "SELECT (WITH last AS (LAST) SELECT state FROM last) FROM team",
+        ),
+    }
+    for name, (first, second) in pairs.items():
+        with subtests.test(name):
+            assert _check(_module(_last(first, _BARE_COLUMNS), _last(second, _BARE_COLUMNS))) == []
+
+
 def test_reports_each_later_query_once() -> None:
     query = _sql("SELECT id FROM job WHERE DUE")
 

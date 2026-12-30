@@ -45,6 +45,7 @@ _NAMED_TABLE: Final = re.compile(
 _BRACKET: Final = re.compile(r"""'(?:[^']|'')*'|"[^"]*"|--[^\n]*|/\*.*?\*/|(?P<bracket>[()])""", re.DOTALL)
 _CLOCK_FUNCTIONS: Final = frozenset({"clock_timestamp", "statement_timestamp", "transaction_timestamp"})
 _FORMAT_FIELD: Final = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
+_INSERTED_SQL: Final = "sarj_"
 _UNKNOWN_SQL: Final = "__sarj_unknown_sql__"
 _MIN_COLUMN_USES: Final = 2
 _MIN_EXISTS_COLUMN_USES: Final = 3
@@ -204,8 +205,9 @@ class NoCopiedTimeCondition(Rule):
                 "A subquery is a `SELECT` in parentheses, also in a `WITH`, whose `WHERE` and `ON` clauses hold at least "
                 "three conditions in total. It is compared as text apart from white space, so it is found in a query that "
                 "does not parse because of an inserted fragment. A `str.format` field inside the subquery keeps it silent, "
-                "and so does an outer alias that stands for another table. Two CTEs with the same name count as the same "
-                "table."
+                "and so does an outer alias that stands for another table. A column without a table counts only where both "
+                "queries parse and read the same other tables around the subquery, because it can belong to one of them. "
+                "Two CTEs with the same name count as the same table."
             ),
             (
                 "Two conditions are the same when their parsed SQL is equal after each column is resolved to its "
@@ -337,7 +339,7 @@ def _part_text(part: ast.expr) -> str:
         case ast.Constant(value=str(text)):
             return text
         case ast.Interpolation():
-            source = "sarj_" + ast.unparse(part.value).encode().hex()
+            source = _INSERTED_SQL + ast.unparse(part.value).encode().hex()
             return source if splices_sql(part) else f"%({source})s"
         case _:
             return _UNKNOWN_SQL
@@ -385,12 +387,20 @@ def _described_lookups(statement: exp.Expr) -> Iterator[tuple[str, str]]:
 
 
 def _described_subqueries(text: str) -> dict[str, str]:
+    return {
+        f"subquery {' '.join(subquery.split())} of {_outer_tables(select, text)} {owners}": (
+            f"a subquery on {_listed(table.name.lower() for table in _own_tables(select))}"
+        )
+        for subquery, select in _comparable_subqueries(text).items()
+        for owners in _other_owners_of_bare_columns(select, text)
+    }
+
+
+def _comparable_subqueries(text: str) -> dict[str, exp.Select]:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
 
     return {
-        f"subquery {' '.join(subquery.split())} of {_outer_tables(select, text)}": (
-            f"a subquery on {_listed(table.name.lower() for table in _own_tables(select))}"
-        )
+        subquery: select
         for subquery in _subquery_texts(text)
         if _UNKNOWN_SQL not in subquery and len(_CONDITION_LINK.findall(subquery)) >= _MIN_SUBQUERY_CONDITIONS - 1
         for select in parse_store_sql(subquery)
@@ -398,6 +408,44 @@ def _described_subqueries(text: str) -> dict[str, str]:
         and len(_conditions_of(select)) >= _MIN_SUBQUERY_CONDITIONS
         and _names_every_value(select)
     }
+
+
+def _other_owners_of_bare_columns(select: exp.Select, text: str) -> list[list[str]]:
+    if all(column.table for column in _columns(select)):
+        return [[]]
+    own = {_table_name(table) for table in _own_tables(select)}
+    places = [
+        _surrounding_tables(node) for statement in parse_store_sql(text) for node in statement.walk() if node == select
+    ]
+    return [sorted(tables - own) for tables in places if tables is not None]
+
+
+def _surrounding_tables(select: exp.Expr) -> set[str] | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
+
+    if not isinstance(select.root(), exp.Select | exp.SetOperation | exp.Insert | exp.Update | exp.Delete):
+        return None
+    sources = [source for query in _visible_outer_queries(select) for source in _sources(query)]
+    if any(map(_may_hide_an_inserted_join, sources)):
+        return None
+    tables = [_table_name(source) for source in sources]
+    known = {table for table in tables if table is not None}
+    return None if None in tables else known
+
+
+def _visible_outer_queries(select: exp.Expr) -> Iterator[exp.Expr]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
+
+    node = select
+    while (parent := node.parent) is not None:
+        declares_the_cte = isinstance(node, exp.With)
+        if isinstance(parent, exp.Select | exp.Insert | exp.Update | exp.Delete) and not declares_the_cte:
+            yield parent
+        node = parent
+
+
+def _may_hide_an_inserted_join(source: exp.Expr) -> bool:
+    return _INSERTED_SQL in source.alias
 
 
 def _outer_tables(select: exp.Select, text: str) -> str:
