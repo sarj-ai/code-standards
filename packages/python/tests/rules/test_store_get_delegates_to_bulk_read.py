@@ -804,3 +804,81 @@ def test_passthrough_delegate_proxy_exemption(source: str, expected: int) -> Non
     assert len(findings) == expected
     if expected:
         assert findings[0].severity is Severity.ERROR
+
+
+_ONE = "SELECT {_FIELDS:q} FROM orders WHERE shop_id = {shop_id} AND id = {order_id}"
+_MANY = "SELECT {_FIELDS:q} FROM orders WHERE shop_id = {shop_id} AND id = ANY({order_ids}::uuid[]) ORDER BY id"
+
+
+def _order_store(one: str = _ONE, many: str = _MANY, *, result: str = "Order | None", tail: str = "") -> str:
+    return f"""from psycopg import AsyncConnection
+class OrderStore:
+    def __init__(self, connection: AsyncConnection[Order]) -> None:
+        self.connection = connection
+    async def get_by_order_id(self, shop_id: ShopId, order_id: OrderId) -> {result}:
+        rows = await self.connection.execute(t"{one}")
+        {tail}
+        return await rows.fetchone()
+    async def list_by_order_ids(self, shop_id: ShopId, order_ids: list[OrderId]) -> list[Order]:
+        rows = await self.connection.execute(t"{many}")
+        return await rows.fetchall()
+"""
+
+
+def test_warns_when_differently_named_reads_share_one_query() -> None:
+    [finding] = _check(_order_store())
+    assert finding.line == 5
+    assert finding.severity is Severity.WARNING
+    assert "`OrderStore.get_by_order_id` repeats the `orders` query of `list_by_order_ids`" in finding.message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _order_store(one=_ONE.replace("_FIELDS", "_SUMMARY_FIELDS")),
+        _order_store(one=_ONE.replace("{_FIELDS:q}", "id, total")),
+        _order_store(one=_ONE + " AND deleted_at IS NULL"),
+        _order_store(one=_ONE.replace("FROM orders", "FROM archived_orders")),
+        _order_store(one=_ONE.replace("AND id =", "AND parent_id =")),
+        _order_store(one=_ONE + " ORDER BY created_at DESC"),
+        _order_store(one=_ONE + " LIMIT 1"),
+        _order_store(one=_ONE + " FOR UPDATE"),
+        _order_store(many=_MANY + " LIMIT 10"),
+        _order_store(many=_MANY.replace("ANY({order_ids}::uuid[])", "ANY(ARRAY(SELECT order_id FROM recent_orders))")),
+        _order_store(result="OrderSummary | None"),
+        _order_store(tail='await self.connection.execute("SELECT 1")'),
+        _order_store().replace('t"SELECT {_FIELDS:q}', '"SELECT " + _FIELDS + t"'),
+        _order_store().replace("class OrderStore", "class OrderReader"),
+    ],
+    ids=[
+        "other-fragment",
+        "other-columns",
+        "extra-filter",
+        "other-table",
+        "other-key-column",
+        "newest-row",
+        "row-limit",
+        "row-lock",
+        "limited-list",
+        "keys-from-a-query",
+        "other-row-type",
+        "second-statement",
+        "concatenated-sql",
+        "not-a-store",
+    ],
+)
+def test_differently_named_reads_that_differ_are_not_reported(source: str) -> None:
+    assert _check(source) == []
+
+
+def test_formatted_queries_compare_the_values_put_into_them() -> None:
+    source = _order_store().replace('t"SELECT {_FIELDS:q}', 'SQL("SELECT {fields}').replace("{shop_id}", "%s")
+    source = (
+        source.replace("{order_id}", "%s")
+        .replace("{order_ids}", "%s")
+        .replace("from psycopg ", "from psycopg.sql import SQL\nfrom psycopg ")
+    )
+    same = source.replace('id = %s")', 'id = %s").format(fields=_FIELDS), (shop_id, order_id))')
+    same = same.replace('ORDER BY id")', 'ORDER BY id").format(fields=_FIELDS), (shop_id, order_ids))')
+    assert len(_check(same)) == 1
+    assert _check(same.replace("fields=_FIELDS", "fields=_SUMMARY_FIELDS", 1)) == []

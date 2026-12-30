@@ -44,6 +44,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("no-unobserved-task-exception", "shielded-inline-coroutine"): Severity.WARNING,
     ("no-invalid-pydantic-bypass", "unchecked-mapping-payloads"): Severity.WARNING,
     ("no-discarded-validation-result", "discarded-flag"): Severity.WARNING,
+    ("store-get-delegates-to-bulk-read", "duplicate-named-query"): Severity.WARNING,
     ("prefer-module-level-constant", "pattern-looked-up-in-loop"): Severity.WARNING,
     ("prefer-match-value-dispatch", "finite-format-partition"): Severity.WARNING,
     ("prefer-nominal-id-types", "established-string-domain"): Severity.WARNING,

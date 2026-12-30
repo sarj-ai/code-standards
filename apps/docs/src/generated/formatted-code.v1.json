@@ -45949,8 +45949,23 @@
       "optionsSchemaSource": null
     },
     "python:store-get-delegates-to-bulk-read": {
-      "sourceSha256": "5c0b9437ebdca3bc0049adfae51c20ae1637249a31472a55e0a8b6c0356929cd",
+      "sourceSha256": "70edf0b56ec854e228af5b6a380122d8b91143de6e9f16346339c0c4f49534f2",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/order_store.py",
+              "source": "from psycopg import AsyncConnection\n\n\nclass OrderStore:\n    def __init__(self, connection: AsyncConnection[Order]) -> None:\n        self.connection = connection\n\n    async def get_by_order_id(self, order_id: OrderId) -> Order | None:\n        rows = await self.connection.execute(\n            \"SELECT id, total FROM orders WHERE id = %s\", (order_id,)\n        )\n        return await rows.fetchone()\n\n    async def list_by_order_ids(self, order_ids: list[OrderId]) -> dict[OrderId, Order]:\n        rows = await self.connection.execute(\n            \"SELECT id, total FROM orders WHERE id = ANY(%s)\", (order_ids,)\n        )\n        return {row.id: row async for row in rows}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/order_store.py",
+          "id": "duplicate-named-query",
+          "outcome": "reject",
+          "scenarioId": "named-read",
+          "title": "Do not write the same query again for one key"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -45980,6 +45995,21 @@
           "outcome": "reject",
           "scenarioId": "write",
           "title": "Do not maintain a second singleton mutation path"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/order_store.py",
+              "source": "from psycopg import AsyncConnection\n\n\nclass OrderStore:\n    def __init__(self, connection: AsyncConnection[Order]) -> None:\n        self.connection = connection\n\n    async def get_by_order_id(self, order_id: OrderId) -> Order | None:\n        return (await self.list_by_order_ids([order_id])).get(order_id)\n\n    async def list_by_order_ids(self, order_ids: list[OrderId]) -> dict[OrderId, Order]:\n        rows = await self.connection.execute(\n            \"SELECT id, total FROM orders WHERE id = ANY(%s)\", (order_ids,)\n        )\n        return {row.id: row async for row in rows}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/order_store.py",
+          "id": "named-query-delegates",
+          "outcome": "accept",
+          "scenarioId": "named-read",
+          "title": "Read one key through the list query"
         },
         {
           "expectedCount": 0,
