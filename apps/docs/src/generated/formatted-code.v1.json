@@ -30269,7 +30269,7 @@
       "optionsSchemaSource": null
     },
     "python:no-length-assert-before-unpacking": {
-      "sourceSha256": "234391719cb786d2c0282feffbf434fbcaf527577add51f47eef02779a5f8b92",
+      "sourceSha256": "e76421ed89ec810206a310f8ca8e3cee9c7c0695ad3c0ebb36c4e34ecc5dccd6",
       "examples": [
         {
           "expectedCount": 0,

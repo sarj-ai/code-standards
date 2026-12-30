@@ -2163,3 +2163,129 @@ def test_lookup(found):
     [finding] = _analyze(tmp_path, source)
     assert "[match] = found" in apply_fixes(source, finding.fixes)
     assert "context manager" not in finding.format()
+
+
+_UNITTEST_SEARCH: Final = """\
+from unittest import TestCase
+
+
+class TestSearch(TestCase):
+    def test_only_match(self):
+        found = [row for row in search() if row.matches]
+        self.assertEqual(len(found), 1)
+        match = found[0]
+        self.assertEqual(match.title, "tea")
+"""
+
+
+@pytest.mark.parametrize(
+    ("suite", "base", "target"),
+    [
+        ("from unittest import TestCase", "TestCase", "match"),
+        ("from ..shared import ReportSuite as TestCase", "TestCase", "found"),
+        ("import unittest", "unittest.TestCase", "match"),
+        ("from unittest import TestCase", "TestCase", "\N{FULLWIDTH LATIN SMALL LETTER I}f"),
+    ],
+)
+def test_warns_without_rewriting_unittest_singleton(tmp_path: Path, suite: str, base: str, target: str) -> None:
+    source = (
+        _UNITTEST_SEARCH.replace("from unittest import TestCase", suite)
+        .replace("(TestCase)", f"({base})")
+        .replace("match =", f"{target} =")
+        .replace("match.title", f"{target}.title")
+    )
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.line, finding.col, finding.severity, finding.fixes) == (7, 9, Severity.WARNING, ())
+    assert finding.message == (
+        f"write `[{target}] = found` if len and assertEqual behave normally without side effects "
+        "on lookup or call, and a wrong size may raise ValueError"
+    )
+    unpacked = source.replace(f"self.assertEqual(len(found), 1)\n        {target} = found[0]", f"[{target}] = found")
+    assert _analyze(tmp_path, unpacked) == []
+
+
+@pytest.mark.parametrize(
+    ("original", "changed"),
+    [
+        ("[row for row in search() if row.matches]", "{0: search()}"),
+        ("[row for row in search() if row.matches]", "search()"),
+        ("found = [row", "unrelated = [row"),
+        ("len(found)", "len(other)"),
+        ("len(found)", "len(found, other)"),
+        ("len(found), 1", "len(found), True"),
+        ("len(found), 1", "len(found), 2"),
+        ("len(found), 1", "len(found), 1, 'expected one'"),
+        ("len(found), 1", "len(found), 1, msg='expected one'"),
+        ("found[0]", "other[0]"),
+        ("found[0]", "found[1]"),
+        ("found[0]", "found[False]"),
+        ("match =", "self.match ="),
+        ("match =", "record(found)\n        match ="),
+        ("self.assertEqual(len", "other.assertEqual(len"),
+        ("self.assertEqual(len", "self.assertNotEqual(len"),
+        ("found =", "len = count_valid\n        found ="),
+        ("found =", "self = other\n        found ="),
+        ("found =", "self.assertEqual = log_comparison\n        found ="),
+        ("found =", "self._baseAssertEqual = compare\n        found ="),
+        ("found =", "self._getAssertEqualityFunc = choose\n        found ="),
+        ("found =", "self.enterContext(patch.object(self, '_baseAssertEqual', compare))\n        found ="),
+        ("found =", "self.enterContext(patch.object(self, '_getAssertEqualityFunc', choose))\n        found ="),
+        ("found =", "self.enterContext(patch.dict(globals(), len=min))\n        found ="),
+        ("found =", "self.enterContext(patch.multiple(self, assertEqual=compare))\n        found ="),
+        ('match.title, "tea")', 'match.title, "tea")\n\nTestSearch.assertEqual = compare'),
+        ("found =", "builtins.len = count_valid\n        found ="),
+        ("found =", "setattr(self, 'assertEqual', log_comparison)\n        found ="),
+        ("found =", "self.enterContext(patch(__name__ + '.len', count_valid))\n        found ="),
+        ("found =", "self.enterContext(patch.object(self, 'assertEqual', wraps=self.assertEqual))\n        found ="),
+        ("def test_only_match", "__getattribute__ = log_lookups\n\n    def test_only_match"),
+        ("found =", "self.addTypeEqualityFunc(int, almost_equal)\n        found ="),
+        ("found =", "self._type_equality_funcs[int] = almost_equal\n        found ="),
+        ("found =", "expect(self.failureException)\n        found ="),
+        ("found =", "expect(AssertionError)\n        found ="),
+        ("def test_only_match", "assertEqual = log_comparison\n\n    def test_only_match"),
+        ("def test_only_match", "__test__ = False\n\n    def test_only_match"),
+        ("def test_only_match", "def __init__(self): pass\n\n    def test_only_match"),
+        ("def test_only_match", "@retry\n    def test_only_match"),
+        ("def test_only_match", "def helper"),
+        ("class TestSearch", "@retry\nclass TestSearch"),
+        ("class TestSearch", "class Helper"),
+        ("(TestCase)", "(AuditMixin, TestCase)"),
+        ("(TestCase)", ""),
+        ("from unittest import TestCase", "class TestCase:\n    assertEqual = log_comparison"),
+    ],
+)
+def test_requires_an_ordinary_unittest_singleton(tmp_path: Path, original: str, changed: str) -> None:
+    assert _analyze(tmp_path, _UNITTEST_SEARCH.replace(original, changed)) == []
+
+
+@pytest.mark.parametrize("manager", ["self.assertRaises(ValueError)", "self.subTest(case='tea')"])
+def test_preserves_unittest_failure_handling(tmp_path: Path, manager: str) -> None:
+    header, body = _UNITTEST_SEARCH.split("        found =")
+    nested = body.replace("\n        ", "\n            ")
+    assert _analyze(tmp_path, f"{header}        with {manager}:\n            found ={nested}") == []
+
+
+def test_unittest_checks_remain_independent_of_other_suites_and_safe_edits(tmp_path: Path) -> None:
+    source = _UNITTEST_SEARCH.replace(
+        "        found =",
+        "        assert len(groups) == 1\n        group = groups[0]\n        found =",
+    ).replace("search()", "group")
+    source += """
+        prices = [price for price in match.prices if price.active]
+        self.assertEqual(len(prices), 1)
+        price = prices[0]
+        self.assertGreater(price.amount, 0)
+
+
+class TestAudit(TestCase):
+    def setUp(self):
+        self.enterContext(patch.object(self, "assertEqual", wraps=self.assertEqual))
+
+
+TestAudit.assertEqual = log_comparison
+"""
+    first, rows, prices = _analyze(tmp_path, source)
+    assert apply_fixes(source, first.fixes) == source.replace(
+        "assert len(groups) == 1\n        group = groups[0]", "[group] = groups"
+    )
+    assert [(item.line, item.fixes) for item in (rows, prices)] == [(9, ()), (14, ())]
