@@ -25298,6 +25298,70 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-constant-route-dependency": {
+      "sourceSha256": "9a6aaeb286b43fe9efa2fc44be8295ed85af12d9432e05e27fd347d2f1cf2d68",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/access.py",
+              "source": "def require_member() -> None: ...\n\n\ndef member_check(branch: str): ...\n"
+            },
+            {
+              "path": "app/routers/__init__.py",
+              "source": "\"\"\"Routers.\"\"\"\n"
+            },
+            {
+              "path": "app/routers/loans.py",
+              "source": "from fastapi import APIRouter, Depends\n\nfrom app.access import require_member\n\n\nclass LoanRouter:\n    def __init__(self, loans: LoanStore) -> None:\n        self.loans = loans\n\n    def build(self) -> APIRouter:\n        router = APIRouter(prefix=\"/loans\")\n\n        @router.get(\"\", dependencies=[Depends(require_member)])\n        async def list_loans() -> list[Loan]:\n            return await self.loans.list()\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routers/loans.py",
+          "id": "imported-function",
+          "outcome": "accept",
+          "scenarioId": "access-check",
+          "title": "The router imports the access check"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/access.py",
+              "source": "def require_member() -> None: ...\n\n\ndef member_check(branch: str): ...\n"
+            },
+            {
+              "path": "app/main.py",
+              "source": "from fastapi import FastAPI\n\nfrom app.access import require_member\nfrom app.routers.loans import LoanRouter\n\n\ndef create_app(loans: LoanStore) -> FastAPI:\n    app = FastAPI()\n    app.include_router(LoanRouter(loans, check=require_member).build())\n    return app\n"
+            },
+            {
+              "path": "app/routers/__init__.py",
+              "source": "\"\"\"Routers.\"\"\"\n"
+            },
+            {
+              "path": "app/routers/loans.py",
+              "source": "from collections.abc import Callable\n\nfrom fastapi import APIRouter, Depends\n\n\nclass LoanRouter:\n    def __init__(self, loans: LoanStore, *, check: Callable[..., None]) -> None:\n        self.loans = loans\n        self.check = check\n\n    def build(self) -> APIRouter:\n        router = APIRouter(prefix=\"/loans\")\n\n        @router.get(\"\", dependencies=[Depends(self.check)])\n        async def list_loans() -> list[Loan]:\n            return await self.loans.list()\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routers/loans.py",
+          "id": "same-function-every-time",
+          "outcome": "reject",
+          "scenarioId": "access-check",
+          "title": "The router takes the access check that the application always passes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-contradictory-type-guard": {
       "sourceSha256": "cbc6dfe6ebd301ebe81c0d6ecf914d0a8c67cac0c82abed93f9b043e2658c3f1",
       "examples": [

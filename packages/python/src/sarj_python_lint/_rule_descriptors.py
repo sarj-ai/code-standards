@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-constant-route-dependency"),
+        module="sarj_python_lint.rules.no_constant_route_dependency",
+        class_name="NoConstantRouteDependency",
+        code="SARJ842",
+        description="Import a route dependency instead of taking it as a constructor argument that is always the same function.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-copied-guarded-try"),
         module="sarj_python_lint.rules.no_copied_guarded_try",
         class_name="NoCopiedGuardedTry",

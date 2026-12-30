@@ -1205,6 +1205,14 @@
       "outcome": "Kept the precise rule name, expanded analysis beyond top-level imports, detected `from tests import test_api` and relative equivalents without treating helper symbols as modules, and added literal pytest_plugins coverage. Dynamically assembled plugin paths remain outside the deterministic boundary."
     },
     {
+      "task": "rule-audit/python/no-constant-route-dependency",
+      "family": "python",
+      "ruleId": "no-constant-route-dependency",
+      "state": "pending",
+      "evidence": "On 4,428 Python files of one consumer, tests included, the rule reports 16 parameters in 9 routers of one package, all read and all true. They are one pattern: three access checks that the application imports and hands to the routers. Thirteen older revisions, 2026-05 to 2026-12, give 0, because the checks were still built from a store at startup. A refactor made them plain functions and kept the parameters, and a router added the next day copied one. Other router constructors that take a dependency were read too; their value is built at startup and they stay silent.",
+      "outcome": "Ship SARJ842 at WARNING without autofix. Report only when every construction, tests included, passes the same imported project function and the class does nothing but inject it. Stay silent on dependencies built from settings or stores."
+    },
+    {
       "task": "rule-audit/python/no-contradictory-type-guard",
       "family": "python",
       "ruleId": "no-contradictory-type-guard",
