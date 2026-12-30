@@ -778,6 +778,162 @@ def test_feature():
     assert _check(src) == []
 
 
+@pytest.mark.parametrize(
+    "definition",
+    [
+        pytest.param('import sys\nFLAG = sys.platform == "win32"', id="platform"),
+        pytest.param('from os import name as host\nFLAG: bool = host != "nt"', id="aliased-os"),
+        pytest.param('import platform as host\nFLAG = host.system() == "Windows"', id="platform-call"),
+    ],
+)
+def test_preserves_named_environment_gates(definition: str) -> None:
+    source = f"""\
+import pytest
+{definition}
+
+@pytest.mark.xfail(condition=FLAG, reason="BUG: wrong output")
+def test_output():
+    pass
+"""
+    assert _check(source) == []
+    assert fix_source(Path(TEST_PATH), source, rule_ids=[DefectXfailRequiresExplicitStrict.id]) == source
+
+
+def test_requires_strict_for_unproven_flags(subtests: pytest.Subtests) -> None:
+    for label, definition in [
+        ("constant", "FLAG = True"),
+        ("uncalled-lambda", 'FLAG = lambda: sys.platform == "win32"'),
+        ("always-true", 'FLAG = sys.platform == "win32" or True'),
+        ("augmented", 'FLAG = sys.platform == "win32"\nFLAG |= True'),
+        ("global-rebind", 'FLAG = sys.platform == "win32"\ndef reset():\n    global FLAG\n    FLAG = True\nreset()'),
+        ("shadowed-probe", 'sys = feature\nFLAG = sys.platform == "win32"'),
+        ("ambiguous-star", 'FLAG = sys.platform == "win32"\nfrom flags import *'),
+        ("uncalled-probe", 'import platform\nFLAG = platform.system != "Windows"'),
+    ]:
+        with subtests.test(label):
+            source = f"""\
+import pytest
+import sys
+{definition}
+
+@pytest.mark.xfail(FLAG, reason="BUG: wrong output")
+def test_output():
+    pass
+"""
+            assert len(_check(source)) == 1
+
+
+def test_local_platform_module_is_not_an_environment_probe(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    (tmp_path / "platform.py").write_text('def system(): return "offline"\n', encoding="utf-8")
+    source = """\
+import pytest
+import platform as host
+FLAG = host.system() == "offline"
+
+@pytest.mark.xfail(FLAG, reason="BUG: wrong output")
+def test_output():
+    pass
+"""
+    assert len(_check(source, str(tmp_path / "test_output.py"))) == 1
+
+
+def test_class_private_and_implicit_names_do_not_resolve_to_module_flags() -> None:
+    source = """\
+import pytest
+import sys
+__FLAG = sys.platform == "win32"
+__module__ = sys.platform == "win32"
+_TestOutput__FLAG = True
+
+class TestOutput:
+    @pytest.mark.xfail(__FLAG, reason="BUG: wrong output")
+    def test_private(self):
+        pass
+
+    @pytest.mark.xfail(__module__, reason="BUG: wrong output")
+    def test_implicit(self):
+        pass
+"""
+    assert [hit.line for hit in _check(source)] == [8, 12]
+
+
+def test_only_enclosing_type_parameters_shadow_platform_flags() -> None:
+    source = """\
+import pytest
+import sys
+FLAG = sys.platform == "win32"
+
+class TestOutput[FLAG]:
+    @pytest.mark.xfail(FLAG, reason="BUG: wrong output")
+    def test_output(self):
+        pass
+
+@pytest.mark.xfail(FLAG, reason="BUG: wrong output")
+class TestOther[FLAG]:
+    def test_output(self):
+        pass
+"""
+    assert [hit.line for hit in _check(source)] == [6]
+
+
+def test_requires_strict_for_class_shadow_and_independent_condition() -> None:
+    source = """\
+import pytest
+import sys
+FLAG = sys.platform == "win32"
+
+class TestOutput:
+    FLAG = True
+
+    @pytest.mark.xfail(FLAG, reason="BUG: wrong output")
+    def test_output(self):
+        pass
+
+@pytest.mark.xfail(True, FLAG, reason="BUG: wrong output")
+def test_other():
+    pass
+"""
+    assert [hit.line for hit in _check(source)] == [8, 12]
+
+
+@pytest.mark.parametrize(
+    ("export", "facade", "expected"),
+    [
+        pytest.param('__all__ = ["GATED"]', "from .flags import *", 0, id="single-star"),
+        pytest.param("", "from .flags import GATED", 0, id="explicit-import"),
+        pytest.param('__all__ = ["OTHER"]', "from .flags import *", 1, id="excluded"),
+        pytest.param('__all__ = ["GATED"]', "from .flags import *\nGATED = True", 1, id="overwritten"),
+        pytest.param('__all__ = ["GATED"]', "from .flags import *\nfrom .other import *", 1, id="two-stars"),
+        pytest.param("", "from support import GATED", 1, id="cyclic"),
+        pytest.param("", "from .missing import GATED", 1, id="missing"),
+    ],
+)
+def test_resolves_only_unambiguous_local_environment_flags(
+    tmp_path: Path, export: str, facade: str, expected: int
+) -> None:
+    (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+    package = tmp_path / "support"
+    package.mkdir()
+    (package / "__init__.py").write_text(facade, encoding="utf-8")
+    (package / "flags.py").write_text(
+        f'import sys\n{export}\nGATED = sys.implementation.name == "pypy"\n', encoding="utf-8"
+    )
+    (package / "other.py").write_text("GATED = True\n", encoding="utf-8")
+    source = """\
+import pytest
+from support import GATED as FLAG
+
+class TestOutput:
+    @pytest.mark.xfail(FLAG, reason="BUG: wrong output")
+    def test_output(self):
+        pass
+
+from support import GATED as FLAG
+"""
+    assert len(_check(source, str(tmp_path / "test_output.py"))) == expected
+
+
 @pytest.mark.parametrize("condition", ["False", "0", "None"], ids=["false", "zero", "none"])
 def test_string_condition_that_is_statically_false_cannot_xpass(condition: str) -> None:
     src = f"""\
