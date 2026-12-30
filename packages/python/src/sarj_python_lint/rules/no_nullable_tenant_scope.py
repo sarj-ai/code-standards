@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 _TENANT_PARAM_NAMES: Final = frozenset({"organization_id", "tenant_id"})
 _TENANT_COLLECTION_NAMES: Final = frozenset({"organization_ids", "tenant_ids"})
+_TENANT_TYPE_SUFFIXES: Final = ("OrganizationId", "TenantId", "OrgId")
 _OWNER_CLASS_SUFFIXES: Final = (
     "Store",
     "Repository",
@@ -131,7 +132,8 @@ class NoNullableTenantScope(Rule):
             ),
             (
                 "Reports `organization_ids` and `tenant_ids` in the same places as warnings when they are annotated "
-                "with a nullable collection of nominal IDs."
+                "with a nullable collection of nominal IDs. Any other name is reported when the collection holds an "
+                "organization or tenant ID type."
             ),
             (
                 "Exempts domain entity and row models where an unowned record legitimately has no tenant, pure row "
@@ -334,8 +336,7 @@ def _nullable_scope(name: str, annotation: ast.expr, context: PythonFileContext)
             return None
         return _NullableScope(nominal, Severity.ERROR)
     if (
-        name not in _TENANT_COLLECTION_NAMES
-        or not isinstance(member := _nullable_member(annotation), ast.Subscript)
+        not isinstance(member := _nullable_member(annotation), ast.Subscript)
         or (container := terminal_name(member.value)) is None
     ):
         return None
@@ -344,9 +345,11 @@ def _nullable_scope(name: str, annotation: ast.expr, context: PythonFileContext)
         if container.lower() != "tuple" or not element.elts:
             return None
         element = element.elts[0]
-    if (parsed := parse_annotation(element)) is None or (
-        nominal := _nominal_id_name(_unwrap_annotated(parsed), context)
-    ) is None:
+    if (
+        (parsed := parse_annotation(element)) is None
+        or (nominal := _nominal_id_name(_unwrap_annotated(parsed), context)) is None
+        or (name not in _TENANT_COLLECTION_NAMES and not nominal.endswith(_TENANT_TYPE_SUFFIXES))
+    ):
         return None
     return _NullableScope(f"{container}[{nominal}]", Severity.WARNING)
 
