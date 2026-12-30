@@ -589,5 +589,6 @@
   "SARJ837": "no-nearly-copied-model",
   "SARJ838": "no-copied-validator",
   "SARJ839": "no-copied-row-handling",
-  "SARJ840": "no-unread-constructor-dependency"
+  "SARJ840": "no-unread-constructor-dependency",
+  "SARJ841": "no-copied-guarded-try"
 }

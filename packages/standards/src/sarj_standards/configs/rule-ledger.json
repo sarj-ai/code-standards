@@ -89,6 +89,7 @@
       "no-contradictory-type-guard",
       "no-copied-column-list",
       "no-copied-enum-members",
+      "no-copied-guarded-try",
       "no-copied-inherited-docstring",
       "no-copied-route-guard",
       "no-copied-row-handling",
@@ -1398,7 +1399,8 @@
       "SARJ837",
       "SARJ838",
       "SARJ839",
-      "SARJ840"
+      "SARJ840",
+      "SARJ841"
     ],
     "sql": [
       "SARJ101",

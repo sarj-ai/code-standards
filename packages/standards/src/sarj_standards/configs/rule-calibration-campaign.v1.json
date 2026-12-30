@@ -1229,6 +1229,14 @@
       "outcome": "Promoted SARJ629 (no-copied-enum-members) from warning to error."
     },
     {
+      "task": "rule-audit/python/no-copied-guarded-try",
+      "family": "python",
+      "ruleId": "no-copied-guarded-try",
+      "state": "pending",
+      "evidence": "On 4,428 Python files of one consumer, tests included, the rule reports 11 functions, all read: each repeats the check and the catch-all of a shared function that the project already has. Nine older revisions, 2025-12 to 2026-12, give 0 in the first three, then 3, 4, 14, 23, 27 and 30, not read one by one; five days after the last one, 19 fewer remain. All of them use one check, for product analytics, so other checks are untested in the field. 21,410 installed third-party files yield no findings.",
+      "outcome": "Ship SARJ841 at WARNING without autofix. Name the shared function when the file can import it; without one, report from the third copy. The except blocks are not compared."
+    },
+    {
       "task": "rule-audit/python/no-copied-inherited-docstring",
       "family": "python",
       "ruleId": "no-copied-inherited-docstring",
