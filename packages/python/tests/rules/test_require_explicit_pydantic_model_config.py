@@ -260,3 +260,142 @@ def test_flags_incomplete_module_level_config_constants(module: Path, source: st
 def test_handles_complete_rebound_and_cyclic_module_config_constants(module: Path, source: str) -> None:
     module.write_text(source, encoding="utf-8")
     assert analyze([_RULE], [module]) == []
+
+
+_PARENT = (
+    "from pydantic import BaseModel, ConfigDict, RootModel\n"
+    "from pydantic_settings import BaseSettings, SettingsConfigDict\n"
+    "from shared.models import StrictModel\n"
+    "_VALUE = ConfigDict(frozen=True, extra='forbid')\n\n"
+    "class Order(BaseModel):\n"
+    "    model_config = ConfigDict(frozen=True, extra='forbid')\n"
+    "    order_id: str\n\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "parent"),
+    [
+        ("class Paid(Order):\n    model_config = ConfigDict(extra='forbid', frozen=True)\n", "Order"),
+        (
+            (
+                "class Paid(Order):\n    model_config = _VALUE\n\n"
+                "    class Line(BaseModel):\n        model_config = ConfigDict(frozen=True, extra='allow')\n"
+            ),
+            "Order",
+        ),
+        ("class Paid(Order):\n    model_config = ConfigDict(frozen=True)\n    cents: int\n", "Order"),
+        ("class Paid(Order):\n    model_config: ClassVar[ConfigDict] = _VALUE\n    cents: int\n", "Order"),
+        ("class PaidSettings(Order):\n    model_config = _VALUE\n    cents: int\n", "Order"),
+        (
+            "class Middle(Order):\n    cents: int\n\nclass Paid(Middle):\n    model_config = _VALUE\n    note: str\n",
+            "Middle",
+        ),
+        (
+            (
+                "class Box[T](BaseModel):\n    model_config = _VALUE\n    value: T\n\n"
+                "class Text(Box[str]):\n    model_config = _VALUE\n"
+            ),
+            "Box",
+        ),
+        (
+            (
+                "class Tags(RootModel[list[str]]):\n    model_config = ConfigDict(frozen=True)\n\n"
+                "class Labels(Tags):\n    model_config = ConfigDict(frozen=True)\n"
+            ),
+            "Tags",
+        ),
+        (
+            (
+                "class Runtime(BaseSettings):\n    model_config = SettingsConfigDict(frozen=True, extra='ignore')\n\n"
+                "class Worker(Runtime):\n    model_config = SettingsConfigDict(frozen=True)\n"
+            ),
+            "Runtime",
+        ),
+    ],
+    ids=[
+        "same",
+        "nested-class",
+        "part",
+        "constant",
+        "settings-name",
+        "grandparent",
+        "generic",
+        "root-model",
+        "settings",
+    ],
+)
+def test_warns_when_a_subclass_repeats_inherited_config(module: Path, source: str, parent: str) -> None:
+    module.write_text(_PARENT + source, encoding="utf-8")
+    (finding,) = analyze([_RULE], [module])
+    assert finding.code == "SARJ715"
+    assert finding.severity == Severity.WARNING
+    assert f"already inherits from `{parent}`" in finding.message
+    assert "model_config" in module.read_text(encoding="utf-8").splitlines()[finding.line - 1]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "class Paid(Order):\n    cents: int\n",
+        "class Paid(Order):\n    model_config = ConfigDict(frozen=False, extra='forbid')\n",
+        "class Paid(Order):\n    model_config = ConfigDict(frozen=True, extra='forbid', strict=True)\n",
+        "class Paid(Order):\n    model_config = ConfigDict(frozen=1, extra='forbid')\n",
+        "class Paid(Order):\n    model_config = ConfigDict(**_VALUE)\n",
+        "class Paid(Order):\n    model_config = ConfigDict(frozen=choose(), extra='forbid')\n",
+        "class Paid(Order, strict=True):\n    model_config = _VALUE\n",
+        "class Paid(Order, Audited):\n    model_config = _VALUE\n",
+        "class Paid(Order):\n    model_config = _VALUE\n    model_config = ConfigDict(frozen=True, extra='forbid')\n",
+        "class Paid(StrictModel):\n    model_config = _VALUE\n",
+        "class Paid(Order):\n    model_config = _VALUE  # sarj-noqa: SARJ715 -- shown in the public example\n",
+        (
+            "class Middle(Order):\n    model_config = ConfigDict(frozen=False)\n    note: str\n\n"
+            "class Paid(Middle):\n    model_config = _VALUE\n"
+        ),
+        ("class Middle(Order, Audited):\n    note: str\n\nclass Paid(Middle):\n    model_config = _VALUE\n"),
+        ("class Middle(Order, extra='allow'):\n    note: str\n\nclass Paid(Middle):\n    model_config = _VALUE\n"),
+        (
+            "class Middle(Order):\n    model_config = ConfigDict(**load_config())\n\n"
+            "class Paid(Middle):\n    model_config = _VALUE\n"
+        ),
+        (
+            "class Middle(Order):\n    if DEBUG:\n        model_config = ConfigDict(extra='allow')\n\n"
+            "class Paid(Middle):\n    model_config = _VALUE\n"
+        ),
+    ],
+    ids=[
+        "inherits",
+        "other-value",
+        "adds-a-setting",
+        "equal-but-not-the-same-constant",
+        "unpacking",
+        "computed-value",
+        "class-keyword",
+        "two-bases",
+        "assigned-twice",
+        "imported-parent",
+        "suppressed",
+        "parent-changes-it",
+        "parent-with-two-bases",
+        "parent-with-keyword",
+        "parent-computes-it",
+        "parent-sets-it-conditionally",
+    ],
+)
+def test_accepts_config_that_is_inherited_or_differs(module: Path, source: str) -> None:
+    module.write_text(_PARENT + source, encoding="utf-8")
+    assert analyze([_RULE], [module]) == []
+
+
+def test_a_subclass_of_a_model_without_config_gets_only_the_error(module: Path) -> None:
+    module.write_text(
+        (
+            "from pydantic import BaseModel, ConfigDict\n\n"
+            "class Order(BaseModel):\n    order_id: str\n\n"
+            "class Paid(Order):\n    model_config = ConfigDict(frozen=True, extra='forbid')\n"
+        ),
+        encoding="utf-8",
+    )
+    (finding,) = analyze([_RULE], [module])
+    assert finding.severity == Severity.ERROR
+    assert finding.message.startswith("`Order` leaves")
