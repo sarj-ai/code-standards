@@ -63,7 +63,9 @@ class _RulesArtifact:
     rule_count: int
 
 
-_ARTIFACTS: Final[Mapping[str, _Artifact]] = MappingProxyType(
+type _MobileTool = Literal["detekt", "ktlint", "mint", "swiftlint"]
+
+_ARTIFACTS: Final[Mapping[_MobileTool, _Artifact]] = MappingProxyType(
     {
         "detekt": _Artifact(
             "detekt",
@@ -105,7 +107,7 @@ _MOBSF_RULES: Final = _RulesArtifact(
 )
 
 
-def command(name: Literal["detekt", "ktlint", "mint", "swiftlint"]) -> tuple[str, ...]:
+def command(name: _MobileTool) -> tuple[str, ...]:
     artifact = _ARTIFACTS[name]
     if name in {"mint", "swiftlint"} and sys.platform != "darwin":
         msg = "Swift mobile tools require macOS"

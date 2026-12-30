@@ -46363,8 +46363,23 @@
       "optionsSchemaSource": null
     },
     "python:require-total-enum-mapping": {
-      "sourceSha256": "3ba9f48bcba0db69cf3a8a0c10ecb52a326b65181697a82e815109b4e56fa621",
+      "sourceSha256": "28e389d35a5617c080e2f0cae552daedb611cd20155dcc5eaf75ae677a4d46e6",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "case.py",
+              "source": "from collections.abc import Mapping\nfrom dataclasses import dataclass\nfrom typing import Final, Literal\n\ntype Reason = Literal[\"closed\", \"full\"]\n\n\n@dataclass(frozen=True)\nclass Refusal:\n    reason: Reason\n\n\n_REFUSALS: Final[Mapping[Reason, str]] = {\n    \"closed\": \"The library is closed\",\n    \"full\": \"No seats left\",\n}\n\n\ndef describe(refusal: Refusal) -> str:\n    return _REFUSALS[refusal.reason]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "case.py",
+          "id": "literal-keyed-refusals",
+          "outcome": "accept",
+          "scenarioId": "str-keys",
+          "title": "The table names the reasons it covers"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -46394,6 +46409,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A Literal alias documents the covered members"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "case.py",
+              "source": "from collections.abc import Mapping\nfrom dataclasses import dataclass\nfrom typing import Final, Literal\n\n\n@dataclass(frozen=True)\nclass Refusal:\n    reason: Literal[\"closed\", \"full\"]\n\n\n_REFUSALS: Final[Mapping[str, str]] = {\n    \"closed\": \"The library is closed\",\n    \"full\": \"No seats left\",\n}\n\n\ndef describe(refusal: Refusal) -> str:\n    return _REFUSALS[refusal.reason]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "case.py",
+          "id": "str-keyed-refusals",
+          "outcome": "reject",
+          "scenarioId": "str-keys",
+          "title": "A table keyed by str hides which reasons it covers"
         }
       ],
       "optionsSchemaSource": null

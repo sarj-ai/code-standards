@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._project_index import SymbolRef
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
@@ -84,6 +85,7 @@ class RequireTotalEnumMapping(ProjectRule):
             "Checks direct module and class assignments with a dict display or a resolved read-only wrapper. Test files and generated sources are excluded.",
             "Resolves direct standard enum declarations with static string or integer values, or uniform auto() values, and string Literal domains.",
             "Skips ambiguous declarations, computed or spread keys, mutable or escaping tables, and tables used only for guarded subscript lookups or enumeration (`.items()`, `.keys()`, `.values()`, membership checks). Sparse enum/Literal mappings read via `.get()` emit an error to narrow the key type or include explicit `None` entries; total enum mappings read via `.get(key, ...)` where `key` is annotated as that exact enum emit an error to prefer total subscript lookup `TABLE[key]`.",
+            "Warns when a private module mapping declared with `str` keys is only read by subscript with a parameter, loop value or field of this module's classes that is declared as a string Literal covering every key. Keys read through an imported class, a longer attribute path or an Enum's `.value` are not resolved.",
         ),
         examples={
             "missing-acceptance": RuleExample(
@@ -98,6 +100,37 @@ class RequireTotalEnumMapping(ProjectRule):
                 focus_path="case.py",
                 expected_count=1,
                 public=True,
+            ),
+            "str-keyed-refusals": RuleExample(
+                title="A table keyed by str hides which reasons it covers",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "case.py": "from collections.abc import Mapping\nfrom dataclasses import dataclass\n"
+                    "from typing import Final, Literal\n\n\n"
+                    "@dataclass(frozen=True)\nclass Refusal:\n    reason: Literal['closed', 'full']\n\n\n"
+                    "_REFUSALS: Final[Mapping[str, str]] = {'closed': 'The library is closed', 'full': 'No seats left'}\n\n\n"
+                    "def describe(refusal: Refusal) -> str:\n    return _REFUSALS[refusal.reason]\n"
+                },
+                focus_path="case.py",
+                expected_count=1,
+                public=True,
+                scenario="str-keys",
+            ),
+            "literal-keyed-refusals": RuleExample(
+                title="The table names the reasons it covers",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "case.py": "from collections.abc import Mapping\nfrom dataclasses import dataclass\n"
+                    "from typing import Final, Literal\n\n"
+                    "type Reason = Literal['closed', 'full']\n\n\n"
+                    "@dataclass(frozen=True)\nclass Refusal:\n    reason: Reason\n\n\n"
+                    "_REFUSALS: Final[Mapping[Reason, str]] = {'closed': 'The library is closed', 'full': 'No seats left'}\n\n\n"
+                    "def describe(refusal: Refusal) -> str:\n    return _REFUSALS[refusal.reason]\n"
+                },
+                focus_path="case.py",
+                expected_count=0,
+                public=True,
+                scenario="str-keys",
             ),
             "narrow-acceptance-domain": RuleExample(
                 title="A Literal alias documents the covered members",
@@ -158,6 +191,8 @@ def _findings(node: ast.AnnAssign, facts: AnnotationOrigins) -> list[Diagnostic]
                 value = entries
             case _:
                 return []
+    if facts.builtin(key, "str", node.annotation):
+        return _untyped_key_findings(target, value, node.annotation, facts)
     if (domain := _resolve_key_domain(key, node.annotation, value, facts)) is None:
         return []
     if domain.missing:
@@ -191,6 +226,116 @@ def _findings(node: ast.AnnAssign, facts: AnnotationOrigins) -> list[Diagnostic]
     if domain.enum_reference is None or domain.enum_name is None:
         return []
     return _redundant_total_get_findings(target, value, domain.enum_reference, domain.enum_name, facts)
+
+
+def _untyped_key_findings(
+    target: ast.Name, entries: ast.Dict, annotation: ast.expr, facts: AnnotationOrigins
+) -> list[Diagnostic]:
+    keys = {key.value for key in entries.keys if isinstance(key, ast.Constant) and isinstance(key.value, str)}
+    if (
+        len(keys) < _MIN_LITERAL_KEYS
+        or len(keys) != len(entries.keys)
+        or not target.id.startswith("_")
+        or facts.provenance.scope(target) is not facts.context.tree
+        or target.id in facts.provenance.external_bindings
+    ):
+        return []
+    reads = list(_table_reads(target, facts))
+    uses = {_table_use(read, entries, facts) for read in reads}
+    if "indexed" not in uses or not uses <= {"indexed", "sparse"}:
+        return []
+    parents = facts.context.parents
+    lookups = [lookup for read in reads if isinstance(lookup := parents.get(read), ast.Subscript)]
+    if not all(keys <= _declared_strings(lookup.slice, facts) for lookup in lookups):
+        return []
+    return [
+        Diagnostic(
+            path=facts.context.path,
+            line=annotation.lineno,
+            col=annotation.col_offset + 1,
+            code=RequireTotalEnumMapping.code,
+            message=(
+                f"Mapping {target.id!r} is keyed by `str`, but `{ast.unparse(lookups[0].slice)}` is declared as a "
+                "`Literal`. Key the mapping by a `Literal` of the values it covers so a missing entry is reported."
+            ),
+            severity=Severity.WARNING,
+        )
+    ]
+
+
+def _declared_strings(key: ast.expr, facts: AnnotationOrigins) -> frozenset[str]:
+    match key:
+        case ast.Name():
+            annotation = _value_annotation(key, facts)
+            return frozenset() if annotation is None else _literal_strings(annotation, facts)
+        case ast.Attribute(value=ast.Name() as owner, attr=field):
+            fields = [
+                statement.annotation
+                for declaring in _value_classes(owner, facts)
+                for statement in declaring.body
+                if isinstance(statement, ast.AnnAssign)
+                and isinstance(statement.target, ast.Name)
+                and statement.target.id == field
+            ]
+            values = [_literal_strings(annotation, facts) for annotation in fields]
+            return frozenset(chain.from_iterable(values)) if all(values) else frozenset()
+        case _:
+            return frozenset()
+
+
+def _value_annotation(value: ast.Name, facts: AnnotationOrigins) -> ast.expr | None:
+    parents = facts.context.parents
+    match parents.get(facts.binding(value.id, value) or value):
+        case ast.comprehension(target=ast.Name(id=name), iter=ast.Name() as items) if name == value.id:
+            source = items
+        case _:
+            source = value
+    binding = facts.provenance.runtime_binding(source.id, source)
+    if binding is None:
+        return None
+    match parents.get(binding):
+        case ast.For(target=target, iter=ast.Name() as items) if target is binding and source is value:
+            binding = facts.provenance.runtime_binding(items.id, items)
+        case _:
+            pass
+    return None if binding is None else _binding_annotation(binding, facts)
+
+
+def _value_classes(value: ast.Name, facts: AnnotationOrigins) -> list[ast.ClassDef]:
+    if (annotation := _value_annotation(value, facts)) is None:
+        return []
+    classes: list[ast.ClassDef] = []
+    pending = [(annotation, annotation)]
+    expanded: set[ast.expr] = set()
+    while pending:
+        expression, at = pending.pop()
+        if expression in expanded or (parsed := facts.context.annotation_semantics.parse(expression)) is None:
+            continue
+        expanded.add(expression)
+        for name in (node for node in walk(parsed) if isinstance(node, ast.Name)):
+            if (alias := facts.alias_value(name, at)) is not None:
+                pending.append((alias, alias))
+            elif isinstance(declaring := facts.binding(name.id, at), ast.ClassDef):
+                classes.append(declaring)
+    return classes
+
+
+def _literal_strings(annotation: ast.expr, facts: AnnotationOrigins) -> frozenset[str]:
+    parsed = _unwrap_annotation_wrappers(facts.context.annotation_semantics.parse(annotation), annotation, facts)
+    at: ast.expr = annotation
+    if isinstance(parsed, ast.Name | ast.Attribute):
+        match _declaration(_reference(parsed, annotation, facts), facts):
+            case _Declaration(node=ast.Name() as alias, facts=origin):
+                facts, at, parsed = origin, alias, origin.alias_value(alias, alias)
+            case _:
+                return frozenset()
+    match parsed:
+        case ast.Subscript(value=kind, slice=values) if facts.qualified(kind, at) in _LITERAL:
+            items = values.elts if isinstance(values, ast.Tuple) else [values]
+            strings = [item.value for item in items if isinstance(item, ast.Constant) and isinstance(item.value, str)]
+            return frozenset(strings) if len(strings) == len(items) else frozenset()
+        case _:
+            return frozenset()
 
 
 def _unwrap_annotation_wrappers(node: ast.expr | None, at: ast.expr, facts: AnnotationOrigins) -> ast.expr | None:
