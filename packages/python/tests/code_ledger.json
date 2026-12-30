@@ -582,5 +582,6 @@
   "SARJ829": "no-raise-in-result-function",
   "SARJ830": "no-copied-time-condition",
   "SARJ832": "prefer-existing-factory",
-  "SARJ833": "no-copied-column-list"
+  "SARJ833": "no-copied-column-list",
+  "SARJ834": "prefer-existing-router"
 }

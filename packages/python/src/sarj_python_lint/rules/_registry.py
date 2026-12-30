@@ -433,6 +433,7 @@ from sarj_python_lint.rules.prefer_discriminated_model_union import PreferDiscri
 from sarj_python_lint.rules.prefer_email_field_type import PreferEmailFieldType
 from sarj_python_lint.rules.prefer_exception_propagation import PreferExceptionPropagation
 from sarj_python_lint.rules.prefer_existing_factory import PreferExistingFactory
+from sarj_python_lint.rules.prefer_existing_router import PreferExistingRouter
 from sarj_python_lint.rules.prefer_explicit_class_contract import PreferExplicitClassContract
 from sarj_python_lint.rules.prefer_explicit_state_union import PreferExplicitStateUnion
 from sarj_python_lint.rules.prefer_explicit_value_model_construction import PreferExplicitValueModelConstruction
@@ -505,6 +506,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferExistingRouter.id: PreferExistingRouter,
         PreferExistingFactory.id: PreferExistingFactory,
         NoCopiedColumnList.id: NoCopiedColumnList,
         NoCopiedTimeCondition.id: NoCopiedTimeCondition,

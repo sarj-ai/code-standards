@@ -3028,6 +3028,14 @@
       "outcome": "Ship SARJ832 at WARNING without autofix. Compare names by the import they resolve to, require one value per factory parameter, and suggest only a factory that the copy can import."
     },
     {
+      "task": "rule-audit/python/prefer-existing-router",
+      "family": "python",
+      "ruleId": "prefer-existing-router",
+      "state": "pending",
+      "evidence": "On 4,422 Python files of one consumer the rule reports 3 router modules, all read and all true. Over 22 sampled revisions of that consumer it reports 6 different modules: 5 are true and 1 is arguable, a settings route next to another settings router of the same resource. Four of the 5 belong to one group of routers, so the evidence is narrow. Comparing the prefix alone was wrong about half of the time, because routes of one resource often have different access checks.",
+      "outcome": "Ship SARJ834 at WARNING without autofix. Require one route, the same resource and an equal set of imported access checks, and stay silent when any check cannot be compared."
+    },
+    {
       "task": "rule-audit/python/prefer-explicit-class-contract",
       "family": "python",
       "ruleId": "prefer-explicit-class-contract",
