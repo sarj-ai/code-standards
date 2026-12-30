@@ -1237,6 +1237,14 @@
       "outcome": "Kept SARJ084, no-copied-inherited-docstring, and its alias; staged it as warning; limited resolution to one fully resolved local base; invalidated local base and alias bindings on imports and reassignment; abstained on multiple inheritance instead of guessing C3; excluded decorated methods; compared exact cleaned content without erasing internal formatting or punctuation; and rewrote UI guidance to disclose direct __doc__ behavior and preserve override-specific public documentation."
     },
     {
+      "task": "rule-audit/python/no-copied-route-guard",
+      "family": "python",
+      "ruleId": "no-copied-route-guard",
+      "state": "pending",
+      "evidence": "On 5,042 Python files of one consumer, tests included, the rule reports 9 copies in 9 modules, all read and all true: one feature check, written again with another error. Nine sampled earlier revisions, four of them with findings, bring this to 17 different functions of two kinds, all true. The second kind, a check for a signed-in person, has since been replaced by one shared function in that consumer. Comparing the function bodies alone also matched empty dependencies and helpers that call a different local function under the same name; both are now excluded and tested.",
+      "outcome": "Ship SARJ836 at WARNING without autofix. Compare only checks that are passed to Depends or Security, raise and use an imported name. Stay silent when a name or an attribute of self cannot be traced to an import or a type."
+    },
+    {
       "task": "rule-audit/python/no-copied-time-condition",
       "family": "python",
       "ruleId": "no-copied-time-condition",

@@ -25488,6 +25488,82 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-copied-route-guard": {
+      "sourceSha256": "9e9d1c46fb6066966ffa4282c70324e25bc11f767b97cdad54e548074622eac5",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/flags.py",
+              "source": "class Flag:\n    def on(self) -> bool: ...\n"
+            },
+            {
+              "path": "app/routers/__init__.py",
+              "source": "\"\"\"Routers.\"\"\"\n"
+            },
+            {
+              "path": "app/routers/invoices.py",
+              "source": "from fastapi import APIRouter, Depends, HTTPException\n\nfrom app.flags import Flag\nfrom app.tenant import current_tenant\n\n\nclass InvoicesRouter:\n    def __init__(self, enabled: Flag) -> None:\n        self.enabled = enabled\n\n    async def _require_enabled(self) -> None:\n        if not self.enabled.on(current_tenant()):\n            raise HTTPException(404, \"Invoices are off\")\n\n    def build(self) -> APIRouter:\n        return APIRouter(\n            prefix=\"/Invoices\", dependencies=[Depends(self._require_enabled)]\n        )\n"
+            },
+            {
+              "path": "app/routers/refunds.py",
+              "source": "from fastapi import APIRouter, Depends, HTTPException\n\nfrom app.flags import Flag\nfrom app.tenant import current_tenant\n\n\nclass RefundsRouter:\n    def __init__(self, enabled: Flag) -> None:\n        self.enabled = enabled\n\n    async def _require_enabled(self) -> None:\n        if not self.enabled.on(current_tenant()):\n            raise HTTPException(404, \"Refunds are off\")\n\n    def build(self) -> APIRouter:\n        return APIRouter(\n            prefix=\"/Refunds\", dependencies=[Depends(self._require_enabled)]\n        )\n"
+            },
+            {
+              "path": "app/tenant.py",
+              "source": "def current_tenant() -> str: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routers/refunds.py",
+          "id": "copied-flag-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two routers carry the same flag check"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/flags.py",
+              "source": "class Flag:\n    def on(self) -> bool: ...\n"
+            },
+            {
+              "path": "app/routers/__init__.py",
+              "source": "\"\"\"Routers.\"\"\"\n"
+            },
+            {
+              "path": "app/routers/invoices.py",
+              "source": "from fastapi import APIRouter, Depends, HTTPException\n\nfrom app.flags import Flag\nfrom app.tenant import current_tenant\n\n\nclass InvoicesRouter:\n    def __init__(self, enabled: Flag) -> None:\n        self.enabled = enabled\n\n    async def _require_enabled(self) -> None:\n        if not self.enabled.on(current_tenant()):\n            raise HTTPException(404, \"Invoices are off\")\n\n    def build(self) -> APIRouter:\n        return APIRouter(\n            prefix=\"/Invoices\", dependencies=[Depends(self._require_enabled)]\n        )\n"
+            },
+            {
+              "path": "app/routers/refunds.py",
+              "source": "from fastapi import APIRouter, Depends\n\nfrom app.flags import Flag, require_flag\n\n\nclass RefundsRouter:\n    def __init__(self, enabled: Flag) -> None:\n        self.enabled = enabled\n\n    def build(self) -> APIRouter:\n        guard = require_flag(self.enabled, detail=\"Refunds are off\")\n        return APIRouter(prefix=\"/refunds\", dependencies=[Depends(guard)])\n"
+            },
+            {
+              "path": "app/tenant.py",
+              "source": "def current_tenant() -> str: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routers/refunds.py",
+          "id": "shared-flag-check",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One function makes the check for each router"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-copied-time-condition": {
       "sourceSha256": "e46584612e599878f4a1cbc8aca2d7109f173658fa8307cfa476fc71e679e1af",
       "examples": [

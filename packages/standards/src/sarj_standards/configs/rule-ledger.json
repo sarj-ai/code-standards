@@ -90,6 +90,7 @@
       "no-copied-column-list",
       "no-copied-enum-members",
       "no-copied-inherited-docstring",
+      "no-copied-route-guard",
       "no-copied-time-condition",
       "no-correlated-conditional-arguments",
       "no-cors-wildcard-with-credentials",
@@ -1388,7 +1389,8 @@
       "SARJ832",
       "SARJ833",
       "SARJ834",
-      "SARJ835"
+      "SARJ835",
+      "SARJ836"
     ],
     "sql": [
       "SARJ101",

@@ -1,0 +1,196 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rules.no_copied_route_guard import NoCopiedRouteGuard
+
+
+_IMPORTS = (
+    "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends, HTTPException, Query, Request, Security\n\n"
+    "from app.flags import Flag, Limit, current_tenant\nfrom app.users import Staff, user_from\n\n\n"
+)
+_FLAG_CHECK = "if not self.enabled.on(current_tenant()):\n            raise HTTPException(404, 'Not found')"
+_STAFF_CHECK = "if not isinstance(user_from(request), Staff):\n        raise HTTPException(403, 'Staff only')"
+
+
+def _router(
+    check: str = _FLAG_CHECK,
+    *,
+    kind: str = "Flag",
+    definition: str = "async def _require_enabled(self) -> None:",
+    injected: str = "Depends(self._require_enabled)",
+    head: str = "",
+) -> str:
+    return (
+        f"{_IMPORTS}{head}class Router:\n"
+        f"    def __init__(self, enabled: {kind}, other: Flag) -> None:\n"
+        "        self.enabled = enabled\n        self.other = other\n\n"
+        f"    {definition}\n        {check}\n\n"
+        "    def _allowed(self) -> bool:\n        return True\n\n"
+        f"    def build(self) -> APIRouter:\n        return APIRouter(dependencies=[{injected}])\n"
+    )
+
+
+def _function(
+    check: str = _STAFF_CHECK,
+    *,
+    parameters: str = "request: Request",
+    injected: str = "Depends(staff_only)",
+    head: str = "",
+) -> str:
+    return f"{_IMPORTS}{head}def staff_only({parameters}):\n    {check}\n\n\nrouter = APIRouter(dependencies=[{injected}])\n"
+
+
+def _findings(root: Path, modules: dict[str, str]) -> list[str]:
+    files = {
+        "pyproject.toml": '[project]\nname = "example"\nversion = "1"\n',
+        "app/__init__.py": "",
+        "app/flags.py": "class Flag: ...\n\n\nclass Limit: ...\n\n\ndef current_tenant(): ...\n",
+        "app/users.py": "class Staff: ...\n\n\ndef user_from(request): ...\n",
+        "app/routers/__init__.py": "",
+        **modules,
+    }
+    paths: list[Path] = []
+    for name, source in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+        paths.append(path)
+    return sorted(item.path.relative_to(root).as_posix() for item in analyze([NoCopiedRouteGuard.id], paths))
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(NoCopiedRouteGuard, analyze)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(_router(), _router(), id="same-error"),
+        pytest.param(
+            _router(),
+            _router(_FLAG_CHECK.replace("HTTPException(404, 'Not found')", "LookupError")),
+            id="other-error",
+        ),
+        pytest.param(_router(), _router(definition="def _require_enabled(self) -> None:"), id="sync-and-async"),
+        pytest.param(
+            _router(),
+            _router(definition="async def _gate(self):", injected="Security(dependency=self._gate)"),
+            id="other-name",
+        ),
+        pytest.param(_router(), _router(_FLAG_CHECK.replace("enabled", "other")), id="other-field-of-the-same-type"),
+        pytest.param(_function(), _function(), id="module-level-function"),
+        pytest.param(
+            _function("user = user_from(request)\n    if user is None:\n        raise LookupError\n    return user"),
+            _function("caller = user_from(request)\n    if caller is None:\n        raise KeyError\n    return caller"),
+            id="other-local-names",
+        ),
+        pytest.param(
+            _function(),
+            _function('"""Refuse customers."""\n    ' + _STAFF_CHECK),
+            id="docstring",
+        ),
+    ],
+)
+def test_reports_each_copy_of_a_check(tmp_path: Path, first: str, second: str) -> None:
+    modules = {"app/routers/invoices.py": first, "app/routers/refunds.py": second}
+
+    assert _findings(tmp_path, modules) == ["app/routers/invoices.py", "app/routers/refunds.py"]
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        pytest.param(_router(_FLAG_CHECK.replace("not ", "")), id="other-condition"),
+        pytest.param(_router(kind="Limit"), id="field-of-another-type"),
+        pytest.param(_router(kind="'Flag'"), id="field-with-a-quoted-type"),
+        pytest.param(_router(head="def current_tenant(): ...\n\n\n"), id="own-function-with-an-imported-name"),
+        pytest.param(_router(injected=""), id="not-injected"),
+        pytest.param(
+            _router(definition="@cached\n    async def _require_enabled(self) -> None:"),
+            id="decorated",
+        ),
+        pytest.param(
+            _router(definition="async def _require_enabled(self, limit: Annotated[int, Query()]) -> None:"),
+            id="one-more-parameter",
+        ),
+        pytest.param(
+            _router(definition="async def _require_enabled(self, *names: str) -> None:"),
+            id="variadic-parameter",
+        ),
+    ],
+)
+def test_ignores_a_check_that_may_differ(tmp_path: Path, second: str) -> None:
+    modules = {"app/routers/invoices.py": _router(), "app/routers/refunds.py": second}
+
+    assert _findings(tmp_path, modules) == []
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(
+            _router("if current_tenant() and not self._allowed():\n            raise LookupError"),
+            _router("if current_tenant() and not self._allowed():\n            raise LookupError"),
+            id="own-method",
+        ),
+        pytest.param(
+            _router("if not self.enabled:\n            raise LookupError"),
+            _router("if not self.enabled:\n            raise LookupError"),
+            id="no-imported-name-in-the-check",
+        ),
+        pytest.param(
+            _router("if self.enabled.on(current_tenant()) and self.enabled.on(current_tenant()): raise LookupError"),
+            _router("if self.enabled.on(current_tenant()) and self.other.on(current_tenant()): raise LookupError"),
+            id="one-field-and-two-fields",
+        ),
+        pytest.param(_function("return user_from(request)"), _function("return user_from(request)"), id="no-refusal"),
+        pytest.param(
+            _function(parameters="request: Annotated[Request, Depends(user_from)]"),
+            _function(parameters="request: Annotated[Request, Depends(current_tenant)]"),
+            id="other-dependency-of-the-parameter",
+        ),
+        pytest.param(
+            _function(parameters="request: Request, page: int = Query(1)"),
+            _function(parameters="request: Request, page: int = Query(0)"),
+            id="other-default",
+        ),
+        pytest.param(
+            _function("def refuse():\n        raise LookupError\n    user_from(request) or refuse()"),
+            _function("def refuse():\n        raise LookupError\n    user_from(request) or refuse()"),
+            id="nested-function",
+        ),
+    ],
+)
+def test_ignores_checks_that_cannot_be_shared(tmp_path: Path, first: str, second: str) -> None:
+    modules = {"app/routers/invoices.py": first, "app/routers/refunds.py": second}
+
+    assert _findings(tmp_path, modules) == []
+
+
+@pytest.mark.parametrize(
+    ("module", "source"),
+    [
+        pytest.param("tests/test_refunds.py", _router(), id="test"),
+        pytest.param(
+            "app/routers/refunds.py", _router().replace("from fastapi import", "from other import"), id="not-fastapi"
+        ),
+    ],
+)
+def test_ignores_copies_outside_production_routers(tmp_path: Path, module: str, source: str) -> None:
+    assert _findings(tmp_path, {"app/routers/invoices.py": _router(), module: source}) == []
+
+
+def test_reports_one_module_with_two_copies_only_with_a_second_module(tmp_path: Path) -> None:
+    twice = _function() + _function().replace(_IMPORTS, "").replace("staff_only", "employees_only")
+
+    assert _findings(tmp_path, {"app/routers/invoices.py": twice}) == []
+
+
+def test_suppression_on_one_copy(tmp_path: Path) -> None:
+    kept = _router(definition="async def _require_enabled(self) -> None:  # sarj-noqa: SARJ836 -- separate product")
+    modules = {"app/routers/invoices.py": _router(), "app/routers/refunds.py": kept}
+
+    assert _findings(tmp_path, modules) == ["app/routers/invoices.py"]
