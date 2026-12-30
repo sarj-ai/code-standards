@@ -708,10 +708,11 @@ class NominalProjectFacts:
         return scope
 
     def owns_source(self, path: Path, source: Path, first_party: FirstPartyFacts) -> bool:
-        owner = distribution_root(path, facts=first_party)
-        root = first_party.project_root(path)
-        target = distribution_root(source, facts=first_party)
-        if owner is None or root is None or target is None:
+        if (root := first_party.project_root(path)) is None:
+            return False
+        owner = self._package_root(path, root, first_party)
+        target = self._package_root(source, root, first_party)
+        if owner is None or target is None:
             return False
         return any(distribution.root == target for distribution in self._accessible_distributions(owner, root))
 
@@ -744,7 +745,7 @@ class NominalProjectFacts:
 
     def _package_root(self, path: Path, root: Path, first_party: FirstPartyFacts) -> Path | None:
         found = distribution_root(path, facts=first_party)
-        while found is not None and found != root and _is_unnamed(self._manifest(found)):
+        while found is not None and found != root and not _declares_project(found):
             found = distribution_root(found, facts=first_party)
         return found
 
@@ -833,6 +834,13 @@ class NominalProjectFacts:
 
 def _is_unnamed(distribution: _Distribution | None) -> bool:
     return distribution is None or distribution.name is None
+
+
+def _declares_project(directory: Path) -> bool:
+    return (directory / "pyproject.toml").exists() or any(
+        manifest.exists() and _is_setuptools_manifest(manifest)
+        for manifest in (directory / "setup.py", directory / "setup.cfg")
+    )
 
 
 def _is_setuptools_manifest(manifest: Path) -> bool:
