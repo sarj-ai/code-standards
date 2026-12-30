@@ -1,5 +1,6 @@
 import ast
 from collections import defaultdict
+from collections.abc import Mapping
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
@@ -59,6 +60,22 @@ async def count(conn: AsyncConnection) -> int:
 class _Shape(StrEnum):
     ROW = "row"
     ROWS = "rows"
+
+
+class _Origin(StrEnum):
+    CURSOR = "cursor"
+    QUERY_RESULT = "query result"
+
+
+_ADVICE: Final[Mapping[_Origin, str]] = {
+    _Origin.CURSOR: "let the driver match columns by name, for example with `class_row(Model)`.",
+    _Origin.QUERY_RESULT: "give each selected expression an alias and read `result.named_results()`.",
+}
+
+
+class _Numbered(NamedTuple):
+    columns: int
+    origin: _Origin
 
 
 class _Value(NamedTuple):
@@ -140,8 +157,8 @@ class NoNumberedRowColumns(Rule):
             return []
         findings: list[Diagnostic] = []
         for node in context.nodes(ast.Call, ast.Dict):
-            count = _numbered_columns(node, context)
-            if count < _MIN_COLUMNS or context.suppressions.is_suppressed(node.lineno, self.code):
+            numbered = _numbered_columns(node, context)
+            if numbered is None or context.suppressions.is_suppressed(node.lineno, self.code):
                 continue
             findings.append(
                 Diagnostic(
@@ -149,31 +166,31 @@ class NoNumberedRowColumns(Rule):
                     node.lineno,
                     node.col_offset + 1,
                     self.code,
-                    f"{count} values here are named after column numbers of a fetched row, so they are right only while "
-                    "the query keeps its column order; let the driver match columns by name, for example with "
-                    "`class_row(Model)`.",
+                    f"{numbered.columns} values here are named after column numbers of a fetched row, so they are right "
+                    f"only while the query keeps its column order; {_ADVICE[numbered.origin]}",
                     severity=Severity.WARNING,
                 )
             )
         return findings
 
 
-def _numbered_columns(node: ast.Call | ast.Dict, context: PythonFileContext) -> int:
+def _numbered_columns(node: ast.Call | ast.Dict, context: PythonFileContext) -> _Numbered | None:
     values = _named_values(node)
     if len(values) < _MIN_COLUMNS:
-        return 0
+        return None
     reads: dict[str, dict[int, ast.Name]] = defaultdict(dict)
     for value in values:
         for name, columns in _columns_read(value).items():
             if len(columns) == 1:
                 reads[name].update(columns)
-    fetched_rows = [
-        columns
-        for columns in reads.values()
-        if len(columns) >= _MIN_COLUMNS
-        and all(_is_fetched_row(row, context.binding_inventory) for row in columns.values())
-    ]
-    return max(map(len, fetched_rows), default=0)
+    found: _Numbered | None = None
+    for columns in reads.values():
+        if len(columns) < _MIN_COLUMNS or (found is not None and len(columns) <= found.columns):
+            continue
+        origins = [_row_origin(row, context.binding_inventory) for row in columns.values()]
+        if (origin := origins[0]) is not None and None not in origins:
+            found = _Numbered(len(columns), origin)
+    return found
 
 
 def _named_values(node: ast.Call | ast.Dict) -> list[ast.expr]:
@@ -199,31 +216,34 @@ def _columns_read(value: ast.expr) -> dict[str, dict[int, ast.Name]]:
     return columns
 
 
-def _is_fetched_row(row: ast.Name, inventory: BindingInventory) -> bool:
+def _row_origin(row: ast.Name, inventory: BindingInventory) -> _Origin | None:
     pending = [_Value(row, _Shape.ROW)]
     visited: set[_Value] = set()
-    fetched = False
+    fetched: _Origin | None = None
     while pending:
         value = _unwrap(pending.pop())
-        if value is not None and _is_fetched(value):
-            fetched = True
+        if value is not None and (origin := _fetched_from(value)) is not None:
+            fetched = origin
             continue
         sources = None if value is None else _sources(value, inventory)
         if sources is None:
-            return False
+            return None
         pending += [source for source in sources if source not in visited]
         visited.update(sources)
     return fetched
 
 
-def _is_fetched(value: _Value) -> bool:
-    match value.source:
-        case ast.Call(func=ast.Attribute(attr="fetchone")) | ast.Attribute(attr="first_row"):
-            return value.shape is _Shape.ROW
-        case ast.Call(func=ast.Attribute(attr="fetchall" | "fetchmany")) | ast.Attribute(attr="result_rows"):
-            return value.shape is _Shape.ROWS
+def _fetched_from(value: _Value) -> _Origin | None:
+    match value.shape, value.source:
+        case (_Shape.ROW, ast.Call(func=ast.Attribute(attr="fetchone"))) | (
+            _Shape.ROWS,
+            ast.Call(func=ast.Attribute(attr="fetchall" | "fetchmany")),
+        ):
+            return _Origin.CURSOR
+        case (_Shape.ROW, ast.Attribute(attr="first_row")) | (_Shape.ROWS, ast.Attribute(attr="result_rows")):
+            return _Origin.QUERY_RESULT
         case _:
-            return False
+            return None
 
 
 def _unwrap(value: _Value) -> _Value | None:

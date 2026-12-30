@@ -68,6 +68,19 @@ def test_points_at_the_call_and_counts_its_columns() -> None:
     assert finding.message.startswith("3 values")
 
 
+def test_advice_fits_the_driver_that_returned_the_row(subtests: pytest.Subtests) -> None:
+    sources = {
+        "cursor-row": ("class_row(Model)", ("row = await cursor.fetchone()", f"return {_JOB}")),
+        "cursor-rows": ("class_row(Model)", (f"return [{_JOB} for row in await cursor.fetchall()]",)),
+        "result-row": ("named_results()", ("row = client.query(QUERY).first_row", f"return {_JOB}")),
+        "result-rows": ("named_results()", (f"return [{_JOB} for row in client.query(QUERY).result_rows[:limit]]",)),
+    }
+    for name, (advice, lines) in sources.items():
+        with subtests.test(name):
+            [finding] = _check(_function(*lines))
+            assert [text for text in ("class_row(Model)", "named_results()") if text in finding.message] == [advice]
+
+
 def test_stays_silent_on_near_misses(subtests: pytest.Subtests) -> None:
     fetched = "row = await cursor.fetchone()"
     sources = {
