@@ -303,6 +303,12 @@ class _Check(ast.NodeTransformer):
                 self._known.setdefault(node.id, f"<{len(self._known)}>")
 
     def describe(self) -> str | None:
+        for parameter, _ in parameters_with_defaults(self._function.args):
+            match parameter.annotation:
+                case ast.Constant(value=str()):
+                    raise _NotComparableError
+                case _:
+                    pass
         absent = ast.Constant(...)
         request = [
             part or absent

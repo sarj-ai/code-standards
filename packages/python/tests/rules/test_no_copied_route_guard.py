@@ -153,6 +153,11 @@ def test_ignores_a_check_that_may_differ(tmp_path: Path, second: str) -> None:
             id="other-dependency-of-the-parameter",
         ),
         pytest.param(
+            _function(parameters="request: 'Body'", head="class Body:\n    page: int\n\n\n"),
+            _function(parameters="request: 'Body'", head="class Body:\n    name: str\n\n\n"),
+            id="quoted-type-of-each-module",
+        ),
+        pytest.param(
             _function(parameters="request: Request, page: int = Query(1)"),
             _function(parameters="request: Request, page: int = Query(0)"),
             id="other-default",
