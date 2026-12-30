@@ -40447,7 +40447,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-no-key-update-lock": {
-      "sourceSha256": "b166a47d24e93480a322f1d0b8a52c3ea656ecbbfa4382ed8d115948c6a234e0",
+      "sourceSha256": "582442000940dfe22f9ea1b4cc2fea22aa47f12544a06ad5a2e644759df0f8c1",
       "examples": [
         {
           "expectedCount": 0,
@@ -44730,7 +44730,7 @@
       "optionsSchemaSource": null
     },
     "python:require-clickhouse-final-prewhere": {
-      "sourceSha256": "9c43c44199c9ba40a0e4ad1ff6081ab886feeb0c02659f2d6601b0e4aa4cfa72",
+      "sourceSha256": "887227ac9758035a0d9e3103eabce8af153a69fdfe854e1088e6e89a3a09645b",
       "examples": [
         {
           "expectedCount": 0,

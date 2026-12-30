@@ -5,7 +5,7 @@ from pydantic import NonNegativeInt
 import pytest
 
 from sarj_python_lint._fixes import python_source_hash
-from sarj_python_lint.rule_base import AutofixPolicy
+from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.prefer_no_key_update_lock import PreferNoKeyUpdateLock
 
 
@@ -297,6 +297,10 @@ def test_ignores_tests_generated_files_and_suppressed_lines() -> None:
     query = _CLAIM.format(lock="FOR UPDATE")
     assert _count(query, path=Path("tests/test_job_store.py")) == 0
     source = _source(query)
+    [finding] = PreferNoKeyUpdateLock().check(_STORE, source)
+    assert PreferNoKeyUpdateLock.documentation is not None
+    assert PreferNoKeyUpdateLock.documentation.default_level is Severity.ERROR
+    assert finding.severity is Severity.ERROR
     assert PreferNoKeyUpdateLock().check(_STORE, "# @generated\n" + source) == []
     suppressed = source.replace("''')", "''')  # sarj-noqa: SARJ816 -- new calls must wait")
     assert PreferNoKeyUpdateLock().check(_STORE, suppressed) == []

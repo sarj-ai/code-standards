@@ -147,7 +147,7 @@ class RequireClickhouseFinalPrewhere(Rule):
     id = "require-clickhouse-final-prewhere"
     code = "SARJ823"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Set optimize_move_to_prewhere_if_final on filtered ClickHouse FINAL queries.",
         rationale=(
             "ClickHouse defaults `optimize_move_to_prewhere_if_final` to `0`, so queries that read a "
@@ -263,7 +263,7 @@ class RequireClickhouseFinalPrewhere(Rule):
                         call.col_offset + 1,
                         self.code,
                         _MESSAGE,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return diagnostics

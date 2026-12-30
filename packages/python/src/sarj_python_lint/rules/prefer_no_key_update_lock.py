@@ -83,7 +83,7 @@ class PreferNoKeyUpdateLock(Rule):
     id = "prefer-no-key-update-lock"
     code = "SARJ816"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Lock rows with FOR NO KEY UPDATE when the statement only updates their non-key columns.",
         rationale=(
             "`FOR UPDATE` is the lock for deleting a row or changing its key. It conflicts with the `FOR KEY SHARE` "
@@ -183,7 +183,7 @@ class PreferNoKeyUpdateLock(Rule):
                 f"This statement only updates non-key columns of {', '.join(f'`{table}`' for table in tables)}, but "
                 "FOR UPDATE also makes inserts of rows that reference the locked ones wait; lock with FOR NO KEY "
                 "UPDATE.",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 fixes=_suggestion(node, context.source),
             )
             for node, tables in findings.items()
