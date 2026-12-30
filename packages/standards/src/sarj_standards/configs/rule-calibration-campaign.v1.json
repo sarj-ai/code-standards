@@ -2730,6 +2730,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. A bounded native provenance/control-flow check identifies blocking event-loop work, an unsettled owned lifecycle, an ineffective failure guard, an unobserved task outcome or an invalid SQL format call. Existing exclusions and precise suppressions remain available. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/python/no-unread-constructor-dependency",
+      "family": "python",
+      "ruleId": "no-unread-constructor-dependency",
+      "state": "pending",
+      "evidence": "On 5,048 Python files of one consumer, tests included, the rule reports 8 parameters: 6 in 4 FastAPI routers and 2 in 2 stores, all read and all true. Sixteen older revisions, 2025-06 to 2026-12, add 3 parameters in 3 classes, also true; one parameter was already unread in the oldest revision. 21,352 installed third-party files yield 27: 12 true, 14 attributes that native code reads or that keep a native object alive, and 1 that several classes with one signature share. An earlier version missed reads in generic subclasses and in other modules; both are now followed and tested.",
+      "outcome": "Ship SARJ840 at WARNING without autofix. Report public attributes only in classes that build a router, and private ones only when no base class from another module could read them. Attributes held for native code are a known limitation."
+    },
+    {
       "task": "rule-audit/python/no-unscoped-async-client-factory",
       "family": "python",
       "ruleId": "no-unscoped-async-client-factory",

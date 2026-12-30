@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-unread-constructor-dependency"),
+        module="sarj_python_lint.rules.no_unread_constructor_dependency",
+        class_name="NoUnreadConstructorDependency",
+        code="SARJ840",
+        description="Do not ask a constructor for a value that the class never reads.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-copied-row-handling"),
         module="sarj_python_lint.rules.no_copied_row_handling",
         class_name="NoCopiedRowHandling",

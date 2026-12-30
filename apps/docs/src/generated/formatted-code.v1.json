@@ -35609,6 +35609,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-unread-constructor-dependency": {
+      "sourceSha256": "dfc6ee035d0efae86df549b89f9ffda946fda2bd59e5e7ef90b41e184b089f0a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "class LoanReminders:\n    def __init__(self, loans: LoanStore, clock: Clock) -> None:\n        self._loans = loans\n        self._clock = clock\n\n    async def due(self) -> list[Loan]:\n        return await self._loans.due_before(datetime.now(UTC))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "private-attribute-not-read",
+          "outcome": "reject",
+          "scenarioId": "private-attribute",
+          "title": "A private attribute that no method reads"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "class LoanReminders:\n    def __init__(self, loans: LoanStore, clock: Clock) -> None:\n        self._loans = loans\n        self._clock = clock\n\n    async def due(self) -> list[Loan]:\n        return await self._loans.due_before(self._clock.now())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "private-attribute-read",
+          "outcome": "accept",
+          "scenarioId": "private-attribute",
+          "title": "A method reads the private attribute"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/routers/loans.py",
+              "source": "from fastapi import APIRouter\n\nfrom app.stores import BookStore, LoanStore\n\n\nclass LoanRouter:\n    def __init__(self, loans: LoanStore, books: BookStore) -> None:\n        self.loans = loans\n        self.books = books\n\n    def build(self) -> APIRouter:\n        router = APIRouter(prefix=\"/loans\")\n\n        @router.get(\"/{loan_id}\", response_model=Loan)\n        async def get_loan(loan_id: str) -> Loan:\n            return await self.loans.get(loan_id)\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routers/loans.py",
+          "id": "router-does-not-use-a-store",
+          "outcome": "reject",
+          "scenarioId": "router",
+          "title": "No route uses the second store"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/routers/loans.py",
+              "source": "from fastapi import APIRouter\n\nfrom app.stores import BookStore, LoanStore\n\n\nclass LoanRouter:\n    def __init__(self, loans: LoanStore) -> None:\n        self.loans = loans\n\n    def build(self) -> APIRouter:\n        router = APIRouter(prefix=\"/loans\")\n\n        @router.get(\"/{loan_id}\", response_model=Loan)\n        async def get_loan(loan_id: str) -> Loan:\n            return await self.loans.get(loan_id)\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routers/loans.py",
+          "id": "router-uses-every-store",
+          "outcome": "accept",
+          "scenarioId": "router",
+          "title": "The router takes only what its routes use"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-unscoped-async-client-factory": {
       "sourceSha256": "dc705e866c040476b8f488d6e3ffb917e5aebf6aeb8ee0b522f85b8c23d4db1c",
       "examples": [
