@@ -317,6 +317,7 @@
       "prefer-email-field-type",
       "prefer-exception-propagation",
       "prefer-existing-factory",
+      "prefer-existing-router",
       "prefer-explicit-class-contract",
       "prefer-explicit-state-union",
       "prefer-explicit-value-model-construction",
@@ -1384,7 +1385,8 @@
       "SARJ829",
       "SARJ830",
       "SARJ832",
-      "SARJ833"
+      "SARJ833",
+      "SARJ834"
     ],
     "sql": [
       "SARJ101",

@@ -37671,6 +37671,74 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-existing-router": {
+      "sourceSha256": "56bc9d866745502167884c98bdbe6770068c3b5ffd592d9da8363d35f865402f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/access.py",
+              "source": "def staff_only() -> None:\n    pass\n\n\ndef customer() -> None:\n    pass\n"
+            },
+            {
+              "path": "app/routers/__init__.py",
+              "source": "\"\"\"Routers.\"\"\"\n"
+            },
+            {
+              "path": "app/routers/invoice_totals.py",
+              "source": "from fastapi import APIRouter, Security\n\nfrom app.access import customer\n\n\nclass InvoiceTotalsRouter:\n    def __init__(self, store) -> None:\n        self.store = store\n\n    def build(self) -> APIRouter:\n        router = APIRouter(prefix=\"/v1/invoices\")\n\n        @router.get(\"/totals\", dependencies=[Security(customer)])\n        async def get_totals() -> InvoiceTotals:\n            return await self.store.totals()\n\n        return router\n"
+            },
+            {
+              "path": "app/routers/invoices.py",
+              "source": "from fastapi import APIRouter, Security\n\nfrom app.access import staff_only\n\n\nclass InvoiceRouter:\n    def __init__(self, store) -> None:\n        self.store = store\n\n    def build(self) -> APIRouter:\n        router = APIRouter(prefix=\"/v1/invoices\")\n\n        @router.get(\"\", dependencies=[Security(staff_only)])\n        async def list_invoices() -> InvoiceList:\n            return await self.store.list()\n\n        @router.get(\"/{invoice_id}\", dependencies=[Security(staff_only)])\n        async def get_invoice(invoice_id: str) -> Invoice:\n            return await self.store.get(invoice_id)\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routers/invoice_totals.py",
+          "id": "different-access",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The route is for customers and the existing router is for staff"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/access.py",
+              "source": "def staff_only() -> None:\n    pass\n\n\ndef customer() -> None:\n    pass\n"
+            },
+            {
+              "path": "app/routers/__init__.py",
+              "source": "\"\"\"Routers.\"\"\"\n"
+            },
+            {
+              "path": "app/routers/invoice_totals.py",
+              "source": "from fastapi import APIRouter, Security\n\nfrom app.access import staff_only\n\n\nclass InvoiceTotalsRouter:\n    def __init__(self, store) -> None:\n        self.store = store\n\n    def build(self) -> APIRouter:\n        router = APIRouter(prefix=\"/v1/invoices\")\n\n        @router.get(\"/totals\", dependencies=[Security(staff_only)])\n        async def get_totals() -> InvoiceTotals:\n            return await self.store.totals()\n\n        return router\n"
+            },
+            {
+              "path": "app/routers/invoices.py",
+              "source": "from fastapi import APIRouter, Security\n\nfrom app.access import staff_only\n\n\nclass InvoiceRouter:\n    def __init__(self, store) -> None:\n        self.store = store\n\n    def build(self) -> APIRouter:\n        router = APIRouter(prefix=\"/v1/invoices\")\n\n        @router.get(\"\", dependencies=[Security(staff_only)])\n        async def list_invoices() -> InvoiceList:\n            return await self.store.list()\n\n        @router.get(\"/{invoice_id}\", dependencies=[Security(staff_only)])\n        async def get_invoice(invoice_id: str) -> Invoice:\n            return await self.store.get(invoice_id)\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routers/invoice_totals.py",
+          "id": "one-route-router",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One more invoice route gets its own router"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-explicit-class-contract": {
       "sourceSha256": "aec255250a1c7c0e91c743f59d638f9ff9fcbd9c3ae028065a97fccc6c52326d",
       "examples": [
