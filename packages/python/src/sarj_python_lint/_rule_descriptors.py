@@ -15,6 +15,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-numbered-row-columns"),
+        module="sarj_python_lint.rules.no_numbered_row_columns",
+        class_name="NoNumberedRowColumns",
+        code="SARJ835",
+        description="Read a fetched row's columns by name, not by number.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-existing-factory"),
         module="sarj_python_lint.rules.prefer_existing_factory",
         class_name="PreferExistingFactory",

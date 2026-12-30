@@ -374,6 +374,7 @@ from sarj_python_lint.rules.no_nonempty_only_assertion import NoNonemptyOnlyAsse
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
 from sarj_python_lint.rules.no_nullable_collaborator import NoNullableCollaborator
 from sarj_python_lint.rules.no_nullable_tenant_scope import NoNullableTenantScope
+from sarj_python_lint.rules.no_numbered_row_columns import NoNumberedRowColumns
 from sarj_python_lint.rules.no_optional_nominal_rewrap import NoOptionalNominalRewrap
 from sarj_python_lint.rules.no_optional_status_enum_field import NoOptionalStatusEnumField
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
@@ -507,6 +508,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         PreferExistingRouter.id: PreferExistingRouter,
+        NoNumberedRowColumns.id: NoNumberedRowColumns,
         PreferExistingFactory.id: PreferExistingFactory,
         NoCopiedColumnList.id: NoCopiedColumnList,
         NoCopiedTimeCondition.id: NoCopiedTimeCondition,
