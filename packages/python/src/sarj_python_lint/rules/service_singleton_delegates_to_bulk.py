@@ -55,7 +55,6 @@ _NEUTRAL_BASES = frozenset(
 _MAX_STATES = 64
 _MAX_CLASS_STATES = 64
 _MAX_MRO_STEPS = _MAX_CLASS_STATES**2
-_MIN_COMPOSITE_INPUTS = 2
 _IMMUTABLE_SCALAR_TYPES = frozenset(
     {"builtins.str", "builtins.bytes", "builtins.int", "builtins.bool", "builtins.float", "builtins.complex"}
 )
@@ -118,7 +117,7 @@ class ServiceSingletonDelegatesToBulk(Rule):
             "Tests, fakes, generated/vendor code, stubs, data classes, protocols, static/class methods, abstract/overload declarations and rewriting decorators are excluded.",
             "Missing-bulk update checks defer an implicit-resource ambiguity when an own stable concrete parameterless get and update explicitly return the same earlier, stable same-file data model and no CRUD bulk peer is declared or uncertain. This bounded source shape reduces recall; it does not prove that the resource is global or that existing bulk adapters are safe.",
             "Same-file inherited methods use a local C3 order across at most 64 earlier, uniquely bound, undecorated or neutral-decorated classes without explicit metaclasses, with a 4096-entry merge budget. Known data-model descendants and larger role/ancestry graphs are excluded. Unknown or inconsistent MROs defer inherited evidence; missing bulk methods are not inferred through unknown external bases. Aliases declared as class members, rebound, overloaded, descriptor and decorated bulk members are deferred. Direct instance member writes and source-proven literal builtin setattr/delattr calls in visible local ancestors remain uncertain across method overrides; known receiver __class__ writes defer the whole API. Constructor chaining and opaque mutation calls are not inferred. Dynamic dispatch and imported inheritance remain type-checker and review concerns.",
-            "Adapters use straight-line calls, scalar, composite record-constructor/tuple, and one-item list/tuple/set aliases, stable local aliases of bound self methods, and private instance helpers, with a bounded 64-state walk. Local callable aliases must retain the original self binding and be called without rebinding or escape. Bulk async generators defer adapter consumption proof, including anext and awaitability; known reverse calls remain errors. Complex control flow requires an exact exception or a simple adapter helper.",
+            "Adapters use straight-line calls, scalar, composite record-constructor/tuple, and one-item list/tuple/set aliases, stable local aliases of bound self methods, and private instance helpers, with a bounded 64-state walk. Shared context may also reach the bulk call inside a record constructor or tuple built only from original inputs; what the record does with them is not checked. Local callable aliases must retain the original self binding and be called without rebinding or escape. Bulk async generators defer adapter consumption proof, including anext and awaitability; known reverse calls remain errors. Complex control flow requires an exact exception or a simple adapter helper.",
             "Requires the original item and shared parameters to reach the bulk call and rejects original-receiver reverse calls through at most 64 visible same-class methods. Reverse scans stop each statement list after a direct return or raise and prune literal Boolean branches and certainly short-circuited Boolean operands. Unknown flow, active comprehensions and potentially consumed generators retain potential reverse edges; no general control-flow or consumption proof is attempted. It does not prove database batching, result projection, authorization, atomicity or arbitrary external side effects.",
         ),
         examples={
@@ -764,7 +763,7 @@ def _is_record_constructor(func: ast.expr, symbols: Mapping[str, _Symbol]) -> bo
 
 
 def _composite_inputs(elements: Sequence[ast.expr], symbols: Mapping[str, _Symbol]) -> tuple[_Symbol, ...] | None:
-    if len(elements) < _MIN_COMPOSITE_INPUTS or any(isinstance(element, ast.Starred) for element in elements):
+    if not elements or any(isinstance(element, ast.Starred) for element in elements):
         return None
     resolved = tuple(_symbol(element, symbols) for element in elements)
     if any(
@@ -836,11 +835,15 @@ def _matches(bindings: Mapping[str, _Symbol], inputs: frozenset[_Symbol], collec
         return False
     for value in inputs:
         name = value.origin.removeprefix("input:")
-        if (name in bindings and name != wrapped[0] and bindings[name] != value) or (
-            value not in carried and value not in bindings.values()
+        if (name in bindings and name != wrapped[0] and not _carries(bindings[name], value)) or (
+            value not in carried and not any(_carries(binding, value) for binding in bindings.values())
         ):
             return False
     return True
+
+
+def _carries(binding: _Symbol, value: _Symbol) -> bool:
+    return binding == value or value in binding.items
 
 
 def _method_calls(
