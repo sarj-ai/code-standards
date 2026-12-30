@@ -35633,7 +35633,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unguarded-split-index": {
-      "sourceSha256": "65f31d65fe8299efbe46093619cf05853f548357d5f21e23a342293a9e55037f",
+      "sourceSha256": "5cdd70f713b6b48ee3a5476753a0d5a089587be036ed4fa497930ae4992004e2",
       "examples": [
         {
           "expectedCount": 0,

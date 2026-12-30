@@ -419,13 +419,22 @@ def test_unpack_prefilter_does_not_activate_index_diagnostics() -> None:
             id="skip-blank-and-comment-lines",
         ),
         pytest.param(
-            "def parse(parser, other):\n"
+            "from argparse import ArgumentParser\ndef parse(parser: ArgumentParser, other):\n"
             "    args = parser.parse_args()\n"
             "    validate(other.file)\n"
             '    previous = (args.directory / "other").read_text()\n'
             '    path = args.file or args.directory / "config"\n'
             '    return dict((row.split)("=", maxsplit=1) for row in path.read_text().splitlines())',
             id="fresh-file-read",
+        ),
+        pytest.param(
+            "import argparse\ndef parse():\n"
+            "    parser = argparse.ArgumentParser(description=__doc__)\n"
+            '    parser.add_argument("--file")\n    options = parser.parse_args()\n'
+            '    manifest = (options.root / "manifest").read_text()\n'
+            '    path = options.file or options.root / "config"\n'
+            '    return dict(row.split("=") for row in path.read_text().splitlines())',
+            id="local-parser",
         ),
         pytest.param(
             "from pathlib import Path\ndef parse(root: Path, /):\n"
@@ -476,6 +485,8 @@ def test_skips_checked_or_unproven_dict_rows(subtests: pytest.Subtests) -> None:
         "positive-prefix": parse + 'return dict(row.split("=", 1) for row in s.splitlines() if row.startswith("id="))',
         "empty-prefix": parse + 'return dict(row.split("=", 1) for row in s.splitlines() if not row.startswith(""))',
         "prior-validation": parse + f"validate(s)\n    return {fields}",
+        "validated-separator": parse + 'return dict(row.split("=") for row in s.split(detect_separator(s)))',
+        "validated-keyword": parse + 'return dict(row.split("=") for row in s.split(sep=detect_separator(s)))',
         "decorated": "@validate\n" + parse + f"return {fields}",
         "caught": parse + f"try:\n        return {fields}\n    except ValueError:\n        return None",
         "conditional": parse + f"return {fields} if valid(s) else None",
@@ -523,6 +534,18 @@ def test_skips_checked_or_unproven_dict_rows(subtests: pytest.Subtests) -> None:
             "from pathlib import Path\ndef parse(filename: str):\n"
             '    return dict(row.split("=") for row in Path(filename).read_text().splitlines())'
         ),
+        "constructed-after-write": (
+            "from pathlib import Path\ndef parse(path: Path):\n    source = Path(save(path))\n"
+            '    return dict(row.split("=") for row in source.read_text().splitlines())'
+        ),
+        "validated-encoding": (
+            "from pathlib import Path\ndef parse(path: Path):\n"
+            '    return dict(row.split("=") for row in path.read_text(encoding=validate(path)).splitlines())'
+        ),
+        "validated-lines": (
+            "from pathlib import Path\ndef parse(path: Path):\n"
+            '    return dict(row.split("=") for row in path.read_text().splitlines(keepends=validate(path)))'
+        ),
         "custom-division": (
             'def parse(package):\n    p = package.directory / "config"\n'
             '    return dict(row.split("=") for row in p.read_text().splitlines())'
@@ -533,11 +556,11 @@ def test_skips_checked_or_unproven_dict_rows(subtests: pytest.Subtests) -> None:
             'def parse(path: Path):\n    p = save(path)\n    return dict(row.split("=") for row in p.read_text().splitlines())'
         ),
         "other-config": (
-            'def parse(parser, other):\n    args = parser.parse_args()\n    p = args.file or other.dir / "config"\n'
+            'import argparse\ndef parse(parser: argparse.ArgumentParser, other):\n    args = parser.parse_args()\n    p = args.file or other.dir / "config"\n'
             '    return dict(row.split("=") for row in p.read_text().splitlines())'
         ),
         "checked-override": (
-            "def parse(parser):\n    args = parser.parse_args()\n"
+            "import argparse\ndef parse(parser: argparse.ArgumentParser):\n    args = parser.parse_args()\n"
             '    checked = args.file or args.root / "settings"\n    validate(checked.read_text())\n'
             '    p = args.file or args.root / "settings"\n'
             '    return dict(row.split("=") for row in p.read_text().splitlines())'
@@ -547,7 +570,7 @@ def test_skips_checked_or_unproven_dict_rows(subtests: pytest.Subtests) -> None:
             '    return dict(row.split("=") for row in p.read_text().splitlines())'
         ),
         "empty-path": (
-            'def parse(parser):\n    args = parser.parse_args()\n    p = args.file or args.dir / ""\n'
+            'import argparse\ndef parse(parser: argparse.ArgumentParser):\n    args = parser.parse_args()\n    p = args.file or args.dir / ""\n'
             '    return dict(row.split("=") for row in p.read_text().splitlines())'
         ),
         "verified-file": 'from pathlib import Path\ndef parse(p: Path):\n    validate(p)\n    return dict(row.split("=") for row in p.read_text().splitlines())',
@@ -565,6 +588,33 @@ def test_skips_checked_or_unproven_dict_rows(subtests: pytest.Subtests) -> None:
         "more-parts": parse + 'return dict(row.split("=", 2) for row in s.splitlines())',
         "whitespace": parse + "return dict(row.split() for row in s.splitlines())",
         "mapping": 'def parse(s: dict[str, str]):\n    return dict(row.split("=") for row in s["data"].split())',
+    }
+    for case, source in cases.items():
+        with subtests.test(case=case):
+            assert _check(source) == []
+
+
+def test_skips_unproven_or_previously_used_options(subtests: pytest.Subtests) -> None:
+    header = "import argparse\ndef parse(parser: argparse.ArgumentParser):\n    args = parser.parse_args()\n"
+    read = (
+        '    path = args.file or args.root / "settings"\n'
+        '    return dict(row.split("=", 1) for row in path.read_text().splitlines())'
+    )
+    cases = {
+        "alias": f"{header}    options = args\n    validate(options.file)\n{read}",
+        "helper": f"{header}    if not valid(args):\n        return None\n{read}",
+        "match": f"{header}    match args:\n        case Options(file=name):\n            validate(name)\n{read}",
+        "captured-options": (
+            header + "    def inner():\n"
+            '        path = args.file or args.root / "settings"\n'
+            '        return dict(row.split("=", 1) for row in path.read_text().splitlines())\n'
+            "    return inner()"
+        ),
+        "custom-parser": f"def parse(parser: Parser):\n    args = parser.parse_args()\n{read}",
+        "custom-constructor": f"def parse():\n    parser = Parser()\n    args = parser.parse_args()\n{read}",
+        "untyped-parser": f"def parse(parser):\n    args = parser.parse_args()\n{read}",
+        "another-method": "import argparse\ndef parse(parser: argparse.ArgumentParser):\n    args = parser.load()\n"
+        + read,
     }
     for case, source in cases.items():
         with subtests.test(case=case):

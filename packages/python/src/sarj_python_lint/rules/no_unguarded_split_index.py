@@ -148,10 +148,11 @@ class NoUnguardedSplitIndex(Rule):
                 "of one, from `sys.stdin`, `read_text().splitlines()` or a first-use `str` parameter split into rows. "
                 "Skips decorated functions and filters other than row truthiness and negative prefix checks. "
                 "Ignores a leading docstring. Requires stdin in the first statement. File paths must come from "
-                "a first-use `pathlib.Path` parameter of this function, a first-statement `Path` assignment or "
-                "an option on a `parse_args()` result with a fallback filename. Requires the path assignment "
-                "immediately before use and skips prior references to the override option. Assumes ordinary "
-                "text and command-line APIs. Does not infer validation in callers."
+                "a first-use `pathlib.Path` parameter, a first-statement `Path` assignment with literal arguments "
+                "or a local `argparse.ArgumentParser.parse_args()` result with a fallback filename. Requires any "
+                "path assignment immediately before use. Skips intervening uses of the options other than reads "
+                "of unrelated attributes. Requires literal arguments to read and split the input into rows. "
+                "Assumes ordinary text and command-line APIs. Does not infer validation in callers."
             ),
             "Test files, test-support modules, and generated files are excluded.",
         ),
@@ -210,9 +211,7 @@ def _has_split_rows(source: str) -> bool:
 
 def _dict_findings(context: PythonFileContext, code: str) -> list[Diagnostic]:
     return [
-        finding
-        for node in context.nodes(ast.Call)
-        if (finding := _check_dict_rows(node, context, code)) is not None
+        finding for node in context.nodes(ast.Call) if (finding := _check_dict_rows(node, context, code)) is not None
     ]
 
 
@@ -409,14 +408,24 @@ def _text_rows(call: ast.Call, rows: ast.expr, separator: str, context: PythonFi
     if ast.get_docstring(scope, clean=False) is not None:
         previous = previous[1:]
     match rows:
-        case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="split" | "rsplit" | "splitlines")):
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="split" | "rsplit" | "splitlines")) if (
+            _literal_arguments(rows)
+        ):
             return _first_parameter_use(statement, name, (), separator, context)
         case ast.Call(
-            func=ast.Attribute(value=ast.Call(func=ast.Attribute(value=path, attr="read_text")), attr="splitlines")
-        ):
+            func=ast.Attribute(
+                value=ast.Call(func=ast.Attribute(value=path, attr="read_text")) as read, attr="splitlines"
+            )
+        ) if _literal_arguments(read) and _literal_arguments(rows):
             return _fresh_path(path, scope.args, previous, origins)
         case _:
             return not previous and origins.qualified(rows, statement) == "sys.stdin"
+
+
+def _literal_arguments(call: ast.Call) -> bool:
+    return all(isinstance(arg, ast.Constant) for arg in call.args) and all(
+        isinstance(keyword.value, ast.Constant) for keyword in call.keywords
+    )
 
 
 def _fresh_path(path: ast.expr, args: ast.arguments, previous: Sequence[ast.stmt], origins: AnnotationOrigins) -> bool:
@@ -437,7 +446,7 @@ def _fresh_path(path: ast.expr, args: ast.arguments, previous: Sequence[ast.stmt
     if not isinstance(binding, ast.Name) or not previous or origins.context.parents.get(binding) is not previous[-1]:
         return False
     match assigned_value(previous[-1], binding):
-        case ast.Call(func=func):
+        case ast.Call(func=func) as constructor if _literal_arguments(constructor):
             return len(previous) == 1 and origins.qualified(func, func) == "pathlib.Path"
         case ast.BoolOp(
             op=ast.Or(),
@@ -450,22 +459,46 @@ def _fresh_path(path: ast.expr, args: ast.arguments, previous: Sequence[ast.stmt
                 ),
             ],
         ) if config == base and filename:
-            parsed = RuntimeNames(origins.context).assigned_value(options)
-            return (
-                isinstance(parsed, ast.Call)
-                and isinstance(parsed.func, ast.Attribute)
-                and parsed.func.attr == "parse_args"
-                and not any(
-                    isinstance(part, ast.Attribute)
-                    and part.attr == override
-                    and isinstance(part.value, ast.Name)
-                    and part.value.id == config
-                    for stmt in previous[:-1]
-                    for part in walk_ast(stmt)
-                )
-            )
+            return _fresh_option(options, override, args, previous[:-1], origins)
         case _:
             return False
+
+
+def _fresh_option(
+    options: ast.Name, override: str, args: ast.arguments, previous: Sequence[ast.stmt], origins: AnnotationOrigins
+) -> bool:
+    parents = origins.context.parents
+    parsed = RuntimeNames(origins.context).assigned_value(options)
+    match parsed:
+        case ast.Call(func=ast.Attribute(value=ast.Name() as parser, attr="parse_args")) if parents.get(
+            parsed
+        ) in previous and _argument_parser(parser, args, origins):
+            pass
+        case _:
+            return False
+    for statement in previous:
+        for part in walk_ast(statement):
+            if isinstance(part, ast.Name) and part.id == options.id and isinstance(part.ctx, ast.Load):
+                match parents.get(part):
+                    case ast.Attribute(attr=field, ctx=ast.Load()) if field != override:
+                        continue
+                    case _:
+                        return False
+    return True
+
+
+def _argument_parser(parser: ast.Name, args: ast.arguments, origins: AnnotationOrigins) -> bool:
+    binding = origins.binding(parser.id, parser)
+    if isinstance(binding, ast.arg) and binding.annotation is not None:
+        return (
+            binding in {*args.posonlyargs, *args.args, *args.kwonlyargs}
+            and origins.qualified(binding.annotation, binding.annotation) == "argparse.ArgumentParser"
+        )
+    constructor = RuntimeNames(origins.context).assigned_value(parser)
+    return (
+        isinstance(constructor, ast.Call)
+        and origins.qualified(constructor.func, constructor) == "argparse.ArgumentParser"
+    )
 
 
 def _check_subscript(node: ast.Subscript, context: PythonFileContext, code: str) -> Diagnostic | None:
