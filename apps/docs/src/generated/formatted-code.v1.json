@@ -51531,7 +51531,7 @@
       "optionsSchemaSource": null
     },
     "text:workflow-setup-terraform-wrapper": {
-      "sourceSha256": "f389e6a35d3d385fb18824156a663849d9519358ca668d032485cb60cf1ab8a4",
+      "sourceSha256": "a6c7ddeea23b993619267590f43169b4df0b4a8874b875f2fb97b55020f36e9d",
       "examples": [
         {
           "expectedCount": 0,

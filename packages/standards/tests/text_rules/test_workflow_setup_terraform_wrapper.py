@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from sarj_rule_contracts.examples import verify_examples
 
+from sarj_standards.libs.linting import textlint
 from sarj_standards.libs.linting.text_rules.workflow_setup_terraform_wrapper import WorkflowSetupTerraformWrapper
 from sarj_standards.libs.repository.rule_examples import selected
 from sarj_standards.libs.rules import DefaultLevel, RuleSelector
@@ -20,8 +21,27 @@ def rule() -> WorkflowSetupTerraformWrapper:
 
 def test_documented_examples() -> None:
     rule = selected(RuleSelector.parse("text:workflow-setup-terraform-wrapper"))
-    assert rule.spec.default_level is DefaultLevel.WARNING
+    assert rule.spec.default_level is DefaultLevel.ERROR
     verify_examples(rule.spec.examples, rule.analyze)
+
+
+@pytest.mark.parametrize(
+    ("inputs", "exit_code"),
+    [
+        ("        with: {terraform_wrapper: false}\n", 0),
+        ("        with: {terraform_wrapper: true}\n", 0),
+        ("        with: {terraform_wrapper: maybe}\n", 1),
+        ("", 1),
+    ],
+    ids=["direct-cli", "capture-outputs", "invalid", "omitted"],
+)
+def test_wrapper_policy_exit_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inputs: str, exit_code: int) -> None:
+    monkeypatch.chdir(tmp_path)
+    _WORKFLOW.parent.mkdir(parents=True)
+    step = "      - uses: hashicorp/setup-terraform@v4\n"
+    _WORKFLOW.write_text(_HEADER + step + inputs, encoding="utf-8")
+
+    assert textlint.run([str(_WORKFLOW)], rule_ids=frozenset({WorkflowSetupTerraformWrapper.id})) == exit_code
 
 
 @pytest.mark.parametrize(

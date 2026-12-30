@@ -4780,9 +4780,9 @@
       "task": "rule-audit/text/workflow-setup-terraform-wrapper",
       "family": "text",
       "ruleId": "workflow-setup-terraform-wrapper",
-      "state": "pending",
-      "evidence": "Across 16 hashicorp/setup-terraform steps in workflow and composite-action files of 12 repositories, 12 already set terraform_wrapper: false and four omit it (two in each of two adopters); all four omissions were inspected and confirmed true, with none reading wrapper step outputs. Across 62 immutable public GitHub Actions workflow YAML files (74 hashicorp/setup-terraform steps: 37 implicit and 37 explicit false), the detector matched an independent YAML parse exactly (37 true positives, 0 false positives, 0 false negatives, 37 true negatives). All 30 randomly selected distinct public findings (seed 5027) were inspected and confirmed genuine omissions.",
-      "outcome": "Ship SARJ340 at WARNING without autofix because whether to disable the wrapper (false) or capture stdout, stderr, and exitcode step outputs (true) depends on downstream step usage. Promote to ERROR after the remaining four adopter omissions are cleared."
+      "state": "complete",
+      "evidence": "Across 16 hashicorp/setup-terraform steps in workflow and composite-action files of 12 repositories, 12 already set terraform_wrapper: false and four omit it (two in each of two adopters); all four omissions were inspected and confirmed true, with none reading wrapper step outputs. Across 62 immutable public GitHub Actions workflow YAML files (74 hashicorp/setup-terraform steps: 37 implicit and 37 explicit false), the detector matched an independent YAML parse exactly (37 true positives, 0 false positives, 0 false negatives, 37 true negatives). All 30 randomly selected distinct public findings (seed 5027) were inspected and confirmed genuine omissions. After the warning shipped in 9.1020.0, a check of 228 workflow and composite action files in 12 repositories found all 16 setup steps explicitly disabled the wrapper. The corrected workflows have no SARJ340 findings.",
+      "outcome": "Promoted SARJ340 to ERROR. Omitting the wrapper setting or using an invalid literal now fails the text check. Both explicit choices pass. There is no autofix because later steps may consume wrapper outputs."
     },
     {
       "task": "rule-audit/text/workflow-tool-version-matches-mise",
