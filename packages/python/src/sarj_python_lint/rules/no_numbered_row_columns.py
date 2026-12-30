@@ -1,5 +1,6 @@
 import ast
 from collections import defaultdict
+from enum import StrEnum
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
@@ -55,9 +56,14 @@ async def count(conn: AsyncConnection) -> int:
 """
 
 
-class _Item(NamedTuple):
+class _Shape(StrEnum):
+    ROW = "row"
+    ROWS = "rows"
+
+
+class _Value(NamedTuple):
     source: ast.expr
-    taken: int = 0
+    shape: _Shape
 
 
 @final
@@ -194,49 +200,63 @@ def _columns_read(value: ast.expr) -> dict[str, dict[int, ast.Name]]:
 
 
 def _is_fetched_row(row: ast.Name, inventory: BindingInventory) -> bool:
-    pending: list[_Item] = [_Item(row)]
-    visited: set[tuple[ast.AST, str, int]] = set()
+    pending = [_Value(row, _Shape.ROW)]
+    visited: set[_Value] = set()
     fetched = False
     while pending:
-        source, taken = _unwrap(pending.pop())
-        match source:
-            case ast.Call(func=ast.Attribute(attr="fetchone")) | ast.Attribute(attr="first_row") if taken == 0:
-                fetched = True
-            case ast.Call(func=ast.Attribute(attr="fetchall" | "fetchmany")) | ast.Attribute(attr="result_rows") if (
-                taken == 1
-            ):
-                fetched = True
-            case ast.Name(id=name) if taken <= 1 and (scope := _binding_scope(source, inventory)) is not None:
-                if (scope, name, taken) in visited:
-                    continue
-                visited.add((scope, name, taken))
-                for binding in inventory.bindings[scope][name]:
-                    if _binds_nothing(binding, inventory):
-                        continue
-                    if (item := _bound_item(binding, inventory)) is None:
-                        return False
-                    pending.append(_Item(item.source, item.taken + taken))
-            case _:
-                return False
+        value = _unwrap(pending.pop())
+        if value is not None and _is_fetched(value):
+            fetched = True
+            continue
+        sources = None if value is None else _sources(value, inventory)
+        if sources is None:
+            return False
+        pending += [source for source in sources if source not in visited]
+        visited.update(sources)
     return fetched
 
 
-def _unwrap(item: _Item) -> _Item:
-    source, taken = item
-    while True:
-        match source:
-            case (
-                ast.Await(value=inner)
-                | ast.NamedExpr(value=inner)
-                | ast.Subscript(value=inner, slice=ast.Slice())
-                | ast.Call(func=ast.Name(id="list" | "tuple" | "sorted" | "reversed"), args=[inner])
-            ):
-                source = inner
-            case ast.Subscript(value=inner):
-                source = inner
-                taken += 1
-            case _:
-                return _Item(source, taken)
+def _is_fetched(value: _Value) -> bool:
+    match value.source:
+        case ast.Call(func=ast.Attribute(attr="fetchone")) | ast.Attribute(attr="first_row"):
+            return value.shape is _Shape.ROW
+        case ast.Call(func=ast.Attribute(attr="fetchall" | "fetchmany")) | ast.Attribute(attr="result_rows"):
+            return value.shape is _Shape.ROWS
+        case _:
+            return False
+
+
+def _unwrap(value: _Value) -> _Value | None:
+    match value.source:
+        case (
+            ast.Await(value=inner)
+            | ast.NamedExpr(value=inner)
+            | ast.Subscript(value=inner, slice=ast.Slice())
+            | ast.Call(func=ast.Name(id="list" | "tuple" | "sorted" | "reversed"), args=[inner])
+        ):
+            return _unwrap(_Value(inner, value.shape))
+        case ast.Subscript(value=inner):
+            rows = _holding(inner, value.shape)
+            return None if rows is None else _unwrap(rows)
+        case _:
+            return value
+
+
+def _holding(rows: ast.expr, item: _Shape) -> _Value | None:
+    return _Value(rows, _Shape.ROWS) if item is _Shape.ROW else None
+
+
+def _sources(value: _Value, inventory: BindingInventory) -> list[_Value] | None:
+    if not isinstance(value.source, ast.Name) or (scope := _binding_scope(value.source, inventory)) is None:
+        return None
+    sources: list[_Value] = []
+    for binding in inventory.bindings[scope][value.source.id]:
+        if _binds_nothing(binding, inventory):
+            continue
+        if (source := _bound_value(binding, value.shape, inventory)) is None:
+            return None
+        sources.append(source)
+    return sources
 
 
 def _binding_scope(name: ast.Name, inventory: BindingInventory) -> ast.AST | None:
@@ -254,17 +274,17 @@ def _binds_nothing(binding: ast.AST, inventory: BindingInventory) -> bool:
             return False
 
 
-def _bound_item(binding: ast.AST, inventory: BindingInventory) -> _Item | None:
+def _bound_value(binding: ast.AST, shape: _Shape, inventory: BindingInventory) -> _Value | None:
     parent = inventory.parents.get(binding)
     match parent:
         case ast.Assign(value=value) | ast.AnnAssign(value=ast.expr() as value) | ast.NamedExpr(value=value):
-            return _Item(value)
+            return _Value(value, shape)
         case ast.For(iter=rows) | ast.AsyncFor(iter=rows) | ast.comprehension(iter=rows):
-            return _Item(rows, 1)
+            return _holding(rows, shape)
         case ast.List(elts=[_]) | ast.Tuple(elts=[_]):
             match inventory.parents.get(parent):
                 case ast.Assign(value=rows):
-                    return _Item(rows, 1)
+                    return _holding(rows, shape)
                 case _:
                     return None
         case _:
