@@ -31263,7 +31263,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nonempty-only-assertion": {
-      "sourceSha256": "641886e3dd07fbcc75de658b1ff0f2236a24bde2c62dc70bb42ddbec920be81e",
+      "sourceSha256": "fdc48cb602f925ffc27d6e7f8955056668c4ad78a073d10f334c31410b4b7cb0",
       "examples": [
         {
           "expectedCount": 0,
