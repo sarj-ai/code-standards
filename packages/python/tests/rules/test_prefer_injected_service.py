@@ -260,6 +260,117 @@ def test_suppression_uses_normal_analysis_policy(tmp_path: Path) -> None:
     assert analyze(["prefer-injected-service"], [path]) == []
 
 
+_CONTRACT = """\
+import abc
+from typing import override
+
+class RateSource(abc.ABC):
+    @abc.abstractmethod
+    def rate(self, currency): ...
+
+class StoredRates(RateSource):
+    def __init__(self, store):
+        self.store = store
+    @override
+    def rate(self, currency):
+        return self.store.latest(currency)
+
+class Invoices:
+    def __init__(self, store):
+        self.rates = StoredRates(store)
+    def total(self, invoice):
+        return invoice.amount * self.rates.rate(invoice.currency)
+"""
+_RECORD = """\
+from dataclasses import dataclass
+from typing import NamedTuple
+
+class RateStore:
+    def latest(self, currency):
+        return self.rows[currency]
+
+class Rounding(NamedTuple):
+    digits: int
+    def apply(self, amount):
+        return round(amount, self.digits)
+
+class Prices(NamedTuple):
+    store: RateStore
+    region: str
+    def price(self, currency):
+        return self.store.latest(currency)
+
+class Invoices:
+    def __init__(self, store: RateStore, region: str):
+        self.prices = Prices(store, region)
+    def total(self, invoice):
+        return invoice.amount * self.prices.price(invoice.currency)
+"""
+_FROZEN = _RECORD.replace("class Prices(NamedTuple):", "@dataclass(frozen=True, slots=True)\nclass Prices:")
+
+
+@pytest.mark.parametrize(
+    ("source", "name"),
+    [
+        pytest.param(_CONTRACT, "StoredRates", id="abstract-class"),
+        pytest.param(_RECORD, "Prices", id="named-tuple"),
+        pytest.param(_FROZEN, "Prices", id="frozen-dataclass"),
+    ],
+)
+def test_constructor_owned_contract_or_record_is_a_warning(source: str, name: str) -> None:
+    findings = _check(source)
+    assert [(finding.message.split()[1], finding.severity) for finding in findings] == [(name, Severity.WARNING)]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_CONTRACT.replace("RateSource(abc.ABC)", "RateSource"), id="concrete-base"),
+        pytest.param(_CONTRACT.replace("StoredRates(RateSource)", "StoredRates(Unknown)"), id="unknown-base"),
+        pytest.param(
+            _CONTRACT.replace("StoredRates(RateSource)", "StoredRates(RateSource, Unknown)"), id="mixed-bases"
+        ),
+        pytest.param(
+            _CONTRACT.replace(
+                "self.store = store\n    @override", "self.store = store\n        self.seen = {}\n    @override"
+            ),
+            id="implementation-owns-state",
+        ),
+        pytest.param(_CONTRACT.replace("    @override", "    @cached\n    @override"), id="decorated-implementation"),
+        pytest.param(_CONTRACT.replace("StoredRates(store)", "StoredRates(connect())"), id="own-argument"),
+        pytest.param(
+            _CONTRACT.replace("self.rates = StoredRates(store)", "self.store = store").replace(
+                "self.rates.rate", "StoredRates(self.store).rate"
+            ),
+            id="built-per-call",
+        ),
+        pytest.param(_CONTRACT.replace("* self.rates.rate(invoice.currency)", "* 2"), id="never-used"),
+        pytest.param(_RECORD.replace("return self.store.latest(currency)", "return self.region"), id="plain-record"),
+        pytest.param(
+            _RECORD.replace("store: RateStore\n    region", "store: Rounding\n    region").replace(
+                "self.store.latest", "self.store.apply"
+            ),
+            id="record-of-values",
+        ),
+        pytest.param(
+            "from pydantic import BaseModel\nclass Frozen(BaseModel): ...\n"
+            + _RECORD.replace("class RateStore:", "class RateStore(Frozen):"),
+            id="record-of-models",
+        ),
+        pytest.param(_RECORD.replace("return self.store.latest(currency)", "return self.region.upper()"), id="text"),
+        pytest.param(_FROZEN.replace("frozen=True", "frozen=False"), id="mutable-dataclass"),
+        pytest.param(
+            _FROZEN.replace(
+                "    region: str\n    def price", "    region: str\n    seen: set = field()\n    def price"
+            ),
+            id="record-owns-state",
+        ),
+    ],
+)
+def test_contract_and_record_near_misses(source: str) -> None:
+    assert _check(source) == []
+
+
 _PER_CALL = """\
 from dataclasses import dataclass
 

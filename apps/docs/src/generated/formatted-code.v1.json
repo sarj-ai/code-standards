@@ -38600,8 +38600,23 @@
       "optionsSchemaSource": null
     },
     "python:prefer-injected-service": {
-      "sourceSha256": "1904287ee8dd5eac7277f5e63fe07485a0bdd6c6eabb036f0882944d96ca4671",
+      "sourceSha256": "041671a1407bcc225cc677611a1cd37155ea5bb5ed35eb14e1247356e55109a9",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/invoices.py",
+              "source": "import abc\nfrom typing import override\n\n\nclass RateSource(abc.ABC):\n    @abc.abstractmethod\n    def rate(self, currency): ...\n\n\nclass StoredRates(RateSource):\n    def __init__(self, store):\n        self.store = store\n\n    @override\n    def rate(self, currency):\n        return self.store.latest(currency)\n\n\nclass Invoices:\n    def __init__(self, store):\n        self.rates = StoredRates(store)\n\n    def total(self, invoice):\n        return invoice.amount * self.rates.rate(invoice.currency)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/invoices.py",
+          "id": "constructs-contract-implementation",
+          "outcome": "reject",
+          "scenarioId": "contract",
+          "title": "The constructor builds an implementation of a contract"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -38631,6 +38646,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The composition boundary supplies the collaborator"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/invoices.py",
+              "source": "import abc\nfrom typing import override\n\n\nclass RateSource(abc.ABC):\n    @abc.abstractmethod\n    def rate(self, currency): ...\n\n\nclass StoredRates(RateSource):\n    def __init__(self, store):\n        self.store = store\n\n    @override\n    def rate(self, currency):\n        return self.store.latest(currency)\n\n\nclass Invoices:\n    def __init__(self, rates: RateSource):\n        self.rates = rates\n\n    def total(self, invoice):\n        return invoice.amount * self.rates.rate(invoice.currency)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/invoices.py",
+          "id": "injects-contract",
+          "outcome": "accept",
+          "scenarioId": "contract",
+          "title": "The consumer takes the contract"
         }
       ],
       "optionsSchemaSource": null
