@@ -90,6 +90,7 @@ def test_stays_silent_on_near_misses(subtests: pytest.Subtests) -> None:
             "parts = row[0]",
             "return Job(name=parts[0], attempts=parts[1], failures=parts[2])",
         ),
+        "column-kept-under-the-same-name": (fetched, "row = row[0]", f"return {_JOB}"),
         "different-rows": (
             fetched,
             "other = await cursor.fetchone()",
@@ -111,6 +112,12 @@ def test_stays_silent_on_near_misses(subtests: pytest.Subtests) -> None:
     for name, lines in sources.items():
         with subtests.test(name):
             assert _check(_function(*lines)) == []
+
+
+def test_a_row_sliced_again_and_again_is_followed_once_per_name() -> None:
+    slices = ["row = row[:limit]"] * 200
+
+    assert len(_check(_function("row = await cursor.fetchone()", *slices, f"return {_JOB}"))) == 1
 
 
 def test_a_row_passed_as_a_parameter_stays_silent() -> None:

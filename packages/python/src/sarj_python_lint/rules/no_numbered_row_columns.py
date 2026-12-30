@@ -1,6 +1,6 @@
 import ast
 from collections import defaultdict
-from typing import TYPE_CHECKING, Final, final, override
+from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -22,8 +22,6 @@ if TYPE_CHECKING:
 
 
 _MIN_COLUMNS: Final = 3
-_SUBSCRIPTS_FROM_A_ROW: Final = 1
-_SUBSCRIPTS_FROM_ROWS: Final = 2
 _PATH: Final = "app/job_store.py"
 _BY_NUMBER: Final = """\
 from psycopg import AsyncConnection
@@ -55,6 +53,11 @@ async def count(conn: AsyncConnection) -> int:
         row = await cursor.fetchone()
     return Count(jobs=row[0], page=1, pages=1)
 """
+
+
+class _Item(NamedTuple):
+    source: ast.expr
+    taken: int = 0
 
 
 @final
@@ -161,10 +164,8 @@ def _numbered_columns(node: ast.Call | ast.Dict, context: PythonFileContext) -> 
     fetched_rows = [
         columns
         for columns in reads.values()
-        if all(
-            _subscripts_to_a_column(row, context.binding_inventory) == _SUBSCRIPTS_FROM_A_ROW
-            for row in columns.values()
-        )
+        if len(columns) >= _MIN_COLUMNS
+        and all(_is_fetched_row(row, context.binding_inventory) for row in columns.values())
     ]
     return max(map(len, fetched_rows), default=0)
 
@@ -192,46 +193,57 @@ def _columns_read(value: ast.expr) -> dict[str, dict[int, ast.Name]]:
     return columns
 
 
-def _subscripts_to_a_column(
-    value: ast.expr, inventory: BindingInventory, seen: frozenset[ast.AST] = frozenset()
-) -> int | None:
-    match value:
-        case ast.Call(func=ast.Attribute(attr="fetchone")) | ast.Attribute(attr="first_row"):
-            return _SUBSCRIPTS_FROM_A_ROW
-        case ast.Call(func=ast.Attribute(attr="fetchall" | "fetchmany")) | ast.Attribute(attr="result_rows"):
-            return _SUBSCRIPTS_FROM_ROWS
-        case (
-            ast.Await(value=inner)
-            | ast.NamedExpr(value=inner)
-            | ast.Subscript(value=inner, slice=ast.Slice())
-            | ast.Call(func=ast.Name(id="list" | "tuple" | "sorted" | "reversed"), args=[inner])
-        ):
-            return _subscripts_to_a_column(inner, inventory, seen)
-        case ast.Subscript(value=inner):
-            return _subscripts_from_an_item(inner, inventory, seen)
-        case ast.Name():
-            return _subscripts_from_a_name(value, inventory, seen)
-        case _:
-            return None
+def _is_fetched_row(row: ast.Name, inventory: BindingInventory) -> bool:
+    pending: list[_Item] = [_Item(row)]
+    visited: set[tuple[ast.AST, str, int]] = set()
+    fetched = False
+    while pending:
+        source, taken = _unwrap(pending.pop())
+        match source:
+            case ast.Call(func=ast.Attribute(attr="fetchone")) | ast.Attribute(attr="first_row") if taken == 0:
+                fetched = True
+            case ast.Call(func=ast.Attribute(attr="fetchall" | "fetchmany")) | ast.Attribute(attr="result_rows") if (
+                taken == 1
+            ):
+                fetched = True
+            case ast.Name(id=name) if taken <= 1 and (scope := _binding_scope(source, inventory)) is not None:
+                if (scope, name, taken) in visited:
+                    continue
+                visited.add((scope, name, taken))
+                for binding in inventory.bindings[scope][name]:
+                    if _binds_nothing(binding, inventory):
+                        continue
+                    if (item := _bound_item(binding, inventory)) is None:
+                        return False
+                    pending.append(_Item(item.source, item.taken + taken))
+            case _:
+                return False
+    return fetched
 
 
-def _subscripts_from_an_item(value: ast.expr, inventory: BindingInventory, seen: frozenset[ast.AST]) -> int | None:
-    count = _subscripts_to_a_column(value, inventory, seen)
-    return None if count is None else count - 1
+def _unwrap(item: _Item) -> _Item:
+    source, taken = item
+    while True:
+        match source:
+            case (
+                ast.Await(value=inner)
+                | ast.NamedExpr(value=inner)
+                | ast.Subscript(value=inner, slice=ast.Slice())
+                | ast.Call(func=ast.Name(id="list" | "tuple" | "sorted" | "reversed"), args=[inner])
+            ):
+                source = inner
+            case ast.Subscript(value=inner):
+                source = inner
+                taken += 1
+            case _:
+                return _Item(source, taken)
 
 
-def _subscripts_from_a_name(name: ast.Name, inventory: BindingInventory, seen: frozenset[ast.AST]) -> int | None:
+def _binding_scope(name: ast.Name, inventory: BindingInventory) -> ast.AST | None:
     scope = inventory.scope(name)
     while scope is not None and name.id not in inventory.bindings.get(scope, {}):
         scope = inventory.scope(scope)
-    if scope is None:
-        return None
-    counts = {
-        _subscripts_from_a_binding(binding, inventory, seen | {binding})
-        for binding in inventory.bindings[scope][name.id]
-        if binding not in seen and not _binds_nothing(binding, inventory)
-    }
-    return counts.pop() if len(counts) == 1 else None
+    return scope
 
 
 def _binds_nothing(binding: ast.AST, inventory: BindingInventory) -> bool:
@@ -242,17 +254,17 @@ def _binds_nothing(binding: ast.AST, inventory: BindingInventory) -> bool:
             return False
 
 
-def _subscripts_from_a_binding(binding: ast.AST, inventory: BindingInventory, seen: frozenset[ast.AST]) -> int | None:
+def _bound_item(binding: ast.AST, inventory: BindingInventory) -> _Item | None:
     parent = inventory.parents.get(binding)
     match parent:
         case ast.Assign(value=value) | ast.AnnAssign(value=ast.expr() as value) | ast.NamedExpr(value=value):
-            return _subscripts_to_a_column(value, inventory, seen)
+            return _Item(value)
         case ast.For(iter=rows) | ast.AsyncFor(iter=rows) | ast.comprehension(iter=rows):
-            return _subscripts_from_an_item(rows, inventory, seen)
+            return _Item(rows, 1)
         case ast.List(elts=[_]) | ast.Tuple(elts=[_]):
             match inventory.parents.get(parent):
                 case ast.Assign(value=rows):
-                    return _subscripts_from_an_item(rows, inventory, seen)
+                    return _Item(rows, 1)
                 case _:
                     return None
         case _:
