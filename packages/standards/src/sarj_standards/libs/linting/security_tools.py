@@ -30,7 +30,7 @@ YAML_ONLY_CHECKS: Final = frozenset(
 CHECKOV_ERROR_CHECKS: Final = YAML_ONLY_CHECKS | frozenset(
     {"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_27", "CKV_K8S_39", "CKV_K8S_42", "CKV_K8S_49"}
 )
-LINUX_CONTAINER_CHECKS: Final = frozenset({"CKV_K8S_20", "CKV_K8S_37"})
+LINUX_CONTAINER_CHECKS: Final = frozenset({"CKV_K8S_20", "CKV_K8S_31", "CKV_K8S_37"})
 _CHECKOV_HELP: Final = MappingProxyType(
     {
         "CKV_K8S_155": "Remove create, update, and patch access on admission webhook configurations, or restrict it to a dedicated cluster operator with a documented skip.",
@@ -41,11 +41,12 @@ _CHECKOV_HELP: Final = MappingProxyType(
         "CKV_K8S_23": "Set securityContext.runAsNonRoot to true on the pod or each container and remove root overrides.",
         "CKV_K8S_25": "Drop ALL capabilities and add back only NET_BIND_SERVICE if the container needs a low port.",
         "CKV_K8S_26": "Remove hostPort and route traffic to the pod through a Service.",
+        "CKV_K8S_31": "Set securityContext.seccompProfile.type to RuntimeDefault on the pod or every Linux container and remove Unconfined overrides.",
         "CKV_K8S_37": "Set securityContext.capabilities.drop to [ALL] on every Linux container, including init containers.",
         "CKV_K8S_42": "Bind the role to a dedicated ServiceAccount and assign it to the pods that need it.",
     }
 )
-_POD_HARDENING_CHECKS: Final = LINUX_CONTAINER_CHECKS | {"CKV_K8S_30", "CKV_K8S_31"}
+_POD_HARDENING_CHECKS: Final = LINUX_CONTAINER_CHECKS | {"CKV_K8S_30"}
 _COMPLETE_POD_CHECKS: Final = _POD_HARDENING_CHECKS | {"CKV_K8S_10", "CKV_K8S_12", "CKV_K8S_13", "CKV_K8S_43"}
 KUBERNETES_CHECKS: Final = tuple(sorted(CHECKOV_ERROR_CHECKS | _COMPLETE_POD_CHECKS))
 CHECKOV_CHECKS: Final = frozenset((*TERRAFORM_CHECKS, *KUBERNETES_CHECKS))
@@ -451,7 +452,23 @@ def _linux_container_error(finding: _CheckovFinding, path: Path) -> bool:
     if finding.check_id not in LINUX_CONTAINER_CHECKS:
         return False
     spec = _linux_spec(path, finding.resource)
+    if finding.check_id == "CKV_K8S_31":
+        return _has_seccomp_gap(spec)
     return any(_missing_container_protection(container, finding.check_id) for container in _containers(spec))
+
+
+def _has_seccomp_gap(spec: Mapping[object, object]) -> bool:
+    selector = spec.get("nodeSelector")
+    if is_object_mapping(selector) and selector.get("kubernetes.io/os", "linux") != "linux":
+        return False
+    for container in _containers(spec):
+        settings = _effective_security_context(spec.get("securityContext"), container)
+        if settings is None:
+            continue
+        profile = settings.get("seccompProfile")
+        if profile is None or (is_object_mapping(profile) and profile.get("type") == "Unconfined"):
+            return True
+    return False
 
 
 def _linux_spec(path: Path, resource: str) -> Mapping[object, object]:
@@ -726,19 +743,25 @@ def _allows_root(path: Path, resource: str) -> bool:
 
 
 def _container_allows_root(pod: object, container: Mapping[object, object]) -> bool:
+    if (settings := _effective_security_context(pod, container)) is None:
+        return False
+    uid = settings.get("runAsUser")
+    return settings.get("runAsNonRoot", False) is False and (uid is None or (type(uid) is int and uid == 0))
+
+
+def _effective_security_context(pod: object, container: Mapping[object, object]) -> dict[object, object] | None:
     image = container.get("image")
     context = container.get("securityContext")
     if not isinstance(image, str) or not image.strip():
-        return False
+        return None
     settings: dict[object, object] = {}
     for layer in (pod, context):
         if layer is None:
             continue
         if not is_object_mapping(layer):
-            return False
+            return None
         settings.update({key: value for key, value in layer.items() if value is not None})
-    uid = settings.get("runAsUser")
-    return settings.get("runAsNonRoot", False) is False and (uid is None or (type(uid) is int and uid == 0))
+    return settings
 
 
 def _named_resources(path: Path, resource: str) -> Iterable[dict[object, object]]:
