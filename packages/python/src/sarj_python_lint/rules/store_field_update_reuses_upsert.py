@@ -63,7 +63,7 @@ _BRANCH_STATEMENTS = (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterator, Mapping, Set as AbstractSet
+    from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Set as AbstractSet
 
     from sqlglot import exp
 
@@ -145,9 +145,9 @@ class StoreFieldUpdateReusesUpsert(Rule):
             "The finding is a consolidation review, not proof that INSERT ON CONFLICT preserves update-only behavior. A missing row must not be created accidentally; omitted fields must not be overwritten by defaults.",
             "Context-manager behavior and other surrounding effects are not proven equivalent. Share ordinary write implementation behind existing authorization or transaction wrappers while preserving those contracts.",
             "Generated and test sources are excluded. There is no automatic replacement and no requirement to expose immutable or privileged model fields.",
-            "This is API consolidation advice, not proof that writes are equivalent. Checks non-test store modules with an upsert-named command reaching an INSERT and a set_-named direct UPDATE of the same exactly qualified relation. A bounded direct same-class helper call can establish that INSERT target; the command name does not prove conflict handling. Dynamic relation names, inherited upserts, unknown decorators or receivers, unknown owners and unrelated relations abstain. Duplicate or overwritten declarations and direct method attribute assignments are excluded; indirect runtime monkey-patching remains unsupported.",
+            "This is API consolidation advice, not proof that writes are equivalent. Checks non-test store modules with an `upsert` and a set_-named direct UPDATE of the same exactly qualified relation, and reports the setter only when every column it writes, apart from updated_at, is one the upsert's ON CONFLICT DO UPDATE sets from a given value: `EXCLUDED.name`, a bound parameter, an expression over only those, or a COALESCE that starts with one. A column the upsert leaves alone or changes only in some state, a DO UPDATE with a WHERE, DO NOTHING and a plain INSERT do not make a setter redundant, so the setter stays silent there and counts towards the class finding below. A bounded direct same-class helper call can establish the INSERT. Dynamic relation names, inherited upserts, unknown decorators or receivers, unknown owners and unrelated relations abstain. Duplicate or overwritten declarations and direct method attribute assignments are excluded; indirect runtime monkey-patching remains unsupported.",
             "Without an upsert, one finding per class and table reports two or more set_ or update_ methods that each run a single unconditional UPDATE, assign only bound values, and match the same key columns by equality. Status and state columns, revision predicates, computed assignments, extra predicates, branches or discarded calls around the write, helper-built SQL and unknown decorators are treated as separate operations. A lone setter and per-field getters are not reported: one method is not a fan-out, and a narrow read can be a deliberate projection. A class that already has a per-method finding gets no class finding.",
-            "Also reviews source-visible abstract set_ methods declared beside an abstract upsert in a store interface. The explicit setter API spelling triggers this interface policy; it does not prove the method is redundant or identify its implementation.",
+            "Also reviews source-visible abstract set_ methods declared beside an abstract upsert in a store interface. The explicit setter API spelling triggers this interface policy; it does not prove the method is redundant. An interface that a class in the same module implements with its own upsert is not reviewed, because the SQL there decides.",
             "Also reports an `upsert` or `upsert_*` method whose recovered SQL, including that of direct same-class instance helpers, inserts rows without any conflict clause and never updates, deletes or merges a row. Callers read the name as safe to repeat, and other checks on this rule treat the method as the place for field writes. An ON CONFLICT clause of either kind, a NOT EXISTS guard, an exception handler, SQL that cannot be recovered, class-method helpers, a call on another object the store holds, and a store, connection or cursor handed to other code are excluded, because the row may be kept or changed there. When one upsert method calls another, only the inner one is reported.",
             "The duplicate-field finding takes precedence at the same method; guarded and multi-statement setters can still be reported for review, one diagnostic per method, with no automatic edit.",
         ),
@@ -186,6 +186,19 @@ class StoreFieldUpdateReusesUpsert(Rule):
                 title="Different relation ownership is preserved",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={"app/item_store.py": _FANOUT_BAD.replace("UPDATE item SET", "UPDATE other SET")},
+                focus_path="app/item_store.py",
+                expected_count=0,
+                public=False,
+            ),
+            "column-the-upsert-leaves-alone": RuleExample(
+                scenario="setter-review",
+                title="Keep a setter for a column the upsert never writes",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/item_store.py": _FANOUT_BAD.replace(
+                        "DO UPDATE SET name=EXCLUDED.name", "DO UPDATE SET owner=EXCLUDED.owner"
+                    ).replace("item(id, name) VALUES", "item(id, owner) VALUES")
+                },
                 focus_path="app/item_store.py",
                 expected_count=0,
                 public=True,
@@ -249,7 +262,7 @@ class StoreFieldUpdateReusesUpsert(Rule):
         ]
         queries = tuple(store_queries(context))
         declared = _declared_methods(context)
-        selected = _update_setter_methods(queries, declared, _upsert_relations(queries, declared, context), context)
+        selected = _update_setter_methods(queries, declared, _upsert_columns(queries, declared, context), context)
         selected.update(_abstract_setters(context, declared))
         precise = {finding.line for finding in findings}
         findings.extend(
@@ -487,7 +500,7 @@ def _only_writes(method: Function, execution: ast.Call) -> bool:
 def _update_setter_methods(
     queries: tuple[StoreQuery, ...],
     declared: Mapping[ast.ClassDef, dict[str, Function]],
-    upserts: Mapping[ast.ClassDef, set[tuple[str, ...]]],
+    upserts: Mapping[ast.ClassDef, Mapping[tuple[str, ...], AbstractSet[str]]],
     context: PythonFileContext,
 ) -> set[Function]:
     if not queries:
@@ -505,13 +518,40 @@ def _update_setter_methods(
         ):
             continue
         match query.statement:
-            case exp.Update() as statement if relation_key(sql_child(statement, "this")) in upserts.get(
-                query.owner, set()
-            ):
+            case exp.Update() as statement if _repeats_upsert(statement, upserts.get(query.owner, {})):
                 selected.add(query.method)
             case _:
                 continue
     return selected
+
+
+def _repeats_upsert(update: exp.Update, upserts: Mapping[tuple[str, ...], AbstractSet[str]]) -> bool:
+    relation = relation_key(sql_child(update, "this"))
+    assigned = _set_columns(sql_args(update, "expressions")) - {"updated_at"}
+    return relation is not None and bool(assigned) and assigned <= upserts.get(relation, frozenset())
+
+
+def _set_columns(assignments: Iterable[exp.Expr]) -> frozenset[str]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
+    targets = (target for assignment in assignments if (target := sql_arg(assignment, "this")) is not None)
+    return frozenset(
+        name for target in targets for column in target.find_all(exp.Column) if (name := sql_identifier(column))
+    )
+
+
+def _takes_given_value(assignment: exp.Expr) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
+    value = sql_arg(assignment, "expression")
+    if isinstance(value, exp.Coalesce):
+        value = sql_arg(value, "this")
+    if value is None or value.find(exp.Query) is not None:
+        return False
+    columns = tuple(value.find_all(exp.Column))
+    return (bool(columns) or value.find(exp.Placeholder) is not None) and all(
+        sql_identifier(sql_arg(column, "table")) == "excluded" for column in columns
+    )
 
 
 def _duplicate_field_setters(context: PythonFileContext) -> Iterator[Function]:
@@ -884,14 +924,14 @@ def _bound_column(node: exp.Expr) -> str | None:
     )
 
 
-def _upsert_relations(
+def _upsert_columns(
     queries: tuple[StoreQuery, ...], declared: Mapping[ast.ClassDef, dict[str, Function]], context: PythonFileContext
-) -> dict[ast.ClassDef, set[tuple[str, ...]]]:
+) -> dict[ast.ClassDef, dict[tuple[str, ...], frozenset[str]]]:
     if not queries:
         return {}
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
 
-    upserts: dict[ast.ClassDef, set[tuple[str, ...]]] = {}
+    upserts: dict[ast.ClassDef, dict[tuple[str, ...], frozenset[str]]] = {}
     reachable = {
         owner: _reachable_methods(value["upsert"], value, context)
         for owner, value in declared.items()
@@ -905,8 +945,13 @@ def _upsert_relations(
                 relation = sql_child(statement, "this")
                 if isinstance(relation, exp.Schema):
                     relation = sql_child(relation, "this")
-                if (key := relation_key(relation)) is not None:
-                    upserts.setdefault(owner, set()).add(key)
+                conflict = sql_child(statement, "conflict")
+                key = relation_key(relation)
+                if key is None or conflict is None or sql_child(conflict, "where") is not None:
+                    continue
+                columns = _set_columns(filter(_takes_given_value, sql_args(conflict, "expressions")))
+                known = upserts.setdefault(owner, {})
+                known[key] = known.get(key, frozenset()) | columns
             case _:
                 continue
     return upserts
@@ -914,14 +959,35 @@ def _upsert_relations(
 
 def _abstract_setters(context: PythonFileContext, owners: Mapping[ast.ClassDef, dict[str, Function]]) -> set[Function]:
     result: set[Function] = set()
-    for declared in owners.values():
+    implemented = _contracts_implemented_here(context, owners)
+    for owner, declared in owners.items():
         upsert = declared.get("upsert")
-        if upsert is None or not _abstract(upsert, context):
+        if upsert is None or owner in implemented or not _abstract(upsert, context):
             continue
         result.update(
             method for name, method in declared.items() if name.startswith("set_") and _abstract(method, context)
         )
     return result
+
+
+def _contracts_implemented_here(
+    context: PythonFileContext, owners: Mapping[ast.ClassDef, dict[str, Function]]
+) -> set[ast.ClassDef]:
+    provenance = context.static_resource_provenance
+    contracts: set[ast.ClassDef] = set()
+    pending = [
+        owner
+        for owner, declared in owners.items()
+        if "upsert" in declared and not _abstract(declared["upsert"], context)
+    ]
+    while pending:
+        bases = (
+            provenance.runtime_binding(base.id, base) for base in pending.pop().bases if isinstance(base, ast.Name)
+        )
+        found = {base for base in bases if isinstance(base, ast.ClassDef)} - contracts
+        contracts |= found
+        pending.extend(found)
+    return contracts
 
 
 def _abstract(method: Function, context: PythonFileContext) -> bool:
