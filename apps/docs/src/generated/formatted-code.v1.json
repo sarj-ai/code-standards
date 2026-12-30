@@ -25791,8 +25791,23 @@
       "optionsSchemaSource": null
     },
     "python:no-copied-row-handling": {
-      "sourceSha256": "2e687e6b337bbc890f774258df0b71357758ef7752025607bd07aaec961ac7ad",
+      "sourceSha256": "607e7812279574af33b8fad6ff877912eb09da0b4a23a35ee05e348192b02cd5",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/loan_store.py",
+              "source": "from string.templatelib import Template\n\nfrom psycopg_pool import AsyncConnectionPool\n\n\ndef _loans(branch: str, shelf: str, days: int) -> Template:\n    return t\"SELECT count(*) FROM loan WHERE branch = {branch} AND shelf = {shelf} AND days > {days}\"\n\n\nclass LoanStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def overdue(self, branch: str, shelf: str, days: int):\n        async with self._pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(_loans(branch, shelf, days))\n            return await cur.fetchone()\n\n    async def close_shelf(self, branch: str, shelf: str, days: int) -> None:\n        async with self._pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(_loans(branch, shelf, days))\n            if await cur.fetchone() == (0,):\n                await cur.execute(t\"UPDATE shelf SET open = FALSE WHERE name = {shelf}\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/loan_store.py",
+          "id": "bound-values",
+          "outcome": "accept",
+          "scenarioId": "repeated-values",
+          "title": "One function binds the parameters and both methods execute its result"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -25807,6 +25822,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Three updates each repeat the missing-row check and the conversion"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/loan_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n_LOANS = \"SELECT count(*) FROM loan WHERE branch = %(branch)s AND shelf = %(shelf)s AND days > %(days)s\"\n\n\nclass LoanStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def overdue(self, branch: str, shelf: str, days: int):\n        async with self._pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(_LOANS, {\"branch\": branch, \"shelf\": shelf, \"days\": days})\n            return await cur.fetchone()\n\n    async def close_shelf(self, branch: str, shelf: str, days: int) -> None:\n        async with self._pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(_LOANS, {\"branch\": branch, \"shelf\": shelf, \"days\": days})\n            if await cur.fetchone() == (0,):\n                await cur.execute(\n                    \"UPDATE shelf SET open = FALSE WHERE name = %s\", (shelf,)\n                )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/loan_store.py",
+          "id": "repeated-values",
+          "outcome": "reject",
+          "scenarioId": "repeated-values",
+          "title": "Two methods write out the parameters of one shared statement"
         },
         {
           "expectedCount": 0,

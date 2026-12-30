@@ -128,3 +128,66 @@ def test_suppression_on_the_method_silences_it() -> None:
     )
 
     assert _check(source) == []
+
+
+_VALUES = '{"shelf": shelf_id, "days": days, "branch": self.branch}'
+
+
+def _loans(*calls: str, statement: str = '_LOANS = "SELECT 1"') -> str:
+    lines = [
+        f"    async def read_{index}(self, cur, days, shelf_id):\n        {call}" for index, call in enumerate(calls)
+    ]
+    return "\n".join(("from psycopg.sql import SQL", statement, "class LoanStore:", *lines, ""))
+
+
+@pytest.mark.parametrize(
+    ("statement", "parameters"),
+    [
+        pytest.param("_LOANS", _VALUES, id="module-constant"),
+        pytest.param("self.LOANS", "(shelf_id, days, days)", id="class-constant"),
+        pytest.param("SQL(_LOANS).format(fields=SQL(_LOANS))", "[shelf_id, days, days]", id="composed-constant"),
+        pytest.param("_LOANS", '{"shelf": shelf_id, "days": days, **_LOANS}', id="shared-mapping"),
+    ],
+)
+def test_reports_the_same_parameters_for_one_shared_statement(statement: str, parameters: str) -> None:
+    call = f"await cur.execute({statement}, {parameters})"
+
+    diagnostics = _check(_loans(call, call))
+
+    assert [(item.line, item.message.split(";")[0]) for item in diagnostics] == [
+        (7, "This runs the same statement as `read_0` and writes out the same 3 parameters again")
+    ]
+
+
+def test_reports_the_same_parameters_in_two_classes() -> None:
+    call = f"await cur.execute(_LOANS, {_VALUES})"
+
+    source = _loans(call, call).replace("    async def read_1", "class Other:\n    async def read_1")
+
+    assert len(_check(source)) == 1
+    assert _check(source.replace("execute(_LOANS", "execute(self.LOANS")) == []
+
+
+def test_stays_silent_when_the_statement_or_its_parameters_are_not_one_copy(subtests: pytest.Subtests) -> None:
+    call = f"await cur.execute(_LOANS, {_VALUES})"
+    pairs = {
+        "other-values": (call, call.replace("days}", "days + 1}").replace("days,", "days + 1,")),
+        "other-statement": (call, call.replace("_LOANS", "_RETURNS")),
+        "two-parameters": ("await cur.execute(_LOANS, (shelf_id, days))",) * 2,
+        "named-parameters": ("await cur.execute(_LOANS, days)",) * 2,
+        "same-method": (f"{call}\n        {call}",),
+        "text-in-the-call": (call.replace("_LOANS", '"SELECT 1"'),) * 2,
+        "local-statement": (f"query = days.sql()\n        {call.replace('_LOANS', 'query')}",) * 2,
+        "local-fragment": (call.replace("_LOANS", "SQL(_LOANS).format(where=days)"),) * 2,
+        "shadowed-constant": (f"_LOANS = days.sql()\n        {call}",) * 2,
+        "another-operation": (call.replace("execute", "publish"),) * 2,
+    }
+    for name, calls in pairs.items():
+        with subtests.test(name):
+            assert _check(_loans(*calls)) == []
+
+
+def test_suppression_on_the_call_silences_the_repeated_parameters() -> None:
+    call = f"await cur.execute(_LOANS, {_VALUES})"
+
+    assert _check(_loans(call, f"{call}  # sarj-noqa: SARJ839 -- the second read is going away")) == []
