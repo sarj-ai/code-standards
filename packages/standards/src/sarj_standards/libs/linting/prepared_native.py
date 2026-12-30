@@ -28,7 +28,8 @@ if TYPE_CHECKING:
     from sarj_standards.libs.diagnostics import Diagnostic
     from sarj_standards.libs.linting.external import ProcessExecutor
 
-type NativeKind = Literal["systemd", "nginx", "kamailio", "prometheus-config", "prometheus-rules", "compose"]
+type _ProfiledKind = Literal["systemd", "nginx", "kamailio", "prometheus-config", "prometheus-rules"]
+type NativeKind = _ProfiledKind | Literal["compose"]
 _MAX_CLOSURE_BYTES: Final = 64 * 1024 * 1024
 
 
@@ -40,7 +41,7 @@ class _Profile:
     version_stderr: bool = False
 
 
-_PROFILES: Final[Mapping[str, _Profile]] = {
+_PROFILES: Final[Mapping[_ProfiledKind, _Profile]] = {
     "systemd": _Profile("systemd-analyze", ("--version",), r"^(?P<version>systemd [^\r\n]+)$"),
     "nginx": _Profile("nginx", ("-v",), r"^(?P<version>nginx version: nginx/[^\r\n]+)$", version_stderr=True),
     "kamailio": _Profile("kamailio", ("-V",), r"^(?P<version>version: kamailio [^\r\n]+)$"),

@@ -353,3 +353,145 @@ def test_allows_get_on_total_enum_mapping_when_key_is_not_strictly_enum(signatur
 )
 def test_enum_literals_int_literals_decorators_and_annotated_keys(source: str, expected: int) -> None:
     assert len(RequireTotalEnumMapping().check(Path("dispatch.py"), source)) == expected
+
+
+_TAGS = (
+    "from collections.abc import Mapping, Sequence\n"
+    "from dataclasses import dataclass\n"
+    "from typing import Annotated, Final, Literal\n"
+    "type Reason = Literal['closed', 'full']\n"
+    "@dataclass\nclass Closed:\n    code: Literal['closed']\n"
+    "@dataclass\nclass Full:\n    code: Literal['full']\n    note: str\n"
+    "@dataclass\nclass Moved:\n    code: Literal['moved'] = 'moved'\n"
+    "@dataclass\nclass Visit:\n    reason: Reason\n    note: str\n"
+    "type Refusal = Annotated[Closed | Full | Moved, 'code']\n"
+)
+_STR_TABLE = "_TEXTS: Final[Mapping[str, str]] = {'closed': 'Closed today', 'full': 'No seats'}\n"
+
+
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        pytest.param("def text(visit: Visit) -> str:\n    return _TEXTS[visit.reason]\n", id="field-of-a-parameter"),
+        pytest.param("def text(reason: Reason) -> str:\n    return _TEXTS[reason]\n", id="parameter"),
+        pytest.param(
+            "def text(refusal: Refusal) -> str:\n"
+            "    match refusal:\n"
+            "        case Moved():\n            return 'Moved'\n"
+            "        case Closed() | Full():\n            return _TEXTS[refusal.code]\n",
+            id="tag-of-a-narrowed-union",
+        ),
+        pytest.param(
+            "def texts(visits: Sequence[Visit]) -> list[str]:\n"
+            "    found: list[str] = []\n"
+            "    for visit in visits:\n        found.append(_TEXTS[visit.reason])\n"
+            "    return found\n",
+            id="loop-value",
+        ),
+        pytest.param(
+            "def texts(visits: Sequence[Visit]) -> list[str]:\n    return [_TEXTS[visit.reason] for visit in visits]\n",
+            id="comprehension-value",
+        ),
+    ],
+)
+def test_warns_on_str_keys_read_with_a_literal(lookup: str) -> None:
+    [finding] = RequireTotalEnumMapping().check(Path("texts.py"), _TAGS + _STR_TABLE + lookup)
+
+    assert finding.severity is Severity.WARNING
+    assert finding.line == (_TAGS + _STR_TABLE).count("\n")
+    assert "'_TEXTS'" in finding.message
+
+
+_ALLOWED_STR_TABLES = (
+    (
+        "already-keyed-by-the-literal",
+        "_TEXTS: Final[Mapping[Reason, str]] = {'closed': 'Closed today', 'full': 'No seats'}\n",
+        "def text(visit: Visit) -> str:\n    return _TEXTS[visit.reason]\n",
+    ),
+    (
+        "field-is-any-string",
+        _STR_TABLE,
+        "def text(visit: Visit) -> str:\n    return _TEXTS[visit.note]\n",
+    ),
+    (
+        "any-string",
+        _STR_TABLE,
+        "def text(reason: str) -> str:\n    return _TEXTS[reason]\n",
+    ),
+    (
+        "one-read-takes-any-string",
+        _STR_TABLE,
+        "def text(visit: Visit, other: str) -> str:\n    return _TEXTS[visit.reason] + _TEXTS[other]\n",
+    ),
+    (
+        "get-with-a-fallback",
+        _STR_TABLE,
+        "def text(visit: Visit) -> str:\n    return _TEXTS.get(visit.reason, 'Unknown')\n",
+    ),
+    (
+        "guarded-lookup",
+        _STR_TABLE,
+        "def text(visit: Visit) -> str:\n    return _TEXTS[visit.reason] if visit.reason in _TEXTS else 'Unknown'\n",
+    ),
+    (
+        "class-of-another-module",
+        _STR_TABLE,
+        "from elsewhere import Guest\ndef text(guest: Guest) -> str:\n    return _TEXTS[guest.reason]\n",
+    ),
+    (
+        "value-without-a-type",
+        _STR_TABLE,
+        "def text(visit) -> str:\n    return _TEXTS[visit.reason]\n",
+    ),
+    (
+        "key-outside-the-literal",
+        "_TEXTS: Final[Mapping[str, str]] = {'closed': 'Closed today', 'late': 'Too late'}\n",
+        "def text(visit: Visit) -> str:\n    return _TEXTS[visit.reason]\n",
+    ),
+    (
+        "table-passed-on",
+        _STR_TABLE,
+        "def text(visit: Visit) -> str:\n    return _TEXTS[visit.reason]\ndef send(client) -> None:\n    client.send(_TEXTS)\n",
+    ),
+    (
+        "public-table",
+        _STR_TABLE.replace("_TEXTS", "TEXTS"),
+        "def text(visit: Visit) -> str:\n    return TEXTS[visit.reason]\n",
+    ),
+    (
+        "loop-over-an-untyped-list",
+        _STR_TABLE,
+        "def texts(rows) -> list[str]:\n    return [_TEXTS[row.reason] for row in rows]\n",
+    ),
+    (
+        "loop-over-its-own-name",
+        _STR_TABLE,
+        "def texts() -> None:\n    for row in row:\n        _TEXTS[row.reason]\n    [_TEXTS[item.reason] for item in item]\n",
+    ),
+    (
+        "rebound-parameter",
+        _STR_TABLE,
+        "def text(reason: Reason, raw: str) -> str:\n    reason = raw\n    return _TEXTS[reason]\n",
+    ),
+)
+
+
+def test_allows_str_keys_without_a_proven_literal_read(subtests: pytest.Subtests) -> None:
+    for case, table, lookup in _ALLOWED_STR_TABLES:
+        with subtests.test(case):
+            assert not RequireTotalEnumMapping().check(Path("texts.py"), _TAGS + table + lookup)
+
+
+def test_warns_on_a_literal_alias_of_another_module(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
+    reasons = tmp_path / "reasons.py"
+    reasons.write_text("from typing import Literal\ntype Reason = Literal['closed', 'full']\n")
+    texts = tmp_path / "texts.py"
+    texts.write_text(
+        "from collections.abc import Mapping\nfrom typing import Final\nfrom reasons import Reason\n"
+        + _STR_TABLE
+        + "def text(reason: Reason) -> str:\n    return _TEXTS[reason]\n"
+    )
+    [finding] = analyze([RequireTotalEnumMapping.id], [reasons, texts])
+
+    assert (finding.path, finding.severity) == (texts, Severity.WARNING)
