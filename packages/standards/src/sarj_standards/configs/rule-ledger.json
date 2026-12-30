@@ -749,6 +749,7 @@
       "no-renamed-zod-brand",
       "no-repeated-string-literal",
       "no-restated-comment",
+      "no-restated-extended-schema-type",
       "no-restated-jsdoc",
       "no-restricted-library-load",
       "no-return-disposed-resource",

@@ -155,6 +155,7 @@ import { NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION } from "./no-renamed-default-im
 import { NO_RENAMED_ZOD_BRAND_DOCUMENTATION } from "./no-renamed-zod-brand.js";
 import { NO_REPEATED_STRING_LITERAL_DOCUMENTATION } from "./no-repeated-string-literal.js";
 import { NO_RESTATED_COMMENT_DOCUMENTATION } from "./no-restated-comment.js";
+import { NO_RESTATED_EXTENDED_SCHEMA_TYPE_DOCUMENTATION } from "./no-restated-extended-schema-type.js";
 import { NO_RESTATED_JSDOC_DOCUMENTATION } from "./no-restated-jsdoc.js";
 import { NO_RESTRICTED_LIBRARY_LOAD_DOCUMENTATION } from "./no-restricted-library-load.js";
 import { NO_RETURN_DISPOSED_RESOURCE_DOCUMENTATION } from "./no-return-disposed-resource.js";
@@ -482,6 +483,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-renamed-zod-brand": NO_RENAMED_ZOD_BRAND_DOCUMENTATION,
   "no-repeated-string-literal": NO_REPEATED_STRING_LITERAL_DOCUMENTATION,
   "no-restated-comment": NO_RESTATED_COMMENT_DOCUMENTATION,
+  "no-restated-extended-schema-type": NO_RESTATED_EXTENDED_SCHEMA_TYPE_DOCUMENTATION,
   "no-restated-jsdoc": NO_RESTATED_JSDOC_DOCUMENTATION,
   "no-restricted-library-load": NO_RESTRICTED_LIBRARY_LOAD_DOCUMENTATION,
   "no-return-disposed-resource": NO_RETURN_DISPOSED_RESOURCE_DOCUMENTATION,

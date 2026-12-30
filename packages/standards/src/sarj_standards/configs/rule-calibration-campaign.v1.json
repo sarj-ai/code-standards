@@ -5947,6 +5947,14 @@
       "outcome": "Retained the accurate no-restated-comment selector and staged its calibrated behavior as a warning with optional whole-line deletion suggestions and no autofix. Identifier evidence is restricted to the attached statement; strings, template text, comments, and neighboring statements cannot manufacture a match. Conditions, restrictions, ordering, repetition, direction, one-word headings, sentence-ending prose, and value/type-query groups are preserved. The existing conservative enclosing-sibling exemption remains documented as a source of false negatives because removing it produced real grouping-label false positives. UI metadata states the heuristic limits and demonstrates preservation of a condition absent from the statement. Shared helper compatibility, trailing-comment deletion ranges, and nearby comment-rule interactions are regression-tested. No all-fleet precision or error-promotion claim is made."
     },
     {
+      "task": "rule-audit/typescript/no-restated-extended-schema-type",
+      "family": "typescript",
+      "ruleId": "no-restated-extended-schema-type",
+      "state": "pending",
+      "evidence": "One product repository holds four findings, all read and right: each annotation writes out two to eight fields of its base. Ten older revisions of it add findings only at the same schemas, and four other repositories write no literal object annotations at all. The type checker confirmed the failure: a field added to the base compiles with the repeated annotation and is missing from the inferred type, while the derived annotation has it. Focused cases cover replaced fields, other field types, spreads, chains, Zod 3, comments and imported bases.",
+      "outcome": "Introduce at WARNING without a fixer. A base without a literal annotation or from another module, a second type argument, chained methods, and pick, omit or partial remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-restated-jsdoc",
       "family": "typescript",
       "ruleId": "no-restated-jsdoc",
