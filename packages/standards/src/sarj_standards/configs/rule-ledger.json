@@ -186,6 +186,7 @@
       "no-mutable-shared-cache-value",
       "no-mutating-container-transform",
       "no-naive-cursor-datetime",
+      "no-nearly-copied-model",
       "no-nested-pool-acquisition",
       "no-nested-pydantic-field-validator",
       "no-nominal-rebrand",
@@ -1388,7 +1389,8 @@
       "SARJ832",
       "SARJ833",
       "SARJ834",
-      "SARJ835"
+      "SARJ835",
+      "SARJ837"
     ],
     "sql": [
       "SARJ101",

@@ -102,6 +102,7 @@ from sarj_python_lint.rules.no_mocked_pydantic_value_object import NoMockedPydan
 from sarj_python_lint.rules.no_mutable_shared_cache_value import NoMutableSharedCacheValue
 from sarj_python_lint.rules.no_mutating_container_transform import NoMutatingContainerTransform
 from sarj_python_lint.rules.no_naive_cursor_datetime import NoNaiveCursorDatetime
+from sarj_python_lint.rules.no_nearly_copied_model import NoNearlyCopiedModel
 from sarj_python_lint.rules.no_nested_pydantic_field_validator import NoNestedPydanticFieldValidator
 from sarj_python_lint.rules.no_nominal_wrap_of_raw_field import NoNominalWrapOfRawField
 from sarj_python_lint.rules.no_nullable_dependency_fallback import NoNullableDependencyFallback
@@ -507,6 +508,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoNearlyCopiedModel.id: NoNearlyCopiedModel,
         PreferExistingRouter.id: PreferExistingRouter,
         NoNumberedRowColumns.id: NoNumberedRowColumns,
         PreferExistingFactory.id: PreferExistingFactory,

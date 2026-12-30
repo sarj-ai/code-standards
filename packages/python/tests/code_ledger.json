@@ -584,5 +584,6 @@
   "SARJ832": "prefer-existing-factory",
   "SARJ833": "no-copied-column-list",
   "SARJ834": "prefer-existing-router",
-  "SARJ835": "no-numbered-row-columns"
+  "SARJ835": "no-numbered-row-columns",
+  "SARJ837": "no-nearly-copied-model"
 }

@@ -30559,6 +30559,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-nearly-copied-model": {
+      "sourceSha256": "e3b93d2de73e86925685cc76ae6a70e1aa172c72d0de0c3e4a3adc4e79aa9eb4",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ticket.py",
+              "source": "from datetime import datetime\n\nfrom pydantic import BaseModel, ConfigDict\n\n\nclass NewTicket(BaseModel):\n    model_config = ConfigDict(frozen=True)\n\n    title: str\n    body: str\n    team: str\n    priority: int\n    due_at: datetime | None\n    is_private: bool = False\n\n\nclass Ticket(NewTicket):\n    id: str\n    created_at: datetime\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ticket.py",
+          "id": "stored-form-extends-new-record",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The stored ticket adds its own fields to the new ticket"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ticket.py",
+              "source": "from datetime import datetime\n\nfrom pydantic import BaseModel, ConfigDict\n\n\nclass NewTicket(BaseModel):\n    model_config = ConfigDict(frozen=True)\n\n    title: str\n    body: str\n    team: str\n    priority: int\n    due_at: datetime | None\n    is_private: bool = False\n\n\nclass Ticket(BaseModel):\n    model_config = ConfigDict(frozen=True)\n\n    id: str\n    title: str\n    body: str\n    team: str\n    priority: int\n    due_at: datetime | None\n    is_private: bool = False\n    created_at: datetime\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ticket.py",
+          "id": "stored-form-repeats-new-record",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The stored ticket repeats every field of the new ticket"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-nested-pool-acquisition": {
       "sourceSha256": "3cafdd7221ece01ba35d38dd71cb41d39e9487ea387aac0af82f0de4961ba7f0",
       "examples": [
