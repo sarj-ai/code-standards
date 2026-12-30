@@ -126,3 +126,23 @@ def test_follows_a_local_validator_when_another_distribution_reuses_the_module_n
     copy = _VALIDATED.format(body="str(value)")
     files = {"billing/main.py": "class Settings: ...\n", "orders/config.py": copy, "orders/main.py": copy}
     assert _project(tmp_path, files) == [("orders/main.py", 5, Severity.ERROR)]
+
+
+@pytest.mark.parametrize(
+    ("setup", "expected"),
+    [
+        pytest.param("def setup() -> None: ...\n", [("shop/web/copy.py", 3, Severity.ERROR)], id="module-named-setup"),
+        pytest.param("from setuptools import setup\nsetup(name='web')\n", [], id="separate-project"),
+    ],
+)
+def test_tells_a_module_named_setup_from_a_project(
+    tmp_path: Path, setup: str, expected: list[tuple[str, int, Severity]]
+) -> None:
+    files = {"library/a_types.py": _NON_EMPTY, "shop/web/setup.py": setup, "shop/web/copy.py": _NON_EMPTY}
+    for name, dependencies in (("library", "[]"), ("shop", '["library"]')):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "pyproject.toml").write_text(
+            f'[project]\nname = "{name}"\ndependencies = {dependencies}\n', encoding="utf-8"
+        )
+
+    assert _project(tmp_path, files) == expected
