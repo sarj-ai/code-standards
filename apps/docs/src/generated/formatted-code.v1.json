@@ -25827,7 +25827,7 @@
       "optionsSchemaSource": null
     },
     "python:no-copied-row-handling": {
-      "sourceSha256": "607e7812279574af33b8fad6ff877912eb09da0b4a23a35ee05e348192b02cd5",
+      "sourceSha256": "4d17d94939a452c0087324abad111401e7db1cc2b95e1b8544da30fa46899b1f",
       "examples": [
         {
           "expectedCount": 0,
@@ -25843,6 +25843,21 @@
           "outcome": "accept",
           "scenarioId": "repeated-values",
           "title": "One function binds the parameters and both methods execute its result"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/shelf_store.py",
+              "source": "from psycopg.rows import class_row\nfrom psycopg.sql import SQL\nfrom psycopg_pool import AsyncConnectionPool\n\nfrom app.shelves import Shelf\n\n_FIELDS = SQL(\"id::text, name, status, capacity\")\n\n\nclass ShelfStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def get(self, shelf_id: str) -> Shelf | None:\n        async with (\n            self._pool.connection() as conn,\n            conn.cursor(row_factory=class_row(Shelf)) as cur,\n        ):\n            await cur.execute(t\"SELECT {_FIELDS:q} FROM shelf WHERE id = {shelf_id}\")\n            return await cur.fetchone()\n\n    async def list_all(self) -> list[Shelf]:\n        async with (\n            self._pool.connection() as conn,\n            conn.cursor(row_factory=class_row(Shelf)) as cur,\n        ):\n            await cur.execute(t\"SELECT {_FIELDS:q} FROM shelf ORDER BY name\")\n            return await cur.fetchall()\n\n    async def list_by_status(self, status: str) -> list[Shelf]:\n        async with (\n            self._pool.connection() as conn,\n            conn.cursor(row_factory=class_row(Shelf)) as cur,\n        ):\n            await cur.execute(\n                t\"SELECT {_FIELDS:q} FROM shelf WHERE status = {status} ORDER BY name\"\n            )\n            return await cur.fetchall()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shelf_store.py",
+          "id": "copied-read",
+          "outcome": "reject",
+          "scenarioId": "copied-read",
+          "title": "Three reads differ only in their conditions"
         },
         {
           "expectedCount": 1,
@@ -25873,6 +25888,21 @@
           "outcome": "reject",
           "scenarioId": "repeated-values",
           "title": "Two methods write out the parameters of one shared statement"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/shelf_store.py",
+              "source": "from string.templatelib import Template\n\nfrom psycopg.rows import class_row\nfrom psycopg.sql import SQL\nfrom psycopg_pool import AsyncConnectionPool\n\nfrom app.shelves import Shelf\n\n_FIELDS = SQL(\"id::text, name, status, capacity\")\n\n\nclass ShelfStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def get(self, shelf_id: str) -> Shelf | None:\n        shelves = await self._read(t\"WHERE id = {shelf_id}\")\n        return shelves[0] if shelves else None\n\n    async def list_all(self) -> list[Shelf]:\n        return await self._read(t\"ORDER BY name\")\n\n    async def list_by_status(self, status: str) -> list[Shelf]:\n        return await self._read(t\"WHERE status = {status} ORDER BY name\")\n\n    async def _read(self, matching: Template) -> list[Shelf]:\n        async with (\n            self._pool.connection() as conn,\n            conn.cursor(row_factory=class_row(Shelf)) as cur,\n        ):\n            await cur.execute(t\"SELECT {_FIELDS:q} FROM shelf {matching:q}\")\n            return await cur.fetchall()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shelf_store.py",
+          "id": "shared-read",
+          "outcome": "accept",
+          "scenarioId": "copied-read",
+          "title": "One method runs the read and the others pass their conditions"
         },
         {
           "expectedCount": 0,
