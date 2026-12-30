@@ -66,6 +66,7 @@ _WORKFLOW = """jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: {version}
+          terraform_wrapper: false
 """
 _EXAMPLE_PATH = ".github/workflows/apply.yml"
 _MISE: Final[Mapping[str, str]] = {

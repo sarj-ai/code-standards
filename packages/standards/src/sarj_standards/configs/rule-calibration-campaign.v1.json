@@ -4777,6 +4777,14 @@
       "outcome": "Promoted SARJ334 to ERROR without autofix, because the group expression depends on the workflow's other triggers. The three workflows left in the seventh repository need a group before that repository adopts the bundle."
     },
     {
+      "task": "rule-audit/text/workflow-setup-terraform-wrapper",
+      "family": "text",
+      "ruleId": "workflow-setup-terraform-wrapper",
+      "state": "pending",
+      "evidence": "Across 16 hashicorp/setup-terraform steps in workflow and composite-action files of 12 repositories, 12 already set terraform_wrapper: false and four omit it (two in each of two adopters); all four omissions were inspected and confirmed true, with none reading wrapper step outputs. Across 62 immutable public GitHub Actions workflow YAML files (74 hashicorp/setup-terraform steps: 37 implicit and 37 explicit false), the detector matched an independent YAML parse exactly (37 true positives, 0 false positives, 0 false negatives, 37 true negatives). All 30 randomly selected distinct public findings (seed 5027) were inspected and confirmed genuine omissions.",
+      "outcome": "Ship SARJ340 at WARNING without autofix because whether to disable the wrapper (false) or capture stdout, stderr, and exitcode step outputs (true) depends on downstream step usage. Promote to ERROR after the remaining four adopter omissions are cleared."
+    },
+    {
       "task": "rule-audit/text/workflow-tool-version-matches-mise",
       "family": "text",
       "ruleId": "workflow-tool-version-matches-mise",

@@ -51530,15 +51530,51 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-setup-terraform-wrapper": {
+      "sourceSha256": "f389e6a35d3d385fb18824156a663849d9519358ca668d032485cb60cf1ab8a4",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  validate:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.3\n          terraform_wrapper: false\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "explicit-wrapper",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Setting terraform_wrapper explicitly declares direct CLI execution or wrapper output capture"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  validate:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.3\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "implicit-wrapper",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A setup-terraform step without terraform_wrapper installs the default wrapper script"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-tool-version-matches-mise": {
-      "sourceSha256": "190e5120112c8fe24c30a0ce639079d79259f6148876a482bd066abf76ef3345",
+      "sourceSha256": "f5603acf4de37e40f3155dc16d4635115101680e699a07fdae8ab4360e9bf5e3",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": ".github/workflows/apply.yml",
-              "source": "jobs:\n  apply:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.0\n"
+              "source": "jobs:\n  apply:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.0\n          terraform_wrapper: false\n"
             },
             {
               "path": ".sarj-standards.toml",
@@ -51561,7 +51597,7 @@
           "files": [
             {
               "path": ".github/workflows/apply.yml",
-              "source": "jobs:\n  apply:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.2\n"
+              "source": "jobs:\n  apply:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - uses: hashicorp/setup-terraform@v4\n        with:\n          terraform_version: 1.17.2\n          terraform_wrapper: false\n"
             },
             {
               "path": ".sarj-standards.toml",

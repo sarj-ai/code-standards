@@ -962,6 +962,7 @@
       "workflow-embedded-program",
       "workflow-job-timeout",
       "workflow-pull-request-concurrency",
+      "workflow-setup-terraform-wrapper",
       "workflow-tool-version-matches-mise"
     ]
   },
@@ -1577,7 +1578,8 @@
       "SARJ336",
       "SARJ337",
       "SARJ338",
-      "SARJ339"
+      "SARJ339",
+      "SARJ340"
     ]
   },
   "retired": [
