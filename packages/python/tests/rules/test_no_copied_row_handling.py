@@ -191,3 +191,112 @@ def test_suppression_on_the_call_silences_the_repeated_parameters() -> None:
     call = f"await cur.execute(_LOANS, {_VALUES})"
 
     assert _check(_loans(call, f"{call}  # sarj-noqa: SARJ839 -- the second read is going away")) == []
+
+
+_READ = "SELECT {_FIELDS:q} FROM shelf"
+_RETURNS = ("return await cur.fetchone()", "return await cur.fetchall()", "return len(await cur.fetchall())")
+
+
+def _reads(*queries: str, options: str = "") -> str:
+    methods = (
+        _method(f"read_{index}", f"{query}{options}", after)
+        for index, (query, after) in enumerate(zip(queries, _RETURNS, strict=True))
+    )
+    return _store(*methods, driver="from psycopg.sql import SQL\n_FIELDS = SQL('id, name')")
+
+
+@pytest.mark.parametrize(
+    "queries",
+    [
+        pytest.param(
+            (f't"{_READ} WHERE id = {{shelf_id}}"', f't"{_READ}"', f't"{_READ} ORDER BY name LIMIT {{self.page}}"'),
+            id="template",
+        ),
+        pytest.param(
+            (
+                '"SELECT id, name FROM shelf WHERE id = %s", (shelf_id,)',
+                '"SELECT id, name  FROM shelf ORDER BY name"',
+                '"select id, name from shelf where id = any(%(ids)s::uuid[])", {"ids": shelf_id}',
+            ),
+            id="text",
+        ),
+        pytest.param(
+            (
+                'SQL("SELECT {fields} FROM shelf WHERE id = %s").format(fields=_FIELDS), (shelf_id,)',
+                'SQL("SELECT {fields} FROM shelf").format(fields=_FIELDS)',
+                'SQL("SELECT {names} FROM shelf WHERE name = {name}").format(names=_FIELDS, name=shelf_id)',
+            ),
+            id="composed",
+        ),
+        pytest.param(
+            (
+                't"SELECT {self.fields:q} FROM shelf s JOIN hall h ON h.id = s.hall_id WHERE s.id = {shelf_id}"',
+                't"SELECT {self.fields:q} FROM shelf s JOIN hall h ON h.id = s.hall_id"',
+                't"SELECT {self.fields:q} FROM shelf s JOIN hall h ON h.id = s.hall_id OFFSET {self.skip}"',
+            ),
+            id="join",
+        ),
+    ],
+)
+def test_reports_the_third_read_that_changes_only_the_conditions(queries: tuple[str, str, str]) -> None:
+    assert [(item.line, item.message.split(";")[0]) for item in _check(_reads(*queries))] == [
+        (12, "`read_2` repeats the query of `read_0` and `read_1` and changes only its conditions")
+    ]
+
+
+def test_stays_silent_when_a_read_differs_before_its_conditions(subtests: pytest.Subtests) -> None:
+    same = (f't"{_READ} WHERE id = {{shelf_id}}"', f't"{_READ}"')
+    others = {
+        "columns": 't"SELECT {_FIELDS:q}, status FROM shelf"',
+        "fragment": 't"SELECT {_OTHER:q} FROM shelf"',
+        "table": 't"SELECT {_FIELDS:q} FROM shelf_archive"',
+        "alias": f't"{_READ} AS kept"',
+        "join": f't"{_READ} JOIN hall ON hall.id = shelf.hall_id"',
+        "distinct": 't"SELECT DISTINCT {_FIELDS:q} FROM shelf"',
+        "group": f't"{_READ} GROUP BY id"',
+        "union": f't"{_READ} UNION {_READ}"',
+        "common-table": f't"WITH shelf AS (SELECT 1) {_READ}"',
+        "row-lock": f't"{_READ} WHERE id = {{shelf_id}} FOR UPDATE"',
+        "local-fragment": f't"{_READ} {{shelf_id:q}}"',
+        "malformed": 't"SELECT {_FIELDS:q} FROM shelf WHERE ("',
+        "named-statement": "_FIELDS",
+        "update": 't"UPDATE shelf SET open = TRUE RETURNING {_FIELDS:q}"',
+        "option": f't"{_READ}", prepare=False',
+        "many": f't"{_READ}"',
+    }
+    for name, third in others.items():
+        source = _reads(*same, third)
+        with subtests.test(name):
+            assert _check(source.replace("cur.execute", "cur.executemany") if name == "many" else source) == []
+
+
+def test_stays_silent_when_every_copy_holds_a_value_before_its_conditions(subtests: pytest.Subtests) -> None:
+    queries = {
+        "placeholder": '"SELECT %s FROM shelf", (shelf_id,)',
+        "join-value": f't"{_READ} JOIN hall ON hall.id = {{shelf_id}}"',
+        "local-table": 't"SELECT {_FIELDS:q} FROM {shelf_id:i}"',
+        "positional-field": 'SQL("SELECT {} FROM shelf").format(_FIELDS)',
+        "unknown-field": 'SQL("SELECT {fields} FROM shelf").format(**shelf_id)',
+        "no-table": '"SELECT 1"',
+    }
+    for name, query in queries.items():
+        with subtests.test(name):
+            assert _check(_reads(query, query, query)) == []
+
+
+def test_reads_need_the_same_cursor_and_one_fetch(subtests: pytest.Subtests) -> None:
+    source = _reads(*[f't"{_READ}"'] * 3)
+    with subtests.test("reported"):
+        assert len(_check(source)) == 1
+    with subtests.test("row-type"):
+        assert _check(source[::-1].replace("Row"[::-1], "Other"[::-1], 1)[::-1]) == []
+    with subtests.test("no-fetch"):
+        assert _check(source.replace(_RETURNS[2], "return cur.rowcount")) == []
+    with subtests.test("two-fetches"):
+        assert _check(source.replace(_RETURNS[2], f"await cur.fetchone()\n            {_RETURNS[2]}")) == []
+
+
+def test_a_method_is_reported_once_when_its_read_and_its_handling_are_both_copied() -> None:
+    methods = [_method(f"read_{index}", '"SELECT id FROM shelf"', _CONVERT) for index in range(3)]
+
+    assert [item.message.split(" and ")[0] for item in _check(_store(*methods))] == ["`read_2` runs its query"]
