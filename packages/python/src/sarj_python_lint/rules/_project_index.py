@@ -709,17 +709,18 @@ class ProjectIndexSet:
     @cached_property
     def _nominal_index(self) -> _NominalIndex:
         collected_symbols: list[_UnitSymbols] = []
-        for key, unit in self._units.items():
-            if (
-                unit.module is None
-                or is_test_path(unit.path)
-                or is_test_support_path(unit.path)
-                or "scripts" in unit.path.parts
-                or not _unit_may_declare_nominal(unit)
-            ):
-                continue
-            if (collected := self._symbols_for(key, unit)) is not None and collected.nominals:
-                collected_symbols.append(collected)
+        with retained_allocations():
+            for key, unit in self._units.items():
+                if (
+                    unit.module is None
+                    or is_test_path(unit.path)
+                    or is_test_support_path(unit.path)
+                    or "scripts" in unit.path.parts
+                    or not _unit_may_declare_nominal(unit)
+                ):
+                    continue
+                if (collected := self._symbols_for(key, unit)) is not None and collected.nominals:
+                    collected_symbols.append(collected)
         return _NominalIndex.collect(collected_symbols)
 
     @property
@@ -951,7 +952,8 @@ class ProjectIndexSet:
     def _compute_field_consensus_for_name(self, name: str) -> Mapping[str, FieldConsensus]:
         if name.startswith("_") or name == "model_config":
             return MappingProxyType({})
-        votes = self._collect_typed_field_votes(name)
+        with retained_allocations():
+            votes = self._collect_typed_field_votes(name)
         if not votes.typed:
             return MappingProxyType({})
         carriers = {
