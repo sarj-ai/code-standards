@@ -32392,7 +32392,7 @@
       "optionsSchemaSource": null
     },
     "python:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "13e769623d854fa378391851a2a206ae2de26c9073e3806ad6bffd53dc20ede3",
+      "sourceSha256": "1545e90fe8f13305f037094172890692844416130189d3d828e415901879af6d",
       "examples": [
         {
           "expectedCount": 1,
