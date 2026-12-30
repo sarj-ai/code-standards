@@ -564,6 +564,112 @@ def test_ignores_reads_without_an_imported_function(tmp_path: Path, body: str) -
     assert _findings(tmp_path, {"app/routers/invoices.py": _caller_routes(body, body, body)}) == []
 
 
+_ALLOWED = "if not allows(name):\n        raise HTTPException(403, 'Not yours')"
+_SCOPE = "name: str, allows: Flag"
+
+
+def _helper(body: str = _ALLOWED, *, parameters: str = _SCOPE) -> str:
+    return f"\n\ndef _scoped({parameters}) -> None:\n    {body}\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "parameters"),
+    [
+        pytest.param(_ALLOWED, _SCOPE, id="same-check"),
+        pytest.param(f"current_tenant()\n    {_ALLOWED}\n    current_tenant()", _SCOPE, id="between-other-statements"),
+        pytest.param(f"{_ALLOWED}\n    {_ALLOWED}", _SCOPE, id="twice-in-one-route"),
+        pytest.param(
+            _ALLOWED, "name: Annotated[str, Query()], allows: Annotated[Flag, Depends(Flag)]", id="annotated-parameters"
+        ),
+        pytest.param(
+            "with current_tenant():\n        if not allows(name):\n            raise HTTPException(403, 'Not yours')",
+            _SCOPE,
+            id="inside-another-statement",
+        ),
+    ],
+)
+def test_reports_each_route_with_the_same_parameter_refusal(tmp_path: Path, body: str, parameters: str) -> None:
+    modules = {
+        "app/routers/invoices.py": _caller_routes(_ALLOWED, "pass", _ALLOWED, parameters=_SCOPE),
+        "app/routers/refunds.py": _caller_routes(body, parameters=parameters),
+    }
+
+    assert _findings(tmp_path, modules) == ["app/routers/invoices.py"] * 2 + ["app/routers/refunds.py"]
+
+
+def test_counts_a_helper_with_the_same_parameter_refusal_but_reports_only_routes(tmp_path: Path) -> None:
+    routes = _caller_routes(_ALLOWED, parameters=_SCOPE)
+    modules = {"app/routers/invoices.py": routes + _helper(), "app/routers/refunds.py": routes}
+
+    assert _findings(tmp_path, modules) == ["app/routers/invoices.py", "app/routers/refunds.py"]
+    paths = sorted(tmp_path.rglob("*.py"))
+    [found] = [item for item in analyze([NoCopiedRouteGuard.id], paths) if item.path.name == "refunds.py"]
+    assert routes.splitlines()[found.line - 1].strip() == "if not allows(name):"
+    assert found.message == (
+        "`read_0` refuses on the same condition and with the same error as `read_0` in `invoices.py` and "
+        "`_scoped` in `invoices.py`; call one function that makes this check."
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "parameters", "head"),
+    [
+        pytest.param("pass", _SCOPE, "", id="only-two-copies"),
+        pytest.param(_ALLOWED.replace("not ", ""), _SCOPE, "", id="other-condition"),
+        pytest.param(_ALLOWED.replace("403", "404"), _SCOPE, "", id="other-error"),
+        pytest.param(_ALLOWED.replace("raise ", "return "), _SCOPE, "", id="answer-instead-of-an-error"),
+        pytest.param(_ALLOWED.replace("raise ", "name = ''\n        raise "), _SCOPE, "", id="more-than-a-refusal"),
+        pytest.param(f"{_ALLOWED}\n    else:\n        current_tenant()", _SCOPE, "", id="else-branch"),
+        pytest.param(f"name = str(name)\n    {_ALLOWED}", _SCOPE, "", id="parameter-that-the-route-replaces"),
+        pytest.param(_ALLOWED, "name: str, allows: Limit", "", id="parameter-of-another-type"),
+        pytest.param(_ALLOWED, "name: str, allows: 'Flag'", "", id="parameter-with-a-quoted-type"),
+        pytest.param(_ALLOWED, "name, allows: Flag", "", id="parameter-without-a-type"),
+        pytest.param(
+            _ALLOWED, _SCOPE, "class HTTPException(Exception): ...\n\n\n", id="own-error-with-an-imported-name"
+        ),
+        pytest.param(_ALLOWED, _SCOPE, "class Annotated: ...\n\n\nclass Flag: ...\n\n\n", id="own-type"),
+    ],
+)
+def test_ignores_a_parameter_refusal_that_may_differ(tmp_path: Path, body: str, parameters: str, head: str) -> None:
+    modules = {
+        "app/routers/invoices.py": _caller_routes(_ALLOWED, _ALLOWED, parameters=_SCOPE),
+        "app/routers/refunds.py": _caller_routes(body, parameters=parameters, head=head),
+    }
+
+    assert _findings(tmp_path, modules) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("if not name:\n        raise ValueError('name')", id="built-in-error"),
+        pytest.param("if not current_tenant():\n        raise HTTPException(404)", id="no-parameter"),
+        pytest.param("found = Staff\n    if found is name:\n        raise HTTPException(404)", id="local-value"),
+        pytest.param("if not limits(name):\n        raise HTTPException(404)", id="own-value"),
+    ],
+)
+def test_ignores_refusals_that_no_shared_function_takes_over(tmp_path: Path, body: str) -> None:
+    source = _caller_routes(body, body, body, parameters=_SCOPE, head="limits = Limit()\n")
+
+    assert _findings(tmp_path, {"app/routers/invoices.py": source}) == []
+
+
+def test_ignores_helpers_with_the_same_parameter_refusal(tmp_path: Path) -> None:
+    module = _caller_routes("pass") + _helper()
+
+    assert _findings(tmp_path, {f"app/routers/{name}.py": module for name in ("a", "b", "c")}) == []
+
+
+def test_suppression_on_one_parameter_refusal(tmp_path: Path) -> None:
+    kept = _ALLOWED.replace(":", ":  # sarj-noqa: SARJ836 -- other product", 1)
+    modules = {
+        "app/routers/invoices.py": _caller_routes(_ALLOWED, _ALLOWED, parameters=_SCOPE),
+        "app/routers/refunds.py": _caller_routes(kept, parameters=_SCOPE),
+    }
+
+    assert _findings(tmp_path, modules) == ["app/routers/invoices.py"] * 2
+
+
 @pytest.mark.parametrize(
     ("module", "source"),
     [

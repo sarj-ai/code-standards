@@ -25751,7 +25751,7 @@
       "optionsSchemaSource": null
     },
     "python:no-copied-route-guard": {
-      "sourceSha256": "0d769942bd97ca4282ed3fa3c1dc728688cc407bbc8f358f29c12cac56edf920",
+      "sourceSha256": "a26a1f110f22ce4ab62ff04cf4e55fbf4f3b745af0af176fc4fa72ee4f07e3fb",
       "examples": [
         {
           "expectedCount": 1,
