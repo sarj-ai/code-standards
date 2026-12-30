@@ -313,13 +313,18 @@ def _name(parts: Sequence[str]) -> str | None:
 
 
 def _reads(owner: Block, reader: Block) -> bool:
-    address = r"\s*\.\s*".join(map(re.escape, reader.labels))
-    reference = re.compile(rf"(?<![\w.-])(?:resource\s*\.\s*)?{address}(?![\w-])")
+    address = re.escape(".".join(reader.labels))
+    reference = re.compile(rf"(?<![\w.-])(?:resource\.)?{address}(?![\w-])")
     return any(
-        reference.search(" ".join(token for token in tokens(expression) if not token.startswith(('"', "<<"))))
+        reference.search(_traversals(expression, attribute.name))
         for attribute in nested_attributes(owner)
         for expression in (attribute.value, *template_expressions(attribute.value))
     )
+
+
+def _traversals(expression: str, field: str) -> str:
+    text = " ".join(token for token in tokens(expression) if field == "depends_on" or not token.startswith(('"', "<<")))
+    return re.sub(r"\s*\.\s*", ".", text)
 
 
 def _object(
@@ -444,7 +449,7 @@ def _manifest_references(attribute: Attribute) -> Iterator[_Reference]:
             if not compared and (name := literal_string(parts[index + 2])) is not None:
                 yield _Reference(key, named, name, attribute)
         elif (default := _GATEWAY_DEFAULT_KINDS.get(key)) is not None:
-            if key == "parentRefs" and _name(_members(parts).get("kind", ())) in _ISSUERS:
+            if key == "parentRefs" and _name(_members(parts).get("kind", ())) in {None, *_ISSUERS}:
                 continue
             yield from _gateway_references(key, default, _group(parts, index + 2), attribute)
         elif key in _MANIFEST_REFERENCES or key in _KIND_REFERENCES:

@@ -448,6 +448,7 @@ def test_skips_direct_reverse_dependencies(subtests: pytest.Subtests) -> None:
     for dependency in (
         "  depends_on = [kubernetes_deployment_v1.api]\n",
         "  depends_on = [kubernetes_deployment_v1 . api]\n",
+        '  depends_on = ["kubernetes_deployment_v1.api"]\n',
         '  data = { id = "${kubernetes_deployment_v1.api.metadata[0].name}" }\n',
         "  data = { id = kubernetes_deployment_v1.api[0].id }\n",
     ):
@@ -463,6 +464,12 @@ def test_keeps_forward_dependencies_and_similar_addresses() -> None:
     owner = _typed(
         "kubernetes_secret_v1",
         "keys",
-        extra='  depends_on = [kubernetes_deployment_v1.api_v2]\n  data = { id = "kubernetes_deployment_v1.api" }\n',
+        extra='  depends_on = [kubernetes_deployment_v1.api_v2]\n  data = { id = "kubernetes_deployment_v1.api", value = var.settings[0].kubernetes_deployment_v1.api }\n',
     )
     assert len(_messages(owner + _deployment(_KEY_REF, extra="  depends_on = [kubernetes_secret_v1.keys]\n"))) == 1
+
+
+def test_issuer_solver_with_a_computed_spec_key_keeps_the_gateway_name() -> None:
+    solver = 'acme = { solvers = [{ http01 = { gatewayHTTPRoute = { parentRefs = [{ name = "edge", namespace = "voice" }] } } }] }'
+    issuer = _manifest("ClusterIssuer", "acme", spec=solver).replace("    spec", '    "${var.key}"')
+    assert _messages(_gateway("Gateway", "edge") + issuer) == []
