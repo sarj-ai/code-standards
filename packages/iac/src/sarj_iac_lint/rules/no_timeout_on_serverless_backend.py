@@ -31,16 +31,16 @@ _GROUP: Final[re.Pattern[str]] = re.compile(
 
 
 def _example(timeout: str) -> str:
-    padding = "   " if timeout else ""
     return (
         f'resource "{_NEG}" "api" {{\n'
         '  name                  = "api-neg"\n'
         '  network_endpoint_type = "SERVERLESS"\n'
-        '  region                = "us-central1"\n\n'
+        "  region                = var.region\n\n"
         '  cloud_run {\n    service = "api"\n  }\n}\n\n'
         'resource "google_compute_backend_service" "api" {\n'
-        f'  name     {padding}= "api-backend"\n'
-        f'  protocol {padding}= "HTTP"\n'
+        '  name                  = "api-backend"\n'
+        '  protocol              = "HTTP"\n'
+        '  load_balancing_scheme = "EXTERNAL_MANAGED"\n'
         f"{timeout}\n"
         f"  backend {{\n    group = {_NEG}.api.id\n  }}\n}}\n"
     )
@@ -73,7 +73,7 @@ class NoTimeoutOnServerlessBackend(Rule):
             "custom-timeout": RuleExample(
                 title="The Compute API rejects the custom backend timeout",
                 outcome=ExampleOutcome.MATCH,
-                files={"main.tf": _example("  timeout_sec = 600\n")},
+                files={"main.tf": _example("  timeout_sec           = 600\n")},
                 focus_path="main.tf",
                 expected_count=1,
                 public=True,

@@ -3074,14 +3074,14 @@
       "optionsSchemaSource": null
     },
     "iac:no-timeout-on-serverless-backend": {
-      "sourceSha256": "9522407d4cca53bc79d00edbd7ab827ff253f746b2d853f67332d0b98eacb0d7",
+      "sourceSha256": "101b7981ee71ad235a5083d57e53e39d9985fe691ad74af4209a9f7b9d093d6e",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_compute_region_network_endpoint_group\" \"api\" {\n  name                  = \"api-neg\"\n  network_endpoint_type = \"SERVERLESS\"\n  region                = \"us-central1\"\n\n  cloud_run {\n    service = \"api\"\n  }\n}\n\nresource \"google_compute_backend_service\" \"api\" {\n  name        = \"api-backend\"\n  protocol    = \"HTTP\"\n  timeout_sec = 600\n\n  backend {\n    group = google_compute_region_network_endpoint_group.api.id\n  }\n}\n"
+              "source": "resource \"google_compute_region_network_endpoint_group\" \"api\" {\n  name                  = \"api-neg\"\n  network_endpoint_type = \"SERVERLESS\"\n  region                = var.region\n\n  cloud_run {\n    service = \"api\"\n  }\n}\n\nresource \"google_compute_backend_service\" \"api\" {\n  name                  = \"api-backend\"\n  protocol              = \"HTTP\"\n  load_balancing_scheme = \"EXTERNAL_MANAGED\"\n  timeout_sec           = 600\n\n  backend {\n    group = google_compute_region_network_endpoint_group.api.id\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -3096,7 +3096,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_compute_region_network_endpoint_group\" \"api\" {\n  name                  = \"api-neg\"\n  network_endpoint_type = \"SERVERLESS\"\n  region                = \"us-central1\"\n\n  cloud_run {\n    service = \"api\"\n  }\n}\n\nresource \"google_compute_backend_service\" \"api\" {\n  name     = \"api-backend\"\n  protocol = \"HTTP\"\n\n  backend {\n    group = google_compute_region_network_endpoint_group.api.id\n  }\n}\n"
+              "source": "resource \"google_compute_region_network_endpoint_group\" \"api\" {\n  name                  = \"api-neg\"\n  network_endpoint_type = \"SERVERLESS\"\n  region                = var.region\n\n  cloud_run {\n    service = \"api\"\n  }\n}\n\nresource \"google_compute_backend_service\" \"api\" {\n  name                  = \"api-backend\"\n  protocol              = \"HTTP\"\n  load_balancing_scheme = \"EXTERNAL_MANAGED\"\n\n  backend {\n    group = google_compute_region_network_endpoint_group.api.id\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
