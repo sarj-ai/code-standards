@@ -319,6 +319,7 @@ from sarj_python_lint.rules.no_collaborator_factory_parameter import NoCollabora
 from sarj_python_lint.rules.no_conflicting_pydantic_alias_validation import NoConflictingPydanticAliasValidation
 from sarj_python_lint.rules.no_contradictory_type_guard import NoContradictoryTypeGuard
 from sarj_python_lint.rules.no_copied_column_list import NoCopiedColumnList
+from sarj_python_lint.rules.no_copied_guarded_try import NoCopiedGuardedTry
 from sarj_python_lint.rules.no_copied_route_guard import NoCopiedRouteGuard
 from sarj_python_lint.rules.no_copied_row_handling import NoCopiedRowHandling
 from sarj_python_lint.rules.no_copied_time_condition import NoCopiedTimeCondition
@@ -508,7 +509,6 @@ from sarj_python_lint.rules.store_insert_requires_explicit_conflict_policy impor
 from sarj_python_lint.rules.store_method_repeats_entity import StoreMethodRepeatsEntity
 from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOracle
 from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWitness
-from sarj_python_lint.rules.no_copied_guarded_try import NoCopiedGuardedTry
 
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(

@@ -83,14 +83,15 @@ _IMPORTS: Final = "from app.log import logger\nfrom app.settings import is_usage
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 
+class _Check(NamedTuple):
+    name: str
+    asynchronous: bool
+
+
 class _GuardedTry(NamedTuple):
     function: _Function
-    guard: str
+    check: _Check
     takes_work: bool
-
-    @property
-    def key(self) -> tuple[str, bool]:
-        return self.guard, isinstance(self.function, ast.AsyncFunctionDef)
 
 
 class _Runner(NamedTuple):
@@ -104,7 +105,7 @@ class _Uses:
     copies: list[Path] = field(default_factory=list)
 
 
-_USES: Final[WeakKeyDictionary[ProjectIndexSet, Mapping[tuple[str, bool], _Uses]]] = WeakKeyDictionary()
+_USES: Final[WeakKeyDictionary[ProjectIndexSet, Mapping[_Check, _Uses]]] = WeakKeyDictionary()
 
 
 @final
@@ -209,14 +210,13 @@ class NoCopiedGuardedTry(ProjectRule):
             )
             for found in _guarded_tries(context.tree, unit)
             if not found.takes_work
-            and (advice := _advice(found, _project_uses(project).get(found.key), context, project)) is not None
+            and (uses := _project_uses(project).get(found.check)) is not None
+            and (advice := _advice(found, uses, context, project)) is not None
             and not context.suppressions.is_suppressed(found.function.lineno, self.code)
         ]
 
 
-def _advice(found: _GuardedTry, uses: _Uses | None, context: PythonFileContext, project: ProjectIndexSet) -> str | None:
-    if uses is None:
-        return None
+def _advice(found: _GuardedTry, uses: _Uses, context: PythonFileContext, project: ProjectIndexSet) -> str | None:
     name = found.function.name
     if (runner := next((item for item in uses.runners if _can_import(context, item)), None)) is not None:
         return (
@@ -231,7 +231,7 @@ def _advice(found: _GuardedTry, uses: _Uses | None, context: PythonFileContext, 
     if copies <= _ALLOWED_COPIES:
         return None
     return (
-        f"`{name}` checks `{found.guard.rpartition('.')[2]}` and catches every error the way other functions do; "
+        f"`{name}` checks `{found.check.name.rpartition('.')[2]}` and catches every error the way other functions do; "
         "write both once, in a function that takes the work."
     )
 
@@ -243,10 +243,10 @@ def _can_import(context: PythonFileContext, runner: _Runner) -> bool:
     )
 
 
-def _project_uses(project: ProjectIndexSet) -> Mapping[tuple[str, bool], _Uses]:
+def _project_uses(project: ProjectIndexSet) -> Mapping[_Check, _Uses]:
     if (cached := _USES.get(project)) is not None:
         return cached
-    uses: dict[tuple[str, bool], _Uses] = {}
+    uses: dict[_Check, _Uses] = {}
     for unit in project.source_units:
         if (
             not is_reusable_module(unit.path)
@@ -256,7 +256,7 @@ def _project_uses(project: ProjectIndexSet) -> Mapping[tuple[str, bool], _Uses]:
         ):
             continue
         for found in _guarded_tries(tree, unit):
-            use = uses.setdefault(found.key, _Uses())
+            use = uses.setdefault(found.check, _Uses())
             if not found.takes_work:
                 use.copies.append(unit.path)
             elif found.function in tree.body and not found.function.name.startswith("_"):
@@ -281,8 +281,9 @@ def _guarded_tries(tree: ast.Module, unit: SourceUnit) -> Iterator[_GuardedTry]:
                 ast.Try(body=work, handlers=handlers, orelse=[], finalbody=[]),
             ] if _catches_every_error(handlers) and not has_own_yield(function):
                 parameters = argument_names(function.args)
-                if (guard := _check_name(check, local, unit, parameters)) is not None:
-                    yield _GuardedTry(function, guard, _runs_a_parameter(work, parameters))
+                if (name := _check_name(check, local, unit, parameters)) is not None:
+                    asynchronous = isinstance(function, ast.AsyncFunctionDef)
+                    yield _GuardedTry(function, _Check(name, asynchronous), _runs_a_parameter(work, parameters))
             case _:
                 pass
 
