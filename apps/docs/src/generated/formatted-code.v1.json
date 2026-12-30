@@ -33179,8 +33179,27 @@
       "optionsSchemaSource": null
     },
     "python:no-repeated-structured-string-literal": {
-      "sourceSha256": "cb04b7c7ff5f7656ddb0861e863ecdecb8ea074f362748b13b81acfa83a34a76",
+      "sourceSha256": "1ed7e8c248c5abc62d75a22931f077b3c649025e67dfdb87a5f20eaf8169e088",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "def lock_order(cursor, order_id, shop_id):\n    cursor.execute(\n        \"SELECT state, total FROM orders WHERE id = %s AND shop_id = %s FOR UPDATE\",\n        (order_id, shop_id),\n    )\n"
+            },
+            {
+              "path": "app/refunds.py",
+              "source": "from app.orders import lock_order\n\n\ndef refund(cursor, order):\n    lock_order(cursor, order.id, order.shop_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refunds.py",
+          "id": "one-module-owns-the-statement",
+          "outcome": "accept",
+          "scenarioId": "modules",
+          "title": "One module owns the row lock and the other calls it"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -33195,6 +33214,25 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "SQL literal is copied across functions"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "def cancel(cursor, order_id, shop_id):\n    cursor.execute(\n        \"SELECT state, total FROM orders WHERE id = %s AND shop_id = %s FOR UPDATE\",\n        (order_id, shop_id),\n    )\n"
+            },
+            {
+              "path": "app/refunds.py",
+              "source": "def refund(cursor, order):\n    cursor.execute(\n        \"SELECT state, total FROM orders WHERE id = %(id)s AND shop_id = %(shop_id)s FOR UPDATE\",\n        order,\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refunds.py",
+          "id": "repeated-sql-across-modules",
+          "outcome": "reject",
+          "scenarioId": "modules",
+          "title": "Two modules write the same row lock"
         },
         {
           "expectedCount": 0,

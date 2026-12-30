@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import ExampleOutcome, RuleExample
 from sarj_python_lint.rules import REGISTRY
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
 
 _NO_TSTRING_FORM = {"prefer-named-sql-parameters", "psycopg-sql-format-field-mismatch"}
 _COMPARES_WHOLE_LITERALS = {"no-repeated-structured-string-literal"}
+_READS_OTHER_MODULES = {"no-repeated-structured-string-literal"}
 
 
 def _cases(outcome: ExampleOutcome) -> list[ParameterSet]:
@@ -28,18 +30,30 @@ def _cases(outcome: ExampleOutcome) -> list[ParameterSet]:
     ]
 
 
-def _findings(rule_id: RuleId, example: RuleExample, source: str) -> int:
-    return len(REGISTRY[rule_id]().check_context(PythonFileContext(Path(example.focus_path), source)))
+def _findings(rule_id: RuleId, example: RuleExample, source: str, root: Path) -> int:
+    if rule_id not in _READS_OTHER_MODULES:
+        return len(REGISTRY[rule_id]().check_context(PythonFileContext(Path(example.focus_path), source)))
+    for name, text in {"pyproject.toml": "", **example.files, example.focus_path: source}.items():
+        target = root / "shop" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    return len(analyze([rule_id], [root / "shop" / example.focus_path], root=root / "shop"))
 
 
 @pytest.mark.parametrize(("rule_id", "example", "source"), _cases(ExampleOutcome.MATCH))
-def test_a_t_string_is_found_like_the_query_it_replaces(rule_id: RuleId, example: RuleExample, source: str) -> None:
-    assert _findings(rule_id, example, source) >= _findings(rule_id, example, example.files[example.focus_path]) > 0
+def test_a_t_string_is_found_like_the_query_it_replaces(
+    rule_id: RuleId, example: RuleExample, source: str, tmp_path: Path
+) -> None:
+    plain = _findings(rule_id, example, example.files[example.focus_path], tmp_path)
+    assert _findings(rule_id, example, source, tmp_path) >= plain > 0
 
 
 @pytest.mark.parametrize(("rule_id", "example", "source"), _cases(ExampleOutcome.NO_MATCH))
-def test_a_t_string_is_accepted_like_the_query_it_replaces(rule_id: RuleId, example: RuleExample, source: str) -> None:
-    assert _findings(rule_id, example, source) <= _findings(rule_id, example, example.files[example.focus_path])
+def test_a_t_string_is_accepted_like_the_query_it_replaces(
+    rule_id: RuleId, example: RuleExample, source: str, tmp_path: Path
+) -> None:
+    plain = _findings(rule_id, example, example.files[example.focus_path], tmp_path)
+    assert _findings(rule_id, example, source, tmp_path) <= plain
 
 
 def _spliced_cases(*, trailing: bool) -> list[ParameterSet]:
@@ -57,11 +71,11 @@ def _spliced_cases(*, trailing: bool) -> list[ParameterSet]:
     ("rule_id", "example", "composed", "source"), [*_spliced_cases(trailing=False), *_spliced_cases(trailing=True)]
 )
 def test_a_t_string_with_spliced_sql_is_judged_at_least_like_the_composed_query(
-    rule_id: RuleId, example: RuleExample, composed: str, source: str
+    rule_id: RuleId, example: RuleExample, composed: str, source: str, tmp_path: Path
 ) -> None:
-    before = _findings(rule_id, example, composed)
-    plain = _findings(rule_id, example, example.files[example.focus_path])
-    assert before <= _findings(rule_id, example, source) <= max(before, plain)
+    before = _findings(rule_id, example, composed, tmp_path)
+    plain = _findings(rule_id, example, example.files[example.focus_path], tmp_path)
+    assert before <= _findings(rule_id, example, source, tmp_path) <= max(before, plain)
 
 
 def test_a_query_spliced_into_a_t_string_is_still_judged() -> None:
