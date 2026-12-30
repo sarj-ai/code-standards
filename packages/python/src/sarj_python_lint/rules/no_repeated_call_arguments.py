@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
 
 _MIN_READ_VALUES: Final = 4
+_MIN_LONG_VALUES: Final = 3
+_MIN_LONG_VALUES_PARTS: Final = 12
 _COPIED: Final = """\
 class LoanDesk:
     def renew(self, loan, reader):
@@ -74,7 +76,7 @@ class NoRepeatedCallArguments(Rule):
     code = "SARJ843"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Two functions of a file make the same call with the same four or more values they read.",
+        summary="Two functions of a file make the same call with the same four values they read, or three long ones.",
         rationale=(
             "A call that reads many values to build one object, or to start one step, is a decision about which values "
             "belong together. When two functions write it out, a value added to one is easily missed in the other, and "
@@ -94,6 +96,10 @@ class NoRepeatedCallArguments(Rule):
             (
                 "Only different arguments that read or compute something from the function's own names count towards "
                 "the four, such as `loan.id`. Plain names, literals and constants do not."
+            ),
+            (
+                "Three such arguments are enough only when they are long: 12 or more names, attribute reads, calls and "
+                "other expressions together. `loan.id` has two."
             ),
             (
                 "A call that uses `self`, `cls` or `super()` is compared only within its class, and a parameter "
@@ -226,16 +232,23 @@ def _scope(function: _Function, owner: ast.ClassDef | None) -> _Scope:
 
 
 def _wide_call(node: ast.Call, scope: _Scope) -> _Call | None:
-    if len(node.args) + len(node.keywords) < _MIN_READ_VALUES or any(
+    if len(node.args) + len(node.keywords) < _MIN_LONG_VALUES or any(
         isinstance(argument, ast.Starred) for argument in node.args
     ):
         return None
     values = {
-        ast.dump(value)
+        ast.dump(value): value
         for value in _arguments(node)
         if not isinstance(value, ast.Name | ast.Constant) and not scope.bound.isdisjoint(_names(value))
     }
-    return _Call(node, scope, len(values)) if len(values) >= _MIN_READ_VALUES else None
+    enough = len(values) >= _MIN_READ_VALUES or (
+        len(values) >= _MIN_LONG_VALUES and sum(map(_parts, values.values())) >= _MIN_LONG_VALUES_PARTS
+    )
+    return _Call(node, scope, len(values)) if enough else None
+
+
+def _parts(value: ast.expr) -> int:
+    return sum(isinstance(node, ast.expr) for node in walk(value))
 
 
 def _key(call: _Call) -> str:
