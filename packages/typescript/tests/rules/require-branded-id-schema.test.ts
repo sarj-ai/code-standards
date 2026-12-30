@@ -256,8 +256,104 @@ ruleTester().run("require-branded-id-schema", rule, {
   ],
 });
 
+const record = (code: string): string => zod(`const OwnerIdSchema = z.string().brand<'Owner'>();
+const ProjectIdSchema = z.string().brand<'Project'>();
+${code}`);
+const fields = "id: z.string(), ownerId: OwnerIdSchema, projectId: ProjectIdSchema";
+
+const wire = (code: string): string => record(`const Wire = z.object({ ${fields} }); ${code}`);
+const scopeType = "type Scope = { ownerId: z.output<typeof OwnerIdSchema>; projectId: z.output<typeof ProjectIdSchema> };";
+
+TYPED_TESTER.run("require-branded-id-schema (primary id)", rule, typed({
+  valid: [
+    { code: record("export const Entry = z.object({ id: z.string().brand<'Entry'>(), ownerId: OwnerIdSchema, projectId: ProjectIdSchema });") },
+    { code: record("export const Entry = z.object({ id: z.string(), ownerId: OwnerIdSchema });") },
+    { code: record("export const Entry = z.object({ id: z.string(), ownerId: OwnerIdSchema, owner_id: ProjectIdSchema });") },
+    { code: record("export const Entry = z.object({ id: z.string(), ownerId: OwnerIdSchema, parentId: OwnerIdSchema.nullable() });") },
+    { code: record("export const Entry = z.object({ id: z.string(), ownerId: OwnerIdSchema, parentId: z.uuid().brand<'Owner'>() });") },
+    { code: record("export const Entry = z.object({ id: z.string(), ownerId: OwnerIdSchema, projectId: UnknownIdSchema });") },
+    { code: record("declare const OtherIdSchema: z.ZodString; export const Entry = z.object({ id: z.string(), ownerId: OwnerIdSchema, projectId: OtherIdSchema });") },
+    { code: record("export const Entry = z.object({ id: z.string(), ownerId: OwnerIdSchema, projectId: z.int().brand<'Project'>() });") },
+    { code: record("export const Entry = z.object({ id: z.int64(), ownerId: z.int().brand<'Owner'>(), projectId: z.int().brand<'Project'>() });") },
+    { code: record(`export const Entry = z.object({ ${fields}, ...{ id: OwnerIdSchema } });`) },
+    { code: record(`export const Entry = z.object({ ${fields}, ['projectId']: OwnerIdSchema });`) },
+    { code: record(`export const Entry = z.object({}).extend({ ${fields} });`) },
+    { code: record(`export const Entry = z.object({ ${fields} }).transform(row => row.ownerId);`) },
+    { code: wire("type Wire = z.output<typeof OwnerIdSchema>; export type { Wire };") },
+    { code: wire("type Wire = z.output<typeof OwnerIdSchema>; export type { Wire as Entry };") },
+    { code: wire("type Wire = z.output<typeof OwnerIdSchema>; export { type Wire };") },
+    { code: record(`${scopeType} export const Entry: z.ZodType<Scope> = z.object({ ${fields} });`) },
+    { code: wire(`${scopeType} export const Entry: z.ZodType<Scope> = Wire;`) },
+    { code: wire(`${scopeType} export const Entry = Wire.transform<Scope>(row => ({ ...row }));`) },
+    { code: wire(`${scopeType} export const Entries: z.ZodType<Scope[]> = z.array(Wire);`) },
+    { code: wire("export const Entry: z.ZodType<{ id: string }> = Wire;") },
+    { code: wire("export type Input = z.input<typeof Wire>; type Local = z.output<typeof Wire>;") },
+    { code: wire("namespace Local { export type Row = z.infer<typeof Wire>; }") },
+    { code: wire("namespace Local { export const Row = Wire; }") },
+    { code: wire("namespace Local { export const Rows = z.array(Wire); }") },
+    { code: wire("export const accepts = (v: unknown) => Wire.safeParse(v).success;") },
+    { code: wire("export const scope = (v: unknown) => Wire.parse(v).projectId;") },
+    { code: wire("const Entry = Wire.extend({ id: OwnerIdSchema }); export const decode = (v: unknown) => Entry.parse(Wire.parse(v));") },
+    { code: wire("export async function decode(v: unknown) { const row = await Wire.parseAsync(v); return { ...row, id: OwnerIdSchema.parse(row.id) }; }") },
+    { code: wire("export const Entries = z.array(Wire).pipe(z.array(Wire.extend({ id: OwnerIdSchema })));") },
+    { code: wire("const Rows = z.array(Wire); export const Entries = Rows.pipe(z.array(Wire.extend({ id: OwnerIdSchema })));") },
+    { code: wire("export const Entries = z.array(Wire).transform(rows => rows.map(row => row.ownerId));") },
+    { code: wire("const Intermediate = Wire.transform(row => ({ ...row, depth: 0 })); export const Entry = Intermediate.pipe(Wire.extend({ id: OwnerIdSchema }));") },
+    { code: wire("export const Entry = Wire.transform(row => ({ ...row, depth: compute(row) }));") },
+    { code: wire("export const Entry = Wire.pipe(z.object({ ownerId: OwnerIdSchema }));") },
+    { code: wire("export const Entry = Wire.transform(row => ({ ...row, id: OwnerIdSchema.parse(row.id) }));") },
+  ],
+  invalid: [
+    {
+      name: "anchors on the bare id between two differently branded outputs",
+      code: record("export const Entry = z.object({ ownerId: OwnerIdSchema,\n  id: z.string(), projectId: ProjectIdSchema });"),
+      errors: [{ ...mixedBrandedIds, line: 5, column: 3 }],
+    },
+    {
+      name: "requires output evidence from typed external schemas through nullable wrappers",
+      code: record("declare const ExternalIdSchema: typeof OwnerIdSchema; export const Entry = z.strictObject({ id: z.uuid(), ownerId: ExternalIdSchema.nullable(), projectId: ProjectIdSchema });"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "checks a private schema when the transformed output retains all identifiers",
+      code: wire("export const Entry = Wire.transform(row => ({ ...row, depth: 0 }));"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "checks the public output of an explicitly annotated pipe",
+      code: wire("type Row = z.output<typeof Wire>; export const Entry: z.ZodPipe<typeof Wire, z.ZodTransform<Row & { depth: number }, Row>> = Wire.transform(row => ({ ...row, depth: 0 }));"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "checks the public output of an explicitly annotated object",
+      code: record(`export const Entry: z.ZodObject<{ id: z.ZodString; ownerId: typeof OwnerIdSchema; projectId: typeof ProjectIdSchema }> = z.object({ ${fields} });`),
+      errors: [mixedBrandedIds],
+    },
+    { code: wire("export { Wire };"), errors: [mixedBrandedIds] },
+    {
+      name: "reports the full exported record even when another export hides one branded role",
+      code: wire("type PartialRow = { id: string; ownerId: z.output<typeof OwnerIdSchema> }; export const Partial: z.ZodType<PartialRow> = Wire; export const Full = Wire;"),
+      errors: [mixedBrandedIds],
+    },
+    { code: wire("export type Entry = z.infer<typeof Wire>;"), errors: [mixedBrandedIds] },
+    { code: wire("export type Entry = z.output<typeof Wire>;"), errors: [mixedBrandedIds] },
+    { code: wire("export const Entry = Wire;"), errors: [mixedBrandedIds] },
+    {
+      name: "checks numeric identifiers in an exported array element",
+      code: zod("const Wire = z.looseObject({ id: z.int(), ownerId: z.int().brand<'Owner'>(), project_id: z.number().brand<'Project'>() }); export const Entries = z.array(Wire);"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "keeps the existing named-field anchor and emits only once",
+      code: record(`export const Entry = z.object({ ${fields},\n  teamId: z.string() });`),
+      errors: [{ ...mixedBrandedIds, line: 5, column: 3 }],
+    },
+  ],
+}));
+
 ruleTester().run("require-branded-id-schema (untyped)", rule, untyped({
   valid: [
+    { code: record(`export const Entry = z.object({ ${fields} });`) },
     {
       name: "does not collide a non-scalar transform brand with a numeric ID without tsrs",
       code: zod("z.object({ accountId: z.string().transform((v) => ({ raw: v })).brand<'AccountId'>(), groupId: z.int() });"),

@@ -20841,7 +20841,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-branded-id-schema": {
-      "sourceSha256": "95020b3ce9ed5a263f4fc300c85fd4ac621ecbf216411a44c761634bcc869207",
+      "sourceSha256": "a8d8d24666fa6fcb14fc20866d3846d8ea7f884841002efa2fdb6549d891dd80",
       "examples": [
         {
           "expectedCount": 0,
