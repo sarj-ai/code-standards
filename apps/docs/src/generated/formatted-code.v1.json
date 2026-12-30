@@ -31437,7 +31437,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nullable-collaborator": {
-      "sourceSha256": "37a8744f6bb666d6afd53639c566cc4b41d4b754a26df9cc10fedd975cec6212",
+      "sourceSha256": "979e08be02a9ffe1ab253d58286eeaf29dafb64d1d3de1081ba3171bc6c71e0c",
       "examples": [
         {
           "expectedCount": 1,

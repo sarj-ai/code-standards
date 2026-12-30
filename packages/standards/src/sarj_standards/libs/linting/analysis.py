@@ -177,6 +177,7 @@ _ADDED_TEXT: Final[Mapping[str, str]] = {
     "sarj-python-lint:no-empty-string-absence-default": " and is checked for absence at ",
     "sarj-python-lint:no-guarded-flag-pair": " Because `",
     "sarj-python-lint:no-model-dump-revalidate": " That skips the source's",
+    "sarj-python-lint:no-nullable-collaborator": " But outside tests every `",
     "sarj-python-lint:no-permissive-pydantic-input-config": " First check what deployed callers send",
     "sarj-python-lint:prefer-declarative-batch-validation": "; or use a named RootModel[list[",
     "sarj-python-lint:prefer-model-validate-json": " Check ",

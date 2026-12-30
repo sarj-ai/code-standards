@@ -996,6 +996,33 @@ def test_generator_warning_keeps_its_former_fingerprint(git_root: Path) -> None:
     assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
 
 
+def test_collaborator_advice_keeps_its_former_fingerprint(git_root: Path) -> None:
+    package = git_root / "app"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    path = package / "sweep.py"
+    path.write_text(
+        "class Recorder:\n    def record(self) -> None: ...\n\n\n"
+        "class Sweeper:\n    def __init__(self, recorder: Recorder | None) -> None:\n"
+        "        self._recorder = recorder\n\n\n"
+        "def create_sweeper() -> Sweeper:\n    return Sweeper(None)\n",
+        encoding="utf-8",
+    )
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["python:no-nullable-collaborator"])
+        .diagnostics
+    )
+    former_message = (
+        "`recorder` accepts None for collaborator `Recorder`; require it and pass a disabled implementation of "
+        "`Recorder` so call sites stay unconditional."
+    )
+
+    assert "every `Sweeper` is created with None" in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
+
+
 def test_authoritative_iam_warning_keeps_its_former_fingerprint(git_root: Path) -> None:
     path = git_root / "main.tf"
     path.write_text('resource "google_storage_bucket_iam_binding" "readers" {\n  members = []\n}\n', encoding="utf-8")
