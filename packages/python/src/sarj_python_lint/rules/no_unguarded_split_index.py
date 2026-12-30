@@ -17,6 +17,7 @@ from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_index import NodeIndex, children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._nonempty_guards import assigned_value, in_try_except
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._runtime_names import RuntimeNames
 from sarj_python_lint.rules._suite_flow import previous_statements, statement_dominates
 
 
@@ -39,6 +40,11 @@ _CASE_METHODS: Final = frozenset({"casefold", "lower", "upper"})
 _FIND_METHODS: Final = frozenset({"find", "rfind"})
 _SPLIT_CALL_RE: Final = re.compile(r"\.(?:r?split|splitlines)\s*\(")
 _CALL_SUBSCRIPT_RE: Final = re.compile(r"\)(?:[\s\\]|#[^\n]*)*\[")
+_DICT_ROWS_RE: Final = re.compile(
+    r"dict(?:[\s\\)]|#[^\n]*+)*+\((?:[\s\\(\[]|#[^\n]*+)*+"
+    r"(?:\w|[^\x00-\x7f])++(?:[\s\\)]|#[^\n]*+)*+\."
+    r"(?:[\s\\]|#[^\n]*+)*+(?:r?split|[lr]?strip)(?:[\s\\)]|#[^\n]*+)*+\("
+)
 _PAIR_SPLIT_RE: Final = re.compile(
     r",(?:[\s\\(]|#[^\n]*+)*+(?:\w|[^\x00-\x7f])++(?:[\s\\),\]]|#[^\n]*+)*+="
     r"(?:[\s\\(]|#[^\n]*+)*+(?:\w|[^\x00-\x7f])++(?:[\s\\)]|#[^\n]*+)*+\."
@@ -112,11 +118,13 @@ class NoUnguardedSplitIndex(Rule):
             "Indexing `s.split(...)[1]` without proving the delimiter is present raises `IndexError` on malformed "
             "input, while `s.rsplit(sep, 1)[-1]` silently returns the entire input when `sep` is absent. "
             "A limit of one split guarantees at most two parts. Unpacking into two targets raises `ValueError` "
-            "when there is only one part."
+            "when there is only one part. Constructing a dictionary from split rows raises "
+            "`ValueError` if any row has fewer or more than two parts."
         ),
         remediation=(
             "Use `head, sep, tail = s.partition(sep)` / `rpartition(sep)` and check `sep`, or guard with "
-            "`if sep in s:` or `try ... except IndexError` before indexing. Catch `ValueError` if unpacking instead."
+            "`if sep in s:` or `try ... except IndexError` before indexing. Catch `ValueError` if unpacking instead. "
+            "For dictionary input, validate each row has exactly two parts or handle `ValueError` at construction."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -133,6 +141,17 @@ class NoUnguardedSplitIndex(Rule):
             (
                 "The unpacking warning does not infer caller guarantees, overload contracts, control flow across "
                 "functions or whether the function deliberately raises `ValueError`."
+            ),
+            (
+                "Warns on direct assignments and returns of `dict()` over a single generator or list comprehension "
+                "in the function body. Looks for rows split on a nonempty string literal, optionally with a limit "
+                "of one, from `sys.stdin`, `read_text().splitlines()` or a first-use `str` parameter split into rows. "
+                "Skips decorated functions and filters other than row truthiness and negative prefix checks. "
+                "Ignores a leading docstring. Requires stdin in the first statement. File paths must come from "
+                "a first-use `pathlib.Path` parameter of this function, a first-statement `Path` assignment or "
+                "an option on a `parse_args()` result with a fallback filename. Requires the path assignment "
+                "immediately before use and skips prior references to the override option. Assumes ordinary "
+                "text and command-line APIs. Does not infer validation in callers."
             ),
             "Test files, test-support modules, and generated files are excluded.",
         ),
@@ -164,7 +183,8 @@ class NoUnguardedSplitIndex(Rule):
         source = context.symbol_source
         check_subscripts = _has_split_subscript(source)
         check_pairs = "split" in source and "1" in source and _PAIR_SPLIT_RE.search(source) is not None
-        if not (check_subscripts or check_pairs) or context.generated or (tree := context.tree) is None:
+        check_rows = _has_split_rows(source)
+        if not (check_subscripts or check_pairs or check_rows) or context.generated or (tree := context.tree) is None:
             return []
         findings: list[Diagnostic] = []
         if check_pairs:
@@ -173,6 +193,8 @@ class NoUnguardedSplitIndex(Rule):
                 for node in context.nodes(ast.Assign)
                 if (finding := _check_unpack(node, context, self.code)) is not None
             )
+        if check_rows:
+            findings.extend(_dict_findings(context, self.code))
         if check_subscripts:
             findings.extend(
                 finding
@@ -180,6 +202,18 @@ class NoUnguardedSplitIndex(Rule):
                 if (finding := _check_subscript(node, context, self.code)) is not None
             )
         return findings
+
+
+def _has_split_rows(source: str) -> bool:
+    return "split" in source and "dict" in source and _DICT_ROWS_RE.search(source) is not None
+
+
+def _dict_findings(context: PythonFileContext, code: str) -> list[Diagnostic]:
+    return [
+        finding
+        for node in context.nodes(ast.Call)
+        if (finding := _check_dict_rows(node, context, code)) is not None
+    ]
 
 
 def _has_split_subscript(source: str) -> bool:
@@ -235,7 +269,7 @@ def _check_unpack(node: ast.Assign, context: PythonFileContext, code: str) -> Di
 
 
 def _first_parameter_use(
-    node: ast.Assign, name: str, targets: Sequence[ast.expr], separator: str | bytes, context: PythonFileContext
+    node: ast.stmt, name: str, targets: Sequence[ast.expr], separator: str | bytes, context: PythonFileContext
 ) -> bool:
     if name.startswith("_") and "__" in name:
         return False
@@ -272,6 +306,166 @@ def _may_check_input(stmt: ast.stmt, name: str) -> bool:
             return False
         case _:
             return any(isinstance(part, ast.Name) and part.id == name for part in walk_ast(stmt))
+
+
+def _check_dict_rows(node: ast.Call, context: PythonFileContext, code: str) -> Diagnostic | None:
+    match node:
+        case ast.Call(func=ast.Name(id="dict"), args=[ast.GeneratorExp() | ast.ListComp() as rows], keywords=[]) if (
+            len(rows.generators) == 1
+        ):
+            generator = rows.generators[0]
+        case _:
+            return None
+    match generator, rows.elt:
+        case (
+            ast.comprehension(target=ast.Name(id=name), is_async=0),
+            ast.Call(func=ast.Attribute(value=row, attr="split" | "rsplit" as method)) as split,
+        ):
+            pass
+        case _:
+            return None
+    separator = _dict_separator(split, method)
+    if (
+        not separator
+        or not _is_row(row, name)
+        or not _simple_row_filters(generator.ifs, name)
+        or not _text_rows(node, generator.iter, separator, context)
+    ):
+        return None
+    return Diagnostic(
+        path=context.path,
+        line=node.lineno,
+        col=node.col_offset + 1,
+        code=code,
+        severity=Severity.WARNING,
+        message=(
+            "`dict()` raises `ValueError` when a row lacks the separator. "
+            "Check that each split yields exactly two parts or handle `ValueError` at construction."
+        ),
+    )
+
+
+def _dict_separator(split: ast.Call, method: str) -> str | None:
+    count = len(split.args) + len(split.keywords)
+    if count == 1 or (count == _MAXSPLIT_ARG_COUNT and _maxsplit_literal(split, method) == 1):
+        sep = _separator_arg(split, method)
+        if isinstance(sep, ast.Constant) and isinstance(sep.value, str):
+            return sep.value
+    return None
+
+
+def _is_row(row: ast.expr, name: str) -> bool:
+    match row:
+        case ast.Name(id=receiver):
+            return receiver == name
+        case ast.Call(
+            func=ast.Attribute(value=ast.Name(id=receiver), attr=attr),
+            args=[] | [ast.Constant(value=str())],
+            keywords=[],
+        ):
+            return receiver == name and attr in _STRIP_METHODS
+        case _:
+            return False
+
+
+def _simple_row_filters(filters: Sequence[ast.expr], name: str) -> bool:
+    pending = list(filters)
+    while pending:
+        match pending.pop():
+            case ast.BoolOp(op=ast.And(), values=values):
+                pending.extend(values)
+            case test if _is_row(test, name):
+                continue
+            case ast.UnaryOp(
+                op=ast.Not(),
+                operand=ast.Call(
+                    func=ast.Attribute(value=ast.Name(id=row), attr="startswith"),
+                    args=[ast.Constant(value=str() as prefix)],
+                    keywords=[],
+                ),
+            ) if row == name and prefix:
+                continue
+            case _:
+                return False
+    return True
+
+
+def _text_rows(call: ast.Call, rows: ast.expr, separator: str, context: PythonFileContext) -> bool:
+    statement = context.parents.get(call)
+    if not isinstance(statement, ast.Assign | ast.AnnAssign | ast.Return) or statement.value is not call:
+        return False
+    scope = context.parents.get(statement)
+    if (
+        not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef)
+        or scope.decorator_list
+        or context.binding_inventory.wildcard
+        or context.dynamic_namespace
+    ):
+        return False
+    origins = AnnotationOrigins(context)
+    if not origins.builtin(call.func, "dict", statement):
+        return False
+    previous = previous_statements(statement, scope)
+    if ast.get_docstring(scope, clean=False) is not None:
+        previous = previous[1:]
+    match rows:
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="split" | "rsplit" | "splitlines")):
+            return _first_parameter_use(statement, name, (), separator, context)
+        case ast.Call(
+            func=ast.Attribute(value=ast.Call(func=ast.Attribute(value=path, attr="read_text")), attr="splitlines")
+        ):
+            return _fresh_path(path, scope.args, previous, origins)
+        case _:
+            return not previous and origins.qualified(rows, statement) == "sys.stdin"
+
+
+def _fresh_path(path: ast.expr, args: ast.arguments, previous: Sequence[ast.stmt], origins: AnnotationOrigins) -> bool:
+    match path:
+        case ast.Name() as source:
+            pass
+        case ast.BinOp(left=ast.Name() as source, op=ast.Div(), right=ast.Constant(value=str())):
+            pass
+        case _:
+            return False
+    binding = origins.binding(source.id, source)
+    if isinstance(binding, ast.arg) and binding.annotation is not None:
+        return (
+            binding in {*args.posonlyargs, *args.args, *args.kwonlyargs}
+            and origins.qualified(binding.annotation, binding.annotation) == "pathlib.Path"
+            and not any(_may_check_input(stmt, source.id) for stmt in previous)
+        )
+    if not isinstance(binding, ast.Name) or not previous or origins.context.parents.get(binding) is not previous[-1]:
+        return False
+    match assigned_value(previous[-1], binding):
+        case ast.Call(func=func):
+            return len(previous) == 1 and origins.qualified(func, func) == "pathlib.Path"
+        case ast.BoolOp(
+            op=ast.Or(),
+            values=[
+                ast.Attribute(value=ast.Name(id=config) as options, attr=override),
+                ast.BinOp(
+                    left=ast.Attribute(value=ast.Name(id=base)),
+                    op=ast.Div(),
+                    right=ast.Constant(value=str() as filename),
+                ),
+            ],
+        ) if config == base and filename:
+            parsed = RuntimeNames(origins.context).assigned_value(options)
+            return (
+                isinstance(parsed, ast.Call)
+                and isinstance(parsed.func, ast.Attribute)
+                and parsed.func.attr == "parse_args"
+                and not any(
+                    isinstance(part, ast.Attribute)
+                    and part.attr == override
+                    and isinstance(part.value, ast.Name)
+                    and part.value.id == config
+                    for stmt in previous[:-1]
+                    for part in walk_ast(stmt)
+                )
+            )
+        case _:
+            return False
 
 
 def _check_subscript(node: ast.Subscript, context: PythonFileContext, code: str) -> Diagnostic | None:
