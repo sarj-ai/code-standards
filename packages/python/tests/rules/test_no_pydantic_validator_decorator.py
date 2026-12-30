@@ -671,6 +671,65 @@ def test_converters_that_do_more_than_read_text_stay_silent(old: str, new: str) 
     assert NoPydanticValidatorDecorator().check(Path("app/rows.py"), _TEXT_ALIAS.replace(old, new)) == []
 
 
+_TEXT_FACTORY = (
+    "from enum import StrEnum\nfrom functools import cache\nfrom typing import Annotated\nfrom uuid import UUID\n"
+    "from pydantic import BeforeValidator\n"
+    "class Colour(StrEnum):\n    RED = 'red'\n"
+    "class Finish(StrEnum):\n    MATT = 'matt'\n"
+    "def read(kind):\n    def parse(value):\n        return kind(value)\n    return parse\n"
+    "Stored = Annotated[Colour, BeforeValidator(read(Colour))]\n"
+    "StoredFinish = Annotated[Finish, BeforeValidator(read(Finish))]\n"
+)
+
+
+@pytest.mark.parametrize(
+    "returned",
+    ["kind(value)", "kind(value) if isinstance(value, str) else value"],
+    ids=["unconditional", "guarded"],
+)
+def test_converter_factory_is_a_warning_on_each_alias(returned: str) -> None:
+    source = _TEXT_FACTORY.replace("return kind(value)", f"return {returned}")
+    findings = NoPydanticValidatorDecorator().check(Path("app/rows.py"), source)
+    assert [(finding.line, finding.severity) for finding in findings] == [
+        (14, Severity.WARNING),
+        (15, Severity.WARNING),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param("read(Colour)", "read(Finish)", id="other-type"),
+        pytest.param("read(Colour)", "read(Colour, Colour.RED)", id="extra-argument"),
+        pytest.param("read(Colour)", "read(kind=Colour)", id="keyword"),
+        pytest.param("read(Colour)", "missing(Colour)", id="unknown-factory"),
+        pytest.param("Stored = ", "type Stored = ", id="type-statement-over-enum"),
+        pytest.param(
+            "Annotated[Colour, BeforeValidator(read(Colour))]",
+            "Annotated[UUID, BeforeValidator(read(UUID))]",
+            id="unconditional-uuid",
+        ),
+        pytest.param("def read(kind):", "def read(kind, fallback=None):", id="factory-option"),
+        pytest.param("def read(kind):", "@cache\ndef read(kind):", id="decorated-factory"),
+        pytest.param("    def parse(value):", "    @cache\n    def parse(value):", id="decorated-converter"),
+        pytest.param("return kind(value)", "return kind(value.lower())", id="normalizes"),
+        pytest.param("return kind(value)", "return kind(value) if value else None", id="blank-becomes-none"),
+        pytest.param("return kind(value)", "return Colour(value)", id="fixed-type"),
+        pytest.param(
+            "def parse(value):\n        return kind(value)",
+            "def parse(kind):\n        return kind(kind)",
+            id="shadowed-type",
+        ),
+        pytest.param("    return parse", "    return str", id="returns-something-else"),
+        pytest.param("    def parse", "    print(kind)\n    def parse", id="factory-does-more"),
+    ],
+)
+def test_factories_that_do_more_than_read_text_stay_silent(old: str, new: str) -> None:
+    source = _TEXT_FACTORY.replace("StoredFinish = Annotated[Finish, BeforeValidator(read(Finish))]\n", "")
+    assert old in source
+    assert NoPydanticValidatorDecorator().check(Path("app/rows.py"), source.replace(old, new)) == []
+
+
 def test_unconditional_uuid_converter_stays_silent() -> None:
     source = _TEXT_ALIAS.replace("Colour(value) if isinstance(value, str) else value", "UUID(value)").replace(
         "[Colour", "[UUID"
