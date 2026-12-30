@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._keyed_reads import shared_read_table
+from sarj_python_lint.rules._repeated_inserts import repeated_inserts
 from sarj_python_lint.rules._sql import is_store_module
 from sarj_python_lint.rules._store_writes import (
     MethodPair,
@@ -99,6 +100,23 @@ class OrderStore:
 """
 
 
+_ADD_MANY = """from psycopg import AsyncConnection
+class OrderStore:
+    def __init__(self, connection: AsyncConnection) -> None:
+        self.connection = connection
+
+    async def add_many(self, shop_ids: list[ShopId], totals: list[int]) -> None:
+        await self.connection.execute(
+            'INSERT INTO orders (shop_id, total) SELECT shop_id, total '
+            'FROM unnest(%s::uuid[], %s::int[]) AS new (shop_id, total) ON CONFLICT (shop_id) DO NOTHING',
+            (shop_ids, totals),
+        )
+
+    async def add(self, shop_id: ShopId, total: int) -> None:
+        ADD_ONE
+"""
+
+
 class _BulkResultTypes(NamedTuple):
     key: ast.expr | None
     value: ast.expr
@@ -145,6 +163,7 @@ class StoreGetDelegatesToBulkRead(Rule):
             "Closed literal starred collection expansions preserve singleton delegation; unknown iterable expansion or additional keys do not prove the singleton contract.",
             "Straight-line command and singleton-collection aliases preserve delegation; reassigned inputs and unsupported alias mutations do not prove that the original command reaches the bulk primitive.",
             "A read pair with other names, such as `get_by_order_id` and `list_by_order_ids`, is a warning. It needs the same typed key and row contract, one recognized PostgreSQL SELECT in each method, and SQL that proves the same columns, tables and other filters with the same values, with `key = value` in one and `key = ANY(values)` in the other. A sorted singleton, row limits, different locks and unresolved SQL composition are not reported.",
+            "Two methods of one class that run the same `INSERT` are a warning whatever their names are, also when both write many rows. Both statements must be recognized PostgreSQL that only stores given values, as one `VALUES` row or a `SELECT` from `unnest` of parameters. The table, the columns, every fixed value and the `ON CONFLICT` clause must match; `RETURNING` may differ. Statements with a CTE, a `WHERE`, a subquery or an unresolved fragment, and methods that run one shared constant, are not reported.",
             "Pure single-statement pass-through proxies that forward both the singleton and bulk methods to the same `self.<delegate>` attribute are excluded because the wrapped store owns delegation.",
             "Rebound or duplicate class members and visible instance member writes, including source-proven literal builtin setattr/delattr, defer advisory pairs; receiver __class__ writes defer the whole API. Same-file ancestor mutation discovery stops at 64 classes; opaque calls and imported constructor effects are not inferred. Unknown or rewriting class/method decorators defer body equivalence; supported abc and typing markers must retain their declaration-time binding.",
         ),
@@ -203,6 +222,32 @@ class StoreGetDelegatesToBulkRead(Rule):
                         "READ_ONE", "return (await self.list_by_order_ids([order_id])).get(order_id)"
                     )
                 },
+                focus_path="app/order_store.py",
+                expected_count=0,
+                public=True,
+            ),
+            "duplicate-insert": RuleExample(
+                scenario="insert",
+                title="Do not write the same insert again for one row",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/order_store.py": _ADD_MANY.replace(
+                        "ADD_ONE",
+                        "await self.connection.execute(\n"
+                        "            'INSERT INTO orders (shop_id, total) VALUES (%s, %s) ON CONFLICT (shop_id) DO NOTHING',\n"
+                        "            (shop_id, total),\n"
+                        "        )",
+                    )
+                },
+                focus_path="app/order_store.py",
+                expected_count=1,
+                public=True,
+            ),
+            "insert-delegates": RuleExample(
+                scenario="insert",
+                title="Add one row through the insert for many",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/order_store.py": _ADD_MANY.replace("ADD_ONE", "await self.add_many([shop_id], [total])")},
                 focus_path="app/order_store.py",
                 expected_count=0,
                 public=True,
@@ -281,7 +326,27 @@ class StoreGetDelegatesToBulkRead(Rule):
                     )
                 )
             diagnostics.extend(self._same_sql_reads(statement, context, methods, reported=pairs))
+            diagnostics.extend(self._same_sql_inserts(statement, context, reported=pairs))
         return diagnostics
+
+    def _same_sql_inserts(
+        self, owner: ast.ClassDef, context: PythonFileContext, *, reported: Sequence[MethodPair]
+    ) -> Iterator[Diagnostic]:
+        for method, earlier, table in repeated_inserts(owner, context):
+            if any({method, earlier} == {pair.singleton, pair.bulk} for pair in reported):
+                continue
+            yield Diagnostic(
+                path=context.path,
+                line=method.lineno,
+                col=method.col_offset + 1,
+                code=self.code,
+                message=(
+                    f"`{owner.name}.{method.name}` repeats the `{table}` INSERT of `{earlier.name}`. Call one method "
+                    "from the other, or keep the statement in one constant that both run, so a new column or conflict "
+                    "rule is written once."
+                ),
+                severity=Severity.WARNING,
+            )
 
     def _same_sql_reads(
         self,

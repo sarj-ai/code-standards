@@ -46911,8 +46911,23 @@
       "optionsSchemaSource": null
     },
     "python:store-get-delegates-to-bulk-read": {
-      "sourceSha256": "6e3b8de0e7a7aec348665b5bdd171e19813d9200e5785d114c43ebb14a9d041b",
+      "sourceSha256": "7a4713e7a87a9bb842c764648914f1d11937d22d9bad6d50c12c71b48887933d",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/order_store.py",
+              "source": "from psycopg import AsyncConnection\n\n\nclass OrderStore:\n    def __init__(self, connection: AsyncConnection) -> None:\n        self.connection = connection\n\n    async def add_many(self, shop_ids: list[ShopId], totals: list[int]) -> None:\n        await self.connection.execute(\n            \"INSERT INTO orders (shop_id, total) SELECT shop_id, total \"\n            \"FROM unnest(%s::uuid[], %s::int[]) AS new (shop_id, total) ON CONFLICT (shop_id) DO NOTHING\",\n            (shop_ids, totals),\n        )\n\n    async def add(self, shop_id: ShopId, total: int) -> None:\n        await self.connection.execute(\n            \"INSERT INTO orders (shop_id, total) VALUES (%s, %s) ON CONFLICT (shop_id) DO NOTHING\",\n            (shop_id, total),\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/order_store.py",
+          "id": "duplicate-insert",
+          "outcome": "reject",
+          "scenarioId": "insert",
+          "title": "Do not write the same insert again for one row"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -46957,6 +46972,21 @@
           "outcome": "reject",
           "scenarioId": "write",
           "title": "Do not maintain a second singleton mutation path"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/order_store.py",
+              "source": "from psycopg import AsyncConnection\n\n\nclass OrderStore:\n    def __init__(self, connection: AsyncConnection) -> None:\n        self.connection = connection\n\n    async def add_many(self, shop_ids: list[ShopId], totals: list[int]) -> None:\n        await self.connection.execute(\n            \"INSERT INTO orders (shop_id, total) SELECT shop_id, total \"\n            \"FROM unnest(%s::uuid[], %s::int[]) AS new (shop_id, total) ON CONFLICT (shop_id) DO NOTHING\",\n            (shop_ids, totals),\n        )\n\n    async def add(self, shop_id: ShopId, total: int) -> None:\n        await self.add_many([shop_id], [total])\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/order_store.py",
+          "id": "insert-delegates",
+          "outcome": "accept",
+          "scenarioId": "insert",
+          "title": "Add one row through the insert for many"
         },
         {
           "expectedCount": 0,

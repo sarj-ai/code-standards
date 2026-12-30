@@ -929,3 +929,104 @@ def test_formatted_queries_compare_the_values_put_into_them() -> None:
     same = same.replace('ORDER BY id")', 'ORDER BY id").format(fields=_FIELDS), (shop_id, order_ids))')
     assert len(_check(same)) == 1
     assert _check(same.replace("fields=_FIELDS", "fields=_SUMMARY_FIELDS", 1)) == []
+
+
+_ADD_ONE = "INSERT INTO orders (shop_id, total) VALUES (%s, %s) ON CONFLICT (shop_id) DO NOTHING"
+_ADD_MANY = (
+    "INSERT INTO orders (shop_id, total) SELECT shop_id, total FROM unnest(%s::uuid[], %s::int[]) "
+    "WITH ORDINALITY AS new (shop_id, total, position) ORDER BY position ON CONFLICT (shop_id) DO NOTHING"
+)
+
+
+def _insert_store(first: str = _ADD_ONE, second: str = _ADD_MANY, *, header: str = "") -> str:
+    def literal(query: str) -> str:
+        return query if query.isidentifier() or query.startswith(("t'", "SQL(")) else repr(query)
+
+    return f"""from psycopg import AsyncConnection
+from psycopg.sql import SQL
+{header}
+class OrderStore:
+    def __init__(self, connection: AsyncConnection) -> None:
+        self.connection = connection
+    async def add(self, values) -> None:
+        await self.connection.execute({literal(first)}, values)
+    async def import_rows(self, values) -> None:
+        await self.connection.execute({literal(second)}, values)
+"""
+
+
+def test_warns_when_two_methods_run_the_same_insert(subtests: pytest.Subtests) -> None:
+    pairs = {
+        "one-row-and-arrays": (_ADD_ONE, _ADD_MANY),
+        "two-arrays": (_ADD_MANY, _ADD_MANY.replace("new", "added")),
+        "other-returning": (_ADD_ONE + " RETURNING id", _ADD_MANY),
+        "other-column-order": (_ADD_ONE.replace("shop_id, total", "total, shop_id"), _ADD_MANY),
+        "template": ("t'" + _ADD_ONE.replace("%s", "{values}") + " RETURNING {FIELDS:q}'", _ADD_MANY),
+        "composed-returning": (f"SQL('{_ADD_ONE} RETURNING {{fields}}').format(fields=FIELDS)", _ADD_MANY),
+        "same-fixed-value": (
+            _ADD_ONE.replace("(%s, %s)", "(%s, 0)"),
+            _ADD_MANY.replace("SELECT shop_id, total", "SELECT shop_id, 0"),
+        ),
+        "no-conflict-clause": tuple(query.partition(" ON CONFLICT")[0] for query in (_ADD_ONE, _ADD_MANY)),
+    }
+    for shape, (first, second) in pairs.items():
+        with subtests.test(shape):
+            [finding] = _check(_insert_store(first, second))
+            assert finding.severity is Severity.WARNING
+            assert "`OrderStore.import_rows` repeats the `orders` INSERT of `add`" in finding.message
+
+
+def test_inserts_that_differ_are_not_reported(subtests: pytest.Subtests) -> None:
+    sources = {
+        "other-table": _insert_store(_ADD_ONE.replace("orders", "archived_orders")),
+        "other-columns": _insert_store(_ADD_ONE.replace("(shop_id, total)", "(shop_id, tax)")),
+        "other-conflict-key": _insert_store(_ADD_ONE.replace("CONFLICT (shop_id)", "CONFLICT (shop_id, total)")),
+        "other-conflict-action": _insert_store(_ADD_ONE.replace("DO NOTHING", "DO UPDATE SET total = EXCLUDED.total")),
+        "no-conflict-clause": _insert_store(_ADD_ONE.partition(" ON CONFLICT")[0]),
+        "fixed-value-in-one": _insert_store(_ADD_ONE.replace("(%s, %s)", "(%s, 0)")),
+        "value-in-conflict": _insert_store(
+            *(query.replace("DO NOTHING", "DO UPDATE SET total = %s") for query in (_ADD_ONE, _ADD_MANY))
+        ),
+        "guarded": _insert_store(
+            _ADD_ONE.replace("VALUES (%s, %s)", "SELECT %s, %s WHERE EXISTS (SELECT 1 FROM shops WHERE open)")
+        ),
+        "copied-from-a-table": _insert_store(
+            *["INSERT INTO orders (shop_id, total) SELECT shop_id, total FROM carts WHERE id = %s"] * 2
+        ),
+        "computed-from-a-table": _insert_store(
+            *[_ADD_ONE.replace("(%s, %s)", "(%s, (SELECT count(*) FROM orders))")] * 2
+        ),
+        "after-a-cte": _insert_store("WITH shop AS (SELECT 1) " + _ADD_ONE),
+        "unknown-rows": _insert_store("SQL('INSERT INTO orders (shop_id, total) VALUES {rows}').format(rows=rows)"),
+        "unknown-table": _insert_store(*[f"SQL('{_ADD_ONE.replace('orders', '{table}')}').format(table=table)"] * 2),
+        "shared-constant": _insert_store("_ADD", "_ADD", header=f"_ADD = {_ADD_ONE!r}"),
+        "one-column": _insert_store(*["INSERT INTO orders (shop_id) VALUES (%s)"] * 2),
+        "other-class": _insert_store().replace(
+            "    async def import_rows",
+            "class ImportStore:\n    def __init__(self, connection: AsyncConnection) -> None:\n"
+            "        self.connection = connection\n    async def import_rows",
+        ),
+        "same-method": _insert_store().replace("    async def import_rows(self, values) -> None:\n", ""),
+    }
+    for difference, source in sources.items():
+        with subtests.test(difference):
+            assert _check(source) == []
+
+
+def test_a_named_upsert_pair_keeps_its_one_finding() -> None:
+    upsert = "INSERT INTO orders (id, total) VALUES (%s, %s) ON CONFLICT (id) DO UPDATE SET total = EXCLUDED.total"
+    source = f"""from psycopg import AsyncConnection
+from pydantic import BaseModel
+class OrderInput(BaseModel):
+    id: str
+    total: int
+class OrderStore:
+    def __init__(self, connection: AsyncConnection) -> None:
+        self.connection = connection
+    async def upsert(self, order: OrderInput) -> Order:
+        return await self.connection.execute({upsert!r}, (order.id, order.total))
+    async def upsert_many(self, orders: list[OrderInput]) -> list[Order]:
+        return await self.connection.execute({upsert!r}, orders)
+"""
+    [finding] = _check(source)
+    assert finding.severity is Severity.ERROR
