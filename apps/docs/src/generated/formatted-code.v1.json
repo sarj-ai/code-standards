@@ -40367,7 +40367,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-nominal-route-parameter": {
-      "sourceSha256": "3c29e52d2bd1719fd2f6518dbf636b494e1aae6cf0eae8cfb3773cd28ff6b068",
+      "sourceSha256": "38eb5190010d1460d2ab29b81425e7745d673d366fc76583a72a4d25e029ffac",
       "examples": [
         {
           "expectedCount": 0,

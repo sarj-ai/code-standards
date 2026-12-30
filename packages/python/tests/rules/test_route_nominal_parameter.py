@@ -35,6 +35,10 @@ def current() -> str:
     return "shipment"
 
 
+def imported(value: object) -> object:
+    return value
+
+
 Current = Annotated[str, Provide(current)]
 Chained = Annotated[Current, "shipment"]
 """
@@ -533,3 +537,180 @@ def test_a_suppressed_rendering_still_counts_for_the_other_route(tmp_path: Path)
         "    return ShipmentId(str(shipment_id))"
     )
     assert _analyze(tmp_path, _RENDERED.replace("{second}", second), Severity.WARNING) == ["routes.py:13"]
+
+
+_HANDED_ON = """\
+from functools import cache
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Path
+
+from app.dependencies import imported
+from app.ids import CarrierId, ShipmentId
+
+router = APIRouter()
+
+
+{helpers}
+
+
+@router.get("/shipments/{shipment_id}")
+async def show(shipment_id: Annotated[UUID, Path()]) -> object:
+    return {call}
+
+
+@router.delete("/shipments/{shipment_id}")
+async def remove(shipment_id: Annotated[UUID, Path()]) -> object:
+    return {call}
+"""
+_CONVERTS = "    return ShipmentId(str(value))"
+
+
+def _handed_on(helpers: str, call: str) -> str:
+    return _HANDED_ON.replace("{helpers}", helpers).replace("{call}", call)
+
+
+@pytest.mark.parametrize(
+    ("helpers", "call"),
+    [
+        pytest.param(f"def found(value: UUID) -> object:\n{_CONVERTS}", "found(shipment_id)", id="function"),
+        pytest.param(
+            f"async def found(depot: str, *, value: UUID | ShipmentId) -> object:\n{_CONVERTS}",
+            'await found("north", value=shipment_id)',
+            id="keyword-argument",
+        ),
+        pytest.param(
+            f"def found(value: UUID) -> object:\n{_CONVERTS}\n\n\ndef open_(raw: UUID) -> object:\n    return found(raw)",
+            "open_(shipment_id)",
+            id="helper-of-a-helper",
+        ),
+        pytest.param(
+            f'@router.get("/labels/{{value}}")\nasync def found(value: UUID) -> object:\n{_CONVERTS}',
+            "await found(shipment_id)",
+            id="another-route",
+        ),
+        pytest.param(
+            f"def found(value: UUID) -> object:\n{_CONVERTS}",
+            "(found(shipment_id), ShipmentId(str(shipment_id)))",
+            id="helper-and-direct",
+        ),
+    ],
+)
+def test_warns_when_routes_repeat_a_uuid_rendering_in_a_helper(tmp_path: Path, helpers: str, call: str) -> None:
+    routes = _handed_on(helpers, call)
+    lines = [number for number, line in enumerate(routes.splitlines(), 1) if "shipment_id: Annotated" in line]
+    found = _analyze(tmp_path, routes, Severity.WARNING)
+    assert {f"routes.py:{line}" for line in lines} <= set(found)
+    assert fix_source(tmp_path / "app" / "routes.py", routes, rule_ids=[PreferNominalRouteParameter.id]) == routes
+
+
+_ROUTER_CLASS = """\
+from uuid import UUID
+
+from fastapi import APIRouter
+
+from app.ids import ShipmentId
+
+
+class Shipments:
+    def build(self) -> APIRouter:
+        router = APIRouter()
+
+        def nested(value: UUID) -> ShipmentId:
+            return ShipmentId(str(value))
+
+        @router.get("/{shipment_id}")
+        async def show(shipment_id: UUID) -> object:
+            return await {receiver}(shipment_id)
+
+        @router.delete("/{shipment_id}")
+        async def remove(shipment_id: UUID) -> object:
+            return {second}(shipment_id)
+
+        return router
+
+    {decorator}
+    async def _found(self, value: UUID) -> object:
+        return ShipmentId(str(value))
+"""
+
+
+def _router_class(receiver: str, second: str, decorator: str = "") -> str:
+    return (
+        _ROUTER_CLASS.replace("{receiver}", receiver)
+        .replace("{second}", second)
+        .replace("    {decorator}\n", decorator)
+    )
+
+
+def test_follows_a_method_and_a_nested_function(tmp_path: Path) -> None:
+    routes = _router_class("self._found", "nested")
+    assert _analyze(tmp_path, routes, Severity.WARNING) == ["routes.py:16", "routes.py:20"]
+    [first, second] = analyze([PreferNominalRouteParameter.id], [tmp_path / "app" / "routes.py"])
+    assert "that `_found` only uses as `ShipmentId(str(...))`" in first.message
+    assert "drop the conversion behind `nested`" in second.message
+
+
+@pytest.mark.parametrize(
+    ("receiver", "decorator"),
+    [
+        pytest.param("self.store._found", "", id="another-object"),
+        pytest.param("self._missing", "", id="not-declared-here"),
+        pytest.param("self._found", "    @retried\n", id="decorated-method"),
+    ],
+)
+def test_silent_when_the_method_cannot_be_read(tmp_path: Path, receiver: str, decorator: str) -> None:
+    assert _analyze(tmp_path, _router_class(receiver, "nested", decorator), Severity.WARNING) == []
+
+
+@pytest.mark.parametrize(
+    ("helpers", "call"),
+    [
+        pytest.param(
+            "def found(value: UUID) -> object:\n    return ShipmentId(str(value)), value",
+            "found(shipment_id)",
+            id="helper-also-uses-the-uuid",
+        ),
+        pytest.param(
+            "def found(value: UUID) -> object:\n    return ShipmentId(str(value)), CarrierId(str(value))",
+            "found(shipment_id)",
+            id="helper-makes-two-ids",
+        ),
+        pytest.param(
+            f"def found(value: UUID) -> object:\n    value = UUID(int=1)\n{_CONVERTS}",
+            "found(shipment_id)",
+            id="helper-reassigns-it",
+        ),
+        pytest.param(
+            f"@cache\ndef found(value: UUID) -> object:\n{_CONVERTS}", "found(shipment_id)", id="decorated-helper"
+        ),
+        pytest.param(
+            "def found(value: UUID, again: bool = True) -> object:\n    return again and found(value)",
+            "found(shipment_id)",
+            id="recursive-helper",
+        ),
+        pytest.param(
+            f"def found(*value: UUID) -> object:\n{_CONVERTS}", "found(shipment_id)", id="collected-arguments"
+        ),
+        pytest.param(
+            f"def found(value: UUID, *rest: UUID) -> object:\n{_CONVERTS}", "found(*[], shipment_id)", id="star-call"
+        ),
+        pytest.param("", "imported(shipment_id)", id="imported-helper"),
+        pytest.param(
+            f"def found(value: UUID) -> object:\n{_CONVERTS}", "(found(shipment_id), shipment_id)", id="raw-use-too"
+        ),
+        pytest.param(
+            f"def found(value: UUID) -> object:\n{_CONVERTS}",
+            "(found(shipment_id), CarrierId(str(shipment_id)))",
+            id="route-makes-another-id",
+        ),
+    ],
+)
+def test_silent_unless_the_helper_only_renders_the_uuid(tmp_path: Path, helpers: str, call: str) -> None:
+    assert _analyze(tmp_path, _handed_on(helpers, call), Severity.WARNING) == []
+
+
+def test_a_single_route_may_use_a_converting_helper(tmp_path: Path) -> None:
+    routes = _handed_on(f"def found(value: UUID) -> object:\n{_CONVERTS}", "found(shipment_id)")
+    assert _analyze(tmp_path, routes[: routes.index("@router.delete")], Severity.WARNING) == []
