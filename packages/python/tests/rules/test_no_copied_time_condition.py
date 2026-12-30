@@ -9,6 +9,10 @@ from sarj_python_lint.rules.no_copied_time_condition import NoCopiedTimeConditio
 
 
 _DUE = "claimed_at IS NULL OR claimed_at < NOW() - %(lease)s"
+_LAST = (
+    "SELECT run.state FROM run WHERE run.team_id = job.team_id AND run.job_id = job.id AND run.state IS NOT NULL "
+    "ORDER BY run.id DESC LIMIT 1"
+)
 _NEWER = "SELECT 1 FROM job AS newer WHERE newer.order_id = job.order_id AND newer.id > job.id"
 
 
@@ -22,6 +26,10 @@ def _sql(text: str, condition: str = _DUE) -> str:
 
 def _exists(text: str, subquery: str = _NEWER) -> str:
     return f'"""{text.replace("NEWER", subquery)}"""'
+
+
+def _last(text: str, subquery: str = _LAST) -> str:
+    return f'"""{text.replace("LAST", subquery)}"""'
 
 
 def _check(source: str, path: str = "app/job_store.py") -> list[Diagnostic]:
@@ -204,6 +212,86 @@ def test_row_lookup_stays_silent_when_it_is_small_different_or_not_certain(subte
     for name, (first, second) in queries.items():
         with subtests.test(name):
             assert _check(_module(_rows(first, _ONE_TABLE), _rows(second, _ONE_TABLE))) == []
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(
+            _last("SELECT job.id, (LAST) AS state FROM job"),
+            _last("SELECT job.version, (LAST) AS state FROM job JOIN team ON team.id = job.team_id FOR UPDATE OF job"),
+            id="select-list",
+        ),
+        pytest.param(
+            _last("SELECT {fields}, (LAST) AS state FROM job"),
+            _last("SELECT job.version, (LAST) AS state FROM job"),
+            id="inserted-fragment-beside-it",
+        ),
+        pytest.param(
+            _last("UPDATE job SET {changes} WHERE state = (LAST)"),
+            _last("SELECT job.version, (LAST) AS state FROM job"),
+            id="query-that-does-not-parse",
+        ),
+        pytest.param(
+            _last("FROM job LEFT JOIN LATERAL (LAST) AS last ON TRUE"),
+            _last("WITH last AS MATERIALIZED (\n  LAST\n) SELECT job.id FROM job, last"),
+            id="fragment-and-cte",
+        ),
+        pytest.param(
+            _last("SELECT job.note || ')(', (LAST) AS state FROM job -- the last one :("),
+            _last("SELECT job.id /* ( */, (LAST) AS state FROM job"),
+            id="brackets-in-text-and-comments",
+        ),
+    ],
+)
+def test_reports_a_subquery_repeated_in_another_query(first: str, second: str) -> None:
+    diagnostics = _check(_module(first, second))
+
+    assert [(item.line, item.code) for item in diagnostics] == [(3, "SARJ830")]
+    assert "a subquery on `run`" in diagnostics[0].message
+
+
+def test_subquery_stays_silent_when_it_is_small_different_or_not_certain(subtests: pytest.Subtests) -> None:
+    subqueries = {
+        "two-conditions": (_LAST.replace(" AND run.state IS NOT NULL", ""),) * 2,
+        "another-order": (_LAST, _LAST.replace("DESC", "ASC")),
+        "another-condition": (_LAST, _LAST.replace("IS NOT NULL", "IS NULL")),
+        "another-parameter": (
+            _LAST.replace("run.state IS NOT NULL", "run.kind = %(kind)s"),
+            _LAST.replace("run.state IS NOT NULL", "run.kind = %(other)s"),
+        ),
+        "positional-value": (_LAST.replace("run.state IS NOT NULL", "run.kind = %s"),) * 2,
+        "numbered-value": (_LAST.replace("run.state IS NOT NULL", "run.kind = $1"),) * 2,
+        "format-field": (_LAST.replace("run.state IS NOT NULL", "{condition}"),) * 2,
+        "only-the-key": ("SELECT run.state FROM run WHERE run.job_id = job.id",) * 2,
+        "text-that-is-not-sql": ("SELECT the run AND the team AND the job",) * 2,
+    }
+    for name, (first, second) in subqueries.items():
+        with subtests.test(name):
+            assert (
+                _check(
+                    _module(
+                        _last("SELECT job.id, (LAST) AS state FROM job", first),
+                        _last("SELECT job.version, (LAST) AS state FROM job", second),
+                    )
+                )
+                == []
+            )
+    with subtests.test("another-outer-table"):
+        assert (
+            _check(
+                _module(
+                    _last("SELECT job.id, (LAST) AS state FROM job"),
+                    _last("SELECT {fields}, (LAST) AS state FROM task AS job"),
+                )
+            )
+            == []
+        )
+    with subtests.test("same-query"):
+        query = _last("SELECT job.id, (LAST) AS state FROM job")
+        assert _check(_module(query, query)) == []
+    with subtests.test("repeated-inside-one-query"):
+        assert _check(_module(_last("SELECT (LAST) AS a, (LAST) AS b FROM job"), _sql("SELECT id FROM job"))) == []
 
 
 def test_reports_each_later_query_once() -> None:
