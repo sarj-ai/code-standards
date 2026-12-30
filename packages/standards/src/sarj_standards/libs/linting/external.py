@@ -2403,10 +2403,7 @@ def _invoke_shellcheck(
         parser=parse_shellcheck,
         invocation_id=invocation_id,
         file_count=len(files),
-        version=_SHELLCHECK_VERSION,
     )
-    if report.completion is not Completion.COMPLETE:
-        return report
     documents: dict[Path, SourceDocument | None] = {}
     findings = tuple(
         item
@@ -2414,7 +2411,9 @@ def _invoke_shellcheck(
         if item.rule_id != "SC2016"
         or not quotes_foreign_program(item.location, _document(root / item.location.path, documents))
     )
-    report = replace(report, diagnostics=findings)
+    report = replace(report, diagnostics=findings, version=_SHELLCHECK_VERSION)
+    if report.completion is not Completion.COMPLETE:
+        return report
     for name in files:
         if name.endswith(".tftpl"):
             report = _check_template_variables(report, _document(root / name, documents), root=root, runner=runner)
