@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.no_nullable_collaborator import NoNullableCollaborator
 
 
@@ -119,3 +119,171 @@ def test_skips_annotated_lazy_parameter_and_optional_self_factory(tmp_path: Path
         "        return self._canary\n"
     )
     assert analyze([NoNullableCollaborator.id], [target, package / "types.py"]) == []
+
+
+_SWEEPER = """\
+from collections.abc import Awaitable, Callable
+from enum import StrEnum
+from typing import Literal, Optional, Protocol
+
+type Finish = Callable[[], Awaitable[None]]
+OldFinish = Callable[[], None]
+
+
+class Mode(StrEnum):
+    OFF = "off"
+
+
+class Finisher(Protocol):
+    async def __call__(self) -> None: ...
+
+
+class Recorder(Protocol):
+    def __call__(self) -> None: ...
+    def total(self) -> int: ...
+
+
+class Sweeper:
+    def __init__(self, queue: str, {parameter}) -> None:
+        self._on_finished = on_finished
+{method}
+"""
+_CREATES = """\
+import functools
+from functools import partial
+
+from app import finishing
+from app.finishing import announce, finisher
+from app.sweeper import Sweeper
+
+
+def create(queue, given, options, enabled):
+    {before}
+    return Sweeper({arguments})
+"""
+
+
+def _check_function(
+    tmp_path: Path,
+    *,
+    parameter: str = "on_finished: Callable[[], Awaitable[None]] | None",
+    method: str = "",
+    before: str = "pass",
+    arguments: str = "queue, announce",
+    rest: str = "",
+    creates_in: str = "app/main.py",
+) -> list[Diagnostic]:
+    files = {
+        "pyproject.toml": "[project]\nname = 'app'\n",
+        "app/__init__.py": "",
+        "app/finishing.py": "async def announce(): ...\n\n\ndef finisher(enabled): ...\n\n\nlater = None\n",
+        "app/sweeper.py": _SWEEPER.format(parameter=parameter, method=method),
+        "tests/test_sweeper.py": "from app.sweeper import Sweeper\n\n\ndef test_sweeper():\n    Sweeper('q', None)\n",
+        creates_in: _CREATES.format(before=before, arguments=arguments) + rest,
+    }
+    for name, source in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+    return analyze([NoNullableCollaborator.id], [tmp_path / name for name in files if name.endswith(".py")])
+
+
+@pytest.mark.parametrize(
+    ("before", "arguments"),
+    [
+        pytest.param("pass", "queue, announce", id="imported"),
+        pytest.param("pass", "queue, on_finished=announce", id="keyword"),
+        pytest.param("pass", "queue, lambda: None", id="lambda"),
+        pytest.param("pass", "queue, partial(announce)", id="partial"),
+        pytest.param("pass", "queue, functools.partial(announce)", id="qualified-partial"),
+        pytest.param("done = partial(announce)", "queue, done", id="local-partial"),
+        pytest.param("done: object = partial(announce)", "queue, done", id="annotated-local"),
+        pytest.param("async def done(): ...", "queue, done", id="nested-function"),
+    ],
+)
+def test_warns_when_production_always_passes_a_function(tmp_path: Path, before: str, arguments: str) -> None:
+    [finding] = _check_function(tmp_path, before=before, arguments=arguments)
+    assert finding.severity is Severity.WARNING
+    assert finding.message.startswith(
+        "`on_finished` accepts None, but outside tests every `Sweeper` is created with a function;"
+    )
+
+
+@pytest.mark.parametrize(
+    "parameter",
+    [
+        "on_finished: None | Callable[[], None]",
+        "on_finished: Optional[Callable[[], None]]",
+        "on_finished: Finish | None",
+        "on_finished: OldFinish | None",
+        "on_finished: Finisher | None",
+        "on_finished: Finisher | Literal[Mode.OFF]",
+    ],
+)
+def test_reads_every_way_to_write_a_function_type(tmp_path: Path, parameter: str) -> None:
+    assert len(_check_function(tmp_path, parameter=parameter)) == 1
+
+
+@pytest.mark.parametrize(
+    ("before", "arguments"),
+    [
+        pytest.param("pass", "queue, None", id="none"),
+        pytest.param("pass", "queue, given", id="passed-on"),
+        pytest.param("pass", "queue, queue.announce", id="bound-method"),
+        pytest.param("pass", "queue, finisher(enabled)", id="built"),
+        pytest.param("pass", "queue, announce if enabled else None", id="conditional"),
+        pytest.param("pass", "queue, finishing.later", id="module-attribute"),
+        pytest.param("pass", "queue, **options", id="unpacked-keywords"),
+        pytest.param("pass", "*options", id="unpacked-arguments"),
+        pytest.param("done = None; done = partial(announce)", "queue, done", id="bound-twice"),
+        pytest.param("announce = given", "queue, announce", id="shadowed-import"),
+        pytest.param("done, other = given", "queue, done", id="unpacked-local"),
+        pytest.param("@given\n    def done(): ...", "queue, done", id="decorated"),
+    ],
+)
+def test_ignores_an_argument_that_may_be_absent(tmp_path: Path, before: str, arguments: str) -> None:
+    assert _check_function(tmp_path, before=before, arguments=arguments) == []
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        pytest.param("\n\ndef command():\n    return Sweeper('q', None)\n", id="another-call-passes-none"),
+        pytest.param("\n\nKINDS = [Sweeper]\n", id="class-used-as-a-value"),
+        pytest.param("\n\nclass Other(Sweeper): ...\n", id="subclass"),
+    ],
+)
+def test_ignores_a_class_that_may_be_created_without_the_function(tmp_path: Path, rest: str) -> None:
+    assert _check_function(tmp_path, rest=rest) == []
+
+
+@pytest.mark.parametrize(
+    ("parameter", "method"),
+    [
+        pytest.param("on_finished: Callable[[], None]", "", id="required"),
+        pytest.param("on_finished: Callable[[], None] | None = None", "", id="default-belongs-to-sarj468"),
+        pytest.param("on_finished: str | None", "", id="not-a-function"),
+        pytest.param("on_finished: Mode | None", "", id="enum"),
+        pytest.param(
+            "on_finished: Callable[[], None] | None",
+            "\n    def listen(self, done) -> None:\n        self._on_finished = done\n",
+            id="filled-later",
+        ),
+    ],
+)
+def test_ignores_other_parameters(tmp_path: Path, parameter: str, method: str) -> None:
+    assert _check_function(tmp_path, parameter=parameter, method=method) == []
+
+
+def test_reports_a_callable_collaborator_once(tmp_path: Path) -> None:
+    [finding] = _check_function(tmp_path, parameter="on_finished: Recorder | None")
+    assert finding.severity is Severity.ERROR
+
+
+def test_ignores_a_class_that_only_tests_create(tmp_path: Path) -> None:
+    assert _check_function(tmp_path, creates_in="tests/helpers.py") == []
+
+
+def test_honours_a_suppression(tmp_path: Path) -> None:
+    parameter = "\n        on_finished: Callable[[], None] | None,  # sarj-noqa: SARJ751 -- another repository passes None.\n    "
+    assert _check_function(tmp_path, parameter=parameter) == []

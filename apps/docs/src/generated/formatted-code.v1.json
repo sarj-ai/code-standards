@@ -31401,8 +31401,58 @@
       "optionsSchemaSource": null
     },
     "python:no-nullable-collaborator": {
-      "sourceSha256": "a09c3aeccc529a2a2975594924e731594e011e067b7f5d52bb85ba844e966c24",
+      "sourceSha256": "37a8744f6bb666d6afd53639c566cc4b41d4b754a26df9cc10fedd975cec6212",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/create_app.py",
+              "source": "from app.sweeper import Sweeper\n\n\ndef create_app(queue: Queue) -> Sweeper:\n    async def start_next() -> None:\n        await queue.start_next()\n\n    return Sweeper(on_finished=start_next)\n"
+            },
+            {
+              "path": "app/sweeper.py",
+              "source": "from collections.abc import Awaitable, Callable\n\n\nclass Sweeper:\n    def __init__(self, *, on_finished: Callable[[], Awaitable[None]] | None) -> None:\n        self._on_finished = on_finished\n\n    async def sweep(self) -> None:\n        if self._on_finished is not None:\n            await self._on_finished()\n"
+            },
+            {
+              "path": "tests/test_sweeper.py",
+              "source": "from app.sweeper import Sweeper\n\n\nasync def test_sweep() -> None:\n    await Sweeper(on_finished=None).sweep()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sweeper.py",
+          "id": "function-always-passed",
+          "outcome": "reject",
+          "scenarioId": "function",
+          "title": "The application always passes the function; only a test passes None"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/create_app.py",
+              "source": "from app.sweeper import Sweeper\n\n\ndef create_app(queue: Queue) -> Sweeper:\n    async def start_next() -> None:\n        await queue.start_next()\n\n    return Sweeper(on_finished=start_next)\n"
+            },
+            {
+              "path": "app/sweeper.py",
+              "source": "from collections.abc import Awaitable, Callable\n\n\nclass Sweeper:\n    def __init__(self, *, on_finished: Callable[[], Awaitable[None]]) -> None:\n        self._on_finished = on_finished\n\n    async def sweep(self) -> None:\n        await self._on_finished()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sweeper.py",
+          "id": "function-required",
+          "outcome": "accept",
+          "scenarioId": "function",
+          "title": "The class requires the function; a test passes one that does nothing"
+        },
         {
           "expectedCount": 1,
           "files": [

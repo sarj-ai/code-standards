@@ -1,5 +1,5 @@
 import ast
-from typing import TYPE_CHECKING, Final, NamedTuple, final, override
+from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -11,8 +11,9 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import parent_map, walk
-from sarj_python_lint.rules._ast_names import assigned_names, self_field, unqualified_name
+from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_names import assigned_names, self_field
+from sarj_python_lint.rules._class_constructions import constructions, constructor_parameters, defines, resolve_name
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._project_index import SymbolRef
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._class_constructions import Construction, ConstructorParameter
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
@@ -99,11 +101,6 @@ def create_app(loans: LoanStore, branch: str) -> FastAPI:
     app.include_router(LoanRouter(loans, check=check).build())
     return app
 """
-
-
-class _Dependency(NamedTuple):
-    parameter: ast.arg
-    position: int | None
 
 
 @final
@@ -190,10 +187,13 @@ class NoConstantRouteDependency(ProjectRule):
             if not isinstance(owner, ast.ClassDef) or owner.bases or owner.keywords:
                 continue
             dependencies = _dependencies(owner, imports)
-            if not dependencies or (calls := _constructions(project, SymbolRef(unit.module, owner.name))) is None:
+            if (
+                not dependencies
+                or (calls := constructions(project, SymbolRef(unit.module, owner.name), project.source_units)) is None
+            ):
                 continue
             for dependency in dependencies:
-                line = dependency.parameter.lineno
+                line = dependency.argument.lineno
                 if (
                     function := _only_function(project, unit, calls, dependency)
                 ) is None or context.suppressions.is_suppressed(line, self.code):
@@ -202,20 +202,14 @@ class NoConstantRouteDependency(ProjectRule):
                     Diagnostic(
                         context.path,
                         line,
-                        dependency.parameter.col_offset + 1,
+                        dependency.argument.col_offset + 1,
                         self.code,
-                        f"Every construction of `{owner.name}` passes `{function.name}` for `{dependency.parameter.arg}`; "
+                        f"Every construction of `{owner.name}` passes `{function.name}` for `{dependency.argument.arg}`; "
                         f"import it from `{function.module}` and remove the parameter.",
                         severity=Severity.WARNING,
                     )
                 )
         return findings
-
-
-class _Construction(NamedTuple):
-    unit: SourceUnit
-    call: ast.Call
-    bound: frozenset[str]
 
 
 def _is_checked(context: PythonFileContext) -> bool:
@@ -226,7 +220,7 @@ def _for_tests(source: PythonFileContext | SourceUnit) -> bool:
     return is_test_path(source.path) or is_test_support_path(source.path)
 
 
-def _dependencies(owner: ast.ClassDef, imports: ImportIndex) -> list[_Dependency]:
+def _dependencies(owner: ast.ClassDef, imports: ImportIndex) -> list[ConstructorParameter]:
     match [item for item in owner.body if isinstance(item, _FUNCTIONS) and item.name == _CONSTRUCTOR]:
         case [ast.FunctionDef(decorator_list=[]) as constructor]:
             pass
@@ -235,13 +229,11 @@ def _dependencies(owner: ast.ClassDef, imports: ImportIndex) -> list[_Dependency
     injected = {id(node) for node in _injected(owner, imports)}
     if not injected:
         return []
-    arguments = constructor.args
-    positional = [*arguments.posonlyargs, *arguments.args][1:]
-    parameters = [
-        *(_Dependency(parameter, position) for position, parameter in enumerate(positional)),
-        *(_Dependency(parameter, None) for parameter in arguments.kwonlyargs),
+    return [
+        item
+        for item in constructor_parameters(constructor)
+        if _is_only_injected(item.argument.arg, owner, constructor, injected)
     ]
-    return [item for item in parameters if _is_only_injected(item.parameter.arg, owner, constructor, injected)]
 
 
 def _injected(owner: ast.ClassDef, imports: ImportIndex) -> Iterator[ast.expr]:
@@ -281,42 +273,29 @@ def _stored_fields(constructor: ast.FunctionDef) -> Mapping[int, str]:
     return fields
 
 
-def _constructions(project: ProjectIndexSet, owner: SymbolRef) -> Sequence[_Construction] | None:
-    found: list[_Construction] = []
-    for unit in project.source_units:
-        if not project.unit_may_contain_all(unit, (owner.name,)) or (tree := unit.tree_without_keeping_it()) is None:
-            continue
-        if (calls := _unit_calls(project, unit, tree, owner)) is None:
-            return None
-        if calls:
-            bound = _bound_names(tree)
-            found.extend(_Construction(unit, call, bound) for call in calls)
-    return found
-
-
-def _unit_calls(
-    project: ProjectIndexSet, unit: SourceUnit, tree: ast.Module, owner: SymbolRef
-) -> Sequence[ast.Call] | None:
-    if any(isinstance(node, ast.alias) and _renames(node, owner.name) for node in walk(tree)):
+def _only_function(
+    project: ProjectIndexSet, router: SourceUnit, calls: Sequence[Construction], dependency: ConstructorParameter
+) -> SymbolRef | None:
+    if all(_for_tests(item.unit) for item in calls):
         return None
-    parents = parent_map(tree)
-    calls: list[ast.Call] = []
-    for node in walk(tree):
-        if not isinstance(node, ast.Name | ast.Attribute) or unqualified_name(node) != owner.name:
-            continue
-        symbol = _resolve(unit, node)
-        if symbol is not None and symbol != owner and _defines(project, symbol, ast.ClassDef):
-            continue
-        parent = parents.get(node)
-        if symbol == owner and isinstance(parent, ast.Call) and parent.func is node:
-            calls.append(parent)
-        elif symbol != owner or not _is_annotation(node, parents):
+    passed = {_passed_function(project, item, dependency) for item in calls}
+    if len(passed) != 1 or (function := passed.pop()) is None:
+        return None
+    source = project.source_unit(function.module)
+    return None if source is None or _imports_module(source, router.module) else function
+
+
+def _passed_function(
+    project: ProjectIndexSet, item: Construction, dependency: ConstructorParameter
+) -> SymbolRef | None:
+    match dependency.passed_in(item.call):
+        case (ast.Name(id=name) | ast.Attribute(value=ast.Name(id=name))) as value if (
+            name in item.unit.imports.keys() - _bound_names(item.tree)
+        ):
+            symbol = resolve_name(item.unit, value)
+        case _:
             return None
-    return calls
-
-
-def _renames(node: ast.alias, name: str) -> bool:
-    return node.name == name and node.asname not in {None, name}
+    return symbol if symbol is not None and defines(project, symbol, *_FUNCTIONS) else None
 
 
 def _bound_names(tree: ast.Module) -> frozenset[str]:
@@ -328,72 +307,6 @@ def _bound_names(tree: ast.Module) -> frozenset[str]:
             *(node.name for node in nodes if isinstance(node, (*_FUNCTIONS, ast.ClassDef))),
         }
     )
-
-
-def _is_annotation(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    current: ast.AST = node
-    while isinstance(parent := parents.get(current), ast.expr) and not isinstance(parent, ast.Call):
-        current = parent
-    match parent:
-        case ast.arg():
-            return True
-        case ast.AnnAssign(annotation=annotation) | ast.FunctionDef(returns=annotation):
-            return annotation is current
-        case ast.AsyncFunctionDef(returns=annotation):
-            return annotation is current
-        case _:
-            return False
-
-
-def _only_function(
-    project: ProjectIndexSet, router: SourceUnit, calls: Sequence[_Construction], dependency: _Dependency
-) -> SymbolRef | None:
-    if all(_for_tests(item.unit) for item in calls):
-        return None
-    passed = {_passed_function(project, item, dependency) for item in calls}
-    if len(passed) != 1 or (function := passed.pop()) is None:
-        return None
-    source = project.source_unit(function.module)
-    return None if source is None or _imports_module(source, router.module) else function
-
-
-def _passed_function(project: ProjectIndexSet, item: _Construction, dependency: _Dependency) -> SymbolRef | None:
-    call = item.call
-    if any(isinstance(argument, ast.Starred) for argument in call.args) or any(
-        keyword.arg is None for keyword in call.keywords
-    ):
-        return None
-    value = next((keyword.value for keyword in call.keywords if keyword.arg == dependency.parameter.arg), None)
-    if value is None and dependency.position is not None and dependency.position < len(call.args):
-        value = call.args[dependency.position]
-    match value:
-        case ast.Name(id=name) | ast.Attribute(value=ast.Name(id=name)) if (
-            name in item.unit.imports.keys() - item.bound
-        ):
-            symbol = _resolve(item.unit, value)
-        case _:
-            return None
-    return symbol if symbol is not None and _defines(project, symbol, *_FUNCTIONS) else None
-
-
-def _resolve(unit: SourceUnit, node: ast.expr) -> SymbolRef | None:
-    match node:
-        case ast.Name(id=name):
-            return unit.imports.get(name) or (None if unit.module is None else SymbolRef(unit.module, name))
-        case ast.Attribute(value=ast.Name(id=name), attr=attribute) if (root := unit.imports.get(name)) is not None:
-            return SymbolRef(".".join(part for part in (root.module, root.name) if part), attribute)
-        case _:
-            return None
-
-
-def _defines(
-    project: ProjectIndexSet,
-    symbol: SymbolRef,
-    *kinds: type[ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef],
-) -> bool:
-    unit = project.source_unit(symbol.module)
-    tree = None if unit is None else unit.tree_without_keeping_it()
-    return tree is not None and any(isinstance(item, kinds) and item.name == symbol.name for item in tree.body)
 
 
 def _imports_module(source: SourceUnit, module: str | None) -> bool:
