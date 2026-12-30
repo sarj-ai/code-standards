@@ -250,7 +250,7 @@ class NoCopiedRouteGuard(ProjectRule):
             (
                 "Routes of any linked modules are each reported when three or more read a value with an imported "
                 "function, without await, and refuse on the same condition in the next statement. Such a read may use "
-                "only imported names and route parameters of the same name and annotation. A read of an attribute of "
+                "only imported names and route parameters of the same name and type. A read of an attribute of "
                 "self, or one with a statement before the refusal, is not compared."
             ),
             (
