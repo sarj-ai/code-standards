@@ -37716,7 +37716,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-contextlib-closing": {
-      "sourceSha256": "4ed45824a9338465a5723d980a9e57942d715c13230757bbd1b3d001f13e96fa",
+      "sourceSha256": "eb2dea53f1dfcb3adccd078ae291d8c85a2c4a5b3abf84f3262422748e7d65ec",
       "examples": [
         {
           "expectedCount": 1,

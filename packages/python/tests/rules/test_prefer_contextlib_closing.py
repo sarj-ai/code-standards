@@ -52,6 +52,56 @@ def _fixed(root: Path, source: str) -> str:
         ),
         pytest.param(
             """\
+            x = open_it(host)
+            try:  # read once
+                with x.stream() as stream:
+                    return stream.read()
+            except OSError as error:
+                return x.retry(error)  # still open
+            finally:
+                x.close()
+            """,
+            """\
+            with closing(open_it(host)) as x:
+                try:  # read once
+                    with x.stream() as stream:
+                        return stream.read()
+                except OSError as error:
+                    return x.retry(error)  # still open
+            """,
+            id="keeps-inner-with-inside-try",
+        ),
+        pytest.param(
+            """\
+            x = await open_it(host)
+            try:
+                item = await x.read()
+            except ValueError:
+                raise
+            except OSError:
+                return '''two
+            lines'''
+            else:
+                return x.decode(item)
+            finally:
+                await x.aclose()
+            """,
+            """\
+            async with aclosing(await open_it(host)) as x:
+                try:
+                    item = await x.read()
+                except ValueError:
+                    raise
+                except OSError:
+                    return '''two
+            lines'''
+                else:
+                    return x.decode(item)
+            """,
+            id="keeps-handlers-and-else-before-aclose",
+        ),
+        pytest.param(
+            """\
             x = await open_it(host)
             try:
                 async for item in x:
@@ -385,12 +435,37 @@ def test_adds_or_reuses_the_import(tmp_path: Path, imports: str, added: str, hel
 
 
 _PLAIN: Final = "x = open_it(host)\ntry:\n    x.read()\nfinally:\n    x.close()\n"
+_HANDLED: Final = _PLAIN.replace("finally", "except OSError:\n    pass\nfinally")
 
 
 @pytest.mark.parametrize(
     "source",
     [
         pytest.param(_source(_PLAIN.replace("x =", "x: Reader =")), id="annotated"),
+        pytest.param(_source(_HANDLED.replace("try:\n    x.read()", "try: x.read()")), id="inline-try-with-handler"),
+        pytest.param(_source(_HANDLED.replace("pass", "pass  # noqa: S110")), id="tool-comment-in-handler"),
+        pytest.param(_source(_HANDLED.replace("finally", "# done\nfinally")), id="after-handler"),
+        pytest.param(_source("with lock(host):\n" + indent(_HANDLED, "    ")), id="outer-with-around-handler"),
+        pytest.param(
+            _IMPORTS.replace(", closing", ", closing as __closing")
+            + "class Reader:\n    def read(self, host):\n" + indent(_HANDLED, "        "),
+            id="mangled-helper-in-method",
+        ),
+        pytest.param(
+            _IMPORTS.replace(", closing", ", closing as __class__")
+            + "class Reader:\n    def read(self, host):\n" + indent(_HANDLED, "        "),
+            id="class-cell-shadows-helper",
+        ),
+        pytest.param(_source(_HANDLED).replace(", closing\n", ", closing\nfrom os import *\n"), id="wildcard-import"),
+        pytest.param(_source(_HANDLED.replace("x.read()", "out.clear()")), id="unread-resource-with-handler"),
+        pytest.param(
+            _source(_HANDLED, header="def read[T](host: T):").replace(", closing", ", closing as T"),
+            id="type-parameter-shadows-helper",
+        ),
+        pytest.param(
+            _source(_HANDLED, header="def read[contextlib](host):").replace(_IMPORTS, "import contextlib\n\n\n"),
+            id="type-parameter-shadows-contextlib",
+        ),
         pytest.param(_source(_PLAIN.replace("\ntry", "\n# read it\ntry")), id="comment-before-try"),
         pytest.param(_source(_PLAIN.replace("finally", "# always\nfinally")), id="comment-before-finally"),
         pytest.param(_source(_PLAIN.replace("x.close()", "x.close()  # always")), id="comment-behind-close"),
@@ -500,6 +575,38 @@ def test_reports_without_a_fix(tmp_path: Path, source: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "change",
+    [
+        "contextlib.closing = contextlib.nullcontext",
+        "other = contextlib\nother.closing = contextlib.nullcontext",
+        "monkeypatch.setattr(contextlib, 'closing', contextlib.nullcontext)",
+        "setattr(contextlib, 'closing', contextlib.nullcontext)",
+        "delattr(contextlib, 'closing')",
+        "patch.object(contextlib, 'closing', contextlib.nullcontext).start()",
+        "patch('contextlib.closing', contextlib.nullcontext).start()",
+        "patch('contextlib.closing.__exit__', contextlib.nullcontext.__exit__).start()",
+        "monkeypatch.setattr(contextlib.closing, '__exit__', contextlib.nullcontext.__exit__)",
+        "import contextlib as lib\nlib.closing = lib.nullcontext",
+    ],
+)
+def test_does_not_trust_a_patched_contextlib_helper(tmp_path: Path, change: str) -> None:
+    source = _source(f"{change}\n{_HANDLED}").replace(_IMPORTS, "import contextlib\n\n\n")
+    [finding] = _analyze(tmp_path, source)
+    assert finding.fixes == ()
+    assert _fixed(tmp_path, source) == source
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["closing.__exit__ = nullcontext.__exit__", "monkeypatch.setattr(closing, '__exit__', nullcontext.__exit__)"],
+)
+def test_does_not_trust_a_patched_exit(tmp_path: Path, change: str) -> None:
+    source = _source(f"{change}\n{_HANDLED}").replace("aclosing, closing", "closing, nullcontext")
+    [finding] = _analyze(tmp_path, source)
+    assert finding.fixes == ()
+
+
+@pytest.mark.parametrize(
     ("imports", "opened", "advice"),
     [
         ("import httpx", "httpx.Client(timeout=1)", "with httpx.Client(...) as x:"),
@@ -526,9 +633,14 @@ def test_names_the_own_with_of_a_known_class(tmp_path: Path, imports: str, opene
         pytest.param(_source(_PLAIN.replace("x.read()", "del x")), id="deleted"),
         pytest.param(_source("global x\n" + _PLAIN), id="global"),
         pytest.param(_source("def swap():\n    nonlocal x\n    x = 1\n" + _PLAIN), id="nonlocal-elsewhere"),
-        pytest.param(_source(_PLAIN.replace("finally", "except OSError:\n    pass\nfinally")), id="except"),
+        pytest.param(_source(_HANDLED.replace("OSError:", "OSError as x:")), id="except-target"),
+        pytest.param(_source(_HANDLED.replace("pass", "x = other()")), id="handler-rebinds"),
+        pytest.param(_source(_HANDLED.replace("finally", "else:\n    del x\nfinally")), id="else-deletes"),
+        pytest.param(_source(_HANDLED.replace("except", "except*")), id="exception-group"),
+        pytest.param(_IMPORTS + _HANDLED.replace("pass", "globals()['x'] = other()"), id="module-resource-rebound"),
         pytest.param(
-            _source(_PLAIN.replace("finally", "except OSError:\n    pass\nelse:\n    pass\nfinally")), id="else"
+            "from builtins import locals as bindings\n" + _source(_HANDLED.replace("x.read()", "bindings()['x']")),
+            id="resource-visible-only-through-locals-alias",
         ),
         pytest.param(_source(_PLAIN.replace("x.close()", "x.close()\n    out.close()")), id="more-in-finally"),
         pytest.param(_source(_PLAIN.replace("x.close()", "x.close(1)")), id="argument"),
@@ -554,6 +666,50 @@ def test_names_the_own_with_of_a_known_class(tmp_path: Path, imports: str, opene
 )  # fmt: skip
 def test_keeps_other_shapes(tmp_path: Path, source: str) -> None:
     assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(("resource", "alias"), [("__x", "_Reader__x"), ("_Reader__x", "__x")])
+def test_handler_replaces_the_same_private_resource(tmp_path: Path, resource: str, alias: str) -> None:
+    body = _HANDLED.replace("x =", f"{resource} =").replace("x.", f"{resource}.").replace("pass", f"{alias} = other()")
+    source = _IMPORTS + "class Reader:\n    def read(self, host):\n" + indent(body, "        ")
+    assert _analyze(tmp_path, source) == []
+
+
+def test_nested_handler_edits_converge(tmp_path: Path) -> None:
+    inner = "y = other()\ntry:\n    y.read()\nexcept OSError:\n    pass\nfinally:\n    y.close()\n"
+    source = _source(_HANDLED.replace("    pass\n", indent(inner, "    ")))
+    fixed = _fixed(tmp_path, source)
+    assert fixed == _source("""\
+        with closing(open_it(host)) as x:
+            try:
+                x.read()
+            except OSError:
+                with closing(other()) as y:
+                    try:
+                        y.read()
+                    except OSError:
+                        pass
+        """)
+    assert _fixed(tmp_path, fixed) == fixed
+
+
+def test_keeps_handlers_inside_the_lifetime_even_for_files(tmp_path: Path) -> None:
+    [finding] = _analyze(tmp_path, _source(_HANDLED.replace("open_it(host)", "open(host)")))
+    assert "with contextlib.closing(...) as x:" in finding.message
+    assert "handlers" in finding.message
+    assert finding.fixes == ()
+
+
+def test_indents_handler_with_tabs(tmp_path: Path) -> None:
+    source = _source(_HANDLED).replace("    ", "\t")
+    fixed = _fixed(tmp_path, source)
+    assert "\t\ttry:\n\t\t\tx.read()\n\t\texcept OSError:\n\t\t\tpass" in fixed
+
+
+@pytest.mark.parametrize("tail", ["x.retry()", "pass\nelse:\n    x.commit()"])
+def test_keeps_a_name_read_only_after_the_try_body(tmp_path: Path, tail: str) -> None:
+    source = _source(_HANDLED.replace("x.read()", "out.clear()").replace("pass", tail))
+    assert "with closing(open_it(host)) as x:" in _fixed(tmp_path, source)
 
 
 @pytest.mark.parametrize(
@@ -629,6 +785,37 @@ def test_the_fixed_block_runs_the_same(tmp_path: Path, inside: str) -> None:
             log.append(str(failure))
     """
     assert "closed" in _log_of_both(tmp_path, body, header="def run(host):", driver=driver)
+
+
+def test_only_errors_in_the_body_reach_the_handler(tmp_path: Path) -> None:
+    body = """\
+        x = open_it()
+        try:
+            x.read()
+        except OSError:
+            log.append("handled")
+        finally:
+            x.close()
+    """
+    driver = """
+        class Broken:
+            def __init__(self):
+                if opening:
+                    raise OSError("open")
+
+            def read(self):
+                raise OSError("read")
+
+            def close(self):
+                raise OSError("close")
+
+        for opening in (True, False):
+            try:
+                run(Broken)
+            except OSError as error:
+                log.append(str(error))
+    """
+    assert _log_of_both(tmp_path, body, header="def run(open_it):", driver=driver) == ["open", "handled", "close"]
 
 
 def test_the_fixed_generator_closes_when_abandoned(tmp_path: Path) -> None:
