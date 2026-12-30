@@ -580,5 +580,6 @@
   "SARJ827": "prefer-callback-protocol",
   "SARJ828": "no-empty-update-model",
   "SARJ829": "no-raise-in-result-function",
-  "SARJ830": "no-copied-time-condition"
+  "SARJ830": "no-copied-time-condition",
+  "SARJ832": "prefer-existing-factory"
 }

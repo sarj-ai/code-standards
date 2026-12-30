@@ -37567,6 +37567,74 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-existing-factory": {
+      "sourceSha256": "1fcc1ff2705b402423a26fcc4e749385dc0011c301afeec91d0c71212fa9fd30",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/checkout.py",
+              "source": "from app.stores import OrderStore, PriceStore, StockStore\n\n\nclass Checkout:\n    def __init__(self, orders, stock, prices) -> None:\n        self.orders = orders\n        self.stock = stock\n        self.prices = prices\n\n\ndef build_checkout(pool) -> Checkout:\n    return Checkout(\n        orders=OrderStore(pool), stock=StockStore(pool), prices=PriceStore(pool)\n    )\n"
+            },
+            {
+              "path": "app/stores.py",
+              "source": "class OrderStore:\n    def __init__(self, pool) -> None:\n        self.pool = pool\n\n\nclass StockStore:\n    def __init__(self, pool) -> None:\n        self.pool = pool\n\n\nclass PriceStore:\n    def __init__(self, pool) -> None:\n        self.pool = pool\n"
+            },
+            {
+              "path": "app/worker.py",
+              "source": "from app.checkout import build_checkout\n\n\ndef start(db) -> None:\n    checkout = build_checkout(db)\n    checkout.run()\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/worker.py",
+          "id": "called-factory",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The worker calls the factory"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/checkout.py",
+              "source": "from app.stores import OrderStore, PriceStore, StockStore\n\n\nclass Checkout:\n    def __init__(self, orders, stock, prices) -> None:\n        self.orders = orders\n        self.stock = stock\n        self.prices = prices\n\n\ndef build_checkout(pool) -> Checkout:\n    return Checkout(\n        orders=OrderStore(pool), stock=StockStore(pool), prices=PriceStore(pool)\n    )\n"
+            },
+            {
+              "path": "app/stores.py",
+              "source": "class OrderStore:\n    def __init__(self, pool) -> None:\n        self.pool = pool\n\n\nclass StockStore:\n    def __init__(self, pool) -> None:\n        self.pool = pool\n\n\nclass PriceStore:\n    def __init__(self, pool) -> None:\n        self.pool = pool\n"
+            },
+            {
+              "path": "app/worker.py",
+              "source": "from app.checkout import Checkout\nfrom app.stores import OrderStore, PriceStore, StockStore\n\n\ndef start(db) -> None:\n    checkout = Checkout(\n        orders=OrderStore(db), stock=StockStore(db), prices=PriceStore(db)\n    )\n    checkout.run()\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/worker.py",
+          "id": "copied-construction",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The worker rebuilds what the factory builds"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-explicit-class-contract": {
       "sourceSha256": "aec255250a1c7c0e91c743f59d638f9ff9fcbd9c3ae028065a97fccc6c52326d",
       "examples": [
