@@ -1669,3 +1669,1591 @@ def test_alias_m_patch_object(run) -> None:
 def test_reports_judge_chained_alias_and_post_assert_growth_escapes(tmp_path: Path, source: str) -> None:
     [finding] = _analyze(tmp_path, source)
     assert finding.code == "SARJ817"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            """\
+def _grouped():
+    events = history()
+    buckets: dict[str, list[object]] = {}
+    for event in events:
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+
+
+def test_replays_have_no_charges() -> None:
+    groups = _grouped()
+    live = groups["live"][0]
+    assert live.fee == 2
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me701-good",
+        ),
+        pytest.param(
+            """\
+def _turn_spans(*, interrupted: bool = False, e2e_seconds: float = 1.5):
+    exporter = make_exporter(interrupted=interrupted, e2e_seconds=e2e_seconds)
+    spans: dict[str, list[object]] = {}
+    for span in exporter.get_finished_spans():
+        spans.setdefault(span.name, []).append(span)
+    return spans
+
+
+def test_each_llm_and_tts_operation_is_scored_once() -> None:
+    spans = _turn_spans()
+    turn_context = spans["agent_turn"][0].context
+    assert turn_context is not None
+    operations = [*spans["llm_request"], *spans["tts_request"]]
+    for span in operations:
+        assert span.context is not None
+    assert all(latency_scores(span) == [] for span in spans["llm_request_run"])
+""",
+            id="langfuse-scores-shape",
+        ),
+        pytest.param(
+            """\
+def _grouped(source, *, include_extra: bool = False):
+    buckets = {}
+    for item in load(source, include_extra=include_extra):
+        buckets.setdefault(item.kind, []).append(item)
+    return buckets
+
+
+def test_grouped_with_args_and_loop(source, lane) -> None:
+    groups: dict[str, list[object]]
+    groups = _grouped(source, include_extra=True)
+    for item in groups["other"]:
+        assert item.ok
+    assert all(item.fee == 0 for item in groups[lane])
+""",
+            id="unannotated-dict-args-loop-and-dynamic-read-key",
+        ),
+        pytest.param(
+            """\
+class TestGrouped:
+    def test_method_calls_later_module_helper(self) -> None:
+        groups = _grouped()
+        assert all(item.status == "ok" for item in groups["replay"])
+
+
+def _grouped():
+    buckets = {}
+    for item in load():
+        buckets.setdefault(item.lane, []).append(item)
+    return buckets
+""",
+            id="class-method-and-later-helper",
+        ),
+        pytest.param(
+            """\
+import pytest
+
+def _grouped():
+    buckets = {}
+    for item in load():
+        buckets.setdefault(item.lane, []).append(item)
+    return buckets
+
+class TestOrders:
+    def test_replays(self, request) -> None:
+        request.node.add_marker(pytest.mark.integration)
+        request.applymarker(pytest.mark.timeout(2))
+        request.node.add_marker("slow")
+        __groups = _grouped()
+        assert all(item.status == "ok" for item in __groups["replay"])
+""",
+            id="private-local-and-unrelated-dynamic-markers",
+        ),
+        pytest.param(
+            """\
+def _reset_cache():
+    global buckets
+    buckets = {}
+
+def _grouped():
+    buckets = {}
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+
+def test_replays() -> None:
+    groups = _grouped()
+    assert all(event.fee == 0 for event in groups["replay"])
+""",
+            id="unrelated-global-buckets-in-sibling-helper",
+        ),
+        pytest.param(
+            """\
+def _published_metadata(span):
+    patch = span.patches[0]
+    assert patch is not None
+    return patch.attributes
+
+
+def _grouped():
+    buckets = {}
+    for item in load():
+        buckets.setdefault(item.lane, []).append(item)
+    return buckets
+
+
+def test_local_var_named_patch_in_sibling_helper() -> None:
+    groups = _grouped()
+    assert all(item.status == "ok" for item in groups["replay"])
+""",
+            id="local-var-named-patch-in-sibling-helper",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = {}
+    for item in load():
+        buckets.setdefault(item.lane, []).append(item)
+    return buckets
+
+
+class TestOrders:
+    EXPECTED = "ok"
+
+    def test_benign_class_const_read(self) -> None:
+        groups = _grouped()
+        assert all(item.status == TestOrders.EXPECTED for item in groups["replay"])
+""",
+            id="benign-enclosing-class-const-read",
+        ),
+    ],
+)
+def test_ignores_direct_subscript_of_local_non_empty_grouping_helper(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+_VALID_GROUPER: Final = """\
+def _grouped():
+    buckets: dict[str, list[object]] = {}
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+"""
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me702() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups.get("replay", []))
+""",
+            id="me702-dict-get",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = {"replay": []}
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+
+def test_me703() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me703-preseeded-dict",
+        ),
+        pytest.param(
+            """\
+from collections import defaultdict
+
+def _grouped():
+    buckets = defaultdict(list)
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+
+def test_me704() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me704-defaultdict",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = {}
+    for event in history():
+        buckets.setdefault(event.lane, []).extend(event.items)
+    return buckets
+
+def test_me705() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me705-extend",
+        ),
+        pytest.param(
+            """\
+def _grouped(flag: bool = False):
+    if flag:
+        return {"replay": []}
+    buckets = {}
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+
+def test_me706() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me706-early-return",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = {}
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    for bucket in buckets.values():
+        bucket.clear()
+    return buckets
+
+def test_me707() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me707-second-loop-clear",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me708() -> None:
+    groups = _grouped()
+    other = groups
+    other["replay"] = []
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me708-dict-alias",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me708_multi_target() -> None:
+    other = groups = _grouped()
+    other["replay"] = []
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me708-multi-target-alias",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me709() -> None:
+    groups = _grouped()
+    bucket = groups["replay"]
+    bucket.clear()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me709-bucket-alias",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me710(drain) -> None:
+    groups = _grouped()
+    drain(groups)
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me710-pass-groups-to-call",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me711() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"] if event.active)
+""",
+            id="me711-if-filter",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me712_pop() -> None:
+    groups = _grouped()
+    groups["replay"].pop()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me712-pop",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me712_del() -> None:
+    groups = _grouped()
+    del groups["replay"][0]
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me712-del-index",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me713(_grouped) -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me713-shadowed-fixture-param",
+        ),
+        pytest.param(
+            """\
+@decorate
+def _grouped():
+    buckets = {}
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+
+def test_me714() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me714-decorated-helper",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = {}
+    for event in history():
+        bucket = buckets.setdefault(event.lane, [])
+        if event.skip:
+            continue
+        bucket.append(event)
+    return buckets
+
+def test_me903() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me903-continue-between-setdefault-and-append",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me904(key) -> None:
+    groups = _grouped()
+    groups[key].clear()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me904-dynamic-key-clear",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me905_values() -> None:
+    groups = _grouped()
+    for bucket in groups.values():
+        bucket.clear()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me905-values",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me905_items() -> None:
+    groups = _grouped()
+    for _, bucket in groups.items():
+        bucket.clear()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me905-items",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me905_popitem() -> None:
+    groups = _grouped()
+    groups.popitem()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me905-popitem",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = {}
+    def reset():
+        buckets["replay"] = []
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    reset()
+    return buckets
+
+def test_me906() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me906-closure-captures-buckets",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me907() -> None:
+    groups = _grouped()
+    _ = [(groups := {{"replay": []}}) for _ in (1,)]
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me907-walrus-rebind-in-comp",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me908_assign() -> None:
+    _grouped = lambda: {{"replay": []}}
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me908-local-override-assign",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me908_nested_def() -> None:
+    def _grouped():
+        return {{"replay": []}}
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me908-local-override-def",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = {}
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    try:
+        return buckets
+    finally:
+        buckets.clear()
+
+def test_me909() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me909-try-finally-return",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_me910(drain) -> None:
+    groups = _grouped()
+    drain(groups["replay"])
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me910-pass-bucket-to-call",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = {}
+    for event in seed(buckets):
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+
+def test_me911() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me911-loop-iter-references-buckets",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = {}
+    for event in history():
+        try:
+            buckets.setdefault(event.lane, []).append(fallible(event))
+        except ValueError:
+            pass
+    return buckets
+
+def test_me912_inner_try() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me912-try-inside-loop",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = {}
+    try:
+        for event in history():
+            buckets.setdefault(event.lane, []).append(fallible(event))
+    except ValueError:
+        pass
+    return buckets
+
+def test_me912_outer_try() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me912-try-around-loop",
+        ),
+        pytest.param(
+            """\
+from contextlib import suppress
+
+def _grouped():
+    buckets = {}
+    with suppress(ValueError):
+        for event in history():
+            buckets.setdefault(event.lane, []).append(fallible(event))
+    return buckets
+
+def test_me912_with_suppress() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="me912-with-suppress-around-loop",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_key_error_try_except() -> None:
+    groups = _grouped()
+    try:
+        assert all(charges(event) == [] for event in groups["replay"])
+    except KeyError:
+        pass
+""",
+            id="test-try-except-key-error",
+        ),
+        pytest.param(
+            f"""\
+from contextlib import suppress
+{_VALID_GROUPER}
+def test_key_error_with_suppress() -> None:
+    groups = _grouped()
+    with suppress(KeyError):
+        assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="test-with-suppress-key-error",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_dict_setdefault() -> None:
+    groups = _grouped()
+    groups.setdefault("replay", [])
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="test-groups-setdefault",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_dict_update() -> None:
+    groups = _grouped()
+    groups.update({{"replay": []}})
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="test-groups-update",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_dict_ior() -> None:
+    groups = _grouped()
+    groups |= {{"replay": []}}
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="test-groups-ior",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_bucket_clear() -> None:
+    groups = _grouped()
+    groups["replay"].clear()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="test-bucket-clear",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_bucket_del_slice() -> None:
+    groups = _grouped()
+    del groups["replay"][:]
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="test-bucket-del-slice",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_bucket_slice_assign() -> None:
+    groups = _grouped()
+    groups["replay"][:] = []
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="test-bucket-slice-assign",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_dict_item_assign() -> None:
+    groups = _grouped()
+    groups["replay"] = []
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="test-dict-item-assign",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_bucket_remove() -> None:
+    groups = _grouped()
+    groups["replay"].remove(target)
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="test-bucket-remove",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = dict()
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+
+def test_dict_call() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="helper-dict-call",
+        ),
+        pytest.param(
+            """\
+def _grouped(seed):
+    buckets = {**seed}
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+
+def test_dict_unpack_seed(seed) -> None:
+    groups = _grouped(seed)
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="helper-dict-unpack-seed",
+        ),
+        pytest.param(
+            """\
+_CACHE = []
+
+def _grouped():
+    buckets = {}
+    _CACHE.append(buckets)
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+
+def test_helper_escapes_buckets() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="helper-escapes-buckets",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = {}
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    return {**buckets, "replay": []}
+
+def test_helper_returns_merged_dict() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="helper-returns-merged-dict",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+_grouped = lambda: {{"replay": []}}
+
+def test_rebound_helper() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="rebound-module-helper",
+        ),
+        pytest.param(
+            f"""\
+from elsewhere import *
+{_VALID_GROUPER}
+def test_wildcard_import() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="wildcard-import",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_monkeypatch(monkeypatch, module) -> None:
+    monkeypatch.setattr(module, "_grouped", lambda: {{"replay": []}})
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="runtime-monkeypatch-in-test",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+globals()["_grouped"] = lambda: {{"replay": []}}
+
+def test_globals_rebind() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="globals-rebind",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_slice_bucket() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"][1:])
+""",
+            id="slice-of-bucket",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_element_of_bucket() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"][0])
+""",
+            id="element-of-bucket",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+@pytest.fixture(autouse=True)
+def _swap(monkeypatch):
+    monkeypatch.setattr("test_orders._grouped", lambda: {{"replay": []}})
+
+def test_autouse_fixture_monkeypatch() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-autouse-fixture-monkeypatch",
+        ),
+        pytest.param(
+            f"""\
+from unittest.mock import patch
+import pytest
+{_VALID_GROUPER}
+@pytest.fixture(autouse=True)
+def _swap():
+    with patch("test_orders._grouped", return_value={{"replay": []}}):
+        yield
+
+def test_fixture_with_patch() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-fixture-with-patch",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+@pytest.fixture(autouse=True)
+def _swap():
+    from unittest.mock import patch as swap
+    with swap("test_orders._grouped", return_value={{"replay": []}}):
+        yield
+
+def test_fixture_local_aliased_patch() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-fixture-local-aliased-patch",
+        ),
+        pytest.param(
+            f"""\
+import unittest
+from unittest.mock import patch
+{_VALID_GROUPER}
+class TestOrders(unittest.TestCase):
+    def setUp(self) -> None:
+        self._patcher = patch("test_orders._grouped", return_value={{"replay": []}})
+        self._patcher.start()
+
+    def test_setup_patch_start(self) -> None:
+        groups = _grouped()
+        assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-setup-patch-start",
+        ),
+        pytest.param(
+            f"""\
+from unittest.mock import patch
+{_VALID_GROUPER}
+def _install_stub() -> None:
+    patch("test_orders._grouped", return_value={{"replay": []}}).start()
+
+def test_helper_patch_start() -> None:
+    _install_stub()
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-helper-patch-start",
+        ),
+        pytest.param(
+            f"""\
+from unittest.mock import patch
+{_VALID_GROUPER}
+@patch("test_orders._grouped", return_value={{"replay": []}})
+class BaseOrders:
+    pass
+
+class TestOrders(BaseOrders):
+    def test_base_class_patch(self) -> None:
+        groups = _grouped()
+        assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-base-class-patch",
+        ),
+        pytest.param(
+            f"""\
+import sys
+{_VALID_GROUPER}
+def _corrupt() -> None:
+    sys.modules["test_orders"]._grouped = lambda: {{"replay": []}}
+
+def test_sys_modules_attr_rebind() -> None:
+    _corrupt()
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-sys-modules-attr-rebind",
+        ),
+        pytest.param(
+            f"""\
+import test_orders
+{_VALID_GROUPER}
+def test_self_import_attr_rebind() -> None:
+    test_orders._grouped = lambda: {{"replay": []}}
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-self-import-attr-rebind",
+        ),
+        pytest.param(
+            f"""\
+import importlib
+{_VALID_GROUPER}
+def test_importlib_attr_rebind() -> None:
+    importlib.import_module("test_orders")._grouped = lambda: {{"replay": []}}
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-importlib-attr-rebind",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def _corrupt() -> None:
+    import test_orders
+    test_orders.__dict__["_grouped"] = lambda: {{"replay": []}}
+
+def test_local_self_import_dict_rebind() -> None:
+    _corrupt()
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-local-self-import-dict-rebind",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+@pytest.mark.xfail(raises=KeyError)
+def test_xfail_key_error() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-xfail-key-error",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+@ignore_missing_lane
+def test_custom_decorator() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-custom-test-decorator",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+@ignore_missing_lane
+class TestOrders:
+    def test_decorated_enclosing_class(self) -> None:
+        groups = _grouped()
+        assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round2-decorated-enclosing-class",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+pytestmark = pytest.mark.xfail(raises=KeyError)
+{_VALID_GROUPER}
+def test_module_pytestmark() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round3-module-pytestmark",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+class TestOrders:
+    pytestmark = pytest.mark.xfail(raises=KeyError)
+
+    def test_class_pytestmark(self) -> None:
+        groups = _grouped()
+        assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round3-class-pytestmark",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+@pytest.mark.xfail(raises=KeyError)
+class BaseOrders:
+    pass
+
+class TestOrders(BaseOrders):
+    def test_inherited_decorated_base(self) -> None:
+        groups = _grouped()
+        assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round3-inherited-decorated-base",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+class BaseOrders:
+    pytestmark = pytest.mark.xfail(raises=KeyError)
+
+class TestOrders(BaseOrders):
+    def test_inherited_pytestmark_base(self) -> None:
+        groups = _grouped()
+        assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round3-inherited-pytestmark-base",
+        ),
+        pytest.param(
+            f"""\
+from unittest.mock import patch
+{_VALID_GROUPER}
+def _install() -> None:
+    stub = patch
+    stub("test_orders._grouped", return_value={{"replay": []}}).start()
+
+def test_aliased_patch() -> None:
+    _install()
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round3-aliased-patch",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+@pytest.fixture(autouse=True)
+def _swap(monkeypatch):
+    replace = monkeypatch.setattr
+    replace("test_orders._grouped", lambda: {{"replay": []}})
+
+def test_bound_monkeypatch_setattr() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round3-bound-monkeypatch-setattr",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def _corrupt(mod) -> None:
+    assign = setattr
+    assign(mod, "_grouped", lambda: {{"replay": []}})
+
+def test_bound_builtin_setattr(mod) -> None:
+    _corrupt(mod)
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round3-bound-builtin-setattr",
+        ),
+        pytest.param(
+            f"""\
+import sys
+{_VALID_GROUPER}
+def _corrupt() -> None:
+    mod = sys.modules["test_orders"]
+    vars(mod)["_grouped"] = lambda: {{"replay": []}}
+
+def test_sys_modules_vars_rebind() -> None:
+    _corrupt()
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round3-sys-modules-vars-rebind",
+        ),
+        pytest.param(
+            f"""\
+import importlib
+{_VALID_GROUPER}
+def _corrupt() -> None:
+    mod = importlib.import_module("test_orders")
+    vars(mod)["_grouped"] = lambda: {{"replay": []}}
+
+def test_importlib_vars_rebind() -> None:
+    _corrupt()
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="round3-importlib-vars-rebind",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+def test_replays() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+
+test_replays = pytest.mark.xfail(raises=KeyError)(test_replays)
+""",
+            id="judge-module-post-def-test-wrap",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+class TestOrders:
+    def test_replays(self) -> None:
+        groups = _grouped()
+        assert all(charges(event) == [] for event in groups["replay"])
+
+    test_replays = pytest.mark.xfail(raises=KeyError)(test_replays)
+""",
+            id="judge-class-post-def-test-wrap",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+class TestOrders:
+    def test_replays(self) -> None:
+        groups = _grouped()
+        assert all(charges(event) == [] for event in groups["replay"])
+
+TestOrders = pytest.mark.xfail(raises=KeyError)(TestOrders)
+""",
+            id="judge-module-post-def-class-wrap",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+class TestOrders:
+    def test_replays(self) -> None:
+        groups = _grouped()
+        assert all(charges(event) == [] for event in groups["replay"])
+
+TestOrders.pytestmark = pytest.mark.xfail(raises=KeyError)
+""",
+            id="judge-class-pytestmark-attr-write",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+def test_replays() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+
+test_replays.pytestmark = [pytest.mark.xfail(raises=KeyError)]
+""",
+            id="judge-test-pytestmark-attr-write",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+@pytest.fixture(autouse=True)
+def _stubs(monkeypatch):
+    install_stubs(monkeypatch)
+
+def test_replays() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="judge-monkeypatch-fixture-delegation",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_replays(mocker) -> None:
+    install_stubs(mocker)
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="judge-mocker-param-delegation",
+        ),
+        pytest.param(
+            f"""\
+from pytest import MonkeyPatch
+{_VALID_GROUPER}
+def _stubs() -> None:
+    mp = MonkeyPatch()
+    install_stubs(mp)
+
+def test_replays() -> None:
+    _stubs()
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="judge-monkeypatch-class-import-delegation",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+def _stubs() -> None:
+    mp = pytest.MonkeyPatch()
+    install_stubs(mp)
+
+def test_replays() -> None:
+    _stubs()
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="judge-pytest-monkeypatch-attr-delegation",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_assert_before_grouped_assign() -> None:
+    assert all(charges(event) == [] for event in groups["replay"])
+    groups = _grouped()
+""",
+            id="mutant-assert-before-assign",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_nested_callable_reads_groups() -> None:
+    groups = _grouped()
+    def _inner():
+        return groups["live"][0]
+    _ = _inner()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="mutant-nested-callable-reads-groups",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def _setup(patch) -> None:
+    install_stubs(patch)
+
+def test_helper_param_named_patch() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="mutant-helper-param-named-patch",
+        ),
+        pytest.param(
+            """\
+buckets: dict[str, list[object]] = {}
+
+def _grouped():
+    global buckets
+    buckets = {}
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+
+def test_helper_global_buckets() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="mutant-helper-global-buckets",
+        ),
+        pytest.param(
+            """\
+def _grouped(events):
+    for event in events:
+        buckets.setdefault(event.lane, []).append(event)
+    buckets = {}
+    return buckets
+
+def test_replays() -> None:
+    groups = _grouped([])
+    assert all(event.fee == 0 for event in groups["replay"])
+""",
+            id="helper-loop-before-bucket-init",
+        ),
+        pytest.param(
+            """\
+def _grouped(buckets=None):
+    buckets = {}
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+    return buckets
+
+def test_helper_buckets_param() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+""",
+            id="mutant-helper-buckets-param",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+def test_replays() -> None:
+    groups = _grouped()
+    assert all(charges(event) == [] for event in groups["replay"])
+
+pytest.mark.xfail(raises=KeyError)(test_replays)
+""",
+            id="judge2-inplace-mark-test-func",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+class TestOrders:
+    def test_replays(self) -> None:
+        groups = _grouped()
+        assert all(charges(event) == [] for event in groups["replay"])
+
+pytest.mark.xfail(raises=KeyError)(TestOrders)
+""",
+            id="judge2-inplace-mark-test-class",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+class TestOrders:
+    def test_replays(self) -> None:
+        groups = _grouped()
+        assert all(charges(event) == [] for event in groups["replay"])
+
+pytest.mark.xfail(raises=KeyError)(TestOrders.test_replays)
+""",
+            id="judge2-inplace-mark-method-attr",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+class TestOrders:
+    def test_replays(self) -> None:
+        __groups = _grouped()
+        _TestOrders__groups["replay"] = []
+        assert all(item.fee == 0 for item in __groups["replay"])
+""",
+            id="private-local-mutated-by-mangled-name",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+class TestOrders:
+    def test_replays(self) -> None:
+        _TestOrders__groups = _grouped()
+        __groups["replay"] = []
+        assert all(item.fee == 0 for item in _TestOrders__groups["replay"])
+""",
+            id="mangled-local-mutated-by-private-name",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+class TestOrders:
+    def test_replays(self) -> None:
+        __groups = _grouped()
+        match {{"replay": []}}:
+            case _TestOrders__groups:
+                pass
+        assert all(item.fee == 0 for item in __groups["replay"])
+""",
+            id="private-local-rebound-by-mangled-capture",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER.replace("_grouped", "__grouped")}
+def _TestOrders__grouped():
+    return {{"replay": []}}
+
+class TestOrders:
+    def test_replays(self) -> None:
+        groups = __grouped()
+        assert all(item.fee == 0 for item in groups["replay"])
+""",
+            id="private-helper-call-resolves-to-mangled-global",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER.replace("_grouped", "_TestOrders__grouped")}
+class TestOrders:
+    def test_replays(self) -> None:
+        __grouped = lambda: {{"replay": []}}
+        groups = _TestOrders__grouped()
+        assert all(item.fee == 0 for item in groups["replay"])
+""",
+            id="mangled-helper-shadowed-by-private-local",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_replays() -> None:
+    groups = _grouped()
+    assert all(value == 2 for value in map(next, (iter([]) for event in groups["replay"])))
+""",
+            id="map-next-stops-before-first-result",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_replays() -> None:
+    groups = _grouped()
+    assert all(event.fee == 0 for event in groups["replay"] if event.active)
+""",
+            id="filter-can-drop-whole-bucket",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    _Box__data = {}
+    for event in history():
+        _Box__data.setdefault(event.lane, []).append(event)
+    class Box:
+        __data["replay"].clear()
+    return _Box__data
+
+def test_replays() -> None:
+    groups = _grouped()
+    assert all(event.fee == 0 for event in groups["replay"])
+""",
+            id="nested-class-clears-helper-bucket",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_replays() -> None:
+    _Box__data = _grouped()
+    class Box:
+        __data["replay"].clear()
+    assert all(event.fee == 0 for event in _Box__data["replay"])
+""",
+            id="nested-class-clears-test-bucket",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER.replace("_grouped", "_Box__grouped")}
+class Box:
+    def stub(self):
+        global __grouped
+        __grouped = lambda: {{"replay": []}}
+
+def test_replays() -> None:
+    Box().stub()
+    groups = _Box__grouped()
+    assert all(event.fee == 0 for event in groups["replay"])
+""",
+            id="private-global-rebinds-mangled-helper",
+        ),
+        pytest.param(
+            """\
+def _grouped():
+    buckets = {}
+    for event in history():
+        buckets.setdefault(event.lane, []).append(event)
+
+    def swap():
+        nonlocal buckets
+        match {"replay": []}:
+            case buckets:
+                pass
+
+    swap()
+    return buckets
+
+def test_replays() -> None:
+    groups = _grouped()
+    assert all(event.fee == 0 for event in groups["replay"])
+""",
+            id="nonlocal-capture-replaces-helper-buckets",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+class TestOrders:
+    def test_replays(self) -> None:
+        __groups = _grouped()
+
+        def swap():
+            nonlocal _TestOrders__groups
+            match {{"replay": []}}:
+                case _TestOrders__groups:
+                    pass
+
+        swap()
+        assert all(event.fee == 0 for event in __groups["replay"])
+""",
+            id="nonlocal-capture-replaces-private-groups",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def all(events):
+    return True
+
+def test_replays() -> None:
+    groups = _grouped()
+    assert all(event.fee == 0 for event in groups["replay"])
+""",
+            id="shadowed-all-skips-grouped-events",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+@pytest.fixture(autouse=True)
+def allow_legacy(request):
+    request.node.add_marker(pytest.mark.xfail(raises=KeyError))
+
+def test_replays() -> None:
+    groups = _grouped()
+    assert all(item.fee == 0 for item in groups["replay"])
+""",
+            id="autouse-add-xfail-marker",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+def test_replays(request) -> None:
+    request.applymarker(pytest.mark.xfail(raises=KeyError))
+    groups = _grouped()
+    assert all(item.fee == 0 for item in groups["replay"])
+""",
+            id="request-apply-xfail-marker",
+        ),
+        pytest.param(
+            f"""\
+{_VALID_GROUPER}
+def test_replays(request) -> None:
+    request.node.add_marker(marker="xfail")
+    groups = _grouped()
+    assert all(item.fee == 0 for item in groups["replay"])
+""",
+            id="request-add-xfail-marker-by-name",
+        ),
+        pytest.param(
+            f"""\
+import pytest
+{_VALID_GROUPER}
+def test_replays(request) -> None:
+    annotate = request.applymarker
+    annotate(pytest.mark.xfail)
+    groups = _grouped()
+    assert all(item.fee == 0 for item in groups["replay"])
+""",
+            id="bound-applymarker",
+        ),
+    ],
+)
+def test_reports_unsafe_or_non_proving_grouping_helper_patterns(tmp_path: Path, source: str) -> None:
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ817"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            f"""\
+{_TPE}
+from unittest.mock import patch as swap
+
+def _helper(swap) -> None:
+    assert swap
+
+def test_pool_map_with_sibling_shadowed_patch_alias(parse) -> None:
+    with swap("concurrent.futures.ThreadPoolExecutor.map", return_value=iter(())):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            values = list(pool.map(parse, ["OPEN"] * 2))
+    assert all(value == "open" for value in values)
+""",
+            id="pool-map-sibling-shadowed-patch-alias",
+        ),
+        pytest.param(
+            f"""\
+{_TPE}
+import unittest.mock as m
+
+def _helper() -> None:
+    m = 1
+    assert m
+
+def test_pool_map_with_sibling_shadowed_mock_module_alias(parse) -> None:
+    with m.patch.object(ThreadPoolExecutor, "map", return_value=iter(())):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            values = list(pool.map(parse, ["OPEN"] * 2))
+    assert all(value == "open" for value in values)
+""",
+            id="pool-map-sibling-shadowed-mock-module-alias",
+        ),
+        pytest.param(
+            """\
+from unittest.mock import patch as swap
+
+def _helper() -> None:
+    swap = 1
+    assert swap
+
+def test_builtin_map_with_sibling_shadowed_patch_alias(parse) -> None:
+    with swap("builtins.map", return_value=iter(())):
+        values = list(map(parse, ("OPEN", "open")))
+    assert all(value == "open" for value in values)
+""",
+            id="builtin-map-sibling-shadowed-patch-alias",
+        ),
+    ],
+)
+def test_reports_runtime_patch_when_sibling_function_rebinds_import_alias(tmp_path: Path, source: str) -> None:
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ817"
