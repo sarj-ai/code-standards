@@ -156,6 +156,7 @@ import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
 import noRenamedZodBrand from "./rules/no-renamed-zod-brand.js";
 import noRepeatedStringLiteral from "./rules/no-repeated-string-literal.js";
 import noRestatedComment from "./rules/no-restated-comment.js";
+import noRestatedExtendedSchemaType from "./rules/no-restated-extended-schema-type.js";
 import noRestatedJsdoc from "./rules/no-restated-jsdoc.js";
 import noRestrictedLibraryLoad from "./rules/no-restricted-library-load.js";
 import noReturnDisposedResource from "./rules/no-return-disposed-resource.js";
@@ -483,6 +484,7 @@ const RULES = {
   "no-renamed-zod-brand": noRenamedZodBrand,
   "no-repeated-string-literal": noRepeatedStringLiteral,
   "no-restated-comment": noRestatedComment,
+  "no-restated-extended-schema-type": noRestatedExtendedSchemaType,
   "no-restated-jsdoc": noRestatedJsdoc,
   "no-restricted-library-load": noRestrictedLibraryLoad,
   "no-return-disposed-resource": noReturnDisposedResource,

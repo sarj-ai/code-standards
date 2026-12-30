@@ -1063,6 +1063,9 @@
     "@sarj/no-positional-boolean-option": {
       "level": "warn"
     },
+    "@sarj/no-restated-extended-schema-type": {
+      "level": "warn"
+    },
     "@sarj/require-time-unit-in-name": {
       "level": "warn"
     },

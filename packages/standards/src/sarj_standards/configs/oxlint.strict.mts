@@ -1074,6 +1074,7 @@ const RULES = {
   "@sarj/no-redundant-optional-array-default": "error",
   "@sarj/no-repeated-string-literal": "error",
   "@sarj/no-restated-comment": "error",
+  "@sarj/no-restated-extended-schema-type": "warn",
   "@sarj/no-restated-jsdoc": "error",
   "@sarj/no-return-disposed-resource": "error",
   "@sarj/no-router-refresh-polling": "error",

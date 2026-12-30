@@ -13131,6 +13131,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-restated-extended-schema-type": {
+      "sourceSha256": "34c85590bb66a1b08ad34e68bf0d0654f4947fe0a92186aee522566d3c8e25a3",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/member.ts",
+              "source": "import { z } from \"zod\";\nexport const UserSchema: z.ZodObject<{ id: z.ZodString; name: z.ZodString }> = z.object(\n  { id: z.string(), name: z.string() },\n);\nexport const MemberSchema: z.ZodObject<\n  z.core.util.Extend<typeof UserSchema.shape, { teamId: z.ZodString }>\n> = UserSchema.extend({ teamId: z.string() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/member.ts",
+          "id": "derived-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Derive the type from the base schema"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/member.ts",
+              "source": "import { z } from \"zod\";\nexport const UserSchema: z.ZodObject<{ id: z.ZodString; name: z.ZodString }> = z.object(\n  { id: z.string(), name: z.string() },\n);\nexport const MemberSchema: z.ZodObject<{\n  id: z.ZodString;\n  name: z.ZodString;\n  teamId: z.ZodString;\n}> = UserSchema.extend({ teamId: z.string() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/member.ts",
+          "id": "restated-fields",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not write the base fields again"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-restated-jsdoc": {
       "sourceSha256": "46430cc82bf854bbb87474b3470bf6fdae3821e40e5785804e3c48c0ec9b86d1",
       "examples": [
