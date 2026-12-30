@@ -856,6 +856,68 @@ def test_differently_named_reads_that_differ_are_not_reported(subtests: pytest.S
             assert _check(source) == []
 
 
+_ONE_OPEN = "SELECT id FROM orders WHERE status = %s AND id = %s"
+_MANY_OPEN = "SELECT id FROM orders WHERE status = %s AND id = ANY(%s)"
+_ONE_NAMED = "SELECT id FROM orders WHERE status = %(status)s AND id = %(id)s"
+_MANY_NAMED = "SELECT id FROM orders WHERE id = ANY(%(ids)s) AND status = %(wanted)s"
+
+
+def test_other_filters_must_be_given_the_same_values(subtests: pytest.Subtests) -> None:
+    cases = {
+        "same-literal": (f"'{_ONE_OPEN}', ('open', order_id)", f"'{_MANY_OPEN}', ('open', order_ids)", 1),
+        "other-literal": (f"'{_ONE_OPEN}', ('open', order_id)", f"'{_MANY_OPEN}', ('closed', order_ids)", 0),
+        "same-constant": (f"'{_ONE_OPEN}', params=[OPEN, order_id]", f"'{_MANY_OPEN}', params=[OPEN, order_ids]", 1),
+        "same-parameter": (f"'{_ONE_OPEN}', (shop_id, order_id)", f"'{_MANY_OPEN}', (shop_id, order_ids)", 1),
+        "same-named-value": (
+            f"'{_ONE_NAMED}', {{'status': OPEN, 'id': order_id}}",
+            f"'{_MANY_NAMED}', {{'ids': order_ids, 'wanted': OPEN}}",
+            1,
+        ),
+        "other-named-value": (
+            f"'{_ONE_NAMED}', {{'status': OPEN, 'id': order_id}}",
+            f"'{_MANY_NAMED}', {{'ids': order_ids, 'wanted': CLOSED}}",
+            0,
+        ),
+        "other-template-value": (
+            't"SELECT id FROM orders WHERE status = {OPEN} AND id = {order_id}"',
+            't"SELECT id FROM orders WHERE status = {CLOSED} AND id = ANY({order_ids})"',
+            0,
+        ),
+        "values-from-a-call": (f"'{_ONE_OPEN}', one_values(order_id)", f"'{_MANY_OPEN}', many_values(order_ids)", 0),
+        "unpacked-values": (f"'{_ONE_OPEN}', (*shared, order_id)", f"'{_MANY_OPEN}', (*shared, order_ids)", 0),
+        "merged-values": (
+            f"'{_ONE_NAMED}', {{**shared, 'id': order_id}}",
+            f"'{_MANY_NAMED}', {{**shared, 'ids': order_ids}}",
+            0,
+        ),
+        "only-the-key-is-bound": (
+            "'SELECT id FROM orders WHERE id = %s', one_values(order_id)",
+            "'SELECT id FROM orders WHERE id = ANY(%s)', many_values(order_ids)",
+            1,
+        ),
+        "escaped-percent": (
+            "\"SELECT id FROM orders WHERE code LIKE 'A%%' AND status = %s AND id = %s\", ('open', order_id)",
+            "\"SELECT id FROM orders WHERE code LIKE 'A%%' AND status = %s AND id = ANY(%s)\", ('open', order_ids)",
+            1,
+        ),
+    }
+    for case, (one, many, expected) in cases.items():
+        with subtests.test(case):
+            source = _order_store().replace(f't"{_ONE}"', one).replace(f't"{_MANY}"', many)
+            assert len(_check(source)) == expected
+
+
+def test_a_local_value_is_not_assumed_to_be_the_same() -> None:
+    source = (
+        _order_store()
+        .replace(f't"{_ONE}"', f"'{_ONE_OPEN}', (status, order_id)")
+        .replace(f't"{_MANY}"', f"'{_MANY_OPEN}', (status, order_ids)")
+        .replace("        rows = await", "        status = 'open'\n        rows = await", 1)
+        .replace("list[Order]:\n", "list[Order]:\n        status = 'closed'\n")
+    )
+    assert _check(source) == []
+
+
 def test_formatted_queries_compare_the_values_put_into_them() -> None:
     source = _order_store().replace('t"SELECT {_FIELDS:q}', 'SQL("SELECT {fields}').replace("{shop_id}", "%s")
     source = (

@@ -204,6 +204,12 @@ def _parsed_query(expression: ast.expr, call: ast.Call, context: PythonFileConte
 
 
 def _parse_query_text(text: str, origin: ast.expr, call: ast.Call, context: PythonFileContext) -> Iterator[StoreQuery]:
+    scope = query_owner(call, context)
+    for statement in parse_store_sql(text):
+        yield StoreQuery(origin, scope.owner, scope.method, text, statement, call)
+
+
+def parse_store_sql(text: str) -> list[exp.Expr]:
     from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- malformed input abstains.
 
     from sarj_python_lint.rules._postgres import parse_postgres  # ruff: ignore[import-outside-top-level] -- avoid private-source unsupported SQL logs.
@@ -211,11 +217,8 @@ def _parse_query_text(text: str, origin: ast.expr, call: ast.Call, context: Pyth
     try:
         statements = parse_postgres(_FORMAT_HOLE.sub(_HOLE, text))
     except SqlglotError, RecursionError:
-        return
-    scope = query_owner(call, context)
-    for statement in statements:
-        if statement is not None:
-            yield StoreQuery(origin, scope.owner, scope.method, text, statement, call)
+        return []
+    return [statement for statement in statements if statement is not None]
 
 
 def _literal_append_variants(expression: ast.Name, context: PythonFileContext) -> _QueryVariants | None:

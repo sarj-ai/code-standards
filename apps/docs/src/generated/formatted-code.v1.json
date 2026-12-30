@@ -46053,7 +46053,7 @@
       "optionsSchemaSource": null
     },
     "python:store-get-delegates-to-bulk-read": {
-      "sourceSha256": "70edf0b56ec854e228af5b6a380122d8b91143de6e9f16346339c0c4f49534f2",
+      "sourceSha256": "6e3b8de0e7a7aec348665b5bdd171e19813d9200e5785d114c43ebb14a9d041b",
       "examples": [
         {
           "expectedCount": 1,

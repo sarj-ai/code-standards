@@ -1,10 +1,12 @@
 import ast
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from itertools import count
+import re
+from typing import TYPE_CHECKING, Final
 
 from sarj_python_lint.rules._ast_index import walk
-from sarj_python_lint.rules._sql import splices_sql
-from sarj_python_lint.rules._store_sql import relation_key, sql_child, store_queries
+from sarj_python_lint.rules._sql import splices_sql, template_parameters
+from sarj_python_lint.rules._store_sql import parse_store_sql, relation_key, sql_child, store_queries
 from sarj_python_lint.rules._store_writes import own_nodes, sql_arg
 
 
@@ -19,6 +21,7 @@ if TYPE_CHECKING:
 
 
 _ROW_LIMITS = ("limit", "offset", "fetch")
+_PLACEHOLDER: Final = re.compile(r"%%|%(?:\((?P<name>[^)]+)\))?[sbt]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,11 +36,11 @@ def shared_read_table(pair: MethodPair, context: PythonFileContext) -> str | Non
     if single is None or bulk is None or sql_child(single.statement, "order") is not None:
         return None
     spliced = _spliced_sql(single)
-    if (
-        spliced is None
-        or spliced != _spliced_sql(bulk)
-        or set(_keyed_reads(single.statement, many=False)).isdisjoint(_keyed_reads(bulk.statement, many=True))
-    ):
+    if spliced is None or spliced != _spliced_sql(bulk):
+        return None
+    numbers: dict[str, int] = {}
+    one, many = _with_numbered_values(single, numbers), _with_numbered_values(bulk, numbers)
+    if one is None or many is None or set(_keyed_reads(one, many=False)).isdisjoint(_keyed_reads(many, many=True)):
         return None
     source = sql_child(single.statement, "from_")
     relation = relation_key(sql_arg(source, "this")) if source is not None else None
@@ -76,6 +79,53 @@ def _spliced_sql(query: StoreQuery) -> tuple[str, ...] | None:
     return tuple(ast.dump(value) for value in spliced)
 
 
+def _with_numbered_values(query: StoreQuery, numbers: dict[str, int]) -> exp.Expr | None:
+    values = _bound_values(query)
+    assigned = _assigned_names(query)
+    positions = count()
+
+    def numbered(match: re.Match[str]) -> str:
+        if match[0] == "%%":
+            return match[0]
+        value = values.get(match["name"] or str(next(positions)))
+        known = value is not None and assigned.isdisjoint(_read_names(value))
+        text = ast.dump(value) if value is not None and known else f"unknown {len(numbers)}"
+        return f"%(value_{numbers.setdefault(text, len(numbers))})s"
+
+    statements = parse_store_sql(_PLACEHOLDER.sub(numbered, query.sql))
+    return statements[0] if len(statements) == 1 else None
+
+
+def _bound_values(query: StoreQuery) -> dict[str, ast.expr]:
+    call = query.execution
+    given = [*call.args[1:2], *(keyword.value for keyword in call.keywords if keyword.arg == "params")]
+    match given[0] if given else template_parameters(query.node):
+        case ast.Tuple(elts=values) | ast.List(elts=values) if not any(
+            isinstance(value, ast.Starred) for value in values
+        ):
+            return {str(position): value for position, value in enumerate(values)}
+        case ast.Dict(keys=keys, values=values) if None not in keys:
+            return {
+                key.value: value
+                for key, value in zip(keys, values, strict=True)
+                if isinstance(key, ast.Constant) and isinstance(key.value, str)
+            }
+        case _:
+            return {}
+
+
+def _assigned_names(query: StoreQuery) -> set[str]:
+    if query.method is None:
+        return set()
+    return {
+        node.id for node in own_nodes(query.method) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+    }
+
+
+def _read_names(value: ast.expr) -> set[str]:
+    return {node.id for node in walk(value) if isinstance(node, ast.Name)}
+
+
 def _keyed_reads(statement: exp.Expr, *, many: bool) -> Iterator[_KeyedRead]:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
 
@@ -86,7 +136,7 @@ def _keyed_reads(statement: exp.Expr, *, many: bool) -> Iterator[_KeyedRead]:
         or any(sql_child(statement, limit) is not None for limit in _ROW_LIMITS)
     ):
         return
-    projection = _without_names(statement)
+    projection = statement.copy()
     projection.set("where", None)
     projection.set("order", None)
     condition = sql_arg(where, "this")
@@ -103,13 +153,4 @@ def _keyed_reads(statement: exp.Expr, *, many: bool) -> Iterator[_KeyedRead]:
             and bound.find(exp.Column, exp.Select) is None
         ):
             filters = (other for other in predicates if other is not None and other is not predicate)
-            yield _KeyedRead(key, projection, frozenset(map(_without_names, filters)))
-
-
-def _without_names(expression: exp.Expr) -> exp.Expr:
-    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
-
-    def unnamed(node: exp.Expr) -> exp.Expr:
-        return exp.Placeholder() if isinstance(node, exp.Placeholder) else node
-
-    return expression.transform(unnamed)
+            yield _KeyedRead(key, projection, frozenset(filters))
