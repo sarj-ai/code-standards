@@ -46881,7 +46881,7 @@
       "optionsSchemaSource": null
     },
     "python:store-field-update-reuses-upsert": {
-      "sourceSha256": "1a779948e90916db2d58c06512fea6fdddc0eb82fa4bc4418649a0c213a7b44e",
+      "sourceSha256": "e05ac8536ac594637e404b40f1895ef3c7117fbebd51276cd8bf5f34dc1ac746",
       "examples": [
         {
           "expectedCount": 1,
@@ -46957,6 +46957,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Keep an update with a distinct concurrency contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/item_store.py",
+              "source": "from psycopg import AsyncConnection\n\n\nclass ItemStore:\n    def __init__(self, connection: AsyncConnection):\n        self.connection = connection\n\n    async def create(self, item):\n        await self.connection.execute(\n            \"INSERT INTO item (owner_id, name) VALUES (%s, %s)\",\n            (item.owner_id, item.name),\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/item_store.py",
+          "id": "insert-named-create",
+          "outcome": "accept",
+          "scenarioId": "insert-only-upsert",
+          "title": "The name says that a row is added"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/item_store.py",
+              "source": "from psycopg import AsyncConnection\n\n\nclass ItemStore:\n    def __init__(self, connection: AsyncConnection):\n        self.connection = connection\n\n    async def upsert(self, item):\n        await self.connection.execute(\n            \"INSERT INTO item (owner_id, name) VALUES (%s, %s)\",\n            (item.owner_id, item.name),\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/item_store.py",
+          "id": "insert-only-upsert",
+          "outcome": "reject",
+          "scenarioId": "insert-only-upsert",
+          "title": "An upsert that can only add rows"
         },
         {
           "expectedCount": 0,

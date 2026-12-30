@@ -17,10 +17,16 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, scope_bound_names
-from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._ast_names import root_name, terminal_name
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 from sarj_python_lint.rules._sql import is_store_module, template_parameters
-from sarj_python_lint.rules._store_sql import StoreQuery, relation_key, sql_child, store_queries
+from sarj_python_lint.rules._store_sql import (
+    StoreQuery,
+    inserts_without_conflict_policy,
+    relation_key,
+    sql_child,
+    store_queries,
+)
 from sarj_python_lint.rules._store_writes import (
     StoreOwners,
     executed_queries,
@@ -37,6 +43,9 @@ from sarj_python_lint.rules._store_writes import (
 
 _MAX_UPSERT_CALL_DEPTH = 3
 _MIN_FIELD_SETTERS = 2
+_EXECUTIONS = frozenset({"copy", "execute", "executemany"})
+_HANDLE_METHODS = frozenset({"connection", "cursor", "fetchall", "fetchmany", "fetchone", "pipeline", "transaction"})
+_HANDLE_TYPES = frozenset({"AsyncConnection", "AsyncCursor", "Connection", "Cursor"})
 _CONCURRENCY_COLUMNS = frozenset({"revision", "updated_at", "version"})
 _LIFECYCLE_COLUMNS = frozenset({"state", "status"})
 _LIFECYCLE_SUFFIXES = ("_state", "_status")
@@ -54,7 +63,7 @@ _BRANCH_STATEMENTS = (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Collection, Iterator, Mapping, Set as AbstractSet
 
     from sqlglot import exp
 
@@ -73,6 +82,14 @@ class ItemStore:
         await self.cursor.execute('INSERT INTO item(id, name) VALUES(%s, %s) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name', (item.id, item.name))
     async def set_name_before_start(self, key, name):
         await self.cursor.execute('UPDATE item SET name=%s WHERE id=%s AND started_at IS NULL', (name, key))
+"""
+
+_INSERT_ONLY_BAD = """from psycopg import AsyncConnection
+class ItemStore:
+    def __init__(self, connection: AsyncConnection):
+        self.connection = connection
+    async def upsert(self, item):
+        await self.connection.execute('INSERT INTO item (owner_id, name) VALUES (%s, %s)', (item.owner_id, item.name))
 """
 
 _SETTERS_BAD = """from psycopg import AsyncConnection
@@ -119,7 +136,7 @@ class StoreFieldUpdateReusesUpsert(Rule):
         default_level=Severity.WARNING,
         summary="Write ordinary fields through one typed store command instead of one setter per field.",
         rationale="Each per-field SQL method repeats the same key, tenant scope, timestamp and missing-row handling, and every new field adds another method, fake and test. The copies drift, and callers that change two fields need two writes.",
-        remediation="Declare the writable fields on one model and expose one command: `update(id, changes: UpdateItem)` when the row must already exist, or `upsert(item: UpsertItem)` when creating it is intended. Distinguish an omitted field, which stays unchanged, from an explicit null, for example with Pydantic's `MISSING` default, and let the model reject a change that sets nothing. Keep the existing WHERE scope and report a missing row instead of inserting it. Keep claims, revocations, status changes, counters, compare-and-set writes and separately authorized or audited writes as their own methods.",
+        remediation="Declare the writable fields on one model and expose one command: `update(id, changes: UpdateItem)` when the row must already exist, or `upsert(item: UpsertItem)` when creating it is intended. Distinguish an omitted field, which stays unchanged, from an explicit null, for example with Pydantic's `MISSING` default, and let the model reject a change that sets nothing. Keep the existing WHERE scope and report a missing row instead of inserting it. Keep claims, revocations, status changes, counters, compare-and-set writes and separately authorized or audited writes as their own methods. Name a method that only adds rows `create`, not `upsert`.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
@@ -131,6 +148,7 @@ class StoreFieldUpdateReusesUpsert(Rule):
             "This is API consolidation advice, not proof that writes are equivalent. Checks non-test store modules with an upsert-named command reaching an INSERT and a set_-named direct UPDATE of the same exactly qualified relation. A bounded direct same-class helper call can establish that INSERT target; the command name does not prove conflict handling. Dynamic relation names, inherited upserts, unknown decorators or receivers, unknown owners and unrelated relations abstain. Duplicate or overwritten declarations and direct method attribute assignments are excluded; indirect runtime monkey-patching remains unsupported.",
             "Without an upsert, one finding per class and table reports two or more set_ or update_ methods that each run a single unconditional UPDATE, assign only bound values, and match the same key columns by equality. Status and state columns, revision predicates, computed assignments, extra predicates, branches or discarded calls around the write, helper-built SQL and unknown decorators are treated as separate operations. A lone setter and per-field getters are not reported: one method is not a fan-out, and a narrow read can be a deliberate projection. A class that already has a per-method finding gets no class finding.",
             "Also reviews source-visible abstract set_ methods declared beside an abstract upsert in a store interface. The explicit setter API spelling triggers this interface policy; it does not prove the method is redundant or identify its implementation.",
+            "Also reports an `upsert` or `upsert_*` method whose recovered SQL, including that of direct same-class instance helpers, inserts rows without any conflict clause and never updates, deletes or merges a row. Callers read the name as safe to repeat, and other checks on this rule treat the method as the place for field writes. An ON CONFLICT clause of either kind, a NOT EXISTS guard, an exception handler, SQL that cannot be recovered, class-method helpers, a call on another object the store holds, and a store, connection or cursor handed to other code are excluded, because the row may be kept or changed there. When one upsert method calls another, only the inner one is reported.",
             "The duplicate-field finding takes precedence at the same method; guarded and multi-statement setters can still be reported for review, one diagnostic per method, with no automatic edit.",
         ),
         examples={
@@ -179,6 +197,24 @@ class StoreFieldUpdateReusesUpsert(Rule):
                 files={"app/item_store.py": _SETTERS_BAD},
                 focus_path="app/item_store.py",
                 expected_count=1,
+                public=True,
+            ),
+            "insert-only-upsert": RuleExample(
+                scenario="insert-only-upsert",
+                title="An upsert that can only add rows",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/item_store.py": _INSERT_ONLY_BAD},
+                focus_path="app/item_store.py",
+                expected_count=1,
+                public=True,
+            ),
+            "insert-named-create": RuleExample(
+                scenario="insert-only-upsert",
+                title="The name says that a row is added",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/item_store.py": _INSERT_ONLY_BAD.replace("def upsert(", "def create(")},
+                focus_path="app/item_store.py",
+                expected_count=0,
                 public=True,
             ),
             "typed-update-command": RuleExample(
@@ -241,6 +277,17 @@ class StoreFieldUpdateReusesUpsert(Rule):
             )
             for fanout in _field_setter_fanouts(queries, unreported, context)
         )
+        findings.extend(
+            Diagnostic(
+                context.path,
+                upsert.method.lineno,
+                upsert.method.col_offset + 1,
+                self.code,
+                f"`{upsert.method.name}` only inserts into `{upsert.table}`: no statement it runs updates a row, so a second call adds a row or fails. Name it `{upsert.method.name.replace('upsert', 'create', 1)}`, or give the INSERT an `ON CONFLICT (key) DO UPDATE` when callers expect the row to change.",
+                severity=Severity.WARNING,
+            )
+            for upsert in _insert_only_upserts(queries, declared, context)
+        )
         return findings
 
 
@@ -256,6 +303,122 @@ class _SetterFanout:
     owner: ast.ClassDef
     table: str
     setters: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _InsertOnlyUpsert:
+    method: Function
+    table: str
+
+
+def _insert_only_upserts(
+    queries: tuple[StoreQuery, ...],
+    declared: Mapping[ast.ClassDef, dict[str, Function]],
+    context: PythonFileContext,
+) -> Iterator[_InsertOnlyUpsert]:
+    if not queries:
+        return
+    by_method: defaultdict[Function, list[StoreQuery]] = defaultdict(list)
+    for query in queries:
+        if query.method is not None:
+            by_method[query.method].append(query)
+    for owned in declared.values():
+        found: dict[Function, _InsertOnlyUpsert] = {}
+        reached: dict[Function, set[Function]] = {}
+        for name, method in owned.items():
+            if name != "upsert" and not name.startswith("upsert_"):
+                continue
+            reached[method] = _reachable_methods(method, owned, context)
+            table = _only_inserted_table(reached[method], by_method, context)
+            if table is not None:
+                found[method] = _InsertOnlyUpsert(method, table)
+        for method, upsert in found.items():
+            if found.keys().isdisjoint(reached[method] - {method}):
+                yield upsert
+
+
+def _only_inserted_table(
+    reached: Collection[Function], by_method: Mapping[Function, list[StoreQuery]], context: PythonFileContext
+) -> str | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
+    queries = sorted(
+        (query for method in reached for query in by_method.get(method, ())), key=lambda query: query.execution.lineno
+    )
+    accounted = _AccountedCalls(
+        frozenset(query.execution for query in queries), frozenset(method.name for method in reached), context
+    )
+    if any(_may_write_elsewhere(method, accounted) for method in reached):
+        return None
+    tables: list[str] = []
+    for statement in (query.statement for query in queries):
+        if not isinstance(statement, exp.Query | exp.Insert) or statement.find(
+            exp.Update, exp.Delete, exp.Merge, exp.OnConflict
+        ):
+            return None
+        if (insert := statement.find(exp.Insert)) is None:
+            continue
+        relation = sql_child(insert, "this")
+        key = relation_key(sql_child(relation, "this") if isinstance(relation, exp.Schema) else relation)
+        if key is None or statement.find(exp.Exists) or not inserts_without_conflict_policy(statement):
+            return None
+        tables.append(".".join(key))
+    return tables[0] if tables else None
+
+
+@dataclass(frozen=True, slots=True)
+class _AccountedCalls:
+    executions: frozenset[ast.Call]
+    helpers: frozenset[str]
+    context: PythonFileContext
+
+    def includes(self, call: ast.Call, owned: AbstractSet[str], handles: AbstractSet[str]) -> bool:
+        match call.func:
+            case ast.Attribute(value=ast.Name(id="self"), attr=name):
+                return name in self.helpers
+            case ast.Attribute(attr=name) if name in _EXECUTIONS:
+                return call in self.executions
+            case ast.Attribute(value=receiver, attr=name) if (
+                root_name(receiver) in owned and name not in _HANDLE_METHODS
+            ):
+                return False
+            case _:
+                arguments = (*call.args, *(item.value for item in call.keywords))
+                return self.context.imports.resolved_qualified_name(
+                    call.func
+                ) != "contextlib.suppress" and handles.isdisjoint(map(root_name, arguments))
+
+
+def _may_write_elsewhere(method: Function, accounted: _AccountedCalls) -> bool:
+    nodes = tuple(own_nodes(method))
+    if any(isinstance(node, ast.Try | ast.TryStar) and node.handlers for node in nodes):
+        return True
+    arguments = (*method.args.posonlyargs, *method.args.args, *method.args.kwonlyargs)
+    handles = {argument.arg for argument in arguments if argument.annotation and _names_handle(argument.annotation)}
+    handles.update(
+        node.optional_vars.id
+        for node in nodes
+        if isinstance(node, ast.withitem) and isinstance(node.optional_vars, ast.Name)
+    )
+    owned = {"self", *_assigned_names(nodes, lambda value: root_name(value) == "self")}
+    handles.update(owned, _assigned_names(nodes, _opens_handle))
+    return any(isinstance(node, ast.Call) and not accounted.includes(node, owned, handles) for node in nodes)
+
+
+def _assigned_names(nodes: tuple[ast.AST, ...], accepts: Callable[[ast.expr], bool]) -> set[str]:
+    return {
+        node.targets[0].id
+        for node in nodes
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and accepts(node.value)
+    }
+
+
+def _opens_handle(value: ast.expr) -> bool:
+    return isinstance(value, ast.Call) and terminal_name(value.func) in {"connection", "cursor"}
+
+
+def _names_handle(annotation: ast.expr) -> bool:
+    return any(terminal_name(node) in _HANDLE_TYPES for node in own_nodes(annotation) if isinstance(node, ast.expr))
 
 
 def _field_setter_fanouts(
@@ -729,7 +892,11 @@ def _upsert_relations(
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
 
     upserts: dict[ast.ClassDef, set[tuple[str, ...]]] = {}
-    reachable = {owner: _upsert_methods(value, context) for owner, value in declared.items()}
+    reachable = {
+        owner: _reachable_methods(value["upsert"], value, context)
+        for owner, value in declared.items()
+        if "upsert" in value
+    }
     for query in queries:
         match query:
             case StoreQuery(owner=owner, method=method, statement=exp.Insert() as statement) if (
@@ -763,11 +930,10 @@ def _abstract(method: Function, context: PythonFileContext) -> bool:
     )
 
 
-def _upsert_methods(declared: Mapping[str, Function], context: PythonFileContext) -> set[Function]:
-    upsert = declared.get("upsert")
-    if upsert is None or not _instance_method(upsert, context):
+def _reachable_methods(start: Function, declared: Mapping[str, Function], context: PythonFileContext) -> set[Function]:
+    if not _instance_method(start, context):
         return set()
-    reachable = {upsert}
+    reachable = {start}
     for _ in range(_MAX_UPSERT_CALL_DEPTH):
         discovered = {
             declared[node.func.attr]

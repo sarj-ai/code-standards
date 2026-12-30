@@ -476,7 +476,9 @@ def test_upsert_can_delegate_to_direct_class_helper() -> None:
 
 def test_name_upsert_does_not_prove_its_duplicate_policy() -> None:
     source = _FANOUT_BASE.replace(" ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name", "")
-    assert len(StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)) == 1
+    setter, upsert = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)
+    assert (setter.line, upsert.line) == (7, 5)
+    assert upsert.message.startswith("`upsert` only inserts into `item`")
 
 
 def test_abstract_setter_policy_uses_actual_abstract_decorator() -> None:
@@ -745,3 +747,136 @@ def test_method_findings_replace_the_class_finding() -> None:
 """
     findings = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, _SETTERS + upsert)
     assert [finding.line for finding in findings] == [5, 7]
+
+
+_INSERT_ONLY = """from contextlib import suppress
+from psycopg import AsyncConnection, AsyncCursor
+from psycopg.errors import UniqueViolation
+class ItemStore:
+    def __init__(self, connection: AsyncConnection):
+        self.connection = connection
+    async def upsert(self, item):
+        async with self.connection.cursor() as cursor:
+            await cursor.execute('INSERT INTO item (owner_id, name) VALUES (%s, %s)', (item.owner_id, item.name))
+"""
+_INSERT_CALL = "            await cursor.execute('INSERT INTO item (owner_id, name) VALUES (%s, %s)', (item.owner_id, item.name))\n"
+_LOCK_CALL = "            await cursor.execute('SELECT 1 FROM owner WHERE id = %s FOR SHARE', (item.owner_id,))\n"
+_DELETE_CALL = "            await cursor.execute('DELETE FROM item WHERE owner_id = %s', (item.owner_id,))\n"
+_UPDATE_CALL = (
+    "            await cursor.execute('UPDATE item SET name = %s WHERE owner_id = %s', (item.name, item.owner_id))\n"
+)
+_INSERT_HELPER = (
+    "            await self._insert(cursor, item)\n"
+    "    async def _insert(self, cursor: AsyncCursor, item):\n"
+    "            await cursor.execute('INSERT INTO item (owner_id, name) VALUES (%s, %s)', (item.owner_id, item.name))\n"
+)
+
+
+_INSERT_ONLY_SHAPES = (
+    ("", "", "direct"),
+    ("(%s, %s)', (item", "(%s, %s) RETURNING id', (item", "returning"),
+    (
+        "await cursor.execute('INSERT INTO item (owner_id, name) VALUES (%s, %s)', (item.owner_id, item.name))",
+        "await cursor.execute(t'INSERT INTO item (owner_id, name) VALUES ({item.owner_id}, {item.name}) RETURNING {FIELDS:q}')",
+        "shared-returned-columns",
+    ),
+    (
+        "(owner_id, name) VALUES (%s, %s)",
+        "(owner_id, name) SELECT owner_id, name FROM draft WHERE id = %s",
+        "insert-select",
+    ),
+    (_INSERT_CALL, _INSERT_HELPER, "private-helper"),
+    (
+        _INSERT_CALL,
+        _LOCK_CALL + _INSERT_CALL,
+        "lock-before-insert",
+    ),
+)
+
+
+def test_upsert_that_only_inserts_is_reported(subtests: pytest.Subtests) -> None:
+    for original, replacement, label in _INSERT_ONLY_SHAPES:
+        with subtests.test(label):
+            source = _INSERT_ONLY.replace(original, replacement) if original else _INSERT_ONLY
+            assert (source != _INSERT_ONLY) == bool(original)
+            [finding] = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)
+            assert (finding.line, finding.severity.value) == (7, "warning")
+            assert "Name it `create`" in finding.message
+
+
+_UPSERTS_THAT_MAY_KEEP_OR_CHANGE_A_ROW = (
+    ("def upsert(", "def create(", "create-name"),
+    ("def upsert(", "def upserted(", "other-word"),
+    ("(%s, %s)', (item", "(%s, %s) ON CONFLICT (owner_id) DO UPDATE SET name = EXCLUDED.name', (item", "update"),
+    ("(%s, %s)', (item", "(%s, %s) ON CONFLICT DO NOTHING', (item", "keep-existing"),
+    ("(%s, %s)', (item", "(%s, %s) {conflict}'.format(conflict=policy), (item", "composed-clause"),
+    ("VALUES (%s, %s)", "SELECT %s, %s WHERE NOT EXISTS (SELECT 1 FROM item)", "guarded-insert"),
+    ("'INSERT INTO", "'WITH old AS (DELETE FROM item RETURNING id) INSERT INTO", "replace-in-cte"),
+    (
+        _INSERT_CALL,
+        _DELETE_CALL + _INSERT_CALL,
+        "replace",
+    ),
+    (
+        _INSERT_CALL,
+        _INSERT_CALL + _UPDATE_CALL,
+        "separate-update",
+    ),
+    (_INSERT_CALL, _INSERT_CALL + "            await cursor.execute(build_update(item))\n", "unknown-statement"),
+    (_INSERT_CALL, _INSERT_CALL + "            await save_name(cursor, item)\n", "cursor-handed-over"),
+    (
+        _INSERT_CALL,
+        _INSERT_CALL + "            await save_name(connection=cursor.connection)\n",
+        "connection-handed-over",
+    ),
+    (_INSERT_CALL, _INSERT_CALL + "            await self.items.update(item)\n", "other-store-writes"),
+    (
+        _INSERT_CALL,
+        _INSERT_CALL + "            items = self.items\n            await items.update(item)\n",
+        "aliased-store-writes",
+    ),
+    (_INSERT_CALL, _INSERT_CALL + "            await save_name(self.connection, item)\n", "own-connection-handed-over"),
+    (
+        _INSERT_CALL,
+        "            other = self.connection.cursor()\n" + _INSERT_CALL + "            await save_name(other, item)\n",
+        "assigned-cursor-handed-over",
+    ),
+    (_INSERT_CALL, _INSERT_CALL + "            await save_name(self, item)\n", "store-handed-over"),
+    (_INSERT_CALL, _INSERT_CALL + "            await self._inherited(item)\n", "inherited-helper"),
+    (
+        _INSERT_CALL,
+        _INSERT_CALL
+        + "            await self._rename(item)\n    @classmethod\n    async def _rename(cls, item):\n        await rename(item)\n",
+        "class-method-after-insert",
+    ),
+    (
+        _INSERT_CALL,
+        _INSERT_HELPER.replace("    async def _insert(self", "    @classmethod\n    async def _insert(self"),
+        "class-method",
+    ),
+    (
+        _INSERT_CALL,
+        "            try:\n    "
+        + _INSERT_CALL
+        + "            except UniqueViolation:\n                return await self.get(item)\n",
+        "handled-duplicate",
+    ),
+    (_INSERT_CALL, "            with suppress(UniqueViolation):\n    " + _INSERT_CALL, "suppressed-duplicate"),
+)
+
+
+def test_upsert_that_may_keep_or_change_a_row_is_not_reported(subtests: pytest.Subtests) -> None:
+    for original, replacement, label in _UPSERTS_THAT_MAY_KEEP_OR_CHANGE_A_ROW:
+        with subtests.test(label):
+            source = _INSERT_ONLY.replace(original, replacement)
+            assert source != _INSERT_ONLY
+            assert StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source) == []
+
+
+def test_only_the_inner_insert_only_upsert_is_reported() -> None:
+    source = _INSERT_ONLY.replace("def upsert(self, item)", "def upsert_many(self, item)") + (
+        "    async def upsert(self, item):\n        return await self.upsert_many(item)\n"
+    )
+    [finding] = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)
+    assert finding.line == 7
+    assert "Name it `create_many`" in finding.message

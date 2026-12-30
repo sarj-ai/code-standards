@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._sql import is_store_module
-from sarj_python_lint.rules._store_sql import relation_key, sql_child, store_queries
+from sarj_python_lint.rules._store_sql import inserts_without_conflict_policy, store_queries
 from sarj_python_lint.rules._store_writes import own_nodes
 from sarj_python_lint.rules.store_insert_requires_on_conflict import StoreInsertRequiresOnConflict
 
@@ -25,7 +25,6 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_UNRESOLVED_SQL_IDENTIFIER = "__sarj_store_sql_hole__"
 _UNIQUE_VIOLATIONS = frozenset({"psycopg.errors.UniqueViolation", "psycopg2.errors.UniqueViolation"})
 _CONTEXT_MANAGERS = frozenset({"contextlib.contextmanager", "contextlib.asynccontextmanager"})
 
@@ -194,30 +193,9 @@ def _translates_unique_violation(manager: ast.expr, context: PythonFileContext) 
 def _missing_policy_returns_rows(statement: exp.Expr) -> bool | None:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- parser types load only for recovered SQL queries.
 
-    if not _requires_explicit_conflict_policy(statement):
+    if not inserts_without_conflict_policy(statement):
         return None
     return any(
         insert.args.get("conflict") is None and insert.args.get("returning") is not None
         for insert in statement.find_all(exp.Insert)
     )
-
-
-def _requires_explicit_conflict_policy(statement: exp.Expr) -> bool:
-    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- parser types load only for recovered SQL queries.
-
-    if not isinstance(statement, exp.Query | exp.Insert | exp.Update | exp.Delete | exp.Merge | exp.Copy):
-        return False
-    for identifier in statement.find_all(exp.Identifier):
-        if _UNRESOLVED_SQL_IDENTIFIER not in identifier.name:
-            continue
-        boundary = identifier.find_ancestor(exp.Returning, exp.Insert)
-        if not isinstance(boundary, exp.Returning) or not isinstance(boundary.parent, exp.Insert):
-            return False
-    for insert in statement.find_all(exp.Insert):
-        if insert.args.get("conflict") is not None:
-            continue
-        relation = sql_child(insert, "this")
-        relation = sql_child(relation, "this") if isinstance(relation, exp.Schema) else relation
-        if relation_key(relation) is not None:
-            return True
-    return False
