@@ -134,6 +134,7 @@ import noPasswordGetForm from "./rules/no-password-get-form.js";
 import noPerCallClient from "./rules/no-per-call-client.js";
 import noPlaceholderAnalyticsId from "./rules/no-placeholder-analytics-id.js";
 import noPositionalBooleanOption from "./rules/no-positional-boolean-option.js";
+import noPositionalRegexCapture from "./rules/no-positional-regex-capture.js";
 import noPositionalTupleReturn from "./rules/no-positional-tuple-return.js";
 import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-maps.js";
 import noQuadraticLookupInLoop from "./rules/no-quadratic-lookup-in-loop.js";
@@ -462,6 +463,7 @@ const RULES = {
   "no-per-call-client": noPerCallClient,
   "no-placeholder-analytics-id": noPlaceholderAnalyticsId,
   "no-positional-boolean-option": noPositionalBooleanOption,
+  "no-positional-regex-capture": noPositionalRegexCapture,
   "no-positional-tuple-return": noPositionalTupleReturn,
   "no-production-browser-source-maps": noProductionBrowserSourceMaps,
   "no-quadratic-lookup-in-loop": noQuadraticLookupInLoop,

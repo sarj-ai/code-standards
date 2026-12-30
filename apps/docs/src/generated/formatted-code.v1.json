@@ -11627,6 +11627,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-positional-regex-capture": {
+      "sourceSha256": "95c39fb16ac6e9ec1daa7e5e9884506c0c016dd4af399089f5767da66f63e74f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "endpoint.ts",
+              "source": "const ENDPOINT_RE = /^(?<host>[^:]+):(?<port>\\d+)$/;\n\nexport function parseEndpoint(input: string): { host: string; port: number } | null {\n  const match = ENDPOINT_RE.exec(input);\n  if (match?.groups === undefined) return null;\n  const { host, port } = match.groups;\n  if (host === undefined || port === undefined) return null;\n  return { host, port: Number(port) };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "endpoint.ts",
+          "id": "named-endpoint-captures",
+          "outcome": "accept",
+          "scenarioId": "parse-endpoint",
+          "title": "Destructure named capture groups from match.groups"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "endpoint.ts",
+              "source": "const ENDPOINT_RE = /^([^:]+):(\\d+)$/;\n\nexport function parseEndpoint(input: string): { host: string; port: number } | null {\n  const match = ENDPOINT_RE.exec(input);\n  if (match === null) return null;\n  return { host: match[1] ?? \"\", port: Number(match[2]) };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "endpoint.ts",
+          "id": "positional-endpoint-captures",
+          "outcome": "reject",
+          "scenarioId": "parse-endpoint",
+          "title": "Read host and port by capture group number"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-positional-tuple-return": {
       "sourceSha256": "1bfa4bcc97f39f17d369346ebe517401806c196a80b495bba2ab5e1dbeb9f01c",
       "examples": [

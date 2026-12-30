@@ -31,12 +31,14 @@ interface Options {
 
 function matchArbitraryToken(base: string): { readonly prefix: string; readonly inner: string } | null {
   const utilityMatch = ARBITRARY_UTILITY_RE.exec(base);
-  if (utilityMatch !== null && utilityMatch[1] !== undefined && utilityMatch[2] !== undefined) {
-    return { prefix: utilityMatch[1], inner: utilityMatch[2] };
+  if (utilityMatch !== null) {
+    const [, prefix, inner] = utilityMatch;
+    if (prefix !== undefined && inner !== undefined) return { prefix, inner };
   }
   const propMatch = ARBITRARY_SCALE_PROP_RE.exec(base);
-  if (propMatch !== null && propMatch[1] !== undefined && propMatch[2] !== undefined) {
-    return { prefix: `${propMatch[1].toLowerCase()}:`, inner: propMatch[2] };
+  if (propMatch !== null) {
+    const [, prop, inner] = propMatch;
+    if (prop !== undefined && inner !== undefined) return { prefix: `${prop.toLowerCase()}:`, inner };
   }
   return null;
 }

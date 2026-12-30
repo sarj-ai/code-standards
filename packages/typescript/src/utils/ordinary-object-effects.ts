@@ -410,9 +410,9 @@ function jsxPragmas(source: SourceFile, ast: NativeAst): { importSource: string 
   let runtime: string | undefined;
   for (const range of ast.getLeadingCommentRanges(source.text, 0) ?? []) {
     if (range.kind !== ast.SyntaxKind.MultiLineCommentTrivia) continue;
-    for (const match of source.text.slice(range.pos, range.end).matchAll(/@(\S+)(\s+(?:\S.*)?)?$/gmu)) {
-      const pragma = match[1]?.toLowerCase();
-      const factory = match[2]?.trim().split(/\s+/u)[0];
+    for (const [, rawPragma, rawFactory] of source.text.slice(range.pos, range.end).matchAll(/@(\S+)(\s+(?:\S.*)?)?$/gmu)) {
+      const pragma = rawPragma?.toLowerCase();
+      const factory = rawFactory?.trim().split(/\s+/u)[0];
       if (!factory) continue;
       if (pragma === "jsximportsource") importSource = factory;
       if (pragma === "jsxruntime") runtime = factory;
