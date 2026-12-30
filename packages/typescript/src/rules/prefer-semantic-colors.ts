@@ -166,7 +166,7 @@ const SVG_EXEMPT_COLOR_VALUES: ReadonlySet<string> = new Set([
 
 const isInsideSvg = (node: Node): boolean => {
   let current: Node | null | undefined = node.parent;
-  while (current !== undefined && current !== null) {
+  while (current != null) {
     if (current.type === "JSXElement") {
       const name = jsxElementName(current);
       if (name !== null && isSvgLikeElementName(name)) return true;
@@ -224,7 +224,7 @@ function isSvgLikeElementName(name: string): boolean {
 
 const isInsideIconFactoryPath = (node: Node): boolean => {
   let current: Node | null | undefined = node.parent;
-  while (current !== undefined && current !== null) {
+  while (current != null) {
     if (
       current.type === "Property" &&
       propName(current.key) === "path" &&

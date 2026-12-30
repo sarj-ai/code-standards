@@ -104,8 +104,8 @@ async function main(): Promise<void> {
   const { ruleNames, runs, corpora, env, configs, callbackTimings } = options;
   const rows: CorpusRow[] = [];
   const totals: Record<Side, number[]> = {
-    original: new Array<number>(runs).fill(0),
-    port: new Array<number>(runs).fill(0),
+    original: Array.from({ length: runs }, () => 0),
+    port: Array.from({ length: runs }, () => 0),
   };
   for (const corpus of corpora) {
     const results = lintCorpus(corpus.cwd, runs, configs, env, totals);

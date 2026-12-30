@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_sql_lint.__main__ import analyze
 from sarj_sql_lint.rule_base import DefaultLevel
@@ -27,10 +26,6 @@ def _check(tmp_path: Path, source: str, *, earlier: str | None = None) -> list[t
     text = f"-- migrate:up\n{source}"
     path.write_text(text, encoding="utf-8")
     return [(hit.code, hit.line) for hit in _RULE.check(path, text)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireOrgCompositeFk, analyze)
 
 
 def test_severity_is_error(tmp_path: Path) -> None:
@@ -309,3 +304,17 @@ def test_parent_key_in_a_do_block_comment_or_partial_index_does_not_count(tmp_pa
         "CREATE UNIQUE INDEX k ON template (organization_id, id) WHERE id IS NOT NULL;\n"
     )
     assert _check(tmp_path / "q", partial + child) == []
+
+
+def test_same_file_rename_and_quoted_do_language_preserve_sarj135(tmp_path: Path) -> None:
+    parent = (
+        "CREATE TABLE template (id UUID PRIMARY KEY, organization_id UUID NOT NULL);\n"
+        "DO LANGUAGE 'plpgsql' $$ BEGIN\n"
+        "  ALTER TABLE template ADD CONSTRAINT k UNIQUE (organization_id, id);\n"
+        "END $$;\n"
+    )
+    child = (
+        "CREATE TABLE child (organization_id UUID NOT NULL, t UUID REFERENCES template (id));\n"
+        "ALTER TABLE child RENAME TO child_v2;\n"
+    )
+    assert [code for code, _ in _check(tmp_path, parent + child)] == ["SARJ135"]

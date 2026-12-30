@@ -2,9 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.autofix import fix_source
@@ -32,10 +30,6 @@ if TYPE_CHECKING:
 @pytest.fixture
 def rule() -> ProjectRule:
     return PreferPytestFixtureContract()
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferPytestFixtureContract, analyze)
 
 
 @pytest.mark.parametrize(

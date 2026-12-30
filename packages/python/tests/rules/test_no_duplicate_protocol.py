@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_duplicate_protocol import NoDuplicateProtocol
@@ -54,10 +53,6 @@ from google.auth.credentials import Credentials
 def bearer(credentials: Credentials) -> str:
     return f"Bearer {credentials.token}"
 """
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDuplicateProtocol, analyze)
 
 
 def _project(root: Path, copy: str, original: str = _TOKEN_SOURCE) -> list[str]:

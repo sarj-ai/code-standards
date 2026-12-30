@@ -32,6 +32,8 @@ type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 type _Domain = frozenset[str | None] | None
 
 _TOKEN: Final = re.compile(r"[a-z][a-z0-9_]{0,40}")
+_REFERENCE_WORD: Final = re.compile(r"\w+")
+_KIND_SEPARATOR: Final = re.compile(r"[.-]")
 _OPEN_PARAMETER: Final = re.compile(
     r"(^|_)(attr|attribute|builtin|code|description|env|event|field|key|label|lang|language|locale|log|member|message|"
     r"method|msg|name|path|prefix|prompt|query|suffix|symbol|template|text|title|url)s?$"
@@ -196,6 +198,12 @@ class PreferLiteralArgumentDomain(Rule):
                 "must collectively supply at least two distinct lowercase tokens or slash-separated token strings "
                 "through literals, same-module `Final` strings, or unchanged private parameters."
             ),
+            (
+                "A required `kind: str` gets a warning when every direct call passes a string literal and the "
+                "values include at least two distinct hyphenated tokens or dotted tokens with the same prefix before the "
+                "last dot. This covers module functions and ordinary instance methods on classes without bases. "
+                "A helper named in a string literal, including an export or a dotted reference, is skipped."
+            ),
         ),
         examples={
             "fixed-argument-values": RuleExample(
@@ -247,9 +255,10 @@ class PreferLiteralArgumentDomain(Rule):
         if len(strings) < _MIN_VALUES:
             return None
         is_method = parameter.node.arg in _HTTP_METHOD_PARAMETERS
-        if not is_method and not all(_TOKEN.fullmatch(value) for value in strings):
+        segmented = not is_method and not all(_TOKEN.fullmatch(value) for value in strings)
+        if segmented and not domains.direct_kind(candidate.function, parameter, strings):
             return None
-        severity = Severity.WARNING if is_method or inference.uses_module_final else Severity.ERROR
+        severity = Severity.WARNING if is_method or segmented or inference.uses_module_final else Severity.ERROR
         shown = ", ".join(f'"{value}"' for value in sorted(strings)[:_PREVIEW])
         more = ", ..." if len(strings) > _PREVIEW else ""
         return Diagnostic(
@@ -311,7 +320,7 @@ class _Domains:
         values: set[str | None] = set()
         uses_module_final = False
         for call in self._calls.get(candidate.function.name, ()):
-            if _unpacks(call) or (rpc and not _targets_rpc_helper(call, candidate.function, self._context)):
+            if _unpacks(call) or (rpc and not _targets_helper(call, candidate.function, self._context)):
                 return None
             argument = _argument(call, parameter)
             inference = (
@@ -332,6 +341,31 @@ class _Domains:
         inferred = _Inference(result, uses_module_final)
         memo[key] = inferred
         return inferred
+
+    def direct_kind(self, function: _Function, parameter: _Parameter, strings: frozenset[str]) -> bool:
+        context = self._context
+        node = parameter.node
+        if (
+            node.arg != "kind"
+            or not isinstance(node.annotation, ast.Name)
+            or _default(function, parameter) is not None
+            or not _kind_tokens(strings)
+            or not _plain_kind_helper(function, context)
+        ):
+            return False
+        reads = context.binding_inventory.reads.get(node.arg, ())
+        if not any(_stable_parameter(context, function, node, read) for read in reads):
+            return False
+        for call in self._calls[function.name]:
+            if not _targets_helper(call, function, context):
+                return False
+            positional = parameter.position is not None and parameter.position < len(call.args)
+            if (positional or node in function.args.posonlyargs) and any(kw.arg == node.arg for kw in call.keywords):
+                return False
+            argument = _argument(call, parameter)
+            if not isinstance(argument, ast.Constant) or not isinstance(argument.value, str):
+                return False
+        return True
 
     def _value(self, argument: ast.expr, call: ast.Call, *, rpc: bool) -> _Inference | None:
         if (literal := _literal(argument)) is not None:
@@ -514,7 +548,49 @@ def _inference(values: _Domain) -> _Inference | None:
     return _Inference(values) if values is not None else None
 
 
-def _targets_rpc_helper(call: ast.Call, function: _Function, context: PythonFileContext) -> bool:
+def _kind_tokens(strings: frozenset[str]) -> bool:
+    if not all(_TOKEN.fullmatch(part) for value in strings for part in _KIND_SEPARATOR.split(value)):
+        return False
+    prefixes = {value.rpartition(".")[0] for value in strings}
+    return len(prefixes) == 1 and (prefixes != {""} or all("-" in value for value in strings))
+
+
+def _plain_kind_helper(function: _Function, context: PythonFileContext) -> bool:
+    if (
+        function.decorator_list
+        or context.dynamic_namespace
+        or context.has_wildcard_import
+        or not context.imports.builtin_is_unshadowed("str")
+        or _referenced_by_name(function, context)
+    ):
+        return False
+    positional = [*function.args.posonlyargs, *function.args.args]
+    owner = context.parents.get(function)
+    if owner is context.tree:
+        return not positional or positional[0].arg not in _RECEIVERS
+    return (
+        isinstance(owner, ast.ClassDef)
+        and not owner.bases
+        and not owner.keywords
+        and all(context.imports.resolves(item, sources=TYPING_SOURCES, symbol="final") for item in owner.decorator_list)
+        and bool(positional)
+        and positional[0].arg == "self"
+        and context.binding_inventory.bindings.get(owner, {}).get(function.name) == (function,)
+    )
+
+
+def _referenced_by_name(function: _Function, context: PythonFileContext) -> bool:
+    return (
+        any(alias.name == function.name for alias in context.nodes(ast.alias))
+        or any(function.name in pattern.kwd_attrs for pattern in context.nodes(ast.MatchClass))
+        or any(
+            isinstance(node.value, str) and function.name in _REFERENCE_WORD.findall(node.value)
+            for node in context.nodes(ast.Constant)
+        )
+    )
+
+
+def _targets_helper(call: ast.Call, function: _Function, context: PythonFileContext) -> bool:
     match call.func:
         case ast.Name(id=name) as callee:
             return context.runtime_bindings.lookup(context.binding_inventory.scope(callee), name) == (function,)

@@ -68,9 +68,9 @@ class NoMigrationComments(Rule):
         remediation=(
             "Express data invariants with SQL constraints and delete explanatory line/block comments and COMMENT ON "
             "statements that store prose. COMMENT ON with NULL or an empty string may remove existing comments. "
-            "Put deployment context in the change description. Retain only executable runner, dialect, "
-            "statement-boundary directives, and scoped timeout-justification directives bound to a matching "
-            "timeout statement. Migration sarj-noqa comments are also reported."
+            "Put deployment context in the change description. Timeout SET and RESET statements need no comments. "
+            "Keep executable runner, dialect and statement-boundary directives. Matching legacy timeout-justification "
+            "comments remain accepted. Migration sarj-noqa comments are also reported."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
@@ -81,7 +81,7 @@ class NoMigrationComments(Rule):
             "Strings and quoted identifiers are not comments, including scalar dollar-quoted data. Comments in executable bodies are checked.",
             "COMMENT ON cleanup using unquoted NULL or an empty plain, escape, or dollar-quoted string is allowed; quoted NULL and nonempty strings still store comments.",
             "Analysis stops before top-level COPY FROM STDIN; payloads and following commands are not inferred.",
-            "A standalone timeout-justification directive with a nonempty reason is preserved only immediately before its matching top-level timeout SET/RESET. Orphaned, mismatched and malformed directives remain comments.",
+            "A legacy standalone timeout-justification directive with a nonempty reason is accepted only immediately before its matching top-level timeout SET or RESET.",
             "Conditional safe fixes clear standalone empty PostgreSQL line comments and their indentation, preserving the line ending. An empty line comment between a bare CR and an LF remains manual to keep the two line endings distinct. Empty line comments after SQL and eligible empty block comments are replaced with whitespace to preserve token boundaries.",
             "Safe fixes also reuse the existing banner and complete supported disabled-SQL line-comment profiles only when both rules report the same location. Arbitrary prose, declared ranges, COMMENT ON statements, directives, references, rollback guidance, suppression and license comments remain manual.",
             "Empty block comments between adjacent string literals remain manual to preserve PostgreSQL string-continuation boundaries. Empty comments elsewhere remain eligible with quoted data.",
@@ -156,11 +156,12 @@ class NoMigrationComments(Rule):
                 public=True,
             ),
             "enforced-range": RuleExample(
-                title="SQL enforces the bound while runner directives remain executable",
+                title="Enforce a bound and set a lock timeout with SQL",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "migrations/001.sql": "-- migrate:up\nCREATE TABLE IF NOT EXISTS settings (retries INTEGER CHECK (retries > 0));\n"
-                    "-- migrate:down\nDROP TABLE IF EXISTS settings;\n"
+                    "migrations/001.sql": "-- migrate:up\nSET LOCAL lock_timeout = '5s';\n"
+                    "CREATE TABLE IF NOT EXISTS settings (retries INTEGER CHECK (retries > 0));\n"
+                    "-- migrate:down\nSET LOCAL lock_timeout = '5s';\nDROP TABLE IF EXISTS settings;\n"
                 },
                 focus_path="migrations/001.sql",
                 expected_count=0,

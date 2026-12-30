@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -11,10 +10,6 @@ from sarj_python_lint.rules.prefer_decimal_money import PreferDecimalMoney
 
 
 _HEADER = "from pydantic import BaseModel, Field\nfrom typing import Annotated, ClassVar, Optional\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferDecimalMoney, analyze)
 
 
 @pytest.mark.parametrize(

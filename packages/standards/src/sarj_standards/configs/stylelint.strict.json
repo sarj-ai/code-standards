@@ -380,6 +380,7 @@
     "no-invalid-position-at-import-rule": [
       true,
       {
+        "ignoreAtRules": ["config", "plugin", "source", "tailwind"],
         "severity": "error"
       }
     ],
@@ -460,12 +461,6 @@
       true,
       {
         "severity": "error"
-      }
-    ],
-    "selector-not-notation": [
-      "complex",
-      {
-        "severity": "warning"
       }
     ],
     "selector-pseudo-class-no-unknown": [

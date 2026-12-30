@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -26,10 +25,6 @@ def _write(directory: Path, name: str, source: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
     return path
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(DuplicateModuleHelper, analyze)
 
 
 def test_error_without_autofix_is_enabled_by_default() -> None:
@@ -164,3 +159,134 @@ def test_root_manifest_without_a_project_table(tmp_path: Path, root_manifest: st
         _write(tmp_path / name / name, "__init__.py", "")
         copies.append(_write(tmp_path / name / name, "keys.py", _HELPER.format(name="key")))
     assert len(analyze([_RULE], copies)) == expected
+
+
+_LABEL = (
+    "_NO_PRICE = {no_price}\n\n\ndef {name}(cents: int, currency: str) -> str:\n"
+    '    return f"{{cents // 100}}.{{cents % 100:02d}} {{currency.upper()}}" if cents else _NO_PRICE\n'
+)
+_FEE = (
+    "{setup}\n\n\ndef {name}(cents: int) -> int:\n"
+    "    return min(max(cents * rate(cents) // 100, 25), 900) if cents > 0 else 0\n"
+)
+
+
+def _short(name: str = "price_label", no_price: str = "'free'") -> str:
+    return _LABEL.format(name=name, no_price=no_price)
+
+
+def test_warns_on_each_copy_of_a_short_helper(project: Path) -> None:
+    first = _write(project, "invoices.py", _short())
+    second = _write(project, "receipts.py", _short(name="_price_label"))
+
+    findings = analyze([_RULE], [first, second])
+
+    assert [(finding.path.name, finding.line, finding.severity) for finding in findings] == [
+        ("invoices.py", 4, Severity.WARNING),
+        ("receipts.py", 4, Severity.WARNING),
+    ]
+    assert findings[0].message == (
+        "`price_label` repeats `_price_label` at receipts.py:4; keep one implementation and import it."
+    )
+
+
+@pytest.mark.parametrize(
+    ("copy", "advice"),
+    [
+        (_short(no_price="'on request'"), "keep one implementation that takes `_NO_PRICE` as a parameter."),
+        (_short(no_price="'fr' 'ee'"), "keep one implementation and import it."),
+        ("import re\n\n" + _short(), "keep one implementation and import it."),
+        (
+            "class Labels:\n    @staticmethod\n    "
+            + _short().partition("\n\n\n")[2].replace("\n", "\n    ").rstrip(" ")
+            + "\n\n_NO_PRICE = 'free'\n",
+            "keep one implementation and import it.",
+        ),
+    ],
+    ids=["one-literal-differs", "equal-literal", "unused-import", "static-method"],
+)
+def test_warns_when_the_names_of_a_short_helper_mean_the_same(project: Path, copy: str, advice: str) -> None:
+    _write(project, "invoices.py", _short())
+    second = _write(project, "receipts.py", copy)
+
+    [finding] = analyze([_RULE], [second])
+
+    assert finding.severity is Severity.WARNING
+    assert finding.message.endswith(advice)
+
+
+@pytest.mark.parametrize(
+    ("setup", "copied_setup", "expected"),
+    [
+        ("from app.fees import rate", "from app.fees import rate", 2),
+        ("from app.fees import rate", "from .fees import rate", 2),
+        ("rate = {}.get", "rate = {}.get", 2),
+        ("base = 2\nrate = base.__mul__", "base = 2\nrate = base.__mul__", 2),
+        ("base = 2\nrate = base.__mul__", "base = 3\nrate = base.__mul__", 0),
+        ("rate = {}.get", "rate = {1: 2}.get", 0),
+        ("from app.fees import rate", "from app.fees import fee_rate as rate", 0),
+        ("from app.fees import rate", "from app.taxes import rate", 0),
+        ("from app.fees import rate", "def rate(cents: int) -> int:\n    return 3", 0),
+        ("def rate(cents: int) -> int:\n    return 2", "def rate(cents: int) -> int:\n    return 3", 0),
+        ("rate = int\nrate = abs", "rate = int\nrate = abs", 0),
+        ("from app.fees import *", "from app.fees import *", 0),
+        ("rate = rate", "rate = rate", 0),
+    ],
+    ids=[
+        "same-import",
+        "relative-import",
+        "equal-values",
+        "equal-values-from-equal-names",
+        "equal-values-from-other-names",
+        "computed-values-differ",
+        "other-symbol",
+        "other-module",
+        "own-function-in-one",
+        "own-function-in-both",
+        "assigned-twice",
+        "wildcard",
+        "self-reference",
+    ],
+)
+def test_compares_what_the_names_of_a_short_helper_stand_for(
+    project: Path, setup: str, copied_setup: str, expected: int
+) -> None:
+    for module in ("fees", "taxes"):
+        _write(project, f"{module}.py", "def rate(cents: int) -> int:\n    return 2\n\n\nfee_rate = rate\n")
+    first = _write(project, "orders.py", _FEE.format(setup=setup, name="fee"))
+    second = _write(project, "refunds.py", _FEE.format(setup=copied_setup, name="_fee"))
+
+    assert len(analyze([_RULE], [first, second])) == expected
+
+
+def test_keeps_short_helpers_with_different_names(project: Path) -> None:
+    first = _write(project, "invoices.py", _short())
+    second = _write(project, "receipts.py", _short(name="amount_text"))
+
+    assert analyze([_RULE], [first, second]) == []
+
+
+def test_keeps_short_helpers_that_differ_in_two_constants(project: Path) -> None:
+    label = _short().replace(" else _NO_PRICE", " else _NO_PRICE + _SUFFIX")
+    first = _write(project, "invoices.py", "_SUFFIX = '.'\n" + label)
+    second = _write(project, "receipts.py", "_SUFFIX = '!'\n" + label.replace("'free'", "'on request'"))
+
+    assert analyze([_RULE], [first, second]) == []
+
+
+def test_a_short_copy_in_a_test_is_kept(project: Path) -> None:
+    first = _write(project, "invoices.py", _short())
+    second = _write(project.parent, "tests/test_invoices.py", _short())
+
+    assert analyze([_RULE], [first, second]) == []
+
+
+def test_a_short_copy_can_be_suppressed(project: Path) -> None:
+    _write(project, "invoices.py", _short())
+    second = _write(
+        project,
+        "receipts.py",
+        _short().replace("-> str:\n", "-> str:  # sarj-noqa: SARJ760 -- released on its own.\n"),
+    )
+
+    assert analyze([_RULE], [second]) == []

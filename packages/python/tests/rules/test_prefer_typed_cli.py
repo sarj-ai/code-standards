@@ -2,9 +2,8 @@ from pathlib import Path
 import re
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze, check_source, main
+from sarj_python_lint.__main__ import check_source, main
 from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.prefer_typed_cli import PreferTypedCli
 
@@ -14,10 +13,6 @@ _DEPENDENCY = "\nimport httpx\n"
 
 def _check(path: Path, source: str) -> list[Diagnostic]:
     return PreferTypedCli().check(path, source + _DEPENDENCY)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferTypedCli, analyze)
 
 
 CASES = (

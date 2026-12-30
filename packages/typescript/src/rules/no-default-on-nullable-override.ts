@@ -101,7 +101,7 @@ function outerCall(call: ESTree.CallExpression): Node {
 /** The property keys and variable names that enclose this schema expression, nearest first. */
 function ownerNames(node: Node): string[] {
   const names: string[] = [];
-  for (let parent = node.parent; parent !== null && parent !== undefined; parent = parent.parent) {
+  for (let parent = node.parent; parent != null; parent = parent.parent) {
     if (parent.type === "Property" || parent.type === "PropertyDefinition") {
       const name = getPropertyName(parent);
       if (name !== null) names.push(name);

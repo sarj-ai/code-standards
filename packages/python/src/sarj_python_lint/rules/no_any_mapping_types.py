@@ -277,7 +277,7 @@ def _type_expressions(
     parents: Mapping[ast.AST, ast.AST],
     scope_cache: dict[int, frozenset[str]],
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> list[tuple[ast.expr, ast.AST]]:
     expressions = [
         (annotation, node)
@@ -695,7 +695,7 @@ def _type_comment(comment: str, owner: ast.AST) -> ast.expr | None:
 
 
 def _any_mappings(
-    annotation: ast.expr, semantics: AnnotationSemantics, *, shadowed: frozenset[str] = frozenset()
+    annotation: ast.expr, semantics: AnnotationSemantics, *, shadowed: frozenset[str]
 ) -> list[ast.Subscript]:
     resolved = semantics.parse(annotation)
     if resolved is None:

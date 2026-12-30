@@ -1,6 +1,6 @@
 [project]
 name = "code-standards"
-version = "9.886.0"
+version = "9.1019.0"
 description = "One deterministic quality gate for Sarj Python, TypeScript, Swift, Kotlin, shell, SQL, IaC, and repository policy."
 readme = "README.md"
 requires-python = ">=3.14"
@@ -17,7 +17,7 @@ classifiers = [
   "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = [
-  "sarj-rule-contracts==0.13.0",
+  "sarj-rule-contracts==0.14.0",
   "pathspec==1.1.1",
   "basedpyright==1.40.3",
   "deptry==0.25.1",
@@ -29,13 +29,13 @@ dependencies = [
   "PyYAML==6.0.5",
   "jsonschema==4.26.0",
   "referencing==0.37.0",
-  "repo-standards==8.31.0",
+  "repo-standards==8.31.1",
   "ruff==0.17.8",
   "sqlfluff==4.6.1",
   "shellcheck-py==0.12.0.1; (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'darwin' and platform_machine == 'x86_64') or (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')",
-  "sarj-iac-lint==0.136.0",
-  "sarj-python-lint==1.676.0",
-  "sarj-sql-lint==0.93.0",
+  "sarj-iac-lint==0.180.0",
+  "sarj-python-lint==1.789.0",
+  "sarj-sql-lint==0.110.0",
   "typer==0.29.5",
 ]
 

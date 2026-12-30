@@ -179,7 +179,7 @@ def _already_grouped(
 
 
 def _settings_groups(
-    fields: Mapping[str, ast.AnnAssign], *, nested_fields: frozenset[str] = frozenset()
+    fields: Mapping[str, ast.AnnAssign], *, nested_fields: frozenset[str]
 ) -> dict[str, dict[str, ast.AnnAssign]]:
     groups: dict[str, dict[str, ast.AnnAssign]] = defaultdict(dict)
     for name, field in fields.items():

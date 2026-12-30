@@ -216,9 +216,7 @@ describe("installed example dependency projection", () => {
     const example = published?.examples[0];
     expect(Object.hasOwn(example ?? {}, "installedDependencies")).toBe(setup === "empty");
     expect(Object.hasOwn(example ?? {}, "ruleOptions")).toBe(setup === "empty");
-    if (setup === "empty") {
-      expect(example?.installedDependencies).toEqual([]);
-      expect(example?.ruleOptions).toEqual([]);
-    }
+    expect(example?.installedDependencies).toEqual(setup === "empty" ? [] : undefined);
+    expect(example?.ruleOptions).toEqual(setup === "empty" ? [] : undefined);
   });
 });

@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
-from sarj_iac_lint._hcl import blocks, tokens
+from sarj_iac_lint._hcl import blocks, nested_attributes, tokens
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -18,7 +18,7 @@ from sarj_iac_lint.terraform import TerraformSession
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Attribute, Block
@@ -136,7 +136,7 @@ class RequireLogMetricReference(Rule):
             )
             for block in here
             if _reads_metrics(block)
-            for attribute in _attributes(block)
+            for attribute in nested_attributes(block)
             for name in _written_names(attribute, owners)
             if _can_read(block, attribute, owner := owners[name])
         ]
@@ -188,19 +188,13 @@ def _metrics(module_blocks: Sequence[Block]) -> Mapping[str, list[Block]]:
 def _owner(block: Block) -> _Owner:
     count = _text(block.attribute("count"))
     index = "" if count is None else "[0]"
-    values = " ".join(attribute.value for attribute in _attributes(block))
+    values = " ".join(attribute.value for attribute in nested_attributes(block))
     return _Owner(f"${{{'.'.join(block.labels)}{index}.name}}", count, frozenset(_READ.findall(values)))
 
 
 def _is_distribution(block: Block) -> bool:
     descriptor = block.child("metric_descriptor")
     return descriptor is not None and _text(descriptor.attribute("value_type")) == '"DISTRIBUTION"'
-
-
-def _attributes(block: Block) -> Iterator[Attribute]:
-    yield from block.attributes
-    for child in block.blocks:
-        yield from _attributes(child)
 
 
 def _written_names(attribute: Attribute, owners: Mapping[str, _Owner]) -> tuple[str, ...]:

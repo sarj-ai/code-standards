@@ -30,6 +30,7 @@ from sarj_sql_lint.rules._constraint_analysis import (
     TableKey,
     Token,
     consume,
+    has_tool_directive,
     identifier,
     sequence,
     split_actions,
@@ -123,7 +124,7 @@ class CombineAlterTable(Rule):
             "Supported groups contain DROP COLUMN/DROP CONSTRAINT actions optionally followed by one REPLICA IDENTITY FULL/DEFAULT/NOTHING action, only nullable additions of recognized built-in scalar types with optional NULL and without defaults or other constraints, or only identical SET NOT NULL, DROP NOT NULL, or DROP DEFAULT actions on distinct columns. Replica identity changes must come last; USING INDEX requires catalog knowledge and remains separate.",
             "Renames, schema and partition changes, type conversions, expressions, defaults, constraint additions/validation, repeated object targets, unsupported types, and malformed syntax remain separate. No catalog or search_path equivalence is inferred.",
             "Analysis stops at an executable COPY FROM STDIN command because raw data framing is unsupported; later statements are not checked.",
-            "Autofix replaces statement separators and removes repeated table headers while preserving comments and physical line endings. A comment inside a repeated header requires a manual fix. Existing DDL event triggers may observe statement boundaries; an intentional boundary needs an exact, explained rule exception.",
+            "Autofix replaces statement separators and removes repeated table headers while preserving comments and physical line endings. A comment inside a repeated header, or a migration tool's directive between the statements, requires a manual fix. Existing DDL event triggers may observe statement boundaries; an intentional boundary needs an exact, explained rule exception.",
         ),
         examples={
             "combine-related-drops": RuleExample(
@@ -203,8 +204,11 @@ def combine_alter_table(path: Path, source: str) -> str:
     for statement, altered, _first_line in _combinations(path, source):
         start = statement.start + statement.tokens[0].start
         end = statement.start + altered.actions_start
-        location = source_location(source, start)
-        if is_suppressed(source, location.line, CombineAlterTable.code) or source[start:end] != view[start:end]:
+        if (
+            is_suppressed(source, source_location(source, start).line, CombineAlterTable.code)
+            or source[start:end] != view[start:end]
+            or has_tool_directive(source, statement.start, start)
+        ):
             continue
         replacement = _NON_NEWLINE.sub("", source[start:end])
         if start > 0 and source[start - 1] in "\r\n":

@@ -6,9 +6,8 @@ from pathlib import Path
 from pydantic import BaseModel, Field, ValidationError
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, relative_path
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze, check_source
+from sarj_python_lint.__main__ import check_source
 from sarj_python_lint.rules.invalid_pydantic_field_default import InvalidPydanticFieldDefault
 from sarj_python_lint.rules.no_impossible_pydantic_field_bounds import NoImpossiblePydanticFieldBounds
 
@@ -234,10 +233,6 @@ def test_uncertain_contracts(body: str) -> None:
         if body.startswith("# @generated")
         else _PREFIX + body,
     )
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoImpossiblePydanticFieldBounds, analyze)
 
 
 @pytest.mark.parametrize(

@@ -143,7 +143,7 @@ describe("native evidence for inherited boolean review", () => {
   });
 
   it("rejects unresolved inheritance instead of treating matching errors as equivalence", () => {
-    expect(() => nativeConfigSnapshot({ "leaf/tsconfig.json": '{ "extends": "../missing.json", "files": ["source.ts"] }' })).toThrow();
+    expect(() => nativeConfigSnapshot({ "leaf/tsconfig.json": '{ "extends": "../missing.json", "files": ["source.ts"] }' })).toThrow("missing.json");
   });
 });
 

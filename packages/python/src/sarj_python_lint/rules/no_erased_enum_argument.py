@@ -19,7 +19,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._enum_declarations import class_enum_members
 from sarj_python_lint.rules._enum_resolver import MAX_DEPTH, ClassResolver, ResolvedClass
@@ -902,7 +902,51 @@ def _method(declaration: ast.ClassDef, name: str) -> _Function | None:
         for statement in declaration.body
         if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef) and statement.name == name
     ]
-    return found[0] if len(found) == 1 else None
+    if len(found) != 1 or _rebound_in_class_body(declaration.body, name, found[0]):
+        return None
+    return found[0]
+
+
+def _rebound_in_class_body(body: Sequence[ast.stmt], name: str, original: _Function) -> bool:
+    pending: list[ast.AST] = list(body)
+    while pending:
+        node = pending.pop()
+        if node is original:
+            continue
+        if _binds_class_member(node, name):
+            return True
+        if not isinstance(
+            node,
+            ast.FunctionDef
+            | ast.AsyncFunctionDef
+            | ast.ClassDef
+            | ast.Lambda
+            | ast.ListComp
+            | ast.SetComp
+            | ast.DictComp
+            | ast.GeneratorExp,
+        ):
+            pending.extend(child_nodes(node))
+    return False
+
+
+def _binds_class_member(node: ast.AST, name: str) -> bool:
+    match node:
+        case ast.FunctionDef(name=found) | ast.AsyncFunctionDef(name=found) | ast.ClassDef(name=found):
+            return found == name
+        case ast.Name(id=found, ctx=ast.Store() | ast.Del()):
+            return found == name
+        case ast.Import(names=aliases) | ast.ImportFrom(names=aliases):
+            return any((alias.asname or alias.name.partition(".")[0]) == name for alias in aliases)
+        case (
+            ast.MatchAs(name=found)
+            | ast.MatchStar(name=found)
+            | ast.MatchMapping(rest=found)
+            | ast.ExceptHandler(name=found)
+        ):
+            return found == name
+        case _:
+            return False
 
 
 def _module_level(function: _Function, facts: AnnotationOrigins) -> bool:

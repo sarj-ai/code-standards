@@ -47,8 +47,18 @@ _STATUS_MEMBER = re.compile(r"HTTP_(\d{3})_[A-Z0-9_]+")
 _DEPENDENCY_MARKERS = frozenset({"Depends", "Security"})
 _CONSTRUCTOR_SOURCES = frozenset({"fastapi", "fastapi.applications", "fastapi.routing"})
 _MAX_IMPORTED_MODULE_BYTES = 500_000
+_PATH_PARAMETER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)(?::[^}]+)?\}")
 _MAX_IMPORT_HOPS = 8
+_MAX_MODEL_ANCESTRY = 32
+_PYDANTIC_MODELS = frozenset({"BaseModel", "RootModel"})
 _MAX_PATH_ANCESTORS = 32
+
+
+@dataclass(frozen=True, slots=True)
+class ScopedType:
+    path: Path
+    tree: ast.Module
+    node: ast.expr
 
 
 @dataclass(frozen=True, slots=True)
@@ -854,6 +864,10 @@ class FastapiIndex:
         return self.canonical(node) == "HTTPException"
 
 
+def path_parameters(path: str) -> set[str]:
+    return set(_PATH_PARAMETER.findall(path))
+
+
 def route_path_expression(decorator: ast.Call) -> ast.expr | None:
     if decorator.args:
         return decorator.args[0]
@@ -863,6 +877,62 @@ def route_path_expression(decorator: ast.Call) -> ast.expr | None:
 def route_path(decorator: ast.Call) -> str | None:
     path_node = route_path_expression(decorator)
     return path_node.value if isinstance(path_node, ast.Constant) and isinstance(path_node.value, str) else None
+
+
+def module_alias(tree: ast.Module, name: str) -> ast.expr | None:
+    return _binding_expression(_unique_module_binding(tree, name), name)
+
+
+def names_pydantic_model(name: ScopedType) -> bool:
+    modules: dict[Path, ast.Module | None] = {}
+    pending = [name]
+    seen: set[str] = set()
+    while pending and len(seen) < _MAX_MODEL_ANCESTRY:
+        current = pending.pop()
+        key = f"{current.path}:{ast.dump(current.node)}"
+        if key in seen:
+            continue
+        seen.add(key)
+        if _is_pydantic_base(current.tree, current.node):
+            return True
+        pending.extend(_declared_as(current, modules))
+    return False
+
+
+def _declared_as(name: ScopedType, modules: dict[Path, ast.Module | None]) -> list[ScopedType]:
+    if (reference := _imported_reference(name.tree, name.node)) is not None:
+        target = _resolve_module_path(name.path, reference)
+        if target is None or (tree := _read_module(target, modules)) is None:
+            return []
+        return [ScopedType(target, tree, ast.Name(reference.symbol, ast.Load()))]
+    binding = _unique_module_binding(name.tree, name.node.id) if isinstance(name.node, ast.Name) else None
+    if not isinstance(binding, ast.ClassDef):
+        return []
+    return [
+        ScopedType(name.path, name.tree, base.value if isinstance(base, ast.Subscript) else base)
+        for base in binding.bases
+    ]
+
+
+def _is_pydantic_base(tree: ast.Module, node: ast.expr) -> bool:
+    match node:
+        case ast.Attribute(value=ast.Name(id=owner), attr=name):
+            binding = _unique_module_binding(tree, owner)
+            return (
+                name in _PYDANTIC_MODELS
+                and isinstance(binding, ast.Import)
+                and any(alias.name == "pydantic" and (alias.asname or alias.name) == owner for alias in binding.names)
+            )
+        case ast.Name():
+            reference = _imported_name_reference(tree, node)
+            return (
+                reference is not None
+                and reference.level == 0
+                and reference.module == "pydantic"
+                and reference.symbol in _PYDANTIC_MODELS
+            )
+        case _:
+            return False
 
 
 def _imported_reference(tree: ast.Module, node: ast.expr) -> _ImportedReference | None:

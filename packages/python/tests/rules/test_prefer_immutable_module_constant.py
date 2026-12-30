@@ -153,11 +153,11 @@ def test_runtime_immutable_mapping_remains_accepted() -> None:
     assert PreferImmutableModuleConstant().check(Path("service.py"), source) == []
 
 
-def test_rule_retains_warning_and_no_autofix_policy() -> None:
+def test_rule_is_an_error_with_a_safe_autofix() -> None:
     documentation = PreferImmutableModuleConstant.documentation
     assert documentation is not None
     assert documentation.default_level is Severity.ERROR
-    assert documentation.autofix is AutofixPolicy.NONE
+    assert documentation.autofix is AutofixPolicy.SAFE
 
 
 @illustrative_examples(PreferImmutableModuleConstant)

@@ -40,7 +40,20 @@ _AUTHORED_EXAMPLES = tuple(
 )
 
 _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
+    ("no-vague-suppression-description", "edit-story-reason"): Severity.WARNING,
+    ("no-unobserved-task-exception", "shielded-inline-coroutine"): Severity.WARNING,
     ("no-invalid-pydantic-bypass", "unchecked-mapping-payloads"): Severity.WARNING,
+    ("no-discarded-validation-result", "discarded-flag"): Severity.WARNING,
+    ("store-get-delegates-to-bulk-read", "duplicate-named-query"): Severity.WARNING,
+    ("no-repeated-structured-string-literal", "repeated-sql-across-modules"): Severity.WARNING,
+    ("no-repeated-structured-string-literal", "repeated-sql-with-other-spacing"): Severity.WARNING,
+    ("no-redeclared-shared-constant", "copied-regex"): Severity.WARNING,
+    ("require-total-enum-mapping", "str-keyed-refusals"): Severity.WARNING,
+    ("duplicate-module-helper", "copied-price-label"): Severity.WARNING,
+    ("prefer-injected-service", "constructs-contract-implementation"): Severity.WARNING,
+    ("no-raising-abc-method-without-abstractmethod", "stand-in-body"): Severity.WARNING,
+    ("prefer-nominal-route-parameter", "repeated-uuid-rendering"): Severity.WARNING,
+    ("store-get-delegates-to-bulk-read", "duplicate-insert"): Severity.WARNING,
     ("prefer-module-level-constant", "pattern-looked-up-in-loop"): Severity.WARNING,
     ("prefer-match-value-dispatch", "finite-format-partition"): Severity.WARNING,
     ("prefer-nominal-id-types", "established-string-domain"): Severity.WARNING,
@@ -51,6 +64,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-match-type-dispatch", "reuse-or-construct-normalization"): Severity.WARNING,
     ("prefer-match-type-dispatch", "single-optional-update-match"): Severity.WARNING,
     ("prefer-match-type-dispatch", "single-type-checks"): Severity.WARNING,
+    ("prefer-or-pattern", "separated-match-arms"): Severity.WARNING,
     ("prefer-str-enum", "compared-record-field"): Severity.WARNING,
     ("prefer-typed-settings-field", "enum-default-erased"): Severity.WARNING,
     ("prefer-typed-settings-field", "unbounded-model-measurement"): Severity.WARNING,
@@ -58,6 +72,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-typed-settings-field", "raw-dataclass-token-default"): Severity.WARNING,
     ("prefer-typed-settings-field", "function-lifetime-domain-missing"): Severity.WARNING,
     ("prefer-semantic-temporal-types", "numeric-settings-instant"): Severity.WARNING,
+    ("prefer-semantic-temporal-types", "constant-hides-its-unit"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "sdk-metadata-condition"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "http-header-coercion"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "opaque-get"): Severity.WARNING,
@@ -88,6 +103,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-collection-comprehension", "counting-accumulator-loop"): Severity.WARNING,
     ("prefer-defaultdict", "manual-frequency-counter"): Severity.WARNING,
     ("prefer-defaultdict", "set-grouping"): Severity.WARNING,
+    ("require-explicit-service-contract", "postgres-pool-without-contract"): Severity.WARNING,
 }
 
 _RENAMED_RULES = {

@@ -116,7 +116,7 @@ function annotation(node: Node): Node | null | undefined {
 }
 
 function contractType(source: SourceCode, type: Node | null | undefined, depth = MAX_PROVENANCE_DEPTH): boolean {
-  if (depth === 0 || type === undefined || type === null) return false;
+  if (depth === 0 || type == null) return false;
   if (type.type === "TSTypeAnnotation") return contractType(source, type.typeAnnotation, depth - 1);
   if (type.type === "TSIndexedAccessType") return contractType(source, type.objectType, depth - 1);
   // A generic SDK wrapper can project application-owned keys from its arguments.

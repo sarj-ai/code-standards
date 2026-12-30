@@ -3,14 +3,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import re
+import shlex
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, Literal
 from urllib.parse import unquote, urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, RootModel
 import yaml
 
 from sarj_standards.libs.diagnostics import Diagnostic, Location, Severity, SourceDocument
+from sarj_standards.libs.linting.kubernetes_context import POD_SPEC_PATHS
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
 
@@ -21,8 +23,25 @@ if TYPE_CHECKING:
 SecurityTool = Literal["zizmor", "checkov"]
 VERSIONS: Final[Mapping[SecurityTool, str]] = MappingProxyType({"zizmor": "1.33.1", "checkov": "3.4.16"})
 TOOLS: Final[tuple[SecurityTool, ...]] = ("zizmor", "checkov")
-TERRAFORM_CHECKS: Final = ("CKV_GCP_41", "CKV_GCP_95", "CKV_GCP_97")
-KUBERNETES_CHECKS: Final = ("CKV_K8S_10", "CKV_K8S_12", "CKV_K8S_13", "CKV_K8S_43")
+TERRAFORM_CHECKS: Final = ("CKV_GCP_114", "CKV_GCP_41", "CKV_GCP_95", "CKV_GCP_97")
+YAML_ONLY_CHECKS: Final = frozenset({"CKV_K8S_19", "CKV_K8S_25", "CKV_K8S_26", "CKV_K8S_155", "CKV_K8S_156", "CKV_K8S_158"})
+CHECKOV_ERROR_CHECKS: Final = YAML_ONLY_CHECKS | frozenset(
+    {"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_27", "CKV_K8S_39", "CKV_K8S_42", "CKV_K8S_49"}
+)
+_CHECKOV_HELP: Final = MappingProxyType(
+    {
+        "CKV_K8S_155": "Remove create, update, and patch access on admission webhook configurations, or restrict it to a dedicated cluster operator with a documented skip.",
+        "CKV_K8S_156": "Remove certificatesigningrequests/approval or signers approve access so workloads cannot mint arbitrary client certificates.",
+        "CKV_K8S_158": "Remove the escalate verb on roles and clusterroles and grant only the specific permissions the workload needs.",
+        "CKV_K8S_19": "Remove hostNetwork or set it to false and route traffic through pod networking and a Service.",
+        "CKV_K8S_25": "Drop ALL capabilities and add back only NET_BIND_SERVICE if the container needs a low port.",
+        "CKV_K8S_26": "Remove hostPort and route traffic to the pod through a Service.",
+        "CKV_K8S_42": "Bind the role to a dedicated ServiceAccount and assign it to the pods that need it.",
+    }
+)
+_POD_HARDENING_CHECKS: Final = frozenset({"CKV_K8S_20", "CKV_K8S_30", "CKV_K8S_31", "CKV_K8S_37"})
+_COMPLETE_POD_CHECKS: Final = _POD_HARDENING_CHECKS | {"CKV_K8S_10", "CKV_K8S_12", "CKV_K8S_13", "CKV_K8S_43"}
+KUBERNETES_CHECKS: Final = tuple(sorted(CHECKOV_ERROR_CHECKS | _COMPLETE_POD_CHECKS))
 CHECKOV_CHECKS: Final = frozenset((*TERRAFORM_CHECKS, *KUBERNETES_CHECKS))
 ZIZMOR_RULES: Final = frozenset(
     {
@@ -69,7 +88,9 @@ ZIZMOR_RULES: Final = frozenset(
         "use-trusted-publishing",
     }
 )
-ZIZMOR_ERROR_RULES: Final = frozenset({"artipacked", "github-app", "unpinned-uses"})
+ZIZMOR_ERROR_RULES: Final = frozenset(
+    {"artipacked", "excessive-permissions", "github-app", "template-injection", "unpinned-uses"}
+)
 ZIZMOR_ONLINE_ONLY: Final = frozenset(
     {"impostor-commit", "known-vulnerable-actions", "ref-confusion", "ref-version-mismatch", "stale-action-refs"}
 )
@@ -94,6 +115,60 @@ _CONTAINER_SPEC_PATHS: Final = MappingProxyType(
                 "StatefulSet",
             ),
             ("spec", "template", "spec"),
+        ),
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _RbacOperation:
+    api_groups: frozenset[str]
+    resources: frozenset[str]
+    verbs: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class _RbacEscalationSpec:
+    kinds: frozenset[str]
+    operations: tuple[_RbacOperation, ...]
+
+
+_RBAC_ESCALATION_CHECKS: Final[Mapping[str, _RbacEscalationSpec]] = MappingProxyType(
+    {
+        "CKV_K8S_155": _RbacEscalationSpec(
+            frozenset({"ClusterRole"}),
+            (
+                _RbacOperation(
+                    frozenset({"admissionregistration.k8s.io"}),
+                    frozenset({"mutatingwebhookconfigurations", "validatingwebhookconfigurations"}),
+                    frozenset({"create", "update", "patch"}),
+                ),
+            ),
+        ),
+        "CKV_K8S_156": _RbacEscalationSpec(
+            frozenset({"ClusterRole"}),
+            (
+                _RbacOperation(
+                    frozenset({"certificates.k8s.io"}),
+                    frozenset({"certificatesigningrequests/approval"}),
+                    frozenset({"update", "patch"}),
+                ),
+                _RbacOperation(
+                    frozenset({"certificates.k8s.io"}),
+                    frozenset({"signers"}),
+                    frozenset({"approve"}),
+                ),
+            ),
+        ),
+        "CKV_K8S_158": _RbacEscalationSpec(
+            frozenset({"Role", "ClusterRole"}),
+            (
+                _RbacOperation(
+                    frozenset({"rbac.authorization.k8s.io"}),
+                    frozenset({"roles", "clusterroles"}),
+                    frozenset({"escalate"}),
+                ),
+            ),
         ),
     }
 )
@@ -126,6 +201,7 @@ class _CheckovResults(_ProtocolModel):
 
 
 class _CheckovSummary(_ProtocolModel):
+    failed: NonNegativeInt
     checkov_version: str
     parsing_errors: int = Field(ge=0)
 
@@ -222,6 +298,14 @@ def command(name: SecurityTool, *, offline: bool = True) -> tuple[str, ...]:
         f"{name}=={VERSIONS[name]}",
         name,
     )
+
+
+def offline_probe(name: SecurityTool) -> tuple[str, ...]:
+    return (*command(name)[:-1], "python", "-c", "pass")
+
+
+def install_command(name: SecurityTool) -> str:
+    return shlex.join((*command(name, offline=False), "--version"))
 
 
 def select_inputs(
@@ -332,14 +416,12 @@ def parse_checkov(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
             if finding.check_id not in CHECKOV_CHECKS:
                 msg = "Checkov returned a check outside the managed selection"
                 raise ValueError(msg)
-            path = (
-                _contained_path(finding.file_abs_path, root)
-                if finding.file_abs_path is not None
-                else _contained_path(finding.file_path.removeprefix("/"), root)
-            )
+            path = _checkov_path(finding, root)
             if finding.file_line_range[1] < finding.file_line_range[0]:
                 msg = "Checkov returned a reversed line range"
                 raise ValueError(msg)
+            if report.check_type == "kubernetes" and _skip_kubernetes_finding(finding.check_id, path, finding.resource):
+                continue
             diagnostics.append(
                 _diagnostic(
                     "checkov",
@@ -352,9 +434,89 @@ def parse_checkov(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
                     deferred_digest=report.check_type == "kubernetes"
                     and finding.check_id == "CKV_K8S_43"
                     and _has_image_placeholder(path, finding.resource),
+                    error=finding.check_id in CHECKOV_ERROR_CHECKS,
                 )
             )
     return tuple(diagnostics)
+
+
+def _checkov_path(finding: _CheckovFinding, root: Path) -> Path:
+    raw = finding.file_abs_path if finding.file_abs_path is not None else finding.file_path.removeprefix("/")
+    return _contained_path(raw, root)
+
+
+def only_yaml_policy_failures(payload: str, *, root: Path) -> bool:
+    reports = _checkov_reports(payload)
+    return any(report.results.failed_checks for report in reports) and all(
+        report.check_type == "kubernetes"
+        and (finding.check_id in YAML_ONLY_CHECKS or _inherited_pod_settings(finding, root))
+        for report in reports
+        for finding in report.results.failed_checks
+    )
+
+
+def _inherited_pod_settings(finding: _CheckovFinding, root: Path) -> bool:
+    if finding.check_id not in _COMPLETE_POD_CHECKS:
+        return False
+    path = _checkov_path(finding, root)
+    first, last = finding.file_line_range
+    if first < 1 or last > len(_source(path).splitlines()):
+        return False
+    documents = tuple(_named_resources(path, finding.resource))
+    return bool(documents) and all(_is_container_patch(document) for document in documents)
+
+
+def _is_container_patch(document: Mapping[object, object]) -> bool:
+    api, kind = document.get("apiVersion"), document.get("kind")
+    metadata = document.get("metadata")
+    name = metadata.get("name") if is_object_mapping(metadata) else None
+    if (
+        not isinstance(api, str)
+        or not isinstance(kind, str)
+        or (api, kind) not in POD_SPEC_PATHS
+        or not isinstance(name, str)
+        or not name.strip()
+    ):
+        return False
+    spec = document
+    for key in POD_SPEC_PATHS[api, kind]:
+        child = spec.get(key)
+        if _has_merge_directive(spec) or not is_object_mapping(child):
+            return False
+        spec = child
+    containers = tuple(_containers(spec))
+    return (
+        bool(containers)
+        and not _has_merge_directive(spec)
+        and all(is_object_list(spec[key]) for key in ("containers", "initContainers") if key in spec)
+        and "securityContext" not in spec
+        and all(_inherits_container_settings(container) for container in containers)
+    )
+
+
+def _has_merge_directive(node: Mapping[object, object]) -> bool:
+    return "$patch" in node or "$retainKeys" in node
+
+
+def _inherits_container_settings(container: Mapping[object, object]) -> bool:
+    name = container.get("name")
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or "image" in container
+        or "resources" in container
+        or _has_merge_directive(container)
+    ):
+        return False
+    if "securityContext" not in container:
+        return True
+    context = container["securityContext"]
+    return (
+        is_object_mapping(context)
+        and bool(context)
+        and not _has_merge_directive(context)
+        and not {"allowPrivilegeEscalation", "capabilities", "seccompProfile"}.intersection(context)
+    )
 
 
 def _checkov_reports(payload: str) -> tuple[_CheckovReport, ...]:
@@ -375,6 +537,9 @@ def _checkov_reports(payload: str) -> tuple[_CheckovReport, ...]:
     for report in reports:
         if report.summary.checkov_version != VERSIONS["checkov"]:
             msg = "Checkov reported an unexpected version"
+            raise ValueError(msg)
+        if report.summary.failed != len(report.results.failed_checks):
+            msg = "Checkov returned an inconsistent failure count"
             raise ValueError(msg)
         if report.results.parsing_errors or report.summary.parsing_errors:
             msg = "Checkov could not parse all selected inputs"
@@ -409,6 +574,7 @@ def _diagnostic(
         tool,
         Location(path.relative_to(root.resolve()).as_posix(), position=position),
         rule_id=rule,
+        help=_CHECKOV_HELP.get(rule) if tool == "checkov" else None,
         notes=("Image digest validation is deferred until this template is rendered; scan the rendered artifact.",)
         if deferred_digest
         else (),
@@ -456,18 +622,42 @@ def _yaml_documents(
 
 
 def _has_image_placeholder(path: Path, resource: str) -> bool:
-    for document in _kubernetes_resources(_yaml_documents(_source(path))):
-        metadata = document.get("metadata")
-        if not is_object_mapping(metadata):
-            continue
-        identity = f"{document.get('kind')}.{metadata.get('namespace', 'default')}.{metadata.get('name')}"
-        if resource != identity:
-            continue
+    for document in _named_resources(path, resource):
         values = _container_images(document)
         return bool(values) and all(
             isinstance(image, str) and ("@" in image or _PLACEHOLDER.search(image) is not None) for image in values
         )
     return False
+
+
+def _skip_kubernetes_finding(check: str, path: Path, resource: str) -> bool:
+    if check == "CKV_K8S_19":
+        return not any(spec.get("hostNetwork") is True for spec in _pod_specs(path, resource))
+    if check == "CKV_K8S_25":
+        return not any(_adds_capability(container) for container in _linux_containers(path, resource))
+    if check == "CKV_K8S_26":
+        return not any(
+            _reserves_port(container) for spec in _pod_specs(path, resource) for container in _containers(spec)
+        )
+    if (rbac_spec := _RBAC_ESCALATION_CHECKS.get(check)) is not None:
+        return not _grants_rbac_escalation(rbac_spec, path, resource)
+    if check not in _COMPLETE_POD_CHECKS:
+        return False
+    documents = tuple(_named_resources(path, resource))
+    return bool(documents) and all(
+        all(image is None for image in _container_images(document))
+        or (check in _POD_HARDENING_CHECKS and str(document.get("apiVersion")).startswith("run.googleapis.com/"))
+        for document in documents
+    )
+
+
+def _named_resources(path: Path, resource: str) -> Iterable[dict[object, object]]:
+    for document in _kubernetes_resources(_yaml_documents(_source(path))):
+        metadata = document.get("metadata")
+        if not is_object_mapping(metadata):
+            continue
+        if resource == f"{document.get('kind')}.{metadata.get('namespace', 'default')}.{metadata.get('name')}":
+            yield document
 
 
 def _kubernetes_resources(
@@ -488,24 +678,101 @@ def _kubernetes_resources(
             yield document
 
 
+def _pod_specs(path: Path, resource: str) -> Iterable[dict[object, object]]:
+    for document in _named_resources(path, resource):
+        api = document.get("apiVersion")
+        kind = document.get("kind")
+        if not isinstance(api, str) or not isinstance(kind, str) or (api, kind) not in POD_SPEC_PATHS:
+            continue
+        yield _container_spec(document)
+
+
+def _linux_containers(path: Path, resource: str) -> Iterable[dict[object, object]]:
+    for spec in _pod_specs(path, resource):
+        pod_os = spec.get("os")
+        if is_object_mapping(pod_os) and pod_os.get("name") == "windows":
+            continue
+        yield from _containers(spec)
+
+
+def _adds_capability(container: Mapping[object, object]) -> bool:
+    context = container.get("securityContext")
+    capabilities = context.get("capabilities") if is_object_mapping(context) else None
+    added = capabilities.get("add") if is_object_mapping(capabilities) else None
+    return is_object_list(added) and any(
+        isinstance(name, str) and name not in {"NET_BIND_SERVICE", "SYS_ADMIN"} and not _PLACEHOLDER.search(name)
+        for name in added
+    )
+
+
+def _reserves_port(container: Mapping[object, object]) -> bool:
+    ports = container.get("ports")
+    if not is_object_list(ports):
+        return False
+    return any(is_object_mapping(port) and type(value := port.get("hostPort")) is int and value > 0 for port in ports)
+
+
+def _grants_rbac_escalation(spec: _RbacEscalationSpec, path: Path, resource: str) -> bool:
+    for document in _named_resources(path, resource):
+        kind = document.get("kind")
+        if document.get("apiVersion") != "rbac.authorization.k8s.io/v1" or not isinstance(kind, str) or kind not in spec.kinds:
+            continue
+        rules = document.get("rules")
+        if not is_object_list(rules):
+            continue
+        rule_mappings = tuple(rule for rule in rules if is_object_mapping(rule))
+        if all(any(_rbac_rule_allows(rule, operation) for rule in rule_mappings) for operation in spec.operations):
+            return True
+    return False
+
+
+def _rbac_rule_allows(rule: Mapping[object, object], operation: _RbacOperation) -> bool:
+    return (
+        _rbac_list_matches(rule.get("apiGroups"), operation.api_groups)
+        and _rbac_list_matches(rule.get("verbs"), operation.verbs)
+        and _rbac_resources_match(rule.get("resources"), operation.resources)
+    )
+
+
+def _rbac_list_matches(values: object, targets: frozenset[str]) -> bool:
+    return is_object_list(values) and any(
+        isinstance(value, str) and (value == "*" or value in targets) for value in values
+    )
+
+
+def _rbac_resources_match(values: object, targets: frozenset[str]) -> bool:
+    if not is_object_list(values):
+        return False
+    subresource_wildcards = frozenset(f"*/{target.split('/', 1)[1]}" for target in targets if "/" in target)
+    return any(
+        isinstance(value, str) and (value == "*" or value in targets or value in subresource_wildcards)
+        for value in values
+    )
+
+
 def _container_images(document: dict[object, object]) -> tuple[str | None, ...]:
+    return tuple(
+        image if isinstance(image, str) else None
+        for container in _containers(_container_spec(document))
+        for image in (container.get("image"),)
+    )
+
+
+def _container_spec(document: dict[object, object]) -> dict[object, object]:
     kind = document.get("kind")
     if not isinstance(kind, str) or kind not in _CONTAINER_SPEC_PATHS:
-        return ()
+        return {}
     spec: object = document
     for key in _CONTAINER_SPEC_PATHS[kind]:
         if not is_object_mapping(spec):
-            return ()
+            return {}
         spec = spec.get(key)
-    if not is_object_mapping(spec):
-        return ()
-    containers: list[object] = []
+    return spec if is_object_mapping(spec) else {}
+
+
+def _containers(spec: Mapping[object, object]) -> Iterable[dict[object, object]]:
     for key in ("containers", "initContainers"):
         values = spec.get(key)
         if is_object_list(values):
-            containers.extend(values)
-    return tuple(
-        image if isinstance(image, str) else None
-        for container in containers
-        for image in (container.get("image") if is_object_mapping(container) else None,)
-    )
+            for container in values:
+                yield container if is_object_mapping(container) else {}

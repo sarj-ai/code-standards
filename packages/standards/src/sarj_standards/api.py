@@ -1,20 +1,19 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
-import multiprocessing
 import os
 from pathlib import Path
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- latest updates execute a fixed uvx argv.
-import threading
+import sys
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Self, TypeGuard
-import weakref
+from typing import TYPE_CHECKING, Final, Literal, Protocol, TypeGuard, override
 
 from ._meta import __version__ as __version__
 from .libs.adoption import launcher
@@ -62,6 +61,7 @@ from .libs.diagnostics import (
     to_sarif as to_sarif,
     to_text as to_text,
 )
+from .libs.diagnostics.failure import failure_text
 from .libs.filesystem import is_link_like
 from .libs.linting.analysis import analyze as analyze_paths, baseline_alternates, report_from_tools
 from .libs.linting.complexity_baseline import ComplexityBaselineResolver
@@ -83,18 +83,24 @@ from .libs.typed_containers import is_object_list, is_object_mapping
 
 
 if TYPE_CHECKING:
-    from multiprocessing.connection import Connection
-    from multiprocessing.process import BaseProcess
-
     from .libs.adoption.manifest import Manifest, Profile
     from .libs.linting.embedded_sql import EmbeddedSQLPass
     from .libs.linting.runner import GroupedPaths
 
 
+type _AnalysisFailureKind = Literal[
+    "baseline-comparison-failure",
+    "baseline-failure",
+    "invalid-input",
+    "line-comparison-failure",
+    "stale-baseline-digest",
+]
+
 _INVALID_EXIT = 2
 _INTERRUPTED_EXIT = 130
 _NO_UPSTREAM_RULES = UpstreamRules()
-_REVISION_ANALYZERS = frozenset({"sarj-python-lint", "sarj-sql-lint", "sarj-iac-lint", "sarj-text-lint"})
+_PYTHON_ANALYZER: Final = "sarj-python-lint"
+_REVISION_ANALYZERS = frozenset({_PYTHON_ANALYZER, "sarj-sql-lint", "sarj-iac-lint", "sarj-text-lint"})
 _EXTERNAL_ENGINE_CAPABILITIES: Mapping[RuleEngine, str] = MappingProxyType(
     {RuleEngine.OXLINT: "typescript", RuleEngine.CHECKOV: "checkov", RuleEngine.ZIZMOR: "zizmor"}
 )
@@ -115,6 +121,7 @@ class Status(StrEnum):
 class AnalysisMode(StrEnum):
     POLICY = "policy"
     CORPUS = "corpus"
+    BASELINE = "baseline"
     OBSERVE = "observe"
     RAW = "raw"
 
@@ -309,6 +316,7 @@ class Standards:
         prepared_only: bool = False,
         python_type_check: bool = True,
         typescript: bool = True,
+        repository_wide: bool = True,
     ) -> AnalysisReport:
         try:
             normalized_paths = _path_inputs(paths) if paths is not None else None
@@ -331,6 +339,7 @@ class Standards:
             prepared_only=prepared_only,
             python_type_check=python_type_check,
             typescript=typescript,
+            repository_wide=repository_wide,
         )
 
     def _analyze(
@@ -352,6 +361,7 @@ class Standards:
         prepared_only: bool,
         python_type_check: bool,
         typescript: bool,
+        repository_wide: bool,
     ) -> AnalysisReport:
         try:
             analysis_jobs(jobs)
@@ -409,6 +419,13 @@ class Standards:
             return _failed_analysis(self.root, "invalid-input", str(exc))
 
         def native_analysis() -> tuple[ToolReport, ...]:
+            baseline_guards = (
+                normalized_mode is AnalysisMode.BASELINE
+                and adopted is not None
+                and adopted.terraform_guard_contracts is not None
+                and bool(selected_groups.iac)
+                and (rule_selection is None or "no-terraform-guard-blocks" in rule_selection.ids_for(RuleEngine.IAC))
+            )
             native = analyze_paths(
                 active_selected,
                 root=self.root,
@@ -417,38 +434,44 @@ class Standards:
                 rule_selection=rule_selection,
                 python_jobs=_native_python_workers(jobs),
                 staged=staged,
-                use_guard_contracts=normalized_mode in _POLICY_OR_OBSERVE_MODES,
+                use_guard_contracts=normalized_mode in _POLICY_OR_OBSERVE_MODES or baseline_guards,
                 module_summaries=adopted is not None and adopted.terraform_module_summaries,
             )
             if rule_selection is None:
                 native = _with_library_policy(
                     self.root, native, active_selected, selection_policy, python_paths=selected_groups.python
                 )
-            if rule_selection is None and normalized_mode is AnalysisMode.POLICY:
+            if repository_wide and rule_selection is None and normalized_mode is AnalysisMode.POLICY:
                 native = _with_repository_analysis(self.root, native, staged=staged, parallel=external and jobs > 1)
             prepared = _prepared_reports(self.root, adopted, prepared_devops, prepared_targets, trust=normalized_trust)
             return (*native.tools, *prepared)
 
-        base_analysis = _BaseAnalysis.start(
+        base_analysis = _BaseAnalysis(
             self.root,
             partial(
-                analyze_paths,
+                _analyze_revision,
                 root=self.root,
                 policy=selection_policy,
                 rule_selection=rule_selection,
                 use_guard_contracts=normalized_mode in _POLICY_OR_OBSERVE_MODES,
                 module_summaries=adopted is not None and adopted.terraform_module_summaries,
             ),
-            selected_groups.python,
             staged=staged,
-            parallel=jobs > 1,
-            baselined=bool(baseline_budget.counts),
-        ).report
+        )
 
         coverage = _selection_coverage(
             self.root, selected, active_selected, selected_groups, rule_selection, upstream_rules=upstream_rules
         )
         coverage.extend(_prepared_coverage(adopted, prepared_devops))
+        coverage.extend(
+            _skipped_repository_policy(
+                self.root,
+                paths,
+                repository_wide=repository_wide,
+                mode=normalized_mode,
+                rule_selection=rule_selection,
+            )
+        )
         if not external:
             combined = report_from_tools(self.root, native_analysis())
             changed_scope = _analysis_changed_scope(
@@ -460,12 +483,18 @@ class Standards:
             return _validated_initial_import(
                 _with_coverage(
                     _with_stale_baseline(
-                        _without_baselined_diagnostics(
-                            combined,
-                            baseline_budget.counts,
-                            changed_scope=changed_scope,
-                            provenance=baseline_budget.provenance,
-                            base_analysis=base_analysis,
+                        _with_failed_comparison(
+                            _without_baselined_diagnostics(
+                                combined,
+                                baseline_budget.counts,
+                                changed_scope=changed_scope,
+                                provenance=baseline_budget.provenance,
+                                base_analysis=base_analysis,
+                            ),
+                            baseline_budget,
+                            changed_scope,
+                            paths=paths,
+                            staged=staged,
                         ),
                         baseline_budget,
                         adopted,
@@ -506,7 +535,7 @@ class Standards:
                 parallel=staged and jobs > 1,
             )
 
-        combined = _grouped_analysis(
+        combined = _finalize_external_analysis(
             self.root,
             native_analysis,
             external_analysis,
@@ -519,35 +548,37 @@ class Standards:
             ),
             policy=selection_policy,
             repository=_staged_repository_group(
-                self.root, staged=staged, jobs=jobs, mode=normalized_mode, rule_selection=rule_selection
+                self.root,
+                staged=staged,
+                jobs=jobs,
+                mode=normalized_mode,
+                rule_selection=rule_selection,
+                repository_wide=repository_wide,
             ),
-        )
-        changed_scope = _analysis_changed_scope(
-            self.root,
-            combined,
-            baseline_budget,
-            staged=staged,
-            shell_format=paths is None and not staged,
-            trusted=normalized_trust is TrustMode.TRUSTED,
-            sources=active_selected,
-        )
-        combined = _with_shell_format_severity(combined, paths=paths, staged=staged, changed_scope=changed_scope)
-        combined = _with_warning_severity(
-            combined,
-            _warning_rule_keys(normalized_mode, rule_selection)
-            if normalized_mode in _POLICY_OR_OBSERVE_MODES
-            else frozenset(),
+            mode=normalized_mode,
+            rule_selection=rule_selection,
             upstream_rules=upstream_rules,
+            paths=paths,
+            staged=staged,
+            trusted=normalized_trust is TrustMode.TRUSTED,
+            budget=baseline_budget,
+            sources=active_selected,
         )
         return _validated_initial_import(
             _with_coverage(
                 _with_stale_baseline(
-                    _without_baselined_diagnostics(
-                        combined,
-                        baseline_budget.counts,
-                        changed_scope=changed_scope,
-                        provenance=baseline_budget.provenance,
-                        base_analysis=base_analysis,
+                    _with_failed_comparison(
+                        _without_baselined_diagnostics(
+                            combined.report,
+                            baseline_budget.counts,
+                            changed_scope=combined.scope,
+                            provenance=baseline_budget.provenance,
+                            base_analysis=base_analysis,
+                        ),
+                        baseline_budget,
+                        combined.scope,
+                        paths=paths,
+                        staged=staged,
                     ),
                     baseline_budget,
                     adopted,
@@ -556,7 +587,7 @@ class Standards:
             ),
             import_context,
             staged=staged,
-            changed_scope=changed_scope,
+            changed_scope=combined.scope,
         )
 
     def run(
@@ -839,7 +870,7 @@ def _prepared_reports(
     receipts: Sequence[Path],
     targets: Sequence[str],
     *,
-    trust: TrustMode = TrustMode.SAFE,
+    trust: TrustMode,
 ) -> tuple[ToolReport, ...]:
     if not receipts and not targets:
         return ()
@@ -865,9 +896,9 @@ def _prepared_coverage(adopted: Manifest | None, receipts: Sequence[Path]) -> tu
 def _with_stale_baseline(
     report: AnalysisReport, budget: diagnostic_baseline.Budget, adopted: Manifest | None
 ) -> AnalysisReport:
-    if adopted is None or (expected := diagnostic_baseline.newer_catalog_digest(budget)) is None:
+    if adopted is None or not diagnostic_baseline.has_stale_catalog_digest(budget, report.root):
         return report
-    problem = diagnostic_baseline.STALE_DIGEST.format(expected=expected, name=adopted.diagnostic_baseline)
+    problem = diagnostic_baseline.STALE_DIGEST.format(name=adopted.diagnostic_baseline)
     return report_from_tools(
         report.root,
         (*report.tools, *_failed_analysis(report.root, "stale-baseline-digest", problem).tools),
@@ -875,7 +906,7 @@ def _with_stale_baseline(
     )
 
 
-def _failed_analysis(root: Path, kind: str, message: str) -> AnalysisReport:
+def _failed_analysis(root: Path, kind: _AnalysisFailureKind, message: str) -> AnalysisReport:
     issue = ExecutionIssue("sarj-standards", kind, message)
     tool = ToolReport("sarj-standards", Completion.FAILED, issues=(issue,))
     return AnalysisReport(root, Completion.FAILED, Conclusion.INCONCLUSIVE, (tool,))
@@ -904,6 +935,49 @@ def _validated_initial_import(
     )
 
 
+def _compared_findings(
+    report: AnalysisReport, budget: diagnostic_baseline.Budget, *, shell_format: bool
+) -> Iterator[Diagnostic]:
+    return (
+        item
+        for item in report.diagnostics
+        if (budget.counts and diagnostic_baseline.is_baselineable(item))
+        or (item.source == "shfmt" and item.rule_id == "format" and (shell_format or item.location.region is not None))
+    )
+
+
+def _with_failed_comparison(
+    report: AnalysisReport,
+    budget: diagnostic_baseline.Budget,
+    changed_scope: diagnostic_baseline.ChangedLineScope | None,
+    *,
+    paths: Sequence[str] | None,
+    staged: bool,
+) -> AnalysisReport:
+    compared = _compared_findings(report, budget, shell_format=paths is None and not staged)
+    if (
+        not isinstance(changed_scope, diagnostic_baseline.UnavailableChangedLines)
+        or initial_import.locks_index()
+        or all(item.severity is not Severity.ERROR for item in compared)
+    ):
+        return report
+    kind: _AnalysisFailureKind = "baseline-comparison-failure" if budget.counts else "line-comparison-failure"
+    effect = (
+        "no accepted finding was recognized" if budget.counts else "shell formatting of unchanged lines is an error too"
+    )
+    problem = (
+        f"could not read which lines changed ({changed_scope.reason}), so every line counted as changed and {effect}"
+    )
+    return report_from_tools(
+        report.root,
+        (*report.tools, *_failed_analysis(report.root, kind, problem).tools),
+        coverage=report.coverage,
+    )
+
+
+_EARLY_CHANGED_SCOPE_LIMIT: Final = 16
+
+
 def _analysis_changed_scope(
     root: Path,
     report: AnalysisReport,
@@ -913,20 +987,40 @@ def _analysis_changed_scope(
     shell_format: bool = False,
     trusted: bool = False,
     sources: Sequence[str] = (),
+    precomputed: diagnostic_baseline.ChangedLineScope | None = None,
+    precomputed_paths: frozenset[str] = frozenset(),
+    precomputed_format_checked: bool = False,
+    precomputed_all_changed: frozenset[str] | None = None,
+    precomputed_renamed: bool = False,
 ) -> diagnostic_baseline.ChangedLineScope | None:
-    paths = frozenset(
-        item.location.path
-        for item in report.diagnostics
-        if (budget.counts and diagnostic_baseline.is_baselineable(item))
-        or (item.source == "shfmt" and item.rule_id == "format" and (shell_format or item.location.region is not None))
-    )
+    paths = frozenset(item.location.path for item in _compared_findings(report, budget, shell_format=shell_format))
     if not paths:
         return None
     proved = trusted and bool(budget.counts)
+    if isinstance(precomputed, diagnostic_baseline.KnownChangedLines):
+        if precomputed_renamed:
+            return _reuse_precomputed_scope(
+                root,
+                precomputed,
+                paths=precomputed.paths,
+                precomputed_paths=precomputed.paths,
+                staged=staged,
+                need_format_check=proved and not precomputed_format_checked and bool(precomputed.paths),
+            )
+        relevant = paths if precomputed_all_changed is None else (paths & precomputed_all_changed)
+        if relevant.issubset(precomputed_paths):
+            return _reuse_precomputed_scope(
+                root,
+                precomputed,
+                paths=relevant,
+                precomputed_paths=precomputed_paths,
+                staged=staged,
+                need_format_check=proved and not precomputed_format_checked and bool(relevant),
+            )
     overlap = proved and staged and not initial_import.locks_index()
     reported = paths.intersection(Path(source).relative_to(root).as_posix() for source in sources if overlap)
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="format-proof") as worker:
-        early = worker.submit(_format_only_paths, root, reported, staged=staged)
+        early = worker.submit(copy_context().run, _format_only_paths, root, reported, staged=staged)
         scope = diagnostic_baseline.changed_line_scope(root, staged=staged, paths=paths)
         if proved and isinstance(scope, diagnostic_baseline.KnownChangedLines):
             equivalent = (
@@ -934,6 +1028,33 @@ def _analysis_changed_scope(
             )
             scope = replace(scope, paths=scope.paths - equivalent)
     return scope
+
+
+def _reuse_precomputed_scope(
+    root: Path,
+    precomputed: diagnostic_baseline.KnownChangedLines,
+    *,
+    paths: frozenset[str],
+    precomputed_paths: frozenset[str],
+    staged: bool,
+    need_format_check: bool,
+) -> diagnostic_baseline.KnownChangedLines:
+    scope = precomputed if paths == precomputed_paths else _narrow_changed_scope(precomputed, paths)
+    if need_format_check:
+        return replace(scope, paths=scope.paths - _format_only_paths(root, scope.paths, staged=staged))
+    return scope
+
+
+def _narrow_changed_scope(
+    scope: diagnostic_baseline.KnownChangedLines,
+    paths: frozenset[str],
+) -> diagnostic_baseline.KnownChangedLines:
+    return diagnostic_baseline.KnownChangedLines(
+        paths=scope.paths & paths,
+        lines={path: value for path, value in scope.lines.items() if path in paths},
+        identical_renames=scope.identical_renames & paths,
+        cuts={path: value for path, value in scope.cuts.items() if path in paths},
+    )
 
 
 def _format_only_paths(root: Path, paths: frozenset[str], *, staged: bool) -> frozenset[str]:
@@ -979,93 +1100,97 @@ def _with_shell_format_severity(
     return report_from_tools(report.root, tools, coverage=report.coverage)
 
 
-def _revision_report(analysis: Callable[..., AnalysisReport], root: Path, blobs: Mapping[str, bytes]) -> AnalysisReport:
-    return analysis(sorted(blobs), revision={(root / path).resolve(): raw for path, raw in blobs.items()})
+class _TreeAnalysis(Protocol):
+    def __call__(
+        self,
+        paths: Sequence[str],
+        /,
+        *,
+        revision: Mapping[Path, bytes],
+        python_rules: frozenset[RuleId],
+        root: Path = ...,
+    ) -> AnalysisReport: ...
 
 
-def _send_revision_report(
-    sender: Connection, analysis: Callable[..., AnalysisReport], root: Path, blobs: Mapping[str, bytes]
-) -> None:
-    sender.send(_revision_report(analysis, root, blobs))
-
-
-def _drain(receiver: Connection, received: Future[object]) -> None:
-    receive: Callable[[], object] = receiver.recv
-    try:
-        received.set_result(receive())
-    except BaseException as exc:  # ruff: ignore[catch-exception-or-base-exception] -- take() re-raises every receive failure, as an inline recv would.
-        received.set_exception(exc)
-    finally:
-        receiver.close()
-
-
-@dataclass(frozen=True, slots=True, weakref_slot=True)
-class _Speculation:
-    blobs: Mapping[str, bytes]
-    process: BaseProcess
-    receive: Callable[[], object]
-
-    @classmethod
-    def start(cls, root: Path, analysis: Callable[..., AnalysisReport], blobs: Mapping[str, bytes]) -> Self:
-        context = multiprocessing.get_context("spawn")
-        receiver, sender = context.Pipe(duplex=False)
-        process = context.Process(target=_send_revision_report, args=(sender, analysis, root, blobs), daemon=True)
-        process.start()
-        sender.close()
-        received: Future[object] = Future()
-        speculation = cls(blobs, process, received.result)
-        weakref.finalize(speculation, process.terminate)
-        threading.Thread(target=_drain, args=(receiver, received), daemon=True).start()
-        return speculation
-
-    def take(self, blobs: Mapping[str, bytes]) -> AnalysisReport | None:
-        try:
-            report = self.receive() if blobs == self.blobs else None
-        except EOFError:
-            return None
-        finally:
-            self.process.terminate()
-        return report if isinstance(report, AnalysisReport) else None
-
-
-def _differs(path: Path, base: bytes) -> bool:
-    try:
-        return path.read_bytes() != base
-    except OSError:
-        return True
+def _analyze_revision(
+    paths: Sequence[str],
+    /,
+    *,
+    root: Path,
+    policy: Policy,
+    rule_selection: RuleSelection | None,
+    use_guard_contracts: bool,
+    module_summaries: bool,
+    revision: Mapping[Path, bytes],
+    python_rules: frozenset[RuleId],
+) -> AnalysisReport:
+    return analyze_paths(
+        paths,
+        root=root,
+        policy=replace(policy, root=root),
+        rule_selection=rule_selection,
+        use_guard_contracts=use_guard_contracts,
+        module_summaries=module_summaries,
+        revision=revision,
+        python_rules=python_rules,
+    )
 
 
 @dataclass(frozen=True, slots=True)
 class _BaseAnalysis:
     root: Path
-    analysis: Callable[..., AnalysisReport]
+    analysis: _TreeAnalysis
     staged: bool
-    speculation: _Speculation | None
 
-    @classmethod
-    def start(
-        cls,
-        root: Path,
-        analysis: Callable[..., AnalysisReport],
-        python_files: Sequence[str],
-        *,
-        staged: bool,
-        parallel: bool,
-        baselined: bool,
-    ) -> Self:
-        relative = (Path(path).relative_to(root) for path in python_files)
-        sources = sorted(path.as_posix() for path in relative if "tests" not in path.parts)
-        blobs = diagnostic_baseline.base_sources(root, sources, staged=staged) if parallel and baselined else {}
-        changed_selection = staged or all(_differs(root / path, raw) for path, raw in blobs.items())
-        speculation = _Speculation.start(root, analysis, blobs) if blobs and changed_selection else None
-        return cls(root, analysis, staged, speculation)
-
-    def report(self, files: frozenset[str]) -> AnalysisReport | None:
+    def report(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None:
         blobs = diagnostic_baseline.base_sources(self.root, sorted(files), staged=self.staged)
         if not blobs:
             return None
-        speculated = self.speculation.take(blobs) if self.speculation is not None else None
-        return speculated if speculated is not None else _revision_report(self.analysis, self.root, blobs)
+        revision = {(self.root / path).resolve(): raw for path, raw in blobs.items()}
+        return self.analysis(sorted(blobs), revision=revision, python_rules=python_rules)
+
+    def report_with_base_imports(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None:
+        if self.staged:
+            return None
+        from .libs.diagnostics.base_tree import (  # ruff: ignore[import-outside-top-level] -- only an error the base seems to have needs the whole base.
+            base_tree,
+        )
+
+        try:
+            with base_tree(self.root) as tree:
+                report = self.analysis(sorted(files), root=tree, revision={}, python_rules=python_rules)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            problem = str(error)
+        else:
+            if report.completion is Completion.COMPLETE:
+                return report
+            problem = "its analysis did not complete"
+        sys.stderr.write(
+            f"code-standards: did not check whether other changed files cause errors in {', '.join(sorted(files))}: "
+            f"could not use the base commit ({problem})\n"
+        )
+        return None
+
+
+class _BaseReports(Protocol):
+    def report(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None: ...
+
+    def report_with_base_imports(
+        self, files: frozenset[str], python_rules: frozenset[RuleId]
+    ) -> AnalysisReport | None: ...
+
+
+class _NoBaseReports(_BaseReports):
+    @override
+    def report(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None:
+        return None
+
+    @override
+    def report_with_base_imports(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None:
+        return None
+
+
+_NO_BASE_REPORTS: Final = _NoBaseReports()
 
 
 def _without_baselined_diagnostics(
@@ -1074,38 +1199,35 @@ def _without_baselined_diagnostics(
     *,
     changed_scope: diagnostic_baseline.ChangedLineScope | None = None,
     provenance: diagnostic_baseline.Provenance | None = None,
-    base_analysis: Callable[[frozenset[str]], AnalysisReport | None] | None = None,
+    base_analysis: _BaseReports = _NO_BASE_REPORTS,
 ) -> AnalysisReport:
     if not counts:
         return report
-    remaining = dict(counts)
     compatibility = ComplexityBaselineResolver(report.root, provenance) if provenance is not None else None
     existing = (
         _base_findings(report, counts, changed_scope, base_analysis)
-        if base_analysis is not None and isinstance(changed_scope, diagnostic_baseline.KnownChangedLines)
+        if isinstance(changed_scope, diagnostic_baseline.KnownChangedLines)
         else Counter[str]()
     )
 
+    findings = _acceptable_findings(report, changed_scope)
+    earlier = _positions_at_base(findings, existing)
+
+    def own_rows(diagnostic: Diagnostic) -> Iterator[str]:
+        if diagnostic.fingerprint is not None:
+            yield diagnostic.fingerprint
+        if compatibility is not None and (row := compatibility.resolve(diagnostic)) is not None:
+            yield row
+
+    accepted = earlier | diagnostic_baseline.accepted_positions(
+        findings, counts, earlier=earlier, own_rows=own_rows, alternates=baseline_alternates
+    )
+    hidden = Counter(id(findings[position]) for position in accepted)
+
     def active(diagnostic: Diagnostic) -> bool:
-        if not diagnostic_baseline.is_baselineable(diagnostic):
+        if hidden[id(diagnostic)] < 1:
             return True
-        if diagnostic_baseline.touches_changed_lines(diagnostic, changed_scope):
-            return True
-        fingerprint = diagnostic.fingerprint
-        at_base = fingerprint is not None and existing[fingerprint] > 0
-        if fingerprint is not None and at_base:
-            existing[fingerprint] -= 1
-        budget = 0 if fingerprint is None else remaining.get(fingerprint, 0)
-        if budget < 1:
-            alternate = next((value for value in baseline_alternates(diagnostic) if remaining.get(value, 0) > 0), None)
-            if alternate is not None:
-                fingerprint, budget = alternate, remaining[alternate]
-        if budget < 1 and compatibility is not None:
-            fingerprint = compatibility.resolve(diagnostic)
-            budget = 0 if fingerprint is None else remaining.get(fingerprint, 0)
-        if budget < 1 or fingerprint is None:
-            return not at_base
-        remaining[fingerprint] = budget - 1
+        hidden[id(diagnostic)] -= 1
         return False
 
     def filter_tool(item: ToolReport) -> ToolReport:
@@ -1124,26 +1246,74 @@ def _without_baselined_diagnostics(
     return report_from_tools(report.root, tools, coverage=report.coverage)
 
 
+def _acceptable_findings(
+    report: AnalysisReport, changed_scope: diagnostic_baseline.ChangedLineScope | None
+) -> tuple[Diagnostic, ...]:
+    return tuple(
+        item
+        for tool in report.tools
+        if not tool.policy_failed
+        for item in tool.diagnostics
+        if diagnostic_baseline.is_baselineable(item)
+        and not diagnostic_baseline.touches_changed_lines(item, changed_scope)
+    )
+
+
+def _positions_at_base(findings: Sequence[Diagnostic], existing: Counter[str]) -> frozenset[int]:
+    unmatched = existing.copy()
+    positions: set[int] = set()
+    for position, item in enumerate(findings):
+        if item.fingerprint is not None and unmatched[item.fingerprint] > 0:
+            unmatched[item.fingerprint] -= 1
+            positions.add(position)
+    return frozenset(positions)
+
+
 def _base_findings(
     report: AnalysisReport,
     counts: Mapping[str, int],
     changed_scope: diagnostic_baseline.KnownChangedLines,
-    base_analysis: Callable[[frozenset[str]], AnalysisReport | None],
+    base_analysis: _BaseReports,
 ) -> Counter[str]:
-    untouched = _native_findings(
-        report,
-        lambda item: (
+    def is_untouched(item: Diagnostic) -> bool:
+        return (
             item.location.path in changed_scope.paths
             and diagnostic_baseline.is_baselineable(item)
             and not diagnostic_baseline.touches_changed_lines(item, changed_scope)
-        ),
+        )
+
+    def unaccepted(findings: Counter[tuple[str, str]]) -> Iterator[tuple[str, str]]:
+        return (key for key, count in findings.items() if count > counts.get(key[1], 0))
+
+    compared = frozenset(unaccepted(_native_findings(report, is_untouched)))
+    paths = frozenset(path for path, _ in compared)
+    python_rules = _python_rules_of(report, compared)
+    found = (
+        _complete_findings(base_analysis.report(paths, python_rules), paths) if paths else Counter[tuple[str, str]]()
     )
-    paths = frozenset(path for (path, fingerprint), count in untouched.items() if count > counts.get(fingerprint, 0))
-    base = base_analysis(paths) if paths else None
-    if base is None or base.completion is not Completion.COMPLETE:
-        return Counter()
-    found = _native_findings(base, lambda item: item.location.path in paths)
+    errors = _native_findings(report, lambda item: item.severity is Severity.ERROR and is_untouched(item))
+    if excused := frozenset(key[0] for key in unaccepted(errors) if found[key]):
+        with_base_imports = base_analysis.report_with_base_imports(excused, python_rules)
+        if with_base_imports is not None:
+            kept = Counter({key: count for key, count in found.items() if key[0] not in excused})
+            found = kept + (found & _complete_findings(with_base_imports, excused))
     return Counter({fingerprint: count for (_, fingerprint), count in found.items()})
+
+
+def _python_rules_of(report: AnalysisReport, findings: frozenset[tuple[str, str]]) -> frozenset[RuleId]:
+    return frozenset(
+        RuleId(item.rule_id)
+        for tool in report.tools
+        if tool.name == _PYTHON_ANALYZER
+        for item in tool.diagnostics
+        if item.rule_id is not None and (item.location.path, item.fingerprint) in findings
+    )
+
+
+def _complete_findings(report: AnalysisReport | None, paths: frozenset[str]) -> Counter[tuple[str, str]]:
+    if report is None or report.completion is not Completion.COMPLETE:
+        return Counter()
+    return _native_findings(report, lambda item: item.location.path in paths)
 
 
 def _native_findings(report: AnalysisReport, selected: Callable[[Diagnostic], bool]) -> Counter[tuple[str, str]]:
@@ -1193,13 +1363,184 @@ def _with_tracked_terraform_tests(root: Path, selected: Sequence[str]) -> list[s
 def _selection_policy(root: Path, adopted: Manifest | None, normalized_mode: AnalysisMode) -> Policy:
     return (
         Policy.corpus_from_manifest(root, adopted)
-        if normalized_mode is AnalysisMode.CORPUS
+        if normalized_mode in {AnalysisMode.CORPUS, AnalysisMode.BASELINE}
         else (
             Policy.observe_from_manifest(root, adopted)
             if normalized_mode is AnalysisMode.OBSERVE
             else Policy.from_manifest(root, adopted)
         )
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _FinalizedExternal:
+    report: AnalysisReport
+    scope: diagnostic_baseline.ChangedLineScope | None
+
+
+@dataclass(frozen=True, slots=True)
+class _TailPrepResult:
+    combined: AnalysisReport
+    precomputed_staged: diagnostic_baseline.PrecomputedStagedScope | None
+    warnings: frozenset[RuleSelector]
+
+
+def _finalize_external_analysis(
+    root: Path,
+    native: Callable[[], tuple[ToolReport, ...]],
+    external: Callable[[], tuple[ToolReport, ...]],
+    *,
+    jobs: int,
+    sql_pass: EmbeddedSQLPass,
+    policy: Policy,
+    repository: Callable[[], tuple[ToolReport, ...]] | None,
+    mode: AnalysisMode,
+    rule_selection: RuleSelection | None,
+    upstream_rules: UpstreamRules,
+    paths: Sequence[str] | None,
+    staged: bool,
+    trusted: bool,
+    budget: diagnostic_baseline.Budget,
+    sources: Sequence[str],
+) -> _FinalizedExternal:
+    want_warnings = mode in _POLICY_OR_OBSERVE_MODES
+    can_precompute_scope = staged and jobs > 1 and bool(budget.counts) and not initial_import.locks_index()
+    candidate_paths: frozenset[str] = (
+        _staged_scope_candidates(root, sources, budget, staged=staged) if can_precompute_scope else frozenset()
+    )
+    precompute_format_only = trusted and len(candidate_paths) == 1
+    result = _run_with_tail_prep(
+        root,
+        native,
+        external,
+        jobs=jobs,
+        sql_pass=sql_pass,
+        policy=policy,
+        repository=repository,
+        mode=mode,
+        rule_selection=rule_selection,
+        want_warnings=want_warnings,
+        can_precompute_scope=can_precompute_scope,
+        candidate_paths=candidate_paths,
+        precompute_format_only=precompute_format_only,
+    )
+    precomputed_staged = result.precomputed_staged
+    changed_scope = _analysis_changed_scope(
+        root,
+        result.combined,
+        budget,
+        staged=staged,
+        shell_format=paths is None and not staged,
+        trusted=trusted,
+        sources=sources,
+        precomputed=None if precomputed_staged is None else precomputed_staged.scope,
+        precomputed_paths=candidate_paths,
+        precomputed_format_checked=precompute_format_only
+        and (precomputed_staged is None or not precomputed_staged.renamed),
+        precomputed_all_changed=None if precomputed_staged is None else precomputed_staged.all_changed_paths,
+        precomputed_renamed=False if precomputed_staged is None else precomputed_staged.renamed,
+    )
+    combined = _with_shell_format_severity(result.combined, paths=paths, staged=staged, changed_scope=changed_scope)
+    combined = _with_warning_severity(combined, result.warnings, upstream_rules=upstream_rules)
+    return _FinalizedExternal(combined, changed_scope)
+
+
+def _run_with_tail_prep(
+    root: Path,
+    native: Callable[[], tuple[ToolReport, ...]],
+    external: Callable[[], tuple[ToolReport, ...]],
+    *,
+    jobs: int,
+    sql_pass: EmbeddedSQLPass,
+    policy: Policy,
+    repository: Callable[[], tuple[ToolReport, ...]] | None,
+    mode: AnalysisMode,
+    rule_selection: RuleSelection | None,
+    want_warnings: bool,
+    can_precompute_scope: bool,
+    candidate_paths: frozenset[str],
+    precompute_format_only: bool,
+) -> _TailPrepResult:
+    empty_warnings: frozenset[RuleSelector] = frozenset()
+    if jobs <= 1 or (not want_warnings and not can_precompute_scope):
+        combined = _grouped_analysis(
+            root, native, external, jobs=jobs, sql_pass=sql_pass, policy=policy, repository=repository
+        )
+        warnings = _warning_rule_keys(mode, rule_selection) if want_warnings else empty_warnings
+        return _TailPrepResult(combined, None, warnings)
+    from .libs.linting.process import (  # ruff: ignore[import-outside-top-level] -- only parallel external analysis overlaps tail metadata queries.
+        current_cancellation,
+        initialize_process_cancellation,
+    )
+
+    with ThreadPoolExecutor(
+        max_workers=2,
+        thread_name_prefix="tail-prep",
+        initializer=initialize_process_cancellation,
+        initargs=(current_cancellation(),),
+    ) as prep_pool:
+        early_warnings = (
+            prep_pool.submit(copy_context().run, _warning_rule_keys, mode, rule_selection) if want_warnings else None
+        )
+        early_scope = (
+            prep_pool.submit(
+                copy_context().run,
+                _prepare_staged_scope,
+                root,
+                candidate_paths,
+                precompute_format_only=precompute_format_only,
+            )
+            if can_precompute_scope
+            else None
+        )
+        combined = _grouped_analysis(
+            root, native, external, jobs=jobs, sql_pass=sql_pass, policy=policy, repository=repository
+        )
+        return _TailPrepResult(
+            combined,
+            early_scope.result() if early_scope is not None else None,
+            early_warnings.result() if early_warnings is not None else empty_warnings,
+        )
+
+
+def _prepare_staged_scope(
+    root: Path,
+    candidate_paths: frozenset[str],
+    *,
+    precompute_format_only: bool,
+) -> diagnostic_baseline.PrecomputedStagedScope:
+    from .libs.linting.process import wait_for_fixes  # ruff: ignore[import-outside-top-level] -- only parallel external analysis overlaps tail metadata queries.
+
+    wait_for_fixes()
+    pre = diagnostic_baseline.precompute_staged_changed_scope(root, candidate_paths)
+    if (
+        precompute_format_only
+        and not pre.renamed
+        and isinstance(pre.scope, diagnostic_baseline.KnownChangedLines)
+        and pre.scope.paths
+    ):
+        equivalent = _format_only_paths(root, pre.scope.paths, staged=True)
+        return replace(pre, scope=replace(pre.scope, paths=pre.scope.paths - equivalent))
+    return pre
+
+
+def _staged_scope_candidates(
+    root: Path,
+    sources: Sequence[str],
+    budget: diagnostic_baseline.Budget,
+    *,
+    staged: bool,
+) -> frozenset[str]:
+    if (
+        not staged
+        or not budget.counts
+        or not budget.paths
+        or initial_import.locks_index()
+        or len(sources) > _EARLY_CHANGED_SCOPE_LIMIT
+    ):
+        return frozenset()
+    relatives = (Path(source).relative_to(root).as_posix() for source in sources)
+    return budget.paths.intersection(relatives)
 
 
 def _grouped_analysis(
@@ -1210,13 +1551,18 @@ def _grouped_analysis(
     jobs: int,
     sql_pass: EmbeddedSQLPass,
     policy: Policy,
-    repository: Callable[[], tuple[ToolReport, ...]] | None = None,
+    repository: Callable[[], tuple[ToolReport, ...]] | None,
 ) -> AnalysisReport:
+    from .libs.linting import repository_process  # ruff: ignore[import-outside-top-level] -- only grouped analysis hands early results to its workers.
+    from .libs.linting.process import wait_for_fixes  # ruff: ignore[import-outside-top-level] -- only grouped analysis can overlap safe fixes.
+
     def external_then_sql() -> tuple[ToolReport, ...]:
         reports = external()
+        wait_for_fixes()
         sql_pass.run()
         return reports
 
+    native = repository_process.with_started_checks(native)
     tools = analyze_groups(root, native, external_then_sql, jobs=jobs, repository=repository)
     return sql_pass.merge(report_from_tools(root, tools), policy=policy)
 
@@ -1328,15 +1674,21 @@ def _with_library_policy(
     try:
         policy = _filter_tool_report(_policy_report(root, active_selected, python_paths=python_paths), selection_policy)
     except (OSError, TypeError, ValueError, ManifestPolicyError) as exc:
-        issue = ExecutionIssue("sarj-library-policy", "policy-failure", f"{type(exc).__name__}: {exc}")
+        issue = ExecutionIssue("sarj-library-policy", "policy-failure", failure_text(exc))
         policy = ToolReport("sarj-library-policy", Completion.FAILED, issues=(issue,))
     return report_from_tools(root, (*native.tools, policy), coverage=native.coverage)
 
 
 def _staged_repository_group(
-    root: Path, *, staged: bool, jobs: int, mode: AnalysisMode, rule_selection: RuleSelection | None
+    root: Path,
+    *,
+    staged: bool,
+    jobs: int,
+    mode: AnalysisMode,
+    rule_selection: RuleSelection | None,
+    repository_wide: bool,
 ) -> Callable[[], tuple[ToolReport, ...]] | None:
-    if staged and jobs > 1 and mode is AnalysisMode.POLICY and rule_selection is None:
+    if repository_wide and staged and jobs > 1 and mode is AnalysisMode.POLICY and rule_selection is None:
         from .libs.linting import repository_process  # ruff: ignore[import-outside-top-level] -- only parallel staged checks can use repository checks that started early.
 
         return partial(_repository_reports, repository_process.staged_analysis(root))
@@ -1356,6 +1708,30 @@ def _with_repository_analysis(
     return report_from_tools(root, (*native.tools, *repository), coverage=native.coverage) if repository else native
 
 
+def _skipped_repository_policy(
+    root: Path,
+    named: Sequence[str] | None,
+    *,
+    repository_wide: bool,
+    mode: AnalysisMode,
+    rule_selection: RuleSelection | None,
+) -> tuple[CoverageNotice, ...]:
+    from .libs.linting.repo_standards import (  # ruff: ignore[import-outside-top-level] -- load libs.linting.repo_standards only when this selected operation executes.
+        is_adopted,
+    )
+
+    if (
+        repository_wide
+        or rule_selection is not None
+        or mode is not AnalysisMode.POLICY
+        or not named
+        or not is_adopted(root)
+    ):
+        return ()
+    reason = "repository policy was not checked because only files were named; name no files to check it"
+    return (CoverageNotice("repo-standards", reason, len(named), CoverageDisposition.NOT_REQUESTED),)
+
+
 def _repository_reports(analyze: Callable[[], ToolReport | None]) -> tuple[ToolReport, ...]:
     try:
         repository = analyze()
@@ -1363,7 +1739,7 @@ def _repository_reports(analyze: Callable[[], ToolReport | None]) -> tuple[ToolR
         issue = ExecutionIssue(
             "repo-standards",
             "integration-failure",
-            f"{type(exc).__name__}: {exc}",
+            failure_text(exc),
         )
         repository = ToolReport("repo-standards", Completion.FAILED, issues=(issue,))
     return () if repository is None else (repository,)
@@ -1617,7 +1993,7 @@ def _engine_for_diagnostic(item: Diagnostic) -> RuleEngine | None:
     }.get(item.source)
 
 
-def _policy_report(root: Path, selected: Sequence[str], *, python_paths: Sequence[str] = ()) -> ToolReport:
+def _policy_report(root: Path, selected: Sequence[str], *, python_paths: Sequence[str]) -> ToolReport:
     findings = check_selected_library_policy(root, selected, python_paths=python_paths)
     documents: dict[Path, SourceDocument] = {}
     diagnostics: list[Diagnostic] = []

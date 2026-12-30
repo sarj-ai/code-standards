@@ -1,14 +1,56 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 
 
-def test_documented_examples() -> None:
-    verify_native_rule(PreferWriteOnlySecret, analyze)
+@pytest.mark.parametrize(
+    ("kind", "settings", "attribute"),
+    [
+        ("random_password", "length = 32", "result"),
+        ("random_bytes", "length = 32", "base64"),
+        ("tls_private_key", 'algorithm = "ED25519"', "private_key_pem"),
+    ],
+)
+def test_migrates_other_consumers_before_switching_the_generator(
+    tmp_path: Path, kind: str, settings: str, attribute: str
+) -> None:
+    target = tmp_path / "main.tf"
+    target.write_text(
+        f'resource "{kind}" "shared" {{ {settings} }}\n'
+        'resource "google_secret_manager_secret_version" "copies" {\n'
+        "  for_each               = { (var.primary_id) = 1, (var.replica_id) = 2 }\n"
+        "  secret                 = each.key\n"
+        f"  secret_data_wo         = {kind}.shared.{attribute}\n"
+        "  secret_data_wo_version = each.value\n"
+        "}\n"
+    )
+
+    (finding,) = analyze([PreferWriteOnlySecret.id], [target])
+
+    anchor, _, steps = finding.message.partition(". An ephemeral value ")
+    assert anchor == (
+        f'{kind}.shared saves its result in Terraform state; declare it as ephemeral "{kind}" and '
+        "pass the result to a write-only argument such as secret_data_wo"
+    )
+    assert steps == (
+        "from this generator changes each run. In Secret Manager, to keep a secret in use, "
+        "review each plan. Stop if it removes or replaces the active version or any consumer cannot migrate safely. "
+        "With the generator still managed, store the current value using secret_data_wo. Switch every other consumer "
+        "to that exact version via a native secret reference or a supported ephemeral read. "
+        "Only then make the generator ephemeral without changing secret_data_wo_version."
+    )
+    assert PreferWriteOnlySecret.documentation is not None
+    assert PreferWriteOnlySecret.documentation.remediation == (
+        "Write new secrets with an ephemeral generator, secret_data_wo and secret_data_wo_version. "
+        f"An ephemeral value {steps} "
+        "If switching to secret_data_wo would replace a version, stage a separate version while retaining "
+        "the active one. An unchanged counter cannot prevent replacement. "
+        'Where supported, read the stored version through ephemeral "google_secret_manager_secret_version" '
+        "and pass the value to a write-only argument such as password_wo."
+    )
 
 
 def test_classifies_iterated_hmac_secret(tmp_path: Path) -> None:

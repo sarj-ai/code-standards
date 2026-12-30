@@ -67,8 +67,8 @@ function resolvedStaticValue(node: Node, source: Readonly<SourceCode>): ReturnTy
 }
 
 /** A retry count enables reruns unless it is statically zero or false. */
-function enablesRetry(node: Node, source: Readonly<SourceCode>, objectCount = false, depth = 0): boolean {
-  const options = objectCount ? objectArgument(node) : null;
+function enablesRetry(node: Node, source: Readonly<SourceCode>, format: "scalar" | "scalar-or-object" = "scalar", depth = 0): boolean {
+  const options = format === "scalar-or-object" ? objectArgument(node) : null;
   if (options !== null) return retryObjectEnables(options, source, depth);
   const value = resolvedStaticValue(node, source);
   return value === null || (value.value !== undefined && value.value !== 0 && value.value !== false);
@@ -85,7 +85,7 @@ function retryObjectCount(
   options: ESTree.ObjectExpression,
   source: Readonly<SourceCode>,
   depth: number,
-  includePrototype = true,
+  lookup: "prototype-chain" | "own" = "prototype-chain",
 ): RetryCount | undefined {
   if (depth >= MAX_LITERAL_RETRY_DEPTH) return "unknown";
   let count: RetryCount | undefined;
@@ -98,7 +98,7 @@ function retryObjectCount(
     const key = getPropertyName(property);
     if (key === null) count = "unknown";
     else if (key === "count") count = nextRetryCount(property, source, count);
-    else if (includePrototype && isPrototypeInitializer(property)) {
+    else if (lookup === "prototype-chain" && isPrototypeInitializer(property)) {
       inherited = prototypeEnablesRetry(property.value, source, depth) ? "enabled" : "disabled";
     }
   }
@@ -110,24 +110,30 @@ function nextRetryCount(
   source: Readonly<SourceCode>,
   previous: RetryCount | undefined,
 ): RetryCount {
-  if (property.kind === "set") return previous === "get" || previous === "unknown" ? previous : "set";
-  if (property.kind === "get") return "get";
-  const value = resolvedStaticValue(property.value, source);
-  return value === null || (value.value !== null && value.value !== undefined && value.value !== 0 && value.value !== false)
-    ? "enabled" : "disabled";
+  switch (property.kind) {
+    case "set":
+      return previous === "get" || previous === "unknown" ? previous : "set";
+    case "get":
+      return "get";
+    case "init": {
+      const value = resolvedStaticValue(property.value, source);
+      return value === null || (value.value !== null && value.value !== undefined && value.value !== 0 && value.value !== false)
+        ? "enabled" : "disabled";
+    }
+  }
 }
 
 function prototypeEnablesRetry(node: Node, source: Readonly<SourceCode>, depth: number): boolean {
   const prototype = resolvedStaticValue(node, source);
   if (prototype !== null && (prototype.value === null ||
     (typeof prototype.value !== "object" && typeof prototype.value !== "function"))) return false;
-  return enablesRetry(node, source, true, depth + 1);
+  return enablesRetry(node, source, "scalar-or-object", depth + 1);
 }
 
 function spreadRetryCount(node: Node, source: Readonly<SourceCode>, depth: number): RetryCount | undefined {
   const spread = objectArgument(node);
   if (spread !== null) {
-    const count = retryObjectCount(spread, source, depth + 1, false);
+    const count = retryObjectCount(spread, source, depth + 1, "own");
     if (count === "get") return "enabled";
     return count === "set" ? "disabled" : count;
   }
@@ -161,7 +167,7 @@ function inspectOptions(
   for (const property of options.properties) {
     if (property.type !== "Property") continue;
     const key = getPropertyName(property);
-    if (key === keys.retry && enablesRetry(property.value, source, keys.retry === "retry")) report(property, "retry");
+    if (key === keys.retry && enablesRetry(property.value, source, keys.retry === "retry" ? "scalar-or-object" : "scalar")) report(property, "retry");
     else if (key !== null && keys.timeouts.has(key) && raisesTimeout(property.value, source, keys.defaultMs)) {
       report(property, "timeout");
     }
@@ -279,7 +285,7 @@ function inspectVitestTestOptions(test: ESTree.ObjectExpression, source: Readonl
   for (const option of test.properties) {
     if (option.type !== "Property") continue;
     const key = getPropertyName(option);
-    if (key === "retry" && enablesRetry(option.value, source, true)) report(option, "retry");
+    if (key === "retry" && enablesRetry(option.value, source, "scalar-or-object")) report(option, "retry");
     if (key === "projects") eachObjectElement(option.value, (project) => { inspectVitestConfig(project, source, report); });
   }
 }

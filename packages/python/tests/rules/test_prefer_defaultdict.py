@@ -2,7 +2,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.autofix import fix_source
@@ -27,10 +26,6 @@ def group(rows: list[tuple[str, int]]) -> dict[str, list[int]]:
 @pytest.fixture
 def rule() -> Rule:
     return PreferDefaultdict()
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferDefaultdict, analyze)
 
 
 @pytest.mark.parametrize("header", ["groups = {}", "groups: dict[str, list[int]] = {}"])
@@ -638,4 +633,35 @@ def test_autofix_skips_dynamic_locals_and_vars(rule: Rule, probe: str) -> None:
         f"    return {probe}, dict(groups)\n"
     )
     assert rule.check(path, source) == []
+    assert fix_source(path, source, rule_ids=[PreferDefaultdict.id]) == source
+
+
+def test_a_step_that_may_fail_is_left_alone_where_the_failure_can_be_caught(subtests: pytest.Subtests) -> None:
+    path = Path("app/counts.py")
+    loop = "for key, raw in rows:\n            counts[key] = counts.get(key, 0) + {}\n"
+    for opening, closing in (
+        ("with suppress(ValueError):\n        ", ""),
+        ("async with quiet():\n        ", ""),
+        ("try:\n        ", "    except ValueError:\n        pass\n"),
+        ("try:\n        pass\n    except ValueError:\n        ", ""),
+        ("try:\n        pass\n    except ValueError:\n        pass\n    else:\n        ", ""),
+    ):
+        for step, rewritten in (("int(raw)", False), ("'x'", False), ("1", True)):
+            with subtests.test(opening=opening, step=step):
+                source = (
+                    "from collections import defaultdict\nfrom contextlib import suppress\n"
+                    f"async def count(rows):\n    counts = {{}}\n    {opening}{loop.format(step)}{closing}"
+                    "    for key, total in counts.items():\n        print(key, total)\n"
+                )
+                assert PreferDefaultdict().check(path, source)
+                assert ("defaultdict(int)" in fix_source(path, source, rule_ids=[PreferDefaultdict.id])) is rewritten
+
+
+def test_a_step_that_reads_the_accumulator_is_left_alone() -> None:
+    source = (
+        "from collections import defaultdict\ndef count(rows):\n    counts = {}\n    for key in rows:\n"
+        "        counts[key] = counts.get(key, 0) + len(counts)\n    for key, total in counts.items():\n        print(key, total)\n"
+    )
+    path = Path("app/counts.py")
+    assert PreferDefaultdict().check(path, source)
     assert fix_source(path, source, rule_ids=[PreferDefaultdict.id]) == source

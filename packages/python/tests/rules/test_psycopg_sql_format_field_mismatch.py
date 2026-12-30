@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.psycopg_sql_format_field_mismatch import PsycopgSqlFormatFieldMismatch
 
@@ -162,7 +160,3 @@ def test_suppression_and_generated_sources() -> None:
     assert len(_findings(source)) == 1
     assert _findings(suppressed) == []
     assert _findings(source, "generated/store.py") == []
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PsycopgSqlFormatFieldMismatch, analyze)

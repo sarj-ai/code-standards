@@ -35,6 +35,125 @@ def test_reports_awaited_sleep_followed_by_assert_at_the_sleep_statement() -> No
     assert [(finding.code, finding.line, finding.col) for finding in findings] == [("SARJ455", 6, 5)]
 
 
+@pytest.mark.parametrize("context", ["with", "async with"])
+def test_reports_completion_sampled_before_releasing_a_lock(context: str) -> None:
+    findings = _check(
+        f"""
+        import asyncio
+
+        async def test_waits(lock):
+            {context} lock:
+                task = asyncio.create_task(work())
+                await asyncio.sleep(0.3)
+                waited = not task.done()
+            assert waited
+        """
+    )
+
+    assert [(finding.code, finding.line, finding.col) for finding in findings] == [("SARJ455", 7, 9)]
+
+
+@pytest.mark.parametrize(
+    ("capture", "check"),
+    [
+        ("finished = task.done()", "assert finished"),
+        ("finished: bool = task.done()", "assert not finished"),
+        ("waiting = not task.done()", "assert waiting"),
+    ],
+)
+def test_reports_completion_saved_and_checked_in_one_block(capture: str, check: str) -> None:
+    source = f"""
+        from asyncio import create_task as start, sleep as pause
+
+        async def test_waits():
+            task: Task = start(work())
+            await pause(delay=1)
+            {capture}
+            {check}
+        """
+
+    assert [finding.line for finding in _check(source)] == [6]
+
+
+def test_requires_an_immediately_created_task_and_positive_literal_asyncio_sleep(subtests: pytest.Subtests) -> None:
+    create = "task = asyncio.create_task(work())"
+    sleep = "await asyncio.sleep(1)"
+    for setup, wait in (
+        ("task = other.create_task(work())", sleep),
+        ("task = existing", sleep),
+        ("other_task = asyncio.create_task(work())", sleep),
+        (f"{create}\n    await ready.wait()", sleep),
+        (create, "await anyio.sleep(1)"),
+        (create, "await clock.sleep(1)"),
+        (create, "asyncio.sleep(1)"),
+        (create, "await asyncio.sleep(0)"),
+        (create, "await asyncio.sleep(-1)"),
+        (create, "await asyncio.sleep(True)"),
+        (create, "await asyncio.sleep(1 - 1)"),
+        (create, "await asyncio.sleep(YIELD_DELAY)"),
+    ):
+        with subtests.test(setup=setup, wait=wait):
+            source = (
+                "import asyncio, anyio, other\n\nasync def test_waits(task):\n"
+                f"    {setup}\n    {wait}\n    finished = task.done()\n    assert finished\n"
+            )
+            assert _check(source) == []
+
+
+def test_requires_a_saved_completion_read_and_an_immediate_check_of_that_name(subtests: pytest.Subtests) -> None:
+    for capture, check in (
+        ("finished = task.done()", "assert ready, finished"),
+        ("finished = task.done()", "assert all(finished for finished in statuses)"),
+        ("finished = task.done()", "assert worker.finished"),
+        ("finished = task.done()", "finished = await result()\n    assert finished"),
+        ("finished = +task.done()", "assert finished"),
+        ("finished = task.done", "assert finished"),
+        ("finished = task.done(timeout=1)", "assert finished"),
+        ("finished = task.done(1)", "assert finished"),
+        ("finished = task.wait()", "assert finished"),
+        ("finished = worker.task.done()", "assert finished"),
+        ("finished = submit().done()", "assert finished"),
+        ("finished = await task.done()", "assert finished"),
+        ("worker.finished = task.done()", "assert finished"),
+        ("finished: bool", "assert finished"),
+    ):
+        with subtests.test(capture=capture, check=check):
+            source = (
+                "import asyncio\n\nasync def test_waits():\n    task = asyncio.create_task(work())\n"
+                f"    await asyncio.sleep(1)\n    {capture}\n    {check}\n"
+            )
+            assert _check(source) == []
+
+
+def test_does_not_move_the_observation_across_control_flow_or_context_exit() -> None:
+    source = """
+        import asyncio
+
+        async def test_waits(lock, task, ready):
+            waited = not task.done()
+            assert waited
+            if ready:
+                task = asyncio.create_task(work())
+                await asyncio.sleep(0.3)
+                waited = not task.done()
+            assert waited
+            async with lock:
+                task = asyncio.create_task(work())
+                await asyncio.sleep(0.3)
+            waited = not task.done()
+            assert waited
+            async with lock:
+                task = asyncio.create_task(work())
+                await asyncio.sleep(0.3)
+                waited = not task.done()
+            assert ready
+            assert waited
+            await asyncio.sleep(0.3)
+        """
+
+    assert _check(source) == []
+
+
 @pytest.mark.parametrize(
     ("imports", "call"),
     [

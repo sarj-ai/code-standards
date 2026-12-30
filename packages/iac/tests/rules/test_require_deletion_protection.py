@@ -799,3 +799,277 @@ def test_the_curated_set_is_exactly_this():
 def test_encoded_prevent_policy_preserves_provider_protection(value: str) -> None:
     source = f'resource "google_sql_database" "main" {{\n  deletion_policy = {value}\n}}'
     assert _check(source) == []
+
+
+def test_alloydb_cluster_accepts_literal_deletion_protection() -> None:
+    src = """
+resource "google_alloydb_cluster" "ledger" {
+  cluster_id          = "ledger-primary"
+  deletion_protection = true
+}
+"""
+    assert _check(src) == []
+
+
+def test_alloydb_cluster_flags_disabled_and_dynamic_deletion_protection() -> None:
+    disabled = """
+resource "google_alloydb_cluster" "ledger" {
+  cluster_id          = "ledger-primary"
+  deletion_protection = false
+}
+"""
+    [disabled_diag] = _check(disabled)
+    assert disabled_diag.severity is DefaultLevel.ERROR
+    assert "deletion_protection = false" in disabled_diag.message
+
+    dynamic = """
+resource "google_alloydb_cluster" "ledger" {
+  cluster_id          = "ledger-primary"
+  deletion_protection = var.deletion_protection
+}
+"""
+    [dynamic_diag] = _check(dynamic)
+    assert dynamic_diag.severity is DefaultLevel.WARNING
+    assert "not a literal true" in dynamic_diag.message
+
+
+def test_spanner_database_accepts_enable_drop_protection() -> None:
+    src = """
+resource "google_spanner_database" "orders" {
+  instance               = var.spanner_instance
+  name                   = "orders"
+  enable_drop_protection = true
+}
+"""
+    assert _check(src) == []
+
+
+def test_spanner_database_either_literal_true_guard_protects() -> None:
+    drop_prot_only = """
+resource "google_spanner_database" "orders" {
+  instance               = var.spanner_instance
+  name                   = "orders"
+  deletion_protection    = false
+  enable_drop_protection = true
+}
+"""
+    assert _check(drop_prot_only) == []
+
+    tf_prot_only = """
+resource "google_spanner_database" "orders" {
+  instance               = var.spanner_instance
+  name                   = "orders"
+  deletion_protection    = true
+  enable_drop_protection = false
+}
+"""
+    assert _check(tf_prot_only) == []
+
+
+def test_spanner_database_dynamic_drop_protection_beside_false_deletion_protection_is_warning() -> None:
+    src = """
+resource "google_spanner_database" "orders" {
+  instance               = var.spanner_instance
+  name                   = "orders"
+  deletion_protection    = false
+  enable_drop_protection = each.value.enable_drop_protection
+}
+"""
+    [diag] = _check(src)
+    assert diag.severity is DefaultLevel.WARNING
+    assert "enable_drop_protection = each.value.enable_drop_protection is not a literal true" in diag.message
+
+
+def test_spanner_database_both_guards_false_is_error() -> None:
+    src = """
+resource "google_spanner_database" "orders" {
+  instance               = var.spanner_instance
+  name                   = "orders"
+  deletion_protection    = false
+  enable_drop_protection = false
+}
+"""
+    [diag] = _check(src)
+    assert diag.severity is DefaultLevel.ERROR
+    assert "deletion_protection = false" in diag.message
+    assert "enable_drop_protection = false" in diag.message
+    assert "enable_drop_protection = true" in diag.message
+
+
+def test_literal_null_and_quoted_false_guards_remain_error(subtests: pytest.Subtests) -> None:
+    cases = (
+        (
+            "spanner-null-drop-protection",
+            """
+resource "google_spanner_database" "orders" {
+  instance               = var.spanner_instance
+  name                   = "orders"
+  deletion_protection    = false
+  enable_drop_protection = null
+}
+""",
+        ),
+        (
+            "alloydb-quoted-false",
+            """
+resource "google_alloydb_cluster" "ledger" {
+  cluster_id          = "ledger-primary"
+  deletion_protection = "false"
+}
+""",
+        ),
+        (
+            "sql-db-null-policy",
+            """
+resource "google_sql_database" "app" {
+  name            = "app"
+  instance        = var.sql_instance_name
+  deletion_policy = null
+}
+""",
+        ),
+        (
+            "spanner-empty-policy",
+            """
+resource "google_spanner_database" "orders" {
+  instance               = var.spanner_instance
+  name                   = "orders"
+  deletion_protection    = false
+  enable_drop_protection = false
+  deletion_policy        = ""
+}
+""",
+        ),
+        (
+            "lifecycle-null-prevent-destroy",
+            """
+resource "google_sql_database" "app" {
+  name     = "app"
+  instance = var.sql_instance_name
+  lifecycle {
+    prevent_destroy = null
+  }
+}
+""",
+        ),
+        (
+            "lifecycle-quoted-false-prevent-destroy",
+            """
+resource "google_sql_database" "app" {
+  name     = "app"
+  instance = var.sql_instance_name
+  lifecycle {
+    prevent_destroy = "false"
+  }
+}
+""",
+        ),
+        (
+            "sql-settings-null",
+            """
+resource "google_sql_database_instance" "main" {
+  deletion_protection = false
+  settings {
+    deletion_protection_enabled = null
+  }
+}
+""",
+        ),
+        (
+            "sql-settings-quoted-false",
+            """
+resource "google_sql_database_instance" "main" {
+  deletion_protection = false
+  settings {
+    deletion_protection_enabled = "false"
+  }
+}
+""",
+        ),
+    )
+    for case_name, source in cases:
+        with subtests.test(case=case_name):
+            [diag] = _check(source)
+            assert diag.severity is DefaultLevel.ERROR
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """
+resource "google_sql_database" "app" {
+  name            = "app"
+  instance        = var.sql_instance_name
+  deletion_policy = "ABANDON"
+}
+""",
+        """
+resource "google_sql_database" "app" {
+  name            = "app"
+  instance        = var.sql_instance_name
+  deletion_policy = var.policy
+}
+""",
+    ],
+)
+def test_abandon_and_dynamic_deletion_policy_remain_warning(source: str) -> None:
+    [diag] = _check(source)
+    assert diag.severity is DefaultLevel.WARNING
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """
+resource "google_sql_database_instance" "main" {
+  name                = "prod"
+  deletion_protection = null
+}
+""",
+        """
+resource "google_container_cluster" "primary" {
+  name            = "primary"
+  deletion_policy = null
+}
+""",
+        """
+resource "google_container_cluster" "primary" {
+  name            = "primary"
+  deletion_policy = ""
+}
+""",
+    ],
+)
+def test_default_protected_null_or_empty_policy_without_false_remains_warning(source: str) -> None:
+    [diag] = _check(source)
+    assert diag.severity is DefaultLevel.WARNING
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """
+resource "google_sql_database_instance" "main" {
+  name                = "prod"
+  deletion_protection = false
+  deletion_policy     = null
+}
+""",
+        """
+resource "google_container_cluster" "primary" {
+  name                = "primary"
+  deletion_protection = false
+  deletion_policy     = ""
+}
+""",
+        """
+resource "google_sql_database_instance" "main" {
+  name            = "prod"
+  deletion_policy = "DELETE"
+}
+""",
+    ],
+)
+def test_default_protected_explicitly_disabled_remains_error(source: str) -> None:
+    [diag] = _check(source)
+    assert diag.severity is DefaultLevel.ERROR

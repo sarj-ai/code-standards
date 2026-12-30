@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { RULES } from "../../src/catalog.js";
 import rule from "../../src/rules/prefer-readonly-component-props.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
-import { ruleTester } from "./_tester.js";
+import { ruleTester, withDefaults } from "./_tester.js";
 
 function buttonSource(annotation: string, prefix = "", typeParameters = ""): string {
   return `${prefix}function Button${typeParameters}({ label }: ${annotation}) { return <div>{label}</div>; }\nexport const view = <Button label="ok" />;`;
@@ -72,16 +72,42 @@ function jsxWithPolymorphicIntrinsicAttributes(annotation: string): string {
   ].join("\n");
 }
 
-ruleTester().run("prefer-readonly-component-props", rule, {
+ruleTester().run("prefer-readonly-component-props", rule, withDefaults({ filename: "src/button.tsx" }, {
   valid: [
     {
+      name: "respects shadowed props in JSX components too",
+      code: 'interface Input { draft: string } function Tag<Input extends { title: string }>(p: Input) { return <span>{p.title}</span>; }',
+    },
+    {
+      name: "does not collect a same-named interface for a component type parameter",
+      code: 'import { useRender } from "@base-ui/react/use-render"; interface Input { draft: string } function Tag<Input extends { title: string }>(p: Input) { return useRender({ props: p }); }',
+    },
+    {
+      name: "allows readonly props on a Base UI component",
+      code: 'import { useRender } from "@base-ui/react/use-render"; function Tag(p: { readonly title: string }) { return useRender({ props: p }); }',
+    },
+    {
+      name: "ignores a different library's useRender",
+      code: 'import { useRender } from "./renderer"; function Builder(p: { title: string }) { return useRender(p); }',
+    },
+    {
+      name: "ignores a shadowed hook and a nested return",
+      code: [
+        'import { useRender } from "@base-ui/react/use-render";',
+        "function Builder(p: { title: string }, useRender: Function) { return useRender(p); }",
+        "function Factory(p: { title: string }) { return () => { return useRender({ props: p }); }; }",
+      ].join("\n"),
+    },
+    {
+      name: "requires the hook result to be returned by the component",
+      code: 'import { useRender } from "@base-ui/react/use-render"; function Build(p: { n: number }) { const element = useRender({}); return { element, n: p.n }; }',
+    },
+    {
       name: "accepts exported interface with readonly props",
-      filename: "src/button.tsx",
       code: "export interface ButtonProps { readonly label: string; readonly onClick?: () => void; }",
     },
     {
       name: "accepts Readonly-wrapped exported Props type",
-      filename: "src/button.tsx",
       code: "export type ButtonProps = Readonly<{ label: string; disabled?: boolean }>;",
     },
     {
@@ -152,15 +178,60 @@ ruleTester().run("prefer-readonly-component-props", rule, {
   ],
   invalid: [
     {
+      name: "reports inline props without fixing through a computed write",
+      code: 'import { useRender } from "@base-ui/react/use-render"; function Tag(p: { title: string; id: string }) { for (const k of ["title", "id"] as const) p[k] = ""; return useRender({ props: p }); }',
+      output: null,
+      errors: [{ messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }],
+    },
+    {
+      name: "keeps a shared input mutable when one renderer writes through an alias",
+      code: 'import { useRender } from "@base-ui/react/use-render"; interface Input { title: string } function Tag(p: Input, k: keyof Input) { const alias = p; alias[k] = ""; return useRender({ props: p }); } function Label(p: Input) { return <span>{p.title}</span>; }',
+      output: null,
+      errors: [{ messageId: "mutableComponentProp" }],
+    },
+    {
+      name: "fixes extra fields on a Base UI component without JSX",
+      code: 'import { useRender } from "@base-ui/react/use-render"; function Tag({ active, ...props }: useRender.ComponentProps<"span"> & { active?: boolean }) { return useRender({ props }); }',
+      output: 'import { useRender } from "@base-ui/react/use-render"; function Tag({ active, ...props }: useRender.ComponentProps<"span"> & { readonly active?: boolean }) { return useRender({ props }); }',
+      errors: [{ messageId: "mutableComponentProp" }],
+    },
+    {
+      name: "resolves an aliased hook and same-file props without JSX syntax",
+      code: 'import { useRender as draw } from "@base-ui/react/use-render"; interface Input { title: string } const Tag = (p: Input) => draw({ props: p });',
+      output: 'import { useRender as draw } from "@base-ui/react/use-render"; interface Input { readonly title: string } const Tag = (p: Input) => draw({ props: p });',
+      errors: [{ messageId: "mutableComponentProp" }],
+    },
+    {
+      name: "follows the returned local element but does not fix a written prop",
+      code: 'import * as ui from "@base-ui/react/use-render"; export default function (p: { title: string }) { p.title = "new"; const tag = ui.useRender({ props: p }); return tag; }',
+      output: null,
+      errors: [{ messageId: "mutableComponentProp" }],
+    },
+    { name: 'fixes an interface and the type alias it is extended with together', code: 'export interface AProps { x: string } export type BProps = { x: string }; export interface CProps extends AProps, BProps { y: string }', output: 'export interface AProps { readonly x: string } export type BProps = { readonly x: string }; export interface CProps extends AProps, BProps { readonly y: string }', errors: [{ messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }] },
+    { name: 'fixes props beside a list and a lookup of props filled by key', code: 'export interface RowProps { id: string } export function fill(rows: RowProps[], byId: Record<string, RowProps>, r: RowProps, i: number) { rows[i] = r; byId[r.id] = r; }', output: 'export interface RowProps { readonly id: string } export function fill(rows: RowProps[], byId: Record<string, RowProps>, r: RowProps, i: number) { rows[i] = r; byId[r.id] = r; }', errors: [{ messageId: "mutableComponentProp" }] },
+    { name: 'fixes interfaces that share bases in a chain', code: 'export interface AProps { x: string } export interface EProps { x: string } interface Other { z: string } export interface CProps extends AProps, Other { c: string } export interface DProps extends AProps, EProps { d: string }', output: 'export interface AProps { readonly x: string } export interface EProps { readonly x: string } interface Other { z: string } export interface CProps extends AProps, Other { readonly c: string } export interface DProps extends AProps, EProps { readonly d: string }', errors: [{ messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }] },
+    { name: "fixes inline props beside a computed write to another type of the file", code: 'interface Draft { a: string } export function set(d: Draft, k: keyof Draft) { d[k] = "z"; } export function Box(props: { n: string }) { return <div>{props.n}</div>; }', output: 'interface Draft { a: string } export function set(d: Draft, k: keyof Draft) { d[k] = "z"; } export function Box(props: { readonly n: string }) { return <div>{props.n}</div>; }', errors: [{ messageId: "mutableComponentProp" }] },
+    { name: "leaves a props type alias alone that is written by a computed key", code: 'export type BoxProps = { n: string }; export function Box(props: BoxProps) { return <div>{props.n}</div>; } export function set(p: BoxProps, k: keyof BoxProps) { p[k] = "z"; }', output: null, errors: [{ messageId: "mutableComponentProp" }] },
+    { name: "fixes props beside a computed write to another value", code: "export interface BoxProps { n: string } export function Box(props: BoxProps) { const counts: Record<string, number> = {}; counts[props.n] = 1; return <div>{props.n}</div>; }", output: "export interface BoxProps { readonly n: string } export function Box(props: BoxProps) { const counts: Record<string, number> = {}; counts[props.n] = 1; return <div>{props.n}</div>; }", errors: [{ messageId: "mutableComponentProp" }] },
+    { name: "fixes two extended interfaces together", code: "export interface AProps { id: string } export interface BProps { id: string } export interface CProps extends AProps, BProps {} export function C(p: CProps) { return <i>{p.id}</i>; }", output: "export interface AProps { readonly id: string } export interface BProps { readonly id: string } export interface CProps extends AProps, BProps {} export function C(p: CProps) { return <i>{p.id}</i>; }", errors: [{ messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }] },
+    { name: "leaves code alone that the edit would stop from compiling: dynKey", code: "export interface BoxProps { n: string; m: string } export function Box(props: BoxProps) { const c: BoxProps = { ...props }; for (const k of [\"n\", \"m\"] as const) { c[k] = \"z\"; } return <div>{c.n}</div>; }", output: null, errors: [{ messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }] },
+    { name: "leaves code alone that the edit would stop from compiling: dynKeyof", code: "export interface BoxProps { n: string; m: string } export function set(p: BoxProps, k: keyof BoxProps, v: string) { p[k] = v; } export function Box(props: BoxProps) { return <div>{props.n}</div>; }", output: null, errors: [{ messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }] },
+    { name: "leaves code alone that the edit would stop from compiling: computedMember", code: "export interface CfgProps { a?: string; b?: string } export function A(p: CfgProps) { const o: CfgProps = {}; (Object.keys(p) as (keyof CfgProps)[]).forEach((key) => { o[key] = p[key]; }); return <i>{o.a}</i>; }", output: null, errors: [{ messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }] },
+    { name: "leaves code alone that the edit would stop from compiling: typedNew", code: "export interface NodeProps { x: number } class N { props: NodeProps = { x: 1 }; } export function A(p: NodeProps) { const n = new N(); n.props.x = 2; return <i>{p.x}</i>; }", output: null, errors: [{ messageId: "mutableComponentProp" }] },
+    { name: "leaves code alone that the edit would stop from compiling: cloned", code: "export interface BoxProps { n: number } export function Box(props: BoxProps) { const d = structuredClone(props); d.n = 1; return <div>{d.n}</div>; }", output: null, errors: [{ messageId: "mutableComponentProp" }], filename: "src/view.tsx" },
+    { name: "leaves code alone that the edit would stop from compiling: quoted", code: "export interface BoxProps { \"aria-label\"?: string } export function Box(props: BoxProps) { props[\"aria-label\"] = \"x\"; return <div>{props[\"aria-label\"]}</div>; }", output: null, errors: [{ messageId: "mutableComponentProp" }], filename: "src/view.tsx" },
+    { name: "leaves code alone that the edit would stop from compiling: writeProp", code: "export interface BoxProps { n: number } export function Box(props: BoxProps) { props.n = 2; return <div>{props.n}</div>; }", output: null, errors: [{ messageId: "mutableComponentProp" }] },
+    { name: "leaves code alone that the edit would stop from compiling: del", code: "export interface BoxProps { n?: number } export function Box(props: BoxProps) { delete props.n; props[\"n\"] = 1; return <div>{props.n}</div>; }", output: null, errors: [{ messageId: "mutableComponentProp" }] },
+    { name: "leaves code alone that the edit would stop from compiling: pick", code: "export interface BoxProps { n: number } export function Box(props: BoxProps) { const s: Pick<BoxProps, \"n\"> = { n: 1 }; s.n++; return <div>{props.n}{s.n}</div>; }", output: null, errors: [{ messageId: "mutableComponentProp" }] },
+    { name: "leaves code alone that the edit would stop from compiling: destructWrite", code: "export interface BoxProps { n: number } export function Box(props: BoxProps) { [props.n] = [1]; ({ a: props.n } = { a: 2 }); return <div>{props.n}</div>; }", output: null, errors: [{ messageId: "mutableComponentProp" }] },
+    {
       name: "reports and autofixes mutable exported *Props interface",
-      filename: "src/button.tsx",
       code: "export interface ButtonProps { label: string; readonly count: number; }",
       output: "export interface ButtonProps { readonly label: string; readonly count: number; }",
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" } }],
     },
     {
       name: "reports and autofixes mutable exported *Props type literal",
-      filename: "src/button.tsx",
       code: "export type ButtonProps = { label: string; disabled?: boolean };",
       output: "export type ButtonProps = { readonly label: string; readonly disabled?: boolean };",
       errors: [
@@ -170,7 +241,6 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "uses explicit modifiers in an exported multiline props alias",
-      filename: "src/button.tsx",
       code: [
         "export type ButtonProps = {",
         "  label: string;",
@@ -192,7 +262,6 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "suggests wrapping a private JSX component's entire multiline literal",
-      filename: "src/button.tsx",
       code: buttonSource("{\n  label: string;\n  onClick?: () => void;\n}"),
       output: buttonSource("{\n  readonly label: string;\n  readonly onClick?: () => void;\n}"),
       errors: [
@@ -209,35 +278,30 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "keeps the property fix for part of an intersection props type",
-      filename: "src/button.tsx",
       code: buttonSource("Options & {\n  label: string;\n}"),
       output: buttonSource("Options & {\n  readonly label: string;\n}"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "keeps the property fix when JSX infers the component's type parameters",
-      filename: "src/button.tsx",
       code: buttonSource("{\n  label: Value;\n}", "", "<Value>"),
       output: buttonSource("{\n  readonly label: Value;\n}", "", "<Value>"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "keeps the property fix when a rest binding retains the props object",
-      filename: "src/button.tsx",
       code: 'function Button({ ...props }: {\n  label: string;\n}) { return <div>{props.label}</div>; }\nexport const view = <Button label="ok" />;',
       output: 'function Button({ ...props }: {\n  readonly label: string;\n}) { return <div>{props.label}</div>; }\nexport const view = <Button label="ok" />;',
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "keeps the property fix when the component body can name the whole props type",
-      filename: "src/button.tsx",
       code: 'function Button(props: {\n  label: string;\n}) { const copy: typeof props = props; return <div>{copy.label}</div>; }\nexport const view = <Button label="ok" />;',
       output: 'function Button(props: {\n  readonly label: string;\n}) { const copy: typeof props = props; return <div>{copy.label}</div>; }\nexport const view = <Button label="ok" />;',
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "keeps the property fix when a parameter initializer infers the whole props type",
-      filename: "src/button.tsx",
       options: [{ fixStyle: "private-wrapper" }],
       code: componentWithContextualDefault("{\n  label: string;\n}"),
       output: componentWithContextualDefault("{\n  readonly label: string;\n}"),
@@ -245,14 +309,12 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "uses explicit modifiers when a private component supplies an exported type",
-      filename: "src/button.tsx",
       code: buttonSource("{\n  label: string;\n}") + "\nexport type PublicInput = Parameters<typeof Button>[0];",
       output: buttonSource("{\n  readonly label: string;\n}") + "\nexport type PublicInput = Parameters<typeof Button>[0];",
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "keeps the property fix when a JSX spread contextualizes the whole props type",
-      filename: "src/button.tsx",
       options: [{ fixStyle: "private-wrapper" }],
       code: buttonSource("{\n  label: string;\n}") + '\nexport const spread = <Button {...{ label: "ok" }} />;',
       output: buttonSource("{\n  readonly label: string;\n}") + '\nexport const spread = <Button {...{ label: "ok" }} />;',
@@ -260,7 +322,6 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "keeps the property fix when JSX can contextualize a public generator input",
-      filename: "src/button.tsx",
       options: [{ fixStyle: "private-wrapper" }],
       code: managedJsxGenerator("{\n  label: string;\n}"),
       output: managedJsxGenerator("{\n  readonly label: string;\n}"),
@@ -268,7 +329,6 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "preserves inference when props already contain a readonly modifier",
-      filename: "src/button.tsx",
       options: [{ fixStyle: "private-wrapper" }],
       code: managedJsxWithUnwrap("{\n  readonly label: string;\n  count: number;\n}"),
       output: managedJsxWithUnwrap("{\n  readonly label: string;\n  readonly count: number;\n}"),
@@ -276,7 +336,6 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "preserves conditional inference in a custom global JSX attribute mapping",
-      filename: "src/button.tsx",
       options: [{ fixStyle: "private-wrapper" }],
       code: managedJsxWithConditional("{\n  label: string;\n}"),
       output: managedJsxWithConditional("{\n  readonly label: string;\n}"),
@@ -284,7 +343,6 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "allows wrapping when the JSX attribute mapping returns the original props type",
-      filename: "src/button.tsx",
       options: [{ fixStyle: "private-wrapper" }],
       code: buttonSource("{\n  label: string;\n}", "declare global { namespace JSX { type LibraryManagedAttributes<C, P> = P; } }\n"),
       output: null,
@@ -299,7 +357,6 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "keeps property modifiers when intrinsic attributes contextually expose the props",
-      filename: "src/button.tsx",
       options: [{ fixStyle: "private-wrapper" }],
       code: jsxWithPolymorphicIntrinsicAttributes("{\n  label: string;\n}"),
       output: jsxWithPolymorphicIntrinsicAttributes("{\n  readonly label: string;\n}"),
@@ -307,7 +364,6 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "preserves conditional inference in a custom React JSX attribute mapping",
-      filename: "src/button.tsx",
       options: [{ fixStyle: "private-wrapper" }],
       code: managedJsxWithConditional("{\n  label: string;\n}", "react"),
       output: managedJsxWithConditional("{\n  readonly label: string;\n}", "react"),
@@ -315,7 +371,6 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "preserves React JSX inference when a local value shares the namespace name",
-      filename: "src/button.tsx",
       options: [{ fixStyle: "private-wrapper" }],
       code: managedJsxWithConditional("{\n  label: string;\n}", "shadowed-react"),
       output: managedJsxWithConditional("{\n  readonly label: string;\n}", "shadowed-react"),
@@ -323,7 +378,6 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "keeps the property fix when a JSX pragma can select different attributes",
-      filename: "src/button.tsx",
       options: [{ fixStyle: "private-wrapper" }],
       code: buttonSource("{\n  label: string;\n}", "/** @jsxImportSource custom-runtime */\n"),
       output: buttonSource("{\n  readonly label: string;\n}", "/** @jsxImportSource custom-runtime */\n"),
@@ -331,7 +385,6 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "offers only the whole-literal suggestion when the private-wrapper style is selected",
-      filename: "src/button.tsx",
       options: [{ fixStyle: "private-wrapper" }],
       code: buttonSource("{\n  label: string;\n  onClick?: () => void;\n}"),
       output: null,
@@ -349,28 +402,24 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "uses explicit modifiers when a component is exported by name",
-      filename: "src/button.tsx",
       code: buttonSource("{\n  label: string;\n}") + "\nexport { Button };",
       output: buttonSource("{\n  readonly label: string;\n}") + "\nexport { Button };",
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "uses property modifiers when the utility name is shadowed by a type parameter",
-      filename: "src/button.tsx",
       code: buttonSource("{\n  label: Readonly;\n}", "", "<Readonly>"),
       output: buttonSource("{\n  readonly label: Readonly;\n}", "", "<Readonly>"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "uses property modifiers when the utility name is a local alias",
-      filename: "src/button.tsx",
       code: buttonSource("{\n  label: string;\n}", "type Readonly<T> = T;\n"),
       output: buttonSource("{\n  readonly label: string;\n}", "type Readonly<T> = T;\n"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "uses property modifiers when type information is disabled",
-      filename: "src/button.tsx",
       settings: { sarj: { typeAware: false } },
       code: buttonSource("{\n  label: string;\n}"),
       output: buttonSource("{\n  readonly label: string;\n}"),
@@ -385,28 +434,24 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     },
     {
       name: "fixes only named properties in a literal with a computed property",
-      filename: "src/button.tsx",
       code: buttonSource("{\n  label: string;\n  [KEY]: boolean;\n}", 'const KEY = "extra";\n'),
       output: buttonSource("{\n  readonly label: string;\n  [KEY]: boolean;\n}", 'const KEY = "extra";\n'),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "keeps per-property fixes where comments may scope a lint directive",
-      filename: "src/button.tsx",
       code: buttonSource("{\n  // Internal label.\n  label: string;\n}"),
       output: buttonSource("{\n  // Internal label.\n  readonly label: string;\n}"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "keeps per-property fixes when a lint directive precedes the literal",
-      filename: "src/button.tsx",
       code: buttonSource("/* eslint-disable-next-line other/rule */ {\n  label: string;\n}"),
       output: buttonSource("/* eslint-disable-next-line other/rule */ {\n  readonly label: string;\n}"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "supplies the explicit modifier required by a unique symbol property",
-      filename: "src/button.tsx",
       code: buttonSource("{\n  id: unique symbol;\n  label: string;\n}"),
       output: buttonSource("{\n  readonly id: unique symbol;\n  readonly label: string;\n}"),
       errors: [
@@ -600,7 +645,7 @@ ruleTester().run("prefer-readonly-component-props", rule, {
       ],
     },
   ],
-});
+}));
 
 it("executes the documented examples", async () => {
   await expect(verifyRuleExamples(RULES["prefer-readonly-component-props"])).resolves.toBeGreaterThan(0);

@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules.no_shared_mutable_default import NoSharedMutableDefault
 
@@ -19,10 +17,6 @@ def test_immutable_defaults_do_not_build_binding_inventory() -> None:
     )
     assert NoSharedMutableDefault().check_context(context) == []
     assert "binding_inventory" not in vars(context)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoSharedMutableDefault, analyze)
 
 
 @pytest.mark.parametrize(

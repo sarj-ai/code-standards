@@ -16,7 +16,12 @@ from sarj_python_lint.rule_base import (
     is_suppressed,
 )
 from sarj_python_lint.rules._ast_index import nodes
-from sarj_python_lint.rules._closed_helpers import closed_references, direct_call, has_member_import
+from sarj_python_lint.rules._closed_helpers import (
+    closed_references,
+    direct_call,
+    has_member_import,
+    returns_construction,
+)
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -230,30 +235,8 @@ def _is_factory(node: ast.stmt) -> TypeGuard[ast.FunctionDef]:
         and any(
             isinstance(default, ast.Constant | ast.Name) for default in (*node.args.defaults, *node.args.kw_defaults)
         )
-        and _returns_construction(node.body)
+        and returns_construction(node.body)
     )
-
-
-def _returns_construction(body: list[ast.stmt]) -> bool:
-    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
-        body = body[1:]
-    if not body or not isinstance(body[-1], ast.Return):
-        return False
-    assigned: dict[str, ast.expr] = {}
-    for statement in body[:-1]:
-        match statement:
-            case ast.Assign(targets=[ast.Name(id=name)], value=value):
-                assigned[name] = value
-            case ast.AnnAssign(target=ast.Name(id=name), value=value) if value is not None:
-                assigned[name] = value
-            case _:
-                return False
-    value = body[-1].value
-    seen: set[str] = set()
-    while isinstance(value, ast.Name) and value.id not in seen:
-        seen.add(value.id)
-        value = assigned.get(value.id)
-    return isinstance(value, ast.Call)
 
 
 def _factory_findings(
@@ -263,8 +246,8 @@ def _factory_findings(
     lines: Sequence[str],
     code: str,
     *,
-    node_index: NodeIndex | None = None,
-    strict: bool = False,
+    node_index: NodeIndex | None,
+    strict: bool,
 ) -> list[Diagnostic]:
     findings: list[Diagnostic] = []
     calls = _direct_calls(tree, function, node_index=node_index)
@@ -376,9 +359,7 @@ def _bound_calls(function: ast.FunctionDef, calls: Sequence[ast.Call]) -> list[d
     return bound
 
 
-def _direct_calls(
-    tree: ast.Module, function: ast.FunctionDef, *, node_index: NodeIndex | None = None
-) -> list[ast.Call]:
+def _direct_calls(tree: ast.Module, function: ast.FunctionDef, *, node_index: NodeIndex | None) -> list[ast.Call]:
     name = function.name
     if has_member_import(tree, name, node_index=node_index) or not _has_unambiguous_factory_name(
         tree, name, node_index=node_index
@@ -399,7 +380,7 @@ def _direct_calls(
     return calls
 
 
-def _has_unambiguous_factory_name(tree: ast.Module, name: str, *, node_index: NodeIndex | None = None) -> bool:
+def _has_unambiguous_factory_name(tree: ast.Module, name: str, *, node_index: NodeIndex | None) -> bool:
     if (
         sum(
             node.name == name

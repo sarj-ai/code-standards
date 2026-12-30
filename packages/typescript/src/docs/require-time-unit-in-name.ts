@@ -1,0 +1,85 @@
+/** @fileoverview require-time-unit-in-name — the documentation and executable examples of `@sarj/require-time-unit-in-name`. */
+
+import type { RuleDocumentation } from "../documentation.js";
+
+export const REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION = {
+  defaultLevel: "warning",
+  summary: "Put the unit in the name of a numeric time span.",
+  rationale: "Timers and `fetch` count milliseconds; cookies, animations and many APIs count seconds. Under a name such as `timeout`, a value of 300 is five minutes or a third of a second, and only the code that uses it tells which.",
+  remediation: "Rename it so that the name ends in its unit: `REQUEST_TIMEOUT_MS`, `fadeDurationSeconds`. Look up the unit first: the `Ms` in the message is only an example. If callers or a library choose the property name, rename the local variable: `{ delay: delayMs = 300 }`. In your own Zod schema, count a control such as a timeout in milliseconds, because `prefer-millisecond-control-duration-schema` reports `timeoutSeconds`. If other programs already use the key, keep it and state the unit in the schema: `.describe(\"How long to wait, in seconds\")`.",
+  category: "maintainability",
+  autofix: "none",
+  limitations: [
+    "Reports a variable, a default value and an unquoted number key in a Zod object whose name ends in backoff, cooldown, deadline, debounce, delay, duration, grace, throttle, timeout, ttl, or an interval of polling, retry, refresh, refetch, heartbeat, ping, check, debounce, dedupe or sample. Another interval may count something else. A variable or default must be a bare positive number. A product such as `5 * 60` is silent, because its factors show the unit.",
+    "Silent when the unit stands in a string of the declaration, such as `.describe(\"in seconds\")`, or in a comment on its line, above it, above its group of constants (which ends at a blank line), on a type member of the same name, or in the `@param` documentation of its function; a comment on a whole props type does not count. The rule does not check what the comment measures, so `the export takes 5 seconds` above a constant silences it too. A comment that speaks of a factor or multiplier also silences it. A type other than `number`, also in `300 as Seconds`, is taken to say the unit.",
+    "Names with a counting word (steps, retries, share) or a word for a code (exit, error, status), and the values 408 and 504, are skipped. A probability, a number of hops or an exit code under another name is still reported.",
+    "Skipped because others choose the name: quoted keys, `z.looseObject`, a schema with a snake_case key (unless the reported key is in capitals) or in a constant whose name contains FromApi, properties of a type imported from a library, and the exports `maxDuration` and `streamTimeout`. Library props behind a wrapper such as `Omit<TooltipProps, \"id\">` or `ComponentProps<typeof Tooltip>`, a type argument or an interface are still reported. A foreign payload in camelCase in a plain `z.object` is still reported. So is a key whose unit stands in another file, as in `.meta(docs.searchLimit)`.",
+    "A parameter or property without a default, `config.timeout ?? 5000`, class fields, object literals, enum members, `z.bigint()`, a union such as `z.string().or(z.number())` and schemas that pass through `.transform()`, `.refine()` or an alias are not checked. Tests and generated files are skipped.",
+  ],
+  examples: [
+    {
+      id: "constant-hides-its-unit",
+      scenarioId: "constant",
+      title: "Both are durations, in different units",
+      outcome: "match",
+      files: [{
+        path: "src/banner.ts",
+        source: `export const FADE_DURATION = 2;
+export const DISMISS_DELAY = 4000;`,
+      }],
+      focusPath: "src/banner.ts",
+      expectedCount: 2,
+      public: true,
+    },
+    {
+      id: "constant-names-its-unit",
+      scenarioId: "constant",
+      title: "The name says how to read the number",
+      outcome: "no-match",
+      files: [{
+        path: "src/banner.ts",
+        source: `export const FADE_DURATION_SECONDS = 2;
+export const DISMISS_DELAY_MS = 4000;`,
+      }],
+      focusPath: "src/banner.ts",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "schema-hides-its-unit",
+      scenarioId: "schema",
+      title: "The person who fills in this setting has to guess",
+      outcome: "match",
+      files: [{
+        path: "src/settings.ts",
+        source: `import { z } from "zod";
+
+export const WebhookSettingsSchema = z.object({
+  attempts: z.int().min(1).max(5),
+  timeout: z.int().min(1).max(120),
+});`,
+      }],
+      focusPath: "src/settings.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "schema-names-its-unit",
+      scenarioId: "schema",
+      title: "The key carries the unit",
+      outcome: "no-match",
+      files: [{
+        path: "src/settings.ts",
+        source: `import { z } from "zod";
+
+export const WebhookSettingsSchema = z.object({
+  attempts: z.int().min(1).max(5),
+  timeoutMs: z.int().min(1_000).max(120_000),
+});`,
+      }],
+      focusPath: "src/settings.ts",
+      expectedCount: 0,
+      public: true,
+    },
+  ],
+} as const satisfies RuleDocumentation;

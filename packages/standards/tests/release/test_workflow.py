@@ -1,18 +1,26 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import textwrap
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
+import venv
 
 import pytest
 import yaml
 
+from sarj_standards.libs.linting.devops_tools import MISE_REFS, TOOLS
 from sarj_standards.libs.release.tags import RELEASE_TARGETS
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
@@ -34,6 +42,16 @@ def _job(filename: str, name: str) -> dict[str, object]:
     job = jobs[name]
     assert is_object_mapping(job)
     return {key: value for key, value in job.items() if isinstance(key, str)}
+
+
+def _concurrency_group(filename: str) -> str:
+    document: object = yaml.safe_load((REPO_ROOT / ".github/workflows" / filename).read_text(encoding="utf-8"))  # pyright: ignore[reportAny] -- narrow the workflow parser boundary.
+    assert is_object_mapping(document)
+    concurrency = document["concurrency"]
+    assert is_object_mapping(concurrency)
+    group = concurrency["group"]
+    assert isinstance(group, str)
+    return group
 
 
 def _steps(filename: str, name: str) -> list[dict[object, object]]:
@@ -58,6 +76,31 @@ def _checkout_scripts(root: Path) -> None:
 def _write_executable(path: Path, source: str) -> None:
     path.write_text(textwrap.dedent(source).lstrip(), encoding="utf-8")
     path.chmod(0o755)
+
+
+def _install_wheel_with_siblings(environment: Path, *, named: Sequence[str], published: Sequence[str]) -> None:
+    venv.create(environment)
+    site = next(environment.glob("lib/python*/site-packages"))
+    for family in ("iac", "python", "sql"):
+        rules = site / f"sarj_{family}_lint/rules"
+        rules.mkdir(parents=True)
+        (rules.parent / "__init__.py").touch()
+        (rules / "__init__.py").touch()
+    for family in published:
+        (site / f"sarj_{family}_lint/rules/fixture_rule.py").touch()
+    configs = site / "sarj_standards/configs"
+    configs.mkdir(parents=True)
+    (site / "sarj_standards/__init__.py").touch()
+    inventory = [
+        {
+            "code": "SARJ001",
+            "family": family,
+            "id": "fixture-rule",
+            "source": f"packages/{family}/src/sarj_{family}_lint/rules/fixture_rule.py",
+        }
+        for family in named
+    ]
+    (configs / "rule-inventory.v1.json").write_text(json.dumps({"rules": inventory}), encoding="utf-8")
 
 
 def _run_release_tag_preflight(
@@ -232,6 +275,44 @@ def test_consumer_lint_config_uses_registry_packages_and_reports_oxlint(tmp_path
     assert completed.returncode == oxlint_status, completed.stderr
     assert (tmp_path / "setup").read_text().endswith("setup --no-install\n")
     assert (tmp_path / "npm").read_text().startswith("install --ignore-scripts --prefer-online")
+
+
+@pytest.mark.parametrize(
+    ("named", "published", "error"),
+    [
+        (("iac", "python", "sql"), ("iac", "python", "sql"), ""),
+        (("iac", "python", "sql"), ("python", "sql"), "published sarj_iac_lint has no fixture-rule (SARJ001)"),
+        (("iac", "python", "sql"), ("iac", "sql"), "published sarj_python_lint has no fixture-rule (SARJ001)"),
+        (("iac", "python", "sql"), ("iac", "python"), "published sarj_sql_lint has no fixture-rule (SARJ001)"),
+        (("iac", "python"), ("iac", "python", "sql"), "names no rules for some linter packages"),
+    ],
+    ids=["complete", "iac-behind", "python-behind", "sql-behind", "incomplete-inventory"],
+)
+def test_release_stops_when_a_published_linter_lacks_a_rule_of_the_wheel(
+    tmp_path: Path, named: Sequence[str], published: Sequence[str], error: str
+) -> None:
+    _install_wheel_with_siblings(tmp_path / "standards-wheel", named=named, published=published)
+
+    completed = subprocess.run(
+        (
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            _run(
+                "release.yml", "consumer-config-standards", "Require every rule of the wheel in its published siblings"
+            ),
+        ),
+        cwd=REPO_ROOT / "packages/standards",
+        env={"PATH": "/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path)},
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+    output = completed.stdout + completed.stderr
+    assert (completed.returncode != 0, error in output) == (bool(error), True), output
 
 
 @pytest.mark.parametrize("filename", ["release.yml", "release-tags.yml"])
@@ -639,6 +720,39 @@ def test_native_plugin_attestation_fetch_uses_the_workflow_token(workflow: str, 
     assert environment["GITHUB_TOKEN"] == "${{ github.token }}"
 
 
+_KUBE_LINTER = f".local/share/mise/installs/{re.sub(r'[:/]', '-', MISE_REFS['kube-linter'])}/{TOOLS['kube-linter'].version}/kube-linter"
+_KUBE_LINTER_CHECK = REPO_ROOT / ".github/scripts/ci-check-cached-kube-linter.sh"
+
+
+@pytest.mark.parametrize("job", ["package-tests", "python-compatibility"])
+def test_cached_kube_linter_is_checked_before_the_native_tools_are_installed(job: str) -> None:
+    steps = _steps("ci.yml", job)
+    names = [step.get("name") for step in steps]
+    first = names.index("Cache kube-linter")
+    assert names[first + 1 : first + 3] == [
+        "Check the cached kube-linter",
+        "Install and attest integration native tools",
+    ]
+    assert is_object_mapping(options := steps[first]["with"])
+    assert options["path"] == f"~/{_KUBE_LINTER}"
+    assert f"hashFiles('.github/scripts/{_KUBE_LINTER_CHECK.name}')" in str(options["key"])
+
+
+@pytest.mark.parametrize(
+    ("cached", "kept"), [(b"pinned", True), (b"other", False), (None, False)], ids=("same", "changed", "absent")
+)
+def test_only_the_pinned_kube_linter_survives_the_cache_check(
+    tmp_path: Path, cached: bytes | None, *, kept: bool
+) -> None:
+    script = re.sub(r"\b[0-9a-f]{64}\b", hashlib.sha256(b"pinned").hexdigest(), _KUBE_LINTER_CHECK.read_text())
+    binary = tmp_path / _KUBE_LINTER
+    if cached is not None:
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(cached)
+    subprocess.run(("bash", "-c", script), env={"HOME": str(tmp_path), "PATH": os.defpath}, check=True, timeout=30)
+    assert binary.parent.exists() is kept
+
+
 def test_native_verify_phases_run_every_make_verify_target_once() -> None:
     recipe = (REPO_ROOT / "Makefile").read_text(encoding="utf-8").split("\nverify:\n")[1].split("\n\n")[0]
     tail = (REPO_ROOT / ".github/scripts/make-verify-tail.sh").read_text(encoding="utf-8")
@@ -782,6 +896,40 @@ def test_npm_tag_recovery_checks_full_history_against_the_current_commit() -> No
     assert (  # sarj-noqa: SARJ402 -- workflow text is the release-policy contract
         workflow.count("EXPECTED_COMMIT: ${{ github.sha }}") == 2
     )
+
+
+def test_every_pypi_publish_job_fetches_its_verifier_before_it_downloads_or_uploads() -> None:
+    document: object = yaml.safe_load((REPO_ROOT / ".github/workflows/release.yml").read_text())  # pyright: ignore[reportAny] -- narrow the workflow parser boundary.
+    assert is_object_mapping(document)
+    jobs = document["jobs"]
+    assert is_object_mapping(jobs)
+    orders: dict[str, list[str]] = {}
+    markers = {
+        "verify_registry_publication.py prepare-pypi": "fetch",
+        "actions/download-artifact@": "download",
+        "pypa/gh-action-pypi-publish@": "upload",
+        "verify_registry_publication.py pypi": "verify",
+    }
+    for job in filter(lambda name: isinstance(name, str), jobs):
+        steps = [f"{step.get('uses', '')} {step.get('run', '')}" for step in _steps("release.yml", str(job))]
+        order = [label for step in steps for marker, label in markers.items() if marker in step]
+        if "upload" in order:
+            orders[str(job)] = order
+
+    assert orders == {
+        f"publish-{target}": ["fetch", "download", "upload", "verify"]
+        for target in ("bootstrap", "contracts", "python", "sql", "iac", "standards")
+    }
+
+
+@pytest.mark.parametrize("target", ["bootstrap", "contracts", "python", "sql", "iac", "standards"])
+def test_a_failed_verifier_fetch_stops_the_pypi_publish_job(target: str) -> None:
+    step = next(step for step in _steps("release.yml", f"publish-{target}") if "prepare-pypi" in str(step.get("run")))
+
+    assert step == {
+        "name": "Fetch the PyPI verifier before anything is uploaded",
+        "run": "uv run --script .github/scripts/verify_registry_publication.py prepare-pypi",
+    }
 
 
 def test_every_pypi_publish_job_verifies_exact_bytes_and_attestations() -> None:
@@ -1006,6 +1154,14 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
     assert [json.loads(call) for call in calls] == expected
 
 
+def test_checks_a_release_requires_are_grouped_by_the_pushed_commit() -> None:
+    required: list[str] = re.findall(
+        r"'([\w-]+\.yml)\|", (REPO_ROOT / ".github/scripts/release-require-checks.sh").read_text(encoding="utf-8")
+    )
+    assert len(required) == 3
+    assert [filename for filename in required if "github.sha" not in _concurrency_group(filename)] == []
+
+
 def test_package_qualification_preserves_non_documentation_prerequisites() -> None:
     full = _job("ci.yml", "complete")
     packages = _job("ci.yml", "packages-complete")
@@ -1164,8 +1320,6 @@ def test_tag_lane_runs_the_yaml_step_against_the_exact_publisher_checkout(
     assert not (lane_checkout.root / "untrusted-helper-executed").exists()
     if scenario not in {"missing-controller", "symbolic-controller"}:
         assert materialized.is_file()
-        assert (  # sarj-noqa: SARJ402 -- exact materialized controller bytes are the source-binding trust contract.
-            materialized.read_bytes() == (REPO_ROOT / ".github/scripts/release_lane.py").read_bytes()
-        )
+        assert materialized.read_bytes() == (REPO_ROOT / ".github/scripts/release_lane.py").read_bytes()
     elif scenario == "symbolic-controller":
         assert not materialized.exists()

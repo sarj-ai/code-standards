@@ -1,18 +1,12 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_sql_lint.__main__ import analyze
 from sarj_sql_lint.rule_base import DefaultLevel
 from sarj_sql_lint.rules.require_check_on_defaulted_status_text import RequireCheckOnDefaultedStatusText
 
 
 _PATH = Path("supabase/migrations/001_job.sql")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireCheckOnDefaultedStatusText, analyze)
 
 
 @pytest.mark.parametrize(
@@ -136,3 +130,11 @@ def test_ignores_earlier_and_rollback_files(tmp_path: Path) -> None:
     (migrations / "11_job.down.sql").write_text(_ADD_CHECK, encoding="utf-8")
 
     assert len(RequireCheckOnDefaultedStatusText().check(path, path.read_text(encoding="utf-8"))) == 1
+
+
+def test_ignores_the_rollback_of_the_same_goose_file() -> None:
+    source = (
+        "-- +goose Up\nCREATE TABLE job (id UUID PRIMARY KEY, status TEXT NOT NULL DEFAULT 'open');\n"
+        "-- +goose Down\nDROP TABLE job;\n"
+    )
+    assert len(RequireCheckOnDefaultedStatusText().check(_PATH, source)) == 1

@@ -71,9 +71,9 @@ def _paired_analysis(
     capsys: pytest.CaptureFixture[str],
     *,
     paths: Sequence[str] = (),
-    receipts: Sequence[Path] = (),
+    receipts: Sequence[Path],
     targets: Sequence[str] = (),
-    prepared_only: bool = False,
+    prepared_only: bool,
 ) -> dict[str, JsonValue]:
     documents: list[dict[str, JsonValue]] = []
     arguments = ["--root", str(fixture.root), "analyze", "--format", "json"]
@@ -86,7 +86,11 @@ def _paired_analysis(
     arguments.extend(paths)
     for _ in range(2):
         report = Standards(fixture.root).analyze(
-            paths or None, prepared_devops=receipts, prepared_targets=targets, prepared_only=prepared_only
+            paths or None,
+            prepared_devops=receipts,
+            prepared_targets=targets,
+            prepared_only=prepared_only,
+            repository_wide=not paths,
         )
         status = cli.main(arguments)
         output = capsys.readouterr()

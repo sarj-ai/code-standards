@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -25,10 +24,6 @@ def _analyze_with_manifest(tmp_path: Path, rel_path: str, source: str, *, manife
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(source, encoding="utf-8")
     return analyze(["no-vendor-sdk-import-outside-adapter"], [target])
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoVendorSdkImportOutsideAdapter, analyze)
 
 
 def test_warning_without_autofix_is_enabled_by_default() -> None:

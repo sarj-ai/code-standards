@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Diagnostic, Severity
@@ -20,10 +19,6 @@ def _findings(tmp_path: Path, source: str) -> list[Diagnostic]:
     path = tmp_path / "case.py"
     path.write_text(source, encoding="utf-8")
     return analyze([_RULE], [path])
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoModelDumpJsonDefault, analyze)
 
 
 def test_error_without_autofix_is_enabled_by_default() -> None:

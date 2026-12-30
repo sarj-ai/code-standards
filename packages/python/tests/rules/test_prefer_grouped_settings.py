@@ -6,9 +6,7 @@ import sys
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
@@ -120,10 +118,6 @@ _CASES = (
     EvaluationCase("generated", Language.PYTHON, "# @generated\n" + _FLAT),
     EvaluationCase("malformed", Language.PYTHON, "class Settings(:"),
 )
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferGroupedSettings, analyze)
 
 
 @pytest.mark.parametrize("case", _CASES, ids=tuple(case.case_id for case in _CASES))

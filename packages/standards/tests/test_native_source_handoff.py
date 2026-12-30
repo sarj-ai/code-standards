@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 import sarj_iac_lint.__main__ as iac_engine
 import sarj_python_lint.__main__ as python_engine
-from sarj_rule_contracts import SourceCatalog
+from sarj_rule_contracts import RuleId, SourceCatalog
 import sarj_sql_lint.__main__ as sql_engine
 from sarj_sql_lint.rule_base import Diagnostic as SqlDiagnostic
 
@@ -73,8 +73,11 @@ def _observe_completion(
                 root: Path | None = None,
                 jobs: int = 1,
                 sources: SourceCatalog | None = None,
+                only: frozenset[RuleId] | None = None,
             ) -> list[PythonDiagnostic]:
-                result = original_python(rule_ids, paths, baseline=baseline, root=root, jobs=jobs, sources=sources)
+                result = original_python(
+                    rule_ids, paths, baseline=baseline, root=root, jobs=jobs, sources=sources, only=only
+                )
                 completed(sources)
                 return result
 
@@ -225,9 +228,10 @@ def test_missing_captured_source_fails_without_normalizer_disk_fallback(
         root: Path | None = None,
         jobs: int = 1,
         sources: SourceCatalog | None = None,
+        only: frozenset[RuleId] | None = None,
     ) -> list[PythonDiagnostic]:
         assert sources is not None
-        result = original(rule_ids, paths, baseline=baseline, root=root, jobs=jobs)
+        result = original(rule_ids, paths, baseline=baseline, root=root, jobs=jobs, only=only)
         path.unlink()
         return result
 

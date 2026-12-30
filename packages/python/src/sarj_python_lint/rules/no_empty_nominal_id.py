@@ -11,6 +11,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_nominal_rebrand import (
     _NominalBindings,  # pyright: ignore[reportPrivateUsage] -- reuse the scoped NewType resolver.
@@ -55,6 +56,7 @@ class NoEmptyNominalId(Rule):
                 "`or` expression ending in `''`, or a string literal containing whitespace when the NewType's name "
                 "ends in `Id`. The constructor must resolve to its declaration in available first-party source."
             ),
+            "Also reports a union written with `|` that joins such a `NewType` with a `Literal` containing an empty string.",
             "Empty strings passed to an id-typed parameter or field without the constructor are not reported.",
             "Tests and generated files are excluded.",
         ),
@@ -93,7 +95,7 @@ class NoEmptyNominalId(Rule):
         bindings = _NominalBindings(context, tree)
         if not bindings.might_call_constructor():
             return []
-        findings: list[Diagnostic] = []
+        findings = self._empty_literal_unions(context, bindings)
         for call in context.nodes(ast.Call):
             match call:
                 case ast.Call(args=[value], keywords=[]):
@@ -128,6 +130,47 @@ class NoEmptyNominalId(Rule):
                 )
             )
         return findings
+
+    def _empty_literal_unions(self, context: PythonFileContext, bindings: _NominalBindings) -> list[Diagnostic]:
+        findings: dict[tuple[int, int], Diagnostic] = {}
+        for union in context.nodes(ast.BinOp):
+            if not isinstance(union.op, ast.BitOr):
+                continue
+            members = bit_or_members(union)
+            literal = next((member for member in members if _is_empty_literal_type(member, context)), None)
+            if literal is None or context.suppressions.is_suppressed(literal.lineno, self.code):
+                continue
+            for member in members:
+                brand = bindings.brand(member, member, runtime=False) if member is not literal else None
+                if brand is None or brand.carrier != "builtins.str":
+                    continue
+                name = brand.declaration.id
+                findings[literal.lineno, literal.col_offset] = Diagnostic(
+                    context.path,
+                    literal.lineno,
+                    literal.col_offset + 1,
+                    self.code,
+                    f"`{ast.unparse(union)}` types a missing `{name}` as an empty string; use `{name} | None` and "
+                    "convert only where an external format needs the empty string.",
+                    severity=Severity.ERROR,
+                )
+                break
+        return list(findings.values())
+
+
+_LITERAL_SOURCES = frozenset({"typing", "typing_extensions"})
+
+
+def _is_empty_literal_type(annotation: ast.expr, context: PythonFileContext) -> bool:
+    match annotation:
+        case ast.Subscript(value=target, slice=ast.Tuple(elts=[*values]) | values):
+            choices = values if isinstance(values, list) else [values]
+            return context.annotation_imports.resolves(target, sources=_LITERAL_SOURCES, symbol="Literal") and any(
+                isinstance(choice, ast.Constant) and isinstance(choice.value, str) and not choice.value.strip()
+                for choice in choices
+            )
+        case _:
+            return False
 
 
 _MAPPING_DEFAULT_METHODS = frozenset({"get", "pop", "setdefault"})

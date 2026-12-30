@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 import re
 from typing import TYPE_CHECKING, final, override
@@ -14,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import nodes
 from sarj_python_lint.rules._entry_point_lifecycle import LIFECYCLE_MODES, entry_point, retirement_date
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -69,7 +71,8 @@ class RequireEntryPointLifecycle(Rule):
             "Each declaration is a single-name assignment or annotated assignment to a string literal at module level.",
             "A reason and a removal condition are reviewed as prose.",
             "The caller must be a checkout-relative file other than the entry point, documentation, tests or agent runbooks.",
-            "A filename or module name in the caller's text is enough, so this can miss indirect references or accept callers that never run.",
+            "A filename or module name in the caller's text, or a Python caller that imports the module, is enough, so this can miss indirect references or accept callers that never run.",
+            "Modules with the same dotted name in two projects of one checkout are not told apart.",
             "Cached analysis may take until the next UTC day to reflect an edit to a non-Python caller.",
             "Dates are inclusive UTC calendar dates with no maximum duration. Other languages are outside this rule.",
         ),
@@ -168,7 +171,31 @@ def _caller_names_entry(path: Path, entry: EntryPoint, caller: str) -> bool:
         names.append(entry.module)
         if entry.module.endswith(".__main__"):
             names.append(entry.module.removesuffix(".__main__"))
-    return any(re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w.-])", text) for name in names)
+    return any(re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w.-])", text) for name in names) or (
+        resolved.suffix == ".py" and path.stem in text and _imports_entry(text, resolved, path.resolve(), entry.module)
+    )
+
+
+def _imports_entry(source: str, caller: Path, path: Path, module: str | None) -> bool:
+    try:
+        tree = ast.parse(source)
+    except SyntaxError, RecursionError:
+        return False
+    target = path.with_suffix("")
+    roots = [caller.parent]
+    if module is not None:
+        roots.extend(target.parents[module.count(".") : module.count(".") + 1])
+    imported = [
+        root.joinpath(*alias.name.split("."))
+        for node in nodes(tree, ast.Import)
+        for alias in node.names
+        for root in roots
+    ]
+    for node in nodes(tree, ast.ImportFrom):
+        for root in caller.parents[node.level - 1 : node.level] if node.level else roots:
+            package = root.joinpath(*(node.module or "").split("."))
+            imported.extend((package, *(package / alias.name for alias in node.names)))
+    return target in imported
 
 
 def _excluded_caller(path: Path) -> bool:

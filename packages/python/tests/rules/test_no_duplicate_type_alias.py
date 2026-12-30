@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -9,10 +8,6 @@ from sarj_python_lint.rules.no_duplicate_type_alias import NoDuplicateTypeAlias
 
 
 _NON_EMPTY = "from typing import Annotated\nfrom pydantic import StringConstraints\nNonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDuplicateTypeAlias, analyze)
 
 
 def _project(root: Path, files: dict[str, str]) -> list[tuple[str, int, Severity]]:
@@ -131,3 +126,31 @@ def test_follows_a_local_validator_when_another_distribution_reuses_the_module_n
     copy = _VALIDATED.format(body="str(value)")
     files = {"billing/main.py": "class Settings: ...\n", "orders/config.py": copy, "orders/main.py": copy}
     assert _project(tmp_path, files) == [("orders/main.py", 5, Severity.ERROR)]
+
+
+@pytest.mark.parametrize(
+    ("manifest", "source", "expected"),
+    [
+        pytest.param(
+            "setup.py",
+            "def setup() -> None: ...\n",
+            [("shop/web/copy.py", 3, Severity.ERROR)],
+            id="module-named-setup",
+        ),
+        pytest.param("setup.py", "from setuptools import setup\nsetup(name='web')\n", [], id="setuptools-project"),
+        pytest.param("pyproject.toml", "[tool.poetry]\nname = 'web'\n", [], id="poetry-project"),
+    ],
+)
+def test_tells_a_module_named_setup_from_a_project(
+    tmp_path: Path, manifest: str, source: str, expected: list[tuple[str, int, Severity]]
+) -> None:
+    files = {"library/a_types.py": _NON_EMPTY, "shop/web/copy.py": _NON_EMPTY}
+    (tmp_path / "shop/web").mkdir(parents=True)
+    (tmp_path / "shop/web" / manifest).write_text(source, encoding="utf-8")
+    for name, dependencies in (("library", "[]"), ("shop", '["library"]')):
+        (tmp_path / name).mkdir(exist_ok=True)
+        (tmp_path / name / "pyproject.toml").write_text(
+            f'[project]\nname = "{name}"\ndependencies = {dependencies}\n', encoding="utf-8"
+        )
+
+    assert _project(tmp_path, files) == expected

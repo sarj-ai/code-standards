@@ -4,7 +4,8 @@ import { z } from "zod";
 
 import { catalog, type Rule } from "./catalog";
 import { ExampleSchema } from "./catalog-validation";
-import { assertRulesCurrent, sha256 } from "./display-projection";
+import { cliReference } from "./cli";
+import { assertCliCurrent, assertRulesCurrent } from "./display-projection";
 
 const DisplayRuleSchema = z.object({
   sourceSha256: z.string(),
@@ -25,14 +26,9 @@ const DisplayProjectionSchema = z.object({
 type DisplayRule = z.infer<typeof DisplayRuleSchema>;
 type DisplayProjection = z.infer<typeof DisplayProjectionSchema>;
 
-const repositoryRoot = resolve(process.cwd(), "../..");
 const projectionPath = resolve(
   process.cwd(),
   "src/generated/formatted-code.v1.json",
-);
-const cliPath = resolve(
-  repositoryRoot,
-  "packages/standards/src/sarj_standards/configs/cli-reference.v1.json",
 );
 
 async function readProjection(): Promise<DisplayProjection> {
@@ -40,11 +36,7 @@ async function readProjection(): Promise<DisplayProjection> {
     await readFile(projectionPath, "utf8"),
   ) as unknown);
   assertRulesCurrent(catalog.rules, projection.rules);
-  if (projection.cliSha256 !== sha256(await readFile(cliPath, "utf8"))) {
-    throw new Error(
-      "Formatted code projection is stale for the CLI reference.",
-    );
-  }
+  assertCliCurrent(cliReference, projection.cliSha256);
   return projection;
 }
 

@@ -437,3 +437,241 @@ _IMPORT_PROVENANCE_CASES = (
 @pytest.mark.parametrize("case", _IMPORT_PROVENANCE_CASES, ids=tuple(case.case_id for case in _IMPORT_PROVENANCE_CASES))
 def test_process_mutation_requires_standard_import_provenance(case: EvaluationCase) -> None:
     assert bool(_check(case.source)) is (case.expected is ExpectedOutcome.MATCH)
+
+
+def test_reports_each_unscoped_mock_at_collection_in_source_order() -> None:
+    diagnostics = _check("""
+        import sys
+        from unittest.mock import MagicMock
+
+        sys.modules.setdefault("optional", MagicMock())
+        sys.modules.setdefault("optional.api", MagicMock())
+        import optional
+    """)
+    assert [(item.line, item.col, item.code, item.severity.value) for item in diagnostics] == [
+        (5, 1, "SARJ446", "error"),
+        (6, 1, "SARJ446", "error"),
+    ]
+    assert "patch.dict(sys.modules)" in diagnostics[0].message
+
+
+@pytest.mark.parametrize(
+    ("imports", "statement"),
+    [
+        ("import sys as runtime, unittest.mock as m", "runtime.modules.setdefault('sdk', m.Mock(version=17))"),
+        ("from sys import modules as cache\nfrom unittest import mock", "cache.setdefault('sdk', mock.AsyncMock())"),
+        ("from unittest.mock import NonCallableMock as Fake", "sys.modules.setdefault('sdk', Fake())"),
+        ("import unittest.mock", "sys.modules.setdefault('sdk', unittest.mock.NonCallableMagicMock())"),
+    ],
+    ids=["module-alias", "registry-alias", "factory-alias", "qualified"],
+)
+def test_resolves_mock_bootstrap_imports(imports: str, statement: str) -> None:
+    [diagnostic] = _check(f"import sys\n{imports}\n{statement}\n")
+    assert diagnostic.code == "SARJ446"
+
+
+def test_bootstrap_requires_a_direct_unscoped_mock(subtests: pytest.Subtests) -> None:
+    for statement in (
+        "with patch.dict(sys.modules):\n    sys.modules.setdefault('sdk', Mock())",
+        "try:\n    sys.modules.setdefault('sdk', Mock())\nfinally:\n    sys.modules.pop('sdk', None)",
+        "import sdk as local\nsys.modules.setdefault('sdk', Mock())",
+        "import sdk.client\nsys.modules.setdefault('sdk', Mock())",
+        "from sdk import client\nsys.modules.setdefault('sdk', Mock())",
+        "from sdk.client import local\nsys.modules.setdefault('sdk', Mock())",
+        "from company import sdk\nsys.modules.setdefault('company.sdk', Mock())",
+        "import pytest\npytest.importorskip('sdk')\nsys.modules.setdefault('sdk', Mock())",
+        "from importlib import import_module\nimport_module('sdk')\nsys.modules.setdefault('sdk', Mock())",
+        "sys.modules.setdefault('sdk', Mock(spec=__import__('sdk')))",
+        "sys.modules.setdefault('sdk', Mock(__import__('sdk')))",
+        "saved = sys.modules.setdefault('sdk', Mock())",
+        "sys.modules.setdefault('sdk', Mock(**None))",
+        "from ..sdk import client\nsys.modules.setdefault('module.sdk', Mock())",
+        "sys.modules.setdefault('__main__', Mock())",
+        "sys.modules.setdefault('builtins', Mock())",
+        "from sys import modules\nmodules.setdefault('sys', Mock())",
+        "sys.modules.setdefault('sdk', real_module)",
+        "sys.modules.setdefault('sdk', make_module())",
+        "sys.modules.setdefault('sdk')",
+        "sys.modules.setdefault(key, Mock())",
+        "sys.modules.setdefault('sdk', Mock(), unexpected=True)",
+        "sys.modules.get('sdk', Mock())",
+        "other.modules.setdefault('sdk', Mock())",
+        "sys = runtime\nsys.modules.setdefault('sdk', Mock())",
+        "sys.modules = registry\nsys.modules.setdefault('sdk', Mock())",
+        "from custom import Mock\nsys.modules.setdefault('sdk', Mock())",
+        "from custom import *\nsys.modules.setdefault('sdk', Mock())",
+        "sys.modules.setdefault('sdk', Factory())\nfrom unittest.mock import Mock as Factory",
+        "if enabled:\n    from unittest.mock import Mock as Factory\nsys.modules.setdefault('sdk', Factory())",
+        "sys.modules.setdefault('sdk', custom.Mock())",
+        "sys.modules.setdefault('sdk', make().Mock())",
+        "sys.modules.setdefault('sdk', sys.modules['client']())",
+        "if enabled:\n    from custom import Mock\nsys.modules.setdefault('sdk', Mock())",
+        "class Bootstrap:\n    sys.modules.setdefault('sdk', Mock())",
+    ):
+        with subtests.test(statement=statement):
+            assert _check(f"import sys\nfrom unittest.mock import Mock, patch\n{statement}\n") == []
+
+
+def test_mock_bootstrap_tracks_presence_by_full_module_name() -> None:
+    diagnostics = _check("""
+        "Module docstring."
+        import sdk.client
+        import sys
+        from unittest.mock import Mock
+        sys.modules.setdefault("sdk.other", Mock())
+        sys.modules.setdefault("sdk.other", Mock())
+        sys.modules.pop("sdk.client", None)
+        sys.modules.setdefault("sdk.client", Mock())
+    """)
+    assert [item.line for item in diagnostics] == [6, 9]
+
+
+def test_file_module_must_be_restored_even_if_execution_fails() -> None:
+    diagnostics = _check("""
+        import importlib.util
+        import sys
+
+        directory = scripts_dir()
+        spec = importlib.util.spec_from_file_location("meter", directory / "meter.py")
+        meter = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = meter
+        spec.loader.exec_module(meter)
+        del sys.modules[spec.name]
+    """)
+    [item] = diagnostics
+    assert (item.code, item.severity.value, item.line, item.col) == ("SARJ446", "error", 8, 1)
+    assert "pytest.MonkeyPatch.context()" in item.message
+    assert "setitem(sys.modules, spec.name, module) before exec_module" in item.message
+    assert "dependent imports" in item.message
+
+
+_FILE_IMPORTS = """\
+from importlib.util import module_from_spec as build, spec_from_file_location as locate
+from sys import modules as registry
+"""
+_FILE_SETUP = """\
+info = locate("meter", path)
+reader = build(info)
+"""
+_FILE_LOAD = """\
+registry[info.name] = reader
+info.loader.exec_module(reader)
+"""
+
+
+def test_resolves_file_import_aliases() -> None:
+    after = "later = globals()\nsetattr(owner, 'registry', {})\n"
+    [item] = _check(_FILE_IMPORTS + _FILE_SETUP + "copy.cache = source.registry\n" + _FILE_LOAD + after)
+    assert (item.line, item.col) == (6, 1)
+
+
+@pytest.mark.parametrize(
+    ("lookup", "replacement"),
+    [
+        ("runtime.modules[key]", "current.runtime = private"),
+        ("runtime.modules[__spec__.name]", "current.runtime = private"),
+        ("importlib.import_module(__spec__.name)", "current.runtime = private"),
+        ("inspect.getmodule(Marker)", "current.runtime = private"),
+        ("inspect.getmodule(Marker)", "setattr(current, 'runtime', private)"),
+    ],
+)
+def test_file_import_ignores_indirect_registry_replacement(lookup: str, replacement: str) -> None:
+    assert (
+        _check(f"""
+        import importlib.util
+        import inspect
+        import sys as runtime
+        from types import SimpleNamespace
+
+        class Marker:
+            pass
+
+        key = __name__
+        private = SimpleNamespace(modules={{}})
+        current = {lookup}
+        {replacement}
+        spec = importlib.util.spec_from_file_location("meter", path)
+        reader = importlib.util.module_from_spec(spec)
+        runtime.modules[spec.name] = reader
+        spec.loader.exec_module(reader)
+    """)
+        == []
+    )
+
+
+def test_file_import_requires_matching_unprotected_registration_and_execution(subtests: pytest.Subtests) -> None:
+    for load in (
+        "with patch.dict(registry):\n" + textwrap.indent(_FILE_LOAD, "    "),
+        "try:\n" + textwrap.indent(_FILE_LOAD, "    ") + "finally:\n    registry.pop(info.name)",
+        "registry[info.name] = reader\ntry:\n    info.loader.exec_module(reader)\nfinally:\n    del registry[info.name]",
+        (
+            "with pytest.MonkeyPatch.context() as patch:\n"
+            "    patch.setitem(registry, info.name, reader)\n"
+            "    info.loader.exec_module(reader)"
+        ),
+        "registry[info.name] = reader",
+        "info.loader.exec_module(reader)\nregistry[info.name] = reader",
+        "cache[info.name] = reader\ninfo.loader.exec_module(reader)",
+        "registry[other.name] = reader\ninfo.loader.exec_module(reader)",
+        "registry[info.origin] = reader\ninfo.loader.exec_module(reader)",
+        "registry[info.name] = reader\nother.loader.exec_module(reader)",
+        "registry[info.name] = reader\ninfo.loader.exec_module(other)",
+        "registry[info.name] = reader\ninfo.loader.inspect(reader)",
+        "registry[info.name] = reader\ninfo.exec_module(reader)",
+        "registry[info.name] = reader\ninfo.loader.exec_module(reader, extra)",
+        "registry[info.name] = reader\ninfo.loader.exec_module(reader, option=True)",
+        "registry = {}\n" + _FILE_LOAD,
+        "from inspect import getmodule\ndef marker(): pass\ngetmodule(marker).registry = {}\n" + _FILE_LOAD,
+        "from inspect import getmodule\nclass Marker: pass\nsetattr(getmodule(Marker), 'registry', {})\n" + _FILE_LOAD,
+        "from builtins import setattr as write\nwrite(owner, 'registry', {})\n" + _FILE_LOAD,
+        "globals().update(registry={})\n" + _FILE_LOAD,
+        "globals()['registry'] = {}\n" + _FILE_LOAD,
+        "locals()['registry'] = {}\n" + _FILE_LOAD,
+        "vars().update(registry={})\n" + _FILE_LOAD,
+        "exec('registry = {}')\n" + _FILE_LOAD,
+        "from builtins import globals as scope\nscope()['registry'] = {}\n" + _FILE_LOAD,
+        "info.name = custom_name\n" + _FILE_LOAD,
+        "reader = other\n" + _FILE_LOAD,
+        "info = other\n" + _FILE_LOAD,
+    ):
+        with subtests.test(load=load):
+            assert _check(_FILE_IMPORTS + _FILE_SETUP + load) == []
+
+
+def test_file_import_requires_direct_standard_factories(subtests: pytest.Subtests) -> None:
+    for setup in (
+        "from custom import build\n" + _FILE_SETUP,
+        "from custom import locate\n" + _FILE_SETUP,
+        "info = locate(key, path)\nreader = build(info)",
+        "info = locate('meter', path, loader=custom)\nreader = build(info)",
+        "info = locate('meter', path)\nreader = build(other)",
+        "info = locate('meter', path)\nreader = build(info, extra)",
+        "info = locate('meter', path)\nreader = build(info, option=True)",
+    ):
+        with subtests.test(setup=setup):
+            assert _check(f"{_FILE_IMPORTS}{setup}\n{_FILE_LOAD}") == []
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "sys.modules = private",
+        "globals().update(sys=private)",
+        "globals()['sys'] = private",
+        "util.module_from_spec = custom",
+        "util.spec_from_file_location = custom",
+    ],
+)
+def test_file_import_ignores_replaced_registry_or_factories(mutation: str) -> None:
+    assert (
+        _check(f"""
+        import sys
+        from importlib import util
+        {mutation}
+        spec = util.spec_from_file_location('meter', path)
+        reader = util.module_from_spec(spec)
+        sys.modules[spec.name] = reader
+        spec.loader.exec_module(reader)
+    """)
+        == []
+    )

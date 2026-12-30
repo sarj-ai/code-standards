@@ -3,9 +3,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.no_defaulted_environment_setting import NoDefaultedEnvironmentSetting
@@ -16,10 +14,6 @@ _PRELUDE = "from pydantic import Field\nfrom pydantic_settings import BaseSettin
 
 def _lines(source: str) -> list[int]:
     return [finding.line for finding in NoDefaultedEnvironmentSetting().check(Path("settings.py"), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDefaultedEnvironmentSetting, analyze)
 
 
 @pytest.mark.parametrize(

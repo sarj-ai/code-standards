@@ -90,6 +90,12 @@ def test_every_live_rule_has_exactly_one_calibration_task() -> None:
     assert tasked == live
 
 
+def test_calibration_tasks_are_sorted_so_new_rules_land_on_different_lines() -> None:
+    tasks = [(task["family"], task["ruleId"]) for task in _load_campaign()["tasks"]]
+
+    assert tasks == sorted(tasks)
+
+
 def test_calibration_tasks_have_stable_names_and_valid_states() -> None:
     campaign = _load_campaign()
     names = [task["task"] for task in campaign["tasks"]]

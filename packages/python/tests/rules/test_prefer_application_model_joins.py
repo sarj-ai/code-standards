@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules._store_sql import store_queries
@@ -24,10 +22,6 @@ async def load(cursor: AsyncCursor):
 
 def _check(query: str):
     return PreferApplicationModelJoins().check(P, _source(query))
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferApplicationModelJoins, analyze)
 
 
 @pytest.mark.parametrize("join", ["JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN", "CROSS JOIN", "NATURAL JOIN"])

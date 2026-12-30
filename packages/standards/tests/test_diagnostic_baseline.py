@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import timedelta
 import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 from typing import TYPE_CHECKING, Unpack
@@ -20,6 +22,7 @@ from sarj_standards.cli.main import main as cli_main
 from sarj_standards.libs.adoption.manifest import (
     ALL_CAPABILITIES,
     MANIFEST_NAME,
+    ExclusionOverride,
     Manifest,
     as_table,
     load as load_manifest,
@@ -30,6 +33,7 @@ from sarj_standards.libs.diagnostics import (
     Conclusion,
     CoverageNotice,
     Diagnostic,
+    ExecutionIssue,
     Location,
     Position,
     Region,
@@ -39,12 +43,12 @@ from sarj_standards.libs.diagnostics import (
     diagnostic_fingerprint,
 )
 from sarj_standards.libs.diagnostics.serialize import to_github, to_sarif, to_text
-from sarj_standards.libs.diagnostics.unfinished import unfinished_steps_text
+from sarj_standards.libs.diagnostics.unfinished import has_findings_to_fix, unfinished_steps_text
 from sarj_standards.libs.json_boundary import parse_unique_json
-from sarj_standards.libs.linting import external
-from sarj_standards.libs.linting.analysis import analyze, native_metadata, normalize_native, report_from_tools
+from sarj_standards.libs.linting import autofix, external
+from sarj_standards.libs.linting.analysis import native_metadata, normalize_native, report_from_tools
 from sarj_standards.libs.linting.policy import Policy
-from sarj_standards.libs.rules import oxlint_ids
+from sarj_standards.libs.rules import RuleId, oxlint_ids
 from tests.manifests import make_manifest
 
 
@@ -129,6 +133,114 @@ def test_baseline_fix_names_a_refused_module_and_fixes_the_rest(
     assert [name for name, source in sources.items() if (git_root / name).read_bytes() != source] == ["plain/main.tf"]
 
 
+_DECLARATIONS = "iac:canonical-terraform-declarations"
+_ZONE = 'variable "zone" {\n  type = string\n}\n'
+_OPTION = 'output "size" {\n  value = lookup(var.sizes, "small", null)\n}\n'
+_SIZES = 'variable "sizes" {\n  type = map(any)\n}\n'
+
+
+def _accept_module(root: Path, files: Mapping[str, str], *, others: tuple[Diagnostic, ...] = ()) -> Path:
+    (root / "app").mkdir()
+    for name, source in files.items():
+        (root / "app" / name).write_text(source, encoding="utf-8")
+    initial = api.Standards(root).analyze(["app"], mode=api.AnalysisMode.RAW)
+    ledger = root / "diagnostic-baseline.json"
+    ledger.write_text(_policy_baseline((*initial.diagnostics, *others)), encoding="utf-8")
+    (root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
+    _commit(root)
+    return root / "app"
+
+
+def _commit(root: Path) -> None:
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false")
+    subprocess.run(("git", "add", "--all"), cwd=root, check=True)
+    subprocess.run(("git", *identity, "commit", "--quiet", "--message", "module"), cwd=root, check=True)
+
+
+def _texts(module: Path) -> dict[str, str]:
+    return {path.name: path.read_bytes().decode() for path in module.iterdir()}
+
+
+def test_baseline_fix_moves_only_declarations_without_another_finding(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files = {"main.tf": f"{_OPTION}\n{_ZONE}", "variables.tf": _SIZES, "outputs.tf": ""}
+    module = _accept_module(git_root, files)
+    command = ["--root", str(git_root), "baseline", "fix", "--rule", _DECLARATIONS, "app"]
+
+    assert cli_main(command) == 0
+
+    output = capsys.readouterr()
+    assert "Fixed 2 file(s) and removed 1 accepted diagnostic(s)." in output.out
+    assert "not moved (SARJ224): app/main.tf: output size: it or its file has another accepted finding" in output.err
+    moved = {"main.tf": _OPTION, "variables.tf": f"{_SIZES}\n{_ZONE}", "outputs.tf": ""}
+    assert _texts(module) == moved
+    assert not api.Standards(git_root).analyze(["app"]).diagnostics
+    assert cli_main(command) == 0
+    assert _texts(module) == moved
+
+
+def test_baseline_fix_keeps_declarations_of_a_file_with_an_accepted_finding_of_another_tool(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files = {"main.tf": _ZONE, "variables.tf": ""}
+    unformatted = Diagnostic(
+        "fmt",
+        "Run terraform fmt",
+        Severity.ERROR,
+        "terraform",
+        Location("app/main.tf"),
+        rule_id="fmt",
+        fingerprint="f" * 64,
+    )
+    module = _accept_module(git_root, files, others=(unformatted,))
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", _DECLARATIONS, "app"]) == 0
+
+    assert "app/main.tf: variable zone: it or its file has another accepted finding" in capsys.readouterr().err
+    assert _texts(module) == files
+
+
+def test_baseline_fix_moves_nothing_while_a_module_file_differs_from_the_last_commit(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _accept_module(git_root, {"main.tf": _ZONE, "variables.tf": "", "other.tf": ""})
+    (module / "other.tf").write_text("locals {}\n", encoding="utf-8")
+    edited = _texts(module)
+    command = ["--root", str(git_root), "baseline", "fix", "--rule", _DECLARATIONS, "app"]
+
+    assert cli_main(command) == 2
+
+    assert "commit or undo these changes first: app/other.tf" in capsys.readouterr().err
+    assert _texts(module) == edited
+    _commit(git_root)
+    assert cli_main(command) == 0
+    assert _texts(module) == {"main.tf": "", "variables.tf": _ZONE, "other.tf": "locals {}\n"}
+
+
+def test_baseline_fix_undoes_a_move_that_brings_another_finding_to_a_file(git_root: Path) -> None:
+    files = {"main.tf": _OPTION, "variables.tf": _SIZES, "outputs.tf": ""}
+    module = _accept_module(git_root, files)
+    accepted = baseline.load(git_root / "diagnostic-baseline.json")
+    standards = api.Standards(git_root)
+    reports = iter([report_from_tools(git_root, ())])
+
+    def analyze_after_an_empty_first_report(paths: Sequence[str], rules: tuple[str, ...] | None) -> AnalysisReport:
+        return next(reports, None) or standards.analyze(paths, mode=api.AnalysisMode.CORPUS, rules=rules)
+
+    with pytest.raises(ValueError, match=r"1 new finding\(s\) \(app/outputs\.tf: no-literal-key-option-bag\)"):
+        autofix.fix_baselined(
+            git_root,
+            [str(module)],
+            selector=_DECLARATIONS,
+            source="sarj-iac-lint",
+            analyze=analyze_after_an_empty_first_report,
+        )
+
+    assert _texts(module) == files
+    assert baseline.load(git_root / "diagnostic-baseline.json") == accepted
+
+
 def test_baseline_fix_limits_edits_and_pruning(baselined_fix_workspace: Path) -> None:
     root = baselined_fix_workspace
     ledger = root / "diagnostic-baseline.json"
@@ -176,27 +288,343 @@ def test_baseline_fix_refuses_a_rule_without_a_safe_fix(baselined_fix_workspace:
     assert baseline.load(ledger) == original
 
 
-def test_baseline_fix_rolls_back_a_fix_that_creates_an_unaccepted_finding(git_root: Path) -> None:
-    selector = "python:inline-single-use-local"
-    source = (
-        "def remember(index, key, item, value):\n"
-        "    bucket = index.setdefault(key, {})\n"
-        "    stored = bucket.setdefault(item, value)\n"
-        "    report(stored)\n"
-    )
-    (git_root / "batch").mkdir()
-    (git_root / "batch/chain.py").write_text(source, encoding="utf-8")
-    initial = api.Standards(git_root).analyze(["batch/chain.py"], mode=api.AnalysisMode.RAW, rules=[selector])
-    assert len(initial.diagnostics) == 2
-    ledger = git_root / "diagnostic-baseline.json"
-    ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
-    (git_root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
-    original = baseline.load(ledger)
+_LOCAL = "python:inline-single-use-local"
+_CHAIN = (
+    "def remember(index, key, item, value):\n"
+    "    bucket = index.setdefault(key, {})\n"
+    "    stored = bucket.setdefault(item, value)\n"
+    "    report(stored)\n"
+)
+_SINGLE = "def show(value):\n    stored = str(value)\n    print(stored)\n"
 
-    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", selector, "batch"]) == 2
-    remaining = api.Standards(git_root).analyze(["batch/chain.py"], mode=api.AnalysisMode.RAW, rules=[selector])
-    assert remaining.diagnostics == initial.diagnostics
-    assert baseline.load(ledger) == original
+
+def _accept_locals(root: Path) -> dict[str, int]:
+    (root / "batch").mkdir()
+    (root / "batch/chain.py").write_text(_CHAIN, encoding="utf-8")
+    (root / "batch/single.py").write_text(_SINGLE, encoding="utf-8")
+    initial = api.Standards(root).analyze(["batch"], mode=api.AnalysisMode.RAW, rules=[_LOCAL])
+    ledger = root / "diagnostic-baseline.json"
+    ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
+    (root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
+    return {item.fingerprint or "": 1 for item in initial.diagnostics if item.location.path == "batch/chain.py"}
+
+
+def test_baseline_fix_leaves_only_the_file_whose_fix_creates_an_unaccepted_finding(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kept = _accept_locals(git_root)
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", _LOCAL, "batch"]) == 1
+
+    output = capsys.readouterr()
+    assert "Fixed 1 file(s) and removed 1 accepted diagnostic(s)." in output.out
+    assert "skipped fix: batch/chain.py: the fix would introduce inline-single-use-local" in output.err
+    assert _texts(git_root / "batch") == {
+        "chain.py": _CHAIN,
+        "single.py": "def show(value):\n    print(str(value))\n",
+    }
+    assert len(kept) == 2
+    assert baseline.load(git_root / "diagnostic-baseline.json") == kept
+
+
+_WALRUS_BEFORE_GUARD = (
+    "async def show(store, value):\n"
+    "    if value is None:\n"
+    "        return None\n"
+    "    row = await store.get(value)\n"
+    "    if row is None:\n"
+    "        return None\n"
+    "    return row.name\n"
+    "\n\n"
+    "def pick(first, second):\n"
+    "    if first is None:\n"
+    "        return None\n"
+    "    if second is None:\n"
+    "        return None\n"
+    "    return first.name + second.name\n"
+)
+
+
+def _accept_python(root: Path, source: str) -> Path:
+    (root / "batch").mkdir()
+    module = root / "batch/module.py"
+    module.write_text(source, encoding="utf-8")
+    _accept_batch(root)
+    return module
+
+
+def _accept_batch(root: Path) -> None:
+    initial = api.Standards(root).analyze(["batch"], mode=api.AnalysisMode.RAW)
+    ledger = root / "diagnostic-baseline.json"
+    ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
+    (root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
+
+
+def _accepted_rules(root: Path) -> set[str]:
+    rows = baseline.matching_rows(root / "diagnostic-baseline.json", selectors=frozenset(), paths=frozenset())
+    return {row.rule_id for row in rows}
+
+
+def test_baseline_fix_leaves_an_edit_on_the_line_of_another_accepted_error(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = '    return getattr(value, "limit", 3000000)\n'
+    module = _accept_python(git_root, f"def limit(value):\n    wait(1000000)\n{held}")
+    command = ["--root", str(git_root), "baseline", "fix", "--rule", "python:numeric-literal-separators", "batch"]
+
+    assert cli_main(command) == 0
+
+    output = capsys.readouterr()
+    assert "Fixed 1 file(s) and removed 1 accepted diagnostic(s)." in output.out
+    assert "skipped fix: batch/module.py: an edit would touch a line with another accepted error" in output.err
+    assert module.read_text(encoding="utf-8") == f"def limit(value):\n    wait(1_000_000)\n{held}"
+    assert _accepted_rules(git_root) == {"no-dynamic-builtins", "numeric-literal-separators"}
+
+
+_RUFF_SOURCE = (
+    "import os\n\n\ndef limit(enabled: bool, size: int = 1000000) -> int:\n    return size if enabled else 2000000\n"
+)
+_RUFF_CONFIG = 'lint.select = ["FBT001", "F401"]\n'
+
+
+def _accept_ruff(
+    root: Path, source: str = _RUFF_SOURCE, rule: str = "numeric-literal-separators", config: str = _RUFF_CONFIG
+) -> list[str]:
+    module = root / "module.py"
+    module.write_text(source, encoding="utf-8")
+    (root / "ruff.toml").write_text(config, encoding="utf-8")
+    initial = api.Standards(root).analyze(
+        [module.name], mode=api.AnalysisMode.RAW, external=True, python_type_check=False
+    )
+    ledger = root / "diagnostic-baseline.json"
+    selected = tuple(item for item in initial.diagnostics if item.source == "ruff" or item.rule_id == rule)
+    ledger.write_text(_policy_baseline(selected), encoding="utf-8")
+    manifest = replace(_manifest(ledger.name), configs=("ruff",))
+    (root / MANIFEST_NAME).write_text(manifest.render(), encoding="utf-8")
+    return ["--root", str(root), "baseline", "fix", "--rule", f"python:{rule}", module.name]
+
+
+def test_baseline_fix_leaves_accepted_ruff_errors_and_fixes_an_independent_line(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command = _accept_ruff(git_root)
+    assert _accepted_rules(git_root) == {"FBT001", "F401", "numeric-literal-separators"}
+    (git_root / "ruff.toml").write_text("fix = true\nfix-only = true\n" + _RUFF_CONFIG, encoding="utf-8")
+    assert cli_main(command) == 0
+    output = capsys.readouterr()
+    assert "Fixed 1 file(s) and removed 1 accepted diagnostic(s)." in output.out
+    assert "skipped fix: module.py: an edit would touch a line with another accepted error" in output.err
+    expected = _RUFF_SOURCE.replace("2000000", "2_000_000")
+    assert (git_root / "module.py").read_text(encoding="utf-8") == expected
+    ledger = git_root / "diagnostic-baseline.json"
+    remaining = ledger.read_bytes()
+    assert cli_main(command) == 0
+    assert (git_root / "module.py").read_text(encoding="utf-8") == expected
+    assert ledger.read_bytes() == remaining
+
+
+@pytest.mark.parametrize(
+    ("source", "code"),
+    [
+        pytest.param(
+            "import re\n\n\n"
+            "def outer(items: list[str]) -> int:\n    return inner(items, enabled=True)\n\n\n"
+            "def inner(items: list[str], enabled: bool) -> int:\n    return len(items) if enabled else 0\n",
+            "FBT001",
+            id="forwarding-to-a-held-parameter",
+        ),
+        pytest.param(
+            "import sys\nimport os\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "I001",
+            id="insertion-before-an-unsorted-block",
+        ),
+    ],
+)
+def test_baseline_fix_keeps_dependent_parameter_edits_together(
+    git_root: Path, source: str, code: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rule = "prefer-read-only-container-parameter"
+    command = _accept_ruff(git_root, source, rule, f'lint.select = ["{code}"]\n')
+    assert _accepted_rules(git_root) == {code, rule}
+    ledger = git_root / "diagnostic-baseline.json"
+    original = ledger.read_bytes()
+    assert cli_main(command) == 0
+    assert "skipped fix: module.py: an edit would touch a line with another accepted error" in capsys.readouterr().err
+    assert (git_root / "module.py").read_text(encoding="utf-8") == source
+    assert ledger.read_bytes() == original
+
+
+_PARTIAL = "def count(rows: list[dict], flags: list[bool]) -> int:\n    return len(rows) + len(flags)\n"
+_SEPARATE = (
+    "def size(rows: list[dict]) -> int:\n    return len(rows)\n\n\n"
+    "def total(left: list[int], right: list[int]) -> int:\n    return len(left) + len(right)\n"
+)
+_PARAMETER_RULE = "prefer-read-only-container-parameter"
+
+
+def _accept_parameters(root: Path) -> list[str]:
+    batch = root / "batch"
+    batch.mkdir()
+    (batch / "partial.py").write_text(_PARTIAL, encoding="utf-8")
+    (batch / "separate.py").write_text(_SEPARATE, encoding="utf-8")
+    _accept_batch(root)
+    return ["--root", str(root), "baseline", "fix", "--rule", f"python:{_PARAMETER_RULE}", "batch"]
+
+
+def test_baseline_fix_keeps_a_parameter_line_with_one_unfixable_error(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command = _accept_parameters(git_root)
+    assert cli_main(command) == 0
+    output = capsys.readouterr()
+    assert "Fixed 1 file(s) and removed 2 accepted diagnostic(s)." in output.out
+    assert "skipped fix: batch/partial.py: an edit would touch a line with another accepted error" in output.err
+    fixed = "from collections.abc import Sequence\n\n\n" + _SEPARATE.replace("list[int]", "Sequence[int]")
+    expected = {"partial.py": _PARTIAL, "separate.py": fixed}
+    assert _texts(git_root / "batch") == expected
+    ledger = git_root / "diagnostic-baseline.json"
+    rows = baseline.matching_rows(ledger, selectors=frozenset(), paths=frozenset())
+    assert sorted(row.path for row in rows if row.rule_id == _PARAMETER_RULE) == [
+        "batch/partial.py",
+        "batch/partial.py",
+        "batch/separate.py",
+    ]
+    remaining = ledger.read_bytes()
+    assert cli_main(command) == 0
+    assert _texts(git_root / "batch") == expected
+    assert ledger.read_bytes() == remaining
+
+
+def test_baseline_fix_ignores_an_excluded_ruff_error(git_root: Path) -> None:
+    command = _accept_ruff(git_root)
+    manifest = replace(_manifest("diagnostic-baseline.json"), configs=("ruff",), excluded_rules=("ruff:FBT001",))
+    (git_root / MANIFEST_NAME).write_text(manifest.render(), encoding="utf-8")
+    assert cli_main(command) == 0
+    assert (git_root / "module.py").read_text(encoding="utf-8") == _RUFF_SOURCE.replace("000000", "_000_000")
+
+
+def test_baseline_fix_stops_before_writing_when_ruff_fails(git_root: Path) -> None:
+    command = _accept_ruff(git_root)
+    ledger = git_root / "diagnostic-baseline.json"
+    original = ledger.read_bytes()
+    (git_root / "ruff.toml").write_text("unknown-option = true\n", encoding="utf-8")
+    assert cli_main(command) == 2
+    assert (git_root / "module.py").read_text(encoding="utf-8") == _RUFF_SOURCE
+    assert ledger.read_bytes() == original
+
+
+def test_baseline_fix_changes_nothing_when_the_accepted_errors_cannot_be_read(git_root: Path) -> None:
+    source = 'def limit(value):\n    return getattr(value, "limit", 3000000)\n'
+    module = _accept_python(git_root, source)
+    failed = ToolReport(
+        "sarj-python-lint",
+        Completion.FAILED,
+        issues=(ExecutionIssue("sarj-python-lint", "killed", "the linter stopped"),),
+    )
+    standards = api.Standards(git_root)
+    reports = iter([report_from_tools(git_root, (failed,))])
+
+    def analyze_after_a_failure(paths: Sequence[str], rules: tuple[str, ...] | None) -> AnalysisReport:
+        return next(reports, None) or standards.analyze(paths, mode=api.AnalysisMode.CORPUS, rules=rules)
+
+    with pytest.raises(ValueError, match="the linter stopped"):
+        autofix.fix_baselined(
+            git_root,
+            [str(module)],
+            selector="python:numeric-literal-separators",
+            source="sarj-python-lint",
+            analyze=analyze_after_a_failure,
+        )
+
+    assert module.read_text(encoding="utf-8") == source
+
+
+def test_baseline_fix_ignores_errors_of_a_rule_the_repository_turned_off(git_root: Path) -> None:
+    module = _accept_python(git_root, 'def limit(value):\n    return getattr(value, "limit", 3000000)\n')
+    manifest = replace(
+        _manifest("diagnostic-baseline.json"),
+        exclusion_overrides=(ExclusionOverride(("batch/**",), ("python:no-dynamic-builtins",), "Reads plugins."),),
+    )
+    (git_root / MANIFEST_NAME).write_text(manifest.render(), encoding="utf-8")
+    rule = "python:numeric-literal-separators"
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", rule, "batch"]) == 0
+
+    assert module.read_text(encoding="utf-8") == 'def limit(value):\n    return getattr(value, "limit", 3_000_000)\n'
+
+
+def test_baseline_fix_refuses_a_file_whose_fix_adds_an_error_of_another_accepted_rule(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = _WALRUS_BEFORE_GUARD
+    module = _accept_python(git_root, source)
+    rule = "python:prefer-walrus-awaited-none-guard"
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", rule, "batch"]) == 1
+
+    assert (
+        "skipped fix: batch/module.py: the fix would introduce merge-converging-adjacent-guards"
+        in capsys.readouterr().err
+    )
+    assert module.read_text(encoding="utf-8") == source
+
+
+def test_baseline_fix_goes_on_after_a_fix_makes_two_modules_alike(git_root: Path) -> None:
+    head = "from dataclasses import dataclass\n\n\n@dataclass(frozen=True, slots=True)\n"
+    fields = "    name: str\n    size: int\n\n    def show(self, value: int) -> None:\n"
+    direct = "        print(str(value))\n"
+    local = "        stored = str(value)\n        print(stored)\n"
+    sources = {
+        "alpha": f"{head}class Row:\n{fields}{local}",
+        "beta": f"{head}class Row:\n{fields}{direct}\n\n{_SINGLE}",
+        "gamma": f"{head}class Cell:\n{fields}{direct}",
+        "kappa": f"{head}class Cell:\n{fields}{direct}\n\n{_SINGLE}",
+    }
+    (git_root / "batch").mkdir()
+    (git_root / "batch/__init__.py").touch()
+    for name, source in sources.items():
+        (git_root / f"batch/{name}.py").write_text(source, encoding="utf-8")
+    _accept_batch(git_root)
+    assert "no-duplicate-record-class" in _accepted_rules(git_root)
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", _LOCAL, "batch"]) == 0
+
+    assert "inline-single-use-local" not in _accepted_rules(git_root)
+
+
+def test_baseline_fix_keeps_an_accepted_error_whose_message_names_moved_lines(git_root: Path) -> None:
+    branches = "".join(f"    if value == {index}:\n        value += 1\n" for index in range(21))
+    module = _accept_python(git_root, f"{_SINGLE}\n\ndef score(value):\n{branches}")
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", _LOCAL, "batch"]) == 0
+
+    assert module.read_text(encoding="utf-8").startswith("def show(value):\n    print(str(value))\n")
+    assert "no-excessive-cognitive-complexity" in (rules := _accepted_rules(git_root))
+    assert "inline-single-use-local" not in rules
+
+
+def test_baseline_fix_keeps_accepted_rows_when_a_skipped_file_changes_during_the_run(git_root: Path) -> None:
+    _accept_locals(git_root)
+    accepted = baseline.load(git_root / "diagnostic-baseline.json")
+    standards = api.Standards(git_root)
+    edits = iter(["", "", "edited = True\n"])
+
+    def analyze_while_someone_edits(paths: Sequence[str], rules: tuple[str, ...] | None) -> AnalysisReport:
+        if edit := next(edits):
+            (git_root / "batch/chain.py").write_text(edit, encoding="utf-8")
+        return standards.analyze(paths, mode=api.AnalysisMode.CORPUS, rules=rules)
+
+    with pytest.raises(OSError, match=r"chain\.py"):
+        autofix.fix_baselined(
+            git_root,
+            [str(git_root / "batch/chain.py"), str(git_root / "batch/single.py")],
+            selector=_LOCAL,
+            source="sarj-python-lint",
+            analyze=analyze_while_someone_edits,
+        )
+
+    assert _texts(git_root / "batch") == {"chain.py": "edited = True\n", "single.py": _SINGLE}
+    assert baseline.load(git_root / "diagnostic-baseline.json") == accepted
 
 
 @pytest.mark.parametrize("operation", ["merge", "remove"])
@@ -481,8 +909,7 @@ def test_promotions_preserve_published_warning_debt_without_accepting_new_findin
     standards = api.Standards(git_root)
     raw = standards.analyze([filename], mode=api.AnalysisMode.RAW, rules=[selector])
     assert raw.exit_code == 1
-    assert len(raw.diagnostics) == 1
-    finding = raw.diagnostics[0]
+    [finding] = raw.diagnostics
     assert finding.fingerprint == published_fingerprint
     assert finding.severity is Severity.ERROR
     baseline_path = git_root / "diagnostic-baseline.json"
@@ -506,7 +933,7 @@ def test_promotions_preserve_published_warning_debt_without_accepting_new_findin
     assert [(item.location.path, item.severity) for item in changed.diagnostics] == [(new_filename, Severity.ERROR)]
     selection = ["--staged"] if staged else [filename, new_filename]
     assert cli_main(["--root", str(git_root), "check", "--rule", selector, *selection]) == 1
-    assert baseline_path.read_text() == document  # sarj-noqa: SARJ402 -- Preserve accepted baseline bytes.
+    assert baseline_path.read_text() == document
 
 
 def test_line_references_do_not_change_fingerprints_or_drop_published_debt(git_root: Path) -> None:
@@ -608,6 +1035,88 @@ def test_ignored_declared_map_warning_keeps_its_former_fingerprint(git_root: Pat
     assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
 
 
+@pytest.mark.parametrize(
+    ("source", "former_message"),
+    [
+        (
+            'variable "host" {\n  type    = string\n  default = ""\n}\nlocals {\n  on = var.host != ""\n}\n',
+            (
+                'Variable "host" uses "" to mean absent and its readers test for it; declare default = null and test != null '
+                "instead."
+            ),
+        ),
+        (
+            'locals {\n  host = var.on ? "api" : ""\n  set  = local.host != ""\n}\n',
+            (
+                'Local "host" uses "" to mean absent and its readers test for it; produce null in that arm (one(res[*].attr) '
+                "for a counted resource) and test != null instead."
+            ),
+        ),
+    ],
+)
+def test_string_absence_warning_keeps_its_former_fingerprint(git_root: Path, source: str, former_message: str) -> None:
+    path = git_root / "main.tf"
+    path.write_text(source, encoding="utf-8")
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:no-string-absence-sentinel"])
+        .diagnostics
+    )
+
+    assert "Change every caller and reader together" in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
+
+
+@pytest.mark.parametrize(
+    ("settings", "former_message"),
+    [
+        ("", 'has no settings.ip_configuration ssl_mode; set ssl_mode = "ENCRYPTED_ONLY"'),
+        ("settings {\n ip_configuration {\n }\n }\n", 'has no ssl_mode; set ssl_mode = "ENCRYPTED_ONLY"'),
+        (
+            'settings {\n ip_configuration {\n ssl_mode = "ENCRYPTED_ONLY"\n ipv4_enabled = true\n }\n }\n',
+            "hard-codes a public IPv4 address; drive ipv4_enabled from a variable that defaults to false",
+        ),
+    ],
+)
+def test_cloud_sql_error_keeps_its_former_fingerprint(git_root: Path, settings: str, former_message: str) -> None:
+    path = git_root / "main.tf"
+    path.write_text(f'resource "google_sql_database_instance" "main" {{\n{settings}}}\n', encoding="utf-8")
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:require-cloud-sql-encrypted-connections"])
+        .diagnostics
+    )
+
+    assert ". First " in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(
+        finding, anchor=f'google_sql_database_instance "main" {former_message}'
+    )
+
+
+def test_namespace_level_warning_keeps_its_former_fingerprint(git_root: Path) -> None:
+    path = git_root / "main.tf"
+    path.write_text(
+        'resource "kubernetes_namespace_v1" "jobs" {\n  metadata {\n    name = "jobs"\n  }\n}\n', encoding="utf-8"
+    )
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:require-namespace-pod-security-level"])
+        .diagnostics
+    )
+
+    assert ". If pods already run there, " in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(
+        finding,
+        anchor=(
+            "kubernetes_namespace_v1.jobs has no pod-security.kubernetes.io/enforce label; add it to metadata.labels "
+            'with "restricted", or "baseline" when a pod needs more'
+        ),
+    )
+
+
 def test_mocked_terraform_test_can_be_ratcheted_without_hiding_new_files(tmp_path: Path) -> None:
     test_source = """override_module {
   target = module.fixture
@@ -668,7 +1177,6 @@ def test_a_stale_baseline_digest_fails_without_hiding_a_finding(tmp_path: Path, 
     assert "baseline update --budget diagnostic-baseline.json --output diagnostic-baseline.json`" in issue.message
     assert "Fix the findings above too." in unfinished_steps_text(report)
     assert "policy digest does not match" in issue.message
-    assert issue.message.endswith(f"set provenance.catalogDigest to {baseline.bundled_catalog_digest()}")
 
 
 def test_a_stale_baseline_digest_fails_even_when_the_code_is_clean(tmp_path: Path) -> None:
@@ -678,6 +1186,31 @@ def test_a_stale_baseline_digest_fails_even_when_the_code_is_clean(tmp_path: Pat
 
     assert not report.diagnostics
     assert (report.exit_code, [issue.kind for issue in report.issues]) == (2, ["stale-baseline-digest"])
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_code_standards_itself_leaves_the_digest_to_the_release_stamp(tmp_path: Path, *, external: bool) -> None:
+    selected = _planted_beside_an_accepted_finding(tmp_path, digest="e" * 64)
+    own_source = tmp_path / "packages/standards/src/sarj_standards"
+    own_source.parent.mkdir(parents=True)
+    own_source.symlink_to(Path(baseline.__file__).parents[2], target_is_directory=True)
+
+    report = api.Standards(tmp_path).analyze(selected, external=external)
+
+    assert "stale-baseline-digest" not in {issue.kind for issue in report.issues}
+    assert {item.location.path for item in report.diagnostics if item.source == "sarj-python-lint"} == {"planted.py"}
+    assert report.exit_code != 0
+
+
+def test_standards_installed_inside_a_repository_still_checks_its_digest(tmp_path: Path) -> None:
+    accepted, _planted = _planted_beside_an_accepted_finding(tmp_path, digest="e" * 64)
+    installed = tmp_path / ".venv/lib/python3.14/site-packages/sarj_standards"
+    installed.parent.mkdir(parents=True)
+    installed.symlink_to(Path(baseline.__file__).parents[2], target_is_directory=True)
+
+    report = api.Standards(tmp_path).analyze([accepted])
+
+    assert [issue.kind for issue in report.issues] == ["stale-baseline-digest"]
 
 
 def test_the_advised_command_repairs_the_digest_without_accepting_a_new_finding(
@@ -843,13 +1376,33 @@ def test_catalog_digest_tracks_shipped_policy_changes(shipped_configs: Path) -> 
     assert baseline.catalog_digest(shipped_configs) != shipped
 
 
-@pytest.mark.parametrize("document", ["cli-reference.v1.json", "rule-calibration-campaign.v1.json"])
+@pytest.mark.parametrize(
+    "document", ["cli-reference.v1.json", "rule-calibration-campaign.v1.json", "rule-inventory.v1.json"]
+)
 def test_catalog_digest_ignores_documents_that_no_check_reads(shipped_configs: Path, document: str) -> None:
     assert (CONFIGS_DIR / document).is_file()
     shipped = baseline.catalog_digest(shipped_configs)
     (shipped_configs / document).write_text("{}\n", encoding="utf-8")
 
     assert baseline.catalog_digest(shipped_configs) == shipped
+
+
+def test_catalog_digest_covers_retired_rules_but_not_the_list_of_live_ones(shipped_configs: Path) -> None:
+    ledger = shipped_configs / "rule-ledger.json"
+    live: dict[str, JsonValue] = {"rules": {"python": ["first"]}, "codes": {"python": ["SARJ001"]}, "retired": []}
+    ledger.write_text(json.dumps(live), encoding="utf-8")
+    shipped = baseline.catalog_digest(shipped_configs)
+
+    added: dict[str, JsonValue] = {
+        "rules": {"python": ["first", "second"]},
+        "codes": {"python": ["SARJ001", "SARJ002"]},
+        "retired": [],
+    }
+    ledger.write_text(json.dumps(added), encoding="utf-8")
+    assert baseline.catalog_digest(shipped_configs) == shipped
+
+    ledger.write_text(json.dumps({**live, "retired": [{"id": "first"}]}), encoding="utf-8")
+    assert baseline.catalog_digest(shipped_configs) != shipped
 
 
 def test_v2_baseline_records_and_validates_provenance(tmp_path: Path) -> None:
@@ -1065,53 +1618,153 @@ def git_root(tmp_path: Path) -> Path:
     return tmp_path
 
 
-@pytest.mark.parametrize(
-    ("selected", "expected"),
-    [(["changed.py"], [{"changed.py": b"value = 1\n"}]), (["changed.py", "same.py"], []), (["same.py"], [])],
-)
-def test_base_speculation_runs_only_for_a_changed_file_selection(
-    git_root: Path, monkeypatch: pytest.MonkeyPatch, selected: list[str], expected: list[dict[str, bytes]]
-) -> None:
-    for name in ("changed.py", "same.py"):
-        (git_root / name).write_text("value = 1\n", encoding="utf-8")
-    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+def test_staged_base_analysis_waits_for_a_request_and_reads_the_committed_source(git_root: Path) -> None:
+    source = git_root / "app.py"
+    original = b"value = 1\n"
+    source.write_bytes(original)
+    subprocess.run(("git", "add", "app.py"), cwd=git_root, check=True)
     subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
-    base = subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=git_root, text=True).strip()
-    (git_root / "changed.py").write_text("value = 2\n", encoding="utf-8")
-    subprocess.run(("git", "commit", "-qam", "head"), cwd=git_root, check=True)
-    monkeypatch.setenv("SARJ_STANDARDS_BASE", base)
-    started: list[dict[str, bytes]] = []
+    source.write_bytes(b"value = 2\n")
+    subprocess.run(("git", "add", "app.py"), cwd=git_root, check=True)
 
-    def capture(_root: Path, _analysis: object, blobs: dict[str, bytes]) -> None:
-        started.append(dict(blobs))
+    seen: list[Mapping[Path, bytes]] = []
 
-    speculation = api._Speculation  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the speculation boundary has no public seam.
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- capture the speculated sources instead of spawning a full analysis process.
-        speculation, "start", capture
+    def inspect(
+        paths: Sequence[str],
+        /,
+        *,
+        revision: Mapping[Path, bytes],
+        root: Path = git_root,
+        python_rules: frozenset[RuleId] | None = None,
+    ) -> api.AnalysisReport:
+        assert paths == ["app.py"]
+        assert python_rules == {"no-print"}
+        seen.append(revision)
+        return report_from_tools(root, ())
+
+    base = api._BaseAnalysis(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the base request has no public seam.
+        git_root, inspect, staged=True
     )
-    base_analysis = api._BaseAnalysis  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- start() selects the speculated sources.
-    files = [str(git_root / name) for name in selected]
-    base_analysis.start(git_root, analyze, files, staged=False, parallel=True, baselined=True)
-    assert started == expected
+
+    assert not seen
+    assert base.report(frozenset({"app.py"}), frozenset({RuleId("no-print")})) is not None
+    assert seen == [{source: original}]
 
 
-def _large_revision_report(paths: list[str], *, revision: dict[Path, bytes]) -> api.AnalysisReport:
-    tools = tuple(ToolReport(f"tool-{index}", Completion.COMPLETE) for index in range(_PIPE_OVERFLOW_TOOLS))
-    return report_from_tools(next(iter(revision)).parent, tools[: len(paths) * _PIPE_OVERFLOW_TOOLS])
+def test_baseline_load_cache_reuses_and_invalidates_by_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ledger = tmp_path / "diagnostic-baseline.json"
+    first = Diagnostic("R1", "first", Severity.ERROR, "ruff", Location("a.py"), fingerprint="a" * 64)
+    second = Diagnostic("R1", "second", Severity.ERROR, "ruff", Location("b.py"), fingerprint="b" * 64)
+    ledger.write_text(baseline.render((first,)), encoding="utf-8")
+    parse_calls: list[int] = []
+    original_parse = baseline.parse_unique_json  # pyright: ignore[reportPrivateLocalImportUsage] -- wrap the exact parser binding imported by baseline.py.
+
+    def counting_parse(text: str) -> JsonValue:
+        parse_calls.append(1)
+        return original_parse(text)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- count JSON parses across cached baseline reads.
+        baseline, "parse_unique_json", counting_parse
+    )
+    baseline._parse_baseline_cached.cache_clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- start from a cold cache for deterministic hit counting.
+    baseline._baseline_index_cached.cache_clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- start from a cold cache for deterministic hit counting.
+
+    assert baseline.historical_paths(ledger) == frozenset({"a.py"})
+    assert baseline.load_budget(ledger).paths == frozenset({"a.py"})
+    assert len(parse_calls) == 1
+
+    ledger.write_text(baseline.render((second,)), encoding="utf-8")
+    assert baseline.historical_paths(ledger) == frozenset({"b.py"})
+    assert baseline.load_budget(ledger).paths == frozenset({"b.py"})
+    assert len(parse_calls) == 2
+
+    bad_v1 = json.dumps({"schemaVersion": 1, "diagnostics": [{"invalid": True}]})
+    ledger.write_text(bad_v1, encoding="utf-8")
+    with pytest.raises(ValueError, match="schemaVersion 2"):
+        baseline.load(ledger, require_v2=True)
 
 
-_PIPE_OVERFLOW_TOOLS = 20_000
+def test_analysis_changed_scope_reuses_and_narrows_precomputed_scope(
+    git_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected_scope(_root: Path, *, staged: bool, paths: Iterable[str] | None = None) -> None:
+        pytest.fail(f"precomputed scope should avoid a second Git diff: staged={staged}, paths={paths}")
 
+    format_calls: list[frozenset[str]] = []
 
-def test_base_speculation_exits_once_its_report_is_sent(tmp_path: Path) -> None:
-    speculation_type = api._Speculation  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the speculation boundary has no public seam.
-    blobs = {"changed.py": b"value = 1\n"}
-    speculation = speculation_type.start(tmp_path, _large_revision_report, blobs)
-    speculation.process.join(timeout=60)
-    assert speculation.process.exitcode == 0
-    report = speculation.take(blobs)
-    assert report is not None
-    assert len(report.tools) == _PIPE_OVERFLOW_TOOLS
+    def record_format_only(_root: Path, paths: frozenset[str], *, staged: bool) -> frozenset[str]:
+        assert staged is True
+        format_calls.append(paths)
+        return frozenset()
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- prove precomputed scope avoids a second Git diff.
+        baseline, "changed_line_scope", unexpected_scope
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- prove multi-file narrowed scopes run format-only only on reported paths.
+        api, "_format_only_paths", record_format_only
+    )
+    finding = Diagnostic(
+        "rule", "existing", Severity.ERROR, "oxlint", Location("reported.ts", Position(0, 0, 0)), fingerprint="a" * 64
+    )
+    report = report_from_tools(git_root, (ToolReport("oxlint", Completion.COMPLETE, diagnostics=(finding,)),))
+    empty = report_from_tools(git_root, (ToolReport("oxlint", Completion.COMPLETE),))
+    exact_scope = baseline.KnownChangedLines(frozenset({"reported.ts"}), {"reported.ts": frozenset({3})})
+    wider_scope = baseline.KnownChangedLines(
+        frozenset({"reported.ts", "other.ts"}),
+        {"reported.ts": frozenset({3}), "other.ts": frozenset({9})},
+    )
+    budget = baseline.Budget({"a" * 64: 1}, None, frozenset({"reported.ts", "other.ts"}))
+
+    assert (
+        api._analysis_changed_scope(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify helper seam directly.
+            git_root,
+            empty,
+            budget,
+            staged=True,
+            trusted=True,
+            precomputed=exact_scope,
+            precomputed_paths=frozenset({"reported.ts"}),
+            precomputed_format_checked=True,
+        )
+        is None
+    )
+    assert (
+        api._analysis_changed_scope(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify helper seam directly.
+            git_root,
+            report,
+            budget,
+            staged=True,
+            trusted=True,
+            precomputed=exact_scope,
+            precomputed_paths=frozenset({"reported.ts"}),
+            precomputed_format_checked=True,
+        )
+        == exact_scope
+    )
+    assert format_calls == []
+    assert (
+        api._analysis_changed_scope(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify helper seam directly.
+            git_root,
+            report,
+            budget,
+            staged=True,
+            trusted=True,
+            precomputed=wider_scope,
+            precomputed_paths=frozenset({"reported.ts", "other.ts"}),
+            precomputed_format_checked=False,
+        )
+        == exact_scope
+    )
+    assert format_calls == [frozenset({"reported.ts"})]
+    assert (
+        api._staged_scope_candidates(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify only baselined staged sources trigger early scope prep.
+            git_root, [str(git_root / "README.md")], budget, staged=True
+        )
+        == frozenset()
+    )
+    assert api._staged_scope_candidates(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify baselined staged sources are selected for early scope prep.
+        git_root, [str(git_root / "README.md"), str(git_root / "reported.ts")], budget, staged=True
+    ) == frozenset({"reported.ts"})
 
 
 def test_staged_changed_lines_cannot_consume_baseline_allowance(git_root: Path) -> None:
@@ -1144,6 +1797,45 @@ def test_changed_scope_ignores_reported_paths_that_are_not_staged(git_root: Path
     assert baseline.changed_line_scope(
         git_root, staged=True, paths=("app.py", "other.py")
     ) == baseline.KnownChangedLines(frozenset({"app.py"}), {"app.py": frozenset({2})})
+
+
+@pytest.mark.parametrize("unreadable", ["../outside.py", "package"])
+def test_changed_scope_reads_the_patch_again_when_a_reported_path_is_not_a_file_in_the_repository(
+    git_root: Path, unreadable: str
+) -> None:
+    (git_root.parent / "outside.py").write_text("outside\n", encoding="utf-8")
+    (git_root / "package").mkdir()
+    for name in ("app.py", "package/other.py"):
+        (git_root / name).write_text("old\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    for name in ("app.py", "package/other.py"):
+        (git_root / name).write_text("old\nnew\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+
+    assert baseline.changed_line_scope(
+        git_root, staged=True, paths=("app.py", unreadable)
+    ) == baseline.KnownChangedLines(frozenset({"app.py"}), {"app.py": frozenset({2})})
+
+
+def test_changed_scope_ignores_a_rename_that_only_the_reported_paths_reveal(git_root: Path) -> None:
+    lines = [f"line {number}\n" for number in range(20)]
+    (git_root / "old.py").write_text("".join(lines), encoding="utf-8")
+    for number in range(3):
+        (git_root / f"before-{number}").write_text(f"before {number}\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    subprocess.run(("git", "config", "diff.renameLimit", "2"), cwd=git_root, check=True)
+    (git_root / "new.py").write_text("".join((*lines, "added\n")), encoding="utf-8")
+    for number in range(3):
+        (git_root / f"before-{number}").unlink()
+        (git_root / f"after-{number}").write_text(f"unrelated {number}\n", encoding="utf-8")
+    subprocess.run(("git", "add", "--all"), cwd=git_root, check=True)
+    subprocess.run(("git", "rm", "-q", "--cached", "old.py"), cwd=git_root, check=True)
+
+    scope = baseline.changed_line_scope(git_root, staged=True, paths=("new.py", "old.py"))
+
+    assert scope == baseline.KnownChangedLines(frozenset({"new.py"}), {"new.py": frozenset(range(1, 22))})
 
 
 def test_changed_scope_is_unavailable_when_a_changed_source_object_is_missing(git_root: Path) -> None:
@@ -1337,6 +2029,119 @@ def test_changed_files_report_only_findings_new_against_the_base(
     assert [_start_line(item) for item in report.diagnostics] == expected
 
 
+_IDENTIFIED_MODEL = (
+    "from pydantic import BaseModel\n\n\n"
+    "class Address(BaseModel):\n    id: str\n    email_address: str\n    label: str%s\n"
+)
+_NOMINAL_EMAIL = 'from typing import NewType\n\n\nEmailAddress = NewType("EmailAddress", str)\n'
+
+
+def _commit_all(root: Path) -> str:
+    subprocess.run(("git", "add", "."), cwd=root, check=True)
+    subprocess.run(("git", "commit", "-qm", "change"), cwd=root, check=True)
+    return subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=root, text=True).strip()
+
+
+def _identified_package(root: Path, types_at_base: str) -> Path:
+    package = root / "service" / "app"
+    package.mkdir(parents=True)
+    (root / "service" / "pyproject.toml").write_text('[project]\nname = "app"\nversion = "1"\n', encoding="utf-8")
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "types.py").write_text(types_at_base, encoding="utf-8")
+    (package / "models.py").write_text(_IDENTIFIED_MODEL % "", encoding="utf-8")
+    (root / "other.py").write_text("# accepted\n", encoding="utf-8")
+    accepted = api.Standards(root).analyze(
+        ["other.py"], mode=api.AnalysisMode.RAW, rules=["python:excessive-commentary"]
+    )
+    (root / "diagnostic-baseline.json").write_text(_policy_baseline(accepted.diagnostics), encoding="utf-8")
+    (root / MANIFEST_NAME).write_text(_manifest("diagnostic-baseline.json").render(), encoding="utf-8")
+    return package
+
+
+def _identifier_errors(root: Path, *, staged: bool = False) -> list[int]:
+    report = api.Standards(root).analyze(
+        ["service/app/models.py"], staged=staged, rules=["python:prefer-nominal-id-types"]
+    )
+    assert report.issues == ()
+    return [_start_line(item) for item in report.diagnostics if item.severity is Severity.ERROR]
+
+
+@pytest.mark.parametrize("below", ["", "nested"], ids=("git-root", "below-the-git-root"))
+@pytest.mark.parametrize(
+    ("types_at_base", "expected"),
+    [("", [4, 5]), (_NOMINAL_EMAIL, [])],
+    ids=("caused-by-another-changed-file", "already-at-the-base"),
+)
+def test_an_error_on_an_unchanged_line_counts_as_old_only_when_the_whole_base_has_it(
+    git_root: Path, monkeypatch: pytest.MonkeyPatch, types_at_base: str, expected: list[int], below: str
+) -> None:
+    root = git_root / below
+    package = _identified_package(root, types_at_base)
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", _commit_all(git_root))
+    (package / "types.py").write_text(_NOMINAL_EMAIL, encoding="utf-8")
+    (package / "models.py").write_text(_IDENTIFIED_MODEL % ' = ""', encoding="utf-8")
+    _commit_all(git_root)
+    index = (git_root / ".git" / "index").read_bytes()
+
+    assert _identifier_errors(root) == expected
+    assert (git_root / ".git" / "index").read_bytes() == index
+
+
+@pytest.mark.parametrize("staged", [True, False], ids=("staged", "committed"))
+@pytest.mark.parametrize("tracked", [True, False], ids=("unstaged-edit", "untracked-file"))
+def test_an_uncommitted_edit_elsewhere_does_not_make_an_old_error_new(
+    git_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    staged: bool,
+    tracked: bool,
+) -> None:
+    package = _identified_package(git_root, "")
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", _commit_all(git_root))
+    (package / "models.py").write_text(_IDENTIFIED_MODEL % ' = ""', encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    if not staged:
+        _commit_all(git_root)
+    (package / ("types.py" if tracked else "emails.py")).write_text(_NOMINAL_EMAIL, encoding="utf-8")
+
+    assert _identifier_errors(git_root, staged=staged) == []
+    assert ("source files have changes that are not committed" in capsys.readouterr().err) is not staged
+
+
+def test_an_untracked_file_above_the_root_does_not_make_an_old_error_new(
+    git_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = git_root / "nested"
+    package = _identified_package(root, "")
+    (root / "service" / "pyproject.toml").rename(git_root / "pyproject.toml")
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", _commit_all(git_root))
+    (package / "models.py").write_text(_IDENTIFIED_MODEL % ' = ""', encoding="utf-8")
+    _commit_all(git_root)
+    subprocess.run(("git", "config", "status.showUntrackedFiles", "no"), cwd=git_root, check=True)
+    (git_root / "common").mkdir()
+    (git_root / "common" / "emails.py").write_text(_NOMINAL_EMAIL, encoding="utf-8")
+
+    assert _identifier_errors(root) == []
+    assert "source files have changes that are not committed" in capsys.readouterr().err
+
+
+def test_an_unreadable_base_keeps_old_errors_and_says_so(
+    git_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (git_root / "lost.txt").write_text("only at the base\n", encoding="utf-8")
+    package = _identified_package(git_root, _NOMINAL_EMAIL)
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", _commit_all(git_root))
+    lost = subprocess.check_output(("git", "rev-parse", "HEAD:lost.txt"), cwd=git_root, text=True).strip()
+    (git_root / "lost.txt").unlink()
+    (package / "models.py").write_text(_IDENTIFIED_MODEL % ' = ""', encoding="utf-8")
+    _commit_all(git_root)
+    (git_root / ".git" / "objects" / lost[:2] / lost[2:]).unlink()
+
+    assert _identifier_errors(git_root) == []
+    assert "could not use the base commit" in capsys.readouterr().err
+
+
 def _start_line(diagnostic: Diagnostic) -> int:
     location = diagnostic.location
     position = location.region.start if location.region is not None else location.position
@@ -1463,33 +2268,166 @@ def test_rename_with_an_executable_mode_change_keeps_the_finding_active(git_root
     assert baseline.touches_changed_lines(finding, scope)
 
 
-def test_changed_line_timeout_keeps_findings_active(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_changed_line_timeout_keeps_findings_active(git_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def expire(
         arguments: Sequence[str],
         *,
         cwd: Path,
-        env: Mapping[str, str],
-        check: bool,
-        capture_output: bool,
-        timeout: float,
-    ) -> None:
-        assert cwd == tmp_path
-        assert env["GIT_OPTIONAL_LOCKS"] == "0"
-        assert {name for name in env if name.startswith("GIT_")} == {"GIT_OPTIONAL_LOCKS"}
-        assert not check
-        assert capture_output
-        raise subprocess.TimeoutExpired(arguments, timeout)
+        environment: Mapping[str, str],
+        stdin: bytes | None,
+        limit: timedelta,
+        wall_limit: timedelta,
+    ) -> subprocess.CompletedProcess[bytes]:
+        assert cwd == git_root
+        assert {name for name in environment if name.startswith("GIT_")} == {"GIT_OPTIONAL_LOCKS"}
+        assert environment["GIT_OPTIONAL_LOCKS"] == "0"
+        assert stdin is None
+        assert limit < wall_limit
+        raise subprocess.TimeoutExpired(arguments, limit.total_seconds())
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- force a process timeout that fixture data cannot produce reliably.
-        subprocess, "run", expire
+        baseline, "run_bounded_query", expire
     )
 
-    scope = baseline.changed_line_scope(tmp_path, staged=True, paths=("app.py",))
+    scope = baseline.changed_line_scope(git_root, staged=True, paths=("app.py",))
     finding = Diagnostic("X", "new", Severity.ERROR, "ruff", Location("app.py"))
 
-    assert scope is not None
-    assert scope.failed
+    assert scope == baseline.UnavailableChangedLines("git diff timed out after 30.0 seconds")
     assert baseline.touches_changed_lines(finding, scope)
+
+
+@pytest.fixture
+def edited_beside_an_accepted_finding(git_root: Path) -> Path:
+    accepted, planted = _planted_beside_an_accepted_finding(git_root, digest=baseline.bundled_catalog_digest())
+    Path(planted).unlink()
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    source = Path(accepted)
+    source.write_text(source.read_text(encoding="utf-8") + "ready = True\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    return git_root
+
+
+@pytest.fixture
+def failing_git_diff(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = shutil.which("git")
+    assert real is not None
+    tools = tmp_path_factory.mktemp("tools")
+    fake = tools / "git"
+    fake.write_text(
+        f"""#!/bin/sh
+case " $* " in *" diff "*"--diff-filter=ACMR"*) echo "fatal: unable to read tree" >&2; exit 128 ;; esac
+exec {shlex.quote(real)} "$@"
+""",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools), prepend=os.pathsep)
+
+
+@pytest.mark.usefixtures("failing_git_diff")
+@pytest.mark.parametrize("external", [False, True])
+def test_a_failed_line_comparison_says_that_the_errors_may_be_accepted(
+    edited_beside_an_accepted_finding: Path, *, external: bool
+) -> None:
+    root = edited_beside_an_accepted_finding
+    planted = root / "planted.py"
+    planted.write_text("logger.info('answer', token=token)\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=root, check=True)
+
+    report = api.Standards(root).analyze(
+        ["accepted.py", "planted.py"], staged=True, external=external, rules=["python:no-secret-in-log"]
+    )
+
+    assert report.exit_code == 2
+    assert {item.location.path for item in report.diagnostics} == {"accepted.py", "planted.py"}
+    [issue] = report.issues
+    assert issue.kind == "baseline-comparison-failure"
+    assert "git diff failed with exit 128: fatal: unable to read tree" in issue.message
+    assert "findings above may already be accepted" in unfinished_steps_text(report)
+    assert not has_findings_to_fix(report)
+
+
+@pytest.mark.parametrize("planted", [False, True])
+def test_a_finished_line_comparison_reports_only_the_new_finding(
+    edited_beside_an_accepted_finding: Path, *, planted: bool
+) -> None:
+    root = edited_beside_an_accepted_finding
+    if planted:
+        (root / "planted.py").write_text("logger.info('answer', token=token)\n", encoding="utf-8")
+        subprocess.run(("git", "add", "."), cwd=root, check=True)
+
+    report = api.Standards(root).analyze(
+        ["accepted.py", "planted.py"][: 1 + planted], staged=True, rules=["python:no-secret-in-log"]
+    )
+
+    assert report.issues == ()
+    assert report.exit_code == int(planted)
+    assert [item.location.path for item in report.diagnostics] == ["planted.py"] * planted
+
+
+@pytest.mark.parametrize(
+    ("paths", "staged", "region", "kinds"),
+    [
+        (None, False, None, ["line-comparison-failure"]),
+        (["a.sh"], False, None, []),
+        (None, True, None, []),
+        (["a.sh"], True, Region(Position(0, 0, 0), Position(0, 1, 1)), ["line-comparison-failure"]),
+    ],
+    ids=("whole-repository", "named-file", "staged-file", "staged-lines"),
+)
+def test_a_failed_line_comparison_without_a_baseline_names_shell_formatting(
+    tmp_path: Path, paths: list[str] | None, *, staged: bool, region: Region | None, kinds: list[str]
+) -> None:
+    finding = Diagnostic(
+        "format", "unformatted", Severity.ERROR, "shfmt", Location("a.sh", region=region), rule_id="format"
+    )
+    report = report_from_tools(tmp_path, (ToolReport("shfmt", Completion.COMPLETE, diagnostics=(finding,)),))
+    scope = baseline.UnavailableChangedLines("git diff failed")
+
+    checked = api._with_failed_comparison(report, baseline.Budget({}, None), scope, paths=paths, staged=staged)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- shfmt is not installed everywhere.
+
+    assert [issue.kind for issue in checked.issues] == kinds
+    assert all("shell formatting of unchanged lines" in issue.message for issue in checked.issues)
+    assert "already be accepted" not in unfinished_steps_text(checked)
+
+
+def test_a_baseline_is_not_written_when_the_line_comparison_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    finding = Diagnostic("format", "unformatted", Severity.ERROR, "shfmt", Location("a.sh"), rule_id="format")
+    report = report_from_tools(tmp_path, (ToolReport("shfmt", Completion.COMPLETE, diagnostics=(finding,)),))
+    failed = api._with_failed_comparison(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- shfmt is not installed everywhere.
+        report, baseline.Budget({}, None), baseline.UnavailableChangedLines("git diff failed"), paths=None, staged=False
+    )
+
+    def analyze_unfinished(
+        _self: api.Standards, _paths: Sequence[str] | None = None, **_options: Unpack[StandardsAnalyzeOptions]
+    ) -> AnalysisReport:
+        return failed
+
+    monkeypatch.setattr(api.Standards, "analyze", analyze_unfinished)  # sarj-noqa: SARJ445 -- supply shfmt's report.
+    output = tmp_path / "new-baseline.json"
+
+    assert cli_main(["--root", str(tmp_path), "baseline", "init", "--output", str(output)]) == 2
+    assert not output.exists()
+    assert "line-comparison-failure: could not read which lines changed" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("failing_git_diff")
+def test_a_failed_line_comparison_does_not_stop_a_check_with_only_warnings(git_root: Path) -> None:
+    source = git_root / "app.py"
+    source.write_text("logger.info('request', token=token)\n", encoding="utf-8")
+    finding = Diagnostic("X", "old", Severity.WARNING, "ruff", Location("app.py"), fingerprint="a" * 64)
+    report = report_from_tools(git_root, (ToolReport("ruff", Completion.COMPLETE, diagnostics=(finding,)),))
+    budget = baseline.Budget({"a" * 64: 1}, None)
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    scope = baseline.changed_line_scope(git_root, staged=True, paths=("app.py",))
+
+    checked = api._with_failed_comparison(report, budget, scope, paths=None, staged=True)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- no bundled rule of a fixed level isolates a warning.
+
+    assert isinstance(scope, baseline.UnavailableChangedLines)
+    assert checked == report
 
 
 def test_nonstaged_changed_scope_ignores_a_foreign_hook_repository(
@@ -1573,17 +2511,16 @@ def test_non_utf8_git_paths_preserve_byte_identity(monkeypatch: pytest.MonkeyPat
         arguments: Sequence[str],
         *,
         cwd: Path,
-        env: Mapping[str, str],
-        check: bool,
-        capture_output: bool,
-        timeout: float,
+        environment: Mapping[str, str],
+        stdin: bytes | None,
+        limit: timedelta,
+        wall_limit: timedelta,
     ) -> subprocess.CompletedProcess[bytes]:
         assert cwd == tmp_path
-        assert env["GIT_OPTIONAL_LOCKS"] == "0"
-        assert {name for name in env if name.startswith("GIT_")} == {"GIT_OPTIONAL_LOCKS"}
-        assert not check
-        assert capture_output
-        assert timeout == 30
+        assert {name for name in environment if name.startswith("GIT_")} == {"GIT_OPTIONAL_LOCKS"}
+        assert environment["GIT_OPTIONAL_LOCKS"] == "0"
+        assert stdin is None
+        assert limit < wall_limit
         output = (
             b":100644 100644 " + b"a" * 40 + b" " + b"b" * 40 + b" M\0raw-\xff.py\0"
             if "--raw" in arguments
@@ -1593,7 +2530,7 @@ def test_non_utf8_git_paths_preserve_byte_identity(monkeypatch: pytest.MonkeyPat
         return subprocess.CompletedProcess(arguments, 0, stdout=output, stderr=b"")
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- supply Git byte-protocol output unsupported by this filesystem.
-        subprocess, "run", git_diff
+        baseline, "run_bounded_query", git_diff
     )
 
     scope = baseline.changed_line_scope(tmp_path, staged=True)
@@ -1769,7 +2706,7 @@ def test_changed_lines_use_exclusive_range_ends(start: Position, end: Position, 
 @pytest.mark.parametrize(
     "scope",
     [
-        baseline.UnavailableChangedLines(),
+        baseline.UnavailableChangedLines("git diff failed"),
         baseline.KnownChangedLines(frozenset({"app.py"}), {}),
         baseline.KnownChangedLines(frozenset({"app.py"}), {"app.py": frozenset()}),
     ],

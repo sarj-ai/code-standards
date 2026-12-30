@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
 
 _DDL_START = rf"(?<!{POSTGRES_IDENTIFIER_CONTINUATION})"
+_DDL_END = rf"(?!{POSTGRES_IDENTIFIER_CONTINUATION})"
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +66,7 @@ _CHECKS = (
     ),
     DdlCheck(
         re.compile(
-            rf"{_DDL_START}CREATE\s+(?:UNIQUE\s+)?INDEX(?>\s+)(?!CONCURRENTLY\b|IF\s+NOT\s+EXISTS\b)",
+            rf"{_DDL_START}CREATE\s+(?:UNIQUE\s+)?INDEX(?>\s+)(?!CONCURRENTLY{_DDL_END}|IF\s+NOT\s+EXISTS\b)",
             re.ASCII | re.IGNORECASE,
         ),
         "`CREATE INDEX` without `IF NOT EXISTS` — use the supported existence guard.",
@@ -145,8 +146,9 @@ _ALTER_TABLE = re.compile(
 )
 _IMPLICIT_COLUMN = re.compile(
     r"(?P<operation>ADD|DROP)\s+"
-    r"(?!COLUMN\b|CONSTRAINT\b|IF\b|CHECK\b|UNIQUE\b|PRIMARY\b|FOREIGN\b|EXCLUDE\b)"
-    rf"{POSTGRES_IDENTIFIER_PART}(?![\w$])",
+    rf"(?!(?:COLUMN|CONSTRAINT|CHECK|UNIQUE|PRIMARY|FOREIGN|NOT\s+NULL|IF\s+(?:NOT\s+)?EXISTS){_DDL_END})"
+    rf"(?!EXCLUDE(?:\s*\(|\s+USING{_DDL_END}))"
+    rf"{POSTGRES_IDENTIFIER_PART}",
     re.ASCII | re.IGNORECASE,
 )
 _DROP_GENERATED = re.compile(
@@ -171,7 +173,7 @@ class IdempotentDdl(Rule):
             "CREATE TYPE, CREATE DOMAIN, ADD CONSTRAINT and rename operations have no native replay guard and are excluded. CREATE INDEX CONCURRENTLY is excluded because a failed concurrent build leaves an INVALID index that IF NOT EXISTS would skip on retry; PostgreSQL's recovery is to drop and rebuild it. CREATE OR REPLACE is not required because replacing an existing definition changes behavior. An outer ALTER TABLE IF EXISTS does not guard missing columns and is not required.",
             "Dialect-specific DDL forms are checked only where the guard syntax is supported. Existence guards do not verify that an existing object's definition matches the intended schema.",
             "Analysis stops at COPY FROM STDIN because raw data framing and commands after its terminator are not modeled.",
-            "Safe fixes add only supported PostgreSQL existence guards to parseable authored DDL. They intentionally make an existing or absent object a no-op on replay; dumps, generator-owned files, unsupported syntax and other dialects remain unchanged.",
+            "Safe fixes add only supported PostgreSQL existence guards to parseable authored DDL. They intentionally make an existing or absent object a no-op on replay; stored function and procedure bodies, dumps, generator-owned files, unsupported syntax and other dialects remain unchanged.",
         ),
         examples={
             "unguarded-table-creation": RuleExample(

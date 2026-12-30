@@ -35,7 +35,7 @@ class OptionalResourceReference(Rule):
     id = "optional-resource-reference"
     code = "SARJ262"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Read an output of an optional module, or a field of an object input, without try().",
         rationale=(
             "A module with count = condition ? 1 : 0 is absent or single, and one(module.name[*].output) says exactly "
@@ -59,6 +59,7 @@ class OptionalResourceReference(Rule):
             "A null check such as var.name == null ? null : var.name.field is not reported: a plan with it set checks its field.",
             "Inputs declared sensitive or ephemeral are not reported: one() keeps the mark on null and try() drops it.",
             "A mark that only the caller's value carries is not seen; keep try() there.",
+            "one() marks the whole result as sensitive when a part of it is. For a module, write condition ? module.x[0].output : null instead; for an input, keep try().",
             "Resources are not reported: Terraform validates their attributes inside try(), but not after a splat.",
             "Only try() calls with one reference and one fallback, which must be null except for map inputs.",
             "Only one output after [0] or one field of the input: a longer path can fail for its own reason.",
@@ -198,7 +199,6 @@ class OptionalResourceReference(Rule):
                 attribute.col,
                 self.code,
                 message,
-                severity=DefaultLevel.WARNING,
             )
             for attribute, parts in expressions(top)
             for message in _messages(parts, optional, objects, maps)

@@ -21,6 +21,7 @@ from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.staged_git import isolated_environment, staged_environment
 
 from . import directive_formatter, suppression_descriptions
+from .format_only_state import KEPT as _KEPT, kept_proof as kept_proof
 
 
 if TYPE_CHECKING:
@@ -33,6 +34,7 @@ _MAX_INPUT_BYTES = 32 * 1024 * 1024
 _MAX_FILES = 512
 _BLOB_HEADER = re.compile(rb"[0-9a-f]+ blob ([0-9]+)\n")
 _GIT_OID_LENGTHS = frozenset({40, 64})
+_HEAD_AND_INDEX_LINES = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +44,18 @@ class _Revisions:
 
     def current(self, path: str) -> str:
         return f"{self.after}:{path}" if isinstance(self.after, str) else self.after.get(path, "").partition(" ")[2]
+
+
+@dataclass(frozen=True, slots=True)
+class _RevisionsSnapshot:
+    revisions: _Revisions
+    index_digest: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _HeadAndIndex:
+    head: str
+    index_path: Path
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +70,16 @@ class _Request:
 class _FormatterInputs:
     owners: tuple[directive_formatter.FormatterOwner, ...]
     requests: tuple[_Request, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class LayoutProof:
+    equivalent: frozenset[str]
+    revisions: _Revisions
+    owners: tuple[directive_formatter.FormatterOwner, ...]
+    postimages: Mapping[str, str]
+    index_digest: str | None = None
+    scoped_paths: tuple[str, ...] | None = None
 
 
 def equivalent_paths(root: Path, paths: Iterable[str], *, staged: bool) -> frozenset[str]:
@@ -76,32 +100,93 @@ def _relative_path(root: Path, path: Path) -> str | None:
     return None if ".." in relative.parts else relative.as_posix()
 
 
-def _equivalent_paths(root: Path, selected: list[str], *, staged: bool) -> frozenset[str]:
+def _equivalent_paths(root: Path, selected: Sequence[str], *, staged: bool) -> frozenset[str]:
     environment = staged_environment(root) if staged else isolated_environment()
     context = initial_import.load(root, staged=staged)
-    revisions = _revisions(root, staged=staged, environment=environment)
-    tracked = frozenset(_git(root, environment, "ls-files", "-z").decode().split("\0"))
+    kept = _KEPT.get() if staged else None
+    if (
+        kept is not None
+        and kept.proof is not None
+        and kept.proof.postimages.keys() >= set(selected)
+        and _holds(root, kept.proof, context, environment, staged=staged)
+    ):
+        return kept.proof.equivalent & frozenset(selected)
+    python = [path for path in selected if Path(path).suffix in {".py", ".pyi"}]
+    python_set = frozenset(python)
+    other = [path for path in selected if path not in python_set]
+    scoped_paths = None if other else tuple(python)
+    snapshot = _revisions_snapshot(root, staged=staged, environment=environment, scoped_paths=scoped_paths)
+    revisions = snapshot.revisions
     owners: dict[Path, directive_formatter.FormatterOwner] = {}
     postimages: dict[str, str] = {}
     equivalent: set[str] = set()
-    python = [path for path in selected if Path(path).suffix in {".py", ".pyi"}]
-    python_set = frozenset(python)
     equivalent.update(_python_descriptions(root, python, revisions, environment, postimages))
-    selected = [path for path in selected if path not in python_set]
-    requests = _formatter_requests(root, selected, tracked, environment, revisions, owners=owners)
-    for inputs, raw in _batches(requests, postimages):
-        equivalent.update(_compare(root, inputs, raw))
-    directive_formatter.validate_all(owners.values())
-    initial_import.validate(root, context, staged=staged)
-    if _revisions(root, staged=staged, environment=environment) != revisions:
+    if other:
+        tracked = (
+            frozenset(revisions.after)
+            if not isinstance(revisions.after, str)
+            else frozenset(_git(root, environment, "ls-files", "-z").decode().split("\0"))
+        )
+        requests = _formatter_requests(root, other, tracked, environment, revisions, owners=owners)
+        for inputs, raw in _batches(requests, postimages):
+            equivalent.update(_compare(root, inputs, raw))
+    proof = LayoutProof(
+        frozenset(equivalent),
+        revisions,
+        tuple(owners.values()),
+        postimages,
+        index_digest=snapshot.index_digest,
+        scoped_paths=scoped_paths,
+    )
+    if not _holds(root, proof, context, environment, staged=staged):
         return frozenset()
-    for path, digest in postimages.items():
+    if kept is not None:
+        kept.proof = proof
+    return proof.equivalent
+
+
+def _holds(
+    root: Path,
+    proof: LayoutProof,
+    context: initial_import.InitialImport | None,
+    environment: dict[str, str],
+    *,
+    staged: bool,
+) -> bool:
+    try:
+        directive_formatter.validate_all(proof.owners)
+        initial_import.validate(root, context, staged=staged)
+    except OSError, ValueError:
+        return False
+    if not _revisions_hold(root, proof, context, environment, staged=staged):
+        return False
+    for path, digest in proof.postimages.items():
         if is_link_like(root / path):
-            return frozenset()
+            return False
         with (root / path).open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
-                return frozenset()
-    return frozenset(equivalent)
+                return False
+    return True
+
+
+def _revisions_hold(
+    root: Path,
+    proof: LayoutProof,
+    context: initial_import.InitialImport | None,
+    environment: dict[str, str],
+    *,
+    staged: bool,
+) -> bool:
+    if staged and context is None and proof.index_digest is not None:
+        current = _head_and_index_path(root, environment)
+        if current.head != proof.revisions.before:
+            return False
+        if _file_digest(current.index_path) == proof.index_digest:
+            return True
+    return (
+        _revisions_snapshot(root, staged=staged, environment=environment, scoped_paths=proof.scoped_paths).revisions
+        == proof.revisions
+    )
 
 
 def _python_descriptions(
@@ -112,6 +197,7 @@ def _python_descriptions(
     postimages: dict[str, str],
 ) -> frozenset[str]:
     equivalent: set[str] = set()
+    digests: dict[str, str] = {}
     size = 0
     for relative in selected:
         if is_link_like(root / relative):
@@ -122,9 +208,10 @@ def _python_descriptions(
         size += len(request.before.encode("utf-8")) + len(request.after.encode("utf-8"))
         if size > _MAX_INPUT_BYTES:
             return frozenset()
-        postimages[relative] = hashlib.sha256(request.after.encode("utf-8")).hexdigest()
+        digests[relative] = hashlib.sha256(request.after.encode("utf-8")).hexdigest()
         if suppression_descriptions.equivalent(request.before, request.after):
             equivalent.add(relative)
+    postimages.update(digests)
     return frozenset(equivalent)
 
 
@@ -218,26 +305,65 @@ def _equivalent_response(payload: bytes, requests: Sequence[_Request]) -> frozen
     return frozenset(value for value in values if isinstance(value, str))
 
 
-def _revisions(root: Path, *, staged: bool, environment: dict[str, str]) -> _Revisions:
+def _revisions_snapshot(
+    root: Path,
+    *,
+    staged: bool,
+    environment: dict[str, str],
+    scoped_paths: tuple[str, ...] | None,
+) -> _RevisionsSnapshot:
     context = initial_import.load(root, staged=staged)
     if context is not None:
-        return _Revisions(context.parent, context.source)
+        return _RevisionsSnapshot(_Revisions(context.parent, context.source))
     if staged:
-        return _Revisions(
-            _git(root, environment, "rev-parse", "HEAD").decode().strip(),
-            _staged_blobs(root, environment),
-        )
+        current = _head_and_index_path(root, environment)
+        before_digest = _file_digest(current.index_path)
+        blobs = _staged_blobs(root, environment, paths=scoped_paths)
+        after_digest = None if before_digest is None else _file_digest(current.index_path)
+        index_digest = before_digest if before_digest is not None and before_digest == after_digest else None
+        return _RevisionsSnapshot(_Revisions(current.head, blobs), index_digest=index_digest)
     base = os.environ.get("SARJ_STANDARDS_BASE", "")  # ruff: ignore[banned-api] -- use the same explicit PR comparison selected by the baseline guard.
     if len(base) not in _GIT_OID_LENGTHS or any(character not in "0123456789abcdef" for character in base):
         msg = "format-only comparison requires an exact Git base"
         raise ValueError(msg)
     head = _git(root, environment, "rev-parse", "HEAD").decode().strip()
-    return _Revisions(_git(root, environment, "merge-base", base, head).decode().strip(), head)
+    return _RevisionsSnapshot(_Revisions(_git(root, environment, "merge-base", base, head).decode().strip(), head))
 
 
-def _staged_blobs(root: Path, environment: dict[str, str]) -> Mapping[str, str]:
+def _head_and_index_path(root: Path, environment: dict[str, str]) -> _HeadAndIndex:
+    lines = (
+        _git(root, environment, "rev-parse", "--path-format=absolute", "HEAD", "--git-path", "index")
+        .decode()
+        .splitlines()
+    )
+    if len(lines) != _HEAD_AND_INDEX_LINES:
+        msg = "format-only comparison requires HEAD and active Git index path"
+        raise ValueError(msg)
+    return _HeadAndIndex(lines[0].strip(), Path(lines[1].strip()))
+
+
+def _file_digest(path: Path) -> str | None:
+    if is_link_like(path) or not path.is_file():
+        return None
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _staged_blobs(
+    root: Path,
+    environment: dict[str, str],
+    *,
+    paths: tuple[str, ...] | None,
+) -> Mapping[str, str]:
+    if paths is not None:
+        if _git(root, environment, "ls-files", "--unmerged", "-z"):
+            msg = "format-only comparison requires a merged index"
+            raise ValueError(msg)
+        raw = _git(root, environment, "--literal-pathspecs", "ls-files", "--stage", "--full-name", "-z", "--", *paths)
+    else:
+        raw = _git(root, environment, "ls-files", "--stage", "--full-name", "-z")
     entries: dict[str, str] = {}
-    for record in _git(root, environment, "ls-files", "--stage", "--full-name", "-z").decode().split("\0")[:-1]:
+    for record in raw.decode().split("\0")[:-1]:
         entry, _, path = record.partition("\t")
         blob, _, stage = entry.rpartition(" ")
         if stage != "0":

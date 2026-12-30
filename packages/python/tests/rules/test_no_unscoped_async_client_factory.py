@@ -3,7 +3,6 @@ from textwrap import indent
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -501,7 +500,3 @@ def test_error_policy_has_no_unsafe_autofix() -> None:
     assert documentation is not None
     assert documentation.default_level is Severity.ERROR
     assert documentation.autofix is AutofixPolicy.NONE
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoUnscopedAsyncClientFactory, analyze)

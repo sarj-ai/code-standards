@@ -3,14 +3,34 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
 import yaml
 
-from sarj_standards.libs.adoption import doctor, manifest, scaffold
-from sarj_standards.libs.diagnostics import Completion
-from sarj_standards.libs.linting import analysis, repo_standards
+from sarj_standards import api
+from sarj_standards.libs.adoption import devops, doctor, manifest, scaffold
+from sarj_standards.libs.diagnostics import (
+    Completion,
+    Diagnostic,
+    Location,
+    Severity,
+    ToolReport,
+    baseline,
+)
+from sarj_standards.libs.linting import (
+    analysis,
+    cloudbuild,
+    devops_programs,
+    devops_schema,
+    format_only,
+    format_only_state,
+    iac_guard_contracts,
+    repo_standards,
+    repository_process,
+)
+from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
 
@@ -152,3 +172,300 @@ def test_revision_analysis_skips_repository_wide_iac_outputs(tmp_path: Path, mon
     )
 
     assert report.completion is Completion.COMPLETE
+
+
+def test_staged_startup_helpers_keep_heavy_modules_lazy() -> None:
+    assert format_only.kept_proof is format_only_state.kept_proof
+    assert (
+        repository_process._CONTRACT_PATH  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify the lazy path constant matches the canonical contract path.
+        == iac_guard_contracts.CONTRACT_PATH
+    )
+    probe = (
+        "import sys; "
+        "import sarj_standards.libs.linting.format_only_state; "
+        "import sarj_standards.libs.linting.repository_process; "
+        "loaded = sorted(m for m in ("
+        "'yaml', 'pydantic', "
+        "'sarj_standards.libs.linting.format_only', "
+        "'sarj_standards.libs.linting.iac_guard_contracts', "
+        "'sarj_standards.libs.diagnostics'"
+        ") if m in sys.modules); "
+        "assert not loaded, loaded"
+    )
+    completed = subprocess.run([sys.executable, "-c", probe], check=False, capture_output=True, text=True, timeout=15)
+    assert completed.returncode == 0, completed.stderr
+
+
+def test_required_tools_probes_json_last_and_keeps_json_shell_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    openapi = tmp_path / "docs/api-reference/openapi.json"
+    openapi.parent.mkdir(parents=True)
+    openapi.write_text('{"openapi": "3.1.0", "paths": {}}\n', encoding="utf-8")
+    workflow = tmp_path / ".github/workflows/ci.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(
+        "on: push\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
+        encoding="utf-8",
+    )
+    probed: list[str] = []
+    original = devops_programs.execution_blocks
+
+    def tracking_blocks(relative: str, source: str, *, platform: str = "linux") -> list[devops_programs.ExecutionBlock]:
+        probed.append(relative)
+        return original(relative, source, platform=platform)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe probe ordering across DevOps source files.
+        devops_programs, "execution_blocks", tracking_blocks
+    )
+
+    tools = devops.required_tools(tmp_path, (openapi, workflow), capabilities=("shellcheck",))
+
+    assert tools == ("shfmt",)
+    assert probed == [".github/workflows/ci.yml"]
+
+    cloudbuild_json = tmp_path / "cloudbuild.json"
+    cloudbuild_json.write_text('{"steps": [{"name": "alpine", "script": "echo hi"}]}\n', encoding="utf-8")
+    assert devops.required_tools(tmp_path, (cloudbuild_json,), capabilities=("shellcheck",)) == ("shfmt",)
+
+
+def test_json_fast_paths_skip_yaml_loaders_and_preserve_consumer_detection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    non_consumer = '{"openapi": "3.1.0", "info": {"title": "API"}, "paths": {}}\n'
+
+    def fail_yaml_loader(*_args: object, **_kwargs: object) -> object:
+        message = "non-consumer JSON must not enter PyYAML composition"
+        raise AssertionError(message)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- verify non-consumer JSON bypasses PyYAML loader construction.
+        devops_programs, "_OccurrenceLoader", fail_yaml_loader
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- verify non-schema JSON bypasses PyYAML schema document parsing.
+        devops_schema, "_documents", fail_yaml_loader
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- verify non-build JSON bypasses PyYAML Cloud Build composition.
+        cloudbuild, "compose_documents", fail_yaml_loader
+    )
+
+    assert devops_programs.execution_blocks("docs/openapi.json", non_consumer) == []
+    assert devops_programs.execution_blocks("docs/list.json", "[1, 2, 3]\n") == []
+
+    data_file = tmp_path / "docs/openapi.json"
+    data_file.parent.mkdir(parents=True)
+    data_file.write_text(non_consumer, encoding="utf-8")
+    assert devops_schema.analyze_source_schemas(root=tmp_path, paths=("docs/openapi.json",)) == ()
+    assert cloudbuild.check_cloudbuild(data_file, non_consumer, selected=False) == []
+
+
+def test_json_fast_paths_preserve_consumer_and_edge_case_fallbacks(tmp_path: Path) -> None:
+    build_json = json.dumps({"steps": [{"name": "alpine", "script": "echo ok"}]}, indent=2) + "\n"
+    blocks = devops_programs.execution_blocks("deploy/steps.json", build_json)
+    assert len(blocks) == 1
+    assert blocks[0].source == "echo ok"
+
+    bad_build = json.dumps(
+        {"steps": [{"name": "gcr.io/cloud-builders/gcloud", "entrypoint": "sh", "args": ["-c", "echo $_VAR"]}]},
+        indent=2,
+    )
+    bad_path = tmp_path / "deploy/build.json"
+    bad_path.parent.mkdir(parents=True)
+    bad_path.write_text(bad_build, encoding="utf-8")
+    assert cloudbuild.check_cloudbuild(bad_path, bad_build, selected=False)
+
+    skaffold_path = tmp_path / "deploy/custom.json"
+    skaffold_path.write_text('{"apiVersion": "skaffold/v4beta7", "kind": "Config", "build": {"artifacts": true}}\n')
+    reports = devops_schema.analyze_source_schemas(root=tmp_path, paths=("deploy/custom.json",))
+    assert len(reports) == 1
+    assert reports[0].diagnostics
+
+    with pytest.raises(devops_programs.ProgramProjectionError, match="duplicate YAML key"):
+        devops_programs.execution_blocks("docs/dup.json", '{"a": 1, "a": 2}\n')
+
+
+def test_precompute_staged_scope_reuses_result_with_unstaged_project_findings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _git(tmp_path, "init", "--quiet", "--template=")
+    _git(tmp_path, "config", "user.name", "Standards fixture")
+    _git(tmp_path, "config", "user.email", "standards-fixture@example.invalid")
+    (tmp_path / "docs.md").write_text("before\n", encoding="utf-8")
+    (tmp_path / "iac.tf").write_text('variable "x" {}\n', encoding="utf-8")
+    _git(tmp_path, "add", "--all")
+    _git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "base")
+
+    (tmp_path / "docs.md").write_text("after\n", encoding="utf-8")
+    _git(tmp_path, "add", "docs.md")
+
+    pre = baseline.precompute_staged_changed_scope(tmp_path, frozenset())
+    assert isinstance(pre.scope, baseline.KnownChangedLines)
+    assert pre.scope.paths == frozenset()
+    assert pre.all_changed_paths == frozenset({"docs.md"})
+    assert pre.renamed is False
+
+    finding = Diagnostic(
+        "SARJ220",
+        "unused output",
+        Severity.ERROR,
+        "sarj-iac-lint/module-outputs",
+        Location("iac.tf"),
+        rule_id="unused-output",
+        fingerprint="a" * 64,
+    )
+    report = analysis.report_from_tools(
+        tmp_path,
+        (ToolReport("sarj-iac-lint/module-outputs", Completion.COMPLETE, diagnostics=(finding,)),),
+    )
+    budget = baseline.Budget({"a" * 64: 1}, None, paths=frozenset({"iac.tf"}))
+
+    def fail_changed_line_scope(*_args: object, **_kwargs: object) -> object:
+        message = "precomputed staged scope must be reused for unstaged project findings"
+        raise AssertionError(message)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- prove unstaged findings reuse the precomputed staged scope.
+        baseline, "changed_line_scope", fail_changed_line_scope
+    )
+
+    reused = api._analysis_changed_scope(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify the precomputed scope reuse contract directly.
+        tmp_path,
+        report,
+        budget,
+        staged=True,
+        trusted=True,
+        sources=(str(tmp_path / "docs.md"),),
+        precomputed=pre.scope,
+        precomputed_paths=frozenset(),
+        precomputed_format_checked=False,
+        precomputed_all_changed=pre.all_changed_paths,
+        precomputed_renamed=pre.renamed,
+    )
+    assert isinstance(reused, baseline.KnownChangedLines)
+    assert reused.paths == frozenset()
+
+
+def test_manifest_cache_revalidates_on_edit_and_escaping_symlink(tmp_path: Path) -> None:
+    manifest_file = tmp_path / manifest.MANIFEST_NAME
+    (tmp_path / "allowed").mkdir()
+    content = f'schema = 4\nbundle = "{manifest.adopted_version()}"\n[verify]\npaths = ["allowed"]\n'
+    manifest_file.write_text(content, encoding="utf-8")
+
+    first = manifest.load(tmp_path)
+    second = manifest.load(tmp_path)
+    assert first is not None
+    assert first == second
+
+    outside = tmp_path.parent / f"outside-{tmp_path.name}"
+    outside.mkdir(exist_ok=True)
+    (tmp_path / "allowed").rmdir()
+    (tmp_path / "allowed").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(ValueError, match="escapes repository root"):
+        manifest.load(tmp_path)
+
+    (tmp_path / "allowed").unlink()
+    (tmp_path / "allowed").mkdir()
+    updated = f'schema = 4\nbundle = "{manifest.adopted_version()}"\n[verify]\npaths = ["."]\n'
+    manifest_file.write_text(updated, encoding="utf-8")
+    reloaded = manifest.load(tmp_path)
+    assert reloaded is not None
+    assert reloaded.verify_paths == (".",)
+
+
+def test_policy_from_manifest_caches_identical_exclusions(tmp_path: Path) -> None:
+    first_manifest = manifest.Manifest(manifest.adopted_version(), (), ".", ".", excluded_paths=("dist/**",))
+    second_manifest = manifest.Manifest(manifest.adopted_version(), (), ".", ".", excluded_paths=("build/**",))
+
+    cached_one = Policy.from_manifest(tmp_path, first_manifest)
+    cached_two = Policy.from_manifest(tmp_path, first_manifest)
+    different = Policy.from_manifest(tmp_path, second_manifest)
+
+    assert cached_one is cached_two
+    assert cached_one is not different
+    assert not cached_one.allows_path("dist/app.py")
+    assert cached_one.allows_path("build/app.py")
+    assert not different.allows_path("build/app.py")
+
+
+def test_core_iac_parallel_prepare_verifies_deleted_and_staged_guards(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "--quiet", "--template=")
+    _git(tmp_path, "config", "user.name", "Standards fixture")
+    _git(tmp_path, "config", "user.email", "standards-fixture@example.invalid")
+    guarded = (
+        'variable "approved" {\n  type = bool\n  default = false\n}\n'
+        'resource "terraform_data" "protected" {\n  input = "ok"\n  lifecycle {\n'
+        '    precondition {\n      condition = var.approved\n      error_message = "required"\n'
+        "    }\n  }\n}\n"
+    )
+    (tmp_path / "keep.tf").write_text(guarded, encoding="utf-8")
+    (tmp_path / "retire.tf").write_text(guarded, encoding="utf-8")
+    _git(tmp_path, "add", "--all")
+    _git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "initial guards")
+    base_rev = subprocess.check_output(["git", "-C", str(tmp_path), "rev-parse", "HEAD"], text=True).strip()
+
+    contract_json = iac_guard_contracts.CoreIAC(tmp_path).initialize(
+        ("keep.tf", "retire.tf"), original_revision=base_rev
+    )
+    (tmp_path / iac_guard_contracts.CONTRACT_PATH).write_text(contract_json, encoding="utf-8")
+    (tmp_path / manifest.MANIFEST_NAME).write_text(
+        manifest.Manifest(
+            manifest.adopted_version(),
+            (),
+            ".",
+            ".",
+            terraform_guard_contracts=iac_guard_contracts.CONTRACT_PATH,
+        ).render(),
+        encoding="utf-8",
+    )
+    _git(tmp_path, "add", "--all")
+    _git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "add guard contract")
+
+    (tmp_path / "retire.tf").write_text(
+        'variable "approved" {\n  type = bool\n  default = false\n}\n', encoding="utf-8"
+    )
+    _git(tmp_path, "add", "retire.tf")
+    _git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "retire guard")
+
+    (tmp_path / "retire.tf").unlink()
+    _git(tmp_path, "rm", "--quiet", "retire.tf")
+    _git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "delete retired file")
+
+    prepared = iac_guard_contracts.CoreIAC(tmp_path, staged=True).prepare()
+    assert prepared is not None
+    assert {entry.path for entry in prepared.entries} == {"keep.tf"}
+
+    (tmp_path / iac_guard_contracts.CONTRACT_PATH).write_text(contract_json + "\n", encoding="utf-8")
+    _git(tmp_path, "add", iac_guard_contracts.CONTRACT_PATH)
+    with pytest.raises(ValueError, match="immutable guard contract manifest was changed"):
+        iac_guard_contracts.CoreIAC(tmp_path, staged=True).prepare()
+
+
+def test_format_only_python_scopes_ls_files_and_detects_index_mutation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _git(tmp_path, "init", "--quiet", "--template=")
+    _git(tmp_path, "config", "user.name", "Standards fixture")
+    _git(tmp_path, "config", "user.email", "standards-fixture@example.invalid")
+    source = tmp_path / "app.py"
+    source.write_text("value = 1  # type: ignore[attr-defined]\n", encoding="utf-8")
+    _git(tmp_path, "add", "--all")
+    _git(tmp_path, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "base")
+
+    source.write_text("value = 1  # type: ignore[attr-defined] -- boundary\n", encoding="utf-8")
+    _git(tmp_path, "add", "app.py")
+
+    git_calls: list[tuple[str, ...]] = []
+    original_git = format_only._git  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- record exact Git argv for scoped Python proof.
+
+    def recording_git(root: Path, environment: dict[str, str], *arguments: str, source: bytes = b"") -> bytes:
+        git_calls.append(arguments)
+        return original_git(root, environment, *arguments, source=source)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe Git commands run by Python-only format proof.
+        format_only, "_git", recording_git
+    )
+
+    with format_only.kept_proof():
+        assert format_only.equivalent_paths(tmp_path, ("app.py",), staged=True) == frozenset({"app.py"})
+        assert format_only.equivalent_paths(tmp_path, ("app.py",), staged=True) == frozenset({"app.py"})
+
+    assert not any(args == ("ls-files", "--stage", "--full-name", "-z") for args in git_calls)
+    assert any("--" in args and "app.py" in args for args in git_calls)

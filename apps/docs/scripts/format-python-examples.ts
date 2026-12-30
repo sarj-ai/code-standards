@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 
 import type { ExampleFile } from "../src/lib/catalog.ts";
+import { mapChunked } from "./_map-chunked.ts";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..");
 
@@ -104,16 +105,18 @@ async function formatBatch(
       timeout: 30_000,
     },
   );
-  const outputs = new Map<string, string>();
-  for (const { key, path } of manifest) {
-    if ((await fs.stat(path)).size > 1024 * 1024) {
-      throw new RangeError(
-        "batch formatter output exceeds the native output limit",
-      );
-    }
-    outputs.set(key, normalize(await fs.readFile(path, "utf8")));
+  return new Map(
+    await mapChunked(manifest, async ({ key, path }) => [key, await readFormatted(path)] as const),
+  );
+}
+
+async function readFormatted(path: string): Promise<string> {
+  if ((await fs.stat(path)).size > 1024 * 1024) {
+    throw new RangeError(
+      "batch formatter output exceeds the native output limit",
+    );
   }
-  return outputs;
+  return normalize(await fs.readFile(path, "utf8"));
 }
 
 export function normalize(source: string) {

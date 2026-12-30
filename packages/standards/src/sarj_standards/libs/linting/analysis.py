@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -34,10 +36,11 @@ from sarj_standards.libs.diagnostics import (
     ToolReport,
     diagnostic_fingerprint,
 )
+from sarj_standards.libs.diagnostics.failure import failure_text
 from sarj_standards.libs.filesystem import contained_path as _contained_path
-from sarj_standards.libs.rules import RuleEngine, RuleSelection
+from sarj_standards.libs.rules import RuleEngine, RuleId, RuleSelection
 
-from .process import raise_if_cancelled
+from .process import current_cancellation, initialize_process_cancellation, raise_if_cancelled
 from .read_tracking import tracked_reads
 from .result_cache import (
     KEEP_PER_UNIT,
@@ -91,8 +94,15 @@ _LINE_REFERENCE_RULES = frozenset(
         ("sarj-sql-lint", "mixed-migration-phases"),
     }
 )
-_FACTORY_RULE = ("sarj-python-lint", "no-duplicate-test-record-factory")
-_FACTORY_PEERS = re.compile(r", like \d+ other test modules \([^)]*\);")
+_PEER_LISTS: Final[Mapping[str, re.Pattern[str]]] = {
+    "oxlint:@sarj/no-layout-copy-in-loading": re.compile(r"^\d+ |(?<= class lists from ).*$"),
+    "sarj-python-lint:no-duplicate-test-record-factory": re.compile(
+        r"(?<=, like )\d+ (?=other test modules )|(?<= other test modules) \([^)]*\)(?=;)"
+    ),
+    "sarj-python-lint:prefer-package-for-module-family": re.compile(
+        r"(?<= is one of )\d+ |(?<= linked by imports) \(.*$"
+    ),
+}
 _RULE_MEASURES: Final[Mapping[str, re.Pattern[str]]] = {
     "oxlint:complexity": re.compile(r"has a complexity of (\d+)\."),
     "oxlint:max-classes-per-file": re.compile(r"has too many classes \((\d+)\)"),
@@ -104,9 +114,24 @@ _RULE_MEASURES: Final[Mapping[str, re.Pattern[str]]] = {
     "oxlint:max-statements": re.compile(r"has too many statements \((\d+)\)"),
     "oxlint:oxc/no-barrel-file": re.compile(r"^Barrel file detected, (\d+) modules are loaded"),
     "sarj-iac-lint:expression-complexity": re.compile(r" complexity (\d+) exceeds "),
+    "sarj-python-lint:no-unimplemented-test-double": re.compile(r"` stubs (\d+) methods with "),
+    "sarj-python-lint:no-wide-interface": re.compile(r"` declares (\d+) operations;"),
     "sarj-python-lint:pytest-test-size-budget": re.compile(r"` has (\d+) statements;"),
 }
 _FORMER_MESSAGES: Final[Mapping[str, str]] = {
+    "oxlint:@sarj/no-busy-label-in-closing-action": (
+        "`AlertDialogAction` closes the dialog immediately on click, so this busy label or indicator never shows and "
+        "failures can be hidden. Call `event.preventDefault()` in `onClick` and close after the work settles, or use a "
+        "regular `Button` instead."
+    ),
+    "oxlint:@sarj/no-client-side-data-fetching": (
+        "Avoid direct data fetching inside useEffect / useLayoutEffect. This causes waterfalls and layout shifts. "
+        "Prefer React Server Components, Server Actions, or client-side caching libraries like SWR or React Query."
+    ),
+    "oxlint:@sarj/no-log-only-catch": (
+        "Empty catch silently swallows the error. Rethrow it, handle it, or add a comment explaining why it is safe to "
+        "ignore."
+    ),
     "oxlint:@sarj/no-unnecessary-div-wrapper": (
         "This bare `<div>` has no attributes and wraps a single JSX element. Remove the redundant wrapper node or add "
         "the layout/semantic attributes it requires."
@@ -146,10 +171,16 @@ _ADDED_TEXT: Final[Mapping[str, str]] = {
     "oxlint:@sarj/no-silent-zod-recovery": " Check deployed values first",
     "sarj-iac-lint:no-authoritative-iam": ". Destroying it ",
     "sarj-iac-lint:no-ignored-declared-attribute": ". Read the plan ",
+    "sarj-iac-lint:no-string-absence-sentinel": " Change every caller and reader together:",
+    "sarj-iac-lint:require-cloud-sql-encrypted-connections": ". First ",
+    "sarj-iac-lint:require-namespace-pod-security-level": ". If pods already run there, ",
     "sarj-python-lint:no-empty-string-absence-default": " and is checked for absence at ",
     "sarj-python-lint:no-guarded-flag-pair": " Because `",
+    "sarj-python-lint:no-model-dump-revalidate": " That skips the source's",
     "sarj-python-lint:no-permissive-pydantic-input-config": " First check what deployed callers send",
     "sarj-python-lint:prefer-declarative-batch-validation": "; or use a named RootModel[list[",
+    "sarj-python-lint:prefer-model-validate-json": " Check ",
+    "sarj-python-lint:require-explicit-service-contract": " Name the ABC `",
 }
 _RATCHET_SEARCH_SPAN = 10_000
 _REPLACED_PORT_EVIDENCE = "is typed directly by production classes and replaced in tests by a subclass or mock spec"
@@ -159,6 +190,7 @@ _IAC_PROJECT_RULES = frozenset(
     {
         "no-dead-environment-input",
         "no-delayed-module-reads",
+        "no-unreachable-environment-default",
         "no-unused-module-default",
         "no-unused-module-inputs",
         "no-unused-module-outputs",
@@ -307,6 +339,7 @@ def analyze(
     use_guard_contracts: bool = True,
     module_summaries: bool = False,
     revision: Mapping[Path, bytes] | None = None,
+    python_rules: frozenset[RuleId] | None = None,
 ) -> AnalysisReport:
     root = root.resolve()
     try:
@@ -318,57 +351,19 @@ def analyze(
         return AnalysisReport(root, Completion.FAILED, Conclusion.INCONCLUSIVE, (tool,))
 
     sources = SourceCatalog() if revision is None else _RevisionSources(revision)
-    iac_contracts = _iac_contracts(root, staged=staged, enabled=use_guard_contracts and revision is None)
-    reports = tuple(
-        report
-        for report in (
-            iac_contracts.report,
-            _iac_outputs_report(
-                root,
-                staged=staged,
-                rule_ids=_selected_ids(rule_selection, RuleEngine.IAC),
-                revision_only=revision is not None,
-            ),
-            _native_report(
-                "sarj-python-lint",
-                "sarj_python_lint",
-                routed.python,
-                root,
-                sources=sources,
-                python_baseline=python_baseline,
-                rule_ids=_selected_ids(rule_selection, RuleEngine.PYTHON),
-                python_jobs=python_jobs,
-                use_cache=revision is None,
-            ),
-            _native_report(
-                "sarj-sql-lint",
-                "sarj_sql_lint",
-                routed.sql,
-                root,
-                sources=sources,
-                rule_ids=_selected_ids(rule_selection, RuleEngine.SQL),
-            ),
-            _native_report(
-                "sarj-iac-lint",
-                "sarj_iac_lint",
-                routed.iac,
-                root,
-                sources=sources,
-                rule_ids=_iac_file_rules(_selected_ids(rule_selection, RuleEngine.IAC)),
-                guard_contracts=iac_contracts.contracts,
-                module_summaries=module_summaries,
-                policy=policy,
-                staged=staged,
-            ),
-            _text_report(
-                routed,
-                root,
-                sources=sources,
-                rule_ids=_selected_ids(rule_selection, RuleEngine.TEXT),
-                use_cache=revision is None,
-            ),
-        )
-        if report is not None
+    reports = _collect_native_reports(
+        routed,
+        root=root,
+        sources=sources,
+        python_baseline=python_baseline,
+        policy=policy,
+        rule_selection=rule_selection,
+        python_jobs=python_jobs,
+        staged=staged,
+        use_guard_contracts=use_guard_contracts,
+        module_summaries=module_summaries,
+        revision_only=revision is not None,
+        python_rules=python_rules,
     )
     report = report_from_tools(root, reports)
     if policy is None:
@@ -398,6 +393,109 @@ def analyze(
         for item in report.tools
     )
     return report_from_tools(root, filtered, coverage=report.coverage)
+
+
+def _collect_native_reports(
+    routed: GroupedPaths,
+    *,
+    root: Path,
+    sources: SourceCatalog,
+    python_baseline: Path | None,
+    policy: Policy | None,
+    rule_selection: RuleSelection | None,
+    python_jobs: int,
+    staged: bool,
+    use_guard_contracts: bool,
+    module_summaries: bool,
+    revision_only: bool,
+    python_rules: frozenset[RuleId] | None,
+) -> tuple[ToolReport, ...]:
+    iac_rule_ids = _selected_ids(rule_selection, RuleEngine.IAC)
+    overlap_outputs = (
+        not revision_only
+        and not routed.iac
+        and (iac_rule_ids is None or not _IAC_PROJECT_RULES.isdisjoint(iac_rule_ids))
+    )
+    pool_context = (
+        ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix="iac-outputs",
+            initializer=initialize_process_cancellation,
+            initargs=(current_cancellation(),),
+        )
+        if overlap_outputs
+        else nullcontext()
+    )
+    with pool_context as outputs_pool:
+        outputs_future = (
+            outputs_pool.submit(_iac_outputs_report, root, staged=staged, rule_ids=iac_rule_ids, revision_only=False)
+            if outputs_pool is not None
+            else None
+        )
+        iac_contracts = _iac_contracts(
+            root, staged=staged, enabled=use_guard_contracts and not revision_only, has_sources=bool(routed.iac)
+        )
+        python_report = _native_report(
+            "sarj-python-lint",
+            "sarj_python_lint",
+            routed.python,
+            root,
+            sources=sources,
+            python_baseline=python_baseline,
+            rule_ids=_selected_ids(rule_selection, RuleEngine.PYTHON),
+            only_python_rules=python_rules,
+            python_jobs=python_jobs,
+            use_cache=not revision_only,
+        )
+        sql_report = _native_report(
+            "sarj-sql-lint",
+            "sarj_sql_lint",
+            routed.sql,
+            root,
+            sources=sources,
+            rule_ids=_selected_ids(rule_selection, RuleEngine.SQL),
+        )
+        iac_report = _native_report(
+            "sarj-iac-lint",
+            "sarj_iac_lint",
+            routed.iac,
+            root,
+            sources=sources,
+            rule_ids=_iac_file_rules(iac_rule_ids),
+            guard_contracts=iac_contracts.contracts,
+            module_summaries=module_summaries,
+            policy=policy,
+            staged=staged,
+        )
+        text_report = _text_report(
+            routed,
+            root,
+            sources=sources,
+            rule_ids=_selected_ids(rule_selection, RuleEngine.TEXT),
+            use_cache=not revision_only,
+        )
+        outputs_report = (
+            outputs_future.result()
+            if outputs_future is not None
+            else _iac_outputs_report(
+                root,
+                staged=staged,
+                rule_ids=iac_rule_ids,
+                revision_only=revision_only,
+            )
+        )
+    return tuple(
+        report
+        for report in (
+            iac_contracts.report,
+            outputs_report,
+            python_report,
+            sql_report,
+            iac_report,
+            text_report,
+        )
+        if report is not None
+    )
 
 
 def _selected_ids(selection: RuleSelection | None, engine: RuleEngine) -> frozenset[str] | None:
@@ -460,17 +558,17 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
         return _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR
     if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:
         return _LINE_REFERENCE.sub(r"\1N", diagnostic.message)
-    if (diagnostic.source, diagnostic.rule_id) == _FACTORY_RULE:
-        return _FACTORY_PEERS.sub(", like other test modules;", diagnostic.message)
+    if (peers := _PEER_LISTS.get(f"{diagnostic.source}:{diagnostic.rule_id}")) is not None:
+        return peers.sub("", diagnostic.message)
     return diagnostic.message
 
 
 def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
     if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:
         yield from _legacy_line_reference_fingerprints(diagnostic)
-    if (diagnostic.source, diagnostic.rule_id) == _FACTORY_RULE:
-        yield diagnostic_fingerprint(diagnostic, anchor=diagnostic.message)
     rule = f"{diagnostic.source}:{diagnostic.rule_id or diagnostic.code}"
+    if rule in _PEER_LISTS:
+        yield diagnostic_fingerprint(diagnostic, anchor=diagnostic.message)
     if (former := _FORMER_MESSAGES.get(rule)) is not None:
         name = diagnostic.message.partition("`")[2].partition("`")[0]
         yield diagnostic_fingerprint(diagnostic, anchor=former.replace("{name}", name))
@@ -540,8 +638,9 @@ def _native_report(
     policy: Policy | None = None,
     staged: bool = False,
     use_cache: bool = True,
+    only_python_rules: frozenset[RuleId] | None = None,
 ) -> ToolReport | None:
-    if not files or rule_ids == frozenset():
+    if not files or frozenset() in {rule_ids, only_python_rules}:
         return None
     raise_if_cancelled(None)
 
@@ -559,6 +658,7 @@ def _native_report(
             module_summaries=module_summaries,
             policy=policy,
             staged=staged,
+            only_python_rules=only_python_rules,
         )
 
     try:
@@ -581,7 +681,7 @@ def _native_report(
             compute=lambda: CachedResult((run(),)),
         )
     except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- one analyzer failure must not erase other tool results.
-        issue = ExecutionIssue(name, "analyzer-failure", f"{type(exc).__name__}: {exc}")
+        issue = ExecutionIssue(name, "analyzer-failure", failure_text(exc))
         return ToolReport(name, Completion.FAILED, issues=(issue,))
     [report] = cached.reports
     return report
@@ -601,6 +701,7 @@ def _run_native(
     module_summaries: bool = False,
     policy: Policy | None = None,
     staged: bool = False,
+    only_python_rules: frozenset[RuleId] | None = None,
 ) -> ToolReport:
     started = time.monotonic()
     analyzer, registry = _load_native(package)
@@ -628,6 +729,7 @@ def _run_native(
             root=root,
             jobs=python_jobs if len(paths) >= _PARALLEL_PYTHON_FILES else 1,
             sources=sources,
+            only=only_python_rules,
         )
     elif package == "sarj_iac_lint":
         from sarj_iac_lint.__main__ import analyze as analyze_iac  # ruff: ignore[import-outside-top-level] -- selected IaC engine only.
@@ -933,7 +1035,7 @@ def _text_report(
         ]
         return replace(reports[0], diagnostics=tuple(item for report in reports for item in report.diagnostics))
     except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- retain results from independent analyzers.
-        issue = ExecutionIssue("sarj-text-lint", "analyzer-failure", f"{type(exc).__name__}: {exc}")
+        issue = ExecutionIssue("sarj-text-lint", "analyzer-failure", failure_text(exc))
         return ToolReport("sarj-text-lint", Completion.FAILED, issues=(issue,))
 
 
@@ -1108,17 +1210,19 @@ class _GuardContractsFailed:
 type _PreparedIAC = _NoGuardContracts | _GuardContractsReady | _GuardContractsFailed
 
 
-def _iac_contracts(root: Path, *, staged: bool, enabled: bool = True) -> _PreparedIAC:
+def _iac_contracts(root: Path, *, staged: bool, enabled: bool, has_sources: bool) -> _PreparedIAC:
     if not enabled:
         return _NoGuardContracts()
+    from . import repository_process  # ruff: ignore[import-outside-top-level] -- load the IaC contract adapter only during native analysis.
     from .iac_guard_contracts import CoreIAC  # ruff: ignore[import-outside-top-level] -- load the IaC contract adapter only during native analysis.
 
+    if staged and not has_sources and repository_process.has_guard_proof(root):
+        return _NoGuardContracts()
     try:
         contracts = CoreIAC(root, staged=staged).prepare()
         return _NoGuardContracts() if contracts is None else _GuardContractsReady(contracts)
     except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
-        issue = ExecutionIssue("sarj-iac-lint", "guard-contract-failure", f"{type(exc).__name__}: {exc}")
-        return _GuardContractsFailed(issue)
+        return _GuardContractsFailed(ExecutionIssue("sarj-iac-lint", "guard-contract-failure", failure_text(exc)))
 
 
 def _iac_outputs_report(
@@ -1134,7 +1238,7 @@ def _iac_outputs_report(
             required=rule_ids is not None,
         )
     except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- incomplete consumer evidence must fail this analysis without erasing other engines.
-        issue = ExecutionIssue(_IAC_OUTPUTS_TOOL, "module-output-consumer-failure", f"{type(exc).__name__}: {exc}")
+        issue = ExecutionIssue(_IAC_OUTPUTS_TOOL, "module-output-consumer-failure", failure_text(exc))
         return ToolReport(_IAC_OUTPUTS_TOOL, Completion.FAILED, issues=(issue,))
 
 
@@ -1166,6 +1270,7 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
         return empty_report
     from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput  # ruff: ignore[import-outside-top-level] -- selected complete-project assignment analysis.
     from sarj_iac_lint.rules.no_delayed_module_reads import NoDelayedModuleReads  # ruff: ignore[import-outside-top-level] -- selected complete-project ordering analysis.
+    from sarj_iac_lint.rules.no_unreachable_environment_default import NoUnreachableEnvironmentDefault  # ruff: ignore[import-outside-top-level] -- selected complete-project environment analysis.
     from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault  # ruff: ignore[import-outside-top-level] -- selected complete-project default analysis.
     from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs  # ruff: ignore[import-outside-top-level] -- selected complete-project input analysis.
     from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs  # ruff: ignore[import-outside-top-level] -- selected complete-project semantic analysis.
@@ -1179,6 +1284,11 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
             native.extend(NoDeadEnvironmentInput.check_project(root, source_text))
         except (OSError, ValueError) as exc:
             issues.append(ExecutionIssue(_IAC_OUTPUTS_TOOL, "environment-input-incomplete", str(exc)))
+    if NoUnreachableEnvironmentDefault.id in rule_ids:
+        try:
+            native.extend(NoUnreachableEnvironmentDefault.check_project(root, {**source_text, **selected.tests}))
+        except (OSError, ValueError, RecursionError) as exc:
+            issues.append(ExecutionIssue(_IAC_OUTPUTS_TOOL, "environment-default-incomplete", str(exc)))
     documents: dict[Path, SourceDocument | PythonSourceDocument | None] = {
         root / path: SourceDocument(root / path, source) for path, source in source_text.items()
     }
@@ -1191,6 +1301,7 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
                 NoUnusedModuleDefault,
                 NoDelayedModuleReads,
                 NoDeadEnvironmentInput,
+                NoUnreachableEnvironmentDefault,
             )
         }
     )

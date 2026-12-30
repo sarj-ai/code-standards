@@ -1,14 +1,8 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_per_call_type_adapter import NoPerCallTypeAdapter
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoPerCallTypeAdapter, analyze)
 
 
 @pytest.mark.parametrize(

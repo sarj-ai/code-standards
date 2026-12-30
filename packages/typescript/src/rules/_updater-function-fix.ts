@@ -60,7 +60,7 @@ function isWholeBody(argument: Node, handler: ESTree.Function | ESTree.ArrowFunc
   const { body } = handler;
   const [only, ...others] = body?.type === "BlockStatement" ? body.body : [body];
   const call = only?.type === "ExpressionStatement" ? only.expression : only;
-  return others.length === 0 && call !== undefined && call !== null && call === parentOf(argument);
+  return others.length === 0 && call != null && call === parentOf(argument);
 }
 
 function isOnlyWrite(setter: TsVariable): boolean {

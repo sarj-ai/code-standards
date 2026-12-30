@@ -17,7 +17,7 @@ class _RuntimeCase(NamedTuple):
     oracle: str
 
 
-_REVIEW_RUNTIME_CASES = (
+_DISPATCH_RUNTIME_CASES = (
     _RuntimeCase(
         "prefer-match-type-dispatch",
         "def label(value):\n"
@@ -43,6 +43,9 @@ _REVIEW_RUNTIME_CASES = (
         "value = Value()\nassert label(value) == 2\nassert value.seen == ['one', 'two']\n"
         "assert label('missing') == 0\n",
     ),
+)
+
+_REVIEW_RUNTIME_CASES = (
     _RuntimeCase(
         "prefer-collection-comprehension",
         "def values(rows):\n"
@@ -185,8 +188,13 @@ _CASES = (
 )
 
 
-@pytest.mark.parametrize("case", _CASES, ids=tuple(case.rule_id for case in _CASES))
+@pytest.mark.parametrize(
+    "case",
+    [*_CASES, *_DISPATCH_RUNTIME_CASES],
+    ids=[*(case.rule_id for case in _CASES), *(f"public-{case.rule_id}" for case in _DISPATCH_RUNTIME_CASES)],
+)
 def test_runtime_fixes_preserve_values_order_and_exception_contracts(case: _RuntimeCase, tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nrequires-python = '>=3.14'\n", encoding="utf-8")
     path = tmp_path / ("test_runtime.py" if case.rule_id == "unused-test-factory-option" else "runtime.py")
     fixed = fix_source(path, case.source, rule_ids=[case.rule_id])
     assert fixed != case.source
@@ -217,8 +225,6 @@ def test_runtime_fixes_preserve_values_order_and_exception_contracts(case: _Runt
         ),
     ],
     ids=(
-        "public-type-dispatch",
-        "public-value-dispatch",
         "dynamic-collection",
         "default-callout",
         "helper-and-argument-callouts",
@@ -265,6 +271,7 @@ def test_effectful_callouts_keep_the_original_private_contract(case: _RuntimeCas
     ids=("unused-keyword-frame", "capture-frame", "factory-frame", "generator-docstring", "coroutine-docstring"),
 )
 def test_frame_and_generator_metadata_require_unchanged_private_contracts(case: _RuntimeCase, tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nrequires-python = '>=3.14'\n", encoding="utf-8")
     path = tmp_path / ("test_runtime.py" if case.rule_id == "unused-test-factory-option" else "runtime.py")
     fixed = fix_source(path, case.source, rule_ids=[case.rule_id])
     assert fixed == case.source

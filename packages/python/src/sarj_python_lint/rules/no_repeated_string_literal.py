@@ -9,7 +9,7 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
@@ -17,6 +17,11 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import children, walk
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._repeated_statements import (
+    NON_PRODUCTION_DIRECTORIES,
+    statements_in_other_modules,
+    statements_written_again,
+)
 
 
 if TYPE_CHECKING:
@@ -45,7 +50,7 @@ _MODULE_SCOPE = -1
 
 
 @final
-class NoRepeatedStringLiteral(Rule):
+class NoRepeatedStringLiteral(ProjectRule):
     id: str = "no-repeated-structured-string-literal"
     code: str = "SARJ024"
     documentation = RuleDocumentation(
@@ -65,7 +70,10 @@ class NoRepeatedStringLiteral(Rule):
         limitations=(
             "Autofix only reuses one existing stable enclosing local literal binding for an entire repeated group of exact builtin len(literal) calls in closed private nested ordinary synchronous nongenerator helpers. An already-authored closed helper must read that binding through len; the correction introduces no names or module lookups and exposes no string identity.",
             "Containing callables require proven inert execution and no frame/metadata/namespace escapes, comments or type parameters. Reassigned, shadowed, conditional, competing or module bindings, unknown callouts, reachable exceptions and groups with any other use remain manual.",
-            "Only exact same-file literals of at least 40 characters repeated across distinct callable scopes are compared; near-duplicates are not detected.",
+            "Within a file, exact literals of at least 40 characters repeated across distinct callable scopes are errors.",
+            "Within a file, a whole SQL statement of at least nine words that another callable or a constant already holds is a warning, without an autofix, when only whitespace, comments or the way bound values are written differ. A `.format` template also needs equal arguments. f-strings, joined strings and t-strings that insert SQL are skipped, and so are files in a scripts directory.",
+            "Across modules, only whole SQL statements of at least nine words are compared, each as one string or t-string with uppercase keywords. Whitespace, comments and the way bound values are written do not matter. f-strings, joined strings, format templates and t-strings that insert SQL are skipped, and so are files in a scripts directory. Every copy gets a warning, without an autofix.",
+            "Copies in two packages of one repository are ignored when nothing links the packages.",
             "Cross-scope findings require credible SQL or an absolute route; identifier-like strings require an existing unique module constant.",
             "Prose, documentation scaffolding, annotations, tests, migrations, examples, generated files, match patterns, and f-string fragments are excluded.",
         ),
@@ -89,6 +97,71 @@ class NoRepeatedStringLiteral(Rule):
                 focus_path="queries.py",
                 expected_count=0,
                 public=True,
+            ),
+            "repeated-sql-with-other-spacing": RuleExample(
+                title="Two methods write the same query with other line breaks",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/orders.py": "class Orders:\n"
+                    "    def get(self, cursor, order_id, shop_id):\n"
+                    '        cursor.execute("SELECT state, total FROM orders WHERE id = %s AND shop_id = %s", (order_id, shop_id))\n'
+                    "        return cursor.fetchone()\n\n"
+                    "    def cancel(self, cursor, order_id, shop_id):\n"
+                    "        cursor.execute(\"UPDATE orders SET state = 'cancelled' WHERE id = %s\", (order_id,))\n"
+                    '        cursor.execute("""\n'
+                    "            SELECT state, total FROM orders\n"
+                    "            WHERE id = %s AND shop_id = %s\n"
+                    '        """, (order_id, shop_id))\n'
+                    "        return cursor.fetchone()\n"
+                },
+                focus_path="app/orders.py",
+                expected_count=1,
+                public=True,
+                scenario="spacing",
+            ),
+            "one-method-owns-the-query": RuleExample(
+                title="One method owns the query and the other calls it",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/orders.py": "class Orders:\n"
+                    "    def get(self, cursor, order_id, shop_id):\n"
+                    '        cursor.execute("SELECT state, total FROM orders WHERE id = %s AND shop_id = %s", (order_id, shop_id))\n'
+                    "        return cursor.fetchone()\n\n"
+                    "    def cancel(self, cursor, order_id, shop_id):\n"
+                    "        cursor.execute(\"UPDATE orders SET state = 'cancelled' WHERE id = %s\", (order_id,))\n"
+                    "        return self.get(cursor, order_id, shop_id)\n"
+                },
+                focus_path="app/orders.py",
+                expected_count=0,
+                public=True,
+                scenario="spacing",
+            ),
+            "repeated-sql-across-modules": RuleExample(
+                title="Two modules write the same row lock",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/orders.py": "def cancel(cursor, order_id, shop_id):\n"
+                    '    cursor.execute("SELECT state, total FROM orders WHERE id = %s AND shop_id = %s FOR UPDATE", (order_id, shop_id))\n',
+                    "app/refunds.py": "def refund(cursor, order):\n"
+                    '    cursor.execute("SELECT state, total FROM orders WHERE id = %(id)s AND shop_id = %(shop_id)s FOR UPDATE", order)\n',
+                },
+                focus_path="app/refunds.py",
+                expected_count=1,
+                public=True,
+                scenario="modules",
+            ),
+            "one-module-owns-the-statement": RuleExample(
+                title="One module owns the row lock and the other calls it",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/orders.py": "def lock_order(cursor, order_id, shop_id):\n"
+                    '    cursor.execute("SELECT state, total FROM orders WHERE id = %s AND shop_id = %s FOR UPDATE", (order_id, shop_id))\n',
+                    "app/refunds.py": "from app.orders import lock_order\n\n\ndef refund(cursor, order):\n    lock_order(cursor, order.id, order.shop_id)\n",
+                },
+                focus_path="app/refunds.py",
+                expected_count=0,
+                public=True,
+                scenario="modules",
             ),
             "safe-autofix-subset": RuleExample(
                 title="Length-only copies reuse an existing local shared binding",
@@ -243,6 +316,37 @@ class NoRepeatedStringLiteral(Rule):
 
         for value, nodes in occurrences.items():
             collect_repetitions(value, nodes)
+        exact = {(diagnostic.line, diagnostic.col) for diagnostic in diags}
+        diags.extend(
+            Diagnostic(
+                path=path,
+                line=copy.node.lineno,
+                col=copy.node.col_offset + 1,
+                code=self.code,
+                message=(
+                    f"SQL statement {_preview(copy.text)} is already written at line {copy.line} — "
+                    "keep it in one constant or method that both use, so the copies cannot drift."
+                ),
+                severity=Severity.WARNING,
+            )
+            for copy in statements_written_again(context)
+            if (copy.node.lineno, copy.node.col_offset + 1) not in exact
+        )
+        if self.project_indexes is not None:
+            diags.extend(
+                Diagnostic(
+                    path=path,
+                    line=copy.node.lineno,
+                    col=copy.node.col_offset + 1,
+                    code=self.code,
+                    message=(
+                        f"SQL statement {_preview(copy.text)} is also written at {copy.path.name}:{copy.line} — "
+                        "keep it in one module and call it from the other, so the copies cannot drift."
+                    ),
+                    severity=Severity.WARNING,
+                )
+                for copy in statements_in_other_modules(context, self.project_indexes)
+            )
         diags.sort(key=lambda d: (d.line, d.col))
 
         return diags
@@ -319,20 +423,7 @@ def _preview(value: str) -> str:
 
 
 def _is_skipped_path(path: Path) -> bool:
-    excluded_parts = frozenset(
-        {
-            "benchmark",
-            "benchmarks",
-            "example",
-            "examples",
-            "fixture",
-            "fixtures",
-            "migration",
-            "migrations",
-            "snapshots",
-        }
-    )
-    return is_test_path(path) or not excluded_parts.isdisjoint(part.lower() for part in path.parts)
+    return is_test_path(path) or not NON_PRODUCTION_DIRECTORIES.isdisjoint(part.lower() for part in path.parts)
 
 
 def _exclude_scaffolding_strings(node: ast.Call, excluded: set[int]) -> None:

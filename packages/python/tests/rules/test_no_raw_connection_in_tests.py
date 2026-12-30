@@ -147,7 +147,7 @@ def test_sql_shaped_execution_is_independent_of_driver(subtests: pytest.Subtests
         "client.fetch('SELECT id FROM jobs')",
         "client.exec_driver_sql('DELETE FROM jobs')",
         "client.command('LOCK TABLE jobs')",
-        "client.execute(query='SELECT 1')",
+        "client.execute(query='SELECT 1 FROM jobs')",
         "client.execute('SELECT ' + 'id FROM jobs')",
         "client.execute(f'SELECT id FROM jobs WHERE id = {job_id}')",
         "client.execute('/* setup */ SELECT id FROM jobs')",
@@ -217,7 +217,7 @@ def test_sql_execution_supersedes_connection_acquisition() -> None:
 from psycopg_pool import AsyncConnectionPool
 async def test_rows(pool: AsyncConnectionPool):
     async with pool.connection() as conn:
-        await conn.execute("SELECT 1")
+        await conn.execute("SELECT id FROM jobs")
 """
     findings = _check(source)
     assert len(findings) == 1
@@ -243,6 +243,8 @@ def test_server_state_has_no_store_api(subtests: pytest.Subtests) -> None:
         "SELECT pg_backend_pid()",
         "SELECT current_setting('search_path'), current_database()",
         "SELECT 1 FROM pg_stat_activity WHERE pid = %s",
+        "SELECT pg_terminate_backend(pid, 5000) FROM pg_locks WHERE locktype = 'advisory' AND granted",
+        "SELECT pg_stat_clear_snapshot()",
         "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))",
         "SELECT 1 FROM pg_locks WHERE relation = 'call'::regclass AND NOT granted LIMIT 1",
         "SELECT column_name FROM information_schema.columns WHERE table_name = %(name)s",
@@ -255,15 +257,18 @@ def test_server_state_has_no_store_api(subtests: pytest.Subtests) -> None:
 
 def test_server_state_mixed_with_anything_else_is_reported(subtests: pytest.Subtests) -> None:
     for statement in [
-        "SELECT 1",
         "SELECT id, NOW() FROM jobs",
         "SELECT 1 FROM pg_locks JOIN jobs ON jobs.pid = pg_locks.pid",
         "SELECT 1 FROM pg_locks WHERE EXISTS (SELECT 1 FROM jobs)",
         "SELECT 1 FROM app.pg_jobs",
         "SELECT app.current_setting('x')",
-        "SELECT 1 FROM pg_locks FOR UPDATE",
-        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity",
+        "SELECT pid FROM pg_locks FOR UPDATE",
+        "SELECT pg_advisory_lock(id) FROM jobs",
+        "SELECT app.pg_advisory_lock(1)",
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity JOIN jobs USING (pid)",
         "SELECT pg_try_advisory_lock(%s)",
+        "SELECT pg_advisory_unlock(%s)",
+        "WITH gone AS (DELETE FROM jobs RETURNING id) SELECT pg_advisory_unlock(1)",
         "SELECT pg_backend_pid(), set_config('role', 'reader', false)",
         "SELECT latest_job(pid) FROM pg_locks",
         "SELECT count(*) FROM pg_jobs",
@@ -304,3 +309,158 @@ def test_waits(conn: Connection):
     conn.execute(Q)
 """
     assert [finding.line for finding in _check(source)] == [6]
+
+
+_ROW_LOCK = "SELECT 1 FROM run WHERE organization_id = %s AND id = %s FOR NO KEY UPDATE"
+
+
+def _on_connection(body: str) -> str:
+    return (
+        f"async def test_waits(pool):\n    async with pool.connection() as conn, conn.transaction():\n        {body}\n"
+    )
+
+
+def test_row_lock_without_a_reader_is_allowed(subtests: pytest.Subtests) -> None:
+    for statement in [
+        _ROW_LOCK,
+        f"{_ROW_LOCK} NOWAIT",
+        "SELECT 1 FROM run WHERE id = ANY(%s::uuid[]) FOR SHARE SKIP LOCKED",
+        "SELECT 1 FROM run JOIN call ON call.run_id = run.id WHERE run.id = %s FOR UPDATE OF run",
+    ]:
+        with subtests.test(statement=statement):
+            assert _check(_on_connection(f'await conn.execute("{statement}", (1, 2))')) == []
+            assert _check(_on_connection(f'await conn.execute("{statement}", (1, 2))\n        yield conn')) == []
+    sync = f'def test_waits(pool):\n    with pool.connection() as conn:\n        conn.execute("{_ROW_LOCK}")\n'
+    assert _check(sync) == []
+
+
+def test_row_lock_that_reads_or_writes_data_is_reported(subtests: pytest.Subtests) -> None:
+    for statement in [
+        "SELECT 1 FROM run WHERE id = %s",
+        "SELECT id FROM run WHERE id = %s FOR UPDATE",
+        "SELECT *, 1 FROM run FOR UPDATE",
+        "SELECT 1, status FROM run FOR UPDATE",
+        "SELECT count(*) FROM run FOR UPDATE",
+        "SELECT 1 FROM run WHERE finish_run(id) FOR UPDATE",
+        "SELECT 1 FROM run WHERE id = (SELECT run_id FROM call LIMIT 1) FOR UPDATE",
+        "SELECT 1 FROM (SELECT id FROM run FOR UPDATE) AS held",
+        "SELECT 1 INTO held FROM run FOR UPDATE",
+        "WITH gone AS (DELETE FROM run RETURNING id) SELECT 1 FROM gone FOR UPDATE",
+        "SELECT 1 FROM run FOR UPDATE; DELETE FROM run",
+    ]:
+        with subtests.test(statement=statement):
+            assert len(_check(_on_connection(f'await conn.execute("{statement}")'))) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "cursor = await conn.execute(Q)\n        assert await cursor.fetchone()",
+        "assert await (await conn.execute(Q)).fetchone()",
+        "return await conn.execute(Q)",
+        "async with conn.cursor() as cur:\n            await cur.execute(Q)\n            assert await anext(cur, None)",
+        "cur = conn.cursor()\n        await cur.execute(Q)\n        assert [row async for row in cur]",
+        "conn = conn.cursor()\n        await conn.execute(Q)\n        assert await conn.fetchone()",
+    ],
+)
+def test_row_lock_whose_result_can_be_read_is_reported(body: str) -> None:
+    assert len(_check(_on_connection(body.replace("Q", f'"{_ROW_LOCK}"')))) == 1
+
+
+def test_row_lock_on_an_unproven_receiver_is_reported() -> None:
+    assert len(_check(f'def test_waits(cur):\n    cur.execute("{_ROW_LOCK}")\n    assert list(cur)\n')) == 1
+
+
+def test_constant_select_only_tries_the_connection(subtests: pytest.Subtests) -> None:
+    for statement in ["SELECT 1", "SELECT 42;", "SELECT 1, 'ready'"]:
+        with subtests.test(statement=statement):
+            assert _check(_on_connection(f'await conn.execute("{statement}")')) == []
+
+
+def test_select_of_more_than_constants_is_reported(subtests: pytest.Subtests) -> None:
+    for statement in [
+        "SELECT 1 FROM job",
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM job)",
+        "SELECT 1, (SELECT count(*) FROM job)",
+        "SELECT 1 UNION SELECT id FROM job",
+        "SELECT 1 INTO held",
+        "SELECT finish_job(1)",
+        "SELECT %s",
+        "SELECT 1; DELETE FROM job",
+        "WITH gone AS (DELETE FROM job RETURNING id) SELECT 1",
+    ]:
+        with subtests.test(statement=statement):
+            assert len(_check(_on_connection(f'await conn.execute("{statement}")'))) == 1
+
+
+def test_time_passing_for_stored_rows_is_allowed(subtests: pytest.Subtests) -> None:
+    for statement in [
+        "UPDATE job SET locked_at = locked_at - INTERVAL '31 minutes'",
+        "UPDATE job SET created_at = created_at - INTERVAL '2 days', updated_at = updated_at - INTERVAL '2 days' WHERE id = %s",
+        "UPDATE job SET updated_at = updated_at - make_interval(hours => %s) WHERE id = ANY(%s::uuid[])",
+        "UPDATE job SET locked_at = locked_at - %(age)s::interval WHERE id = %(id)s AND locked_at IS NOT NULL",
+        "UPDATE job SET locked_at = job.locked_at - CAST(%s AS INTERVAL)",
+        "UPDATE app.job AS j SET locked_at = j.locked_at - INTERVAL '1 hour' WHERE j.id = %s",
+    ]:
+        with subtests.test(statement=statement):
+            assert _check(_on_connection(f'await conn.execute("{statement}", args)')) == []
+
+
+def test_update_that_does_more_than_age_rows_is_reported(subtests: pytest.Subtests) -> None:
+    for statement in [
+        "UPDATE job SET attempts = attempts - 1",
+        "UPDATE job SET locked_at = locked_at - %s",
+        "UPDATE job SET locked_at = locked_at + INTERVAL '1 hour'",
+        "UPDATE job SET locked_at = locked_at - INTERVAL '-1 hour'",
+        "UPDATE job SET locked_at = locked_at - INTERVAL '1 hour ago'",
+        "UPDATE job SET locked_at = locked_at - make_interval(hours => -3)",
+        "UPDATE job SET locked_at = locked_at - make_interval(hours => attempts)",
+        "UPDATE job SET locked_at = locked_at - ttl::interval",
+        "UPDATE job SET locked_at = NOW() - INTERVAL '1 hour'",
+        "UPDATE job SET locked_at = created_at - INTERVAL '1 hour'",
+        "UPDATE job SET locked_at = '2026-01-01'",
+        "UPDATE job SET locked_at = locked_at - INTERVAL '1 hour', status = 'failed'",
+        "UPDATE job SET (locked_at, status) = (locked_at - INTERVAL '1 hour', 'failed')",
+        "UPDATE job SET locked_at = locked_at - INTERVAL '1 hour' RETURNING status",
+        "UPDATE job SET locked_at = job.locked_at - INTERVAL '1 hour' FROM worker WHERE worker.id = job.worker_id",
+        "UPDATE job SET locked_at = locked_at - INTERVAL '1 hour' WHERE id = (SELECT max(id) FROM job)",
+        "UPDATE job SET locked_at = locked_at - INTERVAL '1 hour' WHERE finish_job(id)",
+        "UPDATE job SET locked_at = worker.locked_at - INTERVAL '1 hour'",
+        "WITH gone AS (DELETE FROM call RETURNING id) UPDATE job SET locked_at = locked_at - INTERVAL '1 hour'",
+        "UPDATE job SET locked_at = locked_at - INTERVAL '1 hour'; DELETE FROM job",
+    ]:
+        with subtests.test(statement=statement):
+            assert len(_check(_on_connection(f'await conn.execute("{statement}", args)'))) == 1
+
+
+@pytest.mark.parametrize(
+    ("statement", "passed_on"),
+    [
+        ("SELECT 1", "await seed(conn)"),
+        ("SELECT 1", "return conn"),
+        ("SELECT 1", "async with conn.cursor() as cur:\n            await seed(cur)"),
+        ("SELECT 1", "cur = conn.cursor()\n        await seed(cur)"),
+        ("SELECT NOW()", "yield conn"),
+        ("UPDATE job SET at = at - INTERVAL '1 hour'", "await seed(conn)"),
+    ],
+)
+def test_exempt_statement_does_not_hide_a_connection_that_is_passed_on(statement: str, passed_on: str) -> None:
+    source = f"""
+from psycopg_pool import AsyncConnectionPool
+async def test_rows(pool: AsyncConnectionPool):
+    async with pool.connection() as conn:
+        await conn.execute("{statement}")
+        {passed_on}
+"""
+    assert [finding.line for finding in _check(source)] == [4]
+
+
+def test_exempt_statement_on_its_own_connection_is_allowed() -> None:
+    source = """
+from psycopg_pool import AsyncConnectionPool
+async def test_rows(pool: AsyncConnectionPool):
+    async with pool.connection() as conn:
+        await conn.execute("SELECT 1")
+        assert conn.info.transaction_status is IDLE
+"""
+    assert _check(source) == []

@@ -3,7 +3,6 @@ import shutil
 import subprocess
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.autofix import fix_source
@@ -35,10 +34,6 @@ def _count(tmp_path: Path, source: str) -> int:
     path = tmp_path / "main.tf"
     path.write_text(source)
     return len(analyze([_RULE], [path]))
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoEscapedJson, analyze)
 
 
 @pytest.mark.parametrize(

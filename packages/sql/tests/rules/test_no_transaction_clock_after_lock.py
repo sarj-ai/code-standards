@@ -4,9 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_sql_lint.__main__ import analyze
 from sarj_sql_lint.rule_base import DefaultLevel
 from sarj_sql_lint.rules.no_transaction_clock_after_lock import NoTransactionClockAfterLock
 
@@ -21,10 +19,6 @@ def _check(source: str, path: str = "queries/job.sql") -> list[Diagnostic]:
 
 def _migration(body: str) -> list[Diagnostic]:
     return _check(f"-- migrate:up\n{body}", "migrations/20260101000000_job.sql")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoTransactionClockAfterLock, analyze)
 
 
 @pytest.mark.parametrize(

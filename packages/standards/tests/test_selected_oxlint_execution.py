@@ -297,6 +297,116 @@ def test_vitest_type_assertions_keep_the_native_assertion_owner(tmp_path: Path) 
     assert [(item.rule_id, str(item.severity)) for item in report.diagnostics] == [("vitest/expect-expect", "warning")]
 
 
+def test_vitest_fast_check_assert_satisfies_expect_expect_without_silencing_empty_tests(tmp_path: Path) -> None:
+    source = (
+        "import {test} from 'vitest';\n"
+        "declare const fc: {\n"
+        "  assert: (property: unknown) => Promise<void> | void;\n"
+        "  property: (predicate: () => boolean) => unknown;\n"
+        "  asyncProperty: (predicate: () => Promise<boolean>) => unknown;\n"
+        "};\n"
+        "declare const helper: { assert: () => void };\n"
+        "test('sync property', () => { fc.assert(fc.property(() => true)); });\n"
+        "test('async property', async () => { await fc.assert(fc.asyncProperty(async () => true)); });\n"
+        "test('unrelated helper', () => { helper.assert(); });\n"
+        "test('empty test', () => {});\n"
+    )
+    root = project(tmp_path / "repo", {"src/properties.test.ts": source})
+    (root / "oxlint.strict.ts").write_text(
+        files("sarj_standards").joinpath("configs/oxlint.strict.mts").read_text(encoding="utf-8")
+    )
+
+    report = analyze(root, oxlint.OxlintRequest(rules=frozenset({"vitest/expect-expect"})), "src/properties.test.ts")
+
+    assert report.completion is Completion.COMPLETE
+    assert report.issues == ()
+    assert [
+        (
+            item.rule_id,
+            str(item.severity),
+            None if item.location.region is None else item.location.region.start.line + 1,
+        )
+        for item in report.diagnostics
+    ] == [
+        ("vitest/expect-expect", "warning", 10),
+        ("vitest/expect-expect", "warning", 11),
+    ]
+
+
+def test_vitest_snapshot_rules_enforce_bounds_literals_and_hints_and_respect_runner_overrides(tmp_path: Path) -> None:
+    long_snapshot = "\n".join(f"line-{index}" for index in range(55))
+    bad_source = (
+        "import {expect, test} from 'vitest';\n"
+        "test('large inline', () => {\n"
+        f"  expect('x').toMatchInlineSnapshot(`\"{long_snapshot}\"`);\n"
+        "});\n"
+        "test('interpolated inline', () => {\n"
+        "  const name = 'Ada';\n"
+        '  expect(name).toMatchInlineSnapshot(`"Hello ${name}"`);\n'
+        "});\n"
+        "test('multiple unnamed snapshots', () => {\n"
+        "  expect(1).toMatchSnapshot();\n"
+        "  expect(2).toMatchSnapshot();\n"
+        "});\n"
+    )
+    good_source = (
+        "import {expect, test} from 'vitest';\n"
+        "test('concise literal and hinted snapshots', () => {\n"
+        "  expect('Ada').toMatchInlineSnapshot(`\"Ada\"`);\n"
+        "  expect(1).toMatchSnapshot('first');\n"
+        "  expect(2).toMatchSnapshot('second');\n"
+        "});\n"
+    )
+    non_vitest_source = (
+        "declare function test(name: string, fn: () => void): void;\n"
+        "declare function expect(value: unknown): {\n"
+        "  toMatchInlineSnapshot: (text: string) => void;\n"
+        "  toMatchSnapshot: () => void;\n"
+        "};\n"
+        "test('runner override', () => {\n"
+        "  const name = 'Ada';\n"
+        f"  expect('x').toMatchInlineSnapshot(`\"{long_snapshot}\"`);\n"
+        '  expect(name).toMatchInlineSnapshot(`"Hello ${name}"`);\n'
+        "  expect(1).toMatchSnapshot();\n"
+        "  expect(2).toMatchSnapshot();\n"
+        "});\n"
+        "test('empty test', () => {});\n"
+    )
+    config = (
+        'import { createConfig } from "./oxlint.strict.ts";\n'
+        'export default { extends: [createConfig({ testFrameworks: ["vitest", "bun", "playwright"] })] };\n'
+    )
+    files_map = {
+        "src/bad.test.ts": bad_source,
+        "src/good.test.ts": good_source,
+        "src/override.bun.test.ts": non_vitest_source,
+        "src/override.playwright.ts": non_vitest_source,
+    }
+    root = project(tmp_path / "repo", files_map, config=config)
+    (root / "oxlint.strict.ts").write_text(
+        files("sarj_standards").joinpath("configs/oxlint.strict.mts").read_text(encoding="utf-8")
+    )
+    rules = frozenset(
+        {
+            "vitest/expect-expect",
+            "vitest/no-large-snapshots",
+            "vitest/no-interpolation-in-snapshots",
+            "vitest/prefer-snapshot-hint",
+        }
+    )
+
+    report = analyze(root, oxlint.OxlintRequest(rules=rules), *files_map)
+
+    assert report.completion is Completion.COMPLETE
+    assert report.issues == ()
+    assert sorted((item.location.path, item.rule_id, str(item.severity)) for item in report.diagnostics) == [
+        ("src/bad.test.ts", "vitest/no-interpolation-in-snapshots", "error"),
+        ("src/bad.test.ts", "vitest/no-large-snapshots", "error"),
+        ("src/bad.test.ts", "vitest/prefer-snapshot-hint", "error"),
+        ("src/bad.test.ts", "vitest/prefer-snapshot-hint", "error"),
+    ]
+
+
 def _rules(report: ToolReport) -> set[tuple[str | None, str]]:
     return {(item.rule_id, item.location.path) for item in report.diagnostics}
 

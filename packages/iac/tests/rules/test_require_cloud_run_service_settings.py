@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.require_cloud_run_service_settings import RequireCloudRunServiceSettings
 
 
@@ -26,10 +24,6 @@ def _missing(source: str, path: str = "main.tf") -> list[str]:
 
 def _ignore(entries: str) -> str:
     return f"  lifecycle {{\n    ignore_changes = {entries}\n  }}\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireCloudRunServiceSettings, analyze)
 
 
 def test_reports_each_unstated_setting(subtests: pytest.Subtests) -> None:

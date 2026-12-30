@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.no_retest_on_long_promql_lookback import NoRetestOnLongPromqlLookback
 
 
@@ -16,10 +14,6 @@ def _policy(query: str, settings: str, *, header: str = "") -> str:
 
 def _lines(source: str) -> list[int]:
     return [finding.line for finding in NoRetestOnLongPromqlLookback().check(Path("alerts.tf"), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoRetestOnLongPromqlLookback, analyze)
 
 
 def test_reports_lookback_taken_from_the_for_each_local() -> None:

@@ -252,6 +252,27 @@ def test_rule_local_pull_request_leaves_wheel_integration_to_main(repository: Pa
     assert plan.tests == ()
 
 
+@pytest.mark.parametrize(
+    ("path", "source", "named"),
+    [
+        ("python/src/sarj_python_lint/rules/x.py", '    id = "no-x"\n    code = "SARJ999"\n', "SARJ999"),
+        ("iac/src/sarj_iac_lint/rules/x.py", '    id: ClassVar[str] = "no-x"\n', "iac:no-x"),
+        ("typescript/src/rules/no-x.ts", "export default rule;\n", "@sarj/no-x"),
+    ],
+)
+def test_rule_local_pull_request_runs_the_tests_that_name_the_rule(
+    repository: Path, path: str, source: str, named: str
+) -> None:
+    _write(repository, "packages/standards/tests/test_names_it.py", f'RULE = "{named}"\n')
+    _write(repository, "packages/standards/tests/test_longer_name.py", f'RULE = "{named}-again"\n')
+    _git(repository, "add", ".")
+    _git(repository, "commit", "-qm", "tests")
+    _write(repository, f"packages/{path}", source)
+    plan = select_tests(repository, base="HEAD", event="pull_request")
+    assert plan.tests == ("tests/test_names_it.py",)
+    assert plan.rule_local
+
+
 def test_pull_request_touching_standards_source_keeps_wheel_tests(repository: Path) -> None:
     _write(repository, "packages/python/src/sarj_python_lint/rules/new_rule.py")
     _write(repository, "packages/standards/src/sarj_standards/api.py")

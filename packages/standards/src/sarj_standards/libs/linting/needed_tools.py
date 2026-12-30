@@ -6,9 +6,22 @@ from typing import TYPE_CHECKING, Final
 
 from sarj_standards.libs.adoption import manifest, packagemanager
 from sarj_standards.libs.adoption.lifecycle import TYPESCRIPT_CAPABILITY
+from sarj_standards.libs.diagnostics import baseline
 
-from . import devops_source, embedded_shell, external, oxfmt, oxlint, runner, shell_format
-from .devops_tools import NativeToolMissingError, checked_tool
+from . import (
+    devops_source,
+    embedded_shell,
+    external,
+    oxfmt,
+    oxlint,
+    python_environments,
+    runner,
+    security_tools,
+    shell_format,
+    terraform_inputs,
+)
+from .devops_tools import NATIVE_TOOLS_SETUP, NativeToolMissingError, NativeToolVersionError, checked_tool
+from .guard_history import undownloaded_history
 from .policy import Policy
 
 
@@ -18,7 +31,7 @@ if TYPE_CHECKING:
     from .runner import GroupedPaths
 
 
-_NATIVE_SETUP: Final = "code-standards setup --tools-only"
+_LISTED_MODULES: Final = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,7 +42,13 @@ class MissingTool:
 
 
 def missing_tools(
-    root: Path, files: Sequence[str] | None, *, trusted: bool, typescript: bool
+    root: Path,
+    files: Sequence[str] | None,
+    *,
+    trusted: bool,
+    typescript: bool,
+    python_types: bool = True,
+    removes_unused: bool = False,
 ) -> tuple[MissingTool, ...]:
     root = root.resolve()
     adopted = manifest.load(root)
@@ -37,13 +56,28 @@ def missing_tools(
     capabilities = frozenset(manifest.ALL_CAPABILITIES) if adopted is None else frozenset(adopted.enabled_capabilities)
     if files is None:
         files = [str(root / path) for path in (adopted.verify_paths if adopted is not None else (".",))]
+    project_mode = any(Path(path).is_dir() for path in files)
     grouped = runner.group_paths(files, policy=policy)
     missing: list[MissingTool] = []
     if trusted and typescript and TYPESCRIPT_CAPABILITY in capabilities:
         missing.extend(_node_tools(root, grouped, files, policy=policy))
     missing.extend(_native_tools(root, grouped, capabilities, policy=policy, trusted=trusted))
+    missing.extend(_security_tools(root, grouped, capabilities))
     if trusted and "terraform" in capabilities:
         missing.extend(_uninitialized_terraform(root, grouped))
+    if trusted and python_types and "pyright" in capabilities:
+        missing.extend(
+            _python_environments(
+                root,
+                grouped.python,
+                policy=policy,
+                adopted=adopted,
+                project_mode=project_mode,
+                removes_unused=removes_unused,
+            )
+        )
+    if (history := undownloaded_history(root, adopted, staged=False)) is not None:
+        missing.append(MissingTool("older Terraform file versions", "in this partial Git clone", history.download))
     return tuple(dict.fromkeys(missing))
 
 
@@ -54,8 +88,8 @@ def missing_tools_text(missing: Sequence[MissingTool]) -> str:
     listed = "".join(f"  missing {place}: {', '.join(names)}\n" for place, names in places.items())
     setup = "".join(f"  {command}\n" for command in dict.fromkeys(tool.setup for tool in missing))
     return (
-        "Not checked: tools this change needs are not installed here, so your code was not judged.\n"
-        f"{listed}Install them, then run the same command again:\n{setup}"
+        "Not checked: this change needs tools or files that are missing here, so your code was not judged.\n"
+        f"{listed}Get them, then run the same command again:\n{setup}"
     )
 
 
@@ -92,7 +126,7 @@ def _native_tools(
     shell_files = frozenset(shells)
     embedded = tuple(path for path in grouped.text if path not in shell_files)
     for name, direct in (
-        ("shellcheck", bool(grouped.shellcheck)),
+        ("shellcheck", bool(grouped.shellcheck) and external.shellcheck_is_absent(root)),
         ("shfmt", bool(shell_format.selected_sources(root, shells))),
     ):
         if (
@@ -103,14 +137,31 @@ def _native_tools(
             yield _native_tool(name)
 
 
+def _security_tools(root: Path, grouped: GroupedPaths, capabilities: frozenset[str]) -> Iterator[MissingTool]:
+    if capabilities.isdisjoint(security_tools.TOOLS):
+        return
+    try:
+        selected = security_tools.select_inputs(grouped.iac, root=root, capabilities=capabilities)
+    except OSError, TypeError, ValueError:
+        return
+    inputs = {"zizmor": selected.workflows, "checkov": (*selected.terraform, *selected.kubernetes)}
+    for name in security_tools.TOOLS:
+        if (
+            name in capabilities
+            and inputs[name]
+            and external.security_tool_is_absent(name, root, external.DEFAULT_EXECUTOR)
+        ):
+            yield MissingTool(name, "on this machine", security_tools.install_command(name))
+
+
 def _native_tool(name: str) -> MissingTool:
-    return MissingTool(name, "on this machine", _NATIVE_SETUP)
+    return MissingTool(name, "on this machine", NATIVE_TOOLS_SETUP)
 
 
 def _is_absent(name: str, root: Path, *, version: str | None) -> bool:
     try:
         checked_tool(name, root=root, expected_version=version)
-    except NativeToolMissingError:
+    except NativeToolMissingError, NativeToolVersionError:
         return True
     except OSError, ValueError, subprocess.SubprocessError:
         return False
@@ -120,10 +171,47 @@ def _is_absent(name: str, root: Path, *, version: str | None) -> bool:
 def _uninitialized_terraform(root: Path, grouped: GroupedPaths) -> Iterator[MissingTool]:
     sources = devops_source.select_sources(root, tuple(dict.fromkeys((*grouped.text, *grouped.iac))))
     for project in sorted({path.parent for path in sources.terraform}):
-        if not (project / ".terraform").exists() and devops_source.lacks_terraform_inputs(root, project):
+        if terraform_inputs.may_lack_installed_inputs(project) and devops_source.lacks_terraform_inputs(root, project):
             place = _relative(project, root)
             setup = f"terraform -chdir={shlex.quote(str(project))} init -backend=false"
             yield MissingTool("Terraform providers and modules", f"in {place}", setup)
+
+
+def _python_environments(
+    root: Path,
+    files: Sequence[str],
+    *,
+    policy: Policy,
+    adopted: manifest.Manifest | None,
+    project_mode: bool,
+    removes_unused: bool,
+) -> Iterator[MissingTool]:
+    try:
+        accepted = _accepted_import_paths(root, adopted)
+    except OSError, TypeError, ValueError:
+        return
+    judged = [path for path in files if policy.relative(path) not in accepted]
+    for unresolved in python_environments.confirmed_unresolved_imports(
+        root, judged, project_mode=project_mode, removes_unused=removes_unused
+    ):
+        modules = dict.fromkeys(
+            module
+            for item in policy.filter_diagnostics(unresolved.diagnostics)
+            if (module := python_environments.unresolved_module(item)) is not None
+        )
+        if modules and (setup := python_environments.sync_command(unresolved.environment)) is not None:
+            yield MissingTool(
+                f"Python packages ({', '.join(tuple(modules)[:_LISTED_MODULES])})",
+                f"in {_relative(unresolved.environment.folder, root)}",
+                setup,
+            )
+
+
+def _accepted_import_paths(root: Path, adopted: manifest.Manifest | None) -> frozenset[str]:
+    if adopted is None or adopted.diagnostic_baseline is None:
+        return frozenset()
+    selector = f"basedpyright:{python_environments.UNRESOLVED_IMPORT}"
+    return baseline.historical_paths(root / adopted.diagnostic_baseline, selectors=frozenset({selector}))
 
 
 def _relative(path: Path, root: Path) -> str:

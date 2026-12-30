@@ -8,6 +8,10 @@ import { ruleTester } from "./_tester.js";
 
 const COMPONENT = "/repo/src/components/callback-form.tsx";
 
+function spaceBetween(utility: string, output: string) {
+  return { messageId: "spaceBetween", data: { utility }, suggestions: [{ messageId: "replaceWithGap", output }] };
+}
+
 ruleTester({ lang: "tsx" }).run("no-space-between-utilities", rule, {
   valid: [
     { name: "accepts flex column gap", code: '<div className="flex flex-col gap-4" />', filename: COMPONENT },
@@ -25,69 +29,25 @@ ruleTester({ lang: "tsx" }).run("no-space-between-utilities", rule, {
       name: "flags space-y utility with flex-col gap suggestion",
       code: '<div className="space-y-4" />',
       filename: COMPONENT,
-      errors: [
-        {
-          messageId: "spaceBetween",
-          data: { utility: "space-y-4" },
-          suggestions: [
-            {
-              messageId: "replaceWithGap",
-              output: '<div className="flex flex-col gap-4" />',
-            },
-          ],
-        },
-      ],
+      errors: [spaceBetween("space-y-4", '<div className="flex flex-col gap-4" />')],
     },
     {
       name: "flags space-x utility on flex container with gap-x suggestion",
       code: '<div className="flex items-center space-x-2" />',
       filename: COMPONENT,
-      errors: [
-        {
-          messageId: "spaceBetween",
-          data: { utility: "space-x-2" },
-          suggestions: [
-            {
-              messageId: "replaceWithGap",
-              output: '<div className="flex items-center gap-x-2" />',
-            },
-          ],
-        },
-      ],
+      errors: [spaceBetween("space-x-2", '<div className="flex items-center gap-x-2" />')],
     },
     {
       name: "flags positive spacing beside a reverse modifier",
       code: '<div className="flex flex-row-reverse space-x-2 space-x-reverse" />',
       filename: COMPONENT,
-      errors: [
-        {
-          messageId: "spaceBetween",
-          data: { utility: "space-x-2" },
-          suggestions: [
-            {
-              messageId: "replaceWithGap",
-              output: '<div className="flex flex-row-reverse gap-x-2 space-x-reverse" />',
-            },
-          ],
-        },
-      ],
+      errors: [spaceBetween("space-x-2", '<div className="flex flex-row-reverse gap-x-2 space-x-reverse" />')],
     },
     {
       name: "flags responsive space-y inside cn",
       code: '<div className={cn("p-4", "md:space-y-6")} />',
       filename: COMPONENT,
-      errors: [
-        {
-          messageId: "spaceBetween",
-          data: { utility: "md:space-y-6" },
-          suggestions: [
-            {
-              messageId: "replaceWithGap",
-              output: '<div className={cn("p-4", "md:flex md:flex-col md:gap-6")} />',
-            },
-          ],
-        },
-      ],
+      errors: [spaceBetween("md:space-y-6", '<div className={cn("p-4", "md:flex md:flex-col md:gap-6")} />')],
     },
   ],
 });

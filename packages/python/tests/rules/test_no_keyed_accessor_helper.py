@@ -5,7 +5,6 @@ from textwrap import dedent
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -29,10 +28,6 @@ _CALLER = """def load(record):
 
 def _check(source: str) -> list[Diagnostic]:
     return NoKeyedAccessorHelper().check(Path("app/accessors.py"), dedent(source))
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoKeyedAccessorHelper, analyze)
 
 
 def test_reports_the_helper_once_and_names_the_fields() -> None:

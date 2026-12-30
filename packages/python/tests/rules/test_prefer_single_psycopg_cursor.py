@@ -2,9 +2,7 @@ from pathlib import Path
 from textwrap import indent
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_single_psycopg_cursor import PreferSinglePsycopgCursor
 
@@ -26,10 +24,6 @@ _PAIR = _FIRST + _SECOND
 
 def _function(body: str) -> str:
     return _IMPORTS + "async def load(conn: AsyncConnection, other: AsyncConnection):\n" + indent(body, "    ")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferSinglePsycopgCursor, analyze)
 
 
 def test_drained_cursor_scopes_in_injected_store_warn_once() -> None:

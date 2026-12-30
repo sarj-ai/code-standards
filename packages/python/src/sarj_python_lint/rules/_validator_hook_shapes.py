@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_parts
@@ -19,6 +19,7 @@ type LeafKind = Literal["presence", "flag", "tag", "other"]
 
 _CLOCK_READS = frozenset({("datetime", "now"), ("datetime", "utcnow"), ("datetime", "today"), ("date", "today")})
 _TAG_OPS = ast.Is | ast.IsNot | ast.Eq | ast.NotEq | ast.In | ast.NotIn
+MISSING_SENTINELS: Final = frozenset({"pydantic.MISSING", "pydantic.experimental.missing_sentinel.MISSING"})
 _SAME_OPS = ast.Eq | ast.NotEq | ast.In | ast.NotIn
 
 
@@ -75,16 +76,105 @@ def reads_clock(bodies: tuple[Hook, ...]) -> bool:
     )
 
 
+def tested_for_emptiness(test: ast.expr) -> ast.expr | None:
+    match test:
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            return operand
+        case ast.Compare(
+            left=left,
+            ops=[ast.Eq()],
+            comparators=[ast.Call(func=ast.Name(id="set"), args=[], keywords=[]) | ast.Dict(keys=[])],
+        ):
+            return left
+        case ast.Compare(
+            left=ast.Call(func=ast.Name(id="len"), args=[measured], keywords=[]),
+            ops=[ast.Eq()],
+            comparators=[ast.Constant(value=0)],
+        ):
+            return measured
+        case _:
+            return None
+
+
+def only_refuses_empty_update(function: Hook, context: PythonFileContext) -> bool:
+    match function.body:
+        case [
+            *docstring,
+            ast.If(test=test, body=[*message, ast.Raise()], orelse=[]),
+            ast.Return(value=ast.Name(id="self")),
+        ]:
+            return (
+                _runs_after(function)
+                and len(docstring) <= 1
+                and all(isinstance(statement, ast.Expr) for statement in docstring)
+                and all(isinstance(statement, ast.Assign) for statement in message)
+                and _no_field_given(test, context)
+            )
+        case _:
+            return False
+
+
+def _runs_after(function: Hook) -> bool:
+    match function.decorator_list:
+        case [ast.Call(args=[], keywords=[ast.keyword(arg="mode", value=ast.Constant(value="after"))])]:
+            return True
+        case _:
+            return False
+
+
+def _no_field_given(test: ast.expr, context: PythonFileContext) -> bool:
+    match test:
+        case ast.Call(
+            func=ast.Name(id="all"),
+            args=[
+                ast.GeneratorExp(
+                    elt=ast.Compare(left=ast.Name(id=compared), ops=[ast.Is()], comparators=[sentinel]),
+                    generators=[ast.comprehension(ifs=[]) as fields],
+                )
+            ],
+            keywords=[],
+        ):
+            return (
+                compared == _own_field_value(fields)
+                and context.imports.resolved_qualified_name(sentinel) in MISSING_SENTINELS
+            )
+        case _:
+            tested = tested_for_emptiness(test)
+            return tested is not None and dotted_parts(tested) == ("self", "model_fields_set")
+
+
+def _own_field_value(fields: ast.comprehension) -> str | None:
+    match fields:
+        case ast.comprehension(target=ast.Tuple(elts=[ast.Name(), ast.Name(id=value)]), iter=ast.Name(id="self")):
+            return value
+        case ast.comprehension(
+            target=ast.Name(id=value),
+            iter=ast.Call(
+                func=ast.Attribute(
+                    value=ast.Call(
+                        func=ast.Name(id="dict") | ast.Subscript(value=ast.Name(id="dict")),
+                        args=[ast.Name(id="self")],
+                        keywords=[],
+                    ),
+                    attr="values",
+                ),
+                args=[],
+                keywords=[],
+            ),
+        ):
+            return value
+        case _:
+            return None
+
+
 def raises(bodies: tuple[Hook, ...]) -> bool:
     return any(isinstance(node, ast.Raise) for body in bodies for node in walk_ast(body))
 
 
 def self_root(node: ast.AST) -> str | None:
-    match node:
-        case ast.Attribute() if (parts := dotted_parts(node)) and parts[0] == "self":
-            return parts[1]
-        case _:
-            return None
+    if isinstance(node, ast.Attribute) and (parts := dotted_parts(node)) and parts[0] == "self":
+        return parts[1]
+    return None
 
 
 def roots(node: ast.AST) -> set[str]:

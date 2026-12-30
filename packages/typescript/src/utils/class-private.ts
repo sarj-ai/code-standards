@@ -84,6 +84,10 @@ export function privateMemberFixPlan(
       unsafe = true;
       return;
     }
+    if (node.type === "Property" && parentOf(node)?.type === "ObjectPattern" && node.key.type === "Identifier" && node.key.name === name) {
+      unsafe = true;
+      return;
+    }
     if (node.type !== "MemberExpression") return;
     const property = node.property as Node;
     const propertyName = property.type === "Identifier" || property.type === "PrivateIdentifier"
@@ -110,7 +114,7 @@ export function privateMemberFixPlan(
     if (accessibility === undefined) continue;
     const keyword = sourceCode.getTokens(member).find((token) => token.value === accessibility && token.range[0] < member.key.range[0]);
     const next = keyword === undefined ? undefined : sourceCode.getTokenAfter(keyword);
-    if (keyword === undefined || next === null || next === undefined || comments.some((comment) => comment.range[0] >= keyword.range[1] && comment.range[1] <= next.range[0])) return undefined;
+    if (keyword === undefined || next == null || comments.some((comment) => comment.range[0] >= keyword.range[1] && comment.range[1] <= next.range[0])) return undefined;
     privateKeywordRanges.set(member, [keyword.range[0], next.range[0]]);
   }
 

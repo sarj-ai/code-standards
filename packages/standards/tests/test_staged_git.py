@@ -14,6 +14,7 @@ import pytest
 
 from sarj_standards import api
 from sarj_standards.cli.main import main, staged_file_names, staged_fix_paths
+from sarj_standards.libs import staged_git
 from sarj_standards.libs.diagnostics.baseline import changed_line_scope
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting import external, repo_standards
@@ -145,6 +146,25 @@ def test_nonmerge_staged_selection_retains_deletions(tmp_path: Path) -> None:
 
     assert staged_file_names(tmp_path) == ["settings.toml"]
     assert staged_file_names(tmp_path, include_deleted=False) == []
+
+
+def test_staged_selection_reads_each_kind_of_change(tmp_path: Path) -> None:
+    _repository(tmp_path)
+    for name in ("old name.txt", "removed.txt", "edited.txt", "typed.txt"):
+        (tmp_path / name).write_text(f"{name}\n" * 5, encoding="utf-8")
+    _git(tmp_path, "add", "--all")
+    _git(tmp_path, "commit", "-qm", "base")
+    _git(tmp_path, "mv", "old name.txt", "new name.txt")
+    _git(tmp_path, "rm", "--cached", "removed.txt")
+    (tmp_path / "edited.txt").write_text("edited\n", encoding="utf-8")
+    (tmp_path / "typed.txt").unlink()
+    (tmp_path / "typed.txt").symlink_to("edited.txt")
+    (tmp_path / "added.txt").write_text("added\n", encoding="utf-8")
+    _git(tmp_path, "add", "added.txt", "edited.txt", "typed.txt")
+
+    kept = ["added.txt", "edited.txt", "new name.txt", "typed.txt"]
+    assert sorted(staged_file_names(tmp_path, include_deleted=False)) == kept
+    assert sorted(staged_file_names(tmp_path)) == sorted([*kept, "removed.txt"])
 
 
 @pytest.mark.parametrize("relative", [False, True], ids=("absolute", "relative-to-selected-root"))
@@ -633,3 +653,43 @@ def _tracked_source_images(root: Path) -> Mapping[str, _SourceImage]:
         for name in names
         if name
     }
+
+
+def test_git_paths_combines_rev_parse_and_falls_back_on_line_count_mismatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repository"
+    _repository(root)
+    env = staged_git.isolated_environment()
+    calls: list[tuple[str, ...]] = []
+    original = staged_git._index_context  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- count rev-parse subprocesses directly.
+
+    def counted(executable: str, cwd: Path, environment: Mapping[str, str], *arguments: str) -> bytes:
+        calls.append(arguments)
+        return original(executable, cwd, environment, *arguments)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- count combined rev-parse queries on the real Git repo.
+        staged_git, "_index_context", counted
+    )
+    resolved = staged_git._git_paths(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- test combined rev-parse helper directly.
+        root, ("--absolute-git-dir", "--show-toplevel"), env
+    )
+    assert resolved == ((root / ".git").resolve(), root.resolve())
+    assert len(calls) == 1
+
+    calls.clear()
+
+    def mismatched(executable: str, cwd: Path, environment: Mapping[str, str], *arguments: str) -> bytes:
+        calls.append(arguments)
+        if len(arguments) > 2:
+            return b"one\ntwo\nthree\n"
+        return original(executable, cwd, environment, *arguments)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- force the line-count fallback path to verify per-option recovery.
+        staged_git, "_index_context", mismatched
+    )
+    fallback = staged_git._git_paths(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify fallback returns exact resolved paths.
+        root, ("--absolute-git-dir", "--show-toplevel"), env
+    )
+    assert fallback == ((root / ".git").resolve(), root.resolve())
+    assert len(calls) == 3

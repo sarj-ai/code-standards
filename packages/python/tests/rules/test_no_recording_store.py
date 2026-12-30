@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_recording_store import NoRecordingStore
@@ -29,10 +28,6 @@ def _check(tmp_path: Path, double: str, *, psql: str = _PSQL) -> list[str]:
             [NoRecordingStore.id], [target, tmp_path / "app" / "contract.py", tmp_path / "app" / "psql.py"]
         )
     ]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoRecordingStore, analyze)
 
 
 @pytest.mark.parametrize(

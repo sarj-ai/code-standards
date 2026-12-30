@@ -44,8 +44,30 @@ def executable_body(function: ast.FunctionDef) -> list[ast.stmt]:
     )
 
 
+def returns_construction(body: list[ast.stmt]) -> bool:
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+        body = body[1:]
+    if not body or not isinstance(body[-1], ast.Return):
+        return False
+    assigned: dict[str, ast.expr] = {}
+    for statement in body[:-1]:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=name)], value=value):
+                assigned[name] = value
+            case ast.AnnAssign(target=ast.Name(id=name), value=value) if value is not None:
+                assigned[name] = value
+            case _:
+                return False
+    value = body[-1].value
+    seen: set[str] = set()
+    while isinstance(value, ast.Name) and value.id not in seen:
+        seen.add(value.id)
+        value = assigned.get(value.id)
+    return isinstance(value, ast.Call)
+
+
 def closed_references(
-    context: PythonFileContext, function: ast.FunctionDef, provenance: ResourceProvenance
+    context: PythonFileContext, function: ast.FunctionDef | ast.AsyncFunctionDef, provenance: ResourceProvenance
 ) -> list[ast.Name] | None:
     if (
         context.parents.get(function) is not context.tree
@@ -82,7 +104,7 @@ def has_member_import(tree: ast.Module | None, name: str, *, node_index: NodeInd
     )
 
 
-def direct_call(reference: ast.Name, context: PythonFileContext) -> ast.Call | None:
+def direct_call(reference: ast.Name | ast.Attribute, context: PythonFileContext) -> ast.Call | None:
     parent = context.parents.get(reference)
     if not isinstance(parent, ast.Call) or parent.func is not reference:
         return None
@@ -93,8 +115,8 @@ def direct_call(reference: ast.Name, context: PythonFileContext) -> ast.Call | N
     return parent
 
 
-def call_matches(function: ast.FunctionDef | ast.AsyncFunctionDef, call: ast.Call) -> bool:
-    positional = [*function.args.posonlyargs, *function.args.args]
+def call_matches(function: ast.FunctionDef | ast.AsyncFunctionDef, call: ast.Call, *, receivers: int = 0) -> bool:
+    positional = [*function.args.posonlyargs, *function.args.args][receivers:]
     keywords = {arg.arg for arg in (*function.args.args, *function.args.kwonlyargs)}
     required = {arg.arg for arg in positional[: len(positional) - len(function.args.defaults)]}
     required.update(

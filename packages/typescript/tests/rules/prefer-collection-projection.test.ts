@@ -22,6 +22,18 @@ ruleTester().run("prefer-collection-projection", rule, {
     { name: "map builder with await", code: "async function build(items) { const out = new Map(); for (const item of items) { out.set(item.id, await load(item)); } return out; }" },
   ],
   invalid: [
+    { name: "fixes a module function that was only called before", code: "import path from 'node:path'; export function f(rows: string[]) { const base = path.join('a'); const out = []; for (const r of rows) { out.push(path.join(base, r)); } return out; }", output: "import path from 'node:path'; export function f(rows: string[]) { const base = path.join('a'); return Array.from(rows, (r) => path.join(base, r)); }", errors: [{ messageId: "useProjection" }] },
+    { name: "leaves code alone that the edit would stop from compiling: globalNarrow", code: "declare global { var cfg: { t?: string; fn?: (s: string) => string } } export function f(rows: string[]) { if (!cfg.fn) return []; const out = []; for (const r of rows) { out.push(cfg.fn(r)); } return out; }", output: null, errors: [{ messageId: "useProjection" }] },
+    { name: "leaves code alone that the edit would stop from compiling: importNarrow", code: "import { conf } from \"./modExp.js\"; export function f(rows: string[]) { if (!conf.fn) return []; const out = []; for (const r of rows) { out.push(conf.fn(r)); } return out; }", output: null, errors: [{ messageId: "useProjection" }] },
+    { name: "leaves code alone that the edit would stop from compiling: anyIter", code: "export function f(rows: any) { const out = []; for (const r of rows) { out.push(r.id); } return out; }", output: null, errors: [{ messageId: "useProjection" }] },
+    { name: "leaves code alone that the edit would stop from compiling: assignNarrow", code: "export function f(s: string[], o: { t?: string }) { o.t = \"q\"; const out = []; for (const r of s) { out.push(o.t.length + r); } return out; }", output: null, errors: [{ messageId: "useProjection" }] },
+    { name: "leaves code alone that the edit would stop from compiling: discriminated", code: "export function f(s: string[], o: { e: { k: \"a\"; p: string } | { k: \"b\" } }) { if (o.e.k !== \"a\") return []; const out = []; for (const r of s) { out.push(o.e.p + r); } return out; }", output: null, errors: [{ messageId: "useProjection" }] },
+    { name: "leaves code alone that the edit would stop from compiling: narrowDynamic", code: "export function f(rows: string[], m: Record<string, string | undefined>, k: string) { if (!m[k]) return []; const out = []; for (const r of rows) { out.push(r + m[k].length); } return out; }", output: null, errors: [{ messageId: "useProjection" }] },
+    { name: "leaves code alone that the edit would stop from compiling: narrowElement", code: "export function f(rows: string[], m: Record<string, string | undefined>) { if (!m[\"a\"]) return []; const out = []; for (const r of rows) { out.push(r + m[\"a\"].length); } return out; }", output: null, errors: [{ messageId: "useProjection" }] },
+    { name: "leaves code alone that the edit would stop from compiling: narrowParamProp", code: "export function f(rows: string[], o: { tenant?: { id: string } }) { if (!o.tenant) return []; const out = []; for (const r of rows) { out.push({ r, t: o.tenant.id }); } return out; }", output: null, errors: [{ messageId: "useProjection" }] },
+    { name: "leaves code alone that the edit would stop from compiling: narrowReadonly", code: "export function f(rows: string[], o: { readonly t: string | null }) { if (o.t === null) return []; const out = []; for (const r of rows) { out.push(r + o.t.length); } return out; }", output: null, errors: [{ messageId: "useProjection" }] },
+    { name: "leaves code alone that the edit would stop from compiling: narrowThis", code: "export class A { t: string | null = \"a\"; f(rows: string[]) { if (this.t === null) return []; const out = []; for (const r of rows) { out.push(r + this.t.length); } return out; } }", output: null, errors: [{ messageId: "useProjection" }] },
+    { name: "leaves code alone that the edit would stop from compiling: unionIter", code: "export function f(rows: Set<string> | number[]) { const out = []; for (const r of rows) { out.push(r); } return out; }", output: null, errors: [{ messageId: "useProjection" }] },
     {
       name: "autofixes documented public example",
       code: "function headings(text: string) { const names = []; for (const match of text.matchAll(HEADING)) { names.push(match[0]); } return names; }",
@@ -30,14 +42,14 @@ ruleTester().run("prefer-collection-projection", rule, {
     },
     {
       name: "autofixes braceless unguarded projection loop",
-      code: "function list(items) { const values = []; for (const item of items) values.push(project(item)); return values; }",
-      output: "function list(items) { return Array.from(items, (item) => project(item)); }",
+      code: "function list(items: string[]) { const values = []; for (const item of items) values.push(project(item)); return values; }",
+      output: "function list(items: string[]) { return Array.from(items, (item) => project(item)); }",
       errors: [{ messageId: "useProjection" }],
     },
     {
       name: "autofixes destructured array binding pattern",
-      code: "function list(headers) { const keys = []; for (const [name] of headers) keys.push(name); return keys; }",
-      output: "function list(headers) { return Array.from(headers, ([name]) => name); }",
+      code: "function list(headers: Map<string, string>) { const keys = []; for (const [name] of headers) keys.push(name); return keys; }",
+      output: "function list(headers: Map<string, string>) { return Array.from(headers, ([name]) => name); }",
       errors: [{ messageId: "useProjection" }],
     },
     {

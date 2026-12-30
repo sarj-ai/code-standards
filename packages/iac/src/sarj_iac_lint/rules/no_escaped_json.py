@@ -50,7 +50,7 @@ class NoEscapedJson(Rule):
     id = "no-escaped-json"
     code = "SARJ270"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Write JSON values with jsonencode() instead of an escaped string.",
         rationale=(
             "Terraform passes an escaped JSON string on without reading it, so validate and plan accept a missing "
@@ -98,7 +98,6 @@ class NoEscapedJson(Rule):
                 found.token.col,
                 self.code,
                 "write this JSON with jsonencode(); Terraform does not check the syntax of an escaped string",
-                severity=DefaultLevel.WARNING,
             )
             for found in _escaped_json(source)
         ]

@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_literal_flag_argument import NoLiteralFlagArgument
@@ -30,10 +29,6 @@ def _write(root: Path, name: str, source: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
     return path
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoLiteralFlagArgument, analyze)
 
 
 def test_reports_flag_whose_callers_in_other_modules_pass_literals(project: Path) -> None:

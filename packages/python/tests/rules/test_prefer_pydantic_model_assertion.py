@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -38,10 +37,6 @@ _ASSERTIONS = (
 @pytest.fixture
 def rule() -> PreferPydanticModelAssertion:
     return PreferPydanticModelAssertion()
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferPydanticModelAssertion, analyze)
 
 
 @pytest.mark.parametrize(("origin", "prefix", "parameters", "setup"), _ORIGINS, ids=[case[0] for case in _ORIGINS])

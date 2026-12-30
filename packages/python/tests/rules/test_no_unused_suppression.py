@@ -4,7 +4,6 @@ import ast
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, check_source
 from sarj_python_lint._fixes import apply_fixes
@@ -25,10 +24,6 @@ _RULE = NoUnusedSuppression.id
 def module(tmp_path: Path) -> Path:
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.1.0'\n", encoding="utf-8")
     return tmp_path / "payload.py"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoUnusedSuppression, analyze)
 
 
 @pytest.mark.parametrize(
@@ -181,7 +176,7 @@ def test_project_rule_guard_blocks_single_file_fix(module: Path) -> None:
     assert single_file_diags[0].code == "SARJ709"
     assert single_file_diags[0].fixes == ()
     assert fix_source(module, source, rule_ids=[_RULE]) == source
-    assert fix_source(module, source) == source
+    assert "# sarj-noqa: SARJ488 -- project rule\n" in fix_source(module, source)
 
     mixed_source = (
         "def first(values: dict[str, int]) -> int | None:\n"

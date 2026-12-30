@@ -36,7 +36,7 @@ def test_required_diagnostic_cannot_be_suppressed_or_baselined(tmp_path: Path, *
     code = NoUnusedModuleOutputs.code if selected else "SARJ999"
     source = f'# sarj-noqa: {code} — migration\noutput "unused" {{ value = true }}\n'
     source = source.replace("\n", "\r\n") if crlf else source
-    findings = NoUnusedModuleOutputs.check_project(
+    [finding] = NoUnusedModuleOutputs.check_project(
         tmp_path,
         {
             PurePosixPath("main.tf"): 'module "child" { source = "./child" }\n',
@@ -44,8 +44,6 @@ def test_required_diagnostic_cannot_be_suppressed_or_baselined(tmp_path: Path, *
         },
         internal_modules=("child",),
     )
-    assert len(findings) == 1
-    finding = findings[0]
     assert finding.code == "SARJ223"
     assert finding.line == 2
     assert not finding.suppressible

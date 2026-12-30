@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- only catch bounded runner timeout failures.
 import tempfile
@@ -44,7 +45,12 @@ from sarj_standards.libs.linting.result_cache import (
     executable_identity,
     notice_outcomes,
 )
-from sarj_standards.libs.linting.terraform_inputs import project_inputs, tflint_plugin_inputs
+from sarj_standards.libs.linting.terraform_inputs import (
+    project_inputs,
+    providers_of_removed_resources,
+    tflint_plugin_inputs,
+)
+from sarj_standards.libs.linting.terraform_workspace import initialized_copy
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
@@ -55,12 +61,24 @@ if TYPE_CHECKING:
     from sarj_standards.libs.linting.devops_tools import NativeTool
     from sarj_standards.libs.linting.policy import Policy
 
+_UNUSED_PROVIDER: Final = re.compile(r"provider '([^']+)' is declared in required_providers but not used")
 SUPPORTED: Final = frozenset({"actionlint", "hadolint", "terraform", "tflint", "compose"})
 _ACTION_FORMAT: Final = "{{json .}}"
+_QUEUE_KEY_NOT_YET_KNOWN_TO_ACTIONLINT: Final = '^unexpected key "queue" for "concurrency" section'
 _CONFIGS: Final = Path(__file__).resolve().parents[2] / "configs"
 _GOOGLE_PLUGIN: Final = re.compile(r"ruleset.google \(0\.41\.0\)")
+_ABSENT_LOCKED_PROVIDERS: Final = "Providers from the Terraform lock file are not installed"
 _MISSING_TERRAFORM_INPUTS: Final = frozenset(
-    {"Missing required provider", "Module not installed", "Required plugins are not installed"}
+    {
+        "Missing required provider",
+        "Module not installed",
+        "Required plugins are not installed",
+        _ABSENT_LOCKED_PROVIDERS,
+    }
+)
+_ABSENT_PACKAGE: Final = r"[^\s:]+: there is no package for \S+ \S+ cached in [^\n]+"
+_ONLY_ABSENT_PACKAGES: Final = re.compile(
+    rf"{_ABSENT_PACKAGE}|missing or corrupted provider plugins:(?:\n\s*- {_ABSENT_PACKAGE})+"
 )
 
 
@@ -155,7 +173,15 @@ def required_tools(
 
 def lacks_terraform_inputs(root: Path, project: Path) -> bool:
     report = _terraform_validation(root, project, (), DEFAULT_EXECUTOR)
-    return any(issue.message in _MISSING_TERRAFORM_INPUTS for issue in report.issues)
+    return _reports_missing_inputs(_initialized_when_needed(report, root, project, (), DEFAULT_EXECUTOR))
+
+
+def _reports_missing_inputs(report: ToolReport) -> bool:
+    return any(
+        issue.message == message or issue.message.startswith(f"{message}; ")
+        for issue in report.issues
+        for message in _MISSING_TERRAFORM_INPUTS
+    )
 
 
 def select_sources(root: Path, paths: tuple[str, ...]) -> SourcePaths:
@@ -238,7 +264,7 @@ def _compose_selected(project: tuple[Path, ...], scopes: tuple[Path, ...], *, po
 
 
 def _actionlint_report(
-    root: Path, paths: tuple[Path, ...], runner: ProcessExecutor, *, shared_shellcheck: bool = False
+    root: Path, paths: tuple[Path, ...], runner: ProcessExecutor, *, shared_shellcheck: bool
 ) -> ToolReport:
     shellcheck_path = ""
     if not shared_shellcheck:
@@ -261,6 +287,8 @@ def _actionlint_report(
                 (
                     "-format",
                     _ACTION_FORMAT,
+                    "-ignore",
+                    _QUEUE_KEY_NOT_YET_KNOWN_TO_ACTIONLINT,
                     "-config-file",
                     str(config),
                     f"-shellcheck={shellcheck_path}",
@@ -381,6 +409,13 @@ def parse_tflint(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[
         if rule.get("severity") not in {"error", "warning", "info"}:
             message = "TFLint reported an unknown severity"
             raise ValueError(message)
+        if point.get("line") == 0 and point.get("column") == 0:
+            name = _text(rule, "name")
+            project = Location((cwd or root).relative_to(root).as_posix())
+            diagnostics.append(
+                Diagnostic(name, _text(item, "message"), Severity.ERROR, "tflint", project, rule_id=name)
+            )
+            continue
         diagnostics.append(
             _diagnostic(
                 "tflint",
@@ -407,8 +442,10 @@ def parse_terraform(payload: str, root: Path, *, cwd: Path | None = None) -> tup
     diagnostics: list[Diagnostic] = []
     for item in records:
         summary = _text(item, "summary")
+        if item.get("range") is None and _ONLY_ABSENT_PACKAGES.fullmatch(summary):
+            summary = _ABSENT_LOCKED_PROVIDERS
         if summary in _MISSING_TERRAFORM_INPUTS:
-            raise NativeToolError(summary)
+            raise NativeToolError(_missing_terraform_inputs_message(summary, root, cwd))
         if item.get("severity") not in {"error", "warning"}:
             message = "Terraform reported an unknown severity"
             raise ValueError(message)
@@ -445,6 +482,21 @@ def parse_terraform(payload: str, root: Path, *, cwd: Path | None = None) -> tup
         message = "Terraform validity and error count disagree"
         raise ValueError(message)
     return tuple(diagnostics)
+
+
+def _missing_terraform_inputs_message(summary: str, root: Path, cwd: Path | None) -> str:
+    if cwd is None:
+        return f"{summary}; run `terraform init -backend=false`"
+    resolved_root = root.resolve()
+    resolved_cwd = cwd.resolve()
+    if resolved_cwd == resolved_root:
+        return f"{summary}; run `terraform init -backend=false`"
+    relative = (
+        resolved_cwd.relative_to(resolved_root).as_posix()
+        if resolved_cwd.is_relative_to(resolved_root)
+        else str(resolved_cwd)
+    )
+    return f"{summary}; run `terraform -chdir={shlex.quote(relative)} init -backend=false`"
 
 
 def _project_inputs(paths: tuple[Path, ...]) -> tuple[tuple[Path, tuple[Path, ...]], ...]:
@@ -524,7 +576,7 @@ def _terraform_reports(
     outcomes: list[bool] = []
 
     def validate(project: Path, project_paths: tuple[Path, ...]) -> ToolReport:
-        return cached_project(
+        report = cached_project(
             "terraform-validate",
             root,
             project,
@@ -534,6 +586,7 @@ def _terraform_reports(
             outcomes=outcomes,
             compute=lambda: _terraform_validation(root, project, project_paths, runner),
         )
+        return _initialized_when_needed(report, root, project, project_paths, runner)
 
     reports.extend(_per_project(projects, validate))
     notice_outcomes("terraform-validate", outcomes)
@@ -541,13 +594,40 @@ def _terraform_reports(
 
 
 def _terraform_validation(root: Path, project: Path, paths: tuple[Path, ...], runner: ProcessExecutor) -> ToolReport:
+    return _validate_terraform(root, project, paths, runner, directory=project, tool=None)
+
+
+def _initialized_when_needed(
+    report: ToolReport, root: Path, project: Path, paths: tuple[Path, ...], runner: ProcessExecutor
+) -> ToolReport:
+    if not _reports_missing_inputs(report):
+        return report
+    try:
+        tool = checked_tool("terraform", root=project, runner=runner)
+        with initialized_copy(root, project, tool=tool, runner=runner) as copy:
+            validated = _validate_terraform(root, project, paths, runner, directory=copy, tool=tool)
+    except OSError, ValueError, subprocess.SubprocessError:
+        return report
+    return validated if validated.completion is Completion.COMPLETE else report
+
+
+def _validate_terraform(
+    root: Path,
+    project: Path,
+    paths: tuple[Path, ...],
+    runner: ProcessExecutor,
+    *,
+    directory: Path,
+    tool: NativeTool | None,
+) -> ToolReport:
     return _json_tool(
         "terraform",
         ("validate", "-json", "-no-color"),
-        project,
+        directory,
         paths,
-        lambda payload, project_root: parse_terraform(payload, root, cwd=project_root),
+        lambda payload, _directory: parse_terraform(payload, root, cwd=project),
         runner=runner,
+        tool=tool,
     )
 
 
@@ -623,7 +703,7 @@ def _tflint_report(root: Path, project: Path, paths: tuple[Path, ...], runner: P
             raise NativeToolError(message)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return _failed("tflint", error, len(paths))
-    return _json_tool(
+    report = _json_tool(
         "tflint",
         ("--config", config, "--format=json", "--call-module-type=local"),
         project,
@@ -632,6 +712,18 @@ def _tflint_report(root: Path, project: Path, paths: tuple[Path, ...], runner: P
         runner=runner,
         tool=tool,
     )
+    return replace(
+        report,
+        diagnostics=tuple(finding for finding in report.diagnostics if not _serves_a_removed_block(root, finding)),
+    )
+
+
+def _serves_a_removed_block(root: Path, finding: Diagnostic) -> bool:
+    if finding.rule_id != "terraform_unused_required_providers":
+        return False
+    unused = _UNUSED_PROVIDER.match(finding.message)
+    module = (root / finding.location.path).parent
+    return unused is not None and unused[1] in providers_of_removed_resources(module)
 
 
 def _compose_report(root: Path, paths: tuple[Path, ...], runner: ProcessExecutor, *, version: str | None) -> ToolReport:

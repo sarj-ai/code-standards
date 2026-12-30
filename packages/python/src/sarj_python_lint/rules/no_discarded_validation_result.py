@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from functools import cached_property
-from typing import TYPE_CHECKING, ClassVar, final, override
+from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -19,7 +19,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._resource_provenance import ResourceProvenance, import_name_for_binding
+from sarj_python_lint.rules._resource_provenance import ResourceProvenance, import_location, import_name_for_binding
 
 
 if TYPE_CHECKING:
@@ -115,6 +115,81 @@ _TEST_CASES = frozenset(
     }
 )
 _EXCEPTION_ASSERTIONS = frozenset({"assertRaises", "assertRaisesRegex"})
+_FLAG_GUARDS = frozenset(
+    {"typing.TypeGuard", "typing.TypeIs", "typing_extensions.TypeGuard", "typing_extensions.TypeIs"}
+)
+_RECEIVER_DECORATORS = frozenset({"classmethod", "staticmethod"})
+_CALLED_DECORATORS = frozenset({"functools.lru_cache"})
+_CONTRACT_DECORATORS = frozenset(
+    {
+        "functools.cache",
+        "functools.lru_cache",
+        "typing.final",
+        "typing.override",
+        "typing_extensions.final",
+        "typing_extensions.override",
+    }
+)
+_PURE_BUILTINS = frozenset(
+    {
+        "abs",
+        "all",
+        "any",
+        "bool",
+        "bytes",
+        "float",
+        "frozenset",
+        "int",
+        "isinstance",
+        "issubclass",
+        "len",
+        "max",
+        "min",
+        "str",
+        "tuple",
+    }
+)
+_PURE_MODULES: Final[Mapping[str, frozenset[str]]] = {
+    "hashlib": frozenset({"blake2b", "md5", "new", "sha1", "sha256", "sha384", "sha512"}),
+    "hmac": frozenset({"compare_digest", "digest", "new"}),
+    "math": frozenset({"isclose", "isfinite", "isinf", "isnan"}),
+    "re": frozenset({"fullmatch", "match", "search"}),
+    "secrets": frozenset({"compare_digest"}),
+}
+_PURE_METHODS = frozenset(
+    {
+        "casefold",
+        "count",
+        "digest",
+        "encode",
+        "endswith",
+        "find",
+        "fullmatch",
+        "hexdigest",
+        "isalnum",
+        "isalpha",
+        "isascii",
+        "isdecimal",
+        "isdigit",
+        "isdisjoint",
+        "isidentifier",
+        "isnumeric",
+        "isspace",
+        "issubset",
+        "issuperset",
+        "lower",
+        "match",
+        "removeprefix",
+        "removesuffix",
+        "search",
+        "startswith",
+        "strip",
+        "upper",
+    }
+)
+_FINAL_DECORATORS = frozenset({"typing.final", "typing_extensions.final"})
+_VALIDATOR_MESSAGE = "This value-producing validator's result is discarded; consume the checked value or use a validation command returning None."
+_FLAG_MESSAGE = "This predicate's bool result is discarded, so the call checks nothing; act on the returned flag or delete the call."
 
 
 class _UnboundTypeName(Enum):
@@ -158,6 +233,8 @@ class NoDiscardedValidationResult(Rule):
             "Import-resolved pytest.raises and source-proven unittest exception assertion blocks observe the exception contract and are excluded. Generated and vendored sources are excluded; maintained tests are checked.",
             "Top-level return contracts follow stable lexical aliases, first-party type imports, unions, and Annotated type content through a bounded source-only analysis. Nullable collection elements and annotation metadata do not make the returned collection nullable.",
             "Nullable, object, Any, Never, NoReturn, generic type-parameter, structural protocol, and unresolved return contracts are excluded. No automatic assignment, deletion, or validation rewrite is offered.",
+            "A warning also covers a standalone call, bare or directly awaited, whose callee returns exactly bool, TypeGuard or TypeIs and is a predicate: only returns, effect-free if tests and local name assignments, with no await and no call other than a short list of builtins, string and digest methods and hmac, hashlib, re, math and secrets checks. The callee is a source-resolved function, or a method called on the self or cls receiver of a method of a class marked final, defined once in that class or in its single same-file base-class chain. It may carry functools.cache or lru_cache, override or final, and a method staticmethod or classmethod. It need not raise.",
+            "The bool warning excludes classes that are not final, other decorators, abstract methods, methods inherited through several bases or from another file, other receivers, bool aliases, Annotated and optional flags, and method names assigned as attributes anywhere in the file. Assigned results, also to an unused name, belong to other rules. A command that returns a success flag, or a predicate that calls anything outside that list, is not reported, because the call may act and some callers rightly ignore its flag.",
         ),
         examples={
             "discarded-checked-value": RuleExample(
@@ -168,6 +245,28 @@ class NoDiscardedValidationResult(Rule):
                 },
                 focus_path="app/counts.py",
                 expected_count=1,
+                public=True,
+            ),
+            "discarded-flag": RuleExample(
+                scenario="flag",
+                title="A returned validity flag is ignored",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/webhook.py": "def signature_matches(body: bytes, signature: bytes) -> bool:\n    return body == signature\ndef accept(body: bytes, signature: bytes) -> bytes:\n    signature_matches(body, signature)\n    return body\n"
+                },
+                focus_path="app/webhook.py",
+                expected_count=1,
+                public=True,
+            ),
+            "checked-flag": RuleExample(
+                scenario="flag",
+                title="Act on the returned validity flag",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/webhook.py": "def signature_matches(body: bytes, signature: bytes) -> bool:\n    return body == signature\ndef accept(body: bytes, signature: bytes) -> bytes:\n    if not signature_matches(body, signature):\n        raise PermissionError('bad signature')\n    return body\n"
+                },
+                focus_path="app/webhook.py",
+                expected_count=0,
                 public=True,
             ),
             "consume-checked-value": RuleExample(
@@ -197,20 +296,27 @@ class NoDiscardedValidationResult(Rule):
         if not calls:
             return []
         analysis = _ValidationResults(context)
-        return [
-            Diagnostic(
-                path=context.path,
-                line=statement.lineno,
-                col=statement.col_offset + 1,
-                code=self.code,
-                message="This value-producing validator's result is discarded; consume the checked value or use a validation command returning None.",
-                severity=Severity.ERROR,
+        findings: list[Diagnostic] = []
+        for statement, call in calls:
+            if not isinstance(call, ast.Call) or context.suppressions.is_suppressed(statement.lineno, self.code):
+                continue
+            if analysis.discarded(statement, call):
+                message, severity = _VALIDATOR_MESSAGE, Severity.ERROR
+            elif analysis.discarded_flag(statement, call):
+                message, severity = _FLAG_MESSAGE, Severity.WARNING
+            else:
+                continue
+            findings.append(
+                Diagnostic(
+                    path=context.path,
+                    line=statement.lineno,
+                    col=statement.col_offset + 1,
+                    code=self.code,
+                    message=message,
+                    severity=severity,
+                )
             )
-            for statement, call in calls
-            if isinstance(call, ast.Call)
-            and not context.suppressions.is_suppressed(statement.lineno, self.code)
-            and analysis.discarded(statement, call)
-        ]
+        return findings
 
 
 @final
@@ -244,6 +350,116 @@ class _ValidationResults:
             _namespace_uncertain(provenance, resolved.owner.path)
             or _namespace_uncertain(provenance, provenance.context.path)
             for provenance in resolved.namespaces
+        )
+
+    def discarded_flag(self, statement: ast.Expr, call: ast.Call) -> bool:
+        if self.provenance.dynamic_namespace or self.provenance.wildcard or self._expected_exception(statement):
+            return False
+        resolved = self._resolve(call.func)
+        if resolved is None:
+            resolved = self._receiver_method(call.func)
+        if (
+            resolved is None
+            or resolved.owner.generated
+            or isinstance(resolved.function, ast.AsyncFunctionDef) != isinstance(statement.value, ast.Await)
+        ):
+            return False
+        provenance = self._source_provenance(resolved.owner.path)
+        return (
+            provenance is not None
+            and _flag_predicate(resolved.function)
+            and self._flag_annotation(provenance, resolved.function)
+            and all(
+                self._flag_decorator(provenance, resolved.function, item) for item in resolved.function.decorator_list
+            )
+            and not any(
+                _namespace_uncertain(namespace, resolved.owner.path)
+                or _namespace_uncertain(namespace, namespace.context.path)
+                for namespace in resolved.namespaces
+            )
+        )
+
+    def _flag_annotation(self, provenance: ResourceProvenance, function: _Function) -> bool:
+        match AnnotationSemantics.parse(function.returns):
+            case ast.Name(id="bool"):
+                return (
+                    _annotation_binding(provenance, "bool", function) is _UnboundTypeName.NAME
+                    and provenance.builtin_namespace_untouched
+                )
+            case ast.Subscript(value=guard):
+                return self._annotation_import(provenance, guard, function) in _FLAG_GUARDS
+            case _:
+                return False
+
+    def _flag_decorator(self, provenance: ResourceProvenance, function: _Function, decorator: ast.expr) -> bool:
+        match decorator:
+            case ast.Name(id=name) if name in _RECEIVER_DECORATORS:
+                return (
+                    isinstance(provenance.scope(function), ast.ClassDef)
+                    and _annotation_binding(provenance, name, function) is _UnboundTypeName.NAME
+                    and provenance.builtin_namespace_untouched
+                )
+            case ast.Call(func=factory):
+                return self._annotation_import(provenance, factory, function) in _CALLED_DECORATORS
+            case _:
+                return self._annotation_import(provenance, decorator, function) in _CONTRACT_DECORATORS
+
+    def _receiver_method(self, expression: ast.expr) -> _ResolvedValidation | None:
+        match expression:
+            case ast.Attribute(value=ast.Name(id=receiver) as read, attr=name):
+                binding = self.provenance.runtime_binding(receiver, read)
+            case _:
+                return None
+        owner = self._receiver_class(binding) if binding is not None else None
+        if (
+            owner is None
+            or owner.keywords
+            or not self._final_class(owner)
+            or name in self._written_attributes
+            or self._static_parameter(binding)
+        ):
+            return None
+        method = self._class_method(owner, name)
+        return _ResolvedValidation(self.context, method, (self.provenance,)) if method is not None else None
+
+    def _final_class(self, owner: ast.ClassDef) -> bool:
+        return bool(owner.decorator_list) and all(
+            self._annotation_import(self.provenance, item, owner) in _FINAL_DECORATORS for item in owner.decorator_list
+        )
+
+    def _static_parameter(self, binding: ast.AST | None) -> bool:
+        arguments = self.context.parents.get(binding) if binding is not None else None
+        caller = self.context.parents.get(arguments) if arguments is not None else None
+        return not isinstance(caller, ast.FunctionDef | ast.AsyncFunctionDef) or any(
+            isinstance(item, ast.Name) and item.id == "staticmethod" for item in caller.decorator_list
+        )
+
+    def _class_method(self, owner: ast.ClassDef, name: str) -> _Function | None:
+        seen: set[ast.ClassDef] = set()
+        while owner not in seen and len(seen) < _MAX_ALIASES:
+            seen.add(owner)
+            members = self.provenance.bindings.get(owner, {})
+            match members.get(name, ()):
+                case [ast.FunctionDef() | ast.AsyncFunctionDef() as method] if "__getattribute__" not in members:
+                    return method
+                case [] if "__getattribute__" not in members:
+                    pass
+                case _:
+                    return None
+            match owner:
+                case ast.ClassDef(bases=[ast.Name(id=base)], keywords=[]):
+                    inherited = _annotation_binding(self.provenance, base, owner)
+                case _:
+                    return None
+            if not isinstance(inherited, ast.ClassDef):
+                return None
+            owner = inherited
+        return None
+
+    @cached_property
+    def _written_attributes(self) -> frozenset[str]:
+        return frozenset(
+            node.attr for node in self.context.nodes(ast.Attribute) if isinstance(node.ctx, ast.Store | ast.Del)
         )
 
     def _returned_constructions(self, provenance: ResourceProvenance, function: _Function) -> bool:
@@ -296,7 +512,7 @@ class _ValidationResults:
                 and root.id not in self.provenance.mutated
             ):
                 return None
-        location = self._import_location(self.context, binding, tuple(reversed(attributes)))
+        location = import_location(self.context, binding, tuple(reversed(attributes)))
         return self._imported_function(location) if location is not None else None
 
     def _follow_aliases(self, expression: ast.expr) -> ast.expr | None:
@@ -315,23 +531,6 @@ class _ValidationResults:
                 return None
             expression = value
         return None
-
-    def _import_location(
-        self, owner: PythonFileContext, binding: ast.alias, attributes: tuple[str, ...] = ()
-    ) -> tuple[Path, str] | None:
-        parent = owner.parents.get(binding)
-        match parent:
-            case ast.ImportFrom(module=module, level=level):
-                parts = (*((module,) if module else ()), *((binding.name, *attributes[:-1]) if attributes else ()))
-                module = ".".join(parts)
-                name = attributes[-1] if attributes else binding.name
-            case ast.Import() if attributes:
-                prefix = binding.name if binding.asname else binding.name.partition(".")[0]
-                module, name, level = ".".join((prefix, *attributes[:-1])), attributes[-1], 0
-            case _:
-                return None
-        path = owner.session.local_source.resolve_module(owner.path, module, level, facts=owner.session.first_party)
-        return (path, name) if path is not None else None
 
     def _imported_function(self, location: tuple[Path, str]) -> _ResolvedValidation | None:
         seen: set[tuple[Path, str]] = set()
@@ -356,10 +555,7 @@ class _ValidationResults:
                 return None
             if isinstance(binding, ast.FunctionDef | ast.AsyncFunctionDef):
                 return _ResolvedValidation(owner, binding, tuple(namespaces))
-            if not isinstance(binding, ast.alias):
-                return None
-            next_location = self._import_location(owner, binding)
-            if next_location is None:
+            if not isinstance(binding, ast.alias) or (next_location := import_location(owner, binding)) is None:
                 return None
             location = next_location
         return None
@@ -482,7 +678,7 @@ class _ValidationResults:
             return qualified.rpartition(".")[2] in _VALUE_TYPING
         if qualified is not None and qualified.startswith("builtins."):
             return qualified.rpartition(".")[2] in _VALUE_BUILTINS and provenance.builtin_namespace_untouched
-        location = self._import_location(provenance.context, binding, tuple(reversed(attributes)))
+        location = import_location(provenance.context, binding, tuple(reversed(attributes)))
         if location is None or remaining <= 0:
             return False
         path, name = location
@@ -524,22 +720,24 @@ class _ValidationResults:
                 return True
             if binding is _UnboundTypeName.NAME:
                 return base.id in (_VALUE_BUILTINS | {"object"}) and provenance.builtin_namespace_untouched
-            if isinstance(binding, ast.alias) and binding not in seen:
-                location = self._import_location(provenance.context, binding)
-                if location is not None:
-                    path, name = location
-                    provider = self._source_provenance(path)
-                    return (
-                        provider is not None
-                        and provider.context.tree is not None
-                        and self._nominal_base(
-                            provider,
-                            ast.Name(id=name, ctx=ast.Load()),
-                            provider.context.tree,
-                            remaining - 1,
-                            seen | {binding},
-                        )
+            if (
+                isinstance(binding, ast.alias)
+                and binding not in seen
+                and (location := import_location(provenance.context, binding)) is not None
+            ):
+                path, name = location
+                provider = self._source_provenance(path)
+                return (
+                    provider is not None
+                    and provider.context.tree is not None
+                    and self._nominal_base(
+                        provider,
+                        ast.Name(id=name, ctx=ast.Load()),
+                        provider.context.tree,
+                        remaining - 1,
+                        seen | {binding},
                     )
+                )
         return False
 
     def _expected_exception(self, node: ast.AST) -> bool:
@@ -674,6 +872,40 @@ def _value_validator(function: _Function) -> bool:
                 if not _passive_statement(statement):
                     return False
     return raised and returned
+
+
+def _flag_predicate(function: _Function) -> bool:
+    if not all(
+        _pure_call(node) for statement in function.body for node in walk_ast(statement) if isinstance(node, ast.Call)
+    ):
+        return False
+    statements = list(function.body)
+    while statements:
+        statement = statements.pop()
+        match statement:
+            case ast.Return(value=value):
+                if not _returned_value(value):
+                    return False
+            case ast.If(test=test, body=body, orelse=otherwise):
+                if _expression_effect(test):
+                    return False
+                statements.extend((*body, *otherwise))
+            case _:
+                if not _passive_statement(statement):
+                    return False
+    return True
+
+
+def _pure_call(call: ast.Call) -> bool:
+    match call.func:
+        case ast.Name(id=name):
+            return name in _PURE_BUILTINS
+        case ast.Attribute(value=ast.Name(id=module), attr=name) if module in _PURE_MODULES:
+            return name in _PURE_MODULES[module]
+        case ast.Attribute(attr=name):
+            return name in _PURE_METHODS
+        case _:
+            return False
 
 
 def _annotation_binding(provenance: ResourceProvenance, name: str, at: ast.AST) -> ast.AST | _UnboundTypeName | None:

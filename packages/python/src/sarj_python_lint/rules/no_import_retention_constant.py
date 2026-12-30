@@ -69,7 +69,7 @@ class NoImportRetentionConstant(Rule):
     id = "no-import-retention-constant"
     code = "SARJ765"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Delete a private constant that only lists imported names and is never read.",
         rationale=(
             "A constant such as `_RUNTIME_TYPES = (Agent, rtc.Room)` was written to look like a runtime use of its "
@@ -150,7 +150,7 @@ class NoImportRetentionConstant(Rule):
                         "imports (TC001-TC003 are ignored), so delete the constant and keep the imports at module "
                         "top level."
                     ),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     fixes=() if unread else _build_fix(statement, context),
                 )
             )

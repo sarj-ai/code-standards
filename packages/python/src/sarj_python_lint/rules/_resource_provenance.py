@@ -339,7 +339,7 @@ class ResourceProvenance:
             or (isinstance(parent, ast.Tuple) and _except_type(self.parents.get(parent), parent))
             or (isinstance(parent, ast.ClassDef) and node in parent.bases)
             or (isinstance(parent, ast.Subscript) and parent.value is node)
-            or _in_annotation_slot(node, self.parents)
+            or in_annotation_slot(node, self.parents)
             or (
                 isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
                 and node in parent.decorator_list
@@ -585,7 +585,24 @@ def import_name_for_binding(expression: ast.expr, binding: ast.alias, parent: as
     return ".".join((prefix, *reversed(attributes)))
 
 
-def _in_annotation_slot(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
+def import_location(
+    owner: PythonFileContext, binding: ast.alias, attributes: tuple[str, ...] = ()
+) -> tuple[Path, str] | None:
+    match owner.parents.get(binding):
+        case ast.ImportFrom(module=module, level=level):
+            parts = (*((module,) if module else ()), *((binding.name, *attributes[:-1]) if attributes else ()))
+            module = ".".join(parts)
+            name = attributes[-1] if attributes else binding.name
+        case ast.Import() if attributes:
+            prefix = binding.name if binding.asname else binding.name.partition(".")[0]
+            module, name, level = ".".join((prefix, *attributes[:-1])), attributes[-1], 0
+        case _:
+            return None
+    path = owner.session.local_source.resolve_module(owner.path, module, level, facts=owner.session.first_party)
+    return (path, name) if path is not None else None
+
+
+def in_annotation_slot(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
     current = node
     while (parent := parents.get(current)) is not None:
         match parent:

@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_sql_absence_sentinel import NoSqlAbsenceSentinel
@@ -9,10 +8,6 @@ from sarj_python_lint.rules.no_sql_absence_sentinel import NoSqlAbsenceSentinel
 
 _HEAD = "from psycopg import AsyncCursor\n\n"
 _READ = _HEAD + 'async def read(cursor: AsyncCursor) -> None:\n    await cursor.execute("""QUERY""")\n'
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoSqlAbsenceSentinel, analyze)
 
 
 def _lines(root: Path, source: str, *, name: str = "app/catalog_store.py") -> list[int]:

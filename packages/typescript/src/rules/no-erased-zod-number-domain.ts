@@ -327,7 +327,7 @@ function agreedDomain(objects: readonly GeneratedObject[], key: string): Domain 
   let upper = true;
   for (const object of objects) {
     const domain = object.fields.get(key);
-    if (domain === null || domain === undefined) return null;
+    if (domain == null) return null;
     integer &&= domain.integer;
     lower &&= domain.lower;
     upper &&= domain.upper;

@@ -14,6 +14,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { writtenMember } from "../utils/stable-value-binding.js";
+import { tableTypeStaysLocal } from "../utils/table-type-uses.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { findTypeBinding } from "../utils/type-binding.js";
 
@@ -167,7 +168,7 @@ export default defineRule({
           node: id,
           messageId: "readonlyRecord",
           data: { name: id.name, type, advice: readonlyAvailable ? `Type it \`Readonly<${type}<…>>\`` : "Use a readonly mapped type" },
-          ...(!exported && readonlyAvailable && !variable.references.some((reference) => copiesTableType(reference.identifier)) && {
+          ...(!exported && readonlyAvailable && tableTypeStaysLocal(variable, context.sourceCode, { spreadIsSafe: true, acceptsRead: () => true }) && {
             fix: (fixer: Fixer) => fixer.replaceText(annotation, `Readonly<${context.sourceCode.getText(annotation)}>`),
           }),
         });

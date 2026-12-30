@@ -38,6 +38,17 @@ _BUILTIN_NAMES: Final = frozenset(dir(builtins))
 _ANNOTATION_INTROSPECTION_NAMES: Final = frozenset(
     {"__annotations__", "get_type_hints", "get_annotations", "annotationlib"}
 )
+_ANNOTATION_READERS: Final = _ANNOTATION_INTROSPECTION_NAMES | {
+    "Signature",
+    "__annotate__",
+    "__dataclass_fields__",
+    "annotation",
+    "annotations",
+    "fields",
+    "getfullargspec",
+    "return_annotation",
+    "signature",
+}
 
 
 _PYPROJECT_314 = '[project]\nname = "app"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
@@ -92,7 +103,9 @@ class NoFutureAnnotationsPy314(Rule):
                 "Safe autofix removes only a standalone single-line `from __future__ import annotations` statement "
                 "without aliases, comments, or semicolon neighbors, and bails out when the module contains an "
                 "`if TYPE_CHECKING:` block, references `annotations`, `__annotations__`, `get_type_hints`, "
-                "`get_annotations`, or `annotationlib`, would promote a following string literal into `__doc__`, "
+                "`get_annotations`, or `annotationlib`, imports `signature`, `Signature` or `getfullargspec` from "
+                "`inspect` or `fields` from `dataclasses`, uses any attribute with one of those names or named "
+                "`annotation`, `return_annotation`, `annotations`, `__annotate__` or `__dataclass_fields__`, would promote a following string literal into `__doc__`, "
                 "or uses any annotation identifier that is not an unshadowed builtin, an unshadowed enclosing PEP 695 "
                 "type parameter, or unconditionally bound at module top-level on an earlier line."
             ),
@@ -271,9 +284,13 @@ def _node_references_annotation_introspection(node: ast.AST) -> bool:
         case ast.Name(id=name):
             return name == "annotations" or name in _ANNOTATION_INTROSPECTION_NAMES
         case ast.Attribute(attr=attr):
-            return attr in _ANNOTATION_INTROSPECTION_NAMES
+            return attr in _ANNOTATION_READERS
         case ast.Import(names=aliases):
             return _aliases_reference_introspection(aliases)
+        case ast.ImportFrom(module="dataclasses" | "inspect", names=aliases) if any(
+            alias.name in _ANNOTATION_READERS for alias in aliases
+        ):
+            return True
         case ast.ImportFrom(module=module, names=aliases):
             return (
                 module is not None and module.partition(".")[0] in _ANNOTATION_INTROSPECTION_NAMES

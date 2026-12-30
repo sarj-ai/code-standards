@@ -541,7 +541,7 @@ def _is_builtin(
     node: ast.expr,
     symbol: str,
     imports: ImportIndex,
-    mutated_builtins: frozenset[str] = frozenset(),
+    mutated_builtins: frozenset[str],
 ) -> bool:
     if symbol in mutated_builtins:
         return False
@@ -667,7 +667,7 @@ def _is_pydantic_model(node: ast.ClassDef, imports: ImportIndex) -> bool:
 
 
 def _metaclass_ids(
-    tree: ast.Module, imports: ImportIndex, mutated_builtins: frozenset[str], *, node_index: NodeIndex | None = None
+    tree: ast.Module, imports: ImportIndex, mutated_builtins: frozenset[str], *, node_index: NodeIndex | None
 ) -> frozenset[int]:
     classes = [node for node in walk_ast(tree, index=node_index) if isinstance(node, ast.ClassDef)]
     metaclass_type_names = _declared_metaclass_names(classes)
@@ -810,7 +810,7 @@ def _safe_module_assignment_aliases(tree: ast.Module) -> dict[str, ast.expr]:
     return {name: value for name, value in candidates.items() if binding_counts.get(name) == 1}
 
 
-def _has_candidate_annotation(tree: ast.Module, *, node_index: NodeIndex | None = None) -> bool:
+def _has_candidate_annotation(tree: ast.Module, *, node_index: NodeIndex | None) -> bool:
     def class_has_candidate(node: ast.ClassDef) -> bool:
         for statement in node.body:
             if not isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)) or statement.returns is None:
@@ -827,9 +827,7 @@ def _has_candidate_annotation(tree: ast.Module, *, node_index: NodeIndex | None 
     )
 
 
-def _mutated_builtin_symbols(
-    tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None = None
-) -> frozenset[str]:
+def _mutated_builtin_symbols(tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None) -> frozenset[str]:
     symbols = {"classmethod", "property", "staticmethod", "type"}
     return frozenset(
         symbol

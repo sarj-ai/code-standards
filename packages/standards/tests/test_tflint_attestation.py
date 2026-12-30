@@ -52,8 +52,8 @@ def test_tflint_reuses_attestation_per_project_without_cross_invocation_cache(*,
             trust_repository_code=True,
             runner=FakeProcessExecutor(runner),
         )
-        assert all(report.completion is Completion.COMPLETE for report in reports)
-        assert all(report.version == "0.66.0" for report in reports)
+        assert {report.completion for report in reports} == {Completion.COMPLETE}
+        assert {report.version for report in reports} == {"0.66.0"}
         # Projects run concurrently; each keeps its own attestation order.
         assert sorted(calls, key=operator.itemgetter(0)) == [
             (tmp_path / "one", "version", False),
@@ -192,19 +192,20 @@ def test_tflint_untrusted_inputs_never_attest_or_execute(*, tmp_path: Path) -> N
 @pytest.mark.parametrize(
     "arguments", [pytest.param(("--version",), id="version"), pytest.param(("--format=json",), id="analysis")]
 )
-def test_native_process_disables_tflint_update_checks(
+def test_native_process_disables_update_checks(
     *, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, requested: str, arguments: tuple[str, ...]
 ) -> None:
     probe = tmp_path / "environment_probe.py"
     probe.write_text(
-        'import json\nimport os\nprint(json.dumps({"disabled": os.getenv("TFLINT_DISABLE_VERSION_CHECK"), "lang": os.getenv("LANG"), "secret": "SARJ_PROBE_SECRET" in os.environ}))\n'
+        'import json\nimport os\nprint(json.dumps({"tflint": os.getenv("TFLINT_DISABLE_VERSION_CHECK"), "terraform": os.getenv("CHECKPOINT_DISABLE"), "lang": os.getenv("LANG"), "secret": "SARJ_PROBE_SECRET" in os.environ}))\n'
     )
     monkeypatch.setenv("TFLINT_DISABLE_VERSION_CHECK", requested)
+    monkeypatch.setenv("CHECKPOINT_DISABLE", requested)
     monkeypatch.setenv("LANG", "C")
     monkeypatch.setenv("SARJ_PROBE_SECRET", "private")
     result = run_process((sys.executable, str(probe), *arguments), cwd=tmp_path)
     assert result.returncode == 0
-    assert json.loads(result.stdout) == {"disabled": "true", "lang": "C", "secret": False}
+    assert json.loads(result.stdout) == {"tflint": "true", "terraform": "true", "lang": "C", "secret": False}
 
 
 def test_tflint_analysis_uses_the_executable_that_attested_its_plugin(
@@ -252,3 +253,80 @@ def test_tflint_analysis_uses_the_executable_that_attested_its_plugin(
     assert reports[0].completion is Completion.COMPLETE
     assert lookups == [verified]
     assert [argv[0] for argv in calls] == [str(verified), str(verified)]
+
+
+def _unused_provider_payload(provider: str) -> str:
+    return json.dumps(
+        {
+            "errors": [],
+            "issues": [
+                {
+                    "rule": {"name": "terraform_unused_required_providers", "severity": "warning"},
+                    "message": f"provider '{provider}' is declared in required_providers but not used by the module",
+                    "range": {"filename": "main.tf", "start": {"line": 1, "column": 1}},
+                }
+            ],
+        }
+    )
+
+
+_REMOVED_MANIFEST = """removed {
+  lifecycle {
+    destroy = false
+  }
+  from = kubernetes_manifest.secret
+}
+"""
+
+
+@pytest.mark.parametrize(
+    ("provider", "sources", "reported"),
+    [
+        pytest.param("kubernetes", {"removed.tf": _REMOVED_MANIFEST}, 0, id="serves-a-removed-resource"),
+        pytest.param("archive", {"removed.tf": _REMOVED_MANIFEST}, 1, id="other-provider"),
+        pytest.param("kube", {"removed.tf": _REMOVED_MANIFEST}, 1, id="shorter-name"),
+        pytest.param("kubernetes", {}, 1, id="no-removed-block"),
+        pytest.param("kubernetes", {"child/removed.tf": _REMOVED_MANIFEST}, 1, id="removed-in-another-module"),
+        pytest.param(
+            "kubernetes", {"moved.tf": _REMOVED_MANIFEST.replace("removed {", "moved {")}, 1, id="moved-resource"
+        ),
+        pytest.param(
+            "kubernetes",
+            {"removed.tf": "".join(f"# {line}\n" for line in _REMOVED_MANIFEST.splitlines())},
+            1,
+            id="commented-out",
+        ),
+        pytest.param(
+            "kubernetes",
+            {"removed.tf": _REMOVED_MANIFEST.replace("  from", "  # from")},
+            1,
+            id="commented-address",
+        ),
+        pytest.param("kubernetes", {"removed.tf": f"/*\n{_REMOVED_MANIFEST}*/\n"}, 1, id="inside-a-block-comment"),
+    ],
+)
+def test_a_provider_is_unused_only_when_no_removed_block_needs_it(
+    tmp_path: Path, provider: str, sources: dict[str, str], reported: int
+) -> None:
+    path = _source(root=tmp_path, project="iac")
+    for name, source in sources.items():
+        written = tmp_path / "iac" / name
+        written.parent.mkdir(parents=True, exist_ok=True)
+        written.write_text(source, encoding="utf-8")
+
+    def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path / "iac"
+        if "--version" in argv:
+            return ProcessOutput(0, "TFLint version 0.66.0\n+ ruleset.google (0.41.0)", "")
+        return ProcessOutput(2, _unused_provider_payload(provider), "")
+
+    [report] = analyze_sources(
+        root=tmp_path,
+        paths=(path,),
+        selected=frozenset({"tflint"}),
+        trust_repository_code=True,
+        runner=FakeProcessExecutor(runner),
+    )
+
+    assert report.completion is Completion.COMPLETE
+    assert len(report.diagnostics) == reported

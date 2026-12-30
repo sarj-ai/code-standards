@@ -3,7 +3,6 @@ from pathlib import Path
 from textwrap import indent
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_guarded_flag_pair import NoGuardedFlagPair
@@ -29,10 +28,6 @@ if self.pending and not self.opened:
 
 def _check(body: str, path: str = "app/shipping.py") -> list[str]:
     return [item.message for item in NoGuardedFlagPair().check(Path(path), _HEADER + body)]
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(NoGuardedFlagPair, analyze) == 3
 
 
 @pytest.mark.parametrize(

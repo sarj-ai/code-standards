@@ -11,6 +11,7 @@ from sarj_iac_lint._hcl import (
     strip_outer_parentheses,
     tokens,
 )
+from sarj_iac_lint.guard_contracts import owned_guards
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -32,7 +33,6 @@ if TYPE_CHECKING:
     from sarj_iac_lint.guard_contracts import GuardContracts
 
 
-_RESOURCE_LABEL_COUNT = 2
 _OPENERS = frozenset("([{")
 _CLOSERS = frozenset(")]}")
 
@@ -206,7 +206,7 @@ class NoTerraformGuardBlocks(Rule):
         return findings
 
     def prohibited_guards(self, path: Path, source: str) -> tuple[Block, ...]:
-        if self.contracts is None:
+        if self.contracts is None or path.name.endswith(".tf.json"):
             return guard_blocks(path, source)
         parsed = document_result(source)
         if not isinstance(parsed, ParsedDocument):
@@ -235,23 +235,6 @@ def guard_blocks(path: Path, source: str) -> tuple[Block, ...]:
 
 def banned_guards(owner: Block) -> Iterator[Block]:
     return (guard for guard in owned_guards(owner) if not closes_variable_input(owner, guard))
-
-
-def owned_guards(owner: Block) -> Iterator[Block]:
-    if owner.type == "check" and len(owner.labels) == 1:
-        yield owner
-        return
-    if owner.type in {"variable", "output"} and len(owner.labels) == 1:
-        kind = "validation" if owner.type == "variable" else "precondition"
-        yield from _unlabelled_children(owner, kind)
-        return
-    if owner.type in {"resource", "data", "ephemeral"} and len(owner.labels) == _RESOURCE_LABEL_COUNT:
-        for lifecycle in _unlabelled_children(owner, "lifecycle"):
-            yield from _unlabelled_children(lifecycle, "precondition", "postcondition")
-
-
-def _unlabelled_children(owner: Block, *kinds: str) -> Iterator[Block]:
-    return (child for child in owner.blocks if child.type in kinds and not child.labels)
 
 
 def _retained_validations(path: Path, source: str, contracts: GuardContracts, code: str) -> list[Diagnostic]:
@@ -284,18 +267,28 @@ def closes_variable_input(owner: Block, guard: Block) -> bool:
         return False
     subject = f"var.{owner.labels[0]}"
     try:
-        parts = strip_outer_parentheses(tokens(condition.value))
+        parts = tokens(condition.value)
     except ValueError:
         return False
-    return bool(parts) and all(_closes(strip_outer_parentheses(term), subject) for term in _disjuncts(parts))
+    return _closes_disjunction(parts, subject)
+
+
+def _closes_disjunction(parts: tuple[str, ...], subject: str) -> bool:
+    parts = strip_outer_parentheses(parts)
+    if not parts:
+        return False
+    terms = _disjuncts(parts)
+    if len(terms) > 1:
+        return all(_closes_disjunction(term, subject) for term in terms)
+    return _closes(terms[0], subject)
 
 
 def _closes(term: tuple[str, ...], subject: str) -> bool:
     if not term:
         return False
     match term[0], call_arguments(term):
-        case "contains", (items, (value,)):
-            return value == subject and _literal_list(strip_outer_parentheses(items))
+        case "contains", (items, value):
+            return strip_outer_parentheses(value) == (subject,) and _literal_list(strip_outer_parentheses(items))
         case "can", (checked,):
             inner = strip_outer_parentheses(checked)
             return bool(inner) and _format_check(inner[0], call_arguments(inner), subject)
@@ -304,21 +297,30 @@ def _closes(term: tuple[str, ...], subject: str) -> bool:
 
 
 def _literal_list(items: tuple[str, ...]) -> bool:
-    return (
-        items[:1] == ("[",)
-        and items[-1:] == ("]",)
-        and all(len(item) == 1 and literal_string(item[0]) is not None for item in comma_parts(items[1:-1]))
-    )
+    if items[:1] != ("[",) or items[-1:] != ("]",):
+        return False
+    elements = comma_parts(items[1:-1])
+    return bool(elements) and all(len(item) == 1 and literal_string(item[0]) is not None for item in elements)
 
 
 def _format_check(function: str, args: tuple[tuple[str, ...], ...] | None, subject: str) -> bool:
     match function, args:
-        case "cidrnetmask", ((value,),):
-            return value == subject
-        case "cidrhost", ((value,), (number,)):
-            return value == subject and number.isdigit()
-        case "regex", ((pattern,), (value,)):
-            return value == subject and literal_string(pattern) is not None
+        case "cidrnetmask", (value,):
+            return strip_outer_parentheses(value) == (subject,)
+        case "cidrhost", (value, number):
+            unwrapped_number = strip_outer_parentheses(number)
+            return (
+                strip_outer_parentheses(value) == (subject,)
+                and len(unwrapped_number) == 1
+                and unwrapped_number[0].isdigit()
+            )
+        case "regex", (pattern, value):
+            unwrapped_pattern = strip_outer_parentheses(pattern)
+            return (
+                strip_outer_parentheses(value) == (subject,)
+                and len(unwrapped_pattern) == 1
+                and literal_string(unwrapped_pattern[0]) is not None
+            )
         case _:
             return False
 
@@ -335,8 +337,20 @@ def _disjuncts(parts: tuple[str, ...]) -> list[tuple[str, ...]]:
 
 
 def _equals_literal(term: tuple[str, ...], subject: str) -> bool:
-    match term:
-        case (left, "==", right) if subject in {left, right}:
-            return literal_string(right if left == subject else left) is not None
-        case _:
-            return False
+    depth = 0
+    equals_index: int | None = None
+    for index, part in enumerate(term):
+        depth += (part in _OPENERS) - (part in _CLOSERS)
+        if part == "==" and depth == 0:
+            if equals_index is not None:
+                return False
+            equals_index = index
+    if equals_index is None:
+        return False
+    left = strip_outer_parentheses(term[:equals_index])
+    right = strip_outer_parentheses(term[equals_index + 1 :])
+    if left == (subject,):
+        return len(right) == 1 and literal_string(right[0]) is not None
+    if right == (subject,):
+        return len(left) == 1 and literal_string(left[0]) is not None
+    return False

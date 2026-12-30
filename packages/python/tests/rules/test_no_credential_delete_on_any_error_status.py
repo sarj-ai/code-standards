@@ -2,9 +2,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_credential_delete_on_any_error_status import NoCredentialDeleteOnAnyErrorStatus
 
@@ -240,7 +238,3 @@ def test_labeled_cases(case: EvaluationCase) -> None:
 def test_test_sources_are_excluded(path: Path) -> None:
     source = _HEAD + "    if response.is_error:\n        await store.delete_credential(connection_id)\n"
     assert NoCredentialDeleteOnAnyErrorStatus().check(path, source) == []
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoCredentialDeleteOnAnyErrorStatus, analyze)

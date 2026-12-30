@@ -114,3 +114,7 @@ def test_jinja_branches_are_not_compared(rule: RepeatedInstructionText) -> None:
     branches = f"{{% if a %}}\n{_LONG}\n{{% else %}}\n{_LONG}\n{{% endif %}}\n"
     assert rule.check(Path("prompts/a.j2"), branches) == []
     assert len(rule.check(Path("prompts/a.j2"), f"{_LONG}\n\n{_LONG}\n{{% if a %}}\nx\n{{% endif %}}\n")) == 1
+
+
+def test_an_empty_list_item_ends_the_item_before_it(rule: RepeatedInstructionText) -> None:
+    assert [finding.line for finding in rule.check(Path("a.md"), f"- {_LONG}\n-\n- {_LONG}\n- \n")] == [3]

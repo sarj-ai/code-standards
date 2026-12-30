@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Mapping, Set as AbstractSet
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 import json
 import math
@@ -111,7 +111,7 @@ def _verify_values(
         str, object
     ],
     spans: Mapping[str, tuple[int, int]],
-    newline_offsets: list[int],
+    newline_offsets: Sequence[int],
 ) -> dict[TomlValuePath, int]:
     pending: list[tuple[object, object, TomlValuePath]] = [(original, marked, ())]
     lines: dict[TomlValuePath, int] = {}

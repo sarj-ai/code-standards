@@ -39,6 +39,13 @@ _GENERATED = re.compile(r"(?<![\w.])(?:random_password|random_bytes|tls_private_
 _VARIABLE = re.compile(r"(?<![\w.])var\.(\w+)")
 _EMPTY_SESSION = TerraformSession({})
 _KEYLESS_ACCESS = "use keyless access (workload identity, impersonation or IAM authentication) instead of storing it"
+_GENERATOR_MIGRATION = (
+    "An ephemeral value from this generator changes each run. In Secret Manager, to keep a secret in use, "
+    "review each plan. Stop if it removes or replaces the active version or any consumer cannot migrate safely. "
+    "With the generator still managed, store the current value using secret_data_wo. Switch every other consumer "
+    "to that exact version via a native secret reference or a supported ephemeral read. "
+    "Only then make the generator ephemeral without changing secret_data_wo_version."
+)
 WRITE_ONLY_REMEDIATION = (
     "secret_data saves the secret in Terraform state; write it with secret_data_wo and secret_data_wo_version instead"
 )
@@ -58,12 +65,12 @@ class PreferWriteOnlySecret(Rule):
             "bucket or a plan can read the secret."
         ),
         remediation=(
-            "Write the value with secret_data_wo and secret_data_wo_version, and declare generators as ephemeral "
-            '"random_password" (or ephemeral "tls_private_key") so the value never reaches state. An ephemeral generator '
-            "returns a new value on every run. To keep a secret that is in use, first apply secret_data_wo with the managed "
-            "generator still in place, then make the generator ephemeral and leave secret_data_wo_version unchanged; a "
-            "changed value is written only when that version changes. Give other resources the stored value through "
-            'ephemeral "google_secret_manager_secret_version", not the generator.'
+            "Write new secrets with an ephemeral generator, secret_data_wo and secret_data_wo_version. "
+            f"{_GENERATOR_MIGRATION} "
+            "If switching to secret_data_wo would replace a version, stage a separate version while retaining "
+            "the active one. An unchanged counter cannot prevent replacement. "
+            'Where supported, read the stored version through ephemeral "google_secret_manager_secret_version" '
+            "and pass the value to a write-only argument such as password_wo."
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
@@ -141,9 +148,7 @@ class PreferWriteOnlySecret(Rule):
                         block.col,
                         self.code,
                         f'{kind}.{name} saves its result in Terraform state; declare it as ephemeral "{kind}" and '
-                        "pass the result to a write-only argument such as secret_data_wo. An ephemeral value is new on every "
-                        "run: to keep a secret in use, first apply secret_data_wo with this resource still in place, then "
-                        "make it ephemeral without changing secret_data_wo_version",
+                        f"pass the result to a write-only argument such as secret_data_wo. {_GENERATOR_MIGRATION}",
                         severity=DefaultLevel.ERROR,
                     )
                 )

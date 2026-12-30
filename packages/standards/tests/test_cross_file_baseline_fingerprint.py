@@ -14,6 +14,7 @@ from sarj_standards.libs.diagnostics import (
     Severity,
     ToolReport,
     baseline,
+    diagnostic_fingerprint,
 )
 from sarj_standards.libs.linting.analysis import baseline_alternates, report_from_tools
 from sarj_standards.libs.linting.external import redact_message
@@ -249,3 +250,91 @@ def test_factory_rows_written_with_peer_modules_keep_matching() -> None:
 
     assert _visible(_factory("test_a", "test_b"), {written: 1}) == ()
     assert _visible(_factory("test_a", "test_b", function="_other"), {written: 1}) != ()
+
+
+def test_the_factory_fingerprint_stays_as_released() -> None:
+    assert (
+        _factory("test_a", "test_b").fingerprint == "4afc0cbc97b0fd2d5c3450e7f1455e430789fe53cdb4ab52be1889465664a296"
+    )
+
+
+def _family_member(*stems: str, path: str = "app/order_book_rows.py", prefix: str = "order_book") -> Diagnostic:
+    main = f" `{prefix}.py` becomes the package's main module." if prefix in stems else ""
+    (finding,) = _report(
+        Diagnostic(
+            "SARJ722",
+            f"`{Path(path).name}` is one of {len(stems)} `{prefix}_*` modules here linked by imports "
+            f"({', '.join(f'`{stem}.py`' for stem in stems)}). "
+            f"Move them into `{prefix}s/` and drop the prefix from each file name.{main}",
+            Severity.ERROR,
+            "sarj-python-lint",
+            Location(path),
+            rule_id="prefer-package-for-module-family",
+        )
+    ).diagnostics
+    return finding
+
+
+def _loading_copy(count: int, *files: str, path: str = "apps/web/src/app/orders/loading.tsx") -> Diagnostic:
+    (finding,) = _report(
+        Diagnostic(
+            "sarj(no-layout-copy-in-loading)",
+            redact_message(
+                f"{count} elements in this loading component repeat class lists from {', '.join(files)}. "
+                "Extract a shared layout that takes its content as children and render it in both places with "
+                "Skeleton children while loading.",
+                Path("/repository"),
+            ),
+            Severity.ERROR,
+            "oxlint",
+            Location(path),
+            rule_id="@sarj/no-layout-copy-in-loading",
+        )
+    ).diagnostics
+    return finding
+
+
+@pytest.mark.parametrize(
+    ("accepted", "current", "elsewhere"),
+    [
+        pytest.param(
+            _family_member("order_book_rows", "order_book_seed", "order_book_store"),
+            _family_member("order_book", "order_book_rows", "order_book_seed", "order_book_store"),
+            _family_member("order_book_cli", "order_book_rows", "order_book_seed", path="app/order_book_cli.py"),
+            id="module-family",
+        ),
+        pytest.param(
+            _loading_copy(5, "page.tsx"),
+            _loading_copy(7, "orders-table.tsx", "page.tsx"),
+            _loading_copy(5, "page.tsx", path="apps/web/src/app/calls/loading.tsx"),
+            id="loading-layout",
+        ),
+        pytest.param(
+            _loading_copy(5, "../(orders)/table.tsx"),
+            _loading_copy(6, "../(orders)/table.tsx", "page.tsx"),
+            _loading_copy(5, "../(orders)/table.tsx", path="apps/web/src/app/calls/loading.tsx"),
+            id="loading-layout-in-a-route-group",
+        ),
+        pytest.param(
+            _loading_copy(40, *(f"components/{'long-name-' * 4}{number}.tsx" for number in range(40))),
+            _loading_copy(5, "page.tsx"),
+            _loading_copy(5, "page.tsx", path="apps/web/src/app/calls/loading.tsx"),
+            id="loading-layout-cut-short",
+        ),
+    ],
+)
+def test_a_row_survives_changes_in_the_other_files_it_lists(
+    accepted: Diagnostic, current: Diagnostic, elsewhere: Diagnostic
+) -> None:
+    written = diagnostic_fingerprint(accepted, anchor=accepted.message)
+
+    assert _visible(current, _row(accepted)) == ()
+    assert _visible(elsewhere, _row(accepted)) == (elsewhere,)
+    assert _visible(accepted, {written: 1}) == ()
+
+
+def test_another_module_family_in_the_same_file_is_new() -> None:
+    accepted = _family_member("order_book_rows", "order_book_seed", "order_book_store")
+    other = _family_member("order_book_rows_a", "order_book_rows_b", "order_book_rows", prefix="order_book_rows")
+
+    assert _visible(other, _row(accepted)) == (other,)

@@ -25,6 +25,7 @@ from sarj_sql_lint.rules.no_duplicate_index import NoDuplicateIndex
 from sarj_sql_lint.rules.no_empty_string_default_sql import NoEmptyStringDefaultSql
 from sarj_sql_lint.rules.no_file_metadata_outside_files_table import NoFileMetadataOutsideFilesTable
 from sarj_sql_lint.rules.no_migration_comments import NoMigrationComments
+from sarj_sql_lint.rules.no_narrow_one_to_one_table import NoNarrowOneToOneTable
 from sarj_sql_lint.rules.no_noop_migration_down import NoNoopMigrationDown
 from sarj_sql_lint.rules.no_null_comparison import NoNullComparison
 from sarj_sql_lint.rules.no_offset_pagination import NoOffsetPagination
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoNarrowOneToOneTable.id: NoNarrowOneToOneTable,
         NoUnscopedUniqueOnSoftDeleteTable.id: NoUnscopedUniqueOnSoftDeleteTable,
         NoEmptyStringDefaultSql.id: NoEmptyStringDefaultSql,
         RequireOrderedRangeCheck.id: RequireOrderedRangeCheck,

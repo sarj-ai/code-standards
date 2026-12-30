@@ -48,11 +48,12 @@ def _shellcheck_status(result: ProcessOutput, root: Path) -> int:
         message = result.stderr.strip() or "incomplete ShellCheck protocol"
         raise NativeToolError(message)
     for finding in findings:
+        severity = "warning" if finding.rule_id in WARNING_RULES else "error"
         point = finding.location.region.start if finding.location.region is not None else finding.location.position
         location = finding.location.path
         if point is not None:
             location += f":{point.line + 1}:{point.character + 1}"
-        typer.echo(f"{location}: {finding.severity.value} {finding.code} {finding.message}")
+        typer.echo(f"{location}: {severity} {finding.code} {finding.message}")
     return int(any(finding.rule_id not in WARNING_RULES for finding in findings))
 
 

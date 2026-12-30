@@ -38,7 +38,7 @@ export default defineRule({
         context.report({
           node,
           messageId: "noProductionBrowserSourceMaps",
-          ...(canAutofixNextConfigLiteral(sourceCode) && { fix: (fixer) => fixer.replaceText(value, "false") }),
+          ...(canAutofixNextConfigLiteral(sourceCode, node) && { fix: (fixer) => fixer.replaceText(value, "false") }),
         });
       },
     };

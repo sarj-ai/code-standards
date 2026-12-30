@@ -1,18 +1,27 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from datetime import timedelta
 import os
 from pathlib import Path
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- bounded read-only Git context queries validate a hook index before source tools run.
+import tempfile
+import time
 from typing import TYPE_CHECKING, Final
 
 from .filesystem import is_link_like
+from .linting.bounded_query import run_bounded_query
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Iterable, Mapping
 
 
+_INDEX_COPY_PREFIX: Final = "index-after-fixes-"
+_ABANDONED_COPY_SECONDS: Final = 86_400
+_CONTEXT_LIMIT: Final = timedelta(seconds=5)
+_CONTEXT_WALL_LIMIT: Final = timedelta(minutes=1)
 _GIT_READ_OPTIONS = ("--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks")
 _SAFE_ENVIRONMENT: Final = frozenset(
     {"HOME", "LANG", "LC_ALL", "LC_CTYPE", "PATH", "SYSTEMDRIVE", "SYSTEMROOT", "TMPDIR", "XDG_CONFIG_HOME"}
@@ -53,9 +62,54 @@ def staged_environment(root: Path) -> dict[str, str]:
     return environment
 
 
-def _validated_index(root: Path, supplied: str, environment: dict[str, str]) -> Path:
+@contextmanager
+def index_after_staging(
+    root: Path, paths: Iterable[Path], *, abandoned_after_seconds: int = _ABANDONED_COPY_SECONDS
+) -> Generator[None]:
+    environment = staged_environment(root)
     gitdir = _git_path(root, "--absolute-git-dir", environment)
-    worktree = _git_path(root, "--show-toplevel", environment)
+    active = Path(environment.get("GIT_INDEX_FILE", gitdir / "index"))
+    supplied = os.environ.get("GIT_INDEX_FILE")  # ruff: ignore[banned-api] -- restore the hook's own index selection afterwards.
+    _remove_abandoned_copies(gitdir, older_than=time.time() - abandoned_after_seconds)
+    with tempfile.NamedTemporaryFile(dir=gitdir, prefix=_INDEX_COPY_PREFIX) as copy:
+        shutil.copy2(active, copy.name)
+        _stage_into(root, {**environment, "GIT_INDEX_FILE": copy.name}, paths)
+        os.environ["GIT_INDEX_FILE"] = copy.name  # ruff: ignore[banned-api] -- every staged reader selects its index through Git's own variable.
+        try:
+            staged_environment(root)
+            yield
+        finally:
+            os.environ.pop("GIT_INDEX_FILE", None)  # ruff: ignore[banned-api] -- the copied index is gone after the check.
+            if supplied is not None:
+                os.environ["GIT_INDEX_FILE"] = supplied  # ruff: ignore[banned-api] -- the hook's index stays selected.
+
+
+def _remove_abandoned_copies(gitdir: Path, *, older_than: float) -> None:
+    for copy in gitdir.glob(f"{_INDEX_COPY_PREFIX}*"):
+        if copy.lstat().st_ctime < older_than:
+            copy.unlink(missing_ok=True)
+
+
+def _stage_into(root: Path, environment: Mapping[str, str], paths: Iterable[Path]) -> None:
+    if (executable := shutil.which("git")) is None:
+        message = "Git is required to stage into a copied index"
+        raise OSError(message)
+    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv; it changes only the copied index and adds unreferenced blobs.
+        (executable, "update-index", "-z", "--stdin"),
+        cwd=root,
+        env=environment,
+        input=b"".join(os.fsencode(path.relative_to(root.resolve())) + b"\0" for path in paths),
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+
+def _validated_index(root: Path, supplied: str, environment: dict[str, str]) -> Path:
+    common = os.environ.get("GIT_COMMON_DIR", "")  # ruff: ignore[banned-api] -- a sibling worktree's common directory is not proof of index ownership.
+    options = ("--absolute-git-dir", "--show-toplevel", *(("--git-common-dir",) if common else ()))
+    paths = _git_paths(root, options, environment)
+    gitdir, worktree = paths[0], paths[1]
     if worktree != root:
         message = "active Git index requires the selected worktree root"
         raise ValueError(message)
@@ -64,8 +118,7 @@ def _validated_index(root: Path, supplied: str, environment: dict[str, str]) -> 
         if inherited and Path(inherited).resolve() != expected:
             message = f"active Git index has a foreign {name} context"
             raise ValueError(message)
-    common = os.environ.get("GIT_COMMON_DIR", "")  # ruff: ignore[banned-api] -- a sibling worktree's common directory is not proof of index ownership.
-    if common and Path(common).resolve() != _git_path(root, "--git-common-dir", environment):
+    if common and Path(common).resolve() != paths[2]:
         message = "active Git index has a foreign GIT_COMMON_DIR context"
         raise ValueError(message)
     if any(os.environ.get(name) for name in _UNSUPPORTED_OBJECT_CONTEXT):  # ruff: ignore[banned-api] -- object-store routing cannot establish the selected worktree's pending-index provenance.
@@ -90,21 +143,31 @@ def _validated_index(root: Path, supplied: str, environment: dict[str, str]) -> 
     return candidate.resolve(strict=True)
 
 
-def _git_path(root: Path, option: str, environment: dict[str, str]) -> Path:
+def _git_paths(root: Path, options: tuple[str, ...], environment: Mapping[str, str]) -> tuple[Path, ...]:
+    if (executable := shutil.which("git")) is None:
+        message = "Git is required to validate the active index"
+        raise OSError(message)
+    lines = os.fsdecode(_index_context(executable, root, environment, "rev-parse", *options).removesuffix(b"\n")).split(
+        "\n"
+    )
+    if len(lines) != len(options):
+        return tuple(_git_path(root, option, environment) for option in options)
+    resolved: list[Path] = []
+    for value in lines:
+        if not value:
+            message = "Git returned no worktree index context"
+            raise ValueError(message)
+        path = Path(value)
+        resolved.append((path if path.is_absolute() else root / path).resolve(strict=True))
+    return tuple(resolved)
+
+
+def _git_path(root: Path, option: str, environment: Mapping[str, str]) -> Path:
     executable = shutil.which("git")
     if executable is None:
         message = "Git is required to validate the active index"
         raise OSError(message)
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv and a sanitized environment; optional index writes are disabled.
-        (executable, "--no-optional-locks", "rev-parse", option),
-        cwd=root,
-        env=environment,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=5,
-    )
-    value = result.stdout.removesuffix("\n")
+    value = os.fsdecode(_index_context(executable, root, environment, "rev-parse", option).removesuffix(b"\n"))
     if not value:
         message = "Git returned no worktree index context"
         raise ValueError(message)
@@ -112,22 +175,27 @@ def _git_path(root: Path, option: str, environment: dict[str, str]) -> Path:
     return (path if path.is_absolute() else root / path).resolve(strict=True)
 
 
-def _validate_index(root: Path, environment: dict[str, str]) -> None:
+def _validate_index(root: Path, environment: Mapping[str, str]) -> None:
     executable = shutil.which("git")
     if executable is None:
         message = "Git is required to validate the active index"
         raise OSError(message)
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- parse the selected index before policy/native tools; conflict records make the stage unverifiable.
-        (executable, "--no-optional-locks", "ls-files", "--unmerged", "-z"),
-        cwd=root,
-        env=environment,
-        check=True,
-        capture_output=True,
-        timeout=5,
-    )
-    if result.stdout:
+    if _index_context(executable, root, environment, "ls-files", "--unmerged", "-z"):
         message = "active Git index contains unresolved merge entries"
         raise ValueError(message)
+
+
+def _index_context(executable: str, root: Path, environment: Mapping[str, str], *arguments: str) -> bytes:
+    result = run_bounded_query(
+        (executable, "--no-optional-locks", *arguments),
+        cwd=root,
+        environment=environment,
+        stdin=None,
+        limit=_CONTEXT_LIMIT,
+        wall_limit=_CONTEXT_WALL_LIMIT,
+    )
+    result.check_returncode()
+    return result.stdout
 
 
 def is_git_worktree(root: Path, *, environment: Mapping[str, str] | None = None) -> bool:

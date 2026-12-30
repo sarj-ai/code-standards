@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from itertools import pairwise
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
@@ -15,9 +16,13 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, nodes, walk as walk_ast
+from sarj_python_lint.rules._ast_names import dotted_parts, root_name
 from sarj_python_lint.rules._ast_position import AstPosition, ast_position
+from sarj_python_lint.rules._attribute_writes import attribute_writes
 from sarj_python_lint.rules._imports import ImportIndex
+from sarj_python_lint.rules._namespace_access import dynamic_file_namespace
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 
 
 if TYPE_CHECKING:
@@ -30,6 +35,15 @@ if TYPE_CHECKING:
 _OS = frozenset({"os"})
 _SYS = frozenset({"sys"})
 _PROCESS_STATE_MODULES = _OS | _SYS
+_MOCK_FACTORIES = frozenset(
+    {
+        "unittest.mock.AsyncMock",
+        "unittest.mock.MagicMock",
+        "unittest.mock.Mock",
+        "unittest.mock.NonCallableMagicMock",
+        "unittest.mock.NonCallableMock",
+    }
+)
 _SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
@@ -64,7 +78,9 @@ class PreferMonkeypatchForProcessStateInTest(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Teardown ownership and original-state restoration across yield are not inferred. Valid cleanup or restoration may still warn and require a reasoned local suppression.",
-            "Only maintained test paths are analyzed; generated files, production code, and module/class bootstrap mutations are excluded.",
+            "Only maintained test paths are analyzed. At module scope, standalone sys.modules.setdefault calls in the import block require a literal module name and a direct unittest.mock constructor with literal options.",
+            "At collection, file imports require a literal spec name, direct importlib.util factories and a sys.modules[spec.name] assignment immediately followed by spec.loader.exec_module on that module. Cleanup after execution can be skipped on failure.",
+            "Earlier dynamic namespace access, registry lookups, dynamic attribute writes or writes to an attribute named like the registry import can hide a file import finding.",
             "The rule covers os.chdir, sys.path.insert(0, ...), and direct sys.modules set, delete, or unused pop operations with an equivalent pytest restoring helper.",
             "Environment variables remain owned by Ruff TID251/B003; argv, locale, timezone, warning filters, and process APIs without an equivalent helper are outside this rule.",
             "Imports and import aliases are resolved conservatively. Indirect container aliases and dynamically selected modules are not inferred.",
@@ -109,6 +125,8 @@ class PreferMonkeypatchForProcessStateInTest(Rule):
             for function in _functions(tree, node_index=context.node_index)
             for mutation in _function_mutations(function, _enclosing_imports(function, context))
         ]
+        mutations.extend(_bootstrap_mutations(tree, context))
+        mutations.extend(_file_module_mutations(tree, context))
         diagnostics = [
             Diagnostic(
                 path=path,
@@ -126,6 +144,132 @@ class PreferMonkeypatchForProcessStateInTest(Rule):
         ]
         diagnostics.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
         return diagnostics
+
+
+def _direct_import(node: ast.expr, context: PythonFileContext) -> str | None:
+    root = root_name(node)
+    provenance = context.resource_provenance
+    if root is None or provenance.wildcard:
+        return None
+    binding = provenance.runtime_binding(root, node)
+    if not isinstance(binding, ast.alias) or _position(binding) >= _position(node):
+        return None
+    return import_name_for_binding(node, binding, context.parents[binding])
+
+
+def _imported_modules(statement: ast.Import | ast.ImportFrom) -> Iterator[str]:
+    match statement:
+        case ast.Import():
+            modules = [alias.name for alias in statement.names]
+        case ast.ImportFrom(module=str(module)):
+            modules = [module, *(f"{module}.{alias.name}" for alias in statement.names)]
+        case _:
+            return
+    for qualified in modules:
+        name = qualified
+        while name:
+            yield name
+            name = name.rpartition(".")[0]
+
+
+def _literal_mock(call: ast.Call, context: PythonFileContext) -> bool:
+    return (
+        not call.args
+        and _direct_import(call.func, context) in _MOCK_FACTORIES
+        and all(option.arg is not None and isinstance(option.value, ast.Constant) for option in call.keywords)
+    )
+
+
+def _bootstrap_mutations(tree: ast.Module, context: PythonFileContext) -> Iterator[_Mutation]:
+    if "setdefault" not in context.source:
+        return
+    loaded = {"__main__", "builtins", "sys"}
+    for statement in tree.body:
+        match statement:
+            case ast.Import() | ast.ImportFrom(level=0):
+                loaded.update(_imported_modules(statement))
+            case ast.Expr(value=ast.Constant()):
+                continue
+            case ast.Expr(value=ast.Call(func=ast.Attribute(value=registry, attr=method), keywords=[]) as call) if (
+                _direct_import(registry, context) == "sys.modules"
+            ):
+                match method, call.args:
+                    case "pop", [ast.Constant(value=str(name)), ast.Constant(value=None)]:
+                        loaded.discard(name)
+                    case "setdefault", [ast.Constant(value=str(name)), ast.Call() as default] if _literal_mock(
+                        default, context
+                    ):
+                        if name not in loaded:
+                            yield _Mutation(
+                                call,
+                                "modules",
+                                "sys.modules.setdefault",
+                                "a with patch.dict(sys.modules) block around the mock setup and dependent imports",
+                            )
+                            loaded.add(name)
+                    case _:
+                        return
+            case _:
+                return
+
+
+def _unchanged_import(node: ast.expr, context: PythonFileContext) -> str | None:
+    if root_name(node) in context.resource_provenance.mutated:
+        return None
+    return _direct_import(node, context)
+
+
+def _file_module_spec(module: ast.Name, context: PythonFileContext) -> str | None:
+    provenance = context.resource_provenance
+    match provenance.constructor(module, module):
+        case ast.Call(func=factory, args=[ast.Name() as spec], keywords=[]) if (
+            _unchanged_import(factory, context) == "importlib.util.module_from_spec"
+            and spec.id not in provenance.mutated
+        ):
+            match provenance.constructor(spec, spec):
+                case ast.Call(func=source, args=[ast.Constant(value=str()), _], keywords=[]) if (
+                    _unchanged_import(source, context) == "importlib.util.spec_from_file_location"
+                ):
+                    return spec.id
+                case _:
+                    return None
+        case _:
+            return None
+
+
+def _registry_may_be_rebound(registry: ast.expr, earlier: list[ast.stmt], context: PythonFileContext) -> bool:
+    root = root_name(registry)
+    return dynamic_file_namespace(_descendants(earlier), context.imports, context.parents) or any(
+        (writes := attribute_writes(statement)) is None or root in writes for statement in earlier
+    )
+
+
+def _file_module_mutations(tree: ast.Module, context: PythonFileContext) -> Iterator[_Mutation]:
+    if "module_from_spec" not in context.source:
+        return
+    for index, (registration, execution) in enumerate(pairwise(tree.body)):
+        match registration, execution:
+            case (
+                ast.Assign(targets=[ast.Subscript() as target], value=ast.Name() as module),
+                ast.Expr(value=ast.Call(func=execute, args=[ast.Name(id=argument)], keywords=[])),
+            ) if (
+                module.id == argument
+                and _unchanged_import(target.value, context) == "sys.modules"
+                and (spec := _file_module_spec(module, context)) is not None
+                and dotted_parts(target.slice) == (spec, "name")
+                and dotted_parts(execute) == (spec, "loader", "exec_module")
+                and not _registry_may_be_rebound(target.value, tree.body[:index], context)
+            ):
+                yield _Mutation(
+                    target,
+                    "modules",
+                    "sys.modules",
+                    "a normal package import or a pytest.MonkeyPatch.context() block with "
+                    "patch.setitem(sys.modules, spec.name, module) before exec_module for dataclass lookup, "
+                    "keeping dependent imports and uses in scope",
+                )
+            case _:
+                continue
 
 
 def _imports_process_state(context: PythonFileContext) -> bool:

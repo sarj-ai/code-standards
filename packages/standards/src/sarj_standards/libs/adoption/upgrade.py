@@ -496,8 +496,9 @@ def baseline_and_suppression_changes(plan: UpgradePlan) -> tuple[Path, ...]:
         and not (path == diagnostic and before is not None and baseline.provenance_only_change(before, after))
         and not (
             path == repository
-            and before is not None
-            and repository_baseline.compatible_policy_change(plan.root, before, after)
+            and repository_baseline.compatible_policy_change(
+                plan.root, before, after, reviewed=repository_baseline.read_next(plan.root)
+            )
         )
     }
     changed.update(

@@ -198,6 +198,7 @@ jobs:
           name: npm-typescript
           path: ${{ runner.temp }}/npm-artifacts/package.tgz
           if-no-files-found: error
+          retention-days: 7
 
   publish-typescript:
     needs: [build-typescript, release-safety]
@@ -295,6 +296,7 @@ jobs:
             packages/bootstrap/dist/*.tar.gz
             packages/bootstrap/dist/SHA256SUMS
           if-no-files-found: error
+          retention-days: 7
 
   publish-bootstrap:
     needs: [build-bootstrap, release-safety]
@@ -316,6 +318,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.14.0'
+      - name: Fetch the PyPI verifier before anything is uploaded
+        run: uv run --script .github/scripts/verify_registry_publication.py prepare-pypi
       - name: Download publishable artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -391,6 +395,7 @@ jobs:
             packages/contracts/dist/*.tar.gz
             packages/contracts/dist/SHA256SUMS
           if-no-files-found: error
+          retention-days: 7
 
   publish-contracts:
     needs: [build-contracts, release-safety]
@@ -412,6 +417,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.14.0'
+      - name: Fetch the PyPI verifier before anything is uploaded
+        run: uv run --script .github/scripts/verify_registry_publication.py prepare-pypi
       - name: Download publishable artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -492,6 +499,7 @@ jobs:
             packages/python/dist/*.tar.gz
             packages/python/dist/SHA256SUMS
           if-no-files-found: error
+          retention-days: 7
 
   publish-python:
     needs: [build-python, release-safety]
@@ -513,6 +521,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.14.0'
+      - name: Fetch the PyPI verifier before anything is uploaded
+        run: uv run --script .github/scripts/verify_registry_publication.py prepare-pypi
       - name: Download publishable artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -591,6 +601,7 @@ jobs:
             packages/sql/dist/*.tar.gz
             packages/sql/dist/SHA256SUMS
           if-no-files-found: error
+          retention-days: 7
 
   publish-sql:
     needs: [build-sql, release-safety]
@@ -612,6 +623,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.14.0'
+      - name: Fetch the PyPI verifier before anything is uploaded
+        run: uv run --script .github/scripts/verify_registry_publication.py prepare-pypi
       - name: Download publishable artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -695,6 +708,7 @@ jobs:
             packages/iac/dist/*.tar.gz
             packages/iac/dist/SHA256SUMS
           if-no-files-found: error
+          retention-days: 7
 
   publish-iac:
     needs: [build-iac, release-safety]
@@ -716,6 +730,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.14.0'
+      - name: Fetch the PyPI verifier before anything is uploaded
+        run: uv run --script .github/scripts/verify_registry_publication.py prepare-pypi
       - name: Download publishable artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -887,6 +903,7 @@ jobs:
             packages/standards/dist/*.tar.gz
             packages/standards/dist/SHA256SUMS
           if-no-files-found: error
+          retention-days: 7
 
   # The pinned plugin must be the published one: CI builds it from the tree, which may
   # already hold rules that no published plugin has. Runs package code, so no credentials.
@@ -939,6 +956,8 @@ jobs:
           path: packages/standards/dist
       - name: Install the exact wheel with its published siblings
         run: bash ../../.github/scripts/release-smoke-distribution.sh standards wheel
+      - name: Require every rule of the wheel in its published siblings
+        run: bash ../../.github/scripts/release-published-rules.sh "$RUNNER_TEMP/standards-wheel/bin/python"
       - name: Lint as a consumer with the published plugin
         run: bash ../../.github/scripts/release-consumer-lint-config.sh "$RUNNER_TEMP/standards-wheel/bin/code-standards"
 
@@ -988,6 +1007,8 @@ jobs:
           version: '0.14.0'
       - name: Require every exact Standards sibling to be public
         run: uv run --project packages/standards --frozen code-standards --root . maintain release verify-publications
+      - name: Fetch the PyPI verifier before anything is uploaded
+        run: uv run --script .github/scripts/verify_registry_publication.py prepare-pypi
       - name: Download publishable artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1057,6 +1078,7 @@ jobs:
           name: npm-tsconfig
           path: ${{ runner.temp }}/npm-artifacts/package.tgz
           if-no-files-found: error
+          retention-days: 7
 
   publish-tsconfig:
     needs: [build-tsconfig, release-safety]

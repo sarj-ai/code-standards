@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rules.fastapi_class_router_contract import FastapiClassRouterContract
 
 
@@ -12,6 +13,32 @@ if TYPE_CHECKING:
 
 def _check(source: str) -> list[Diagnostic]:
     return FastapiClassRouterContract().check(Path("app/routes.py"), source)
+
+
+def _item_router(
+    route_args: str = '"/items", status_code=200',
+    *,
+    header: str = "from fastapi import APIRouter",
+    before_router: str = "",
+    router_args: str = "",
+) -> str:
+    prefix = f"        {before_router}\n" if before_router else ""
+    return (
+        f"{header}\nclass ItemRouter:\n    def build(self) -> APIRouter:\n"
+        f"{prefix}        router = APIRouter({router_args})\n"
+        f"        @router.get({route_args})\n"
+        "        def items() -> ItemsResponse:\n            return ItemsResponse(items=[])\n"
+        "        return router\n"
+    )
+
+
+def _create_app(prefix: str, *, params: str = "values", is_async: bool = False) -> str:
+    kw = "async def" if is_async else "def"
+    return (
+        f"from fastapi import FastAPI\n{kw} create_app({params}):\n{prefix}\n"
+        "    app = FastAPI()\n    @app.get('/items', response_model=ItemsResponse)\n"
+        "    def items() -> ItemsResponse: ...\n    return app\n"
+    )
 
 
 @pytest.mark.parametrize(
@@ -47,16 +74,10 @@ def test_rejects_router_construction_outside_router_build(source: str) -> None:
 
 
 def test_requires_explicit_matching_object_response_model() -> None:
-    source = """
-from fastapi import APIRouter
-class ItemRouter:
-    def build(self) -> APIRouter:
-        router = APIRouter()
-        @router.get("/items", status_code=200)
-        def items() -> list[ItemResponse]:
-            return []
-        return router
-"""
+    source = _item_router().replace(
+        "def items() -> ItemsResponse:\n            return ItemsResponse(items=[])",
+        "def items() -> list[ItemResponse]:\n            return []",
+    )
     [finding] = _check(source)
     assert "response_model" in finding.message
 
@@ -121,47 +142,28 @@ class ClearRouter:
     ],
 )
 def test_unresolved_status_does_not_guess_a_json_response(shadow: str) -> None:
-    source = f"""
-from fastapi import APIRouter, status
-class ItemRouter:
-    def build(self) -> APIRouter:
-        {shadow}
-        router = APIRouter()
-        @router.get("/items", status_code=status.HTTP_204_NO_CONTENT)
-        def items() -> ItemsResponse:
-            return ItemsResponse(items=[])
-        return router
-"""
+    source = _item_router(
+        '"/items", status_code=status.HTTP_204_NO_CONTENT',
+        header="from fastapi import APIRouter, status",
+        before_router=shadow,
+    )
     assert _check(source) == []
 
 
 def test_status_mutation_through_an_imported_alias_invalidates_the_provider() -> None:
-    source = """
-from fastapi import APIRouter, status
-from starlette import status as codes
-class ItemRouter:
-    def build(self) -> APIRouter:
-        codes.HTTP_204_NO_CONTENT = replacement
-        router = APIRouter()
-        @router.get("/items", status_code=status.HTTP_204_NO_CONTENT)
-        def items() -> ItemsResponse:
-            return ItemsResponse(items=[])
-        return router
-"""
+    source = _item_router(
+        '"/items", status_code=status.HTTP_204_NO_CONTENT',
+        header="from fastapi import APIRouter, status\nfrom starlette import status as codes",
+        before_router="codes.HTTP_204_NO_CONTENT = replacement",
+    )
     assert _check(source) == []
 
 
 def test_enclosing_parameter_shadows_a_status_module() -> None:
-    source = """
-from fastapi import APIRouter, status
-class ItemRouter:
-    def build(self, status) -> APIRouter:
-        router = APIRouter()
-        @router.get("/items", status_code=status.HTTP_204_NO_CONTENT)
-        def items() -> ItemsResponse:
-            return ItemsResponse(items=[])
-        return router
-"""
+    source = _item_router(
+        '"/items", status_code=status.HTTP_204_NO_CONTENT',
+        header="from fastapi import APIRouter, status",
+    ).replace("def build(self)", "def build(self, status)")
     assert _check(source) == []
 
 
@@ -182,17 +184,7 @@ class ClearRouter:
 
 @pytest.mark.parametrize("status", ["", ", status_code=None", ", status_code=200"])
 def test_known_default_json_status_still_requires_a_response_model(status: str) -> None:
-    source = f"""
-from fastapi import APIRouter
-class ItemRouter:
-    def build(self) -> APIRouter:
-        router = APIRouter()
-        @router.get("/items"{status})
-        def items() -> ItemsResponse:
-            return ItemsResponse(items=[])
-        return router
-"""
-    [finding] = _check(source)
+    [finding] = _check(_item_router(f'"/items"{status}'))
     assert "response_model" in finding.message
 
 
@@ -260,17 +252,10 @@ class ExportRouter:
     ],
 )
 def test_proven_json_response_class_keeps_the_named_model_contract(binding: str, response_class: str) -> None:
-    source = f"""
-from fastapi import APIRouter
-{binding}
-class ItemRouter:
-    def build(self) -> APIRouter:
-        router = APIRouter()
-        @router.get("/items", status_code=200{response_class})
-        def items() -> ItemsResponse:
-            return ItemsResponse(items=[])
-        return router
-"""
+    source = _item_router(
+        f'"/items", status_code=200{response_class}',
+        header=f"from fastapi import APIRouter\n{binding}" if binding else "from fastapi import APIRouter",
+    )
     [finding] = _check(source)
     assert "response_model" in finding.message
 
@@ -349,19 +334,11 @@ class ClearRouter:
     ],
 )
 def test_native_registration_consumes_response_classes_without_mutating_them(registration: str) -> None:
-    source = f"""
-from fastapi import APIRouter, FastAPI
-from fastapi.responses import JSONResponse as Json
-app = FastAPI(default_response_class=Json)
-class ItemRouter:
-    def build(self) -> APIRouter:
-        router = APIRouter(default_response_class=Json)
-        {registration}
-        @router.get("/items", status_code=200, response_class=Json)
-        def items() -> ItemsResponse:
-            return ItemsResponse(items=[])
-        return router
-"""
+    source = _item_router(
+        '"/items", status_code=200, response_class=Json',
+        header="from fastapi import APIRouter, FastAPI\nfrom fastapi.responses import JSONResponse as Json\napp = FastAPI(default_response_class=Json)",
+        router_args="default_response_class=Json",
+    ).replace("        @router.get(", f"        {registration}\n        @router.get(")
     [finding] = _check(source)
     assert "response_model" in finding.message
 
@@ -378,19 +355,14 @@ class ItemRouter:
 def test_constructor_unpack_keeps_default_response_inference_uncertain(
     constructor: str, operation: str, requires_model: bool
 ) -> None:
-    source = f"""
-from fastapi import APIRouter
-from fastapi.responses import JSONResponse as Json, RedirectResponse
-OPTIONS = {{"default_response_class": RedirectResponse}}
-EXTRA = {{"prefix": "/v1"}}
-class ItemRouter:
-    def build(self) -> APIRouter:
-        router = APIRouter({constructor})
-        @router.get("/items"{operation})
-        def items() -> ItemsResponse:
-            return ItemsResponse(items=[])
-        return router
-"""
+    source = _item_router(
+        f'"/items"{operation}',
+        header=(
+            "from fastapi import APIRouter\nfrom fastapi.responses import JSONResponse as Json, RedirectResponse\n"
+            'OPTIONS = {"default_response_class": RedirectResponse}\nEXTRA = {"prefix": "/v1"}'
+        ),
+        router_args=constructor,
+    )
     findings = _check(source)
     assert bool(findings) is requires_model
     assert all("response_model" in finding.message for finding in findings)
@@ -499,9 +471,8 @@ def test_malformed_direct_app_route_is_ignored() -> None:
     assert _check("from fastapi import FastAPI\napp = FastAPI(\n") == []
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_rebound_or_shadowed_constructors_are_not_framework_proof(subtests: pytest.Subtests) -> None:
+    for source in [
         "from fastapi import APIRouter\nAPIRouter = OtherRouter\nrouter = APIRouter()\n",
         "import fastapi as api\napi = other_api\nrouter = api.APIRouter()\n",
         "from fastapi import APIRouter\ndef factory(APIRouter):\n    return APIRouter()\n",
@@ -519,15 +490,13 @@ def test_malformed_direct_app_route_is_ignored() -> None:
             "import fastapi as api\ndef create_app(api):\n    app = api.FastAPI()\n"
             "    @app.get('/items')\n    def items(): ...\n"
         ),
-    ],
-)
-def test_rebound_or_shadowed_constructors_are_not_framework_proof(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    "binding",
-    [
+def test_local_binding_forms_do_not_prove_fastapi_constructor(subtests: pytest.Subtests) -> None:
+    for binding in [
         "    FastAPI, = (other_constructor,)",
         "    [FastAPI] = [other_constructor]",
         "    FastAPI, *rest = values",
@@ -537,19 +506,9 @@ def test_rebound_or_shadowed_constructors_are_not_framework_proof(source: str) -
         "    match values:\n        case FastAPI:\n            pass",
         "    match values:\n        case [*FastAPI]:\n            pass",
         "    match values:\n        case {**FastAPI}:\n            pass",
-    ],
-)
-def test_local_binding_forms_do_not_prove_fastapi_constructor(binding: str) -> None:
-    source = f"""
-from fastapi import FastAPI
-def create_app(other_constructor, values):
-{binding}
-    app = FastAPI()
-    @app.get('/items', response_model=ItemsResponse)
-    def items() -> ItemsResponse: ...
-    return app
-"""
-    assert _check(source) == []
+    ]:
+        with subtests.test(binding=binding):
+            assert _check(_create_app(binding, params="other_constructor, values")) == []
 
 
 def test_unrelated_function_binding_does_not_shadow_constructor() -> None:
@@ -577,22 +536,12 @@ def create_app():
     ],
 )
 def test_comprehension_binding_does_not_shadow_enclosing_constructor(iteration: str) -> None:
-    source = f"""
-from fastapi import FastAPI
-def create_app(values):
-    unused = {iteration}
-    app = FastAPI()
-    @app.get('/items', response_model=ItemsResponse)
-    def items() -> ItemsResponse: ...
-    return app
-"""
-    [finding] = _check(source)
+    [finding] = _check(_create_app(f"    unused = {iteration}"))
     assert "include_router" in finding.message
 
 
-@pytest.mark.parametrize(
-    ("expression", "expected"),
-    [
+def test_implicit_constructor_scopes_preserve_shadowing_and_proof(subtests: pytest.Subtests) -> None:
+    for expression, expected in [
         ("lambda APIRouter: APIRouter()", 0),
         ("lambda *APIRouter: APIRouter()", 0),
         ("lambda **APIRouter: APIRouter()", 0),
@@ -611,39 +560,20 @@ def create_app(values):
         ("(APIRouter() for factory in factories)", 1),
         ("[value for APIRouter in APIRouter()]", 1),
         ("[value for APIRouter in factories for value in APIRouter()]", 0),
-    ],
-)
-def test_implicit_constructor_scopes_preserve_shadowing_and_proof(expression: str, expected: int) -> None:
-    source = f"from fastapi import APIRouter\nvalue = {expression}\n"
-    assert len(_check(source)) == expected
+    ]:
+        with subtests.test(expression=expression, expected=expected):
+            source = f"from fastapi import APIRouter\nvalue = {expression}\n"
+            assert len(_check(source)) == expected
 
 
 @pytest.mark.parametrize(("receiver", "expected"), [("FastAPI", 0), ("unrelated", 1)])
 def test_async_with_target_preserves_constructor_scope(receiver: str, expected: int) -> None:
-    source = f"""
-from fastapi import FastAPI
-async def create_app(factory):
-    async with factory() as {receiver}:
-        pass
-    app = FastAPI()
-    @app.get('/items', response_model=ItemsResponse)
-    def items() -> ItemsResponse: ...
-    return app
-"""
+    source = _create_app(f"    async with factory() as {receiver}:\n        pass", params="factory", is_async=True)
     assert len(_check(source)) == expected
 
 
 def test_comprehension_assignment_expression_binds_enclosing_scope() -> None:
-    source = """
-from fastapi import FastAPI
-def create_app(values):
-    unused = [(FastAPI := value) for value in values]
-    app = FastAPI()
-    @app.get('/items', response_model=ItemsResponse)
-    def items() -> ItemsResponse: ...
-    return app
-"""
-    assert _check(source) == []
+    assert _check(_create_app("    unused = [(FastAPI := value) for value in values]")) == []
 
 
 def test_function_default_is_evaluated_outside_its_parameter_scope() -> None:
@@ -690,3 +620,101 @@ def test_direct_app_routes_keep_secondary_import_paths(binding: str) -> None:
     source = f"{binding}\n@app.get('/items', response_model=ItemsResponse)\ndef items() -> ItemsResponse: ...\n"
     [finding] = _check(source)
     assert "include_router" in finding.message
+
+
+def _model_route(returned: str, *, declared: str, header: str) -> str:
+    return _item_router(
+        f'"/items", status_code=200{declared}', header=f"from fastapi import APIRouter\n{header}"
+    ).replace("-> ItemsResponse", f"-> {returned}")
+
+
+def test_accepts_a_return_union_that_names_the_response_model(subtests: pytest.Subtests) -> None:
+    for returned, declared, header in [
+        ("ItemsResponse | JSONResponse", "ItemsResponse", "from fastapi.responses import JSONResponse"),
+        ("JSONResponse | Item | Page", "Page | Item", "from fastapi.responses import JSONResponse"),
+        ("Item | None", "Optional[Item]", "from typing import Optional"),
+        ("Union[Item, Page]", "Item | Page", "from typing import Union"),
+        ("Answer", "Answer", "Answer = Item | Page"),
+        ('Union["Item", Page]', "Union[Item, Page]", "from typing import Union"),
+        ("Both | None", "Item | Page | None", "Both = Item | Page"),
+        ("Loop | Item", "Item | Loop", "Loop = Loop | Item"),
+        (
+            "Item | Page",
+            'Annotated[Item | Page, Field(discriminator="kind")]',
+            "from typing import Annotated\nfrom pydantic import Field",
+        ),
+    ]:
+        with subtests.test(returned=returned, declared=declared):
+            assert _check(_model_route(returned, declared=f", response_model={declared}", header=header)) == []
+
+
+@pytest.mark.parametrize(
+    ("returned", "declared", "header", "message"),
+    [
+        ("Item | Page", "Item | Report", "", "must match"),
+        ("Item | None", "Item", "", "must match"),
+        ("JSONResponse", "Item", "from fastapi.responses import JSONResponse", "must match"),
+        (
+            "Item | JSONResponse",
+            "Item",
+            "from app.wire import JSONResponse as JSONResponse\nJSONResponse = Item",
+            "must",
+        ),
+        ("list[Item] | None", "list[Item] | None", "", "named object envelope"),
+    ],
+)
+def test_rejects_a_return_union_that_differs_from_the_response_model(
+    returned: str, declared: str, header: str, message: str
+) -> None:
+    [finding] = _check(_model_route(returned, declared=f", response_model={declared}", header=header))
+    assert message in finding.message
+
+
+_LOCAL_MODEL = "from pydantic import BaseModel\nclass ItemsResponse(BaseModel):\n    items: list[int]"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        _LOCAL_MODEL,
+        "import pydantic\nclass ItemsResponse(pydantic.BaseModel): ...",
+        "from pydantic import RootModel\nclass ItemsResponse(RootModel[list[int]]): ...",
+        "from pydantic import BaseModel\nclass Base(BaseModel): ...\nclass ItemsResponse(Base): ...",
+        "from app.models import ItemsResponse",
+    ],
+)
+def test_safe_fix_declares_the_inferred_model(tmp_path: Path, header: str) -> None:
+    models = "from app.base import Base\nclass ItemsResponse(Base): ...\n"
+    for name, text in (("base", "from pydantic import BaseModel as Base\n"), ("models", models), ("__init__", "")):
+        (tmp_path / "app" / f"{name}.py").parent.mkdir(exist_ok=True)
+        (tmp_path / "app" / f"{name}.py").write_text(text, encoding="utf-8")
+    path = tmp_path / "app" / "routes.py"
+    source = _item_router(header=f"from fastapi import APIRouter\n{header}")
+
+    fixed = fix_source(path, source, rule_ids=[FastapiClassRouterContract.id])
+
+    assert fixed == source.replace("status_code=200", "response_model=ItemsResponse, status_code=200")
+    assert FastapiClassRouterContract().check(path, fixed) == []
+    assert fix_source(path, fixed, rule_ids=[FastapiClassRouterContract.id]) == fixed
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "from app.missing import ItemsResponse",
+        "class ItemsResponse: ...",
+        "from fastapi import Response\nclass ItemsResponse(Response): ...",
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from app.models import ItemsResponse",
+        f"{_LOCAL_MODEL}\nItemsResponse = build()",
+    ],
+)
+def test_safe_fix_leaves_an_unproven_model(header: str) -> None:
+    source = _item_router(header=f"from fastapi import APIRouter\n{header}")
+    assert fix_source(Path("app/routes.py"), source, rule_ids=[FastapiClassRouterContract.id]) == source
+
+
+def test_safe_fix_leaves_a_handler_that_another_decorator_can_replace() -> None:
+    source = _item_router(header=f"from fastapi import APIRouter\n{_LOCAL_MODEL}").replace(
+        "        def items()", "        @wrap\n        def items()"
+    )
+    assert fix_source(Path("app/routes.py"), source, rule_ids=[FastapiClassRouterContract.id]) == source

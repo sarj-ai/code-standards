@@ -127,10 +127,12 @@ def analyze_source_schemas(*, root: Path, paths: tuple[str, ...]) -> tuple[ToolR
             path.relative_to(root.resolve())
             source = path.read_bytes().decode("utf-8")
             parsed_json = _ParsedJson(value=parse_unique_json(source)) if path.suffix.lower() == ".json" else None
-            nodes = _documents(source)
+            nodes = _schema_nodes(path, source, parsed_json=parsed_json)
         except (OSError, ValueError, yaml.YAMLError, RecursionError) as error:
             if _selected_path(path):
                 reports.append(_failed("devops-schema", error))
+            continue
+        if nodes is None:
             continue
         for node in nodes or [None]:
             report = _source_schema_report(root, path, source, node, parsed_json=parsed_json, validators=validators)
@@ -172,6 +174,21 @@ def _selected_path(path: Path) -> bool:
         any(name in path.stem.casefold() for name in ("cloudbuild", "clouddeploy", "skaffold"))
         or "cloudbuild" in path.parts
     )
+
+
+def _schema_nodes(path: Path, source: str, *, parsed_json: _ParsedJson | None) -> list[Node | None] | None:
+    if parsed_json is not None and not _selected_path(path) and not _json_has_source_schema(parsed_json.value):
+        return None
+    return _documents(source)
+
+
+def _json_has_source_schema(value: JsonValue) -> bool:
+    if not isinstance(value, dict):
+        return False
+    if "<<" in value:
+        return True
+    version = value.get("apiVersion")
+    return isinstance(version, str) and version.startswith(("skaffold/", "deploy.cloud.google.com/"))
 
 
 def _cloudbuild_selected(path: Path, node: Node | None) -> bool:

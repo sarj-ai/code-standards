@@ -2,15 +2,10 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoTerraformComments, analyze)
 
 
 @pytest.mark.parametrize("comment", ["# rationale", "// rationale", "/* rationale */"])

@@ -64,14 +64,16 @@ def table_contracts(source: str) -> Iterator[TableContract]:
 
 def column_key(column: exp.Column | exp.ColumnDef) -> str:
     identifier = child(column, "this")
-    return normalize_sql_identifier(identifier.sql(dialect="postgres")) if identifier is not None else ""
+    return (
+        normalize_sql_identifier(identifier.sql(dialect="postgres", comments=False)) if identifier is not None else ""
+    )
 
 
 def child(node: exp.Expr, key: str) -> exp.Expr | None:
     return next((item for item in node.iter_expressions() if item.arg_key == key), None)
 
 
-def column_offset(column: exp.ColumnDef) -> int:
+def column_offset(column: exp.ColumnDef | exp.AlterColumn) -> int:
     identifier = child(column, "this")
     if identifier is not None and isinstance(offset := identifier.meta.get("start"), int):
         return offset

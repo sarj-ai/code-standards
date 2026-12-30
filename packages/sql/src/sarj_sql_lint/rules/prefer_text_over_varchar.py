@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
+from collections.abc import Sequence
 from functools import lru_cache
 from itertools import chain
 import re
@@ -69,13 +70,11 @@ def _non_type_name_spans(source: str) -> tuple[tuple[int, int], ...] | None:
     return tuple(sorted(spans))
 
 
-def _retired_types(path: Path, source: str, types: list[int]) -> set[int]:
+def _retired_types(path: Path, source: str, types: Sequence[int]) -> set[int]:
     if not types or not is_authored_postgres_migration(path, source):
         return set()
-    schema = parse_migration_schema(source)
-    declared = [(table, column) for table in schema.tables for column in table.column_order]
     retired: set[int] = set()
-    for declaration, column in chain(declared, ((added, added.column) for added in schema.added_columns)):
+    for declaration, column in parse_migration_schema(source).declared_columns():
         if not _is_bounded_varchar(column.kind):
             continue
         begin = column_source_offset(declaration.offset, column)

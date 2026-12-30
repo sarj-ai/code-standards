@@ -18,9 +18,12 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_parts, is_none as _is_none
+from sarj_python_lint.rules._collection_relations import only_judges_members_together
+from sarj_python_lint.rules._text_rebuilding_aliases import text_rebuilding_aliases
 from sarj_python_lint.rules._validator_hook_shapes import (
     ModelShape,
     helpers,
+    only_refuses_empty_update,
     raises,
     reads_clock,
     rewrites,
@@ -60,6 +63,7 @@ _REWRITE = "This model validator rewrites fields instead of rejecting input, so 
 _NAMED = "This field validator checks or rewrites one value through custom code; name that refined type once at module level as `Annotated[T, AfterValidator(check)]` and use it as the field's type."
 _ORDERING = "This model validator orders two fields, such as start before end. Represent the distance as a constrained field, for example `duration: Annotated[timedelta, Field(gt=timedelta(0))]`. When both endpoints belong in the schema, define a named interval type and reuse it."
 _AWARE = "This check rejects or skips a datetime that has no UTC offset; type the field, or one shared alias, as AwareDatetime so Pydantic rejects naive input and the schema says so."
+_LAX_TEXT = "This alias only builds a string enum or UUID from its text, which Pydantic does itself; write `Annotated[T, Field(strict=False)]`, or use T directly where no strict setting applies, and delete the function."
 _COMPOUND = "This guard enforces an additional invariant in the same validator. "
 _COMPOUND_VARIANTS = "Model the allowed combinations with a nested type or variant models. Move a narrower bound or required field onto the relevant variant."
 _SIZED = frozenset({"str", "list", "tuple", "set", "frozenset", "dict", "Sequence", "Mapping", "AbstractSet"})
@@ -166,6 +170,34 @@ _OFFSET_BAD = (
 _OFFSET_GOOD = (
     "from pydantic import AwareDatetime, BaseModel\n\n\nclass Booking(BaseModel):\n    starts_at: AwareDatetime\n"
 )
+_TEXT_BAD = (
+    "from enum import StrEnum\nfrom typing import Annotated\n\nfrom pydantic import BaseModel, BeforeValidator, ConfigDict\n\n\n"
+    "class Colour(StrEnum):\n    RED = 'red'\n    BLUE = 'blue'\n\n\n"
+    "def _read_colour(value: object) -> object:\n    return Colour(value) if isinstance(value, str) else value\n\n\n"
+    "StoredColour = Annotated[Colour, BeforeValidator(_read_colour)]\n\n\n"
+    "class PaintRow(BaseModel):\n    model_config = ConfigDict(strict=True)\n\n    colour: StoredColour\n"
+)
+_TEXT_GOOD = (
+    "from enum import StrEnum\nfrom typing import Annotated\n\nfrom pydantic import BaseModel, ConfigDict, Field\n\n\n"
+    "class Colour(StrEnum):\n    RED = 'red'\n    BLUE = 'blue'\n\n\n"
+    "StoredColour = Annotated[Colour, Field(strict=False)]\n\n\n"
+    "class PaintRow(BaseModel):\n    model_config = ConfigDict(strict=True)\n\n    colour: StoredColour\n"
+)
+_RELATION = (
+    "from typing import Self\n\nfrom pydantic import BaseModel, model_validator\n\n\n"
+    "class Skill(BaseModel):\n    wording: str\n    enabled: bool\n\n\n"
+    "class Agent(BaseModel):\n    tasks: tuple[str, ...]\n    skills: tuple[Skill, ...]\n\n"
+    "    @model_validator(mode='after')\n    def _skills_fit_the_tasks(self) -> Self:\n"
+)
+_RELATION_GOOD = _RELATION + (
+    "        for skill in self.skills:\n"
+    "            if any(task.count(skill.wording) != 1 for task in self.tasks):\n"
+    "                raise ValueError('each task must hold the wording once')\n        return self\n"
+)
+_RELATION_BAD = _RELATION + (
+    "        if self.tasks and any(not skill.enabled for skill in self.skills):\n"
+    "            raise ValueError('an agent with tasks needs enabled skills')\n        return self\n"
+)
 
 
 @final
@@ -182,8 +214,11 @@ class NoPydanticValidatorDecorator(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Reports import-proven field_validator, model_validator, validator and root_validator decorators, and validator metadata written inline in a class field annotation.",
-            "Named module-level Annotated aliases, serializers and generated sources are not reported.",
+            "Named module-level Annotated aliases are not reported, except for a naive-datetime guard and for a BeforeValidator that only builds the alias's own type from text. Serializers and generated sources are not reported.",
+            "A module-level alias `Annotated[T, BeforeValidator(read)]` gets a warning when `read` is a function in the same module that only returns `T(value)` for text and the value itself otherwise, and T is uuid.UUID or a proven string enum; for an enum, an unconditional `T(value)` counts too. So does `read(T)` when `read` only defines and returns such a function for the type it is given. Fallbacks, custom errors, retired values, other types and imported functions are left alone. Field(strict=False) also accepts bytes that hold a valid value, and an invalid value is reported as `enum` or `uuid_parsing` instead of `value_error`. A `type` statement over an enum is not reported, because the replacement removes the enum's own entry from the JSON schema definitions.",
             "A hook with a ValidationInfo parameter that reads its context, or passes it to a call, depends on caller-supplied validation context that no field type can carry, and is not reported. Nor is a hook that reads the clock (datetime.now, utcnow or today), directly or through one called helper.",
+            "A model validator is not reported when every raising guard calls a predicate on members of two different collection fields together, such as how often a skill's wording occurs in a task's text: no field type or variant model can state the result. The guard tests the call itself or compares it with a non-zero constant. Direct membership, inclusion, difference and equality tests between collections are still reported, and so are helpers given a set, list or mapping built from a collection, since a flag on the member, one mapping or a list of pairs often states those.",
+            'An after model validator is not reported when all it does is raise if no field was given, tested as `all(value is MISSING for value in dict[str, object](self).values())` or through an empty `model_fields_set`. Stating that in types needs one model per field, and `json_schema_extra={"minProperties": 1}` puts it in the schema. A test on `model_dump()` is still reported: it runs serializers, misses excluded fields and counts computed ones.',
             "Advice follows one level of called helpers in the same module, the same class or a resolved project module, so a hook that delegates a duplicate, clock or bound check is classified by the helper's body.",
             "Ordering advice recognizes field pairs in direct or chained comparisons, including a single local assignment to a field or field difference. When top-level raising guards in a model hook cover several recognized concerns, each additional concern gets a warning at its guard. Nested guards and conditions joined in one guard are not split.",
             "A check that a datetime has no UTC offset (`.tzinfo is None` or `.utcoffset() is None`) is reported as AwareDatetime advice: in a raising guard of a field or model validator, of a module function passed to AfterValidator or a sibling, or in a non-validator method of a direct BaseModel subclass that tests a field annotated as plain datetime. A method that converts naive values with replace(tzinfo=...) or astimezone is left alone, since assuming a zone for legacy input is a deliberate choice.",
@@ -243,12 +278,46 @@ class NoPydanticValidatorDecorator(ProjectRule):
                 focus_path="app/dashboard.py",
                 expected_count=0,
             ),
+            "members-of-two-collections": RuleExample(
+                scenario="agent-skills",
+                title="Each task must hold every skill's wording once, which no field type can state",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/agents.py": _RELATION_GOOD},
+                focus_path="app/agents.py",
+                expected_count=0,
+                public=True,
+            ),
+            "members-of-one-collection": RuleExample(
+                scenario="agent-skills",
+                title="A rule about one collection belongs in the type of its members",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/agents.py": _RELATION_BAD},
+                focus_path="app/agents.py",
+                expected_count=1,
+                public=True,
+            ),
             "offset-guard-alias": RuleExample(
                 title="A named alias hand-checks that a start time carries a UTC offset",
                 outcome=ExampleOutcome.MATCH,
                 files={"app/bookings.py": _OFFSET_BAD},
                 focus_path="app/bookings.py",
                 expected_count=1,
+            ),
+            "text-rebuilding-alias": RuleExample(
+                scenario="stored-colour",
+                title="A named alias converts stored text to a string enum by hand",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/paint.py": _TEXT_BAD},
+                focus_path="app/paint.py",
+                expected_count=1,
+            ),
+            "lax-text-alias": RuleExample(
+                scenario="stored-colour",
+                title="Pydantic reads the stored text for this one field type",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/paint.py": _TEXT_GOOD},
+                focus_path="app/paint.py",
+                expected_count=0,
             ),
             "aware-datetime-field": RuleExample(
                 title="AwareDatetime rejects a naive start time and states it in the schema",
@@ -289,7 +358,19 @@ class NoPydanticValidatorDecorator(ProjectRule):
             for node in chain(_metadata_offset_guards(context), _model_offset_checks(context))
             if not context.suppressions.is_suppressed(node.lineno, self.code)
         )
-        return sorted(chain(hooks, offsets), key=lambda finding: (finding.line, finding.col))
+        rebuilds = (
+            Diagnostic(
+                path=context.path,
+                line=node.lineno,
+                col=node.col_offset + 1,
+                code=self.code,
+                severity=Severity.WARNING,
+                message=_LAX_TEXT,
+            )
+            for node in text_rebuilding_aliases(context)
+            if not context.suppressions.is_suppressed(node.lineno, self.code)
+        )
+        return sorted(chain(hooks, offsets, rebuilds), key=lambda finding: (finding.line, finding.col))
 
 
 def _hooks(context: PythonFileContext, code: str) -> Iterator[_HookFinding]:
@@ -299,7 +380,7 @@ def _hooks(context: PythonFileContext, code: str) -> Iterator[_HookFinding]:
             for decorator in function.decorator_list
             if (advice := _advice(decorator, context)) is not None
         ]
-        if not decorators or _reads_context(function):
+        if not decorators or _reads_context(function) or only_refuses_empty_update(function, context):
             continue
         bodies = (function, *helpers(function, context))
         if reads_clock(bodies):
@@ -320,6 +401,8 @@ def _diagnosed_hook(
     if not active:
         return
     finding = _hook_advice(function, decorators[0][1], bodies, context)
+    if finding.message is _CROSS_FIELD and not finding.supplemental and only_judges_members_together(function):
+        return
     for decorator in active:
         yield decorator, finding.message, Severity.ERROR
     yield from finding.supplemental

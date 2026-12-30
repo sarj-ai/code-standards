@@ -44,7 +44,7 @@ export const RETIRED_RULES: Readonly<Record<string, RetiredRule>> = {
   },
   "no-sequential-await": {
     removedIn: "3.0.0",
-    reason: "Delete the entry; core `no-await-in-loop` covers it.",
+    reason: "Delete the entry; `@sarj/no-independent-await-in-loop` covers it.",
   },
   "no-template-literal-in-log": {
     removedIn: "2.3.1",

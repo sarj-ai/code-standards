@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.delete_route_returns_no_content import DeleteRouteReturnsNoContent
 
 
@@ -13,10 +11,6 @@ _HEADER = "from http import HTTPStatus\n\nfrom fastapi import APIRouter, status\
 def _lines(decorator: str, path: str = "api.py") -> list[int]:
     source = f"{_HEADER}{decorator}\nasync def handler() -> None:\n    return None\n"
     return [finding.line for finding in DeleteRouteReturnsNoContent().check(Path(path), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(DeleteRouteReturnsNoContent, analyze)
 
 
 @pytest.mark.parametrize(

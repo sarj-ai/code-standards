@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
+from sarj_python_lint.rules._regex_copies import regexes_in_other_modules
 
 
 if TYPE_CHECKING:
@@ -83,6 +84,31 @@ _MS_PER_SECOND = 1000
 def elapsed_ms(seconds: float) -> int:
     return round((now() - seconds) * _MS_PER_SECOND)
 """
+_ORDER_CODE = """\
+import re
+
+_ORDER_CODE = re.compile(r"ORD-[0-9]{4}-[A-Z]{2}[0-9]{6}")
+
+
+def is_order_code(text: str) -> bool:
+    return _ORDER_CODE.fullmatch(text) is not None
+"""
+_ORDER_CODE_COPY = """\
+import re
+
+_ORDER_CODE = re.compile(r"ORD-[0-9]{4}-[A-Z]{2}[0-9]{6}")
+
+
+def order_codes(text: str) -> list[str]:
+    return _ORDER_CODE.findall(text)
+"""
+_ORDER_CODE_USE = """\
+from app.orders import is_order_code
+
+
+def order_codes(text: str) -> list[str]:
+    return [word for word in text.split() if is_order_code(word)]
+"""
 _IMPORTED = """\
 from app.clock import now
 from app.constants import MILLISECONDS_PER_SECOND
@@ -117,9 +143,15 @@ class NoRedeclaredSharedConstant(ProjectRule):
             ),
             (
                 "The reported module must belong to the constants module's package or already import from it, so "
-                "a copy in a distribution that cannot depend on that package is not reported. Copies in other "
-                "modules, without a shared constants module, are not compared, and neither are modules the project "
-                "index skips because they hold no import, class or dotted name."
+                "a copy in a distribution that cannot depend on that package is not reported. Other literals copied "
+                "between modules, without a shared constants module, are not compared, and neither are modules the "
+                "project index skips because they hold no import, class or dotted name."
+            ),
+            (
+                "Regular expressions are compared across all modules, not only with a constants module. Each copy gets a "
+                "warning when two module-level `re.compile` constants have the same name after leading underscores are "
+                "dropped, the same flags, and the same literal pattern of at least 16 characters. Shorter patterns, "
+                "copies under another name, `scripts` directories and packages that nothing links are ignored."
             ),
         ),
         examples={
@@ -139,6 +171,24 @@ class NoRedeclaredSharedConstant(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "copied-regex": RuleExample(
+                title="Two modules compile the same pattern under the same name",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/orders.py": _ORDER_CODE, "app/mail.py": _ORDER_CODE_COPY},
+                focus_path="app/mail.py",
+                expected_count=1,
+                public=True,
+                scenario="regex",
+            ),
+            "one-module-owns-the-regex": RuleExample(
+                title="One module owns the pattern and the other calls it",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/orders.py": _ORDER_CODE, "app/mail.py": _ORDER_CODE_USE},
+                focus_path="app/mail.py",
+                expected_count=0,
+                public=True,
+                scenario="regex",
+            ),
         },
     )
     description = documentation.summary
@@ -146,19 +196,27 @@ class NoRedeclaredSharedConstant(ProjectRule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         project = self.project_indexes
-        if (
-            project is None
-            or context.tree is None
-            or not _production(context)
-            or (unit := project.unit(context.path)) is None
-            or unit.module is None
-        ):
+        if project is None or context.tree is None or not _production(context):
             return []
+        findings = [
+            Diagnostic(
+                context.path,
+                copy.statement.lineno,
+                copy.statement.col_offset + 1,
+                self.code,
+                f"`{copy.name}` compiles the same pattern as `{copy.path.parent.name}/{copy.path.name}`; define it in one module "
+                "and import it from the other, so the copies cannot drift.",
+                severity=Severity.WARNING,
+            )
+            for copy in regexes_in_other_modules(context, project)
+            if not context.suppressions.is_suppressed(copy.statement.lineno, self.code)
+        ]
+        if (unit := project.unit(context.path)) is None or unit.module is None:
+            return findings
         shared = _project_constants(project)
         if not shared:
-            return []
+            return findings
         imported = _imported_modules(context.tree)
-        findings: list[Diagnostic] = []
         for constant in _module_constants(context.tree):
             statement = constant.statement
             if context.suppressions.is_suppressed(statement.lineno, self.code):

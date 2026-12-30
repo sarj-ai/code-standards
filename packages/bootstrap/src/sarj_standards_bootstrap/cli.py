@@ -7,6 +7,7 @@ import platform as platform_module
 import re
 import secrets
 import shutil
+import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- Windows cannot replace the current process; cold cache provisioning runs fixed uv argv.
 import sys
 import time
@@ -14,10 +15,14 @@ import tomllib
 from typing import TYPE_CHECKING, Final, NoReturn, Self, TypeIs
 
 from sarj_standards_bootstrap.admission import JSON_PARSER, QueueFullError, check_slot
+from sarj_standards_bootstrap.edited_files import EditedFilesCheck, EditedFilesError
+from sarj_standards_bootstrap.leftovers import RUN_MARKER, end_workers_without_a_check
+from sarj_standards_bootstrap.out_of_memory import out_of_memory_kills, repeat_note
+from sarj_standards_bootstrap.stopped_commit import tell_the_other_hook_jobs
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 
 MANIFEST_NAME: Final = ".sarj-standards.toml"
@@ -28,9 +33,18 @@ _PYTHON_DOWNLOADS: Final = "https://raw.githubusercontent.com/astral-sh/uv/5fa93
 _VERSION: Final = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 _QUEUE_FULL_EXIT: Final = 75
 _MISSING_TOOLS_EXIT: Final = 69
+_REFUSED_INPUT_EXIT: Final = 2
+_SIGNAL_EXIT_BASE: Final = 128
+_OWN_INTERRUPT_SECONDS: Final = 5
+_INTERRUPT_POLL_SECONDS: Final = 0.5
+_KILLED_EXITS: Final = frozenset({134, 137, 139, 143})
+REPEAT_AFTER_SECONDS: Final = 10
 _TOOLS_ONLY: Final = "--tools-only"
+_STAGED: Final = "--staged"
+_WHOLE_COMMIT_OPTIONS: Final = frozenset({_STAGED, "--fix", "--trust-repository-code"})
 _TOOL_CHECK_STOP_SECONDS: Final = 2
 _CACHE_SCHEMA: Final = 1
+_FIRST_FREE_DESCRIPTOR: Final = 3
 _READY_STAMP: Final = ".sarj-ready.json"
 _ENV_KEY_DIGEST_CHARS: Final = 12
 _MAX_CACHED_ENVS: Final = 4
@@ -189,6 +203,110 @@ def execute(exact_command: Sequence[str], environment: Mapping[str, str], *, pla
     )
 
 
+class _SignalRelay:
+    def __init__(self) -> None:
+        self._process: subprocess.Popen[bytes] | None = None
+        self._waiting: list[int] = []
+        self._interrupt_at: float | None = None
+        self.sent: set[int] = set()
+
+    def __call__(self, number: int, _frame: object) -> None:
+        if self._process is None:
+            self._waiting.append(number)
+            return
+        self.sent.add(number)
+        if number == signal.SIGINT:
+            if self._interrupt_at is None:
+                self._interrupt_at = time.monotonic() + _OWN_INTERRUPT_SECONDS
+            return
+        self._process.send_signal(number)
+
+    def attach(self, process: subprocess.Popen[bytes]) -> None:
+        self._process = process
+        for number in (*self._waiting, *self.sent):
+            self(number, None)
+
+    def pause(self, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while not self.sent and time.monotonic() < end:
+            time.sleep(min(seconds, _INTERRUPT_POLL_SECONDS))
+
+    def wait(self, process: subprocess.Popen[bytes]) -> int:
+        while True:
+            try:
+                return process.wait(timeout=_INTERRUPT_POLL_SECONDS)
+            except subprocess.TimeoutExpired:
+                if self._interrupt_at is not None and time.monotonic() >= self._interrupt_at:
+                    self._interrupt_at = None
+                    process.send_signal(signal.SIGINT)
+
+
+def supervise(
+    exact_command: Sequence[str], environment: Mapping[str, str], *, note_before_repeat: str | None = None
+) -> NoReturn:
+    if os.name != "posix":
+        execute(exact_command, environment)
+    relay = _SignalRelay()
+    for number in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGALRM):
+        if signal.getsignal(number) is not signal.SIG_IGN:
+            signal.signal(number, relay)
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    kills_before = out_of_memory_kills() if note_before_repeat is not None else None
+    status = _run_once(exact_command, environment, relay)
+    if kills_before is not None and _ended_by(status) == signal.SIGKILL and not relay.sent:
+        kills_after = out_of_memory_kills()
+        if kills_after is not None and kills_after > kills_before:
+            sys.stderr.write(
+                "The machine ran out of memory and the check was killed before it finished, so your code is not judged "
+                f"yet. {note_before_repeat}\n"
+            )
+            sys.stderr.flush()
+            relay.pause(REPEAT_AFTER_SECONDS)
+            if relay.sent:
+                _end_by(next(iter(relay.sent)))
+            status = _run_once(exact_command, environment, relay)
+    _exit_like(status, relay)
+
+
+def _run_once(exact_command: Sequence[str], environment: Mapping[str, str], relay: _SignalRelay) -> int:
+    run = secrets.token_hex(8)
+    process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv; no consumer shell.
+        tuple(exact_command), env={**environment, RUN_MARKER: run}, close_fds=False, restore_signals=False
+    )
+    relay.attach(process)
+    status = relay.wait(process)
+    if _ended_by(status) is not None:
+        end_workers_without_a_check(run)
+    return status
+
+
+def _ended_by(status: int) -> int | None:
+    if status < 0:
+        return -status
+    return status - _SIGNAL_EXIT_BASE if status in _KILLED_EXITS else None
+
+
+def _end_by(number: int) -> NoReturn:
+    signal.signal(number, signal.SIG_DFL)
+    os.kill(os.getpid(), number)
+    raise SystemExit(_SIGNAL_EXIT_BASE + number)
+
+
+def _exit_like(status: int, relay: _SignalRelay) -> NoReturn:
+    if (ended_by := _ended_by(status)) is None:
+        raise SystemExit(status)
+    if ended_by not in relay.sent:
+        cause = "Often the machine ran out of memory. " if ended_by in {signal.SIGKILL, signal.SIGTERM} else ""
+        sys.stderr.write(
+            f"Not checked: the check was killed by {signal.Signals(ended_by).name} before it finished, so your code was "
+            f"not judged and the output above is incomplete. {cause}Run the same command again.\n"
+        )
+        raise SystemExit(_SIGNAL_EXIT_BASE + ended_by)
+    if status >= 0:
+        raise SystemExit(status)
+    _end_by(ended_by)
+
+
 def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
     parsed = explicit_root(arguments, cwd=cwd)
     explicit = parsed.root
@@ -214,18 +332,50 @@ def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
     launch = exact_command[: len(exact_command) - len(parsed.forwarded)]
     try:
         if queued:
-            with (
-                _ToolCheck((*launch, "check", _TOOLS_ONLY, *parsed.forwarded[1:]), environment.copy()) as tool_check,
-                check_slot(environment, while_waiting=tool_check),
-            ):
-                tool_check.stop()
-                execute(exact_command, environment)
+            _run_after_waiting(root, launch, exact_command, parsed.forwarded[1:], environment)
         execute(exact_command, environment)
-    except QueueFullError, MissingToolsError:
+    except MissingToolsError, EditedFilesError:
+        if _STAGED in options:
+            tell_the_other_hook_jobs(root, environment)
+        raise
+    except QueueFullError:
         raise
     except (OSError, ValueError) as exc:
         message = f"could not execute Standards {selected_bundle}: {exc}"
         raise BootstrapError(message) from exc
+
+
+def _run_after_waiting(
+    root: Path,
+    launch: Sequence[str],
+    exact_command: Sequence[str],
+    options: Sequence[str],
+    environment: dict[str, str],
+) -> NoReturn:
+    with (
+        _ToolCheck((*launch, "check", _TOOLS_ONLY, *options), environment.copy()) as tool_check,
+        EditedFilesCheck(root, environment) as edited_files,
+        check_slot(
+            environment,
+            while_waiting=_both(tool_check, edited_files) if checks_whole_commit(options) else tool_check,
+            request="\0".join((str(root), str(Path.cwd()), *options)),
+        ),
+    ):
+        tool_check.stop()
+        edited_files.stop()
+        supervise(exact_command, environment, note_before_repeat=repeat_note(options))
+
+
+def checks_whole_commit(options: Sequence[str]) -> bool:
+    return _STAGED in options and _WHOLE_COMMIT_OPTIONS.issuperset(options)
+
+
+def _both(first: Callable[[], None], second: Callable[[], None]) -> Callable[[], None]:
+    def poll() -> None:
+        first()
+        second()
+
+    return poll
 
 
 class _ToolCheck:
@@ -295,12 +445,16 @@ def _cached_command(
         return None
     python_version = _python_version(selected_bundle)
     env_dir = _cache_root(environment) / _env_key(selected_bundle, python_version, environment)
+    uv = _sibling_uv(uvx)
+    if uv is None and not env_dir.is_dir():
+        return None
+    _keep_env_until_this_process_ends(env_dir)
     executable = _verified_cached_executable(env_dir, selected_bundle, python_version)
     if executable is not None:
         _touch_stamp(env_dir)
-    elif (uv := _sibling_uv(uvx)) is None or (
-        executable := _provision_env(uv, env_dir, selected_bundle, python_version, environment)
-    ) is None:
+    elif (
+        uv is None or (executable := _provision_env(uv, env_dir, selected_bundle, python_version, environment)) is None
+    ):
         return None
     _prepend_bin_to_path(executable.parent, environment)
     return (str(executable), "--root", str(root), *arguments)
@@ -375,6 +529,29 @@ def _touch_stamp(env_dir: Path) -> None:
         pass
 
 
+def _open_in_use_lock(env_dir: Path) -> int:
+    return os.open(env_dir.with_name(f"{env_dir.name}.in-use.lock"), os.O_RDONLY | os.O_CREAT, 0o644)
+
+
+def _keep_env_until_this_process_ends(env_dir: Path) -> None:
+    import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX cache locking only.
+
+    try:
+        env_dir.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fcntl.flock(_clear_of_standard_streams(_open_in_use_lock(env_dir)), fcntl.LOCK_SH)
+    except OSError:
+        pass
+
+
+def _clear_of_standard_streams(opened: int) -> int:
+    import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX cache locking only.
+
+    try:
+        return fcntl.fcntl(opened, fcntl.F_DUPFD, _FIRST_FREE_DESCRIPTOR)
+    finally:
+        os.close(opened)
+
+
 def _sibling_uv(uvx: str) -> Path | None:
     candidate = Path(uvx).with_name("uv")
     return candidate if candidate.is_file() and os.access(candidate, os.X_OK) else None
@@ -390,7 +567,6 @@ def _provision_env(
     try:
         return _install_env(uv, env_dir, selected_bundle, python_version, environment)
     except OSError, subprocess.SubprocessError:
-        shutil.rmtree(env_dir, ignore_errors=True)
         return None
 
 
@@ -410,42 +586,59 @@ def _install_env(
         if (existing := _verified_cached_executable(env_dir, selected_bundle, python_version)) is not None:
             return existing
         shutil.rmtree(env_dir, ignore_errors=True)
-        subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed uv argv; no consumer shell.
-            (str(uv), "venv", "--no-config", "--python", python_version, "--clear", str(env_dir)),
-            env=environment,
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-        )
-        subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed uv argv; no consumer shell.
-            (
-                str(uv),
-                "pip",
-                "install",
-                "--no-config",
-                "--python",
-                str(env_dir / "bin" / "python"),
-                f"code-standards=={selected_bundle}",
-            ),
-            env=environment,
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-        )
-        executable = env_dir / "bin" / "code-standards"
-        if (
-            executable.is_symlink()
-            or not executable.is_file()
-            or not os.access(executable, os.X_OK)
-            or not _has_pinned_dist_info(env_dir, selected_bundle)
-        ):
+        try:
+            executable = _build_env(uv, env_dir, selected_bundle, python_version, environment)
+        except OSError, subprocess.SubprocessError:
             shutil.rmtree(env_dir, ignore_errors=True)
-            return None
-        _write_stamp(env_dir, selected_bundle, python_version)
-        _prune_old_envs(cache_root, env_dir)
+            raise
+        if executable is None:
+            shutil.rmtree(env_dir, ignore_errors=True)
+        else:
+            _prune_old_envs(cache_root, env_dir)
         return executable
+
+
+def _build_env(
+    uv: Path,
+    env_dir: Path,
+    selected_bundle: str,
+    python_version: str,
+    environment: Mapping[str, str],
+) -> Path | None:
+    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed uv argv; no consumer shell.
+        (str(uv), "venv", "--no-config", "--python", python_version, "--clear", str(env_dir)),
+        env=environment,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        shell=False,
+    )
+    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed uv argv; no consumer shell.
+        (
+            str(uv),
+            "pip",
+            "install",
+            "--no-config",
+            "--python",
+            str(env_dir / "bin" / "python"),
+            f"code-standards=={selected_bundle}",
+        ),
+        env=environment,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        shell=False,
+    )
+    executable = env_dir / "bin" / "code-standards"
+    if (
+        executable.is_symlink()
+        or not executable.is_file()
+        or not os.access(executable, os.X_OK)
+        or not _has_pinned_dist_info(env_dir, selected_bundle)
+    ):
+        return None
+    _write_stamp(env_dir, selected_bundle, python_version)
+    return executable
 
 
 def _write_stamp(env_dir: Path, selected_bundle: str, python_version: str) -> None:
@@ -497,9 +690,10 @@ def _remove_unlocked_env(cache_root: Path, entry: Path) -> None:
     import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX cache pruning only.
 
     lock_path = cache_root / f"{entry.name}.lock"
-    with lock_path.open("a+", encoding="utf-8") as handle:
+    with lock_path.open("a+", encoding="utf-8") as install, os.fdopen(_open_in_use_lock(entry)) as in_use:
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(install, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(in_use, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
         shutil.rmtree(entry, ignore_errors=True)
@@ -518,12 +712,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stderr.write(f"code-standards bootstrap: {exc}\n")
         return 2
     except QueueFullError as exc:
+        kept = " Within an hour, the time it waited still counts." if exc.wait_is_kept else ""
         sys.stderr.write(
-            f"Not checked: the check queue was full, so your code was not judged. Run the same command again. ({exc})\n"
+            "Not checked: the check queue was full, so your code was not judged. "
+            f"Run the same command again.{kept} ({exc})\n"
         )
         return _QUEUE_FULL_EXIT
     except MissingToolsError as exc:
         sys.stderr.write(str(exc))
         return _MISSING_TOOLS_EXIT
+    except EditedFilesError as exc:
+        sys.stderr.write(str(exc))
+        return _REFUSED_INPUT_EXIT
     except KeyboardInterrupt:
         return 130

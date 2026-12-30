@@ -232,8 +232,17 @@ def test_skips_sql_that_is_not_fully_reconstructable(source: str) -> None:
         "SELECT DISTINCT id FROM task ORDER BY created_at DESC LIMIT 20",
         "SELECT created_at, count(*) FROM task GROUP BY created_at ORDER BY created_at DESC LIMIT 20",
         "SELECT id FROM task ORDER BY created_at DESC FETCH FIRST 5 ROWS WITH TIES",
+        "SELECT id FROM (SELECT id FROM task ORDER BY created_at DESC LIMIT {limit:UInt32} WITH TIES) ORDER BY id",
+        "SELECT id FROM task ORDER BY created_at DESC LIMIT %(limit)s WITH TIES",
     ],
-    ids=["unbounded", "distinct", "grouped", "fetch-with-ties"],
+    ids=[
+        "unbounded",
+        "distinct",
+        "grouped",
+        "fetch-with-ties",
+        "clickhouse-limit-with-ties",
+        "clickhouse-bound-limit-with-ties",
+    ],
 )
 def test_skips_queries_without_a_stable_bounded_row_selection_contract(query: str) -> None:
     assert _check(f"QUERY = {query!r}\n") == []
@@ -249,6 +258,21 @@ def test_skips_queries_without_a_stable_bounded_row_selection_contract(query: st
     ids=["volatile-function", "ordinal-constant", "null-constant"],
 )
 def test_rejects_pseudo_tiebreakers(query: str) -> None:
+    assert len(_check(f"QUERY = {query!r}\n")) == 1
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT id FROM (SELECT id FROM task ORDER BY created_at LIMIT 5) ORDER BY id LIMIT 3 WITH TIES",
+        "SELECT id FROM task ORDER BY created_at LIMIT 5 UNION ALL SELECT id FROM job ORDER BY id LIMIT 3 WITH TIES",
+        "SELECT id FROM task ORDER BY created_at LIMIT 10, 20 WITH TIES",
+        "SELECT id FROM task ORDER BY created_at LIMIT 10,20 WITH TIES",
+        "SELECT id FROM task ORDER BY created_at LIMIT 20 OFFSET 10 WITH TIES",
+    ],
+    ids=["outer-query", "later-union-branch", "offset", "unspaced-offset", "offset-keyword"],
+)
+def test_with_ties_does_not_excuse_an_unstable_boundary_elsewhere(query: str) -> None:
     assert len(_check(f"QUERY = {query!r}\n")) == 1
 
 
@@ -549,28 +573,24 @@ def test_accepts_composed_tuple_seek() -> None:
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    ("before", "after"),
-    [
-        pytest.param("if after:", 'if after and "|" not in after:', id="legacy-only"),
-        pytest.param("Bookmark.parse(after)", "Bookmark.parse(window_end)", id="independent-window"),
-        pytest.param("ORDER BY created_at DESC, id DESC LIMIT %s", "ORDER BY created_at DESC, id DESC", id="unbounded"),
-        pytest.param("created_at DESC, id DESC", "updated_at DESC, id DESC", id="different-leading-column"),
-        pytest.param("filters=condition", "filters=dynamic_filter", id="unresolved-format"),
-        pytest.param("filters=condition", "filters=SQL('WHERE account_id = %s')", id="unused-fragment"),
-        pytest.param("after, size):", "after, size, PAGE):", id="shadowed-template"),
-        pytest.param("from psycopg.sql import SQL", "from app.other import SQL", id="shadowed-constructor"),
-        pytest.param("Bookmark(items[-1].created_at)", "Bookmark(other[-1].created_at)", id="different-rows"),
-        pytest.param("continuation=continuation", "continuation=external_token", id="unreturned-token"),
-        pytest.param(
-            "Bookmark(items[-1].created_at)", "Bookmark(items[-1].created_at, items[-1].id)", id="tuple-token"
-        ),
-        pytest.param("(*values, size + 1)", "(other, *values, size + 1)", id="wrong-bind-position"),
-    ],
-)
-def test_skips_composed_sql_without_a_proven_scalar_continuation(before: str, after: str) -> None:
-    assert before in _COMPOSED_PAGE
-    assert _check(_COMPOSED_PAGE.replace(before, after)) == []
+def test_skips_composed_sql_without_a_proven_scalar_continuation(subtests: pytest.Subtests) -> None:
+    for case, before, after in [
+        ("legacy-only", "if after:", 'if after and "|" not in after:'),
+        ("independent-window", "Bookmark.parse(after)", "Bookmark.parse(window_end)"),
+        ("unbounded", "ORDER BY created_at DESC, id DESC LIMIT %s", "ORDER BY created_at DESC, id DESC"),
+        ("different-leading-column", "created_at DESC, id DESC", "updated_at DESC, id DESC"),
+        ("unresolved-format", "filters=condition", "filters=dynamic_filter"),
+        ("unused-fragment", "filters=condition", "filters=SQL('WHERE account_id = %s')"),
+        ("shadowed-template", "after, size):", "after, size, PAGE):"),
+        ("shadowed-constructor", "from psycopg.sql import SQL", "from app.other import SQL"),
+        ("different-rows", "Bookmark(items[-1].created_at)", "Bookmark(other[-1].created_at)"),
+        ("unreturned-token", "continuation=continuation", "continuation=external_token"),
+        ("tuple-token", "Bookmark(items[-1].created_at)", "Bookmark(items[-1].created_at, items[-1].id)"),
+        ("wrong-bind-position", "(*values, size + 1)", "(other, *values, size + 1)"),
+    ]:
+        with subtests.test(case):
+            assert before in _COMPOSED_PAGE
+            assert _check(_COMPOSED_PAGE.replace(before, after)) == []
 
 
 def test_suppresses_composed_cursor_at_the_predicate_line() -> None:

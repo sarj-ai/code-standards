@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.autofix import fix_source
@@ -27,10 +26,6 @@ def _findings(tmp_path: Path, source: str) -> list[str]:
     path = tmp_path / "main.tf"
     path.write_text(source)
     return [item.message for item in analyze([_RULE], [path])]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RedundantDependsOn, analyze)
 
 
 def test_reports_each_implied_entry_including_template_references(tmp_path: Path) -> None:

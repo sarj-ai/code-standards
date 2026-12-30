@@ -1,19 +1,22 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from functools import lru_cache
 import hashlib
-from itertools import batched
+from itertools import batched, pairwise
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed-argument git queries are required repository inputs.
+import sys
 import tomllib
-from typing import Final
+from typing import Final, NamedTuple, override
 
 import yaml
 
@@ -24,6 +27,7 @@ from sarj_standards.libs.yaml_boundary import parse_yaml
 
 
 _COMMIT_MESSAGE_BATCH_SIZE = 128
+MAX_EXTRA_TEXT_BYTES: Final = 4 * 1024 * 1024
 _PYPROJECT_VERSION_SCAN_CHARS = 2_000
 
 
@@ -61,6 +65,15 @@ _MANAGED_ROOT_CONFIGS: Final = (
     ("pyright.strict.json", "pyright.strict.json"),
     (".basedpyright-strict.json", "basedpyright.strict.json"),
 )
+
+
+class _RuleKey(NamedTuple):
+    family: str
+    rule: str
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.family}/{self.rule}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,15 +193,19 @@ def check(
     commits: str | None = None,
     policy_root: Path | None = None,
     private_refs_path: Path | None = None,
+    text_files: Sequence[Path] = (),
 ) -> list[Finding]:
     if policy_root is not None and policy_root.resolve() != root.resolve() and selected != frozenset({"private-refs"}):
         msg = "a separate policy root is restricted to the private-refs check"
+        raise ValueError(msg)
+    if text_files and selected != frozenset({"private-refs"}):
+        msg = "extra text files are restricted to the private-refs check"
         raise ValueError(msg)
     policy = load_policy(policy_root or root, private_refs_path=private_refs_path)
     checks = {
         "ci-history": lambda: check_ci_history(root),
         "file-conventions": lambda: check_file_conventions(root, policy),
-        "private-refs": lambda: check_private_refs(root, policy, commits=commits),
+        "private-refs": lambda: check_private_refs(root, policy, commits=commits, text_files=text_files),
         "versions": lambda: check_versions(root, policy),
     }
     unknown = selected.difference(checks)
@@ -203,7 +220,13 @@ def check(
     return sorted(findings, key=lambda item: (item.check, item.where, item.message))
 
 
-def check_private_refs(root: Path, policy: RepositoryPolicy, *, commits: str | None) -> list[Finding]:
+def check_private_refs(
+    root: Path,
+    policy: RepositoryPolicy,
+    *,
+    commits: str | None,
+    text_files: Sequence[Path] = (),
+) -> list[Finding]:
     if not any((policy.distinctive, policy.contextual)):
         msg = "private-reference policy is unavailable"
         raise ValueError(msg)
@@ -222,7 +245,44 @@ def check_private_refs(root: Path, policy: RepositoryPolicy, *, commits: str | N
             findings.append(Finding("private-refs", commits, "commit range does not resolve; fetch full history"))
         else:
             findings.extend(_commit_findings(root, revisions.stdout.splitlines(), policy, broad, scoped))
+    for text_path in text_files:
+        text = _read_extra_text(text_path)
+        label = text_path.name or "text-file"
+        findings.extend(_private_text_findings(label, text, broad, scoped))
+        if "\0" in text:
+            findings.extend(_private_text_findings(label, text.replace("\0", ""), broad, scoped))
     return list(dict.fromkeys(findings))
+
+
+def _read_extra_text(path: Path) -> str:
+    label = path.name or "text-file"
+    try:
+        before = path.lstat()
+    except OSError as exc:
+        msg = f"cannot read text file {label}: {exc.strerror or exc}"
+        raise ValueError(msg) from exc
+    if path.is_symlink() or path.is_junction() or not stat.S_ISREG(before.st_mode):
+        msg = f"text file {label} must be a regular file"
+        raise ValueError(msg)
+    if before.st_size > MAX_EXTRA_TEXT_BYTES:
+        msg = f"text file {label} exceeds {MAX_EXTRA_TEXT_BYTES} bytes"
+        raise ValueError(msg)
+    flags = os.O_RDONLY | ((os.O_NOFOLLOW | os.O_NONBLOCK) if sys.platform != "win32" else 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        msg = f"cannot open text file {label}: {exc.strerror or exc}"
+        raise ValueError(msg) from exc
+    with os.fdopen(descriptor, "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
+            msg = f"text file {label} changed while opening"
+            raise ValueError(msg)
+        raw = stream.read(MAX_EXTRA_TEXT_BYTES + 1)
+    if len(raw) > MAX_EXTRA_TEXT_BYTES:
+        msg = f"text file {label} exceeds {MAX_EXTRA_TEXT_BYTES} bytes"
+        raise ValueError(msg)
+    return raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _commit_findings(
@@ -414,7 +474,26 @@ def check_file_conventions(root: Path, policy: RepositoryPolicy) -> list[Finding
         findings.extend(_check_rule_family(root, family))
     findings.extend(_check_config_copies(root, tracked, policy.canonical_config_dir))
     findings.extend(_check_config_references(root, tracked, policy))
+    findings.extend(_check_calibration_tasks(root, policy.canonical_config_dir))
     return findings
+
+
+def _check_calibration_tasks(root: Path, config_dir: str) -> list[Finding]:
+    relative = f"{config_dir}/rule-calibration-campaign.v1.json"
+    if not (root / relative).is_file():
+        return []
+    tasks = _rule_keys(root / relative, "tasks", "ruleId")
+    rules = _rule_keys(root / config_dir / "rule-inventory.v1.json", "rules", "id")
+    messages = [f"{task} must come before {previous}" for previous, task in pairwise(tasks) if task < previous]
+    messages += [f"{task} has more than one task" for task, count in Counter(tasks).items() if count > 1]
+    messages += [f"{rule} has no task" for rule in sorted(set(rules) - set(tasks))]
+    messages += [f"{task} is not a live rule" for task in sorted(set(tasks) - set(rules))]
+    return [Finding("file-conventions", relative, message) for message in messages]
+
+
+def _rule_keys(path: Path, field: str, name: str) -> list[_RuleKey]:
+    entries = [as_table(entry) for entry in list_field(as_table(parse_json(_read_text(path) or "{}")), field)]
+    return [_RuleKey(str(entry.get("family", "")), str(entry.get(name, ""))) for entry in entries]
 
 
 def check_versions(root: Path, policy: RepositoryPolicy) -> list[Finding]:

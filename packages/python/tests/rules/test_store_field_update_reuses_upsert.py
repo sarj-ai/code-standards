@@ -2,9 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.store_field_update_reuses_upsert import StoreFieldUpdateReusesUpsert
 
 
@@ -110,10 +108,6 @@ def test_generated_and_test_modules_are_excluded() -> None:
     source = _source("UPDATE users SET name = %s WHERE id = %s")
     assert _check("# @generated\n" + source) == []
     assert StoreFieldUpdateReusesUpsert().check(Path("tests/test_user_store.py"), source) == []
-
-
-def test_native_examples() -> None:
-    verify_native_rule(StoreFieldUpdateReusesUpsert, analyze)
 
 
 def test_quoted_case_sensitive_tables_do_not_collapse() -> None:
@@ -228,8 +222,14 @@ def test_keyword_params_and_list_bindings_are_supported() -> None:
     assert len(_check(source)) == 1
 
 
-@pytest.mark.parametrize("method", ["upsert", "set_name"])
-@pytest.mark.parametrize("guard", ["if allowed():", "try:", "for attempt in attempts:", "while allowed():"])
+@pytest.mark.parametrize(
+    ("guard", "method"),
+    [
+        (guard, method)
+        for guard in ["if allowed():", "try:", "for attempt in attempts:", "while allowed():"]
+        for method in ["upsert", "set_name"]
+    ],
+)
 def test_python_guarded_writes_have_distinct_contracts(method: str, guard: str) -> None:
     source = _source("UPDATE users SET name = %s WHERE id = %s")
     lines = source.splitlines()
@@ -476,7 +476,9 @@ def test_upsert_can_delegate_to_direct_class_helper() -> None:
 
 def test_name_upsert_does_not_prove_its_duplicate_policy() -> None:
     source = _FANOUT_BASE.replace(" ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name", "")
-    assert len(StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)) == 1
+    setter, upsert = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)
+    assert (setter.line, upsert.line) == (7, 5)
+    assert upsert.message.startswith("`upsert` only inserts into `item`")
 
 
 def test_abstract_setter_policy_uses_actual_abstract_decorator() -> None:
@@ -630,3 +632,251 @@ def test_precise_ordinary_field_owner_takes_precedence() -> None:
     )
     [finding] = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)
     assert "repeats fields" in finding.message
+
+
+_SETTERS = """from psycopg import AsyncConnection
+class ItemStore:
+    def __init__(self, connection: AsyncConnection):
+        self.connection = connection
+    async def set_name(self, item_id, name):
+        await self.connection.execute('UPDATE item SET name = %s WHERE id = %s', (name, item_id))
+    async def set_policy(self, item_id, policy):
+        await self.connection.execute('UPDATE item SET policy = %s WHERE id = %s', (policy, item_id))
+"""
+_SET_POLICY = "'UPDATE item SET policy = %s WHERE id = %s', (policy, item_id)"
+_POLICY_CALL = f"        await self.connection.execute({_SET_POLICY})\n"
+
+
+def test_field_setters_without_an_upsert_have_one_class_finding() -> None:
+    [finding] = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, _SETTERS)
+    assert (finding.line, finding.severity.value) == (2, "warning")
+    assert "`item` through 2 field setters (`set_name`, `set_policy`)" in finding.message
+    assert "missing row instead of inserting" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("original", "replacement"),
+    [
+        pytest.param("set_policy", "update_policy", id="update-name"),
+        pytest.param("SET policy = %s", "SET policy = %s, updated_at = NOW()", id="timestamp"),
+        pytest.param("SET policy = %s", "SET policy = %s, limit_count = %s", id="grouped-fields"),
+        pytest.param(
+            _POLICY_CALL,
+            "        value = policy.value if policy is not None else None\n"
+            "        async with self.connection.cursor() as cursor:\n"
+            "            await cursor.execute(t'UPDATE item SET policy = {value} WHERE id = {item_id} RETURNING id')\n"
+            "            if await cursor.fetchone() is None:\n"
+            "                raise LookupError(item_id)\n",
+            id="template-with-missing-row-error",
+        ),
+        pytest.param(_POLICY_CALL, _POLICY_CALL + "        await self.connection.commit()\n", id="commit"),
+    ],
+)
+def test_plain_field_setter_spellings_are_counted(original: str, replacement: str) -> None:
+    source = _SETTERS.replace(original, replacement)
+    assert source != _SETTERS
+    assert len(StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)) == 1
+
+
+_DOMAIN_WRITES = (
+    ("set_policy", "revoke_policy", "domain-verb"),
+    ("SET policy = %s", "SET policy = NULL", "fixed-value"),
+    ("SET policy = %s", "SET policy = policy + %s", "counter"),
+    ("SET policy = %s", "SET policy = COALESCE(%s, policy)", "partial-value"),
+    ("SET policy = %s", "SET status = %s", "status"),
+    ("SET policy = %s", "SET sync_state = %s", "named-state"),
+    ("SET policy = %s", "SET name = %s", "same-field"),
+    ("item SET policy", "other SET policy", "different-table"),
+    ("policy = %s WHERE id = %s", "policy = %s WHERE email = %s", "different-key"),
+    ("policy = %s WHERE id = %s", "policy = %s WHERE id = %s AND deleted_at IS NULL", "row-guard"),
+    ("policy = %s WHERE id = %s", "policy = %s WHERE id = ANY(%s)", "bulk"),
+    ("    async def set_policy", "    @authorize\n    async def set_policy", "authorization"),
+    (
+        _POLICY_CALL,
+        "        if not allowed(policy):\n            raise ValueError(policy)\n" + _POLICY_CALL,
+        "checked-before-write",
+    ),
+    (_POLICY_CALL, _POLICY_CALL + "        await self.audit.record('policy', item_id)\n", "audited"),
+    (
+        _POLICY_CALL,
+        f"        return allowed(policy) and await self.connection.execute({_SET_POLICY})\n",
+        "short-circuit",
+    ),
+    (
+        _POLICY_CALL,
+        _POLICY_CALL + _POLICY_CALL.replace("policy", "name"),
+        "second-write",
+    ),
+)
+
+
+def test_domain_writes_do_not_count_as_field_setters(subtests: pytest.Subtests) -> None:
+    for original, replacement, label in _DOMAIN_WRITES:
+        with subtests.test(label):
+            source = _SETTERS.replace(original, replacement)
+            assert source != _SETTERS
+            assert StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source) == []
+
+
+@pytest.mark.parametrize("column", ["updated_at", "version"])
+def test_shared_revision_predicates_are_compare_and_set_writes(column: str) -> None:
+    source = _SETTERS.replace("WHERE id = %s", f"WHERE id = %s AND {column} = %s")
+    assert StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source) == []
+
+
+def test_shared_tenant_scope_still_counts() -> None:
+    source = _SETTERS.replace("WHERE id = %s", "WHERE organization_id = %s AND id = %s")
+    assert len(StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)) == 1
+
+
+def test_per_field_reads_are_not_reported() -> None:
+    source = (
+        _SETTERS.replace("set_", "get_")
+        .replace("UPDATE item SET name = %s", "SELECT name FROM item")
+        .replace("UPDATE item SET policy = %s", "SELECT policy FROM item")
+        .replace("(name, item_id))", "(item_id,))")
+        .replace("(policy, item_id))", "(item_id,))")
+    )
+    assert "SELECT policy FROM item WHERE id = %s', (item_id,)" in source
+    assert StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source) == []
+
+
+def test_method_findings_replace_the_class_finding() -> None:
+    upsert = """    async def upsert(self, item):
+        await self.connection.execute('INSERT INTO item(id, name) VALUES (%s, %s) ON CONFLICT(id) DO UPDATE SET name = EXCLUDED.name', (item.id, item.name))
+"""
+    findings = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, _SETTERS + upsert)
+    assert [finding.line for finding in findings] == [5, 7]
+
+
+_INSERT_ONLY = """from contextlib import suppress
+from psycopg import AsyncConnection, AsyncCursor
+from psycopg.errors import UniqueViolation
+class ItemStore:
+    def __init__(self, connection: AsyncConnection):
+        self.connection = connection
+    async def upsert(self, item):
+        async with self.connection.cursor() as cursor:
+            await cursor.execute('INSERT INTO item (owner_id, name) VALUES (%s, %s)', (item.owner_id, item.name))
+"""
+_INSERT_CALL = "            await cursor.execute('INSERT INTO item (owner_id, name) VALUES (%s, %s)', (item.owner_id, item.name))\n"
+_LOCK_CALL = "            await cursor.execute('SELECT 1 FROM owner WHERE id = %s FOR SHARE', (item.owner_id,))\n"
+_DELETE_CALL = "            await cursor.execute('DELETE FROM item WHERE owner_id = %s', (item.owner_id,))\n"
+_UPDATE_CALL = (
+    "            await cursor.execute('UPDATE item SET name = %s WHERE owner_id = %s', (item.name, item.owner_id))\n"
+)
+_INSERT_HELPER = (
+    "            await self._insert(cursor, item)\n"
+    "    async def _insert(self, cursor: AsyncCursor, item):\n"
+    "            await cursor.execute('INSERT INTO item (owner_id, name) VALUES (%s, %s)', (item.owner_id, item.name))\n"
+)
+
+
+_INSERT_ONLY_SHAPES = (
+    ("", "", "direct"),
+    ("(%s, %s)', (item", "(%s, %s) RETURNING id', (item", "returning"),
+    (
+        "await cursor.execute('INSERT INTO item (owner_id, name) VALUES (%s, %s)', (item.owner_id, item.name))",
+        "await cursor.execute(t'INSERT INTO item (owner_id, name) VALUES ({item.owner_id}, {item.name}) RETURNING {FIELDS:q}')",
+        "shared-returned-columns",
+    ),
+    (
+        "(owner_id, name) VALUES (%s, %s)",
+        "(owner_id, name) SELECT owner_id, name FROM draft WHERE id = %s",
+        "insert-select",
+    ),
+    (_INSERT_CALL, _INSERT_HELPER, "private-helper"),
+    (
+        _INSERT_CALL,
+        _LOCK_CALL + _INSERT_CALL,
+        "lock-before-insert",
+    ),
+)
+
+
+def test_upsert_that_only_inserts_is_reported(subtests: pytest.Subtests) -> None:
+    for original, replacement, label in _INSERT_ONLY_SHAPES:
+        with subtests.test(label):
+            source = _INSERT_ONLY.replace(original, replacement) if original else _INSERT_ONLY
+            assert (source != _INSERT_ONLY) == bool(original)
+            [finding] = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)
+            assert (finding.line, finding.severity.value) == (7, "warning")
+            assert "Name it `create`" in finding.message
+
+
+_UPSERTS_THAT_MAY_KEEP_OR_CHANGE_A_ROW = (
+    ("def upsert(", "def create(", "create-name"),
+    ("def upsert(", "def upserted(", "other-word"),
+    ("(%s, %s)', (item", "(%s, %s) ON CONFLICT (owner_id) DO UPDATE SET name = EXCLUDED.name', (item", "update"),
+    ("(%s, %s)', (item", "(%s, %s) ON CONFLICT DO NOTHING', (item", "keep-existing"),
+    ("(%s, %s)', (item", "(%s, %s) {conflict}'.format(conflict=policy), (item", "composed-clause"),
+    ("VALUES (%s, %s)", "SELECT %s, %s WHERE NOT EXISTS (SELECT 1 FROM item)", "guarded-insert"),
+    ("'INSERT INTO", "'WITH old AS (DELETE FROM item RETURNING id) INSERT INTO", "replace-in-cte"),
+    (
+        _INSERT_CALL,
+        _DELETE_CALL + _INSERT_CALL,
+        "replace",
+    ),
+    (
+        _INSERT_CALL,
+        _INSERT_CALL + _UPDATE_CALL,
+        "separate-update",
+    ),
+    (_INSERT_CALL, _INSERT_CALL + "            await cursor.execute(build_update(item))\n", "unknown-statement"),
+    (_INSERT_CALL, _INSERT_CALL + "            await save_name(cursor, item)\n", "cursor-handed-over"),
+    (
+        _INSERT_CALL,
+        _INSERT_CALL + "            await save_name(connection=cursor.connection)\n",
+        "connection-handed-over",
+    ),
+    (_INSERT_CALL, _INSERT_CALL + "            await self.items.update(item)\n", "other-store-writes"),
+    (
+        _INSERT_CALL,
+        _INSERT_CALL + "            items = self.items\n            await items.update(item)\n",
+        "aliased-store-writes",
+    ),
+    (_INSERT_CALL, _INSERT_CALL + "            await save_name(self.connection, item)\n", "own-connection-handed-over"),
+    (
+        _INSERT_CALL,
+        "            other = self.connection.cursor()\n" + _INSERT_CALL + "            await save_name(other, item)\n",
+        "assigned-cursor-handed-over",
+    ),
+    (_INSERT_CALL, _INSERT_CALL + "            await save_name(self, item)\n", "store-handed-over"),
+    (_INSERT_CALL, _INSERT_CALL + "            await self._inherited(item)\n", "inherited-helper"),
+    (
+        _INSERT_CALL,
+        _INSERT_CALL
+        + "            await self._rename(item)\n    @classmethod\n    async def _rename(cls, item):\n        await rename(item)\n",
+        "class-method-after-insert",
+    ),
+    (
+        _INSERT_CALL,
+        _INSERT_HELPER.replace("    async def _insert(self", "    @classmethod\n    async def _insert(self"),
+        "class-method",
+    ),
+    (
+        _INSERT_CALL,
+        "            try:\n    "
+        + _INSERT_CALL
+        + "            except UniqueViolation:\n                return await self.get(item)\n",
+        "handled-duplicate",
+    ),
+    (_INSERT_CALL, "            with suppress(UniqueViolation):\n    " + _INSERT_CALL, "suppressed-duplicate"),
+)
+
+
+def test_upsert_that_may_keep_or_change_a_row_is_not_reported(subtests: pytest.Subtests) -> None:
+    for original, replacement, label in _UPSERTS_THAT_MAY_KEEP_OR_CHANGE_A_ROW:
+        with subtests.test(label):
+            source = _INSERT_ONLY.replace(original, replacement)
+            assert source != _INSERT_ONLY
+            assert StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source) == []
+
+
+def test_only_the_inner_insert_only_upsert_is_reported() -> None:
+    source = _INSERT_ONLY.replace("def upsert(self, item)", "def upsert_many(self, item)") + (
+        "    async def upsert(self, item):\n        return await self.upsert_many(item)\n"
+    )
+    [finding] = StoreFieldUpdateReusesUpsert().check(_FANOUT_PATH, source)
+    assert finding.line == 7
+    assert "Name it `create_many`" in finding.message

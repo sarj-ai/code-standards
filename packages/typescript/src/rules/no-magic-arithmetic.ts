@@ -13,22 +13,56 @@ const SUMMARY = "Name nontrivial numeric factors and timing limits.";
 const TRIVIAL: ReadonlySet<number> = new Set([-2, -1, 0, 1, 2]);
 const NAMED_CONSTANT = /^_?[A-Z][A-Z0-9_]*$/u;
 const TIMER_NAMES: ReadonlySet<string> = new Set(["setTimeout", "setInterval"]);
+const MILLISECONDS_PER_DAY = 86_400_000;
 
-function timingExpression(expression: Node, source: Readonly<SourceCode>): boolean {
+function timingExpression(expression: Node, factor: number, source: Readonly<SourceCode>): boolean {
   let value = expression;
   let parent = parentOf(value);
-  while (parent !== null && multiplication(parent)) {
+  let conditional = false;
+  while (parent !== null) {
+    if (parent.type === "ConditionalExpression") {
+      if (parent.test === value) return false;
+      conditional = true;
+    } else if (!multiplication(parent)) break;
     value = outerExpression(parent);
     parent = parentOf(value);
   }
-  if (parent?.type === "CallExpression") return timerDelay(parent, source) === value;
+  if (parent?.type === "CallExpression") {
+    if (conditional && parent.arguments[0]?.type === "SpreadElement") return false;
+    return timerDelay(parent, source) === value;
+  }
+  if (conditional || parent?.type !== "BinaryExpression") return false;
+  if (factor === MILLISECONDS_PER_DAY && dayConversion(expression, value, parent, source)) return true;
   if (value.type !== "BinaryExpression" ||
     !(multiplication(unwrapExpression(value.left)) || multiplication(unwrapExpression(value.right))) ||
-    parent?.type !== "BinaryExpression" || (parent.operator !== "+" && parent.operator !== "-")) return false;
+    (parent.operator !== "+" && parent.operator !== "-")) return false;
   const timestamp = outerExpression(parent);
   const date = parentOf(timestamp);
   return date?.type === "NewExpression" && date.arguments[0] === timestamp &&
     date.callee.type === "Identifier" && date.callee.name === "Date" && !hasLocalValueBinding(source, date.callee);
+}
+
+function dayConversion(expression: Node, value: Node, parent: Extract<Node, { type: "BinaryExpression" }>, source: Readonly<SourceCode>): boolean {
+  if (parent.operator === "/" && parent.right === expression) {
+    const elapsed = unwrapExpression(parent.left);
+    return elapsed.type === "BinaryExpression" && elapsed.operator === "-" &&
+      timestampCall(elapsed.left, source) && timestampCall(elapsed.right, source);
+  }
+  if (parent.operator !== "+" && parent.operator !== "-") return false;
+  if (parent.right === value) return timestampCall(parent.left, source);
+  return parent.operator === "+" && timestampCall(parent.right, source);
+}
+
+function timestampCall(input: Node, source: Readonly<SourceCode>): boolean {
+  const call = unwrapExpression(input);
+  if (call.type !== "CallExpression" || call.optional) return false;
+  const callee = unwrapExpression(call.callee);
+  if (callee.type !== "MemberExpression" || callee.optional) return false;
+  const owner = unwrapExpression(callee.object);
+  if (owner.type !== "Identifier" || owner.name !== "Date" || hasLocalValueBinding(source, owner)) return false;
+  const method = getPropertyName(callee);
+  return method === "now" && call.arguments.length === 0 ||
+    method === "parse" && call.arguments.length === 1 && call.arguments[0]?.type !== "SpreadElement";
 }
 
 function multiplication(node: Node | null) {
@@ -42,11 +76,10 @@ function timerDelay(call: ESTree.CallExpression, source: Readonly<SourceCode>): 
     const index = timerArgument(callee, source);
     return index === undefined ? undefined : call.arguments[index];
   }
-  if (callee.type !== "MemberExpression" || callee.optional || callee.object.type !== "Identifier" ||
-    hasLocalValueBinding(source, callee.object)) return undefined;
+  if (callee.type !== "MemberExpression" || callee.optional) return undefined;
   const method = getPropertyName(callee);
-  if (callee.object.name === "AbortSignal" && method === "timeout") return call.arguments[0];
-  if (callee.object.name === "globalThis" && method !== null && TIMER_NAMES.has(method)) return call.arguments[1];
+  if (method === "timeout" && isAbortSignalConstructor(callee.object, source)) return call.arguments[0];
+  if (method !== null && TIMER_NAMES.has(method) && isGlobalThis(callee.object, source)) return call.arguments[1];
   return undefined;
 }
 
@@ -61,6 +94,17 @@ function timerArgument(callee: Extract<Node, { type: "Identifier" }>, source: Re
   if (declaration.source.value === "node:timers/promises" || declaration.source.value === "timers/promises") return 0;
   if (declaration.source.value === "node:timers" || declaration.source.value === "timers") return 1;
   return undefined;
+}
+
+function isAbortSignalConstructor(input: Node, source: Readonly<SourceCode>): boolean {
+  const owner = unwrapExpression(input);
+  if (owner.type === "Identifier") return owner.name === "AbortSignal" && !hasLocalValueBinding(source, owner);
+  return owner.type === "MemberExpression" && !owner.optional && getPropertyName(owner) === "AbortSignal" &&
+    isGlobalThis(unwrapExpression(owner.object), source);
+}
+
+function isGlobalThis(node: Node, source: Readonly<SourceCode>): boolean {
+  return node.type === "Identifier" && node.name === "globalThis" && !hasLocalValueBinding(source, node);
 }
 
 function runtimeUse(expression: Node): boolean {
@@ -110,7 +154,7 @@ export default defineRule({
         let expression = outerExpression(node);
         const unary = parentOf(expression);
         if (unary?.type === "UnaryExpression" && (unary.operator === "+" || unary.operator === "-")) expression = outerExpression(unary);
-        if (timingExpression(expression, context.sourceCode) && runtimeUse(expression)) {
+        if (timingExpression(expression, node.value, context.sourceCode) && runtimeUse(expression)) {
           context.report({ node: expression, messageId: "nameNumericFactor" });
         }
       },

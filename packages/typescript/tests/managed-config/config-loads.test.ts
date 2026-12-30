@@ -16,7 +16,7 @@ const MODULES = join(PACKAGE_DIR, "node_modules");
 const FILES: Readonly<Record<string, string>> = {
   "package.json": `${JSON.stringify({ name: "consumer", private: true, type: "module" })}\n`,
   "tsconfig.json": `${JSON.stringify({
-    compilerOptions: { strict: true, target: "es2024", module: "nodenext", noEmit: true, skipLibCheck: true, types: [] },
+    compilerOptions: { strict: true, target: "es2024", module: "nodenext", noEmit: true, skipLibCheck: true, types: ["node"] },
     include: ["src", "tests", "vite.config.ts"],
   })}\n`,
   "oxlint.config.mts": [
@@ -32,13 +32,13 @@ const FILES: Readonly<Record<string, string>> = {
     "",
   ].join("\n"),
   "src/sample.ts": [
-    "async function load(): Promise<number> {",
-    "  return 1;",
+    "async function load(item = 1): Promise<number> {",
+    "  return item;",
     "}",
     "",
     "export async function run(items: readonly number[]): Promise<number> {",
     "  let total = 0;",
-    "  for (const item of items) total += await load() + item;",
+    "  for (const item of items) total += await load(item);",
     "  load();",
     "  return total;",
     "}",
@@ -51,6 +51,15 @@ const FILES: Readonly<Record<string, string>> = {
     "",
     'export const count: number = "one";',
     "export enum Color { Red }",
+    "",
+  ].join("\n"),
+  "src/swapped-promise.ts": [
+    "export const swapped = new Promise<number>((reject, resolve) => {",
+    "  setTimeout(() => {",
+    "    reject(1);",
+    '    resolve(new Error("late"));',
+    "  }, 1);",
+    "});",
     "",
   ].join("\n"),
   "src/agreed-forms.ts": [
@@ -81,20 +90,108 @@ const FILES: Readonly<Record<string, string>> = {
     "  }",
     "}",
     "",
+    'export type Stage = "demo" | "live" | "poc";',
+    "",
+    "export function toStage(value: string): Stage | undefined {",
+    '  return value === "live" || value === "poc" || value === "demo" ? value : undefined;',
+    "}",
+    "",
+    "export function stageLabel(stage: Stage | undefined): string {",
+    "  switch (stage) {",
+    '    case "live":',
+    '      return "Live";',
+    '    case "demo":',
+    '    case "poc":',
+    "    case undefined:",
+    "    default:",
+    '      return "Not live";',
+    "  }",
+    "}",
+    "",
+    "export const late = new Promise<never>((_, reject) => {",
+    "  setTimeout(() => {",
+    '    reject(new Error("late"));',
+    "  }, 1);",
+    "});",
+    "",
+    "export async function settled(signal: AbortSignal): Promise<void> {",
+    "  await new Promise<void>((resolveSettled, rejectSettled) => {",
+    '    signal.addEventListener("abort", () => {',
+    "      resolveSettled();",
+    "    });",
+    "    setTimeout(() => {",
+    '      rejectSettled(new Error("still running"));',
+    "    }, 1);",
+    "  });",
+    "}",
+    "",
+    "export function writeFrame(output: Readonly<{ push: (chunk: string) => boolean }>, head: string, body: string): void {",
+    "  output.push(head);",
+    "  output.push(body);",
+    "}",
+    "",
+    "export function hintOf(element: Element): string | undefined {",
+    '  return element.getAttribute("data-hint") ?? undefined;',
+    "}",
+    "",
+    "export type Lookup = (name: string) => string | undefined;",
+    "",
+    "export const NO_LABELS: Lookup = () => undefined;",
+    "",
+    "export const PINNED = /^949babbbce0$/u;",
+    "",
+    "export const ARABIC_MARKS = /[ً-ْٰ]/gu;",
+    "",
+  ].join("\n"),
+  "tests/agreed-forms.node.test.ts": [
+    'import assert from "node:assert/strict";',
+    'import { afterEach, describe, it } from "node:test";',
+    "",
+    "const requests = new Set<string>();",
+    "afterEach(() => {",
+    "  assert.equal(requests.size, 0);",
+    "});",
+    "",
+    'describe("largest", () => {',
+    '  it("narrows a value it asserts", () => {',
+    "    const largest = [1, 2].find((value) => value > 1);",
+    "    assert.ok(largest !== undefined);",
+    "    assert.equal(largest.toFixed(0), \"2\");",
+    "  });",
+    "});",
+    "",
   ].join("\n"),
   "tests/agreed-forms.test.ts": [
     'import { expect, it, vi } from "vitest";',
+    "",
+    "declare const fc: {",
+    "  assert: (property: unknown) => void;",
+    "  property: (predicate: () => boolean) => unknown;",
+    "};",
     "",
     'it("returns a new response for each call", () => {',
     '  const load = vi.fn<() => Response>().mockImplementation(() => new Response("ok"));',
     "  expect(load()).not.toBe(load());",
     "});",
     "",
+    'it("orders ids by text", () => {',
+    '  const later = new Date(1).toISOString();',
+    "  expect(new Date(0).toISOString() < later).toBe(true);",
+    "});",
+    "",
+    'it("rejects a script URL", () => {',
+    '  expect(URL.parse("javascript:alert(1)")?.protocol).toBe("javascript:");',
+    "});",
+    "",
+    'it("accepts fast-check boolean properties without an explicit expect", () => {',
+    "  fc.assert(fc.property(() => true));",
+    "});",
+    "",
   ].join("\n"),
   "tests/sample.test.ts": [
     "export async function run(items: readonly number[], load: () => Promise<number>): Promise<number> {",
     "  let total = 0;",
-    "  for (const item of items) total += await load() + item;",
+    "  for (const item of items) total += await load(item);",
     "  return total;",
     "}",
     "",
@@ -106,8 +203,8 @@ const FILES: Readonly<Record<string, string>> = {
     "",
   ].join("\n"),
   "vite.config.ts": [
-    "async function load(): Promise<number> {",
-    "  return 1;",
+    "async function load(item = 1): Promise<number> {",
+    "  return item;",
     "}",
     "",
     "load();",
@@ -180,8 +277,8 @@ const FILES: Readonly<Record<string, string>> = {
   ].join("\n"),
   "src/promise-params.js": "export const value = Promise.resolve(1, 2).then();\n",
   "src/promise-params-valid.js": "export const value = Promise.resolve(1).then((result) => result);\n",
-  "src/modern-constructs.ts": "export const combined = Object.assign({}, { active: true });\nexport const power = Math.pow(2, 3);\nexport const number = parseInt(\"111110111\", 2);\nexport const object = new Object();\nexport const array = new Array(\"entry\");\nexport const population = 1000000;\nexport function update(parent: Element, child: Element, replacement: Element): void {\n  parent.appendChild(child);\n  parent.removeChild(child);\n  parent.replaceChild(replacement, child);\n}\n",
-  "src/modern-constructs-valid.ts": "export const combined = { ...{ active: true } };\nexport const power = 2 ** 3;\nexport const number = 0b1_1111_0111;\nexport const object = {};\nexport const array = [\"entry\"];\nexport const population = 1_000_000;\nexport function update(parent: Element, child: Element, replacement: Element): void {\n  parent.append(child);\n  child.remove();\n  child.replaceWith(replacement);\n}\n",
+  "src/modern-constructs.ts": "export const combined = Object.assign({}, { active: true });\nexport const power = Math.pow(2, 3);\nexport const number = parseInt(\"111110111\", 2);\nexport const object = new Object();\nexport const array = new Array(\"entry\");\nexport const population = 1000000;\nexport function update(parent: Element, child: Element, replacement: Element): void {\n  parent.appendChild(child);\n  parent.removeChild(child);\n  parent.replaceChild(replacement, child);\n}\nexport const digit = new RegExp(\"[0-9]\", \"u\");\nexport function sum(values: readonly number[]): number {\n  let total = 0;\n  for (const value of values) total = total + value;\n  return total;\n}\n",
+  "src/modern-constructs-valid.ts": "export const combined = { ...{ active: true } };\nexport const power = 2 ** 3;\nexport const number = 0b1_1111_0111;\nexport const object = {};\nexport const array = [\"entry\"];\nexport const population = 1_000_000;\nexport function update(parent: Element, child: Element, replacement: Element): void {\n  parent.append(child);\n  child.remove();\n  child.replaceWith(replacement);\n}\nexport const digit = /[0-9]/u;\nexport function sum(values: readonly number[]): number {\n  let total = 0;\n  for (const value of values) total += value;\n  return total;\n}\n",
   "src/new-upstream-rules.ts": "class Session { constructor(readonly id: string) {} }\nexport const session: Session = { id: \"guest\" };\nexport function run(input: string, verbose = false, options = { retries: 1 }) { return { input, verbose, options }; }\nexport function combine(enabled: boolean, overrides: Record<string, string>) { return { ...enabled && overrides }; }\n",
   "src/new-upstream-rules-valid.ts": "class Session { constructor(readonly id: string) {} }\nexport const session: Session = new Session(\"guest\");\nexport function run(input: string, { verbose = false, retries = 1 } = {}) { return { input, verbose, retries }; }\nexport function combine(enabled: boolean, overrides: Record<string, string>) { return { ...(enabled && overrides) }; }\n",
   "src/regexp-match.js": "export const match = \"abc\".match(/b/);\n",
@@ -218,10 +315,11 @@ interface Diagnostic {
   readonly code?: string;
   readonly message: string;
   readonly filename: string;
+  readonly severity: string;
 }
 
 let consumer = "";
-let codes: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+let severities: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map();
 let problems: readonly string[] = [];
 
 beforeAll(async () => {
@@ -249,12 +347,12 @@ beforeAll(async () => {
     throw new Error(`oxlint exited ${String(result.status)}\n${result.stderr}${result.stdout}`);
   }
   const { diagnostics } = JSON.parse(result.stdout) as { diagnostics: readonly Diagnostic[] };
-  const byFile = new Map<string, Set<string>>();
-  for (const { code, filename } of diagnostics) {
+  const byFile = new Map<string, Map<string, string>>();
+  for (const { code, filename, severity } of diagnostics) {
     if (code === undefined || code === "") continue;
-    byFile.set(filename, (byFile.get(filename) ?? new Set()).add(code));
+    byFile.set(filename, (byFile.get(filename) ?? new Map<string, string>()).set(code, severity));
   }
-  codes = byFile;
+  severities = byFile;
   problems = diagnostics.filter(({ code }) => code === undefined || code === "").map(({ message }) => message.split("\n")[0] ?? "");
 }, 120_000);
 
@@ -262,7 +360,8 @@ afterAll(async () => {
   await rm(consumer, { recursive: true, force: true });
 });
 
-const codesOf = (path: string): readonly string[] => [...(codes.get(path) ?? [])].toSorted();
+const codesOf = (path: string): readonly string[] => [...(severities.get(path)?.keys() ?? [])].toSorted();
+const errorsOf = (path: string): readonly string[] => codesOf(path).filter((code) => severities.get(path)?.get(code) === "error");
 
 describe("the managed Oxlint config in a consumer", () => {
   it("runs the newly available native and upstream rules without rejecting valid boundaries", () => {
@@ -274,19 +373,26 @@ describe("the managed Oxlint config in a consumer", () => {
     expect(codesOf("src/async-cleanup.ts")).not.toContain("unicorn-js(no-async-promise-finally)");
   });
 
-  it("runs native modern-construct warnings and accepts their alternatives", () => {
+  it("reports old constructs as errors and accepts their modern forms", () => {
     const expected = [
       "eslint(prefer-object-spread)",
       "eslint(prefer-exponentiation-operator)",
       "eslint(prefer-numeric-literals)",
       "eslint(no-object-constructor)",
       "unicorn(no-new-array)",
-      "unicorn(numeric-separators-style)",
-      "unicorn(prefer-dom-node-append)",
       "unicorn(prefer-dom-node-remove)",
       "unicorn(prefer-modern-dom-apis)",
+      "eslint(prefer-regex-literals)",
+      "eslint(operator-assignment)",
     ];
+    expect(errorsOf("src/modern-constructs.ts")).toEqual(expect.arrayContaining(expected));
+    expect(codesOf("src/modern-constructs-valid.ts").filter(code => expected.includes(code))).toEqual([]);
+  });
+
+  it("keeps ungrouped digits and appendChild as warnings", () => {
+    const expected = ["unicorn(numeric-separators-style)", "unicorn(prefer-dom-node-append)"];
     expect(codesOf("src/modern-constructs.ts")).toEqual(expect.arrayContaining(expected));
+    expect(errorsOf("src/modern-constructs.ts").filter(code => expected.includes(code))).toEqual([]);
     expect(codesOf("src/modern-constructs-valid.ts").filter(code => expected.includes(code))).toEqual([]);
   });
 
@@ -297,7 +403,7 @@ describe("the managed Oxlint config in a consumer", () => {
   it("runs native, JS plugin, @sarj and type-aware rules and the type check on source", () => {
     expect(codesOf("src/sample.ts")).toEqual(expect.arrayContaining([
       "@sarj(no-enum)",
-      "eslint(no-await-in-loop)",
+      "@sarj(no-independent-await-in-loop)",
       "eslint-js(no-restricted-syntax)",
       "typescript(TS2322)",
       "typescript(no-floating-promises)",
@@ -305,7 +411,7 @@ describe("the managed Oxlint config in a consumer", () => {
   });
 
   it("applies the test overrides", () => {
-    expect(codesOf("tests/sample.test.ts")).not.toContain("eslint(no-await-in-loop)");
+    expect(codesOf("tests/sample.test.ts")).not.toContain("@sarj(no-independent-await-in-loop)");
     expect(codesOf("tests/sample.bun.test.ts")).toContain("jest(prefer-to-be)");
   });
 
@@ -330,8 +436,12 @@ describe("the managed Oxlint config in a consumer", () => {
     expect(codesOf("dist/built.ts")).toEqual([]);
   });
 
-  it.each(["src/agreed-forms.ts", "tests/agreed-forms.test.ts"])("accepts the code its own rules and fixes recommend in %s", (path) => {
+  it.each(["src/agreed-forms.ts", "tests/agreed-forms.test.ts", "tests/agreed-forms.node.test.ts"])("accepts the code its own rules and fixes recommend in %s", (path) => {
     expect(codesOf(path)).toEqual([]);
+  });
+
+  it("reports a Promise constructor that names its arguments in the wrong order", () => {
+    expect(codesOf("src/swapped-promise.ts")).toContain("promise(param-names)");
   });
 
   it("preserves unresolved label adapters without blocking render-prop roles", () => {

@@ -171,6 +171,454 @@ def test_allows_generated_output_through_tmp_path_aliases():
     )
 
 
+@pytest.mark.parametrize(
+    ("write", "comparison"),
+    [
+        ("json.dumps(data, sort_keys=True) + '\\n'", "current.read_text() == SCHEMA.read_text()"),
+        ("encode(data)", "SCHEMA.read_text() == current.read_text()"),
+    ],
+)
+def test_allows_exact_generated_json_comparison(write: str, comparison: str) -> None:
+    assert (
+        check(f"""
+        import json
+        from json import dumps as encode
+        SCHEMA = Path(__file__).parent / 'schema.json'
+        async def test_document(client, tmp_path):
+            current = tmp_path / 'document.json'
+            data = (await client.get('/schema')).json()
+            current.write_text({write})
+            assert {comparison}, f'Copy {{current}} to {{SCHEMA}}'
+        """)
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    ("setup", "payload"),
+    [
+        ("", "response"),
+        ("", "response.json()"),
+        ("with service() as api:\n    document = model(api.fetch()).root", "document"),
+        ("with service() as api:\n    pass", "api.fetch()"),
+        (
+            "from contextlib import nullcontext\nwith nullcontext(response) as api:\n    document = api.json()",
+            "document",
+        ),
+        ("document: dict[str, object] = model(response.fetch()).body.data", "document"),
+    ],
+)
+def test_generated_json_runtime_inputs(setup: str, payload: str) -> None:
+    assert (
+        check(
+            "import json\nSCHEMA = Path('service.json')\n"
+            "def test_service(tmp_path, response):\n"
+            f"{textwrap.indent(setup, '    ')}\n"
+            "    current = tmp_path / 'golden/service.json'\n"
+            f"    current.write_text(json.dumps({payload}))\n"
+            "    assert current.read_text() == SCHEMA.read_text()\n"
+        )
+        == []
+    )
+
+
+def test_generated_json_async_await_and_multiple_artifacts() -> None:
+    assert (
+        check("""
+        import json
+        SCHEMA = Path('schema.json')
+        SERVICE = Path('service.json')
+        pytestmark = pytest.mark.parametrize(['mode', 'version'], [('v1', 1)])
+        def setup_module():
+            configured = True
+        @custom_marker(autouse=True)
+        def helper():
+            json.dumps = replacement
+        async def test_service(tmp_path, client):
+            response = await client.get('/manifest')
+            manifest = tmp_path / 'manifest.json'
+            manifest.write_text(json.dumps(response.json()))
+            assert manifest.read_text() == SERVICE.read_text()
+            data = await client.fetch_schema()
+            schema = tmp_path / 'schema.json'
+            schema.write_text(json.dumps(data))
+            assert schema.read_text() == SCHEMA.read_text()
+        """)
+        == []
+    )
+
+
+def test_generated_json_requires_the_tmp_path_fixture(subtests: pytest.Subtests) -> None:
+    for header in (
+        "def test_document(data, tmp_path=repo):",
+        "def test_document(data, *, tmp_path=repo):",
+        "tmp_path = repo\ndef test_document(data, tmp_path):",
+        "@pytest.mark.parametrize('tmp_path', [repo])\ndef test_document(data, tmp_path):",
+        "def test_document(data):",
+        "@pytest.mark.parametrize('data', [3])\ndef test_document(data, tmp_path):",
+        "pytestmark = pytest.mark.parametrize('tmp_path', [repo])\ndef test_document(data, tmp_path):",
+        "pytestmark = mark.parametrize(argnames='tmp_path', argvalues=[repo])\ndef test_document(data, tmp_path):",
+        "pytestmark = mark.parametrize(*(), argnames='tmp_path', argvalues=[repo])\ndef test_document(data, tmp_path):",
+        "@pytest.fixture(name='tmp_path')\ndef local(): return repo\ndef test_document(data, tmp_path):",
+        "json.dumps = replacement\ndef test_document(data, tmp_path):",
+        "Path.read_text = replacement\ndef test_document(data, tmp_path):",
+        "json.__dict__['dumps'] = replacement\ndef test_document(data, tmp_path):",
+        "vars(json)['dumps'] = replacement\ndef test_document(data, tmp_path):",
+        "setattr(json, 'dumps', replacement)\ndef test_document(data, tmp_path):",
+        "patch.object(json, 'dumps', replacement).start()\ndef test_document(data, tmp_path):",
+        "@pytest.fixture(autouse=True)\ndef setup():\n    json.dumps = replacement\ndef test_document(data, tmp_path):",
+        "@pytest.fixture(autouse=True)\ndef setup():\n    with patch.object(json, 'dumps', replacement):\n        yield\ndef test_document(data, tmp_path):",
+        "@pytest.fixture(autouse=True)\ndef setup(monkeypatch, tmp_path):\n    monkeypatch.chdir(tmp_path)\ndef test_document(data, tmp_path):",
+        "@pytest.fixture(autouse=flag)\ndef setup():\n    json.dumps = replacement\ndef test_document(data, tmp_path):",
+        "@pytest.fixture(**{'autouse': True})\ndef setup():\n    json.dumps = replacement\ndef test_document(data, tmp_path):",
+        "@pytest.fixture(**opts)\ndef local(): return repo\ndef test_document(data, tmp_path):",
+        "@pytest.fixture(name=target_name)\ndef local(): return repo\ndef test_document(data, tmp_path):",
+        "pytestmark = pytest.mark.parametrize(NAMES, [repo])\ndef test_document(data, tmp_path):",
+        "pytestmark = pytest.mark.parametrize([NAMES], [repo])\ndef test_document(data, tmp_path):",
+        "pytestmark = pytest.mark.parametrize([1], [repo])\ndef test_document(data, tmp_path):",
+        "pytestmark = pytest.mark.parametrize(**opts)\ndef test_document(data, tmp_path):",
+        "class _Setup:\n    json.dumps = replacement\ndef test_document(data, tmp_path):",
+        "class _Outer:\n    class _Inner:\n        json.dumps = replacement\ndef test_document(data, tmp_path):",
+        "@register(setattr(json, 'dumps', replacement))\ndef helper(): pass\ndef test_document(data, tmp_path):",
+        "@register(setattr(json, 'dumps', replacement))\nclass _Helper: pass\ndef test_document(data, tmp_path):",
+        "globals()['json'] = FakeJson\ndef test_document(data, tmp_path):",
+        "sys.modules['json'] = FakeJson\ndef test_document(data, tmp_path):",
+        "globals().update(json=FakeJson)\ndef test_document(data, tmp_path):",
+        "globals().__setitem__('json', FakeJson)\ndef test_document(data, tmp_path):",
+        "@pytest.fixture(autouse=True)\ndef setup():\n    global json\n    json = FakeJson\ndef test_document(data, tmp_path):",
+        "@pytest.fixture(autouse=True)\ndef setup():\n    globals()['json'] = FakeJson\ndef test_document(data, tmp_path):",
+        "def setup_module():\n    json.dumps = replacement\ndef test_document(data, tmp_path):",
+        "def setup_function():\n    json.dumps = replacement\ndef test_document(data, tmp_path):",
+        "def pytest_generate_tests(metafunc):\n    metafunc.parametrize('tmp_path', [repo])\ndef test_document(data, tmp_path):",
+    ):
+        with subtests.test(header=header):
+            [finding] = check(
+                "import json\nSCHEMA = Path('schema.json')\n"
+                f"{header}\n"
+                "    current = tmp_path / 'a.json'\n"
+                "    current.write_text(json.dumps(data))\n"
+                "    assert current.read_text() == SCHEMA.read_text()\n"
+            )
+            assert finding.code == "SARJ402"
+
+
+def test_generated_json_requires_an_independent_write(subtests: pytest.Subtests) -> None:
+    assign = "current = tmp_path / 'a.json'"
+    write = "current.write_text(json.dumps(data))"
+    for setup in (
+        f"current = other / 'a.json'\n{write}",
+        f"current = tmp_path / ''\n{write}",
+        f"current = tmp_path / '/a.json'\n{write}",
+        f"current = tmp_path / '../a.json'\n{write}",
+        f"current = tmp_path / r'sub\\a.json'\n{write}",
+        f"current = tmp_path / 'C:a.json'\n{write}",
+        f"current = tmp_path / child\n{write}",
+        f"tmp_path = repo\n{assign}\n{write}",
+        f"{assign}\ncurrent = repo / 'a.json'\n{write}",
+        f"{assign}\nfrom settings import current\n{write}",
+        f"{assign}\ndef change():\n    nonlocal data\n    data = 3\nchange()\n{write}",
+        f"{assign}\njson = replacement\n{write}",
+        f"mutate(data)\n{assign}\n{write}",
+        f"data.clear()\n{assign}\n{write}",
+        f"data.clear()\n{assign}\ncurrent.write_text(json.dumps(dict(data)))",
+        f"data.update({{'k': 1}})\n{assign}\ncurrent.write_text(json.dumps(dict(data)))",
+        f"data['k'] = 'fixed'\n{assign}\ncurrent.write_text(json.dumps(dict(data)))",
+        f"data.__setitem__('k', 'fixed')\n{assign}\ncurrent.write_text(json.dumps(dict(data)))",
+        f"data.__delitem__('k')\n{assign}\ncurrent.write_text(json.dumps(dict(data)))",
+        f"del data['k']\n{assign}\ncurrent.write_text(json.dumps(dict(data)))",
+        f"with nullcontext(3) as fixed:\n    pass\n{assign}\ncurrent.write_text(json.dumps(fixed))",
+        f"with nullcontext({{'fixed': True}}) as box:\n    doc = box.copy()\n{assign}\ncurrent.write_text(json.dumps(doc))",
+        f"with nullcontext(unknown) as box:\n    doc = box.copy()\n{assign}\ncurrent.write_text(json.dumps(doc))",
+        f"with nullcontext(enter_result=data) as box:\n    doc = box.copy()\n{assign}\ncurrent.write_text(json.dumps(doc))",
+        f"with open('schema.json') as handle:\n    doc = json.load(handle)\n{assign}\ncurrent.write_text(json.dumps(doc))",
+        f"with Path('schema.json').open() as handle:\n    doc = handle.read()\n{assign}\ncurrent.write_text(json.dumps(doc))",
+        f"with StringIO('{{}}') as buf:\n    doc = buf.getvalue()\n{assign}\ncurrent.write_text(json.dumps(doc))",
+        f"with io.BytesIO(b'{{}}') as buf:\n    doc = buf.getvalue()\n{assign}\ncurrent.write_text(json.dumps(doc))",
+        f"with io.FileIO('schema.json') as handle:\n    doc = json.JSONDecoder().decode(handle.readall().decode())\n{assign}\ncurrent.write_text(json.dumps(doc))",
+        f"with io.open_code('schema.json') as handle:\n    doc = handle.read()\n{assign}\ncurrent.write_text(json.dumps(doc))",
+        f"{assign}\ncurrent.write_text(json.dumps(json.JSONDecoder().decode(data)))",
+        f"{assign}\ncurrent.write_text(json.dumps(json.JSONDecoder().raw_decode(data)))",
+        f"with existing_ctx as box:\n    doc = box.fetch()\n{assign}\ncurrent.write_text(json.dumps(doc))",
+        f"source = Path('workflow.yml').read_text()\n{assign}\ncurrent.write_text(json.dumps(dict(enabled=source.startswith(data))))",
+        f"{assign}\njson.dumps = replacement\n{write}",
+        f"{assign}\nmonkeypatch.setattr(json, 'dumps', replacement)\n{write}",
+        f"{assign}\nwith patch.object(json, 'dumps', replacement):\n    pass\n{write}",
+        f"{assign}\nmonkeypatch.chdir(tmp_path)\n{write}",
+        f"{assign}\nos.symlink(target, tmp_path / 'a.json')\n{write}",
+        f"{assign}\nos.link(target, tmp_path / 'a.json')\n{write}",
+        f"{assign}\nalias = current\nlink(alias)\n{write}",
+        f"{assign}\nreference.symlink_to(tmp_path / 'a.json')\n{write}",
+        f"{assign}\ncurrent.write_text(json.dumps({{'v': 1}}))",
+        f"{assign}\nfixed = {{'v': 1}}\ncurrent.write_text(json.dumps(fixed))",
+        f"{assign}\nfixed = json.loads('3')\ncurrent.write_text(json.dumps(fixed))",
+        f"{assign}\nfixed = data.fetch()\nfixed = 3\ncurrent.write_text(json.dumps(fixed))",
+        f"{assign}\nwith service() as api:\n    pass\napi = other\ndoc = api.fetch()\ncurrent.write_text(json.dumps(doc))",
+        f"{assign}\ndef inner():\n    doc = data.fetch()\ninner()\ndoc = 3\ncurrent.write_text(json.dumps(doc))",
+        f"{assign}\ncurrent.write_text(json.dumps(data, 1))",
+        f"{assign}\ncurrent.write_text(json.dumps(data, default=None))",
+        f"{assign}\ncurrent.write_text(json.dumps(data, cls=Encoder))",
+        f"{assign}\ncurrent.write_text(json.dumps(data, indent=width))",
+        f"{assign}\ncurrent.write_text(json.dumps(data, **options))",
+        f"{assign}\ncurrent.write_text(json.dumps('flag' in source.read_text()))",
+        f"{assign}\ncurrent.write_text(json.dumps('flag' in data))",
+        f"{assign}\ncurrent.write_text(json.dumps(data['flag']))",
+        f"{assign}\ncurrent.write_text(json.dumps(dict(enabled=data in source)))",
+        f"{assign}\ncurrent.write_text(json.dumps(dict(v={{'fixed': True}} if data else {{}})))",
+        f"{assign}\ncurrent.write_text(json.dumps(dict(v=data and {{'fixed': True}})))",
+        f"{assign}\ncurrent.write_text(json.dumps(sorted(data.lower() for data in routes)))",
+        f"{assign}\ncurrent.write_text(json.dumps((lambda data: data)('fixed')))",
+        f"{assign}\ncurrent.write_text(json.dumps(json.loads(data.read_text())))",
+        f"{assign}\ncurrent.write_text(json.dumps(other.load(data)))",
+        f"{assign}\ncurrent.write_text(json.dumps(dict(found=bool(pattern.search(data)))))",
+        f"{assign}\ncurrent.write_text(json.dumps(SCHEMA.load(data)))",
+        f"{assign}\ndata = json.loads(SCHEMA.read_text())\n{write}",
+        f"{assign}\ndef change():\n    nonlocal current\n    current = repo\nchange()\n{write}",
+        f"{assign}\ncurrent.write_text('{{}}')",
+        f"{assign}\ncurrent.write_text(SCHEMA.read_text())",
+        f"{assign}\ncurrent.write_text(json.dumps(data) + ' ')",
+        f"{assign}\ncurrent.write_text(json.dumps(data), errors='ignore')",
+        f"{assign}\n{write}\nrewrite(current)",
+        f"{assign}\nif enabled:\n    {write}",
+        f"{assign}\nother.write_text(json.dumps(data))",
+        f"{assign}\ncurrent.write_bytes(json.dumps(data).encode())",
+    ):
+        with subtests.test(setup=setup):
+            source = (
+                "import json\nSCHEMA = Path('schema.json')\n"
+                "def test_document(tmp_path, data):\n"
+                f"{textwrap.indent(setup, '    ')}\n"
+                "    assert current.read_text() == SCHEMA.read_text()\n"
+            )
+            [finding] = check(source)
+            assert finding.code == "SARJ402"
+
+
+def test_generated_json_rejects_aliased_context_managers_regex_and_self(subtests: pytest.Subtests) -> None:
+    for source in (
+        """
+        import json
+        from contextlib import nullcontext as nc
+        SCHEMA = Path('schema.json')
+        def test_document(tmp_path):
+            with nc({'fixed': True}) as box:
+                doc = box.copy()
+            current = tmp_path / 'a.json'
+            current.write_text(json.dumps(doc))
+            assert current.read_text() == SCHEMA.read_text()
+        """,
+        """
+        import json
+        from io import StringIO as Buf
+        SCHEMA = Path('schema.json')
+        def test_document(tmp_path):
+            with Buf('{}') as buf:
+                doc = buf.getvalue()
+            current = tmp_path / 'a.json'
+            current.write_text(json.dumps(doc))
+            assert current.read_text() == SCHEMA.read_text()
+        """,
+        """
+        import json
+        from unittest.mock import patch as mock_patch
+        SCHEMA = Path('schema.json')
+        def test_document(tmp_path, data):
+            mock_patch.object(json, 'dumps', replacement).start()
+            current = tmp_path / 'a.json'
+            current.write_text(json.dumps(data))
+            assert current.read_text() == SCHEMA.read_text()
+        """,
+        """
+        import json
+        from unittest.mock import patch as p
+        SCHEMA = Path('schema.json')
+        p.object(json, 'dumps', replacement).start()
+        def test_document(tmp_path, data):
+            current = tmp_path / 'a.json'
+            current.write_text(json.dumps(data))
+            assert current.read_text() == SCHEMA.read_text()
+        """,
+        """
+        import json
+        from io import FileIO as RawFile
+        from json import JSONDecoder as Decoder
+        SCHEMA = Path('schema.json')
+        def test_document(tmp_path):
+            with RawFile('schema.json') as handle:
+                doc = Decoder().decode(handle.readall().decode())
+            current = tmp_path / 'a.json'
+            current.write_text(json.dumps(doc))
+            assert current.read_text() == SCHEMA.read_text()
+        """,
+        """
+        import json
+        from json import JSONDecoder as Decoder
+        SCHEMA = Path('schema.json')
+        def test_document(tmp_path, data):
+            current = tmp_path / 'a.json'
+            current.write_text(json.dumps(Decoder().decode(data)))
+            assert current.read_text() == SCHEMA.read_text()
+        """,
+        """
+        import json
+        from io import FileIO as RawFile
+        SCHEMA = Path('schema.json')
+        def test_document(tmp_path, data):
+            current = tmp_path / 'a.json'
+            current.write_text(json.dumps(str(RawFile(data))))
+            assert current.read_text() == SCHEMA.read_text()
+        """,
+        """
+        import json
+        SCHEMA = Path('schema.json')
+        class TestStandard:
+            class _Inner:
+                json.dumps = replacement
+            def test_document(self, tmp_path, data):
+                current = tmp_path / 'a.json'
+                current.write_text(json.dumps(data))
+                assert current.read_text() == SCHEMA.read_text()
+        """,
+        """
+        import json
+        SCHEMA = Path('schema.json')
+        class TestStandard:
+            def setup_method(self):
+                json.dumps = replacement
+            def test_document(self, tmp_path, data):
+                current = tmp_path / 'a.json'
+                current.write_text(json.dumps(data))
+                assert current.read_text() == SCHEMA.read_text()
+        """,
+        """
+        import json
+        import re as regex
+        SCHEMA = Path('schema.json')
+        def test_document(tmp_path, data):
+            current = tmp_path / 'a.json'
+            current.write_text(json.dumps(dict(cleaned=regex.sub('x', 'y', data))))
+            assert current.read_text() == SCHEMA.read_text()
+        """,
+        """
+        import json
+        SCHEMA = Path('schema.json')
+        class TestSelfEscape:
+            def test_document(self, tmp_path):
+                current = tmp_path / 'a.json'
+                current.write_text(json.dumps(self.build()))
+                assert current.read_text() == SCHEMA.read_text()
+        """,
+    ):
+        with subtests.test(source=source):
+            [finding] = check(source)
+            assert finding.code == "SARJ402"
+
+
+def test_generated_json_unrelated_fixture_and_directory_names() -> None:
+    assert (
+        check("""
+        import json
+        SCHEMA = Path("tmp_path") / "schema.json"
+        pytestmark = pytest.mark.parametrize("other", argvalues=["tmp_path"])
+        @pytest.fixture(name="schema", params=["tmp_path"])
+        def service(request):
+            return load(request.param)
+        @pytest.fixture(scope="module")
+        def unused_fixture():
+            obj.flag = True
+        @pytest.fixture(autouse=False)
+        def disabled_fixture():
+            json.dumps = replacement
+        @pytest.fixture(autouse=True)
+        def clean_state():
+            reset_state()
+        @pytest.mark.parametrize("tmp_path", [repo])
+        def test_other(tmp_path):
+            pass
+        def test_document(tmp_path, schema):
+            current = tmp_path / "schema.json"
+            current.write_text(json.dumps(schema))
+            assert current.read_text() == SCHEMA.read_text()
+    """)
+        == []
+    )
+
+
+def test_generated_json_unrelated_keyword_parametrize() -> None:
+    assert (
+        check("""
+        import json
+        SCHEMA = Path("schema.json")
+        pytestmark = pytest.mark.parametrize(argnames="other", argvalues=[1])
+        def test_document(tmp_path, schema):
+            current = tmp_path / "schema.json"
+            current.write_text(json.dumps(schema))
+            assert current.read_text() == SCHEMA.read_text()
+    """)
+        == []
+    )
+
+
+def test_generated_json_does_not_exempt_fixed_text_without_a_write() -> None:
+    [finding] = check("""
+        SCHEMA = Path("schema.json")
+        def test_document(tmp_path):
+            assert SCHEMA.read_text() == "{}"
+    """)
+    assert finding.code == "SARJ402"
+
+
+def test_generated_json_fixture_override_applies_only_to_its_class() -> None:
+    findings = check("""
+        import json
+        SCHEMA = Path("schema.json")
+        class TestShadow:
+            @pytest.fixture
+            def tmp_path(self):
+                return Path(".")
+            def test_document(self, tmp_path, data):
+                current = tmp_path / "schema.json"
+                current.write_text(json.dumps(data))
+                assert current.read_text() == SCHEMA.read_text()
+        @pytest.mark.parametrize("tmp_path", [repo])
+        class TestParametrized:
+            def test_document(self, tmp_path, data):
+                current = tmp_path / "schema.json"
+                current.write_text(json.dumps(data))
+                assert current.read_text() == SCHEMA.read_text()
+        class TestStandard:
+            def test_document(self, tmp_path, data):
+                current: Path = tmp_path / "schema.json"
+                current.write_text(json.dumps(data))
+                assert current.read_text() == SCHEMA.read_text()
+    """)
+    assert [finding.line for finding in findings] == [18, 24]
+
+
+def test_generated_json_does_not_hide_raw_checks(subtests: pytest.Subtests) -> None:
+    for comparison in (
+        "'{}' == SCHEMA.read_text()",
+        "current.read_text() != SCHEMA.read_text()",
+        "current.read_text() in SCHEMA.read_text()",
+        "current.read_text() == SCHEMA.read_text().strip()",
+        "current.read_text() == SCHEMA.read_text(errors='ignore')",
+        "current.read_text() == SCHEMA.read_text('ascii')",
+        "current.read_text() == SCHEMA.read_text() == '{}'",
+        "current.read_text() == SCHEMA.read_text() and 'v' in SCHEMA.read_text()",
+        "current.read_text() == SCHEMA.read_text()\n    assert 'v' in SCHEMA.read_text()",
+        "current.read_text() == Path('other.json').read_text()",
+        "other.read_text() == SCHEMA.read_text()",
+    ):
+        with subtests.test(comparison=comparison):
+            [finding] = check(
+                "import json\nSCHEMA = Path('schema.json')\n"
+                "def test_document(tmp_path, data):\n"
+                "    current = tmp_path / 'a.json'\n"
+                "    current.write_text(json.dumps(data))\n"
+                f"    assert {comparison}\n"
+            )
+            assert finding.code == "SARJ402"
+
+
 def test_flags_inline_read_and_chained_transform():
     diagnostics = check("""
         def test_policy():
@@ -198,6 +646,210 @@ def test_flags_source_path_collection_loop():
                 assert "resource" in source
     """)
     assert len(diagnostics) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "for path in (Path(__file__).parent / 'recipes').glob('*.toml'):",
+        "for path in ROOT.glob('config.json'):",
+        "for path in sorted((ROOT / 'recipes').glob('build-*.toml')):",
+        "recipes = sorted((ROOT / 'recipes').glob('*.toml'))\nassert recipes\nfor path in recipes:",
+        (
+            "recipes = sorted((ROOT / 'recipes').glob('*.toml'))\n"
+            "release = [p for p in recipes if 'release' in p.read_text()]\nassert release\nfor path in release:"
+        ),
+        "directory = ROOT / 'recipes'\nrecipes = directory.glob('*.toml')\nfor path in recipes:",
+    ],
+)
+def test_flags_one_raw_oracle_per_glob_read(body: str) -> None:
+    source = (
+        "ROOT = Path(__file__).resolve().parents[2]\n"
+        f"def test_upload():\n{textwrap.indent(body, '    ')}\n"
+        "        text = path.read_text(encoding='utf-8')\n"
+        "        assert text.count('upload = true') == 1\n"
+        "        assert 'upload = false' not in text\n"
+    )
+    [finding] = check(source)
+    assert finding.code == "SARJ402"
+    assert check(source.replace("text = path.read_text(encoding='utf-8')", "text = render(path)")) == []
+
+
+def test_skips_unproven_glob_sources(subtests: pytest.Subtests) -> None:
+    for iterable in (
+        "remote.glob('*.toml')",
+        "remote.parent.glob('*.toml')",
+        "(ROOT / '/tmp').glob('*.toml')",
+        "(ROOT / '..').glob('*.toml')",
+        "(ROOT + 'output').glob('*.toml')",
+        "Path(__file__).joinpath('/tmp/file').parent.glob('*.toml')",
+        "sorted(tmp_path.glob('*.toml'))",
+        "Path(tmp_path).glob('*.toml')",
+        "(ROOT / 'fixtures').glob('*.toml')",
+        "ROOT.glob('goldens/*.toml')",
+        "ROOT.glob('/*.toml')",
+        r"ROOT.glob(r'fixtures\*.toml')",
+        "Path('/tmp/downloads').glob('*.toml')",
+        "Path('recipes').glob('*.toml')",
+        "ROOT.glob('**/*.toml')",
+        "ROOT.glob('*.txt')",
+        "ROOT.glob('*.tf.json')",
+        "ROOT.glob('*.json')",
+        "ROOT.glob(pattern)",
+    ):
+        with subtests.test(iterable=iterable):
+            source = (
+                "ROOT = Path(__file__).parents[2]\n"
+                "def test_upload(tmp_path, remote, pattern):\n"
+                f"    for path in {iterable}:\n"
+                "        assert 'upload' in path.read_text()\n"
+            )
+            assert check(source) == []
+
+
+def test_skips_uncertain_glob_bindings(subtests: pytest.Subtests) -> None:
+    for assignment, setup in (
+        ("[tmp_path / p.name for p in paths]", "assert recipes"),
+        ("[tmp_path for p in paths]", "assert recipes"),
+        ("[p for p in fixtures]", "assert recipes"),
+        ("[p for p in paths if False]", "assert recipes"),
+        ("[p for p in paths]", "recipes = sorted(tmp_path.glob('*.yml'))"),
+        ("[p for p in paths]", "recipes[:] = fixtures"),
+        ("[p for p in paths]", "recipes.clear()"),
+        ("[p for p in paths]", "other = recipes\nother.extend(fixtures)"),
+    ):
+        with subtests.test(assignment=assignment, setup=setup):
+            source = (
+                "ROOT = Path(__file__).parents[2]\n"
+                "def test_upload(tmp_path):\n"
+                "    paths = sorted((ROOT / 'recipes').glob('*.yml'))\n"
+                f"    recipes = {assignment}\n"
+                f"{textwrap.indent(setup, '    ')}\n"
+                "    for path in recipes:\n"
+                "        assert 'upload' in path.read_text()\n"
+            )
+            assert check(source) == []
+
+
+def test_glob_requires_stable_api_and_root(subtests: pytest.Subtests) -> None:
+    for prefix, parameter, root in (
+        ("", "Path", "Path(__file__).parent"),
+        ("", "__file__", "Path(__file__).parent"),
+        ("__file__ = sample_file", "", "Path(__file__).parent"),
+        ("from fixtures import *", "", "Path(__file__).parent"),
+        ("ROOT = sample_dir", "", "ROOT"),
+        ("", "sorted", "Path(__file__).parent"),
+        ("sorted = select_fixtures", "", "Path(__file__).parent"),
+        ("ROOT = Path(__file__).parent", "ROOT", "ROOT"),
+        ("ROOT = Path(__file__).parent\nROOT = sample_dir", "", "ROOT"),
+    ):
+        with subtests.test(prefix=prefix, parameter=parameter, root=root):
+            source = (
+                f"{prefix}\ndef test_upload({parameter}):\n"
+                f"    for path in sorted({root}.glob('*.yml')):\n"
+                "        assert 'upload' in path.read_text()\n"
+            )
+            assert check(source) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "paths = sorted(directory.glob('*.toml'))\npaths[:] = samples",
+        "def reset():\n    nonlocal directory\n    directory = tmp_path\nreset()\npaths = directory.glob('*.toml')",
+        (
+            "files = sorted(directory.glob('*.toml'))\npaths = [p for p in files if enabled(p)]\n"
+            "def reset():\n    nonlocal paths\n    paths = samples\nreset()"
+        ),
+    ],
+)
+def test_glob_loses_provenance_on_mutation_or_nonlocal_write(body: str) -> None:
+    assert (
+        check(
+            "def test_export(tmp_path, samples):\n"
+            "    directory = Path(__file__).parent\n"
+            f"{textwrap.indent(body, '    ')}\n"
+            "    for path in paths:\n"
+            "        assert 'upload' in path.read_text()\n"
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    ("setup", "expected"),
+    [
+        ("monkeypatch.setattr(sys.modules[__name__], 'OUTPUT', tmp_path)", 0),
+        ("setattr(sys.modules[__name__], 'OUTPUT', tmp_path)", 0),
+        ("monkeypatch.setattr(f'{__name__}.OUTPUT', tmp_path)", 0),
+        ("monkeypatch.setitem(globals(), 'OUTPUT', tmp_path)", 0),
+        ("record(sys.modules[__name__], 'OUTPUT', tmp_path)", 1),
+    ],
+)
+def test_glob_requires_an_unpatched_module_directory(setup: str, expected: int) -> None:
+    findings = check(f"""
+        import sys
+        OUTPUT = Path(__file__).parent / "outputs"
+        def test_export(tmp_path, monkeypatch):
+            {setup}
+            for path in sorted(OUTPUT.glob("*.toml")):
+                assert "upload" in path.read_text()
+    """)
+    assert len(findings) == expected
+
+
+@pytest.mark.parametrize(
+    ("module", "setup"),
+    [
+        ("tests/goldens/test_export.py", ""),
+        ("tests/test_export.py", "monkeypatch.setattr(sys.modules[__name__], '__file__', str(tmp_path / 'app.py'))"),
+    ],
+)
+def test_glob_skips_a_patched_file_and_representation_siblings(module: str, setup: str) -> None:
+    source = f"""
+        import sys
+        def test_export(tmp_path, monkeypatch):
+            {setup}
+            for path in Path(__file__).parent.glob("*.toml"):
+                assert "upload" in path.read_text()
+    """
+    assert check(source, path=module) == []
+
+
+def test_glob_read_leaves_structural_checks_and_post_loop_values_alone() -> None:
+    assert (
+        check("""
+        def test_upload():
+            for path in Path(__file__).parent.glob('*.toml'):
+                assert tomllib.loads(path.read_text())['upload'] is True
+            assert 'upload' in path.read_text()
+
+        def test_replacement():
+            for path in Path(__file__).parent.glob('*.toml'):
+                from fixtures import exported as path
+                assert 'upload' in path.read_text()
+    """)
+        == []
+    )
+
+
+def test_glob_ignores_generated_working_directory_and_unittest_messages() -> None:
+    assert (
+        check("""
+        def test_export(tmp_path, monkeypatch):
+            monkeypatch.chdir(tmp_path)
+            Path('job.toml').write_text('upload = true')
+            for path in Path('.').glob('*.toml'):
+                assert path.read_text() == 'upload = true'
+
+        class ConfigTests(unittest.TestCase):
+            def test_upload(self):
+                for path in Path(__file__).parent.glob('*.toml'):
+                    text = path.read_text()
+                    self.assertEqual(tomllib.loads(text)['upload'], True, text)
+    """)
+        == []
+    )
 
 
 def test_flags_context_managed_read():
@@ -1046,3 +1698,82 @@ def test_string_bag_preserves_raw_oracle_origin() -> None:
     assert [diagnostic.line for diagnostic in diagnostics] == [12, 13]
     assert all(diagnostic.code == "SARJ402" for diagnostic in diagnostics)
     assert all(diagnostic.severity is Severity.WARNING for diagnostic in diagnostics)
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "ROOT = Path(__file__).parents[1]\nSCRIPT = ROOT / 'deploy.sh'\n",
+        "SCRIPT: Path = Path('deploy.sh')\n",
+        "ENTRY = Path('entry.py')\nSCRIPT = ENTRY.with_name('deploy.sh')\n",
+    ],
+)
+def test_flags_module_path_constant(module: str) -> None:
+    source = f"{module}def test_deploy():\n    assert '--locked' in SCRIPT.read_text()\n"
+    assert len(check(source)) == 1
+
+
+_UNCERTAIN_MODULE_PATHS = (
+    "SCRIPT = Path('deploy.sh')\nSCRIPT = runtime_path()\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
+    "SCRIPT = Path('deploy.sh')\ndef test_deploy(SCRIPT):\n    assert 'x' in SCRIPT.read_text()\n",
+    "SCRIPT = Path('deploy.sh')\ndef move():\n    global SCRIPT\n    SCRIPT = runtime_path()\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
+    "SCRIPT = Path('fixtures/deploy.sh')\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
+    "import yaml\nSCRIPT = Path(yaml.__file__)\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
+    "NAME = 'a' + '.sh'\ndef test_deploy(checkout):\n    assert 'x' in (checkout / NAME).read_text()\n",
+    "NAME = f'{VERSION}.sh'\ndef test_deploy(checkout):\n    assert 'x' in (checkout / NAME).read_text()\n",
+    "MANIFEST = 'pyproject.toml'\ndef test_retire(checkout):\n    assert (checkout / MANIFEST).read_text() == 'x'\n",
+)
+
+
+def test_allows_uncertain_module_path_constant(subtests: pytest.Subtests) -> None:
+    for source in _UNCERTAIN_MODULE_PATHS:
+        with subtests.test(source=source):
+            assert check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("fixture", "expected"),
+    [
+        ("@pytest.fixture\ndef cache(tmp_path):\n    return Cache(tmp_path)\n", 0),
+        ("@pytest.fixture()\ndef cache(tmp_path):\n    root = tmp_path / 'repo'\n    yield root\n", 0),
+        (
+            "@pytest.fixture\ndef cache(base):\n    return base / 'cache'\n@pytest.fixture\ndef base(tmp_path):\n    return tmp_path\n",
+            0,
+        ),
+        ("@pytest.fixture\ndef cache():\n    return Path(__file__).parents[1]\n", 1),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    return Path(__file__).parents[1]\n", 1),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    root = tmp_path\n    root = REPOSITORY\n    return root\n", 1),
+        (
+            "@pytest.fixture\ndef cache(tmp_path):\n    if LOCAL:\n        return REPOSITORY\n    return tmp_path\n",
+            1,
+        ),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    root: Path = tmp_path / 'repo'\n    return root\n", 0),
+        *(
+            (f"@pytest.fixture\ndef cache(tmp_path):\n    root = tmp_path\n    {rebinding}\n    return root\n", 1)
+            for rebinding in (
+                "root: Path = Path('repo')",
+                "root, count = Path('repo'), 1",
+                "for root in [Path('repo')]: pass",
+                "if LOCAL: root = Path('repo')",
+            )
+        ),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    print(tmp_path := Path('repo'))\n    return tmp_path\n", 1),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    return tmp_path if CI else Path('repo')\n", 1),
+        (
+            "@pytest.fixture\ndef cache(tmp_path):\n    return tmp_path\n@pytest.fixture\ndef cache():\n    return Path('repo')\n",
+            1,
+        ),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    return tmp_path\n@mark.parametrize('cache', [Path('repo')])\n", 1),
+        ("@pytest.fixture(name='other')\ndef cache(tmp_path):\n    return tmp_path\n", 1),
+        ("def cache(tmp_path):\n    return tmp_path\n", 1),
+    ],
+)
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    assert (cache / 'index.js').read_text() == 'x'\n",
+        "    first, second = cache / 'one', cache / 'two'\n    assert (second / 'index.js').read_text() == 'x'\n",
+    ],
+)
+def test_temporary_fixture_paths_are_generated_output(fixture: str, expected: int, body: str) -> None:
+    assert len(check(f"{fixture}def test_install(cache):\n{body}")) == expected

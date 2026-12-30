@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Diagnostic, RuleCategory, Severity
@@ -16,10 +15,6 @@ def _analyze(tmp_path: Path, rel_path: str, source: str) -> list[Diagnostic]:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(source, encoding="utf-8")
     return analyze(["no-raising-abc-method-without-abstractmethod"], [target])
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoRaisingAbcMethodWithoutAbstractmethod, analyze)
 
 
 def test_error_without_autofix_is_enabled_by_default() -> None:
@@ -384,3 +379,94 @@ def test_allows_stub_when_same_file_abc_name_shadowed(tmp_path: Path, source: st
 )
 def test_allows_valid_abc_methods_and_excluded_contexts(tmp_path: Path, rel_path: str, source: str) -> None:
     assert _analyze(tmp_path, rel_path, source) == []
+
+
+_CONTRACT = """\
+from abc import ABC, abstractmethod
+from enum import StrEnum
+
+class State(StrEnum):
+    UNKNOWN = "unknown"
+
+class Shelf(ABC):
+    @abstractmethod
+    def items(self) -> list[str]: ...
+
+    def restock(self, _items: list[str], /):
+        return None
+
+class StoredShelf(Shelf):
+    def items(self) -> list[str]:
+        return self.table.read()
+
+    def restock(self, items):
+        self.table.insert(items)
+"""
+_DEFAULT = "    def restock(self, _items: list[str], /):\n        return None\n"
+_REPLACEMENT = "\n    def restock(self, items):\n        self.table.insert(items)\n"
+
+
+@pytest.mark.parametrize(
+    "default",
+    [
+        _DEFAULT,
+        "    async def restock(self, _items: list[str]) -> None:\n        '''Put items back.'''\n        return\n",
+        "    def restock(self, *, _items: list[str]):\n        return False\n",
+        "    def restock(self, _items, _count):\n        return []\n",
+        "    def restock(self, _items):\n        return frozenset()\n",
+        "    def restock(self, _items):\n        return State.UNKNOWN\n",
+    ],
+    ids=["none", "async-bare-return", "false", "empty-list", "empty-frozenset", "enum-member"],
+)
+def test_warns_when_every_implementation_replaces_a_stand_in(tmp_path: Path, default: str) -> None:
+    source = _CONTRACT.replace(_DEFAULT, default)
+    [finding] = _analyze(tmp_path, "app/shelf.py", source)
+    line = source[: source.index("def restock")].count("\n") + 1
+    assert (finding.line, finding.code, finding.severity) == (line, "SARJ759", Severity.WARNING)
+    assert "Shelf.restock" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param("_items: list[str], /", "items: list[str]", id="named-parameter"),
+        pytest.param("_items: list[str], /", "", id="hook-without-parameters"),
+        pytest.param("_items: list[str], /", "*_items: str", id="variadic"),
+        pytest.param("        return None\n", "        return len(_items)\n", id="computed-default"),
+        pytest.param("        return None\n", "        return self.DEFAULT\n", id="class-setting"),
+        pytest.param("        return None\n", "        return State(_items)\n", id="call-with-arguments"),
+        pytest.param("        return None\n", "        log()\n        return None\n", id="does-work"),
+        pytest.param("        return None\n", "        pass\n", id="left-to-ruff"),
+        pytest.param("restock", "_restock", id="private"),
+        pytest.param("    def restock(self, _items", "    @cached\n    def restock(self, _items", id="decorated"),
+        pytest.param("    @abstractmethod\n", "", id="no-abstract-method"),
+        pytest.param("class StoredShelf(Shelf)", "class StoredShelf", id="no-implementation-here"),
+        pytest.param(_REPLACEMENT, "", id="implementation-keeps-the-default"),
+        pytest.param("        self.table.insert(items)\n", "        return None\n", id="replacement-does-nothing"),
+        pytest.param(
+            "        self.table.insert(items)\n",
+            "        return super().restock(items)\n",
+            id="default-called-by-super",
+        ),
+        pytest.param(
+            "    @abstractmethod\n",
+            "    def refill(self):\n        self.restock([])\n\n    @abstractmethod\n",
+            id="template-step",
+        ),
+        pytest.param("class StoredShelf", "Shelf = object\n\nclass StoredShelf", id="rebound-contract"),
+        pytest.param("(self, _items", "(  # sarj-noqa: SARJ759\n        self, _items", id="suppressed"),
+    ],
+)
+def test_allows_a_real_default(tmp_path: Path, old: str, new: str) -> None:
+    source = _CONTRACT.replace(old, new)
+    assert source != _CONTRACT
+    assert _analyze(tmp_path, "app/shelf.py", source) == []
+
+
+def test_allows_a_default_that_another_implementation_keeps(tmp_path: Path) -> None:
+    source = _CONTRACT + "\nclass EmptyShelf(Shelf):\n    def items(self) -> list[str]:\n        return []\n"
+    assert _analyze(tmp_path, "app/shelf.py", source) == []
+
+
+def test_ignores_stand_ins_in_test_support(tmp_path: Path) -> None:
+    assert _analyze(tmp_path, "app/fakes/shelf.py", _CONTRACT) == []

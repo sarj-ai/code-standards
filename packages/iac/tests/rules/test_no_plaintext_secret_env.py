@@ -1,10 +1,102 @@
 from pathlib import Path
+import re
+from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint._hcl import blocks, literal_string, object_members, tokens
+from sarj_iac_lint.rule_base import ExampleOutcome
+from sarj_iac_lint.rules._env_maps import env_loops
+from sarj_iac_lint.rules._literal_policy import local_collections, resolve_local_tokens
 from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
+
+
+if TYPE_CHECKING:
+    from sarj_iac_lint._hcl import Block
+
+
+_SECRET_RULES = ("no-plaintext-secret-env", "no-secret-value-data-source", "require-pinned-env-secret-version")
+
+
+def _example_source(example_id: str) -> str:
+    example = NoPlaintextSecretEnv.public_examples()[example_id]
+    assert example.outcome is ExampleOutcome.NO_MATCH
+    assert example.focus_path == "main.tf"
+    source = example.focus_source
+    assert sum(token in {"secret_key_ref", '"secret_key_ref"'} for token in tokens(source)) == 1
+    return source
+
+
+def _only_container(top: tuple[Block, ...]) -> Block:
+    [service] = [b for b in top if b.type == "resource" and b.labels[:1] == ("google_cloud_run_v2_service",)]
+    template = service.child("template")
+    assert template is not None
+    container = template.child("containers")
+    assert container is not None
+    return container
+
+
+def _reference_fields(env: Block) -> dict[str, str]:
+    assert env.attribute("value") is None
+    source = env.child("value_source")
+    assert source is not None
+    reference = source.child("secret_key_ref")
+    assert reference is not None
+    return {attr.name: attr.value for attr in reference.attributes}
+
+
+def _is_pinned_secret(secret: str, version: str) -> bool:
+    return bool(
+        re.fullmatch(r"google_secret_manager_secret\.[\w-]+\.secret_id", secret)
+        and re.fullmatch(r"[1-9][0-9]*", literal_string(version) or "")
+    )
+
+
+def _static_env(container: Block) -> Block:
+    env = container.child("env")
+    assert env is not None
+    name = env.attribute("name")
+    assert name is not None
+    assert literal_string(name.value)
+    return env
+
+
+def _map_entries(top: tuple[Block, ...]) -> dict[str, tuple[str, ...]]:
+    [loop] = env_loops(_only_container(top))
+    fields = _reference_fields(loop.content)
+    assert (fields["secret"], fields["version"]) == (f"{loop.item}.value.secret", f"{loop.item}.value.version")
+    entries = object_members(resolve_local_tokens(tokens(loop.entries.value), local_collections(top)) or ())
+    assert entries
+    return entries
+
+
+def _is_pinned_entry(entry: tuple[str, ...]) -> bool:
+    members = object_members(entry)
+    assert members
+    return _is_pinned_secret(" ".join(members["secret"]), " ".join(members["version"]))
+
+
+@pytest.mark.parametrize("example_id", ["secret-reference", "secret-references-in-map"])
+def test_public_cloud_run_examples_pass_secret_reference_checks(example_id: str, tmp_path: Path) -> None:
+    main = tmp_path / "main.tf"
+    main.write_text(_example_source(example_id))
+
+    assert not analyze(_SECRET_RULES, [main])
+
+
+def test_public_static_example_pins_its_secret() -> None:
+    top = blocks(_example_source("secret-reference"))
+
+    fields = _reference_fields(_static_env(_only_container(top)))
+
+    assert _is_pinned_secret(fields["secret"], fields["version"])
+
+
+def test_public_map_example_pins_each_secret() -> None:
+    entries = _map_entries(blocks(_example_source("secret-references-in-map")))
+
+    assert not [name for name, entry in entries.items() if not _is_pinned_entry(entry)]
 
 
 def _lines(source: str, path: str = "main.tf") -> list[int]:
@@ -13,10 +105,6 @@ def _lines(source: str, path: str = "main.tf") -> list[int]:
 
 def _service(env: str) -> str:
     return f'resource "google_cloud_run_v2_service" "api" {{\n  template {{\n    containers {{\n{env}    }}\n  }}\n}}\n'
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoPlaintextSecretEnv, analyze)
 
 
 @pytest.mark.parametrize(

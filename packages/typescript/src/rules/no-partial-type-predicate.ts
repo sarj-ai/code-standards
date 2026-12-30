@@ -188,7 +188,7 @@ function guardWitness(expression: Node | undefined, predicate: Predicate, source
     return guardWitness(operand.left, predicate, sourceCode) ?? guardWitness(operand.right, predicate, sourceCode);
   }
   return operand.type === "UnaryExpression" && operand.operator === "!" && sameParameter(operand.argument, predicate.parameter, sourceCode) ?
-    falsyWitness(predicate.kind) : rejectedWitness(operand, predicate, sourceCode, true);
+    falsyWitness(predicate.kind) : rejectedWitness(operand, predicate, sourceCode, "guard");
 }
 
 function refinementExpression(expression: Node, predicate: Predicate, sourceCode: SourceCode): Node | undefined {
@@ -219,7 +219,8 @@ function sameParameter(node: Node, parameter: Identifier, sourceCode: SourceCode
   return binding !== null && binding === findVariable(sourceCode.getScope(value), value.name);
 }
 
-function rejectedWitness(expression: Node, predicate: Predicate, sourceCode: SourceCode, outcome = false): Primitive | undefined {
+function rejectedWitness(expression: Node, predicate: Predicate, sourceCode: SourceCode, branch: "refinement" | "guard" = "refinement"): Primitive | undefined {
+  const outcome = branch === "guard";
   if (!outcome && doubleNegation(expression, predicate.parameter, sourceCode)) return falsyWitness(predicate.kind);
   if (!outcome && predicate.kind === "boolean" && sameParameter(expression, predicate.parameter, sourceCode)) return false;
   if (expression.type !== "BinaryExpression") return undefined;

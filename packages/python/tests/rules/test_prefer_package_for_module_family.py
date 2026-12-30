@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -35,10 +34,6 @@ def _write_modules(directory: Path, sources: dict[str, str]) -> list[Path]:
     return paths
 
 
-def test_documented_examples() -> None:
-    verify_native_rule(PreferPackageForModuleFamily, analyze)
-
-
 def test_reports_every_connected_sibling_at_line_one(project: Path) -> None:
     paths = _write_modules(project, _FAMILY)
     findings = analyze([_RULE], paths)
@@ -49,6 +44,20 @@ def test_reports_every_connected_sibling_at_line_one(project: Path) -> None:
     documentation = PreferPackageForModuleFamily.documentation
     assert documentation is not None
     assert documentation.autofix is AutofixPolicy.NONE
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "with redirect_stdout(sys.stderr):\n    from app.order_sync_input import order_sync_model\n",
+        "try:\n    from .order_sync_input import order_sync_model\nexcept ImportError:\n    pass\n",
+        "def load() -> None:\n    from . import order_sync_input\n",
+        "from ..app import order_sync_input\n",
+    ],
+)
+def test_counts_imports_below_the_module_top_level(project: Path, link: str) -> None:
+    paths = _write_modules(project, {**_FAMILY, "order_sync_result.py": link})
+    assert {finding.path for finding in analyze([_RULE], paths)} == set(paths)
 
 
 @pytest.mark.parametrize("connected", [1, 2, 3, 4])

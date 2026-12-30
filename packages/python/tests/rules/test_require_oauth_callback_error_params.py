@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.require_oauth_callback_error_params import RequireOauthCallbackErrorParams
 
@@ -121,7 +119,3 @@ def test_file_exclusions(path: str, prefix: str) -> None:
     source = prefix + _HEADER + "@router.get('/callback')\nasync def callback(code: str, state: str) -> None: ...\n"
 
     assert not RequireOauthCallbackErrorParams().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireOauthCallbackErrorParams, analyze)

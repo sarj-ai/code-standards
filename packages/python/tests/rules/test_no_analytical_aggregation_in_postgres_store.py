@@ -229,9 +229,7 @@ def test_parse_failure_returns_no_diagnostics() -> None:
 
 
 def test_diagnostic_metadata() -> None:
-    diagnostics = _check('import psycopg\nq = "SELECT STDDEV(latency) FROM event"\n')
-    assert len(diagnostics) == 1
-    diagnostic = diagnostics[0]
+    [diagnostic] = _check('import psycopg\nq = "SELECT STDDEV(latency) FROM event"\n')
     assert diagnostic.code == "SARJ020"
     assert diagnostic.path == Path("event_store.py")
     assert (diagnostic.line, diagnostic.col) == (2, 5)

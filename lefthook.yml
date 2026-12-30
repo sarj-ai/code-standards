@@ -29,17 +29,24 @@ pre-commit:
         landed outside the allowed locations, or a generated strict config
         drifted from its packaged source. Fix the reported path and retry.
 
-    authored-oxlint-fixes:
+    displayed-examples:
       priority: 4
+      run: uv run --no-config --project packages/standards --frozen python .github/scripts/sync-displayed-examples.py
+      fail_text: >-
+        The documentation site shows formatted copies of rule examples and CLI usage.
+        Stage the regenerated file, or fix the reported command, and retry.
+    authored-oxlint-fixes:
+      priority: 5
       run: uv run --no-config --project packages/standards --frozen python .github/scripts/fix-staged-oxlint.py
       fail_text: >-
         Authored Oxlint fixes require review or a reported failure needs repair.
         Review and stage source changes before retrying.
     standards:
-      priority: 5
-      run: uv run --no-config --project packages/standards --frozen code-standards check --staged --fix --trust-repository-code
+      priority: 6
+      run: PYTHONPATH=packages/bootstrap/src uv run --no-config --project packages/standards --frozen python .github/scripts/repeat-killed-check.py code-standards check --staged --fix --trust-repository-code
       fail_text: >-
-        Standards staged checks failed. Fix the reported findings and retry.
+        Standards staged checks did not pass. If the output says 'Not checked', your code was not judged:
+        commit again. Otherwise fix the reported findings and retry.
 
 commit-msg:
   commands:

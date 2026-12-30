@@ -4,9 +4,7 @@ import runpy
 from pydantic import ValidationError
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
@@ -259,10 +257,6 @@ def test_inline_field_reports_once() -> None:
     assert len(NoPydanticValidatorDecorator().check(Path("app/models.py"), source)) == 1
 
 
-def test_documented_examples() -> None:
-    verify_native_rule(NoPydanticValidatorDecorator, analyze)
-
-
 def test_non_blank_example_preserves_python_whitespace_validation(tmp_path: Path) -> None:
     documentation = NoPydanticValidatorDecorator.documentation
     assert documentation is not None
@@ -487,3 +481,271 @@ def test_offset_hook_advice_names_aware_datetime(hook: str) -> None:
 )
 def test_offset_negatives_stay_silent(source: str) -> None:
     assert NoPydanticValidatorDecorator().check(Path("app/models.py"), source) == []
+
+
+def _relation_hook(body: str) -> str:
+    return (
+        "from pydantic import BaseModel, model_validator\n"
+        "class Agent(BaseModel):\n    @model_validator(mode='after')\n    def check(self):\n"
+        + "".join(f"        {line}\n" for line in body.splitlines())
+        + "        return self\n"
+    )
+
+
+_PREDICATE = "for skill in self.skills:\n    if any(task.count(skill.wording) != 1 for task in self.tasks):\n        raise ValueError"
+_NAMES = "names = {tool.name for tool in self.tools}\n"
+_RELATIONS = {
+    "occurrences of nested members": "for skill in self.skills:\n    for wording in skill.rewrites:\n        if any(task.count(wording) != 1 for task in self.instructions.task.values()):\n            raise ValueError",
+    "nested loops": "for skill in self.skills:\n    for language, task in self.tasks.items():\n        for wording in skill.rewrites_for(language):\n            if task.count(wording) != 1:\n                raise ValueError",
+    "function": "for skill in self.skills:\n    for task in self.tasks:\n        if skill.active and collide(task, skill):\n            raise ValueError",
+    "whole view": "pairs = [(skill, wording) for skill in self.skills for wording in skill.rewrites]\nfor (skill, wording), (other, second) in combinations(pairs, 2):\n    if together(skill, other) and collide(self.tasks.values(), wording, second):\n        raise ValueError",
+}
+_OTHER_GUARDS = {
+    "constant member": "if 'voice' in self.channels and any(tool.app for tool in self.tools):\n    raise ValueError",
+    "scalar field": "if any(tool.wait > self.limit for tool in self.tools):\n    raise ValueError",
+    "scalar argument": "if any(accepts(tool, self.limit) for tool in self.tools):\n    raise ValueError",
+    "two members of one collection": "for tool, other in combinations(self.tools, 2):\n    if collide(tool, other):\n        raise ValueError",
+    "lengths": "if len(self.tools) != len(self.routes):\n    raise ValueError",
+    "subset": "if not set(self.required) <= set(self.properties):\n    raise ValueError",
+    "subset of names": f"{_NAMES}for name in self.enabled:\n    if name not in names:\n        raise ValueError",
+    "subset by method": f"{_NAMES}if not set(self.enabled).issubset(names):\n    raise ValueError",
+    "subset by count": "names = [tool.name for tool in self.tools]\nfor name in self.enabled:\n    if names.count(name) == 0:\n        raise ValueError",
+    "subset by helper": f"{_NAMES}if missing(set(self.enabled), names):\n    raise ValueError",
+    "subset by helper in a loop": f"{_NAMES}for name in self.enabled:\n    if is_unknown(name, names):\n        raise ValueError",
+    "set method of a member": "for route in self.routes:\n    for tool in self.tools:\n        if route.needs.difference(tool.provides):\n            raise ValueError",
+    "no occurrence": "for profile in self.profiles:\n    for tool in self.tools:\n        if profile.tools.count(tool.name) == 0:\n            raise ValueError",
+    "lookup": "tools = {tool.name: tool for tool in self.tools}\nfor route in self.routes:\n    if tools.get(route.tool) == None:\n        raise ValueError",
+    "equal keys": "if {t.id for t in self.tools} != {r.id for r in self.routes}:\n    raise ValueError",
+    "both differences": f"{_NAMES}used = {{r.tool for r in self.routes}}\nif names - used or used - names:\n    raise ValueError",
+    "side list": "for tool in self.tools:\n    if tool.name in self.required and not tool.enabled:\n        raise ValueError",
+    "parallel collections": "if any(differ(a, b) for a, b in zip(self.tools, self.routes)):\n    raise ValueError",
+    "type test": "for tool in self.tools:\n    for route in self.routes:\n        if isinstance(tool, type(route)):\n            raise ValueError",
+    "listed fields": "for control in (self.link, self.button):\n    if clash(control, self.id):\n        raise ValueError",
+    "range": "for index in range(self.count):\n    if any(clash(index, tool) for tool in self.tools):\n        raise ValueError",
+    "alternative": "for skill in self.skills:\n    for task in self.tasks:\n        if collide(task, skill) or skill.blank:\n            raise ValueError",
+    "second guard": f"{_PREDICATE}\nif self.mode == self.other:\n    raise ValueError",
+    "else": f"{_PREDICATE}\n    else:\n        raise TypeError",
+    "delegated": f"{_PREDICATE}\nself.check_mode()",
+    "rewrites": f"{_PREDICATE}\nself.tools = ()",
+}
+
+
+def test_only_predicates_over_two_collections_stay_silent(subtests: pytest.Subtests) -> None:
+    for expected, table in enumerate((_RELATIONS, _OTHER_GUARDS)):
+        for name, body in table.items():
+            with subtests.test(name):
+                findings = NoPydanticValidatorDecorator().check(Path("app/models.py"), _relation_hook(body))
+                assert [finding.severity for finding in findings] == [Severity.ERROR] * expected
+
+
+_EMPTY_UPDATE = """\
+from pydantic import MISSING, BaseModel, model_validator
+class UpdateProject(BaseModel):
+    name: str | MISSING = MISSING
+    @model_validator(mode="after")
+    def check(self):
+        if all(value is MISSING for _, value in self):
+            message = "Set at least one field"
+            raise ValueError(message)
+        return self
+"""
+_ALL_MISSING = "all(value is MISSING for _, value in self)"
+
+
+@pytest.mark.parametrize(
+    "test",
+    [
+        pytest.param(_ALL_MISSING, id="every-value-missing"),
+        pytest.param("all(value is MISSING for value in dict[str, object](self).values())", id="typed-values"),
+        pytest.param("all(value is MISSING for value in dict(self).values())", id="untyped-values"),
+        pytest.param("not self.model_fields_set", id="no-field-set"),
+        pytest.param("self.model_fields_set == set()", id="equals-empty-set"),
+        pytest.param("len(self.model_fields_set) == 0", id="zero-fields-set"),
+    ],
+)
+def test_validator_that_only_refuses_an_empty_update_stays_silent(test: str) -> None:
+    source = _EMPTY_UPDATE.replace(_ALL_MISSING, test)
+    assert NoPydanticValidatorDecorator().check(Path("app/models.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param(_ALL_MISSING, "not self.model_dump()", id="serialized-output"),
+        pytest.param(_ALL_MISSING, "self.name is MISSING", id="one-field"),
+        pytest.param(_ALL_MISSING, "not self.model_fields_set - {'version'}", id="some-fields-do-not-count"),
+        pytest.param(_ALL_MISSING, "not self.model_fields_set or self.name == ''", id="second-condition"),
+        pytest.param(_ALL_MISSING, "all(value is None for _, value in self)", id="nulls"),
+        pytest.param(_ALL_MISSING, "all(name is MISSING for name, value in self)", id="field-names"),
+        pytest.param(_ALL_MISSING, "all(name is MISSING for name in dict(self).keys())", id="field-name-keys"),
+        pytest.param(_ALL_MISSING, "all(value is MISSING for value in dict(self.name).values())", id="other-mapping"),
+        pytest.param(_ALL_MISSING, "all(value is MISSING for _, value in self if value)", id="filtered"),
+        pytest.param("import MISSING, BaseModel", "import BaseModel", id="unknown-sentinel"),
+        pytest.param('mode="after"', 'mode="before"', id="before"),
+        pytest.param(
+            "        return self",
+            "        if self.name == '':\n            raise ValueError\n        return self",
+            id="and-more",
+        ),
+        pytest.param("        return self", "        self.name = 'x'\n        return self", id="rewrites"),
+        pytest.param(
+            "        return self", "        else:\n            raise TypeError\n        return self", id="else"
+        ),
+    ],
+)
+def test_validator_that_checks_more_than_emptiness_is_reported(old: str, new: str) -> None:
+    source = _EMPTY_UPDATE.replace(old, new)
+    assert source != _EMPTY_UPDATE
+    findings = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
+    assert [finding.severity for finding in findings] == [Severity.ERROR]
+
+
+_TEXT_ALIAS = (
+    "from enum import Enum, StrEnum\nfrom typing import Annotated\nfrom uuid import UUID\n"
+    "from pydantic import AfterValidator, BeforeValidator, Field\n"
+    "class Colour(StrEnum):\n    RED = 'red'\n"
+    "def read(value: object) -> object:\n    return Colour(value) if isinstance(value, str) else value\n"
+    "Stored = Annotated[Colour, BeforeValidator(read)]\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param("", "", id="guarded-expression"),
+        pytest.param("isinstance(value, str)", "type(value) is str", id="exact-str"),
+        pytest.param(" if isinstance(value, str) else value", "", id="unconditional-enum"),
+        pytest.param(
+            "    return Colour(value) if isinstance(value, str) else value",
+            "    'Read it.'\n    if isinstance(value, str):\n        return Colour(value)\n    return value",
+            id="guard-statement",
+        ),
+        pytest.param("Colour(StrEnum)", "Colour(str, Enum)", id="str-mixin"),
+        pytest.param("[Colour, ", "[Colour, Field(description='x'), ", id="other-metadata"),
+    ],
+)
+def test_text_rebuilding_alias_is_a_warning(old: str, new: str) -> None:
+    source = _TEXT_ALIAS.replace(old, new) if old else _TEXT_ALIAS
+    [finding] = NoPydanticValidatorDecorator().check(Path("app/rows.py"), source)
+    assert finding.severity is Severity.WARNING
+    assert "Field(strict=False)" in finding.message
+    assert (
+        finding.line == source.splitlines().index(next(row for row in source.splitlines() if row[:6] == "Stored")) + 1
+    )
+
+
+@pytest.mark.parametrize("prefix", ["Stored = ", "type Stored = "])
+def test_uuid_alias_is_reported_in_both_alias_forms(prefix: str) -> None:
+    source = (
+        _TEXT_ALIAS.replace("Colour(value)", "UUID(value)").replace("[Colour", "[UUID").replace("Stored = ", prefix)
+    )
+    [finding] = NoPydanticValidatorDecorator().check(Path("app/rows.py"), source)
+    assert finding.severity is Severity.WARNING
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param("Stored = ", "type Stored = ", id="type-statement-over-enum"),
+        pytest.param("BeforeValidator(read)", "AfterValidator(read)", id="after"),
+        pytest.param("BeforeValidator(read)", "BeforeValidator(read, json_schema_input_type=str)", id="input-schema"),
+        pytest.param("BeforeValidator(read)", "Field(strict=False)", id="lax-field"),
+        pytest.param("else value", "else None", id="other-input-becomes-none"),
+        pytest.param("else value", "else Colour.RED", id="fallback"),
+        pytest.param("Colour(value) if", "Colour(value.lower()) if", id="normalizes"),
+        pytest.param("isinstance(value, str)", "value in {'red'}", id="unknown-test"),
+        pytest.param("isinstance(value, str)", "isinstance(value, bytes)", id="bytes"),
+        pytest.param(
+            "    return Colour(value) if isinstance(value, str) else value",
+            "    try:\n        return Colour(value)\n    except ValueError:\n        return Colour.RED",
+            id="unknown-value-kept-readable",
+        ),
+        pytest.param("def read(value: object)", "def read(value: object, strict: bool = True)", id="extra-parameter"),
+        pytest.param("[Colour, ", "[Colour | int, ", id="union"),
+        pytest.param("Colour(StrEnum)", "Colour(Enum)", id="not-proven-string-enum"),
+        pytest.param("class Colour(StrEnum):\n    RED = 'red'", "from paint import Colour", id="unresolved-type"),
+    ],
+)
+def test_converters_that_do_more_than_read_text_stay_silent(old: str, new: str) -> None:
+    assert old in _TEXT_ALIAS
+    assert NoPydanticValidatorDecorator().check(Path("app/rows.py"), _TEXT_ALIAS.replace(old, new)) == []
+
+
+_TEXT_FACTORY = (
+    "from enum import StrEnum\nfrom functools import cache\nfrom typing import Annotated\nfrom uuid import UUID\n"
+    "from pydantic import BeforeValidator\n"
+    "class Colour(StrEnum):\n    RED = 'red'\n"
+    "class Finish(StrEnum):\n    MATT = 'matt'\n"
+    "def read(kind):\n    def parse(value):\n        return kind(value)\n    return parse\n"
+    "Stored = Annotated[Colour, BeforeValidator(read(Colour))]\n"
+    "StoredFinish = Annotated[Finish, BeforeValidator(read(Finish))]\n"
+)
+
+
+@pytest.mark.parametrize(
+    "returned",
+    ["kind(value)", "kind(value) if isinstance(value, str) else value"],
+    ids=["unconditional", "guarded"],
+)
+def test_converter_factory_is_a_warning_on_each_alias(returned: str) -> None:
+    source = _TEXT_FACTORY.replace("return kind(value)", f"return {returned}")
+    findings = NoPydanticValidatorDecorator().check(Path("app/rows.py"), source)
+    assert [(finding.line, finding.severity) for finding in findings] == [
+        (14, Severity.WARNING),
+        (15, Severity.WARNING),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param("read(Colour)", "read(Finish)", id="other-type"),
+        pytest.param("read(Colour)", "read(Colour, Colour.RED)", id="extra-argument"),
+        pytest.param("read(Colour)", "read(kind=Colour)", id="keyword"),
+        pytest.param("read(Colour)", "missing(Colour)", id="unknown-factory"),
+        pytest.param("Stored = ", "type Stored = ", id="type-statement-over-enum"),
+        pytest.param(
+            "Annotated[Colour, BeforeValidator(read(Colour))]",
+            "Annotated[UUID, BeforeValidator(read(UUID))]",
+            id="unconditional-uuid",
+        ),
+        pytest.param("def read(kind):", "def read(kind, fallback=None):", id="factory-option"),
+        pytest.param("def read(kind):", "@cache\ndef read(kind):", id="decorated-factory"),
+        pytest.param("    def parse(value):", "    @cache\n    def parse(value):", id="decorated-converter"),
+        pytest.param("return kind(value)", "return kind(value.lower())", id="normalizes"),
+        pytest.param("return kind(value)", "return kind(value) if value else None", id="blank-becomes-none"),
+        pytest.param("return kind(value)", "return Colour(value)", id="fixed-type"),
+        pytest.param(
+            "def parse(value):\n        return kind(value)",
+            "def parse(kind):\n        return kind(kind)",
+            id="shadowed-type",
+        ),
+        pytest.param("    return parse", "    return str", id="returns-something-else"),
+        pytest.param("    def parse", "    print(kind)\n    def parse", id="factory-does-more"),
+    ],
+)
+def test_factories_that_do_more_than_read_text_stay_silent(old: str, new: str) -> None:
+    source = _TEXT_FACTORY.replace("StoredFinish = Annotated[Finish, BeforeValidator(read(Finish))]\n", "")
+    assert old in source
+    assert NoPydanticValidatorDecorator().check(Path("app/rows.py"), source.replace(old, new)) == []
+
+
+def test_unconditional_uuid_converter_stays_silent() -> None:
+    source = _TEXT_ALIAS.replace("Colour(value) if isinstance(value, str) else value", "UUID(value)").replace(
+        "[Colour", "[UUID"
+    )
+    assert NoPydanticValidatorDecorator().check(Path("app/rows.py"), source) == []
+
+
+def test_text_alias_examples_read_the_same_values(tmp_path: Path) -> None:
+    documentation = NoPydanticValidatorDecorator.documentation
+    assert documentation is not None
+    path = tmp_path / "paint.py"
+    read = "\n\ndef accepted(value: object) -> bool:\n    try:\n        return PaintRow.model_validate({'colour': value}).colour is Colour.RED\n    except ValueError:\n        return False\n\n\nresults = [accepted(value) for value in ('red', Colour.RED, 'green', 1, None, ['red'])]\nschema = PaintRow.model_json_schema()\n"
+    outcomes: list[tuple[object, object]] = []
+    for example in ("text-rebuilding-alias", "lax-text-alias"):
+        path.write_text(documentation.examples[example].focus_source + read, encoding="utf-8")
+        namespace = runpy.run_path(str(path))
+        outcomes.append((namespace["results"], namespace["schema"]))
+    assert outcomes[0] == outcomes[1]
+    assert outcomes[0][0] == [True, True, False, False, False, False]

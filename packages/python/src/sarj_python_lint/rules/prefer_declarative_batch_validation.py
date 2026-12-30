@@ -37,6 +37,28 @@ _SEQUENCES = frozenset({"typing.List", "typing.Tuple", "typing.Sequence", "colle
 _ROW_FACTORIES = frozenset({"psycopg.rows.dict_row", "psycopg.rows.class_row"})
 _SCOPES = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 _ROOT_MODELS = frozenset({"pydantic.RootModel", "pydantic.root_model.RootModel"})
+_GENERIC_BASES = frozenset({"typing.Generic", "typing_extensions.Generic"})
+_LITERAL_NAMES = frozenset({"typing.Literal", "typing_extensions.Literal"})
+_TYPING_MODULES = frozenset({"typing", "typing_extensions", "collections.abc"})
+_BUILTIN_TYPE_NAMES = frozenset(
+    {
+        "bool",
+        "bytearray",
+        "bytes",
+        "complex",
+        "dict",
+        "float",
+        "frozenset",
+        "int",
+        "list",
+        "memoryview",
+        "object",
+        "set",
+        "str",
+        "tuple",
+    }
+)
+_BUILTIN_GENERIC_NAMES = frozenset({"dict", "frozenset", "list", "set", "tuple"})
 _PROJECT_MODEL_BASES = frozenset(
     starmap(SymbolRef, (qualified.rpartition(".")[::2] for qualified in _BASE_MODELS | _ROOT_MODELS))
 )
@@ -98,7 +120,7 @@ class PreferDeclarativeBatchValidation(ProjectRule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Locally proven, undecorated Pydantic BaseModel classes, local inheritance and unique aliases are recognized, as are first-party models imported (absolutely or relatively) under an unrebound name whose project-indexed ancestry reaches BaseModel or RootModel. Dynamic ancestry and third-party models remain unreported.",
+            "Locally proven, undecorated Pydantic BaseModel classes, local inheritance, unique aliases, and parameterized generic models with static type arguments are recognized, as are first-party models imported (absolutely or relatively) under an unrebound name whose project-indexed ancestry reaches BaseModel or RootModel. Dynamic ancestry and third-party models remain unreported.",
             "Two per-item shapes are also reported in any comprehension: re-validating each item's model_dump() as another proven model, and building a proven model from two or more positional fields of each row (or unpacking a proven RootModel's rows into names). Merged dumps abstain.",
             "Positional fields are integer subscripts, a zip with the row, or names unpacked from it. Unpacked names and for loops are reported only over a materialized .result_rows attribute. Both must build the model from the row and module constants alone, without calls, and a generator must be collected by list() or tuple(). A loop must also validate the row in its first statement and never break, return, raise, await or yield in its body.",
             "Inputs must be a literal collection, an unambiguous list/tuple/Sequence declaration, materialized rows from a locally bound Psycopg dict_row/class_row cursor, a slice of one of these, or a decoded JSON body (a no-argument .json() call, optionally awaited and subscripted with string keys). Unknown and streaming iterables are excluded.",
@@ -334,41 +356,185 @@ class _Facts:
     def builtin(self, name: str, at: ast.AST) -> bool:
         return not self.bindings(name, at) and self.provenance.builtin_namespace_untouched
 
-    def model(self, expression: ast.expr, seen: frozenset[ast.AST] = frozenset()) -> bool:
+    def model(
+        self,
+        expression: ast.expr,
+        seen: frozenset[ast.AST] = frozenset(),
+        *,
+        subscripted: bool = False,
+        excluded: AbstractSet[str] = frozenset(),
+    ) -> bool:
+        if isinstance(expression, ast.Subscript):
+            return (
+                not subscripted
+                and isinstance(expression.value, ast.Name)
+                and self.static_type_argument(expression.slice, expression, excluded)
+                and self.model(expression.value, seen, subscripted=True, excluded=excluded)
+            )
         if not isinstance(expression, ast.Name) or expression.id in self.provenance.external_bindings:
             return False
         bindings = self.bindings(expression.id, expression)
-        if len(bindings) == 1 and isinstance(bindings[0], ast.alias):
-            return self.project_model(expression)
-        if len(bindings) != 1 or bindings[0] in seen or not self._safe_type_binding(bindings[0], seen):
+        if len(bindings) != 1 or self._has_subscript_mutation(expression.id, bindings[0]):
             return False
         binding = bindings[0]
+        if isinstance(binding, ast.alias):
+            return self.project_model(expression, subscripted=subscripted)
+        if binding in seen or not self._safe_type_binding(binding, seen):
+            return False
         if isinstance(binding, ast.Name):
             value = self.provenance.assignment_value(binding, expression)
-            return value is not None and self.model(value, seen | {binding})
-        if not isinstance(binding, ast.ClassDef) or not isinstance(
-            self.context.parents.get(binding), (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)
+            return value is not None and self.model(value, seen | {binding}, subscripted=subscripted, excluded=excluded)
+        return isinstance(binding, ast.ClassDef) and self._local_class_model(
+            binding, seen, subscripted=subscripted, excluded=excluded
+        )
+
+    def _local_class_model(
+        self,
+        binding: ast.ClassDef,
+        seen: frozenset[ast.AST],
+        *,
+        subscripted: bool,
+        excluded: AbstractSet[str],
+    ) -> bool:
+        if (
+            not isinstance(self.context.parents.get(binding), (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef))
+            or binding.decorator_list
+            or binding.keywords
         ):
             return False
-        if binding.decorator_list or binding.keywords or len(binding.bases) != 1:
+        bases = [base for base in binding.bases if not self._is_generic_base(base)]
+        if (
+            len(bases) != 1
+            or any(_binds_validation(member) for member in binding.body)
+            or (subscripted and any(_binds_name(member, "__class_getitem__") for member in binding.body))
+        ):
             return False
-        if any(_binds_validation(member) for member in binding.body):
-            return False
-        base = binding.bases[0]
-        return self.qualified(base) in _BASE_MODELS or self.model(base, seen | {binding})
+        base = bases[0]
+        return self.qualified(base) in _BASE_MODELS or self.model(
+            base, seen | {binding}, subscripted=subscripted, excluded=excluded
+        )
 
-    def project_model(self, expression: ast.Name) -> bool:
+    def _is_generic_base(self, base: ast.expr) -> bool:
+        target = base.value if isinstance(base, ast.Subscript) else base
+        return self.qualified(target) in _GENERIC_BASES
+
+    def _has_subscript_mutation(self, name: str, binding: ast.AST) -> bool:
+        for read in self._reads_for(name, binding):
+            parent = self.context.parents.get(read)
+            if not (isinstance(parent, ast.Subscript) and parent.value is read):
+                continue
+            node: ast.AST = parent
+            while isinstance(node, (ast.Subscript, ast.Attribute)):
+                if isinstance(node.ctx, (ast.Store, ast.Del)) or (
+                    isinstance(node, ast.Attribute) and node.attr in {"__setattr__", "__delattr__"}
+                ):
+                    return True
+                next_parent = self.context.parents.get(node)
+                if next_parent is None:
+                    break
+                node = next_parent
+        return False
+
+    def static_type_argument(self, node: ast.expr, at: ast.AST, excluded: AbstractSet[str]) -> bool:
+        forbidden = excluded | self._enclosing_type_params(at)
+        return self._is_static_type_arg(node, forbidden)
+
+    def _enclosing_type_params(self, at: ast.AST) -> frozenset[str]:
+        names: set[str] = set()
+        node: ast.AST | None = at
+        while node is not None:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.update(
+                    param.name
+                    for param in node.type_params
+                    if isinstance(param, (ast.TypeVar, ast.ParamSpec, ast.TypeVarTuple))
+                )
+            node = self.context.parents.get(node)
+        return frozenset(names)
+
+    def _is_static_type_arg(self, node: ast.expr, forbidden: AbstractSet[str]) -> bool:
+        match node:
+            case ast.Constant(value=value) if value is None or value is ...:
+                return True
+            case ast.Name():
+                return self._is_static_type_name(node, forbidden)
+            case ast.Attribute():
+                return self.qualified(node) is not None
+            case ast.Subscript(value=value, slice=slice_):
+                if not self._is_static_type_constructor(value, forbidden):
+                    return False
+                if self.qualified(value) in _LITERAL_NAMES:
+                    return _is_literal_slice(slice_)
+                return self._is_static_type_arg(slice_, forbidden)
+            case ast.Tuple(elts=elts):
+                return bool(elts) and all(self._is_static_type_arg(elt, forbidden) for elt in elts)
+            case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+                return self._is_static_type_arg(left, forbidden) and self._is_static_type_arg(right, forbidden)
+            case _:
+                return False
+
+    def _is_static_type_name(self, node: ast.Name, forbidden: AbstractSet[str]) -> bool:
+        name = node.id
+        if name in forbidden or name in self.provenance.mutated | self.provenance.external_bindings:
+            return False
+        if name in _BUILTIN_TYPE_NAMES and self.builtin(name, node):
+            return True
+        bindings = self.bindings(name, node)
+        if len(bindings) != 1:
+            return False
+        match bindings[0]:
+            case ast.ClassDef() | ast.TypeAlias() as binding:
+                return isinstance(self.context.parents.get(binding), ast.Module)
+            case ast.alias() as binding:
+                import_stmt = self.context.parents.get(binding)
+                return import_stmt is not None and isinstance(self.context.parents.get(import_stmt), ast.Module)
+            case _:
+                return False
+
+    def _is_static_type_constructor(self, value: ast.expr, forbidden: AbstractSet[str]) -> bool:
+        match value:
+            case ast.Name(id=name):
+                if name in forbidden or name in self.provenance.mutated | self.provenance.external_bindings:
+                    return False
+                if name in _BUILTIN_GENERIC_NAMES and self.builtin(name, value):
+                    return True
+                qualified = self.qualified(value)
+                if qualified is not None and qualified.rpartition(".")[0] in _TYPING_MODULES:
+                    return True
+                bindings = self.bindings(name, value)
+                if len(bindings) != 1:
+                    return False
+                match bindings[0]:
+                    case ast.ClassDef() | ast.TypeAlias() as binding:
+                        return isinstance(self.context.parents.get(binding), ast.Module)
+                    case ast.alias():
+                        return self._project_class(value) is not None
+                    case _:
+                        return False
+            case ast.Attribute():
+                qualified = self.qualified(value)
+                return qualified is not None and qualified.rpartition(".")[0] in _TYPING_MODULES
+            case _:
+                return False
+
+    def _project_class(self, expression: ast.Name) -> ClassSummary | None:
         project = self.context.session.project
         tree = self.context.tree
         if project is None or tree is None or expression.id in self.provenance.mutated:
-            return False
+            return None
         if (unit := project.unit_or_source(self.context.path, self.context.source, tree)) is None:
-            return False
+            return None
         summary = project.class_for(unit, expression)
         if summary is None and (symbol := project.resolve(unit, expression)) is not None:
             target = project.source_unit(symbol.module)
             summary = project.class_for(target, ast.Name(id=symbol.name, ctx=ast.Load())) if target else None
-        return summary is not None and _pydantic_ancestry(project, summary, _MAX_ANCESTRY)
+        return summary
+
+    def project_model(self, expression: ast.Name, *, subscripted: bool = False) -> bool:
+        project = self.context.session.project
+        if project is None or (summary := self._project_class(expression)) is None:
+            return False
+        return _pydantic_ancestry(project, summary, _MAX_ANCESTRY, check_class_getitem=subscripted)
 
     def declared_model(
         self, expression: ast.expr, bases: frozenset[str] = _BASE_MODELS | _ROOT_MODELS, depth: int = _MAX_ANCESTRY
@@ -415,8 +581,10 @@ class _Facts:
                 return read in bases
             case ast.Call():
                 return parent.func is read or self._class_row_consumer(parent, read)
+            case ast.Subscript() if parent.value is read and _is_safe_subscript_use(parent, self):
+                return True
             case ast.Subscript() | ast.Tuple() | ast.BinOp(op=ast.BitOr()) | ast.arg():
-                return _in_annotation(read, self)
+                return _in_annotation(read, self) or _in_safe_subscript_slice(read, self)
             case ast.Assign() | ast.AnnAssign():
                 return _in_annotation(read, self) or self._type_alias(parent, read, seen)
             case _:
@@ -462,13 +630,15 @@ class _Facts:
         binding = bindings[0]
         if isinstance(binding, ast.Name):
             value = self._batch_assignment(binding, expression)
-            if value is not None:
-                return self.batch(value, seen | {binding})
+            if value is not None and (batch := self.batch(value, seen | {binding})) is not None:
+                return batch
         parent = self.context.parents.get(binding)
         annotation = (
             binding.annotation
             if isinstance(binding, ast.arg)
-            else (parent.annotation if isinstance(parent, ast.AnnAssign) else None)
+            else (
+                parent.annotation if isinstance(parent, ast.AnnAssign) and parent.lineno < expression.lineno else None
+            )
         )
         return _Batch() if annotation is not None and self._sequence_annotation(annotation) else None
 
@@ -479,8 +649,15 @@ class _Facts:
         assignment = self.context.parents.get(binding)
         if not isinstance(assignment, (ast.Assign, ast.AnnAssign)) or assignment.lineno >= at.lineno:
             return None
-        container = self.context.parents.get(assignment)
-        return assignment.value if isinstance(container, (ast.With, ast.AsyncWith)) else None
+        match self.context.parents.get(assignment):
+            case ast.With() | ast.AsyncWith():
+                return assignment.value
+            case ast.If() | ast.Try() | ast.TryStar() if assignment.value is not None and _is_cursor_fetch(
+                assignment.value
+            ):
+                return assignment.value
+            case _:
+                return None
 
     def _materialized_batch(self, fetch: ast.Call, receiver: ast.Name) -> _Batch | None:
         if receiver.id in self.provenance.mutated | self.provenance.external_bindings:
@@ -540,16 +717,30 @@ class _Facts:
         return not any(keyword.arg is None for keyword in call.keywords)
 
 
-def _pydantic_ancestry(project: ProjectIndexSet, summary: ClassSummary, depth: int) -> bool:
-    if depth == 0:
+def _pydantic_ancestry(
+    project: ProjectIndexSet, summary: ClassSummary, depth: int, *, check_class_getitem: bool
+) -> bool:
+    if depth == 0 or (check_class_getitem and not _class_has_no_custom_class_getitem(project, summary.symbol)):
         return False
     for base in summary.bases:
         if base in _PROJECT_MODEL_BASES:
             return True
         unit = project.source_unit(base.module)
         parent = project.class_for(unit, ast.Name(id=base.name, ctx=ast.Load())) if unit is not None else None
-        if parent is not None and _pydantic_ancestry(project, parent, depth - 1):
+        if parent is not None and _pydantic_ancestry(
+            project, parent, depth - 1, check_class_getitem=check_class_getitem
+        ):
             return True
+    return False
+
+
+def _class_has_no_custom_class_getitem(project: ProjectIndexSet, symbol: SymbolRef) -> bool:
+    unit = project.source_unit(symbol.module)
+    if unit is None or unit.tree is None:
+        return False
+    for statement in unit.tree.body:
+        if isinstance(statement, ast.ClassDef) and statement.name == symbol.name:
+            return not any(_binds_name(member, "__class_getitem__") for member in statement.body)
     return False
 
 
@@ -715,25 +906,76 @@ def _import_name(expression: ast.expr, index: ImportIndex) -> str | None:
 
 
 def _binds_validation(statement: ast.stmt) -> bool:
+    return _binds_name(statement, "model_validate")
+
+
+def _binds_name(statement: ast.stmt, target: str) -> bool:
     if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        return statement.name == "model_validate"
+        return statement.name == target
     for node in walk_ast(statement):
         match node:
             case (
-                ast.FunctionDef(name="model_validate")
-                | ast.AsyncFunctionDef(name="model_validate")
-                | ast.ClassDef(name="model_validate")
-                | ast.Name(id="model_validate", ctx=(ast.Store() | ast.Del()))
-                | ast.ExceptHandler(name="model_validate")
-                | ast.MatchAs(name="model_validate")
-            ):
+                ast.FunctionDef(name=name)
+                | ast.AsyncFunctionDef(name=name)
+                | ast.ClassDef(name=name)
+                | ast.Name(id=name, ctx=(ast.Store() | ast.Del()))
+                | ast.ExceptHandler(name=name)
+                | ast.MatchAs(name=name)
+            ) if name == target:
                 return True
             case ast.Import(names=aliases) | ast.ImportFrom(names=aliases):
-                if any((alias.asname or alias.name.partition(".")[0]) == "model_validate" for alias in aliases):
+                if any((alias.asname or alias.name.partition(".")[0]) == target for alias in aliases):
                     return True
             case _:
                 pass
     return False
+
+
+def _is_safe_subscript_use(node: ast.expr, facts: _Facts) -> bool:
+    parent = facts.context.parents.get(node)
+    if isinstance(parent, ast.Call) and parent.func is node:
+        return True
+    if not (
+        isinstance(parent, ast.Attribute)
+        and parent.value is node
+        and parent.attr == "model_validate"
+        and isinstance(parent.ctx, ast.Load)
+    ):
+        return False
+    call = facts.context.parents.get(parent)
+    return isinstance(call, ast.Call) and call.func is parent
+
+
+def _in_safe_subscript_slice(node: ast.AST, facts: _Facts) -> bool:
+    child = node
+    parent = facts.context.parents.get(child)
+    while parent is not None and not isinstance(parent, _SCOPES):
+        if isinstance(parent, ast.Subscript) and parent.slice is child and _is_safe_subscript_use(parent, facts):
+            return True
+        if not isinstance(parent, (ast.Subscript, ast.Tuple, ast.BinOp)):
+            return False
+        child, parent = parent, facts.context.parents.get(parent)
+    return False
+
+
+def _is_literal_slice(node: ast.expr) -> bool:
+    match node:
+        case ast.Constant():
+            return True
+        case ast.Tuple(elts=elts):
+            return bool(elts) and all(isinstance(elt, ast.Constant) for elt in elts)
+        case _:
+            return False
+
+
+def _is_cursor_fetch(expression: ast.expr) -> bool:
+    value = expression.value if isinstance(expression, ast.Await) else expression
+    return (
+        isinstance(value, ast.Call)
+        and isinstance(value.func, ast.Attribute)
+        and value.func.attr in {"fetchall", "fetchmany"}
+        and isinstance(value.func.value, ast.Name)
+    )
 
 
 def _in_annotation(node: ast.AST, facts: _Facts) -> bool:
@@ -759,28 +1001,35 @@ def _in_annotation(node: ast.AST, facts: _Facts) -> bool:
     )
 
 
-def _validation(value: ast.expr, item: str, facts: _Facts) -> str | None:
+def _validation(value: ast.expr, item: str, facts: _Facts, *, excluded: AbstractSet[str] = frozenset()) -> str | None:
     if (
         not isinstance(value, ast.Call)
         or not isinstance(value.func, ast.Attribute)
         or value.func.attr != "model_validate"
     ):
         return None
+    forbidden = excluded | {item}
     if (
-        len(value.args) != 1
-        or not isinstance(value.args[0], ast.Name)
-        or value.args[0].id != item
-        or not facts.model(value.func.value)
-    ):
-        return None
-    if not all(
-        isinstance(keyword.value, ast.Constant)
-        and isinstance(keyword.value.value, bool)
-        and (keyword.arg, keyword.value.value) in _BATCH_SAFE_OPTIONS
-        for keyword in value.keywords
+        not _validates_single_item(value, item)
+        or any(isinstance(node, ast.Name) and node.id in forbidden for node in walk_ast(value.func.value))
+        or not facts.model(value.func.value, excluded=forbidden)
+        or not _has_batch_safe_options(value.keywords)
     ):
         return None
     return ast.unparse(value.func.value)
+
+
+def _validates_single_item(call: ast.Call, item: str) -> bool:
+    return len(call.args) == 1 and isinstance(call.args[0], ast.Name) and call.args[0].id == item
+
+
+def _has_batch_safe_options(keywords: Sequence[ast.keyword]) -> bool:
+    return all(
+        isinstance(keyword.value, ast.Constant)
+        and isinstance(keyword.value.value, bool)
+        and (keyword.arg, keyword.value.value) in _BATCH_SAFE_OPTIONS
+        for keyword in keywords
+    )
 
 
 def _comprehension(node: ast.ListComp | ast.GeneratorExp, facts: _Facts) -> tuple[str, _Batch] | None:
@@ -850,14 +1099,14 @@ def _drop_loop(loop: ast.For, facts: _Facts) -> tuple[str, _Batch] | None:
     if appended is None:
         return None
     locals_ = {loop.target.id, *(() if appended.local is None else (appended.local,))}
-    if _locals_observed(loop, locals_, facts):
-        return None
-    if _collection_observed(loop, builder.initializer, builder.owner, builder.name, facts):
+    if _locals_observed(loop, locals_, facts) or _collection_observed(
+        loop, builder.initializer, builder.owner, builder.name, facts
+    ):
         return None
     batch = facts.batch(loop.iter)
     if batch is None:
         return None
-    model = _validation(appended.value, loop.target.id, facts)
+    model = _validation(appended.value, loop.target.id, facts, excluded=locals_)
     return (model, batch) if model is not None else None
 
 
@@ -934,9 +1183,11 @@ def _validated_append(loop: ast.For, attempt: ast.Try, name: str) -> _ValidatedA
     if len(tail) != 1:
         return None
     appended = _append(tail[0], name)
-    if not isinstance(appended, ast.Name) or appended.id != local:
-        return None
-    if len(loop.body) > 1 and not isinstance(attempt.handlers[0].body[-1], ast.Continue):
+    if (
+        not isinstance(appended, ast.Name)
+        or appended.id != local
+        or (len(loop.body) > 1 and not isinstance(attempt.handlers[0].body[-1], ast.Continue))
+    ):
         return None
     return _ValidatedAppend(value, local)
 

@@ -4,15 +4,18 @@ import ast
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, final, override
 
+from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
+    Fix,
     Rule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 
@@ -28,9 +31,20 @@ if TYPE_CHECKING:
 class _DiscardedZoneInfo:
     call: ast.Call
     value: ast.expr
+    repeated: bool
 
 
 _ZONEINFO = frozenset({"zoneinfo"})
+_REPEATED = """from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+def parse_zone(name: str) -> ZoneInfo:
+    try:
+        ZoneInfo(name)
+        return ZoneInfo(name)
+    except ZoneInfoNotFoundError, OSError:
+        raise ValueError(name) from None
+"""
 _REJECT = """from typing import Annotated
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -102,12 +116,21 @@ class PreferZoneinfoType(Rule):
             "name reads `zone.key`."
         ),
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Only a `try` whose body is the single call `ZoneInfo(value)`, discarded or bound to a local that is never read, with a handler that catches `ZoneInfoNotFoundError` and raises, is reported. `value` must be a parameter of the enclosing function or a `self` attribute.",
-            "A `try` that returns or keeps the zone, or whose handler falls back instead of raising, is a conversion and is not reported. There is no automatic fix because the stored and serialised type changes.",
+            "The check must discard the zone or bind it to an unread local, then optionally return the input. The input must be a parameter or self attribute, optionally stripped. A handler must catch `ZoneInfoNotFoundError` and raise.",
+            "When a try block checks a parameter and immediately returns the same ZoneInfo lookup, the fix removes the redundant call on its own uncommented line. Changing a stored or serialized type still needs review.",
         ),
         examples={
+            "repeated-lookup": RuleExample(
+                title="A parser looks up the same zone twice",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/zones.py": _REPEATED},
+                fixed_files={"app/zones.py": _REPEATED.replace("        ZoneInfo(name)\n", "")},
+                focus_path="app/zones.py",
+                expected_count=1,
+                public=False,
+            ),
             "string-timezone-validator": RuleExample(
                 title="A str alias validated by constructing ZoneInfo",
                 outcome=ExampleOutcome.MATCH,
@@ -170,12 +193,29 @@ class PreferZoneinfoType(Rule):
                     code=self.code,
                     severity=Severity.ERROR,
                     message=(
-                        f"`{ast.unparse(value)}` is checked as a timezone and kept as a string; type it "
+                        "The same ZoneInfo lookup runs twice. Return the zone directly."
+                        if extracted.repeated
+                        else f"`{ast.unparse(value)}` is checked as a timezone and kept as a string; type it "
                         "`zoneinfo.ZoneInfo` so Pydantic validates and serialises it, and delete this check."
                     ),
+                    fixes=_remove_repeated_lookup(call, context) if extracted.repeated else (),
                 )
             )
         return findings
+
+
+def _remove_repeated_lookup(call: ast.Call, context: PythonFileContext) -> tuple[Fix, ...]:
+    line = call.lineno
+    if line != call.end_lineno or context.source_lines[line - 1].strip() != ast.unparse(call):
+        return ()
+    return (
+        Fix(
+            title="Remove the redundant zone lookup",
+            safety=AutofixPolicy.SAFE,
+            source_hash=python_source_hash(context.source),
+            edits=(TextEdit(line, 1, line + 1, 1, ""),),
+        ),
+    )
 
 
 def _discarded_zoneinfo_call(
@@ -192,10 +232,21 @@ def _discarded_zoneinfo_call(
         (call := _discarded_call_expr(first, function)) is None
         or not imports.resolves(call.func, sources=_ZONEINFO, symbol="ZoneInfo")
         or (value := _zoneinfo_key_argument(call)) is None
-        or (returned is not None and ast.dump(returned) not in {ast.dump(value), ast.dump(_unwrap_strip(value))})
     ):
         return None
-    return _DiscardedZoneInfo(call=call, value=value)
+    repeated = (
+        isinstance(first, ast.Expr)
+        and isinstance(value, ast.Name)
+        and returned is not None
+        and ast.compare(returned, call)
+    )
+    if (
+        returned is not None
+        and not repeated
+        and not (ast.compare(returned, value) or ast.compare(returned, _unwrap_strip(value)))
+    ):
+        return None
+    return _DiscardedZoneInfo(call=call, value=value, repeated=repeated)
 
 
 def _discarded_call_expr(
@@ -207,7 +258,7 @@ def _discarded_call_expr(
         case (
             ast.Assign(targets=[ast.Name(id=name)], value=ast.Call() as call)
             | ast.AnnAssign(target=ast.Name(id=name), value=ast.Call() as call)
-        ) if name == "_" or (function is not None and not _uses_again(function, name)):
+        ) if function is not None and not _uses_again(function, name):
             return call
         case _:
             return None

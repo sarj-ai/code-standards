@@ -10,7 +10,6 @@ from itertools import pairwise
 import re
 import tokenize
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
-from unicodedata import normalize
 
 from sarj_rule_contracts import TextEdit, apply_edits
 from sarj_rule_contracts.files import fix_file
@@ -18,10 +17,13 @@ from sarj_rule_contracts.files import fix_file
 from sarj_python_lint._autofix_aliases import AliasFixes
 from sarj_python_lint._autofix_annotations import AnnotationFixes
 from sarj_python_lint._autofix_comments import CommentFixes
+from sarj_python_lint._autofix_comprehensions import ComprehensionFixes
 from sarj_python_lint._autofix_declared_contracts import DeclaredContractFixes
 from sarj_python_lint._autofix_declared_tests import fixes as declared_test_fixes
+from sarj_python_lint._autofix_discards import DiscardFixes
 from sarj_python_lint._autofix_docs import DocstringFixes
 from sarj_python_lint._autofix_enums import EnumFixes
+from sarj_python_lint._autofix_match import Arm, MatchFixes
 from sarj_python_lint._autofix_parameters import ParameterFixes
 from sarj_python_lint._autofix_repeated import RepeatedLiteralFixes
 from sarj_python_lint._autofix_rewrite_checks import RewriteChecks
@@ -38,16 +40,21 @@ from sarj_python_lint.rules import (
     prefer_collection_comprehension as collection_rule,
     prefer_or_pattern as pattern_rule,
 )
-from sarj_python_lint.rules._ast_index import object_list
+from sarj_python_lint.rules._annotation_semantics import bit_or_members
+from sarj_python_lint.rules._ast_index import object_list, walk
+from sarj_python_lint.rules._ast_names import dotted_name, root_name
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
 from sarj_python_lint.rules._comments import has_legal_notice
+from sarj_python_lint.rules._declared_contracts import DeclaredContracts
+from sarj_python_lint.rules._enum_declarations import closed_enum_class
+from sarj_python_lint.rules._finite_literal_dispatch import declared_literal_values, parameter_annotation
+from sarj_python_lint.rules._pytest_config import conftest_trees, is_fixture_name
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
-from sarj_python_lint.rules.no_redundant_literal_description import domain_clause_start
-from sarj_python_lint.rules.prefer_match_type_dispatch import body_terminates
+from sarj_python_lint.rules.unused_mock_setup import ReviewOnlyMockSetup
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Callable, Collection, Iterable, Iterator, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint.rule_base import Diagnostic, Rule
@@ -80,26 +87,32 @@ def _type_parameter_reference(node: ast.AST, context: PythonFileContext) -> bool
 
 
 _COMMENT_CODES = frozenset({"SARJ016", "SARJ089"})
-_JWT_POSITIONAL_PREFIX_ARGUMENTS = 3
 _STREAM_MIN_BODY_LENGTH = 3
 _GUARD_LINE_LENGTH = 100
 _GUARD_MAX_BOOLEAN_TERMS = 5
 _CONSTANT_TRUE_DEPTH_LIMIT = 32
 _INERT_DEFAULT_NODE_LIMIT: Final = 128
+_LOADING_NODES: Final = (
+    ast.Name,
+    ast.Attribute,
+    ast.Subscript,
+    ast.Constant,
+    ast.Tuple,
+    ast.List,
+    ast.Starred,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.expr_context,
+    ast.operator,
+    ast.unaryop,
+)
 _MAX_FIX_PASSES: Final = 256
 _TRIPLE_QUOTE_LENGTH: Final = 3
-_PURE_STRING_TRANSFORMS: Final[Mapping[str, str]] = {
-    "strip": "stripped_value",
-    "lower": "lowered_value",
-    "upper": "uppered_value",
-    "lstrip": "left_stripped_value",
-    "rstrip": "right_stripped_value",
-    "casefold": "casefolded_value",
-    "capitalize": "capitalized_value",
-    "title": "titled_value",
-    "swapcase": "swapped_case_value",
-    "expandtabs": "expanded_value",
-}
+_REPEATED_TEST: Final = re.compile(r"\b(?:autouse|pytestmark|pytest_generate_tests)\b")
+_BUILTIN_CLASSES: Final = frozenset(
+    {"str", "bytes", "bytearray", "int", "float", "complex", "bool", "dict", "list", "set", "tuple", "frozenset"}
+)
+_DISPATCH_TRADES: Final = frozenset({"SARJ032", "SARJ592"})
 _SEPARATOR = re.compile(r"[-=#*~_+.\s─-╿]{4,}\Z")
 _SIMPLE_VALIDATION_PATTERN = re.compile(r"\^\[[A-Za-z0-9 -]+\](?:[+*?]|\{[0-9]+(?:,[0-9]*)?\})?\$\Z")
 _SARJ_NOQA_HINT: Final = re.compile(r"sarj-noqa", re.IGNORECASE)
@@ -128,11 +141,17 @@ class _Source:
             else {}
         )
         self.comment_lines = sorted(self.comments)
+        self.moved_comments = False
         self.export_locations = frozenset(
             (diagnostic.line, diagnostic.col) for diagnostic in diagnostics if diagnostic.code == "SARJ098"
         )
         self.test_comment_locations = frozenset(
             (diagnostic.line, diagnostic.col) for diagnostic in diagnostics if diagnostic.code == "SARJ551"
+        )
+        self.mock_setup_locations = frozenset(
+            (diagnostic.line, diagnostic.col)
+            for diagnostic in diagnostics
+            if diagnostic.code == "SARJ067" and not isinstance(diagnostic, ReviewOnlyMockSetup)
         )
 
     @cached_property
@@ -152,6 +171,10 @@ class _Source:
         return CommentFixes(self.context, test_comment_locations=self.test_comment_locations)
 
     @cached_property
+    def comprehensions(self) -> ComprehensionFixes:
+        return ComprehensionFixes(self.context)
+
+    @cached_property
     def declared_contracts(self) -> DeclaredContractFixes:
         return DeclaredContractFixes(self.context)
 
@@ -160,8 +183,16 @@ class _Source:
         return RepeatedLiteralFixes(self.context)
 
     @cached_property
+    def discards(self) -> DiscardFixes:
+        return DiscardFixes(self.context)
+
+    @cached_property
     def docstrings(self) -> DocstringFixes:
         return DocstringFixes(self.context)
+
+    @cached_property
+    def matches(self) -> MatchFixes:
+        return MatchFixes(self.context)
 
     @cached_property
     def parameters(self) -> ParameterFixes:
@@ -229,78 +260,12 @@ def _comment_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
 
 
 def _comprehension_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    for node in source.context.nodes(ast.ListComp):
-        generator = _literal_string_generator(node, diagnostic)
-        if generator is None or not isinstance(generator.target, ast.Name):
-            continue
-        call = generator.ifs[0]
-        if not isinstance(call, ast.Call) or ast.dump(node.elt) != ast.dump(call):
-            continue
-        stem = _cache_binding_name(call, generator.target, source)
-        if stem is None or not _closed_comprehension_return(node, source):
-            continue
-        name = _fresh_comprehension_name(stem, source.text)
-        return [source.replace(node.elt, name), source.replace(call, f"({name} := {source.segment(call)})")]
-    return []
-
-
-def _cache_binding_name(call: ast.Call, target: ast.Name, source: _Source) -> str | None:
-    if call.keywords:
-        return None
-    match call:
-        case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=method), args=[]):
-            return _PURE_STRING_TRANSFORMS.get(method) if name == target.id else None
-        case ast.Call(func=ast.Name(id="len"), args=[ast.Name(id=name)]) if name == target.id:
-            if (
-                source.context.imports.builtin_is_unshadowed("len")
-                and source.parameters.provenance.binding("len", call) is None
-                and source.parameters.provenance.builtin_namespace_untouched
-            ):
-                return "value_length"
-        case _:
-            return None
-    return None
-
-
-def _literal_string_generator(node: ast.ListComp, diagnostic: Diagnostic) -> ast.comprehension | None:
-    if len(node.generators) != 1:
-        return None
-    generator = node.generators[0]
-    if generator.is_async or len(generator.ifs) != 1 or not _at(generator.ifs[0], diagnostic):
-        return None
-    if not isinstance(generator.iter, (ast.List, ast.Tuple)):
-        return None
-    return (
-        generator
-        if all(isinstance(value, ast.Constant) and isinstance(value.value, str) for value in generator.iter.elts)
-        else None
-    )
-
-
-def _closed_comprehension_return(node: ast.ListComp, source: _Source) -> bool:
-    statement = source.context.parents.get(node)
-    owner = source.context.parents.get(statement) if statement is not None else None
-    if not isinstance(statement, ast.Return) or not isinstance(owner, ast.FunctionDef):
-        return False
-    return (
-        owner.body == [statement]
-        and bool(source.parameters.closed_calls(owner))
-        and not source.comments_between(node.lineno, _last_line(node))
-    )
-
-
-def _fresh_comprehension_name(stem: str, text: str) -> str:
-    occupied = {
-        normalize("NFKC", token.string)
-        for token in tokenize.generate_tokens(StringIO(text, newline="").readline)
-        if token.type == tokenize.NAME
-    }
-    name = stem
-    suffix = 2
-    while name in occupied:
-        name = f"{stem}_{suffix}"
-        suffix += 1
-    return name
+    if (binding := source.comprehensions.binding(diagnostic)) is None:
+        return []
+    return [
+        source.replace(binding.first, f"({binding.name} := {source.segment(binding.first)})"),
+        *(source.replace(repeat, binding.name) for repeat in binding.repeats),
+    ]
 
 
 def _literal_loop_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
@@ -572,70 +537,150 @@ def _none_guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
 def _guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     for kept, joined in _statement_pairs(source.context):
         match kept, joined:
-            case ast.If(test=first), ast.If(test=second, body=body) if _at(joined, diagnostic):
+            case ast.If(), ast.If() if _at(joined, diagnostic):
                 pass
             case _:
                 continue
-        match body:
-            case [ast.Return(value=ast.Constant(value=bool()))]:
-                return []
-            case _:
-                pass
         if (
             any(
-                isinstance(test, ast.NamedExpr | ast.IfExp | ast.Lambda | ast.Yield | ast.YieldFrom)
-                for test in (first, second)
+                isinstance(node.test, ast.NamedExpr | ast.IfExp | ast.Lambda | ast.Yield | ast.YieldFrom)
+                for node in (kept, joined)
             )
-            or not kept.lineno == first.lineno == first.end_lineno
-            or second.lineno != second.end_lineno
-            or (condition := _guard_condition(source, kept, joined)) is None
+            or _ruff_would_fold_guard(source, kept, joined)
+            or (header := _guard_header(source, kept, joined)) is None
             or (statement_span := source.full_statement(joined)) is None
         ):
             return []
         start, end = statement_span
         if not source.text[(gap := source.starts[_last_line(kept)]) : start].strip():
             start = gap
-        return [source.replace(first, condition), TextEdit(start, end, "")]
+        return [header, TextEdit(start, end, "")]
     return []
 
 
-def _guard_condition(source: _Source, kept: ast.If, joined: ast.If) -> str | None:
-    first, second = (_guard_operand(source, node.test) for node in (kept, joined))
-    header = source.lines[kept.lineno - 1].rstrip("\r\n")
-    inline = f"{first} or {second}"
-    if len(header) - len(source.segment(kept.test)) + len(inline) <= _GUARD_LINE_LENGTH:
-        return inline
-    if kept.lineno - 1 in source.comments:
-        return None
-    boolean_terms = 2 + sum(
-        len(node.values) - 1
-        for test in (kept.test, joined.test)
-        for node in ast.walk(test)
-        if isinstance(node, ast.BoolOp)
-    )
-    if boolean_terms > _GUARD_MAX_BOOLEAN_TERMS:
-        return None
-    indent = " " * kept.col_offset
-    if any(
-        source.lines[node.lineno - 1].rstrip("\r\n") != f"{indent}if {source.segment(node.test)}:"
-        for node in (kept, joined)
+def _ruff_would_fold_guard(source: _Source, kept: ast.If, joined: ast.If) -> bool:
+    parent = source.context.parents.get(kept)
+    alone = False
+    match parent:
+        case ast.If(body=[first, second], orelse=[]) | ast.If(orelse=[first, second]) if (
+            first is kept and second is joined
+        ):
+            return True
+        case ast.For(body=[first, second]) | ast.AsyncFor(body=[first, second]):
+            alone = first is kept and second is joined
+        case _:
+            pass
+    match joined.body:
+        case [ast.Return(value=ast.Constant(value=bool()))]:
+            return alone or any(
+                isinstance(following, ast.Return)
+                and isinstance(following.value, ast.Constant)
+                and isinstance(following.value.value, bool)
+                for guard, following in _statement_pairs(source.context)
+                if guard is joined
+            )
+        case _:
+            return False
+
+
+def _guard_header(source: _Source, kept: ast.If, joined: ast.If) -> TextEdit | None:
+    if _boolean_terms(kept.test) + _boolean_terms(
+        joined.test
+    ) > _GUARD_MAX_BOOLEAN_TERMS or not _ruff_mergeable_subjects(kept.test).isdisjoint(
+        _ruff_mergeable_subjects(joined.test)
     ):
         return None
-    continuation = indent + "    "
-    operands = (f"{continuation}{first}", f"{continuation}or {second}")
-    if any(len(operand) > _GUARD_LINE_LENGTH for operand in operands):
+    headers = [source.lines[line - 1].rstrip("\r\n") for line in (kept.lineno, joined.lineno)]
+    width = max(_GUARD_LINE_LENGTH, *map(len, headers))
+    if all(node.lineno == node.test.lineno == node.test.end_lineno for node in (kept, joined)):
+        inline = " or ".join(_guard_operand(source, value) for node in (kept, joined) for value in _or_terms(node.test))
+        if len(headers[0]) - len(source.segment(kept.test)) + len(inline) <= width:
+            return source.replace(kept.test, inline)
+    return None if kept.lineno - 1 in source.comments else _wrapped_guard_header(source, kept, joined, width)
+
+
+def _wrapped_guard_header(source: _Source, kept: ast.If, joined: ast.If, width: int) -> TextEdit | None:
+    first, second = (_guard_operands(source, node, width) for node in (kept, joined))
+    if first is None or second is None:
+        return None
+    indent = " " * kept.col_offset
+    margin = f"{indent}    "
+    operands = [*first[0]]
+    for start, *rest in (*first[1:], *second):
+        operands += [f"{margin}or {start.removeprefix(margin)}", *rest]
+    if any(len(line) > width for line in operands):
         return None
     newline = "\r\n" if source.lines[kept.lineno - 1].endswith("\r\n") else "\n"
-    return newline.join(("(", *operands, f"{indent})"))
+    return TextEdit(
+        source.starts[kept.lineno - 1],
+        source.starts[kept.body[0].lineno - 1],
+        newline.join((f"{indent}if (", *operands, f"{indent}):", "")),
+    )
+
+
+def _boolean_terms(test: ast.expr) -> int:
+    return 1 + sum(len(node.values) - 1 for node in ast.walk(test) if isinstance(node, ast.BoolOp))
+
+
+def _or_terms(test: ast.expr) -> list[ast.expr]:
+    return test.values if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or) else [test]
+
+
+def _ruff_mergeable_subjects(test: ast.expr) -> set[str]:
+    subjects: set[str] = set()
+    for term in _or_terms(test):
+        match term:
+            case ast.Compare(left=subject, ops=[ast.Eq()]):
+                subjects.add(f"== {ast.dump(subject)}")
+            case ast.Call(func=ast.Name(id="isinstance"), args=[subject, _]):
+                subjects.add(f"isinstance {ast.dump(subject)}")
+            case ast.Call(func=ast.Attribute(value=subject, attr="startswith" | "endswith" as method)):
+                subjects.add(f"{method} {ast.dump(subject)}")
+            case _:
+                pass
+    return subjects
+
+
+def _guard_operands(source: _Source, guard: ast.If, width: int) -> list[list[str]] | None:
+    test = guard.test
+    indent = " " * guard.col_offset
+    margin = f"{indent}    "
+    header = [line.rstrip("\r\n") for line in source.lines[guard.lineno - 1 : guard.body[0].lineno - 1]]
+    if any(line.endswith("\\") for line in header):
+        return None
+    text = source.segment(test).splitlines()
+    if header == [f"{indent}if {source.segment(test)}:"]:
+        return [_one_line_operand(source, value, margin, width) for value in _or_terms(test)]
+    wrap = isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And)
+    parenthesized = header == [f"{indent}if (", f"{margin}{text[0]}", *text[1:], f"{indent}):"]
+    if not parenthesized and (wrap or header != [f"{indent}if {text[0]}", *text[1:-1], f"{text[-1]}:"]):
+        return None
+    if parenthesized and not wrap:
+        return [[f"{margin}{text[0]}", *text[1:]]]
+    if any(
+        isinstance(node, ast.Constant | ast.JoinedStr | ast.TemplateStr) and node.lineno != node.end_lineno
+        for node in ast.walk(test)
+    ):
+        return None
+    shifted = [f"    {line}" for line in text[1:]]
+    return [
+        [f"{margin}(", f"{margin}    {text[0]}", *shifted, f"{margin})"] if wrap else [f"{margin}{text[0]}", *shifted]
+    ]
+
+
+def _one_line_operand(source: _Source, value: ast.expr, margin: str, width: int) -> list[str]:
+    line = f"{margin}{_guard_operand(source, value)}"
+    if len(line) + len("or ") <= width or not isinstance(value, ast.BoolOp):
+        return [line]
+    first, *rest = (_guard_operand(source, item) for item in value.values)
+    return [f"{margin}(", f"{margin}    {first}", *(f"{margin}    and {item}" for item in rest), f"{margin})"]
 
 
 def _guard_operand(source: _Source, test: ast.expr) -> str:
     text = source.segment(test)
-    match test:
-        case ast.BoolOp(op=ast.And()):
-            return f"({text})"
-        case _:
-            return text
+    if isinstance(test, ast.BoolOp | ast.NamedExpr | ast.IfExp | ast.Lambda | ast.Yield | ast.YieldFrom):
+        return f"({text})"
+    return text
 
 
 def _stream_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
@@ -801,38 +846,115 @@ def _export_append_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit
 
 
 def _mock_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
+    if isinstance(diagnostic, ReviewOnlyMockSetup):
+        return []
     for assignment in source.context.nodes(ast.Assign, ast.AnnAssign):
         if not _at(assignment, diagnostic):
             continue
+        if _may_run_after_the_assertion(source, diagnostic):
+            return []
         call_edits = _mock_constructor_fix(source, assignment, diagnostic)
         if call_edits:
             return call_edits
         match assignment:
             case ast.Assign(targets=[ast.Attribute(attr="return_value" | "side_effect")]):
-                if (span := source.full_statement(assignment)) is not None:
+                if (
+                    not source.comments_between(assignment.lineno, _last_line(assignment))
+                    and not _would_empty_enclosing_block(source, assignment)
+                    and (span := source.full_statement(assignment)) is not None
+                ):
                     return [TextEdit(*span, "")]
             case _:
                 continue
     return []
 
 
+def _would_empty_enclosing_block(source: _Source, assignment: ast.Assign) -> bool:
+    owner = source.context.parents.get(assignment)
+    if owner is None or isinstance(owner, ast.Module):
+        return False
+    block = _enclosing_statement_block(owner, assignment)
+    if block is None:
+        return False
+    return all((statement.lineno, statement.col_offset + 1) in source.mock_setup_locations for statement in block)
+
+
+def _enclosing_statement_block(owner: ast.AST, statement: ast.stmt) -> list[ast.stmt] | None:
+    match owner:
+        case (
+            ast.FunctionDef()
+            | ast.AsyncFunctionDef()
+            | ast.ClassDef()
+            | ast.With()
+            | ast.AsyncWith()
+            | ast.ExceptHandler()
+            | ast.match_case()
+        ):
+            return owner.body if statement in owner.body else None
+        case ast.If() | ast.For() | ast.AsyncFor() | ast.While():
+            if statement in owner.body:
+                return owner.body
+            return owner.orelse if statement in owner.orelse else None
+        case ast.Try() | ast.TryStar():
+            for branch in (owner.body, owner.orelse, owner.finalbody):
+                if statement in branch:
+                    return branch
+            return None
+        case _:
+            return None
+
+
+def _may_run_after_the_assertion(source: _Source, diagnostic: Diagnostic) -> bool:
+    unused = re.match(
+        r"`([^`.]+)(?:\.[^`]+)*\.(?:return_value|side_effect)` is configured here, but",
+        diagnostic.message,
+    )
+    if unused is None:
+        return False
+    name = unused[1]
+    return any(
+        isinstance(assignment.value, ast.Call)
+        and root_name(assignment.value.func) == "mocker"
+        and any(
+            isinstance(target, ast.Name) and target.id == name
+            for target in (assignment.targets if isinstance(assignment, ast.Assign) else [assignment.target])
+        )
+        for assignment in source.context.nodes(ast.Assign, ast.AnnAssign)
+    ) or any(
+        isinstance(item.context_expr, ast.Call)
+        and root_name(item.context_expr.func) == "mocker"
+        and isinstance(item.optional_vars, ast.Name)
+        and item.optional_vars.id == name
+        for item in source.context.nodes(ast.withitem)
+    )
+
+
 def _mock_constructor_fix(
     source: _Source, assignment: ast.Assign | ast.AnnAssign, diagnostic: Diagnostic
 ) -> list[TextEdit]:
+    assigned = (
+        assignment.targets[0]
+        if isinstance(assignment, ast.Assign) and len(assignment.targets) == 1
+        else assignment.target
+        if isinstance(assignment, ast.AnnAssign)
+        else None
+    )
     call = assignment.value
-    if not isinstance(call, ast.Call) or source.comments_between(assignment.lineno, _last_line(assignment)):
+    if (
+        not isinstance(assigned, ast.Name)
+        or not isinstance(call, ast.Call)
+        or source.comments_between(assignment.lineno, _last_line(assignment))
+    ):
         return []
     if _type_parameter_reference(call.func, source.context):
         return []
     dead_target = re.match(r"`[^`]+\.(return_value|side_effect)`", diagnostic.message)
     if dead_target is None:
         return []
-    replacement = ast.Call(
-        func=call.func,
-        args=call.args,
-        keywords=[keyword for keyword in call.keywords if keyword.arg != dead_target[1]],
-    )
-    return [source.replace(call, ast.unparse(replacement))]
+    kept = [keyword for keyword in call.keywords if keyword.arg != dead_target[1]]
+    if len(kept) == len(call.keywords):
+        return []
+    return [source.replace(call, ast.unparse(ast.Call(func=call.func, args=call.args, keywords=kept)))]
 
 
 def _disjoint_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
@@ -863,128 +985,163 @@ def _primitive_set(node: ast.expr) -> bool:
     )
 
 
-def _dispatch_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    if diagnostic.code == "SARJ080" and diagnostic.severity is not Severity.ERROR:
+def _diagnosed_if(source: _Source, diagnostic: Diagnostic) -> ast.If | None:
+    return next((node for node in source.context.nodes(ast.If) if _at(node, diagnostic)), None)
+
+
+def _value_dispatch_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
+    root = _diagnosed_if(source, diagnostic)
+    if root is None or source.rewrite_checks.observes_frames:
         return []
-    for root in source.context.nodes(ast.If):
-        if not _at(root, diagnostic):
-            continue
-        type_dispatch = diagnostic.code == "SARJ080"
-        roots = _dispatch_roots(root, source.context) if type_dispatch else [root]
-        if (
-            not _fixable_ladder(root, type_dispatch=type_dispatch)
-            or source.comments_between(root.lineno, _last_line(roots[-1]))
-            or (len(roots) > 1 and any(source.full_statement(branch) is None for branch in roots))
-        ):
-            continue
-        matched = _dispatch_match(roots, source.context, type_dispatch=type_dispatch)
-        if matched is None or not isinstance(matched.subject, ast.Name):
-            continue
-        if not _dispatch_parameter(root, matched.subject, source):
-            continue
-        rendered = ast.unparse(matched)
-        indent = source.lines[root.lineno - 1][: root.col_offset]
-        newline = "\r\n" if "\r\n" in source.text else "\n"
-        return [
-            TextEdit(
-                source.span(root).start, source.span(roots[-1]).end, (newline + indent).join(rendered.splitlines())
-            )
-        ]
-    return []
+    return _checked_dispatch(
+        source,
+        diagnostic,
+        source.matches.edits(
+            root,
+            lambda test: _value_arm(source, root, test),
+            exhausts=lambda values: _may_cover_every_value(source.context, root, values),
+        ),
+    )
 
 
-def _fixable_ladder(root: ast.If, *, type_dispatch: bool) -> bool:
-    if type_dispatch:
-        return True
-    while len(root.orelse) == 1 and isinstance(root.orelse[0], ast.If):
-        root = root.orelse[0]
-    return bool(root.orelse)
-
-
-def _dispatch_roots(root: ast.If, context: PythonFileContext) -> list[ast.If]:
-    if root.orelse:
-        return [root]
-    parent = context.parents.get(root)
-    for field in ("body", "orelse", "finalbody"):
-        value: object = getattr(  # sarj-noqa: SARJ557 -- Inspect optional statement-list fields across heterogeneous AST node types.
-            parent, field, None
-        )
-        if not object_list(value) or root not in value:
-            continue
-        branches: list[ast.If] = []
-        for statement in value[value.index(root) :]:
-            if isinstance(statement, ast.If) and statement.orelse:
-                return [root]
-            if not isinstance(statement, ast.If) or not body_terminates(statement.body):
-                break
-            branches.append(statement)
-        return branches or [root]
-    return [root]
-
-
-def _dispatch_match(roots: Sequence[ast.If], context: PythonFileContext, *, type_dispatch: bool) -> ast.Match | None:
-    if not type_dispatch:
-        match roots:
-            case [ast.If(orelse=[ast.If()])]:
-                pass
-            case _:
-                return None
-    cases: list[ast.match_case] = []
-    pending = list(reversed(roots))
-    subject: ast.Name | None = None
-    while pending:
-        branch = pending.pop()
-        if type_dispatch and _type_parameter_reference(branch.test, context):
-            return None
-        pattern = _dispatch_pattern(branch.test, type_dispatch=type_dispatch)
-        if pattern is None or (subject is not None and subject.id != pattern[0].id):
-            return None
-        subject = pattern[0]
-        cases.append(ast.match_case(pattern=pattern[1], guard=None, body=branch.body))
-        if len(branch.orelse) == 1 and isinstance(branch.orelse[0], ast.If):
-            pending.append(branch.orelse[0])
-        elif branch.orelse:
-            cases.append(ast.match_case(pattern=ast.MatchAs(), guard=None, body=branch.orelse))
-    if subject is None or (type_dispatch and len(cases) == 1):
-        return None
-    return ast.Match(subject=subject, cases=cases)
-
-
-def _dispatch_pattern(test: ast.expr, *, type_dispatch: bool) -> tuple[ast.Name, ast.pattern] | None:
-    if type_dispatch:
-        match test:
-            case ast.Call(
-                func=ast.Name(id="isinstance"), args=[ast.Name() as subject, ast.Name() as kind], keywords=[]
-            ):
-                if kind.id in {"str", "bytes", "int", "float", "bool", "dict", "list", "set", "tuple", "frozenset"}:
-                    return subject, ast.MatchClass(cls=kind, patterns=[], kwd_attrs=[], kwd_patterns=[])
-            case _:
-                return None
-        return None
+def _value_arm(source: _Source, root: ast.If, test: ast.expr) -> Arm | None:
     match test:
-        case ast.Compare(left=ast.Name() as subject, ops=[ast.Eq()], comparators=[ast.Constant() as literal]):
-            if isinstance(literal.value, (str, bytes, int, float)) and not isinstance(literal.value, bool):
-                return subject, ast.MatchValue(value=literal)
+        case ast.Compare(left=ast.Name(id=subject), ops=[ast.Eq()], comparators=[value]):
+            values = [value]
+        case ast.Compare(
+            left=ast.Name(id=subject),
+            ops=[ast.In()],
+            comparators=[ast.Tuple(elts=[_, *_] as values) | ast.List(elts=[_, *_] as values)],
+        ) if all(map(_is_literal_pattern, values)):
+            pass
+        case ast.Compare(left=ast.Name(id=subject), ops=[ast.In()], comparators=[ast.Set(elts=values)]) if all(
+            map(_is_literal_pattern, values)
+        ) and _is_text_parameter(source, root, subject):
+            pass
         case _:
             return None
-    return None
+    if not all(_is_literal_pattern(value) or _is_dotted_name(value) for value in values):
+        return None
+    return Arm(subject, " | ".join(map(source.segment, values)), tuple(values))
 
 
-def _dispatch_parameter(root: ast.If, subject: ast.Name, source: _Source) -> bool:
-    context = source.context
-    owner: ast.AST | None = context.parents.get(root)
-    while owner is not None and not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        owner = context.parents.get(owner)
-    if not isinstance(owner, ast.FunctionDef) or not source.parameters.closed_calls(owner):
+def _may_cover_every_value(context: PythonFileContext, root: ast.If, values: Sequence[ast.expr]) -> bool:
+    owners = {ast.unparse(value.value): value.value for value in values if isinstance(value, ast.Attribute)}
+    for owner in owners.values():
+        enum = closed_enum_class(owner, DeclaredContracts(context))
+        if enum is None or enum.members <= {value.attr for value in values if isinstance(value, ast.Attribute)}:
+            return True
+    subject = _tested_name(root.test)
+    declared = declared_literal_values(context, subject) if subject is not None else None
+    return declared is not None and declared <= {value.value for value in values if isinstance(value, ast.Constant)}
+
+
+def _covers_every_type(context: PythonFileContext, root: ast.If, kinds: Sequence[ast.expr]) -> bool:
+    subject = _tested_name(root.test)
+    annotation = parameter_annotation(context, subject) if subject is not None else None
+    if annotation is None:
+        return False
+    checked = {ast.unparse(kind) for kind in kinds}
+    return all(
+        ast.unparse(member.value if isinstance(member, ast.Subscript) else member) in checked
+        for member in bit_or_members(annotation)
+    )
+
+
+def _tested_name(test: ast.expr) -> ast.Name | None:
+    return next((node for node in ast.walk(test) if isinstance(node, ast.Name) and node.id != "isinstance"), None)
+
+
+def _is_literal_pattern(value: ast.expr) -> bool:
+    match value:
+        case ast.Constant(value=bool()):
+            return False
+        case ast.Constant(value=str() | bytes() | int() | float()):
+            return True
+        case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=int() | float() as number)):
+            return not isinstance(number, bool)
+        case _:
+            return False
+
+
+def _is_dotted_name(value: ast.expr) -> bool:
+    if not isinstance(value, ast.Attribute):
+        return False
+    while isinstance(value, ast.Attribute):
+        value = value.value
+    return isinstance(value, ast.Name)
+
+
+def _type_dispatch_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
+    root = _diagnosed_if(source, diagnostic) if diagnostic.severity is Severity.ERROR else None
+    if (
+        root is None
+        or source.rewrite_checks.observes_namespace
+        or not source.context.imports.builtin_is_unshadowed("isinstance")
+    ):
+        return []
+    return _checked_dispatch(
+        source,
+        diagnostic,
+        source.matches.edits(
+            root,
+            lambda test: _type_arm(source, test),
+            exhausts=lambda kinds: _covers_every_type(source.context, root, kinds),
+        ),
+    )
+
+
+def _checked_dispatch(source: _Source, diagnostic: Diagnostic, edits: list[TextEdit]) -> list[TextEdit]:
+    checks = source.rewrite_checks
+    return edits if edits and checks.removes_finding(edits, diagnostic.code, without_adding=_DISPATCH_TRADES) else []
+
+
+def _type_arm(source: _Source, test: ast.expr) -> Arm | None:
+    match test:
+        case ast.Compare(left=ast.Name(id=subject), ops=[ast.Is()], comparators=[ast.Constant(value=None)]):
+            return Arm(subject, "None", (ast.Constant(value=None),))
+        case ast.Call(func=ast.Name(id="isinstance"), args=[ast.Name(id=subject), kind], keywords=[]):
+            kinds = list(kind.elts) if isinstance(kind, ast.Tuple) else bit_or_members(kind)
+        case _:
+            return None
+    names = [name.id for name in kinds if isinstance(name, ast.Name) and _is_builtin_class(source, name)]
+    if not kinds or len(names) != len(kinds):
+        return None
+    return Arm(subject, " | ".join(f"{name}()" for name in names), tuple(kinds))
+
+
+def _is_builtin_class(source: _Source, name: ast.Name) -> bool:
+    return (
+        name.id in _BUILTIN_CLASSES
+        and source.context.imports.builtin_is_unshadowed(name.id)
+        and not _type_parameter_reference(name, source.context)
+    )
+
+
+def _is_text_parameter(source: _Source, root: ast.If, name: str) -> bool:
+    owner = source.context.parents.get(root)
+    while owner is not None and not isinstance(
+        owner, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef
+    ):
+        owner = source.context.parents.get(owner)
+    if not isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
         return False
     parameters = (*owner.args.posonlyargs, *owner.args.args, *owner.args.kwonlyargs)
-    return subject.id in {argument.arg for argument in parameters} and not any(
-        isinstance(node, (ast.Global, ast.Nonlocal)) and subject.id in node.names for node in ast.walk(owner)
+    return (
+        any(
+            parameter.arg == name and isinstance(parameter.annotation, ast.Name) and parameter.annotation.id == "str"
+            for parameter in parameters
+        )
+        and source.context.imports.builtin_is_unshadowed("str")
+        and not any(
+            isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load)
+            for node in ast.walk(owner)
+        )
     )
 
 
 def _marker_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    if source.context.dynamic_namespace:
+    if not source.discards.removable_name:
         return []
     for assignment in source.context.nodes(ast.Assign):
         if not _at(assignment, diagnostic) or len(assignment.targets) != 1:
@@ -992,7 +1149,13 @@ def _marker_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
         if not isinstance(assignment.value, ast.Constant) or not isinstance(
             assignment.value.value, (str, bytes, int, float, complex, bool, type(None))
         ):
-            continue
+            start, end = source.span(assignment)
+            value = source.span(assignment.value)
+            return (
+                [TextEdit(start, value.start, "")]
+                if value.end == end and source.discards.unbound(assignment, source.text[start : value.start])
+                else []
+            )
         owner = source.context.parents.get(assignment)
         if (
             not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef))
@@ -1016,13 +1179,6 @@ def _literal_marker(statement: ast.stmt, context: PythonFileContext) -> bool:
             return False
 
 
-def _replace_call_keywords(source: _Source, call: ast.Call, keywords: list[ast.keyword]) -> list[TextEdit]:
-    if source.comments_between(call.lineno, _last_line(call)):
-        return []
-    replacement = ast.Call(func=call.func, args=call.args, keywords=keywords)
-    return [source.replace(call, ast.unparse(replacement))]
-
-
 def _xfail_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     for call in source.context.nodes(ast.Call):
         if (
@@ -1032,13 +1188,10 @@ def _xfail_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
         ):
             continue
         owner = source.context.parents.get(call)
-        if not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)) or call not in owner.decorator_list:
-            continue
-        if any(
-            isinstance(decorator, ast.Call)
-            and isinstance(decorator.func, ast.Attribute)
-            and decorator.func.attr == "parametrize"
-            for decorator in owner.decorator_list
+        if (
+            not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef))
+            or call not in owner.decorator_list
+            or not _runs_once(owner, source.context)
         ):
             continue
         return _replace_call_keywords(
@@ -1047,32 +1200,37 @@ def _xfail_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     return []
 
 
-def _description_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    if diagnostic.severity is not Severity.ERROR:
-        return []
-    for description in source.context.nodes(ast.Constant):
-        if not _at(description, diagnostic):
-            continue
-        keyword = source.context.parents.get(description)
-        call = source.context.parents.get(keyword) if keyword is not None else None
-        if isinstance(keyword, ast.keyword) and keyword.arg == "description" and isinstance(call, ast.Call):
-            if _type_parameter_reference(call.func, source.context):
-                continue
-            return _without_domain_clause(source, call, keyword, description)
-    return []
+def _runs_once(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    arguments = test.args
+    config = context.session.pytest_config.nearest(context.path)
+    return (
+        isinstance(context.parents.get(test), ast.Module)
+        and len(test.decorator_list) == 1
+        and not any((arguments.posonlyargs, arguments.args, arguments.vararg, arguments.kwonlyargs, arguments.kwarg))
+        and _REPEATED_TEST.search(context.source) is None
+        and (config is None or not config.uses_fixtures)
+        and not any(
+            tree is None or _repeats_tests(tree) for tree in (context.tree, *conftest_trees(context.path, config))
+        )
+    )
 
 
-def _without_domain_clause(
-    source: _Source, call: ast.Call, keyword: ast.keyword, description: ast.Constant
-) -> list[TextEdit]:
-    if not isinstance(description.value, str) or (start := domain_clause_start(description.value)) is None:
+def _repeats_tests(tree: ast.Module) -> bool:
+    return any(
+        (
+            isinstance(node, ast.Call)
+            and is_fixture_name(node.func)
+            and any(keyword.arg in {None, "params"} for keyword in node.keywords)
+        )
+        or (isinstance(node, ast.FunctionDef) and node.name == "pytest_generate_tests")
+        for node in walk(tree)
+    )
+
+
+def _replace_call_keywords(source: _Source, call: ast.Call, keywords: list[ast.keyword]) -> list[TextEdit]:
+    if source.comments_between(call.lineno, _last_line(call)):
         return []
-    kept = description.value[:start].rstrip()
-    if not kept:
-        return _replace_call_keywords(source, call, [item for item in call.keywords if item is not keyword])
-    if not kept.endswith((".", "!", "?")) or source.comments_between(description.lineno, _last_line(description)):
-        return []
-    return [source.replace(description, ast.unparse(ast.Constant(kept)))]
+    return [source.replace(call, ast.unparse(ast.Call(func=call.func, args=call.args, keywords=keywords)))]
 
 
 def _self_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
@@ -1095,77 +1253,6 @@ def _self_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
         if (alias := next((name for name in aliases if name not in shadowed), None)) is not None:
             return [source.replace(annotation, alias)]
     return []
-
-
-def _jwt_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    provenance = ResourceProvenance(source.context, require_static_namespace=True)
-    for call in source.context.nodes(ast.Call):
-        if not _jwt_call_owned(call, source, diagnostic):
-            continue
-        qualified = source.context.imports.resolved_qualified_name(call.func)
-        if qualified is None or not provenance.imported(call.func, qualified):
-            continue
-        if (option := next((keyword for keyword in call.keywords if keyword.arg == "options"), None)) is None:
-            added = ast.keyword(
-                arg="options",
-                value=ast.Dict(
-                    keys=[ast.Constant(value="require")],
-                    values=[ast.List(elts=[ast.Constant(value="exp")], ctx=ast.Load())],
-                ),
-            )
-            return _replace_call_keywords(source, call, [*call.keywords, added])
-        updated = _jwt_options(option.value)
-        if updated is None or source.comments_between(option.value.lineno, _last_line(option.value)):
-            continue
-        return [source.replace(option.value, ast.unparse(updated))]
-    return []
-
-
-def _jwt_call_owned(call: ast.Call, source: _Source, diagnostic: Diagnostic) -> bool:
-    return (
-        _at(call, diagnostic)
-        and len(call.args) <= _JWT_POSITIONAL_PREFIX_ARGUMENTS
-        and not any(isinstance(arg, ast.Starred) for arg in call.args)
-        and not _type_parameter_reference(call.func, source.context)
-    )
-
-
-def _jwt_options(options: ast.expr) -> ast.Dict | None:
-    if not isinstance(options, ast.Dict):
-        return None
-    names: list[str] = []
-    for key in options.keys:
-        if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
-            return None
-        names.append(key.value)
-    if len(names) != len(set(names)):
-        return None
-    if (required_index := next((index for index, name in enumerate(names) if name == "require"), None)) is None:
-        return ast.Dict(
-            keys=[*options.keys, ast.Constant(value="require")],
-            values=[*options.values, ast.List(elts=[ast.Constant(value="exp")], ctx=ast.Load())],
-        )
-    if (sequence := _jwt_required_sequence(options.values[required_index])) is None:
-        return None
-    values = list(options.values)
-    values[required_index] = sequence
-    return ast.Dict(keys=options.keys, values=values)
-
-
-def _jwt_required_sequence(required: ast.expr) -> ast.expr | None:
-    if not isinstance(required, (ast.List, ast.Tuple, ast.Set)) or not all(
-        isinstance(item, ast.Constant) and isinstance(item.value, str) for item in required.elts
-    ):
-        return None
-    elements = [*required.elts, ast.Constant(value="exp")]
-    match required:
-        case ast.List():
-            return ast.List(elts=elements, ctx=ast.Load())
-        case ast.Tuple():
-            return ast.Tuple(elts=elements, ctx=ast.Load())
-        case _:
-            pass
-    return ast.Set(elts=elements)
 
 
 def _loguru_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
@@ -1387,8 +1474,8 @@ def _inert_definition(node: ast.FunctionDef | ast.AsyncFunctionDef, *, postponed
     if node.decorator_list or node.type_params:
         return False
     return not (
-        any(not _inert_default(value) for value in args.defaults)
-        or any(value is not None and not _inert_default(value) for value in args.kw_defaults)
+        any(not _movable_default(value) for value in args.defaults)
+        or any(value is not None and not _movable_default(value) for value in args.kw_defaults)
         or (
             not postponed_annotations
             and (
@@ -1401,6 +1488,10 @@ def _inert_definition(node: ast.FunctionDef | ast.AsyncFunctionDef, *, postponed
             )
         )
     )
+
+
+def _movable_default(value: ast.expr) -> bool:
+    return dotted_name(value) is not None or _inert_default(value)
 
 
 def _inert_default(value: ast.expr) -> bool:
@@ -1439,11 +1530,15 @@ def _inert_default(value: ast.expr) -> bool:
 
 
 def _inert_annotation(annotation: ast.expr | None) -> bool:
-    return annotation is None or (
-        isinstance(annotation, ast.Constant) and (annotation.value is None or isinstance(annotation.value, str))
-    )
+    return annotation is None or all(isinstance(node, _LOADING_NODES) for node in ast.walk(annotation))
 
 
+_STEPDOWN_POSITION = re.compile(
+    r"\b(?:above|below|underneath|beneath|preceding|previous|prior|following|earlier|later|further\s+(?:up|down))\b|"
+    r"\bnext\s+(?:\w+\s+)?(?:one|method|function|helper|definition)s?\b|"
+    r"\b(?:one|method|function|helper|definition)s?\s+(?:before|after)\b",
+    re.IGNORECASE,
+)
 _STEPDOWN_DIRECTIVE = re.compile(
     r"\b(?:noqa|pragma|pyright|mypy|pylint|flake8|nosec|nosemgrep|typechecker|coverage|isort|ruff|black|yapf|autopep8|"
     r"fmt|lint|coding|region|endregion|type-ignore|type-check|shellcheck)\b|^[-!@]|^[\w-]+\s*[:=]",
@@ -1456,24 +1551,88 @@ def _stepdown_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     if tree is None:
         return []
     postponed_annotations = _postponed_module_annotations(tree) or bool(source.context.nodes(ast.TemplateStr))
-    for index, helper in enumerate(tree.body):
-        if (
-            not isinstance(helper, ast.FunctionDef | ast.AsyncFunctionDef)
-            or not _at(helper, diagnostic)
-            or not _inert_definition(helper, postponed_annotations=postponed_annotations)
-        ):
-            continue
-        caller = _inert_stepdown_caller(helper, tree.body[index + 1 :], postponed_annotations=postponed_annotations)
-        if caller is None or (span := source.full_statement(helper)) is None:
-            continue
-        edits = _stepdown_move(source, helper, caller, span)
-        comments = _stepdown_comments(helper, caller, source)
-        if not comments or (
-            _stepdown_stationary_move(source, helper, tree.body[index + 1 : tree.body.index(caller) + 1], comments)
-            and source.rewrite_checks.preserves_checks(edits, diagnostic.code)
-        ):
-            return edits
+    for scope in (tree, *source.context.nodes(ast.ClassDef)):
+        for index, helper in enumerate(scope.body):
+            if isinstance(helper, ast.FunctionDef | ast.AsyncFunctionDef) and _at(helper, diagnostic):
+                return _stepdown_edits(
+                    source, scope, index, helper, code=diagnostic.code, postponed_annotations=postponed_annotations
+                )
     return []
+
+
+def _stepdown_edits(
+    source: _Source,
+    scope: ast.Module | ast.ClassDef,
+    index: int,
+    helper: ast.FunctionDef | ast.AsyncFunctionDef,
+    *,
+    code: str,
+    postponed_annotations: bool,
+) -> list[TextEdit]:
+    in_class = isinstance(scope, ast.ClassDef)
+    later = scope.body[index + 1 :]
+    if not _inert_definition(helper, postponed_annotations=postponed_annotations):
+        return []
+    caller = _inert_stepdown_caller(helper, later, postponed_annotations=postponed_annotations, in_class=in_class)
+    if caller is None or (span := source.full_statement(helper)) is None:
+        return []
+    crossed = [
+        node for node in later[: later.index(caller) + 1] if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    ]
+    comments = _stepdown_comments(helper, caller, source)
+    notes = [*(ast.get_docstring(node) or "" for node in (helper, *crossed)), *(comment.string for comment in comments)]
+    if any(_STEPDOWN_POSITION.search(note) for note in notes) or _names_any(notes, (helper, *crossed)):
+        return []
+    edits = (
+        ([] if _order_shapes_class(scope, helper, crossed) else _stepdown_method_move(source, helper, caller, span))
+        if isinstance(scope, ast.ClassDef)
+        else _stepdown_move(source, helper, caller, span)
+    )
+    if not edits or not comments:
+        return edits
+    if (
+        source.moved_comments
+        or not _stepdown_stationary_move(source, helper, crossed, comments, in_class=in_class)
+        or not source.rewrite_checks.preserves_checks(edits, code)
+    ):
+        return []
+    source.moved_comments = True
+    return edits
+
+
+def _names_any(notes: Sequence[str], definitions: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]) -> bool:
+    calls = re.compile(rf"\b(?:{'|'.join(re.escape(node.name) for node in definitions)})(?:\(|`)")
+    return any(calls.search(note) for note in notes)
+
+
+def _order_shapes_class(scope: ast.ClassDef, helper: ast.stmt, crossed: Sequence[ast.stmt]) -> bool:
+    stored = _stored_attributes(helper)
+    return bool(scope.keywords) or any(not stored.isdisjoint(_stored_attributes(node)) for node in crossed)
+
+
+def _stored_attributes(node: ast.AST) -> frozenset[str]:
+    return frozenset(
+        child.attr for child in ast.walk(node) if isinstance(child, ast.Attribute) and isinstance(child.ctx, ast.Store)
+    )
+
+
+def _stepdown_method_move(
+    source: _Source,
+    helper: ast.FunctionDef | ast.AsyncFunctionDef,
+    caller: ast.FunctionDef | ast.AsyncFunctionDef,
+    span: _Span,
+) -> list[TextEdit]:
+    if source.rewrite_checks.observes_namespace or source.full_statement(caller) is None:
+        return []
+    newline = "\r\n" if source.lines[helper.lineno - 1].endswith("\r\n") else "\n"
+    caller_end = _last_line(caller)
+    after_caller = source.starts[caller_end]
+    caller_ending = "" if source.lines[caller_end - 1].endswith("\n") else newline
+    moved = source.text[span.start : span.end]
+    return [
+        TextEdit(span.start, source.starts[_stepdown_blank_end(source.lines, _last_line(helper))], ""),
+        TextEdit(after_caller, after_caller, caller_ending + newline + moved),
+    ]
 
 
 def _stepdown_move(
@@ -1526,12 +1685,17 @@ def _postponed_module_annotations(tree: ast.Module) -> bool:
 
 
 def _inert_stepdown_caller(
-    helper: ast.FunctionDef | ast.AsyncFunctionDef, later: Sequence[ast.stmt], *, postponed_annotations: bool
+    helper: ast.FunctionDef | ast.AsyncFunctionDef,
+    later: Sequence[ast.stmt],
+    *,
+    postponed_annotations: bool,
+    in_class: bool,
 ) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
     callers = [
         node
         for node in later
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _calls_function(node, helper.name)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and (_reads_attribute(node, helper.name) if in_class else _calls_function(node, helper.name))
     ]
     if len(callers) != 1 or not _inert_definition(callers[0], postponed_annotations=postponed_annotations):
         return None
@@ -1550,6 +1714,10 @@ def _calls_function(node: ast.AST, name: str) -> bool:
         isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == name
         for call in ast.walk(node)
     )
+
+
+def _reads_attribute(node: ast.AST, name: str) -> bool:
+    return any(isinstance(read, ast.Attribute) and read.attr == name for read in ast.walk(node))
 
 
 def _stepdown_comments(
@@ -1571,16 +1739,20 @@ def _stepdown_stationary_move(
     helper: ast.FunctionDef | ast.AsyncFunctionDef,
     stationary: Sequence[ast.stmt],
     comments: Sequence[tokenize.TokenInfo],
+    *,
+    in_class: bool,
 ) -> bool:
     definitions = [node for node in stationary if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
     if source.rewrite_checks.observes_namespace or not all(
-        _stationary_suite_comment(comment, definitions, source) for comment in comments
+        _stationary_suite_comment(comment, [helper, *definitions], source) for comment in comments
     ):
         return False
     crossed_names = {node.name for node in definitions}
-    return not any(isinstance(node, ast.Name) and node.id in crossed_names for node in ast.walk(helper)) and not any(
-        _stationary_depends_on_helper(node, helper.name) for node in definitions
-    )
+    return not any(
+        (isinstance(node, ast.Name) and node.id in crossed_names)
+        or (in_class and isinstance(node, ast.Attribute) and node.attr in crossed_names)
+        for node in ast.walk(helper)
+    ) and not any(_stationary_depends_on_helper(node, helper.name) for node in definitions)
 
 
 def _stationary_suite_comment(
@@ -1657,12 +1829,11 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ070": _pattern_fix,
     "SARJ077": _stream_fix,
     "SARJ078": _self_fix,
-    "SARJ080": _dispatch_fix,
+    "SARJ080": _type_dispatch_fix,
     "SARJ098": _export_fix,
-    "SARJ423": _description_fix,
     "SARJ430": _collection_fix,
     "SARJ431": _disjoint_fix,
-    "SARJ439": _dispatch_fix,
+    "SARJ439": _value_dispatch_fix,
     "SARJ442": _deletion_fix,
     "SARJ443": _parameter_fix,
     "SARJ444": _complexity_fix,
@@ -1670,6 +1841,9 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ475": _parameter_fix,
     "SARJ034": _parameter_fix,
     "SARJ039": _native_fix,
+    "SARJ094": _native_fix,
+    "SARJ451": _native_fix,
+    "SARJ096": _native_fix,
     "SARJ076": _comprehension_fix,
     "SARJ460": _regex_fix,
     "SARJ447": _annotation_fix,
@@ -1683,38 +1857,46 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ592": _native_fix,
     "SARJ612": _native_fix,
     "SARJ615": _guard_fix,
-    "SARJ607": _native_fix,
     "SARJ530": _native_fix,
     "SARJ645": _native_fix,
     "SARJ477": _parameter_fix,
     "SARJ488": _exception_fix,
-    "SARJ504": _jwt_fix,
     "SARJ508": _loguru_fix,
     "SARJ509": _printf_fix,
     "SARJ575": _native_fix,
     "SARJ579": _native_fix,
     "SARJ583": _native_fix,
     "SARJ586": _native_fix,
+    "SARJ608": _native_fix,
     "SARJ680": _native_fix,
-    "SARJ684": _native_fix,
     "SARJ685": _native_fix,
+    "SARJ692": _native_fix,
     "SARJ709": _native_fix,
     "SARJ712": _native_fix,
-    "SARJ713": _native_fix,
     "SARJ714": _native_fix,
-    "SARJ715": _native_fix,
     "SARJ716": _native_fix,
     "SARJ724": _native_fix,
     "SARJ736": _native_fix,
     "SARJ738": _native_fix,
+    "SARJ743": _native_fix,
+    "SARJ745": _native_fix,
     "SARJ746": _native_fix,
     "SARJ752": _native_fix,
+    "SARJ761": _native_fix,
     "SARJ765": _native_fix,
     "SARJ790": _native_fix,
-    "SARJ797": _native_fix,
     "SARJ802": _native_fix,
+    "SARJ807": _native_fix,
     "SARJ805": _native_fix,
+    "SARJ815": _native_fix,
+    "SARJ817": _native_fix,
+    "SARJ808": _native_fix,
+    "SARJ809": _native_fix,
     "SARJ804": _native_fix,
+    "SARJ810": _native_fix,
+    "SARJ812": _native_fix,
+    "SARJ814": _native_fix,
+    "SARJ819": _native_fix,
 }
 
 
@@ -1737,13 +1919,18 @@ class _PassRules:
 
 
 def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None) -> str:
+    return fix_source_around(path, source, rules=rule_ids)
+
+
+def fix_source_around(
+    path: Path, source: str, *, rules: Sequence[str] | None = None, held: Collection[int] = ()
+) -> str:
     from sarj_python_lint.__main__ import check_context  # ruff: ignore[import-outside-top-level] -- the CLI imports this entry point lazily.
 
-    selected = list(REGISTRY) if rule_ids is None else list(rule_ids)
-    rules = _select_fix_rules(source, selected)
+    fixable = _select_fix_rules(source, list(REGISTRY) if rules is None else rules)
     if path.suffix.lower() not in {".py", ".pyi"}:
         return source
-    selected_codes = frozenset(rule.code for rule in rules)
+    selected_codes = frozenset(rule.code for rule in fixable)
     judge_rules: tuple[Rule, ...] | None = None
     seen: set[bytes] = set()
     applied_codes: set[str] = set()
@@ -1752,11 +1939,13 @@ def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None
     while (fingerprint := sha256(current.encode("utf-8")).digest()) not in seen:
         seen.add(fingerprint)
         context = PythonFileContext(path, current)
-        pass_rules = _pass_rules(current, rules, selected_codes, judge_rules)
+        pass_rules = _pass_rules(current, fixable, selected_codes, judge_rules)
         judge_rules = pass_rules.judge_rules
         candidates = _candidate_edits(
             context, _filter_diagnostics(check_context(pass_rules.active, context), selected_codes)
         )
+        if held:
+            candidates = [item for item in candidates if not _touches_held(current, item.edits, held)]
         if not candidates:
             return current
         selected_pass = _coherent_edits(candidates)
@@ -1767,6 +1956,7 @@ def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None
             raise _convergence_error(path, reason="pass budget exhausted", passes=passes, codes=applied_codes)
         passes += 1
         applied_codes.update(selected_pass.codes)
+        held = _shifted(current, selected_pass.edits, held)
         current = updated
     raise _convergence_error(path, reason="source cycle", passes=passes, codes=applied_codes)
 
@@ -1866,6 +2056,33 @@ def _coherent_edits(candidates: Sequence[_FixCandidate]) -> _FixPass:
             if additions:
                 codes.append(candidate.code)
     return _FixPass(tuple(accepted), tuple(dict.fromkeys(codes)))
+
+
+def _touches_held(source: str, edits: Iterable[TextEdit], held: Collection[int]) -> bool:
+    for edit in edits:
+        first = source.count("\n", 0, edit.start) + 1
+        if (
+            edit.start == edit.end
+            and edit.replacement.endswith("\n")
+            and source[max(edit.start - 1, 0) : edit.start] in {"", "\n"}
+        ):
+            touched = first - 1 in held and first in held
+        else:
+            last = first + source[edit.start : edit.end].removesuffix("\n").count("\n")
+            touched = any(line in held for line in range(first, last + 1))
+        if touched:
+            return True
+    return False
+
+
+def _shifted(source: str, edits: Sequence[TextEdit], held: Collection[int]) -> Collection[int]:
+    if not held:
+        return held
+    growth = [
+        (source.count("\n", 0, edit.end) + 1, edit.replacement.count("\n") - source.count("\n", edit.start, edit.end))
+        for edit in edits
+    ]
+    return frozenset(line + sum(lines for end, lines in growth if end <= line) for line in held)
 
 
 def _overlap(first: TextEdit, second: TextEdit) -> bool:

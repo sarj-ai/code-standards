@@ -14,8 +14,9 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import children as child_nodes
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_name as _dotted
+from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -222,20 +223,22 @@ class OverMockedTest(Rule):
                 ),
                 severity=Severity.ERROR,
             )
-            for node, count in _over_mocked_tests(path, tree)
+            for node, count in _over_mocked_tests(context, tree)
         ]
         diags.sort(key=lambda d: (d.line, d.col))
         return diags
 
 
-def _over_mocked_tests(path: Path, tree: ast.Module, threshold: int = _THRESHOLD) -> list[_OverMockedFunction]:
+def _over_mocked_tests(
+    context: PythonFileContext, tree: ast.Module, threshold: int = _THRESHOLD
+) -> list[_OverMockedFunction]:
     names = _MockNames.from_tree(tree)
-    path_tokens = _seam_path_tokens(path)
+    path_tokens = _seam_path_tokens(context.path)
     hits: list[_OverMockedFunction] = []
     for owner, func in _test_functions(tree):
         if _is_seam_test(func, owner, path_tokens):
             continue
-        count = len(_substitutions(func, owner, names))
+        count = len(_substitutions(func, owner, names, context, threshold))
         if count > threshold:
             hits.append(_OverMockedFunction(func, count))
     return hits
@@ -478,29 +481,133 @@ class _MockNames:
 class _BodyScan(NamedTuple):
     subs: set[_SubstitutionKey]
     facets: dict[str, str]
+    factory_results: dict[str, str]
 
 
 def _substitutions(
     func: ast.FunctionDef | ast.AsyncFunctionDef,
     owner: ast.ClassDef | None,
     names: _MockNames,
+    context: PythonFileContext,
+    threshold: int,
 ) -> frozenset[str]:
     subs: set[_SubstitutionKey] = set()
     injected: list[str | None] = []
     for dec in reversed(func.decorator_list):
-        if isinstance(dec, ast.Call):
-            subform = names.patch_subform(dec.func)
-            if subform is not None:
-                subs.update(_patch_keys(dec, subform, names))
-                injected += _injected_owners(dec, subform, names)
+        if isinstance(dec, ast.Call) and (subform := names.patch_subform(dec.func)) is not None:
+            subs.update(_patch_keys(dec, subform, names))
+            injected += _injected_owners(dec, subform, names)
+    patches = len(injected)
     injected += _class_injected_owners(owner, names)
-
     scan = _body_substitutions(func, names)
     subs |= scan.subs
     parametrized = _parametrized_arguments(func, names)
-    subs.update(_SubstitutionKey(name, name) for name in _mock_parameters(func, len(injected), parametrized))
-    facets = scan.facets | _injected_facets(func, injected)
+    fixtures = _mock_parameters(func, len(injected), parametrized)
+    width = 0
+    if patches and len(subs) + len(fixtures) > threshold:
+        width = _expanded_width(func, context, patches)
+        injected[:0] = [None] * width
+    handles = _injected_facets(func, injected)
+    if width and any(key.target != key.owner and key.owner in handles for key in subs):
+        handles = _injected_facets(func, injected[width:])
+    elif width:
+        fixtures = _mock_parameters(func, len(injected), parametrized)
+    subs.update(_SubstitutionKey(name, name) for name in fixtures)
+    return _root_owners(scan, subs, names, handles)
+
+
+def _root_owners(
+    scan: _BodyScan,
+    subs: set[_SubstitutionKey],
+    names: _MockNames,
+    handles: dict[str, str],
+) -> frozenset[str]:
+    facets = scan.facets | handles
+    for stub, factory in scan.factory_results.items():
+        if _resolve(factory, facets) != stub and not any(key.owner == stub and key.target != stub for key in subs):
+            facets.setdefault(stub, factory)
     return frozenset(names.qualify(_resolve(owning, facets)) for target, owning in subs if not _is_infra_target(target))
+
+
+def _expanded_width(func: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext, patches: int) -> int:
+    match func.decorator_list:
+        case [ast.Call(func=ast.Attribute(attr="expand")) as expand, *rest]:
+            pass
+        case _:
+            return 0
+    positional = [*func.args.posonlyargs, *func.args.args]
+    if isinstance(context.parents[func], ast.ClassDef) and (not positional or positional.pop(0).arg != "self"):
+        return 0
+    width = _row_width(expand, positional, patches, context)
+    if (
+        not width
+        or len(positional) < width + patches
+        or any(arg.arg in _TEST_CASE_RECEIVERS for arg in positional)
+        or any(not _is_mock_fixture(arg.arg) for arg in positional[width + patches :])
+        or any(_is_mock_fixture(arg.arg) for arg in positional[:width])
+    ):
+        return 0
+    bindings = context.binding_inventory.bindings.get(func, {})
+    if any(len(bindings.get(arg.arg, ())) != 1 for arg in positional[width:]):
+        return 0
+    provenance = context.static_resource_provenance
+    if provenance.runtime_import_name(expand.func) != "parameterized.parameterized.expand":
+        return 0
+    return width if all(_known_patch_wrapper(decorator, context) for decorator in rest) else 0
+
+
+def _row_width(expand: ast.Call, positional: list[ast.arg], patches: int, context: PythonFileContext) -> int:
+    table = _call_argument(expand, 0, "input")
+    if not isinstance(table, ast.List | ast.Tuple) or not table.elts:
+        return 0
+    widths: set[int] = set()
+    dynamic: set[int] = set()
+    for row in table.elts:
+        if not isinstance(row, ast.Tuple | ast.List) or any(isinstance(item, ast.Starred) for item in row.elts):
+            return 0
+        dynamic.update(index for index, item in enumerate(row.elts) if not isinstance(item, ast.Constant))
+        widths.add(len(row.elts))
+    if len(widths) != 1:
+        return 0
+    width = widths.pop()
+    if width > len(positional):
+        return 0
+    handles = {arg.arg for arg in positional[width : width + patches]}
+    return width if all(_only_return_value(positional[index], handles, context) for index in dynamic) else 0
+
+
+def _only_return_value(arg: ast.arg, handles: set[str], context: PythonFileContext) -> bool:
+    scope = context.binding_inventory.scope(arg)
+    if not isinstance(scope, _FUNC_NODES):
+        return False
+    found = False
+    for read in walk_ast(scope):
+        if not isinstance(read, ast.Name) or read.id != arg.arg:
+            continue
+        match context.parents[read]:
+            case ast.Assign(targets=[ast.Attribute(value=ast.Name(id=name), attr="return_value")]) as assignment if (
+                name in handles and assignment in scope.body
+            ):
+                found = True
+            case _:
+                return False
+    return found
+
+
+def _known_patch_wrapper(decorator: ast.expr, context: PythonFileContext) -> bool:
+    if not isinstance(decorator, ast.Call):
+        return False
+    match context.static_resource_provenance.runtime_import_name(decorator.func):
+        case "django.test.override_settings":
+            return True
+        case ("unittest.mock.patch" | "unittest.mock.patch.object") as target:
+            return (
+                not _has_replacement(decorator, _PATCH if target == "unittest.mock.patch" else "object")
+                and not any(isinstance(arg, ast.Starred) for arg in decorator.args)
+                and all(kw.arg is not None for kw in decorator.keywords)
+            )
+        case _:
+            return False
 
 
 def _is_infra_target(key: str) -> bool:
@@ -558,7 +665,7 @@ def _body_substitutions(func: ast.FunctionDef | ast.AsyncFunctionDef, names: _Mo
         allow_mocker=_MOCKER in parameters and _MOCKER not in local_bindings,
         allow_monkeypatch=_MONKEYPATCH in parameters and _MONKEYPATCH not in local_bindings,
     )
-    scan = _BodyScan(subs=set(), facets={})
+    scan = _BodyScan(subs=set(), facets={}, factory_results={})
     for node in _lexical_body_nodes(func):
         match node:
             case ast.Call():
@@ -570,12 +677,57 @@ def _body_substitutions(func: ast.FunctionDef | ast.AsyncFunctionDef, names: _Mo
             case ast.AnnAssign() if node.value is not None:
                 scan.subs.update(_binding_keys(node.target, node.value, scoped_names))
                 _record_facets([node.target], node.value, scoped_names, scan.facets)
-            case ast.withitem() if node.optional_vars is not None:
-                scan.subs.update(_binding_keys(node.optional_vars, node.context_expr, scoped_names))
-                _record_handle_facet([node.optional_vars], node.context_expr, scoped_names, scan.facets)
+            case ast.withitem():
+                if node.optional_vars is not None:
+                    scan.subs.update(_binding_keys(node.optional_vars, node.context_expr, scoped_names))
+                    _record_handle_facet([node.optional_vars], node.context_expr, scoped_names, scan.facets)
+                _record_factory_result(func, node.context_expr, scoped_names, scan.factory_results)
             case _:
                 pass
     return scan
+
+
+def _record_factory_result(
+    func: ast.FunctionDef | ast.AsyncFunctionDef, expression: ast.expr, names: _MockNames, results: dict[str, str]
+) -> None:
+    match expression:
+        case ast.Call(keywords=[ast.keyword(arg="return_value", value=ast.Name() as stub)]):
+            pass
+        case _:
+            return
+    subform = names.patch_subform(expression.func)
+    if subform not in {_PATCH, "object"} or _has_replacement(expression, subform):
+        return
+    keys = _patch_keys(expression, subform, names)
+    if len(keys) != 1 or _is_infra_target(keys[0].target) or "?" in keys[0].target:
+        return
+    if _unshared_local_mock(func, stub, names):
+        results[stub.id] = keys[0].owner
+
+
+def _unshared_local_mock(func: ast.FunctionDef | ast.AsyncFunctionDef, stub: ast.Name, names: _MockNames) -> bool:
+    for statement in func.body:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=name)], value=ast.Call() as value) if name == stub.id:
+                if statement.lineno >= stub.lineno or names.factory(value.func) is None:
+                    return False
+                break
+            case _:
+                pass
+    else:
+        return False
+    bindings = 0
+    for node in walk_ast(func):
+        bindings += stub.id in binding_names(node)
+        if not isinstance(node, ast.Attribute) and any(
+            isinstance(child, ast.Name)
+            and child.id == stub.id
+            and isinstance(child.ctx, ast.Load)
+            and child is not stub
+            for child in child_nodes(node)
+        ):
+            return False
+    return bindings == 1
 
 
 def _lexical_body_nodes(func: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
@@ -717,11 +869,12 @@ def _replaced_attributes(call: ast.Call) -> list[str]:
 
 def _monkeypatch_keys(call: ast.Call, names: _MockNames) -> list[_SubstitutionKey]:
     func = call.func
-    if not isinstance(func, ast.Attribute) or func.attr != _MONKEYPATCH_SUBSTITUTION:
-        return []
-    if not names.is_fixture_handle(func.value, _MONKEYPATCH):
-        return []
-    if not call.args:
+    if (
+        not isinstance(func, ast.Attribute)
+        or func.attr != _MONKEYPATCH_SUBSTITUTION
+        or not names.is_fixture_handle(func.value, _MONKEYPATCH)
+        or not call.args
+    ):
         return []
     receiver = _receiver(call.args[0], names)
     if len(call.args) >= _SETATTR_SPLIT_ARITY:

@@ -99,6 +99,9 @@ class RequireNamespaceReference(Rule):
                     "main.tf": 'resource "kubernetes_namespace_v1" "app" {\n'
                     "  metadata {\n"
                     "    name = local.app_namespace\n"
+                    "    labels = {\n"
+                    '      "pod-security.kubernetes.io/enforce" = "restricted"\n'
+                    "    }\n"
                     "  }\n"
                     "}\n"
                     "\n"
@@ -121,6 +124,9 @@ class RequireNamespaceReference(Rule):
                     "main.tf": 'resource "kubernetes_namespace_v1" "app" {\n'
                     "  metadata {\n"
                     "    name = local.app_namespace\n"
+                    "    labels = {\n"
+                    '      "pod-security.kubernetes.io/enforce" = "restricted"\n'
+                    "    }\n"
                     "  }\n"
                     "}\n"
                     "\n"

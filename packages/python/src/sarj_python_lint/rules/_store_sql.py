@@ -18,10 +18,11 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_HOLE = "__sarj_store_sql_hole__"
+SQL_HOLE = "__sarj_store_sql_hole__"
 _FORMAT_HOLE = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
 _MAX_RECOVERY_DEPTH = 8
 _MAX_APPEND_VARIANTS = 16
+_POSTGRES_DRIVERS = frozenset({"asyncpg", "psycopg", "psycopg2", "psycopg_pool"})
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,26 @@ class _AppendDefinition:
 class _LiteralAppend:
     text: str
     conditional: bool
+
+
+def imports_postgres_driver(context: PythonFileContext) -> bool:
+    for node in context.nodes(ast.Import, ast.ImportFrom):
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        else:
+            modules = [node.module] if node.module is not None and node.level == 0 else []
+        if any(module.split(".", 1)[0] in _POSTGRES_DRIVERS for module in modules):
+            return True
+    return False
+
+
+def string_expressions(context: PythonFileContext) -> Iterator[ast.expr]:
+    for node in context.nodes(ast.Constant, ast.JoinedStr, ast.TemplateStr):
+        if isinstance(node, ast.Constant) and (
+            not isinstance(node.value, str) or isinstance(context.parents.get(node), ast.JoinedStr | ast.TemplateStr)
+        ):
+            continue
+        yield node
 
 
 def store_queries(context: PythonFileContext) -> Iterator[StoreQuery]:
@@ -183,18 +204,21 @@ def _parsed_query(expression: ast.expr, call: ast.Call, context: PythonFileConte
 
 
 def _parse_query_text(text: str, origin: ast.expr, call: ast.Call, context: PythonFileContext) -> Iterator[StoreQuery]:
+    scope = query_owner(call, context)
+    for statement in parse_store_sql(text):
+        yield StoreQuery(origin, scope.owner, scope.method, text, statement, call)
+
+
+def parse_store_sql(text: str) -> list[exp.Expr]:
     from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- malformed input abstains.
 
     from sarj_python_lint.rules._postgres import parse_postgres  # ruff: ignore[import-outside-top-level] -- avoid private-source unsupported SQL logs.
 
     try:
-        statements = parse_postgres(_FORMAT_HOLE.sub(_HOLE, text))
+        statements = parse_postgres(_FORMAT_HOLE.sub(SQL_HOLE, text))
     except SqlglotError, RecursionError:
-        return
-    scope = query_owner(call, context)
-    for statement in statements:
-        if statement is not None:
-            yield StoreQuery(origin, scope.owner, scope.method, text, statement, call)
+        return []
+    return [statement for statement in statements if statement is not None]
 
 
 def _literal_append_variants(expression: ast.Name, context: PythonFileContext) -> _QueryVariants | None:
@@ -308,7 +332,28 @@ def relation_key(node: exp.Expr | None) -> tuple[str, ...] | None:
     if any(not part.args.get("quoted") and not part.name.isascii() for part in identifiers):
         return None
     names = tuple(part.name if part.args.get("quoted") else part.name.lower() for part in identifiers)
-    return None if any(_HOLE in name for name in names) else names
+    return None if any(SQL_HOLE in name for name in names) else names
+
+
+def inserts_without_conflict_policy(statement: exp.Expr) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- parser types load only for recovered SQL queries.
+
+    if not isinstance(statement, exp.Query | exp.Insert | exp.Update | exp.Delete | exp.Merge | exp.Copy):
+        return False
+    for identifier in statement.find_all(exp.Identifier):
+        if SQL_HOLE not in identifier.name:
+            continue
+        boundary = identifier.find_ancestor(exp.Returning, exp.Insert)
+        if not isinstance(boundary, exp.Returning) or not isinstance(boundary.parent, exp.Insert):
+            return False
+    for insert in statement.find_all(exp.Insert):
+        if insert.args.get("conflict") is not None:
+            continue
+        relation = sql_child(insert, "this")
+        relation = sql_child(relation, "this") if isinstance(relation, exp.Schema) else relation
+        if relation_key(relation) is not None:
+            return True
+    return False
 
 
 def sql_child(node: exp.Expr, key: str) -> exp.Expr | None:
@@ -323,7 +368,7 @@ def _query_text(expression: ast.expr, context: PythonFileContext, *, seen: froze
     if id(expression) in seen or len(seen) >= _MAX_RECOVERY_DEPTH:
         return None
     seen |= {id(expression)}
-    if (literal := sql_string_value(expression, interpolation_placeholder=_HOLE)) is not None:
+    if (literal := sql_string_value(expression, interpolation_placeholder=SQL_HOLE)) is not None:
         return literal
     match expression:
         case ast.Name():
@@ -340,7 +385,7 @@ def _query_text(expression: ast.expr, context: PythonFileContext, *, seen: froze
             left_sql = _query_text(left, context, seen=seen)
             right_sql = _query_text(right, context, seen=seen)
             if left_sql is not None or right_sql is not None:
-                return (left_sql or _HOLE) + (right_sql or _HOLE)
+                return (left_sql or SQL_HOLE) + (right_sql or SQL_HOLE)
         case _:
             pass
     return None

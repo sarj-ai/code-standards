@@ -513,7 +513,7 @@ def _target_namespace(target: Mapping[str, object]) -> str:
 
 
 def _resources(
-    manifests: str, *, namespace: str = "default"
+    manifests: str, *, namespace: str
 ) -> tuple[  # sarj-noqa: SARJ528 -- Preserve native YAML resources and scalar types.
     dict[str, object], ...
 ]:

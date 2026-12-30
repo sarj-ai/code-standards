@@ -163,7 +163,7 @@ def _apply_fixes(rule: Sequence[str], files: Sequence[Path]) -> None:
         fix_file(path, partial(fix_source, path, rule_ids=rule))
 
 
-def _run_check(rule: Sequence[str], files: Sequence[Path], *, fix: bool = False) -> int:
+def _run_check(rule: Sequence[str], files: Sequence[Path], *, fix: bool) -> int:
     if fix and (unknown := set(rule) - REGISTRY.keys()):
         sys.stderr.write(f"error: unknown rule(s): {', '.join(sorted(unknown))}\n")
         return 2

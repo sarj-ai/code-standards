@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import MappingProxyType
-from typing import TYPE_CHECKING, final, override
+from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_iac_lint._hcl import (
     blocks,
@@ -74,8 +74,8 @@ _RESOURCE_PROTECTION_ATTRS: MappingProxyType[str, tuple[str, ...]] = MappingProx
         "google_container_cluster": ("deletion_protection",),
         "google_bigquery_table": ("deletion_protection",),
         "google_bigquery_dataset": (),
-        "google_spanner_database": ("deletion_protection",),
-        "google_alloydb_cluster": (),
+        "google_spanner_database": ("deletion_protection", "enable_drop_protection"),
+        "google_alloydb_cluster": ("deletion_protection",),
         "google_bigtable_instance": ("deletion_protection",),
         "google_redis_instance": ("deletion_protection",),
         "google_filestore_instance": ("deletion_protection_enabled",),
@@ -221,6 +221,7 @@ class RequireDeletionProtection(Rule):
                             block,
                             _RESOURCE_PROTECTION_ATTRS[rtype],
                             policy=rtype in _DELETION_POLICY_TYPES,
+                            default_protected=rtype in _DEFAULT_PROTECTED_TYPES,
                         )
                         or (rtype == _SQL_INSTANCE and _settings_protection(block) is None)
                         else DefaultLevel.ERROR
@@ -236,31 +237,27 @@ def _is_bigquery_view(block: Block) -> bool:
     return any(block.child(name) is not None for name in _VIEW_CHILDREN)
 
 
+class _AttributeGuardResult(NamedTuple):
+    protected: bool
+    problem: str | None
+
+
 def _violation(block: Block) -> str | None:
-    lifecycle = block.child(_LIFECYCLE)
-    if lifecycle is not None:
-        guard = lifecycle.attribute(_PREVENT_DESTROY)
-        if guard is not None and literal_token(guard.value) == "true":
-            return None
+    if _has_prevent_destroy(block):
+        return None
     resource_type = block.labels[0]
     if resource_type == _SQL_INSTANCE and _settings_protection(block):
         return None
     policy_problem: str | None = None
-    if resource_type in _DELETION_POLICY_TYPES:
-        policy = block.attribute(_DELETION_POLICY)
-        if policy is not None:
-            if literal_string(policy.value) == "PREVENT":
-                return None
-            policy_problem = f"deletion_policy = {policy.value.strip()} is not literal PREVENT"
-    attrs = _RESOURCE_PROTECTION_ATTRS[resource_type]
-    attr = block.attribute(*attrs)
-    if attr is not None:
-        literal = literal_token(attr.value)
-        if literal == "true":
+    if resource_type in _DELETION_POLICY_TYPES and (policy := block.attribute(_DELETION_POLICY)) is not None:
+        if literal_string(policy.value) == "PREVENT":
             return None
-        if literal == "false":
-            return f"{attr.name} = false"
-        return f"{attr.name} = {attr.value.strip()} is not a literal true"
+        policy_problem = f"deletion_policy = {policy.value.strip()} is not literal PREVENT"
+    attr_guard = _protection_attribute_guard(block, _RESOURCE_PROTECTION_ATTRS[resource_type])
+    if attr_guard.protected:
+        return None
+    if attr_guard.problem is not None:
+        return attr_guard.problem
     if policy_problem is not None:
         return policy_problem
     if resource_type in _DEFAULT_PROTECTED_TYPES:
@@ -272,6 +269,27 @@ def _violation(block: Block) -> str | None:
             "instance-level argument, which is what refuses a terraform destroy, is missing"
         )
     return "no deletion_protection / prevent_destroy"
+
+
+def _has_prevent_destroy(block: Block) -> bool:
+    lifecycle = block.child(_LIFECYCLE)
+    guard = lifecycle.attribute(_PREVENT_DESTROY) if lifecycle is not None else None
+    return guard is not None and literal_token(guard.value) == "true"
+
+
+def _protection_attribute_guard(block: Block, attrs: tuple[str, ...]) -> _AttributeGuardResult:
+    problems: list[str] = []
+    for name in attrs:
+        if (attr := block.attribute(name)) is None:
+            continue
+        literal = literal_token(attr.value)
+        if literal == "true":
+            return _AttributeGuardResult(protected=True, problem=None)
+        if literal == "false":
+            problems.append(f"{attr.name} = false")
+        else:
+            problems.append(f"{attr.name} = {attr.value.strip()} is not a literal true")
+    return _AttributeGuardResult(protected=False, problem="; and ".join(problems) if problems else None)
 
 
 def _nested_protection(block: Block) -> str | None:
@@ -298,7 +316,10 @@ def _settings_protection(block: Block) -> bool | None:
             case _:
                 continue
         guard = body.attribute("deletion_protection_enabled") if body is not None and emitted is not False else None
-        if guard is None or (literal := literal_token(guard.value)) == "false":
+        if guard is None:
+            continue
+        literal = literal_token(guard.value)
+        if literal in {"false", "null"} or literal_string(guard.value) == "false":
             continue
         if emitted and literal == "true":
             return True

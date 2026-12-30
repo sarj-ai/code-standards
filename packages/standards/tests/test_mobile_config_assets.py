@@ -158,9 +158,13 @@ def test_detekt_fails_closed_and_leaves_formatting_to_ktlint() -> None:
     assert _table(potential_bugs, "MissingPackageDeclaration")["active"] is True
     assert _table(potential_bugs, "NullCheckOnMutableProperty")["active"] is True
     assert _table(potential_bugs, "NullableToStringCall")["active"] is True
-    assert _table(potential_bugs, "PropertyUsedBeforeDeclaration")["active"] is True
+    assert _table(potential_bugs, "PropertyUsedBeforeDeclaration")["active"] is False
+    assert _table(potential_bugs, "UnnecessaryNotNullCheck")["active"] is False
     assert _table(potential_bugs, "UnreachableCode")["active"] is True
     assert _table(style, "DataClassShouldBeImmutable")["active"] is True
+    assert _table(style, "OptionalUnit")["active"] is False
+    assert _table(style, "UnnecessaryAnnotationUseSiteTarget")["active"] is False
+    assert _table(potential_bugs, "UnusedUnaryOperator")["active"] is False
     for duplicate in ("MaxLineLength", "NewLineAtEndOfFile", "TrailingWhitespace", "WildcardImport"):
         assert _table(style, duplicate)["active"] is False
 
@@ -176,9 +180,7 @@ def test_ktlint_uses_the_official_style_without_wildcard_imports() -> None:
 
 def test_mobsfscan_gates_actionable_findings_without_product_policy_noise() -> None:
     raw = _yaml_object((_CONFIGS / "mobsf.strict.yml").read_text(encoding="utf-8"))
-    loaded = _MobileConfigurations.model_validate(raw).root
-    assert len(loaded) == 1
-    config = loaded[0]
+    [config] = _MobileConfigurations.model_validate(raw).root
     assert config["ignore-rules"] == []
     assert config["severity-filter"] == ["WARNING", "ERROR"]
     assert config["severity-overrides"] == {}

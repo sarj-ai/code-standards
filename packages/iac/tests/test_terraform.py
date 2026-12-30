@@ -166,6 +166,18 @@ def test_json_action_does_not_hide_a_variable_validation() -> None:
     assert len(NoTerraformGuardBlocks().check(Path("main.tf.json"), source)) == 1
 
 
+def test_contracts_do_not_hide_json_guards(tmp_path: Path) -> None:
+    path = tmp_path / "variables.tf.json"
+    guard = {"condition": "${var.mode == var.other}", "error_message": "Modes must agree."}
+    path.write_text(json.dumps({"variable": {"mode": {"validation": guard}}}))
+
+    (finding,) = analyze([NoTerraformGuardBlocks.id], [path], guard_contracts=GuardContracts(tmp_path, frozenset()))
+
+    assert finding.severity is DefaultLevel.ERROR
+    assert not finding.baselineable
+    assert not finding.suppressible
+
+
 def test_json_guard_precedence_reports_ban_once(tmp_path: Path) -> None:
     path = tmp_path / "variables.tf.json"
     path.write_text(
@@ -469,3 +481,72 @@ def test_terraform_session_file_blocks_returns_per_file_blocks_and_none_for_unkn
     assert main_blocks is not None
     assert [block.type for block in main_blocks] == ["locals"]
     assert session.file_blocks(Path("mod/missing.tf")) is None
+
+
+def test_json_declaration_maps_ignore_comment_keys() -> None:
+    comment_only = json.dumps({"data": {"template_file": {"//": {"note": "Migrated"}}}})
+    assert terraform_blocks(Path("migrated.tf.json"), comment_only) == ()
+
+    mixed = json.dumps(
+        {
+            "data": {
+                "//": "legacy data sources",
+                "template_file": {
+                    "//": "still pending",
+                    "init": {"//": "body note", "template": "hi"},
+                },
+            }
+        }
+    )
+    (block,) = terraform_blocks(Path("mixed.tf.json"), mixed)
+    assert (block.type, block.labels) == ("data", ("template_file", "init"))
+    assert [attr.name for attr in block.attributes] == ["template"]
+
+
+def test_json_check_block_preserves_scoped_data_labels() -> None:
+    source = json.dumps(
+        {
+            "check": {
+                "probe": {
+                    "data": {
+                        "//": "scoped note",
+                        "template_file": {"init": {"template": "hi"}},
+                    }
+                }
+            }
+        }
+    )
+    (check_block,) = terraform_blocks(Path("check.tf.json"), source)
+    assert (check_block.type, check_block.labels) == ("check", ("probe",))
+    (scoped_data,) = check_block.blocks
+    assert (scoped_data.type, scoped_data.labels) == ("data", ("template_file", "init"))
+
+
+def test_json_nested_check_data_objects_remain_plain_expression_data() -> None:
+    source = json.dumps(
+        {
+            "locals": {
+                "check": {
+                    "data": {
+                        "endpoint": "/healthz",
+                        "template_file": {"init": {"template": "hi"}},
+                    }
+                }
+            },
+            "resource": {
+                "terraform_data": {
+                    "probe_config": {
+                        "input": {
+                            "check": {"data": {"path": "/readyz"}},
+                        }
+                    }
+                }
+            },
+        }
+    )
+    locals_block, resource_block = terraform_blocks(Path("nested.tf.json"), source)
+    assert locals_block.type == "locals"
+    (check_child,) = locals_block.blocks
+    (data_child,) = check_child.blocks
+    assert (data_child.type, data_child.labels) == ("data", ())
+    assert resource_block.type == "resource"

@@ -159,9 +159,9 @@ export function outermostEnclosingFunction(node: Node): Node | undefined {
 }
 
 /** Does any node in `root`'s subtree satisfy `predicate`? */
-export function subtreeSome(root: Node, predicate: (node: Node) => boolean, skipDeferredFunctions = false): boolean {
-  if (skipDeferredFunctions && FUNCTION_TYPES.has(root.type)) return false;
-  return predicate(root) || forEachOwnAstChild(root, (child) => subtreeSome(child, predicate, skipDeferredFunctions));
+export function subtreeSome(root: Node, predicate: (node: Node) => boolean, scope: "all" | "eager" = "all"): boolean {
+  if (scope === "eager" && FUNCTION_TYPES.has(root.type)) return false;
+  return predicate(root) || forEachOwnAstChild(root, (child) => subtreeSome(child, predicate, scope));
 }
 
 /** `this` / `super` / `arguments` anywhere inside pins the schema to its receiver. */
@@ -346,7 +346,7 @@ export default defineRule({
           inner.type === "NewExpression" ||
           inner.type === "TaggedTemplateExpression" ||
           (inner.type === "CallExpression" && !isSchemaConstruction(inner)),
-        true,
+        "eager",
       );
     }
 

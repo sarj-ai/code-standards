@@ -1,18 +1,12 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_validated_uuid_comparison import PreferValidatedUuidComparison
 
 
 P = Path("app/router.py")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferValidatedUuidComparison, analyze)
 
 
 @pytest.mark.parametrize("factory", ["UUID", "NativeId", "uuid.UUID"])

@@ -1,19 +1,13 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_mutable_module_state import NoMutableModuleState
 
 
 def _check(source: str, path: str = "app/state.py"):
     return NoMutableModuleState().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoMutableModuleState, analyze)
 
 
 @pytest.mark.parametrize(
@@ -169,6 +163,26 @@ class Service:
         ),
         (
             """\
+_items = [1]
+_nested = [[]]
+_lookup = {slice(1): []}
+_shared = [[]]
+_switch = []
+if enabled:
+    _switch = {slice(1): []}
+
+
+def update() -> None:
+    _items[:] = [2]
+    _nested[:][0].append(1)
+    _lookup[:1].append(1)
+    _shared[:][0] += [1]
+    _switch[:1].append(1)
+""",
+            [1, 2, 3, 4, 5],
+        ),
+        (
+            """\
 _a = _b = {}
 
 
@@ -188,6 +202,19 @@ def test_flags_mutated_module_containers(source: str, expected_lines: list[int])
 @pytest.mark.parametrize(
     "source",
     [
+        """\
+_items = [1]
+_numbers = list[int]()
+_names = [str(i) for i in range(2)]
+_buffer = bytearray()
+
+
+def update_copies() -> None:
+    _items[:].append(2)
+    _numbers[1:][:].sort()
+    del _names[::-1][0]
+    _buffer[:1].clear()
+""",
         """\
 _engine: object | None = None
 

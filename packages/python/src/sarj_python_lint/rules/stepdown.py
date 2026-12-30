@@ -66,9 +66,25 @@ class Stepdown(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes require immutable literal defaults, no decorators or type parameters, and annotations that are absent, literal strings/None, or deferred by an explicit future import or Python 3.14 t-string syntax. Signed numeric constants and deeply immutable tuples are accepted within a small expression budget. Mutable/computed defaults, class members and other header evaluation remain review-only.",
-            "Ordinary indented comments may stay in stationary function suites. Comments in the helper, on definition headers, or at module boundaries block the move, as do directives, legal notices, visible namespace or frame inspection, and dependencies that would cross the moved helper.",
-            "The fix normalizes both sides of the move to two blank lines between top-level definitions.",
+            (
+                "Safe fixes move a function within its module and a method within its class, past function definitions "
+                "only. Definitions with decorators or type parameters block the fix. So do headers that do more than "
+                "load names, attributes, subscripts, unions and literals: a call, a mutable default or a computed "
+                "default stays review-only. Functions nested in functions are not moved."
+            ),
+            (
+                "Indented comments inside a function body stay with that function. Comments on headers, between "
+                "definitions or above the helper block the fix, as do directives and legal notices, and comments or "
+                "docstrings that name a definition in the move or use words such as `above` and `below`. With comments, a helper that names a crossed "
+                "definition is not moved."
+            ),
+            (
+                "A method is not moved when a method it would cross assigns the same attribute, because mypy takes the "
+                "type from the first assignment, when the class declares a metaclass or another class keyword, or when "
+                "the module inspects a namespace or frames. An inherited metaclass that depends on the order of members is "
+                "not seen."
+            ),
+            "The fix leaves two blank lines between top-level definitions and keeps one between formatted methods.",
             "Generated files, tests, `__main__.py`, mutual recursion, and helpers with multiple callers are excluded.",
             "Decorated definitions and dynamic references that cannot prove a sole caller are not reported.",
             "Only lexically resolved builtin classmethod/staticmethod decorators are transparent; other decorators and executable statements are movement barriers.",

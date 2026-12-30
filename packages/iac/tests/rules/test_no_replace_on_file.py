@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.no_replace_on_file import NoReplaceOnFile
@@ -11,10 +10,6 @@ def _lines(tmp_path: Path, expression: str) -> list[int]:
     path = tmp_path / "main.tf"
     path.write_text(f"locals {{\n  value = {expression}\n}}\n")
     return [diagnostic.line for diagnostic in analyze([NoReplaceOnFile.id], [path])]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoReplaceOnFile, analyze)
 
 
 def test_reports_a_nested_chain_once(tmp_path: Path) -> None:

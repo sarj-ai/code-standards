@@ -4,17 +4,12 @@ import ast
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, main
 from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.numeric_literal_separators import NumericLiteralSeparators
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NumericLiteralSeparators, analyze)
 
 
 @pytest.mark.parametrize(

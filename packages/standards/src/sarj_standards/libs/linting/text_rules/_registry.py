@@ -7,17 +7,24 @@ from sarj_standards.libs.linting.text_rules.agent_instruction_budget import Agen
 from sarj_standards.libs.linting.text_rules.baseline_gate_regeneration_command import BaselineGateRegenerationCommand
 from sarj_standards.libs.linting.text_rules.build_image_digest import BuildImageDigest
 from sarj_standards.libs.linting.text_rules.cloudbuild_contract import CloudBuildContract
+from sarj_standards.libs.linting.text_rules.cloudbuild_explicit_logging import CloudBuildExplicitLogging
+from sarj_standards.libs.linting.text_rules.compose_port_address import ComposePortAddress
 from sarj_standards.libs.linting.text_rules.curl_without_fail import CurlWithoutFail
 from sarj_standards.libs.linting.text_rules.gh_list_filter_without_limit import GhListFilterWithoutLimit
 from sarj_standards.libs.linting.text_rules.no_bare_python_script_launch import NoBarePythonScriptLaunch
 from sarj_standards.libs.linting.text_rules.no_collapsed_secrets_baseline import NoCollapsedSecretsBaseline
+from sarj_standards.libs.linting.text_rules.no_pull_request_voice_in_docs import NoPullRequestVoiceInDocs
 from sarj_standards.libs.linting.text_rules.no_shell_comments import NoShellComments
 from sarj_standards.libs.linting.text_rules.no_tsconfig_strictness_relaxation import NoTsconfigStrictnessRelaxation
 from sarj_standards.libs.linting.text_rules.repeated_instruction_text import RepeatedInstructionText
+from sarj_standards.libs.linting.text_rules.require_download_checksum import RequireDownloadChecksum
 from sarj_standards.libs.linting.text_rules.slack_event_text_in_mrkdwn import SlackEventTextInMrkdwn
 from sarj_standards.libs.linting.text_rules.subshell_masked_pipeline_failure import SubshellMaskedPipelineFailure
 from sarj_standards.libs.linting.text_rules.uncollected_test_file import UncollectedTestFile
+from sarj_standards.libs.linting.text_rules.workflow_artifact_missing_files import WorkflowArtifactMissingFiles
+from sarj_standards.libs.linting.text_rules.workflow_artifact_retention import WorkflowArtifactRetention
 from sarj_standards.libs.linting.text_rules.workflow_job_timeout import WorkflowJobTimeout
+from sarj_standards.libs.linting.text_rules.workflow_pull_request_concurrency import WorkflowPullRequestConcurrency
 from sarj_standards.libs.linting.text_rules.workflow_tool_version_matches_mise import WorkflowToolVersionMatchesMise
 
 
@@ -28,11 +35,16 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        ComposePortAddress.id: ComposePortAddress,
+        WorkflowArtifactMissingFiles.id: WorkflowArtifactMissingFiles,
+        WorkflowArtifactRetention.id: WorkflowArtifactRetention,
+        WorkflowPullRequestConcurrency.id: WorkflowPullRequestConcurrency,
         SubshellMaskedPipelineFailure.id: SubshellMaskedPipelineFailure,
         AgentInstructionBudget.id: AgentInstructionBudget,
         NoShellComments.id: NoShellComments,
         SlackEventTextInMrkdwn.id: SlackEventTextInMrkdwn,
         CloudBuildContract.id: CloudBuildContract,
+        CloudBuildExplicitLogging.id: CloudBuildExplicitLogging,
         NoBarePythonScriptLaunch.id: NoBarePythonScriptLaunch,
         NoCollapsedSecretsBaseline.id: NoCollapsedSecretsBaseline,
         UncollectedTestFile.id: UncollectedTestFile,
@@ -41,8 +53,10 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         WorkflowToolVersionMatchesMise.id: WorkflowToolVersionMatchesMise,
         CurlWithoutFail.id: CurlWithoutFail,
         GhListFilterWithoutLimit.id: GhListFilterWithoutLimit,
+        RequireDownloadChecksum.id: RequireDownloadChecksum,
         WorkflowJobTimeout.id: WorkflowJobTimeout,
         BuildImageDigest.id: BuildImageDigest,
         NoTsconfigStrictnessRelaxation.id: NoTsconfigStrictnessRelaxation,
+        NoPullRequestVoiceInDocs.id: NoPullRequestVoiceInDocs,
     }
 )

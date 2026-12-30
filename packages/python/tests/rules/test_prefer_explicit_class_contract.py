@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.prefer_explicit_class_contract import PreferExplicitClassContract
 
 
@@ -33,10 +31,6 @@ _LEASE = (
 _LEASE_PROTOCOL = (
     "from typing import Protocol as Port\nclass Heartbeat(Port):\n    def __call__(self, lease: Lease) -> None: ...\n"
 )
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferExplicitClassContract, analyze)
 
 
 @pytest.mark.parametrize("base", ["", "(object)"], ids=["implicit-object", "explicit-object"])

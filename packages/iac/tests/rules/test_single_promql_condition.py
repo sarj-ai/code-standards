@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.single_promql_condition import SinglePromqlCondition
@@ -19,10 +18,6 @@ def _lines(tmp_path: Path, body: str, kind: str = "google_monitoring_alert_polic
     path = tmp_path / "main.tf"
     path.write_text(f'resource "{kind}" "a" {{\n{body}}}\n')
     return [diagnostic.line for diagnostic in analyze([SinglePromqlCondition.id], [path])]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(SinglePromqlCondition, analyze)
 
 
 @pytest.mark.parametrize(

@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._analysis_session import AnalysisSession
@@ -359,10 +358,6 @@ def test_labeled_route_cases(case: EvaluationCase) -> None:
 )
 def test_public_examples_are_executable(example: RuleExample) -> None:
     assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(FastapiRouteDeclaresSecurity, analyze)
 
 
 def test_finding_points_at_the_decorator_and_names_the_route() -> None:

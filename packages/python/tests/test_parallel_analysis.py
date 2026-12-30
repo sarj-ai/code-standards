@@ -94,6 +94,24 @@ class _KilledOnce(Rule):
 
 
 @final
+class _HeldWorker(Rule):
+    id = "parallel-held-fixture"
+    code = "TEST008"
+    description = "Keep one worker busy and one idle, and lock a file for as long as each lives."
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX locks only.
+
+        descriptor = os.open(context.path.with_suffix(".alive"), os.O_CREAT | os.O_RDWR)
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        context.path.with_suffix(".started").touch()
+        while context.path.name == "busy.py" or not context.path.with_name("busy.started").exists():
+            time.sleep(0.05)
+        return []
+
+
+@final
 class _BrokenInitializer(Rule):
     id = "parallel-initialization-fixture"
     code = "TEST003"
@@ -153,6 +171,37 @@ def test_a_killed_worker_leaves_the_files_to_fewer_workers(tmp_path: Path) -> No
         findings = parallel_engine.check_parallel([_KilledOnce], loaded, None, jobs=2)
 
     assert findings == [Diagnostic(path, 1, 1, "TEST007", "checked") for path in loaded]
+
+
+def _check_until_killed(folder: Path) -> None:
+    parallel_engine.check_parallel([_HeldWorker], {folder / name: "" for name in ("busy.py", "idle.py")}, None, jobs=2)
+
+
+def _ends(alive: Path) -> bool:
+    import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX locks only.
+
+    deadline = time.monotonic() + 30
+    with alive.open("rb") as lock:
+        while time.monotonic() < deadline:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                time.sleep(0.05)
+            else:
+                return True
+    return False
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Windows has no kill that a process cannot see")
+def test_workers_end_when_their_check_is_killed(tmp_path: Path) -> None:
+    check = multiprocessing.get_context("spawn").Process(target=_check_until_killed, args=(tmp_path,))
+    check.start()
+    while len(list(tmp_path.glob("*.started"))) < 2 and check.is_alive():
+        time.sleep(0.05)
+    check.kill()
+    check.join()
+
+    assert (_ends(tmp_path / "busy.alive"), _ends(tmp_path / "idle.alive")) == (True, True)
 
 
 def test_spawned_rule_preparation_matches_serial_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

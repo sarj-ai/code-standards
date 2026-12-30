@@ -3,9 +3,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -88,10 +86,6 @@ def test_labeled_cases(case: EvaluationCase) -> None:
 @pytest.mark.parametrize("path", [Path("jobs/test_run.py"), Path("jobs/conftest.py")])
 def test_test_sources_are_excluded(path: Path) -> None:
     assert NoChainedLoggerBind().check(path, _HEAD + "    logger.bind(job_id=job_id).info('started')\n") == []
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoChainedLoggerBind, analyze)
 
 
 @pytest.mark.parametrize(

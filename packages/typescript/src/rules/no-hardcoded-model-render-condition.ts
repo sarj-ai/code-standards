@@ -42,8 +42,15 @@ function lastName(input: Node): string | null {
 
 function isLiteralList(input: Node): boolean {
   const node = unwrapExpression(input);
-  return node.type === "ArrayExpression" && node.elements.length > 0 &&
-    node.elements.every((element) => element !== null && element.type !== "SpreadElement" && staticString(element) !== null);
+  if (node.type !== "ArrayExpression") return false;
+  let hasName = false;
+  for (const element of node.elements) {
+    if (element === null || element.type === "SpreadElement") return false;
+    const text = staticString(element);
+    if (text === null) return false;
+    if (text.trim() !== "") hasName = true;
+  }
+  return hasName;
 }
 
 /** A non-empty string literal: comparing with `""` only asks whether a model is chosen. */
@@ -132,7 +139,8 @@ export default defineRule({
       if (property === null) return false;
       if (IDENTITY_PROPERTIES.has(property)) return isModelValue(node.object);
       if (!names.test(property)) return false;
-      if (!defaultNames || !BARE_MODEL.test(property)) return true;
+      const modelField = property === "model" && node.object.type === "Identifier" && node.object.name === "model";
+      if (!defaultNames || !BARE_MODEL.test(property) || modelField) return true;
       const receiver = lastName(node.object);
       return receiver !== null && SETTINGS_RECEIVER.test(receiver);
     }

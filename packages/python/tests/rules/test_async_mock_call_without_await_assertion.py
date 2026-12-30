@@ -1,5 +1,6 @@
 import ast
 import asyncio
+from contextlib import closing
 from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING
@@ -249,30 +250,28 @@ def test_cli_blocks_uncovered_calls_and_supports_scheduling_exceptions(
     assert not output.err
 
 
+async def _send(item: str) -> None:
+    raise NotImplementedError(item)
+
+
 def test_call_assertion_does_not_prove_an_await() -> None:
-    send = AsyncMock()
-    pending: Coroutine[object, object, object] = send("item")  # pyright: ignore[reportAny] — AsyncMock's stub returns Any
-    try:
+    send = AsyncMock(spec_set=_send)
+    with closing(send("item")):  # pyright: ignore[reportAny] — AsyncMock's stub returns Any
         send.assert_called_once_with(
             "item"
         )  # sarj-noqa: SARJ456 — reproduction proves call assertions accept dropped coroutines
         with pytest.raises(AssertionError, match="Awaited 0 times"):
             send.assert_awaited_once_with("item")
-    finally:
-        pending.close()
 
 
 def test_await_assertion_does_not_replace_call_count_coverage() -> None:
-    send = AsyncMock()
+    send = AsyncMock(spec_set=_send)
     completed: Coroutine[object, object, object] = send("item")  # pyright: ignore[reportAny] — AsyncMock's stub returns Any
     asyncio.run(completed)
-    pending: Coroutine[object, object, object] = send("extra")  # pyright: ignore[reportAny] — AsyncMock's stub returns Any
-    try:
+    with closing(send("extra")):  # pyright: ignore[reportAny] — AsyncMock's stub returns Any
         send.assert_awaited_once_with("item")
         with pytest.raises(AssertionError, match="Called 2 times"):
             send.assert_called_once_with("item")
-    finally:
-        pending.close()
 
 
 @pytest.mark.parametrize(
@@ -296,6 +295,114 @@ def test_positive_call_state_requires_await_evidence(condition: str) -> None:
         f"from unittest.mock import AsyncMock\nasync def test_send():\n    send = AsyncMock()\n    assert {condition}\n"
     )
     assert len(_check(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "send.call_args.args == ('done', 3)",
+        "send.call_args.args[-1] == 3",
+        "expected == send.call_args.args[0]",
+    ],
+)
+def test_positional_call_equality_requires_await_evidence(condition: str) -> None:
+    case = _assertion_case("positional-call", f"assert {condition}", ExpectedOutcome.MATCH)
+    [finding] = _check(case.source)
+    assert (finding.code, finding.line, finding.col) == ("SARJ456", 4, case.source.splitlines()[3].index("send") + 1)
+
+
+def test_branch_positional_equality_requires_await_evidence_for_both_mocks() -> None:
+    body = "other = AsyncMock()\nif enabled:\n    assert send.call_args.args == other.call_args.args"
+    case = _assertion_case("branch-positional-calls", body, ExpectedOutcome.MATCH)
+    findings = _check(case.source)
+    assert [(item.code, item.line, item.col) for item in findings] == [("SARJ456", 6, 16), ("SARJ456", 6, 39)]
+
+
+def test_context_alias_for_another_patch_does_not_cover_positional_calls() -> None:
+    body = (
+        "with patch.object(service, 'log') as log, patch.object(service, 'send', send):\n"
+        "    await dispatch(service.send)\n"
+        "    log.assert_awaited_once()\n"
+        "assert send.call_args.args == ('item',)"
+    )
+    case = _assertion_case("unaliased-mock", body, ExpectedOutcome.MATCH)
+    [finding] = _check(case.source)
+    assert (finding.code, finding.line) == ("SARJ456", 7)
+
+
+def test_positional_call_equality_preserves_evidence_and_exclusions(subtests: pytest.Subtests) -> None:
+    for body in (
+        "assert send.call_args.args == expected\nassert send.await_args.args == expected",
+        "assert send.call_args.args[0] == send.await_args.args[0]",
+        "assert send.call_args.args[-1] == 3\nsend.assert_awaited_once_with('done', 3)",
+        "assert send.call_args.args == expected\nfirst = send.await_args_list[0]\nassert first.args == expected",
+        "assert send.call_args.args == expected\nstatus: str = send.await_args.args[0]\nassert status == 'done'",
+        "assert send.call_args.args == expected\nif send.await_args.args != expected:\n    raise AssertionError",
+        "assert send.call_args.args == args\nrows = [c.args for c in send.await_args_list]\nassert rows == [args]",
+        "assert send.call_args.args == expected\nself.assertEqual(send.await_count, 1)",
+        "assert send.call_args.args == expected\nhistory = tuple(send.await_args_list)\nassert history == (call(1),)",
+        "assert send.call_args.args == expected\nassert send.assert_awaited_once_with('item') is None",
+        "stack.callback(send.assert_awaited_once_with, 'item')\nassert send.call_args.args == ('item',)",
+        (
+            "with patch.object(service, 'send', send) as handler:\n"
+            "    await dispatch(service.send)\n"
+            "    handler.assert_awaited_once_with('item')\n"
+            "assert send.call_args.args == ('item',)"
+        ),
+        "with context():\n    send.assert_awaited_once()\nassert send.call_args.args == expected",
+        "if enabled:\n    assert send.await_args.args == expected\nassert send.call_args.args == expected",
+        "assert send.child.call_args.args == expected",
+        "assert send.call_args.args == expected or enabled",
+        "assert send.call_args is None",
+        "assert send.call_args == expected",
+        "assert send.call_args.args != expected",
+        "assert send.other.args == expected",
+        "assert send.call_args.other[0] == expected",
+        "send.call_args = custom\nassert send.call_args.args == expected",
+        "send._mock_call_args = call('item')\nassert send.call_args.args == ('item',)",
+        "mp.setattr(send, 'call_args', call('item'))\nassert send.call_args.args == ('item',)",
+        "mp.delattr(send, 'call_args')\nassert send.call_args.args == expected",
+        "send.reset_mock()\nassert send.call_args.args == expected",
+        "assert send.call_args.args == expected  # sarj-noqa: SARJ456 -- scheduling only",
+    ):
+        with subtests.test(body=body):
+            case = _assertion_case("excluded-positional-call", body, ExpectedOutcome.NO_MATCH)
+            assert _check(case.source) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "assert send.await_count >= 0",
+        "assert send.await_args_list is not None",
+        "assert len(send.await_args_list) >= 0",
+        "assert send.await_args is None",
+        "send.assert_has_awaits([])",
+        "other = AsyncMock()\nfirst = other.await_args_list[0]\nassert first.args == expected",
+        "status = send.child.await_args.args[0]\nassert status == 'done'",
+    ],
+)
+def test_unrelated_or_vacuous_history_reads_do_not_cover_positional_calls(body: str) -> None:
+    case = _assertion_case(
+        "uncovered-positional-call", f"assert send.call_args.args == expected\n{body}", ExpectedOutcome.MATCH
+    )
+    [finding] = _check(case.source)
+    assert (finding.code, finding.line) == ("SARJ456", 4)
+
+
+@pytest.mark.parametrize(
+    ("body", "line", "col"),
+    [
+        ("send.call_args = None\nassert send.call_args is None and send.call_count == 1", 5, 39),
+        ("assert send.call_args.args == expected\nassert send.called", 5, 12),
+        ("assert send.call_args.args == expected\nif enabled:\n    send.assert_called_once()", 6, 9),
+        ("status = send.await_args.args[0]\nassert send.called", 5, 12),
+    ],
+)
+def test_positional_checks_preserve_existing_diagnostics(body: str, line: int, col: int) -> None:
+    case = _assertion_case("existing-assertion", body, ExpectedOutcome.MATCH)
+    [finding] = _check(case.source)
+    assert (finding.line, finding.col) == (line, col)
 
 
 @pytest.mark.parametrize(
@@ -391,9 +498,8 @@ def test_numeric_call_state_preserves_async_child_provenance_and_suppression() -
 
 
 def test_unawaited_call_satisfies_numeric_call_assertion_and_nonpositive_await_check() -> None:
-    send = AsyncMock()
-    pending: Coroutine[object, object, object] = send("item")  # pyright: ignore[reportAny] -- runtime AsyncMock reproduction
-    try:
+    send = AsyncMock(spec_set=_send)
+    with closing(send("item")):  # pyright: ignore[reportAny] -- runtime AsyncMock reproduction
         assert send.call_count == 1  # sarj-noqa: SARJ456 -- demonstrate a dropped coroutine
         assert send.await_count >= 0
         assert send.await_count == 0
@@ -401,8 +507,6 @@ def test_unawaited_call_satisfies_numeric_call_assertion_and_nonpositive_await_c
         assert send.await_args_list is not None
         assert len(send.await_args_list) >= 0
         assert send.await_count >= 0.0
-    finally:
-        pending.close()
 
 
 @pytest.mark.parametrize(

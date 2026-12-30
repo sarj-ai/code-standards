@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import ast
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import timedelta
+from functools import lru_cache, partial
 from hashlib import sha256
-from itertools import chain
 import json
 from operator import itemgetter
 import os
@@ -19,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, PositiveInt
 
 from sarj_standards.libs.filesystem import is_link_like
 from sarj_standards.libs.json_boundary import parse_unique_json
+from sarj_standards.libs.linting.bounded_query import run_bounded_query
 from sarj_standards.libs.staged_git import isolated_environment, staged_environment
 from sarj_standards.libs.typed_containers import is_object_mapping
 
@@ -46,7 +49,14 @@ _BATCH_HEADER = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64}) (\w+) (\d+)")
 _HUNK = re.compile(r"^@@ -(?:\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 _TERRAFORM_TEST_SUFFIXES = (".tftest.hcl", ".tftest.json")
 _MAX_DIFF_PATH_BYTES = 64 * 1024
-_DOCUMENTATION_CONFIGS = frozenset({"cli-reference.v1.json", "rule-calibration-campaign.v1.json"})
+_GIT_LIMIT: Final = timedelta(seconds=30)
+_GIT_WALL_LIMIT: Final = timedelta(minutes=5)
+_REASON_LIMIT: Final = 200
+_DOCUMENTATION_CONFIGS = frozenset(
+    {"cli-reference.v1.json", "rule-calibration-campaign.v1.json", "rule-inventory.v1.json"}
+)
+_RULE_LEDGER = "rule-ledger.json"
+_LIVE_RULE_LISTS = frozenset({"rules", "codes"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,9 +71,17 @@ class KnownChangedLines:
 @dataclass(frozen=True, slots=True)
 class UnavailableChangedLines:
     failed: ClassVar[Literal[True]] = True
+    reason: str
 
 
 type ChangedLineScope = KnownChangedLines | UnavailableChangedLines
+
+
+@dataclass(frozen=True, slots=True)
+class PrecomputedStagedScope:
+    scope: ChangedLineScope | None
+    all_changed_paths: frozenset[str]
+    renamed: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,10 +103,10 @@ class Provenance:
     catalog_digest: str
 
 
+_OWN_SOURCE: Final = "packages/standards/src/sarj_standards"
 STALE_DIGEST: Final = (
     "diagnostic baseline policy digest does not match the executing Standards bundle. The rules still ran and accepted "
-    "counts still apply. After fixing any finding, run `code-standards baseline update --budget {name} --output {name}`; "
-    "in the code-standards repository, set provenance.catalogDigest to {expected}"
+    "counts still apply. After fixing any finding, run `code-standards baseline update --budget {name} --output {name}`"
 )
 
 
@@ -96,6 +114,7 @@ STALE_DIGEST: Final = (
 class Budget:
     counts: Mapping[str, int]
     provenance: Provenance | None
+    paths: frozenset[str] = frozenset()
 
 
 class Row(BaseModel):
@@ -118,6 +137,7 @@ class _LoadedBaseline:
     entries: Sequence[JsonValue]
     fingerprints: Mapping[str, int]
     provenance: Provenance | None
+    paths: frozenset[str] = frozenset()
 
 
 def changed_line_scope(root: Path, *, staged: bool, paths: Iterable[str] | None = None) -> ChangedLineScope | None:
@@ -125,18 +145,18 @@ def changed_line_scope(root: Path, *, staged: bool, paths: Iterable[str] | None 
     if not staged and not base:
         return None
     if not staged and _GIT_SHA.fullmatch(base) is None:
-        return UnavailableChangedLines()
+        return UnavailableChangedLines("SARJ_STANDARDS_BASE is not a full commit ID")
     try:
         environment = staged_environment(root) if staged else isolated_environment()
-    except OSError, ValueError:
-        return UnavailableChangedLines()
+    except (OSError, ValueError) as error:
+        return UnavailableChangedLines(_reason(error))
     git = shutil.which("git")
     if git is None:
-        return UnavailableChangedLines()
+        return UnavailableChangedLines("Git is not installed")
     try:
         context = initial_import.load(root, staged=staged)
-    except ValueError:
-        return UnavailableChangedLines()
+    except ValueError as error:
+        return UnavailableChangedLines(_reason(error))
     comparison = ("--cached",) if staged else (f"{base}...HEAD",)
     if context is not None:
         comparison = (context.parent, context.source)
@@ -164,37 +184,137 @@ def changed_line_scope(root: Path, *, staged: bool, paths: Iterable[str] | None 
     return _read_changed_scope(root, common, selected, environment, staged=staged, context=context)
 
 
+def precompute_staged_changed_scope(root: Path, paths: Iterable[str]) -> PrecomputedStagedScope:
+    try:
+        environment = staged_environment(root)
+    except (OSError, ValueError) as error:
+        return PrecomputedStagedScope(UnavailableChangedLines(_reason(error)), frozenset(), renamed=False)
+    if (git := shutil.which("git")) is None:
+        return PrecomputedStagedScope(UnavailableChangedLines("Git is not installed"), frozenset(), renamed=False)
+    try:
+        context = initial_import.load(root, staged=True)
+    except ValueError as error:
+        return PrecomputedStagedScope(UnavailableChangedLines(_reason(error)), frozenset(), renamed=False)
+    comparison = ("--cached",)
+    if context is not None:
+        comparison = (context.parent, context.source)
+        alternate_objects = initial_import.git_environment().get("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        if alternate_objects is not None:
+            environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = alternate_objects
+    common = (
+        git,
+        *(("--no-replace-objects", "--no-lazy-fetch") if context is not None else ()),
+        "--literal-pathspecs",
+        "-c",
+        "core.quotePath=true",
+        "diff",
+        *comparison,
+        "--diff-filter=ACMR",
+        "--relative",
+        "--no-ext-diff",
+        "--no-textconv",
+    )
+    selected = tuple(sorted(set(paths)))
+    if sum(len(os.fsencode(path)) + 1 for path in selected) > _MAX_DIFF_PATH_BYTES:
+        return PrecomputedStagedScope(None, frozenset(), renamed=False)
+    return _read_changed_scope_with_meta(
+        root, common, selected, environment, staged=True, context=context, scoped_empty=True
+    )
+
+
 def _read_changed_scope(
     root: Path,
     common: tuple[str, ...],
     selected: tuple[str, ...],
-    environment: dict[str, str],
+    environment: Mapping[str, str],
     *,
     staged: bool,
     context: initial_import.InitialImport | None,
 ) -> ChangedLineScope:
+    scope = _read_changed_scope_with_meta(
+        root, common, selected, environment, staged=staged, context=context, scoped_empty=False
+    ).scope
+    return UnavailableChangedLines("changed-line comparison unavailable") if scope is None else scope
+
+
+def _read_changed_scope_with_meta(
+    root: Path,
+    common: tuple[str, ...],
+    selected: tuple[str, ...],
+    environment: Mapping[str, str],
+    *,
+    staged: bool,
+    context: initial_import.InitialImport | None,
+    scoped_empty: bool,
+) -> PrecomputedStagedScope:
     def read(*arguments: str) -> bytes:
-        completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv with literal repository-relative paths.
-            (*common, *arguments), cwd=root, env=environment, check=False, capture_output=True, timeout=30
+        completed = run_bounded_query(
+            (*common, *arguments),
+            cwd=root,
+            environment=environment,
+            stdin=None,
+            limit=_GIT_LIMIT,
+            wall_limit=_GIT_WALL_LIMIT,
         )
         completed.check_returncode()
         return completed.stdout
 
     try:
-        changes = _changed_paths(read("--raw", "--no-abbrev", "-z", "--"))
-        affected = changes.paths & frozenset(selected) if selected and not changes.renamed else changes.paths
-        pathspecs = sorted(affected) if selected and not changes.renamed else ()
-        patch = (
-            read("--unified=0", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--", *pathspecs)
-            if affected
-            else b""
-        )
+        patch = _read_patch(root, read, selected, overlap=context is None, scoped_empty=scoped_empty)
         initial_import.validate(root, context, staged=staged)
-    except OSError, ValueError, subprocess.SubprocessError:
-        return UnavailableChangedLines()
-    return _changed_lines_from_patch(
-        patch.decode("utf-8", errors="surrogateescape"), affected, changes.identical_renames
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return PrecomputedStagedScope(UnavailableChangedLines(_reason(error)), frozenset(), renamed=False)
+    return PrecomputedStagedScope(
+        _changed_lines_from_patch(
+            patch.content.decode("utf-8", errors="surrogateescape"), patch.paths, patch.identical_renames
+        ),
+        patch.all_changed_paths,
+        renamed=patch.renamed,
     )
+
+
+def _reason(error: Exception) -> str:
+    match error:
+        case subprocess.TimeoutExpired():
+            return f"git diff timed out after {error.timeout} seconds"
+        case subprocess.CalledProcessError(stderr=bytes() as stderr):
+            said = " ".join(stderr.decode("utf-8", errors="replace").split())
+            return f"git diff failed with exit {error.returncode}: {said[:_REASON_LIMIT]}"
+        case _:
+            return str(error)
+
+
+@dataclass(frozen=True, slots=True)
+class _ChangedPatch:
+    paths: frozenset[str]
+    identical_renames: frozenset[str]
+    content: bytes
+    all_changed_paths: frozenset[str]
+    renamed: bool
+
+
+def _read_patch(
+    root: Path,
+    read: Callable[..., bytes],
+    selected: tuple[str, ...],
+    *,
+    overlap: bool,
+    scoped_empty: bool,
+) -> _ChangedPatch:
+    patch = partial(read, "--unified=0", "--no-color", "--src-prefix=a/", "--dst-prefix=b/")
+    expected = [path for path in selected if (root / path).is_file()] if overlap else []
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="changed-lines") as worker:
+        early = worker.submit(patch, "--no-renames", "--", *expected) if expected else None
+        changes = _changed_paths(read("--raw", "--no-abbrev", "-z", "--"))
+        scoped = (bool(selected) or scoped_empty) and not changes.renamed
+        paths = changes.paths & frozenset(selected) if scoped else changes.paths
+        if not paths:
+            content = b""
+        elif early is not None and scoped and paths.issubset(expected) and early.exception() is None:
+            content = early.result()
+        else:
+            content = patch("--", *(sorted(paths) if scoped else ()))
+    return _ChangedPatch(paths, changes.identical_renames, content, changes.paths, changes.renamed)
 
 
 def _changed_paths(payload: bytes) -> _ChangedPaths:
@@ -331,13 +451,12 @@ def _region_touches(region: Region, changed: frozenset[int], cuts: frozenset[int
 
 
 def base_sources(root: Path, paths: Iterable[str], *, staged: bool) -> dict[str, bytes]:
-    base = os.environ.get("SARJ_STANDARDS_BASE", "").strip()  # ruff: ignore[banned-api] -- the same comparison base the changed-line scope reads.
     git = shutil.which("git")
     selected = tuple(path for path in paths if "\n" not in path)
-    if git is None or not selected or (not staged and _GIT_SHA.fullmatch(base) is None):
+    if git is None or not selected:
         return {}
     try:
-        revision = _base_revision(root, git, base, staged=staged)
+        revision = base_revision(root, git, staged=staged)
         if revision is None:
             return {}
         batch = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv; object names arrive on stdin.
@@ -366,11 +485,14 @@ def base_sources(root: Path, paths: Iterable[str], *, staged: bool) -> dict[str,
     return blobs
 
 
-def _base_revision(root: Path, git: str, base: str, *, staged: bool) -> str | None:
+def base_revision(root: Path, git: str, *, staged: bool) -> str | None:
     if initial_import.load(root, staged=staged) is not None:
         return None
     if staged:
         return "HEAD"
+    base = os.environ.get("SARJ_STANDARDS_BASE", "").strip()  # ruff: ignore[banned-api] -- the same comparison base the changed-line scope reads.
+    if _GIT_SHA.fullmatch(base) is None:
+        return None
     merge_base = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv.
         (git, "merge-base", base, "HEAD"),
         cwd=root,
@@ -443,7 +565,21 @@ def load_budget(
         expected_bundle_version=expected_bundle_version,
         expected_catalog_digest=expected_catalog_digest,
     )
-    return Budget(document.fingerprints, document.provenance)
+    return Budget(document.fingerprints, document.provenance, document.paths)
+
+
+@dataclass(frozen=True, slots=True)
+class _BaselineIndex:
+    fingerprints: Mapping[str, int]
+    paths: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class _ParsedBaseline:
+    text: str
+    schema_version: int
+    provenance: Mapping[str, str] | None
+    entries: tuple[JsonValue, ...]
 
 
 def _load_document(
@@ -460,54 +596,77 @@ def _load_document(
         msg = f"diagnostic baseline exceeds {_MAX_BYTES} bytes: {path}"
         raise ValueError(msg)
     try:
-        text = _read_baseline_text(path)
-        parsed = parse_unique_json(text)
-    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+        raw = _read_baseline_bytes(path)
+    except OSError as exc:
         msg = f"cannot read diagnostic baseline {path}: {exc}"
+        raise ValueError(msg) from exc
+    path_label = str(path)
+    parsed = _parse_baseline_cached(raw, path_label)
+    if require_v2 and parsed.schema_version != SCHEMA_VERSION:
+        msg = "diagnostic baseline must use schemaVersion 2; run `code-standards baseline update`"
+        raise ValueError(msg)
+    origin = None
+    if parsed.provenance is not None:
+        origin = Provenance(parsed.provenance["consumerBaseSha"], parsed.provenance["catalogDigest"])
+        if expected_bundle_version is not None and parsed.provenance["bundleVersion"] != expected_bundle_version:
+            msg = "diagnostic baseline bundle version does not match the executing Standards bundle"
+            raise ValueError(msg)
+        if expected_catalog_digest is not None and parsed.provenance["catalogDigest"] != expected_catalog_digest:
+            msg = "diagnostic baseline policy digest does not match the executing Standards bundle"
+            raise ValueError(msg)
+    indexed = _baseline_index_cached(raw, path_label)
+    return _LoadedBaseline(parsed.text, list(parsed.entries), indexed.fingerprints, origin, indexed.paths)
+
+
+@lru_cache(maxsize=8)
+def _parse_baseline_cached(raw: bytes, path_label: str) -> _ParsedBaseline:
+    try:
+        text = raw.decode("utf-8")
+        parsed = parse_unique_json(text)
+    except (UnicodeError, ValueError, RecursionError) as exc:
+        msg = f"cannot read diagnostic baseline {path_label}: {exc}"
         raise ValueError(msg) from exc
     if not isinstance(parsed, dict):
         msg = "diagnostic baseline must be an object"
         raise TypeError(msg)
-    root = parsed
-    schema_version = root.get("schemaVersion")
+    schema_version = parsed.get("schemaVersion")
     if type(schema_version) is not int or schema_version not in {LEGACY_SCHEMA_VERSION, SCHEMA_VERSION}:
         msg = f"diagnostic baseline schemaVersion must equal {LEGACY_SCHEMA_VERSION} or {SCHEMA_VERSION}"
         raise ValueError(msg)
-    if require_v2 and schema_version != SCHEMA_VERSION:
-        msg = "diagnostic baseline must use schemaVersion 2; run `code-standards baseline update`"
-        raise ValueError(msg)
-    origin = None
-    if schema_version == SCHEMA_VERSION:
-        provenance = _validate_provenance(root.get("provenance"))
-        origin = Provenance(provenance["consumerBaseSha"], provenance["catalogDigest"])
-        if expected_bundle_version is not None and provenance["bundleVersion"] != expected_bundle_version:
-            msg = "diagnostic baseline bundle version does not match the executing Standards bundle"
-            raise ValueError(msg)
-        if expected_catalog_digest is not None and provenance["catalogDigest"] != expected_catalog_digest:
-            msg = "diagnostic baseline policy digest does not match the executing Standards bundle"
-            raise ValueError(msg)
-    entries = root.get("diagnostics")
+    provenance = _validate_provenance(parsed.get("provenance")) if schema_version == SCHEMA_VERSION else None
+    entries = parsed.get("diagnostics")
     if not isinstance(entries, list):
         msg = "diagnostic baseline diagnostics must be a list"
         raise TypeError(msg)
-    return _LoadedBaseline(text, entries, _baseline_fingerprints(entries), origin)
+    return _ParsedBaseline(
+        text=text,
+        schema_version=schema_version,
+        provenance=None if provenance is None else MappingProxyType(dict(provenance)),
+        entries=tuple(entries),
+    )
 
 
-def _read_baseline_text(path: Path) -> str:
+@lru_cache(maxsize=8)
+def _baseline_index_cached(raw: bytes, path_label: str) -> _BaselineIndex:
+    return _baseline_fingerprints(_parse_baseline_cached(raw, path_label).entries)
+
+
+def _read_baseline_bytes(path: Path) -> bytes:
     with path.open("rb") as stream:
         content = stream.read(_MAX_BYTES + 1)
     if len(content) > _MAX_BYTES:
         msg = f"diagnostic baseline exceeds {_MAX_BYTES} bytes: {path}"
         raise ValueError(msg)
-    return content.decode("utf-8")
+    return content
 
 
 def _baseline_fingerprints(
     entries: Sequence[  # sarj-noqa: SARJ528 -- Validate each untrusted baseline entry before fingerprinting.
         object
     ],
-) -> dict[str, int]:
+) -> _BaselineIndex:
     fingerprints: dict[str, int] = {}
+    paths: set[str] = set()
     for index, value in enumerate(entries):
         entry = _string_object_dict(value, label=f"diagnostic baseline entry {index}")
         fingerprint = entry.get("fingerprint")
@@ -529,7 +688,8 @@ def _baseline_fingerprints(
             msg = f"diagnostic baseline repeats fingerprint: {fingerprint}"
             raise ValueError(msg)
         fingerprints[fingerprint] = count
-    return fingerprints
+        paths.add(relative)
+    return _BaselineIndex(MappingProxyType(fingerprints), frozenset(paths))
 
 
 def _required_text(entry: dict[str, object], key: str, index: int) -> str:
@@ -540,21 +700,44 @@ def _required_text(entry: dict[str, object], key: str, index: int) -> str:
     return value
 
 
+def accepted_positions(
+    findings: Sequence[Diagnostic],
+    counts: Mapping[str, int],
+    *,
+    earlier: frozenset[int] = frozenset(),
+    own_rows: Callable[[Diagnostic], Iterable[str]],
+    alternates: Callable[[Diagnostic], Iterable[str]],
+) -> frozenset[int]:
+    remaining = Counter(counts)
+    accepted: set[int] = set()
+
+    def take(positions: Iterable[int], rows: Callable[[Diagnostic], Iterable[str]]) -> None:
+        for position in positions:
+            row = next((value for value in rows(findings[position]) if remaining[value] > 0), None)
+            if row is not None:
+                remaining[row] -= 1
+                accepted.add(position)
+
+    everything = frozenset(range(len(findings)))
+    take(sorted(everything), own_rows)
+    take(sorted(earlier - accepted), alternates)
+    take(sorted(everything - earlier - accepted), alternates)
+    return frozenset(accepted)
+
+
+def _own_row(finding: Diagnostic) -> tuple[str, ...]:
+    return () if finding.fingerprint is None else (finding.fingerprint,)
+
+
 def within_budget(
     diagnostics: Iterable[Diagnostic],
     budget: Budget,
     *,
     alternates: Callable[[Diagnostic], Iterable[str]] | None = None,
 ) -> tuple[Diagnostic, ...]:
-    remaining = dict(budget.counts)
-    retained: list[Diagnostic] = []
-    for item in diagnostics:
-        candidates = chain((item.fingerprint,), () if alternates is None else alternates(item))
-        fingerprint = next((value for value in candidates if value is not None and remaining.get(value, 0) > 0), None)
-        if fingerprint is not None:
-            retained.append(item)
-            remaining[fingerprint] -= 1
-    return tuple(retained)
+    findings = tuple(diagnostics)
+    accepted = accepted_positions(findings, budget.counts, own_rows=_own_row, alternates=alternates or _own_row)
+    return tuple(item for position, item in enumerate(findings) if position in accepted)
 
 
 def render(
@@ -790,8 +973,7 @@ def repository_base_sha(root: Path) -> str:
 
 
 def tracked_terraform_test_paths(root: Path) -> tuple[str, ...]:
-    git = shutil.which("git")
-    if git is None:
+    if (git := shutil.which("git")) is None:
         return ()
     completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv.
         (git, "-C", str(root), "ls-files", "-z"),
@@ -811,9 +993,14 @@ def bundled_catalog_digest() -> str:
     return catalog_digest(Path(__file__).parents[2] / "configs")
 
 
-def newer_catalog_digest(budget: Budget) -> str | None:
-    expected = bundled_catalog_digest()
-    return None if budget.provenance is None or budget.provenance.catalog_digest == expected else expected
+def has_stale_catalog_digest(budget: Budget, root: Path) -> bool:
+    if budget.provenance is None or _release_stamp_writes_the_digest(root):
+        return False
+    return budget.provenance.catalog_digest != bundled_catalog_digest()
+
+
+def _release_stamp_writes_the_digest(root: Path) -> bool:
+    return (root / _OWN_SOURCE).resolve() == Path(__file__).resolve().parents[2]
 
 
 def catalog_digest(configs: Path) -> str:
@@ -827,9 +1014,18 @@ def catalog_digest(configs: Path) -> str:
     ):
         digest.update(path.relative_to(configs).as_posix().encode("utf-8"))
         digest.update(b"\0")
-        digest.update(path.read_bytes())
+        digest.update(_policy_content(path))
         digest.update(b"\0")
     return digest.hexdigest()
+
+
+def _policy_content(path: Path) -> bytes:
+    content = path.read_bytes()
+    if path.name != _RULE_LEDGER:
+        return content
+    ledger = _string_object_dict(parse_unique_json(content.decode("utf-8")), label=_RULE_LEDGER)
+    policy = {key: value for key, value in ledger.items() if key not in _LIVE_RULE_LISTS}
+    return json.dumps(policy, sort_keys=True).encode("utf-8")
 
 
 def _string_object_dict(value: object, *, label: str) -> dict[str, object]:

@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
 
 
@@ -18,10 +16,6 @@ _RAISE_LINE = 19
 def _lines(raise_line: str, path: str = "api.py", caught: str = "Exception") -> list[int]:
     source = f"{_HEADER}def load(store):\n    try:\n        store.load()\n    except {caught} as exc:\n        {raise_line}\n"
     return [finding.line for finding in NoExceptionTextIn500Detail().check(Path(path), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoExceptionTextIn500Detail, analyze)
 
 
 @pytest.mark.parametrize(

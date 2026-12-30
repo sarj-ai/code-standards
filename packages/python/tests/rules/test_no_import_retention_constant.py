@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -25,10 +24,6 @@ def _analyze_source(tmp_path: Path, source: str, name: str = "speech.py") -> lis
     return analyze([NoImportRetentionConstant.id], [target])
 
 
-def test_documented_examples() -> None:
-    assert verify_native_rule(NoImportRetentionConstant, analyze) == 2
-
-
 @pytest.mark.parametrize(
     "constant",
     [
@@ -45,7 +40,7 @@ def test_documented_examples() -> None:
 def test_reports_and_deletes_unread_constant(tmp_path: Path, constant: str) -> None:
     source = f"{_IMPORTS}{constant}\n{_USES}"
     [finding] = _analyze_source(tmp_path, source)
-    assert (finding.code, finding.severity, finding.line, finding.col) == ("SARJ765", Severity.WARNING, 6, 1)
+    assert (finding.code, finding.severity, finding.line, finding.col) == ("SARJ765", Severity.ERROR, 6, 1)
     fixed = apply_fixes(source, finding.fixes)
     assert fixed == _IMPORTS.rstrip("\n") + "\n" + _USES
     assert _analyze_source(tmp_path, fixed) == []

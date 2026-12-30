@@ -57,6 +57,7 @@ def test_managed_yaml_policies_block_the_normal_cli(config: Path, source: str, r
         "root:\n  # Nested comment\n  value: false\n",
         "on:\n  push:\n    branches: [main]\n",
         "value: !!str yes\n",
+        "env:\n  - name: TOKEN\n    valueFrom:\n      {\n        secretKeyRef:\n          { name: app, key: token },\n      }\n",
         "%YAML 1.2\n---\nvalue: yes\n",
         "value: yes  # yamllint disable-line rule:truthy\n",
     ],

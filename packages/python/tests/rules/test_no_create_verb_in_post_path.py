@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, main
 from sarj_python_lint.rule_base import Severity
@@ -14,10 +13,6 @@ _HEADER = "from fastapi import APIRouter\n\nrouter = APIRouter(prefix='/items')\
 def _lines(decorator: str, path: str = "api.py") -> list[int]:
     source = f"{_HEADER}{decorator}\nasync def handler() -> None:\n    return None\n"
     return [finding.line for finding in NoCreateVerbInPostPath().check(Path(path), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoCreateVerbInPostPath, analyze)
 
 
 @pytest.mark.parametrize(

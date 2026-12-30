@@ -228,12 +228,10 @@ def _done_guard(proof: AsyncApiProof, call: ast.Call) -> ast.If | None:
 
 
 def _await_statement(proof: AsyncApiProof, expression: ast.AST | None) -> ast.Expr | None:
-    match expression:
-        case ast.Await():
-            statement = proof.context.parents.get(expression)
-            return statement if isinstance(statement, ast.Expr) else None
-        case _:
-            return None
+    if isinstance(expression, ast.Await):
+        statement = proof.context.parents.get(expression)
+        return statement if isinstance(statement, ast.Expr) else None
+    return None
 
 
 def _exits_pending(

@@ -31,12 +31,16 @@ old text to `_FORMER_MESSAGES` in `libs/linting/analysis.py`, or consumers' base
 matching and their upgrade fails.
 
 Do not edit release versions, sibling pins, the bundle, the baseline's `bundleVersion`
-or other version-derived files in a feature PR; `release-ready` fails one that does.
+or other version-derived files in a feature PR; `release-ready` fails one that does. Leave the
+baseline's `catalogDigest` to the stamp too: no check here compares it.
 The `release-stamp` workflow assigns
 versions on main: it bumps each target changed since its tag, opens one stamp PR,
 waits for its complete CI and merges it; `release` then publishes. To merge a
 feature PR, squash-merge with `--admin` once the required checks pass; rebase only
-for conflicts. Release refuses a main revision whose CI failed, so fix a red main
+for conflicts. Without a body, GitHub pastes the list of commits into the message, so write
+the PR's own text first and merge with `--body-file "$TMPDIR/message"`:
+`gh pr view N --json author,body,commits | code-standards squash-message > "$TMPDIR/message"`.
+If it refuses, the pull request doesn't say what changed: write that first. Release refuses a main revision whose CI failed, so fix a red main
 forward. If the workflow cannot stamp, it keeps the "Release stamp is waiting for a manual run"
 issue open: run `bash .github/scripts/release-stamp-local.sh`, which stamps current main,
 opens the `release/stamp` PR and merges it once its required checks pass.

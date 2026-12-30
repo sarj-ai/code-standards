@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -194,10 +193,6 @@ def test_each_call_reports_once_at_its_exc_info_keyword() -> None:
     )
     diagnostics = NoLoguruExcInfo().check(Path("app/service.py"), source)
     assert [(item.code, item.line, item.col) for item in diagnostics] == [("SARJ508", 4, 5), ("SARJ508", 6, 38)]
-
-
-def test_public_examples() -> None:
-    verify_native_rule(NoLoguruExcInfo, analyze)
 
 
 @pytest.mark.parametrize(

@@ -9,8 +9,8 @@ import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 import {
-  ZOD_FIELD_WRAPPERS, type ZodMethod, unwrapZodFieldWrappers, zodExtensionShape, zodObjectFields, zodObjectShape,
-  zodSchemaChain,
+  ZOD_FIELD_WRAPPERS, type ZodMethod, unwrapZodFieldWrappers, zodExtensionShape, zodFactory, zodObjectFields,
+  zodObjectShape, zodSchemaChain,
 } from "./_zod-schema.js";
 
 const NAME = "prefer-zod-email-field";
@@ -25,6 +25,15 @@ const PLAIN_STRING_CHECKS: ReadonlySet<string> = new Set([
   ...ZOD_FIELD_WRAPPERS, ...LENGTH_CHECKS, "normalize", "toLowerCase", "toUpperCase", "trim",
 ]);
 const PLAIN_ARRAY_CHECKS: ReadonlySet<string> = new Set([...ZOD_FIELD_WRAPPERS, ...LENGTH_CHECKS, "size"]);
+const LENGTH_CHECK_FACTORIES = ["length", "maxLength", "minLength"] as const;
+const PLAIN_STRING_CHECK_FACTORIES: ReadonlySet<string> = new Set([
+  ...LENGTH_CHECK_FACTORIES, "normalize", "toLowerCase", "toUpperCase", "trim",
+]);
+const PLAIN_LIST_CHECK_FACTORIES: ReadonlySet<string> = new Set([
+  ...LENGTH_CHECK_FACTORIES, "maxSize", "minSize", "size",
+]);
+const CHECK_METHODS: ReadonlySet<string> = new Set(["check", "with"]);
+const EXTENSION_FACTORIES: ReadonlySet<string> = new Set(["extend", "safeExtend"]);
 const LIST_FACTORIES: ReadonlySet<string> = new Set(["array", "set"]);
 
 type EmailFieldKind = "list" | "single";
@@ -34,13 +43,26 @@ function emailFieldKind(name: string): EmailFieldKind | null {
   return EMAIL_LIST_FIELD.test(name) ? "list" : null;
 }
 
-function plainMethods(methods: readonly ZodMethod[], allowed: ReadonlySet<string>): boolean {
-  return methods.every(({ name }) => name !== "brand" && allowed.has(name));
+/** Whether a `.check(...)` or `.with(...)` call, which is how Zod Mini adds checks, passes only checks named in `allowed`. */
+function hasOnlyPlainChecks(
+  call: ESTree.CallExpression, allowed: ReadonlySet<string>, source: Readonly<SourceCode>,
+): boolean {
+  return call.arguments.every((argument) => {
+    if (argument.type === "SpreadElement") return false;
+    const check = unwrapExpression(argument);
+    return check.type === "CallExpression" && allowed.has(zodFactory(check.callee, source) ?? "");
+  });
+}
+
+function plainStringMethods(methods: readonly ZodMethod[], source: Readonly<SourceCode>): boolean {
+  return methods.every(({ name, call }) => CHECK_METHODS.has(name)
+    ? hasOnlyPlainChecks(call, PLAIN_STRING_CHECK_FACTORIES, source)
+    : name !== "brand" && PLAIN_STRING_CHECKS.has(name));
 }
 
 function isPlainString(value: Node, source: Readonly<SourceCode>): boolean {
   const chain = zodSchemaChain(unwrapZodFieldWrappers(value, source), source);
-  return chain !== null && STRING_FACTORIES.has(chain.factory) && plainMethods(chain.methods, PLAIN_STRING_CHECKS);
+  return chain !== null && STRING_FACTORIES.has(chain.factory) && plainStringMethods(chain.methods, source);
 }
 
 function isPlainStringList(value: Node, source: Readonly<SourceCode>): boolean {
@@ -49,16 +71,31 @@ function isPlainStringList(value: Node, source: Readonly<SourceCode>): boolean {
   if (LIST_FACTORIES.has(chain.factory)) {
     const [element] = chain.base.arguments;
     return element !== undefined && element.type !== "SpreadElement" &&
-      plainMethods(chain.methods, PLAIN_ARRAY_CHECKS) && isPlainString(element, source);
+      plainListMethods(chain.methods, source) && isPlainString(element, source);
   }
   const split = chain.methods.findIndex(({ name }) => name === "array");
   return split !== -1 && STRING_FACTORIES.has(chain.factory) &&
-    plainMethods(chain.methods.slice(0, split), PLAIN_STRING_CHECKS) &&
-    plainMethods(chain.methods.slice(split + 1), PLAIN_ARRAY_CHECKS);
+    plainStringMethods(chain.methods.slice(0, split), source) &&
+    plainListMethods(chain.methods.slice(split + 1), source);
 }
 
-function objectArgument(call: ESTree.CallExpression): ESTree.ObjectExpression | null {
-  const [argument] = call.arguments;
+function plainListMethods(methods: readonly ZodMethod[], source: Readonly<SourceCode>): boolean {
+  return methods.every(({ name, call }) => CHECK_METHODS.has(name)
+    ? hasOnlyPlainChecks(call, PLAIN_LIST_CHECK_FACTORIES, source)
+    : name !== "brand" && PLAIN_ARRAY_CHECKS.has(name));
+}
+
+/** The shape of an object schema, a `.extend({...})` call or a standalone `z.extend(Base, {...})` call. */
+function emailShape(call: ESTree.CallExpression, source: Readonly<SourceCode>): ESTree.ObjectExpression | null {
+  const first = objectArgument(call, 0);
+  if (first !== null) return namesEmailField(first) ? zodObjectShape(call, source) ?? zodExtensionShape(call) : null;
+  const second = objectArgument(call, 1);
+  if (second === null || call.optional || !namesEmailField(second)) return null;
+  return EXTENSION_FACTORIES.has(zodFactory(call.callee, source) ?? "") ? second : null;
+}
+
+function objectArgument(call: ESTree.CallExpression, index: number): ESTree.ObjectExpression | null {
+  const argument = call.arguments[index];
   if (argument === undefined || argument.type === "SpreadElement") return null;
   const shape = unwrapExpression(argument);
   return shape.type === "ObjectExpression" ? shape : null;
@@ -102,9 +139,7 @@ export default defineRule({
       },
       CallExpression(node: ESTree.CallExpression) {
         if (!hasZodImport) return;
-        const literal = objectArgument(node);
-        if (literal === null || !namesEmailField(literal)) return;
-        const shape = zodObjectShape(node, context.sourceCode) ?? zodExtensionShape(node);
+        const shape = emailShape(node, context.sourceCode);
         if (shape === null) return;
         for (const { name, property } of zodObjectFields(shape)) {
           const kind = emailFieldKind(name);

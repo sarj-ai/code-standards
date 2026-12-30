@@ -349,6 +349,11 @@ def test_postgres_drop_native_guards(object_kind: str, target: str) -> None:
     [
         ("ADD note TEXT", "ADD IF NOT EXISTS note TEXT"),
         ('ADD "note" TEXT', 'ADD IF NOT EXISTS "note" TEXT'),
+        ('ADD "note"TEXT', 'ADD IF NOT EXISTS "note"TEXT'),
+        ("ADD if TEXT", "ADD IF NOT EXISTS if TEXT"),
+        ("ADD check$amount INT", "ADD IF NOT EXISTS check$amount INT"),
+        ("ADD primaryé TEXT", "ADD IF NOT EXISTS primaryé TEXT"),
+        ("DROP exclude", "DROP IF EXISTS exclude"),
         ("DROP note", "DROP IF EXISTS note"),
         ('DROP "note"', 'DROP IF EXISTS "note"'),
         ("DROP COLUMN note", "DROP COLUMN IF EXISTS note"),
@@ -390,6 +395,10 @@ def test_multi_action_alter_ignores_nested_and_quoted_commas() -> None:
         "ALTER TABLE orders ADD UNIQUE (external_id);",
         "ALTER TABLE orders ADD PRIMARY KEY (id);",
         "ALTER TABLE orders ADD FOREIGN KEY (user_id) REFERENCES users (id);",
+        "ALTER TABLE orders ADD NOT NULL user_id;",
+        "ALTER TABLE orders ADD NOT /* required */ NULL user_id NO INHERIT;",
+        "ALTER TABLE orders ADD EXCLUDE (id WITH =);",
+        "ALTER TABLE orders ADD EXCLUDE USING gist (period WITH &&);",
         "ALTER TABLE orders ALTER COLUMN total SET DEFAULT 0;",
         "ALTER TABLE orders ALTER COLUMN total DROP DEFAULT;",
         "ALTER TABLE orders ALTER COLUMN total DROP NOT NULL;",
@@ -438,10 +447,23 @@ ALTER TABLE orders ADD note TEXT;
             "ALTER TABLE orders DROP CONSTRAINT IF EXISTS total_nonnegative;",
         ),
         ("ALTER TABLE orders DROP COLUMN note;", "ALTER TABLE orders DROP COLUMN IF EXISTS note;"),
+        (
+            'ALTER TABLE "public"."orders" DROP CONSTRAINT "orders_fk";',
+            'ALTER TABLE "public"."orders" DROP CONSTRAINT IF EXISTS "orders_fk";',
+        ),
+        ('CREATE TABLE "lines" (id INT);', 'CREATE TABLE IF NOT EXISTS "lines" (id INT);'),
+        ('CREATE INDEX "on" ON orders (total);', 'CREATE INDEX IF NOT EXISTS "on" ON orders (total);'),
+        ("CREATE INDEX on$total ON orders (total);", "CREATE INDEX IF NOT EXISTS on$total ON orders (total);"),
+        ("CREATE INDEX on\u0301 ON orders (id);", "CREATE INDEX IF NOT EXISTS on\u0301 ON orders (id);"),
+        ("CREATE INDEX concurrentlyé ON orders (id);", "CREATE INDEX IF NOT EXISTS concurrentlyé ON orders (id);"),
+        ("CREATE INDEX concurrently$id ON orders (id);", "CREATE INDEX IF NOT EXISTS concurrently$id ON orders (id);"),
+        ("DROP INDEX concurrently$id;", "DROP INDEX IF EXISTS concurrently$id;"),
+        ('DROP INDEX CONCURRENTLY "orders_total";', 'DROP INDEX CONCURRENTLY IF EXISTS "orders_total";'),
     ],
 )
 def test_expanded_safe_fixes_converge(source: str, guarded: str) -> None:
     path = Path("db/migrations/001.sql")
+    assert len(_check(source)) == 1
     assert fix_source(path, source, rule_ids=["idempotent-ddl"]) == guarded
     assert fix_source(path, guarded, rule_ids=["idempotent-ddl"]) == guarded
     assert _check(guarded) == []
@@ -452,6 +474,7 @@ def test_expanded_safe_fixes_converge(source: str, guarded: str) -> None:
     [
         "CREATE STATISTICS ON user_id, total FROM orders;",
         "CREATE STATISTICS order_stats ON user_id, total FROM orders;",
+        "CREATE INDEX /* unnamed */ ON orders (total);",
         "DROP EXTENSION pgcrypto;",
         "ALTER TABLE orders ADD note TEXT;",
         "ALTER TABLE orders DROP note;",
@@ -461,6 +484,15 @@ def test_expanded_safe_fixes_converge(source: str, guarded: str) -> None:
 def test_diagnostics_without_a_proven_safe_fix_preserve_source(source: str) -> None:
     assert len(_check(source)) == 1
     assert fix_source(Path("db/migrations/001.sql"), source, rule_ids=["idempotent-ddl"]) == source
+
+
+def test_guard_can_be_added_next_to_a_removed_comment() -> None:
+    fixed = fix_source(
+        Path("db/migrations/001.sql"),
+        "DROP TABLE/**/orders;",
+        rule_ids=["idempotent-ddl", "no-migration-comments"],
+    )
+    assert fixed.split() == ["DROP", "TABLE", "IF", "EXISTS", "orders;"]
 
 
 def test_copy_input_cannot_become_executable_ddl() -> None:

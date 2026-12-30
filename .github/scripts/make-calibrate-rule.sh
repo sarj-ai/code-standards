@@ -96,8 +96,8 @@ for name in "${names[@]}"; do
   if [[ -f "$before" ]]; then
     echo "calibrate-rule: ${name}: reusing cached ${base} findings"
   elif awk -v name="$name" '$2 == name { found = 1 } END { exit !found }' <<<"$previous"; then
-    run_linter "$source" "$name" "$before.tmp"
-    mv "$before.tmp" "$before"
+    run_linter "$source" "$name" "$before.$$"
+    mv "$before.$$" "$before"
   else
     : >"$before"
   fi

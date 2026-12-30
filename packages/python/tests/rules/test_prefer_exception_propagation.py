@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._file_context import PythonFileContext
@@ -10,10 +9,6 @@ from sarj_python_lint.rules.prefer_exception_propagation import PreferExceptionP
 
 
 _WRAPPER = "try:\n    send()\nexcept Exception as error:\n    raise RuntimeError(str(error)) from error\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferExceptionPropagation, analyze)
 
 
 @pytest.mark.parametrize(

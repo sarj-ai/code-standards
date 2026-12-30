@@ -550,13 +550,9 @@ class SecurityResolver:
         value = None if binding is None else self._bound_value(binding)
         if value is not None:
             return self._annotation_declares(value, value, depth + 1)
-        match binding:
-            case ast.alias():
-                return self._index.is_imported_security_alias(annotation) or self._imported_declares(
-                    annotation, at, depth
-                )
-            case _:
-                return False
+        if isinstance(binding, ast.alias):
+            return self._index.is_imported_security_alias(annotation) or self._imported_declares(annotation, at, depth)
+        return False
 
     def _imported_declares(self, annotation: ast.Name, at: ast.AST, depth: int) -> bool:
         match self._graph.definition(self._context, annotation, at, annotation=True):

@@ -24,11 +24,13 @@ from sarj_python_lint.rules._model_scope import (
     pydantic_models,
 )
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._restated_model_config import doubled_settings, restated_config
 
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._model_scope import ModelClass
+    from sarj_python_lint.rules._restated_model_config import DoubledSettings
 
 
 _SETTINGS_NAME: Final = re.compile(r"(?:Config|Settings)$")
@@ -55,6 +57,51 @@ class CustomerOrder(BaseModel):
     total_cents: int
 """
 
+_RESTATED_EXAMPLE = """\
+from pydantic import BaseModel, ConfigDict
+
+
+class CustomerOrder(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    order_id: str
+
+
+class PaidOrder(CustomerOrder):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    paid_cents: int
+"""
+
+_INHERITED_EXAMPLE = """\
+from pydantic import BaseModel, ConfigDict
+
+
+class CustomerOrder(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    order_id: str
+
+
+class PaidOrder(CustomerOrder):
+    paid_cents: int
+"""
+
+_DOUBLED_EXAMPLE = """\
+from pydantic import BaseModel, ConfigDict
+
+
+class CustomerOrder(BaseModel, frozen=True):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    order_id: str
+"""
+
+_SPLIT_EXAMPLE = """\
+from pydantic import BaseModel, ConfigDict
+
+
+class CustomerOrder(BaseModel, frozen=True):
+    model_config = ConfigDict(extra="forbid")
+    order_id: str
+"""
+
 _BAD_PRIVATE = """\
 from pydantic import BaseModel, ConfigDict
 
@@ -63,8 +110,6 @@ class _Receipt(BaseModel):
     model_config = ConfigDict(extra="forbid")
     total_cents: int
 """
-
-_FIXED_PRIVATE = _BAD_PRIVATE.replace("(extra", "(frozen=True, extra")
 
 
 @final
@@ -82,10 +127,11 @@ class RequireExplicitPydanticModelConfig(Rule):
         remediation=(
             "Set `model_config = ConfigDict(frozen=True, extra='forbid')` (or explicitly declare `frozen=False` "
             "or `extra='ignore'` when mutability or open payloads are intentional). On `RootModel`, set `frozen` "
-            "explicitly (`extra` is not supported on `RootModel`)."
+            "explicitly (`extra` is not supported on `RootModel`). A subclass inherits these settings: write only the "
+            "ones that differ from its parent."
         ),
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.SAFE,
+        autofix=AutofixPolicy.SUGGESTION,
         limitations=(
             (
                 "Inspects module-level Pydantic `BaseModel` and `RootModel` subclasses whose bases resolve to "
@@ -104,15 +150,32 @@ class RequireExplicitPydanticModelConfig(Rule):
             ),
             "Tests, test-support modules, and generated files are excluded.",
             (
-                "When only `frozen` is missing, the fix sets `frozen=True` on a private model whose file never writes or deletes an "
+                "A subclass whose `model_config` only repeats settings it inherits receives a warning, whatever its name. "
+                "It must have one base, defined earlier in the same file, and every setting in that chain must be a "
+                "constant passed to `ConfigDict` or `SettingsConfigDict`, directly or through a module constant. Class "
+                "keywords, an inner `Config` class, unpacking, several bases and computed values abstain, and a "
+                "`model_config` with at least one new or different setting is not reported."
+            ),
+            (
+                "A model that sets one setting both as a class keyword and in its `model_config` receives a warning, because "
+                "Pydantic then uses the class keyword and ignores the other. Both must be constants, and the `model_config` a "
+                "`ConfigDict` or `SettingsConfigDict` call or a module constant holding one. A class keyword that changes a "
+                "setting of such a shared constant is not reported."
+            ),
+            (
+                "When only `frozen` is missing, the suggested edit sets `frozen=True` on a private model whose file never writes or deletes an "
                 "attribute (except `self.name` in a method of a class that is not a model), subclasses the model, names it through an import or attribute, assigns it to another name, reads a `model_config` or builds the "
                 "model at import time, when that adds no `SARJ728` mutable field finding."
             ),
             (
-                "The fix also refuses a model whose body holds anything but public fields, methods and `model_config`. It "
+                "No edit is suggested for a model whose body holds anything but public fields, methods and `model_config`. The check "
                 "reads direct uses of the class name: it does not see reflection, a model passed as `self` to another "
                 "class's method, a write made outside the file, including by a library that calls `setattr`, or a model "
                 "built or subclassed through a helper or a type alias."
+            ),
+            (
+                "The edit is not applied automatically, because an instance can reach another file. A write to a field "
+                "there raises `ValidationError` once the model is frozen."
             ),
             (
                 "Freezing makes instances hashable by their fields: they become valid set items and dictionary keys, and "
@@ -134,7 +197,6 @@ class RequireExplicitPydanticModelConfig(Rule):
                 files={"app/receipts.py": _BAD_PRIVATE},
                 focus_path="app/receipts.py",
                 expected_count=1,
-                fixed_files={"app/receipts.py": _FIXED_PRIVATE},
             ),
             "model-with-explicit-config": RuleExample(
                 title="A domain BaseModel declares frozen=True and extra='forbid'",
@@ -143,6 +205,34 @@ class RequireExplicitPydanticModelConfig(Rule):
                 focus_path="app/orders.py",
                 expected_count=0,
                 public=True,
+            ),
+            "subclass-repeats-config": RuleExample(
+                title="A subclass writes the settings of its parent again",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/orders.py": _RESTATED_EXAMPLE},
+                focus_path="app/orders.py",
+                expected_count=1,
+            ),
+            "subclass-inherits-config": RuleExample(
+                title="A subclass inherits the settings of its parent",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/orders.py": _INHERITED_EXAMPLE},
+                focus_path="app/orders.py",
+                expected_count=0,
+            ),
+            "setting-written-twice": RuleExample(
+                title="A model sets frozen in its class line and in model_config",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/orders.py": _DOUBLED_EXAMPLE},
+                focus_path="app/orders.py",
+                expected_count=1,
+            ),
+            "settings-split": RuleExample(
+                title="A model sets frozen in its class line and extra in model_config",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/orders.py": _SPLIT_EXAMPLE},
+                focus_path="app/orders.py",
+                expected_count=0,
             ),
         },
     )
@@ -164,6 +254,35 @@ class RequireExplicitPydanticModelConfig(Rule):
         findings: list[Diagnostic] = []
         for model in models.values():
             node = model.node
+            if (restated := restated_config(node, models, module_configs)) is not None and not (
+                context.suppressions.is_suppressed(restated.statement.lineno, self.code)
+            ):
+                findings.append(
+                    Diagnostic(
+                        context.path,
+                        restated.statement.lineno,
+                        restated.statement.col_offset + 1,
+                        self.code,
+                        (
+                            f"`{node.name}` repeats settings it already inherits from `{restated.parent}`. Remove its "
+                            "`model_config`, or keep only the settings that differ."
+                        ),
+                        severity=Severity.WARNING,
+                    )
+                )
+            if (doubled := doubled_settings(node, module_configs)) is not None and not (
+                context.suppressions.is_suppressed(doubled.statement.lineno, self.code)
+            ):
+                findings.append(
+                    Diagnostic(
+                        context.path,
+                        doubled.statement.lineno,
+                        doubled.statement.col_offset + 1,
+                        self.code,
+                        _doubled_message(node.name, doubled),
+                        severity=Severity.WARNING,
+                    )
+                )
             if (
                 model.settings
                 or _SETTINGS_NAME.search(node.name)
@@ -241,6 +360,21 @@ def _missing_keys(node: ast.ClassDef, entries: Mapping[str, ast.expr], *, is_roo
     if not is_root and "extra" not in entries:
         missing.append("extra")
     return tuple(missing)
+
+
+def _doubled_message(name: str, doubled: DoubledSettings) -> str:
+    settings = " and ".join(f"`{setting}`" for setting in doubled.names)
+    if doubled.differ:
+        return (
+            f"`{name}` sets {settings} to one value in its class line and another in `model_config`. Pydantic uses the "
+            "class line. Keep only the value you want."
+        )
+    advice = (
+        "Keep `frozen` in the class line: Pyright does not read it from `model_config`."
+        if "frozen" in doubled.names
+        else "Set it in one of them."
+    )
+    return f"`{name}` sets {settings} in its class line and again in `model_config`. {advice}"
 
 
 def _format_message(name: str, missing: tuple[str, ...]) -> str:

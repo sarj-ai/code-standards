@@ -3,15 +3,10 @@ import textwrap
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.require_explicit_service_contract import RequireExplicitServiceContract
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireExplicitServiceContract, analyze)
 
 
 def _check(source: str, path: str = "app/service.py") -> list[str]:
@@ -1102,6 +1097,10 @@ _AUDIO_CACHE = (
         ("from app.stores.task_store import Tasks", "class AudioCache:", ["SARJ465"]),
         ("from app.task_store import TaskStore as Tasks", "class AudioCache:", ["SARJ465"]),
         ("from app.task_queue import Tasks", "class AudioCache:", []),
+        ("from app.stores.task_store import TaskRecord as Tasks", "class AudioCache:", []),
+        ("from app.stores.task_store import TaskPlan as Tasks", "class AudioCache:", []),
+        ("from app.stores.task_store import MemoryStore as Tasks", "class AudioCache:", ["SARJ465"]),
+        ("from app.stores.task_store import TaskRows as Tasks", "class AudioCache:", ["SARJ465"]),
         ("from httpx import AsyncClient as Tasks", "class AudioCache:", []),
         ("from app.stores.task_store import Tasks, TaskStore", "class AudioCache(TaskStore):", []),
     ],
@@ -1113,7 +1112,21 @@ def test_retained_first_party_boundary_establishes_a_service_role(
     (package / "stores").mkdir(parents=True)
     (package.parent / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
     for module in ("stores/task_store", "task_store", "task_queue"):
-        (package / f"{module}.py").write_text("class Tasks: ...\nclass TaskStore: ...\n")
+        (package / f"{module}.py").write_text(
+            "from dataclasses import dataclass\n"
+            "from psycopg import AsyncConnection\n"
+            "from pydantic import BaseModel\n"
+            "class Tasks: ...\n"
+            "class TaskStore: ...\n"
+            "class TaskRecord(BaseModel): ...\n"
+            "@dataclass\n"
+            "class TaskPlan: ...\n"
+            "@dataclass\n"
+            "class MemoryStore: ...\n"
+            "@dataclass\n"
+            "class TaskRows:\n"
+            "    connection: AsyncConnection\n"
+        )
     cache = package / "audio_cache.py"
     cache.write_text(
         _AUDIO_CACHE.replace("from app.stores.task_store import Tasks", dependency).replace(
@@ -1172,3 +1185,77 @@ class EntityCounts:
 def test_postgres_io_requires_an_interface(source: str, path: str, expected: list[str]) -> None:
     findings = RequireExplicitServiceContract().check(Path(path), source)
     assert [f"{finding.code} {finding.severity.value}" for finding in findings] == expected
+
+
+_POLICIES = """\
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING, final
+
+from app.postgres import read_only
+
+if TYPE_CHECKING:
+    from psycopg_pool import AsyncConnectionPool
+
+
+class Lookup(ABC):
+    @abstractmethod
+    async def get(self, key: str) -> str: ...
+
+
+@final
+class HostPolicies:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self._pool = pool
+
+    async def get(self, key: str) -> str:
+        async with read_only(self._pool) as connection:
+            return await connection.execute("SELECT 1", (key,))
+"""
+
+
+_QUERY = """\
+        async with read_only(self._pool) as connection:
+            return await connection.execute("SELECT 1", (key,))
+"""
+_POOL_IMPORT = "from psycopg_pool import AsyncConnectionPool"
+_POLICY_CASES = (
+    ("context manager", "", "", 1),
+    ("keyword", "read_only(self._pool)", "read_only(pool=self._pool)", 1),
+    ("direct call", "read_only(self._pool)", "self._pool.connection()", 1),
+    ("awaited helper", _QUERY, "        return await fetch(self._pool, key)\n", 1),
+    ("generic pool", "AsyncConnectionPool)", "AsyncConnectionPool[object])", 1),
+    ("inherited abc", "class HostPolicies:", "class HostPolicies(Lookup):", 0),
+    ("private class", "class HostPolicies:", "class _HostPolicies:", 0),
+    ("router", "class HostPolicies:", "class HostPoliciesRouter:", 0),
+    (
+        "private operation",
+        "def get(self, key: str) -> str:\n        async",
+        "def _get(self, key: str) -> str:\n        async",
+        0,
+    ),
+    ("pool attribute", "read_only(self._pool)", "read_only(self._pool.name)", 0),
+    ("plain call", _QUERY, "        return describe(self._pool, key)\n", 0),
+    ("type-checking cursor", _POOL_IMPORT, "from psycopg import AsyncCursor as AsyncConnectionPool", 0),
+    ("unrelated pool", _POOL_IMPORT, "from app.pools import AsyncConnectionPool", 0),
+)
+
+
+def test_a_postgres_pool_owner_requires_an_interface(subtests: pytest.Subtests) -> None:
+    for name, before, after, expected in _POLICY_CASES:
+        with subtests.test(name):
+            assert before in _POLICIES
+            findings = RequireExplicitServiceContract().check(
+                Path("app/policies.py"), _POLICIES.replace(before, after, 1)
+            )
+            assert [f"{finding.code} {finding.severity.value}" for finding in findings] == [
+                "SARJ465 warning"
+            ] * expected
+
+
+@pytest.mark.parametrize("name", ["HostPolicies", "PsqlHostPolicies", "PostgresHostPolicies"])
+def test_the_message_names_the_interface_and_its_implementation(name: str) -> None:
+    source = _POLICIES.replace("class HostPolicies:", f"class {name}:")
+    [finding] = RequireExplicitServiceContract().check(Path("app/policies.py"), source)
+    assert finding.message.endswith(
+        "Name the ABC `HostPolicies` and the implementation `PsqlHostPolicies`, so consumers and fakes depend only on the ABC."
+    )

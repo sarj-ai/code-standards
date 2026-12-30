@@ -10,6 +10,7 @@ import { validateCatalog } from "../src/lib/catalog-validation.ts";
 import { array, record, text } from "./_json.ts";
 import { LEGACY_HOSTNAME, SITE_URL, siteHref } from "../src/lib/site.ts";
 
+const PROBE_TIMEOUT_MS = 10_000;
 const expectedCommit = text(process.env["EXPECTED_COMMIT"], "EXPECTED_COMMIT");
 assert.ok(expectedCommit, "EXPECTED_COMMIT is required");
 const base = new URL(
@@ -86,7 +87,11 @@ async function verify() {
         response(`third-party-linters/${provider}/${nonce}`),
         response(`third-party-linters/${provider}/rules.json${nonce}`),
       ]);
-      return { indexResponse, provider, providerResponse };
+      const [providerPage, indexText] = await Promise.all([
+        providerResponse.text(),
+        indexResponse.text(),
+      ]);
+      return { indexResponse, indexText, provider, providerPage, providerResponse };
     }),
   );
   assert.equal(
@@ -124,7 +129,7 @@ async function verify() {
     ruffIndexResponse.headers.get("content-type") ?? "",
     /^application\/json\b/u,
   );
-  for (const { indexResponse, provider, providerResponse } of mobileProviders) {
+  for (const { indexResponse, indexText, provider, providerPage, providerResponse } of mobileProviders) {
     assert.ok(
       providerResponse.ok,
       `${provider} provider page returned ${String(providerResponse.status)}`,
@@ -133,9 +138,9 @@ async function verify() {
       indexResponse.ok,
       `${provider} rules index returned ${String(indexResponse.status)}`,
     );
-    assert.match(await providerResponse.text(), /Third party Rules/u);
+    assert.match(providerPage, /Third party Rules/u);
     const index = record(
-      (await indexResponse.json()) as unknown,
+      JSON.parse(indexText) as unknown,
       "provider index",
     );
     const entries = array(index["entries"], "provider entries");
@@ -210,7 +215,7 @@ async function verify() {
   );
   const legacy = await globalThis.fetch(`https://${LEGACY_HOSTNAME}/cli/?migration=1&keep=two`, {
     redirect: "manual",
-    signal: globalThis.AbortSignal.timeout(10_000),
+    signal: globalThis.AbortSignal.timeout(PROBE_TIMEOUT_MS),
   });
   assert.equal(legacy.status, 301);
   assert.equal(legacy.headers.get("location"), new URL("cli/?migration=1&keep=two", SITE_URL).href);
@@ -225,7 +230,7 @@ async function response(path: string, init: RequestInit = {}) {
   target.searchParams.set("commit", expectedCommit);
   return globalThis.fetch(target, {
     cache: "no-store",
-    signal: globalThis.AbortSignal.timeout(10_000),
+    signal: globalThis.AbortSignal.timeout(PROBE_TIMEOUT_MS),
     ...init,
   });
 }

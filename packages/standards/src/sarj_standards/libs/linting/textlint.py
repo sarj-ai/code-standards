@@ -34,7 +34,6 @@ from sarj_standards.libs.linting.devops_programs import (
     ShellParser,
     block_embeds_program,
     execution_blocks,
-    parse_shell,
 )
 from sarj_standards.libs.linting.shell_ast import make_shell_parser
 from sarj_standards.libs.linting.shell_code_lines import shell_code_lines
@@ -426,6 +425,9 @@ _STOPWORDS: Final = frozenset({"a", "an", "and", "for", "from", "in", "of", "on"
 _CONFIG_RESTATEMENT_RE = re.compile(r"^(?P<key>.+?)\s+(?:is|equals)\s+(?P<value>.+?)[.!]?\s*$", re.IGNORECASE)
 _YAML_SCALAR_ENTRY_RE = re.compile(r"^\s*(?:-\s+)?(?P<key>[A-Za-z_][\w.-]*)\s*:\s*(?P<value>[^\s].*?)\s*$")
 _TOML_SCALAR_ENTRY_RE = re.compile(r"^\s*(?P<key>[A-Za-z_][\w.-]*)\s*=\s*(?P<value>[^\s].*?)\s*$")
+_YAML_CONSTANTS: Final = frozenset({"true", "false", "yes", "no", "on", "off", "null"})
+_PLAIN_NUMBER_RE = re.compile(r"[-+]?\.?\d[\w.]*%?|null|~|\$\{\w+\}")
+_TAGGED_NAME_RE = re.compile(r"[\w./-]+:[\w.-]+")
 _CONFIG_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]*|\d+(?:\.\d+)?")
 _QUOTED_SCALAR_MIN_LENGTH: Final = 2
 _COMMAND_ARGUMENT_RE: Final = re.compile(r"(?<![A-Za-z0-9_])\$ARGUMENTS(?![A-Za-z0-9_])")
@@ -568,6 +570,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                 "Requires two same-indent entries or one entry repeating an immediately adjacent active key.",
                 "Explanatory comment blocks, references, directives, and multiline string payloads are preserved.",
                 "YAML detection covers scalar mapping entries, not sequence entries or collection-valued mappings.",
+                "The safe fix keeps comments that may explain something: a trailing comment, an unquoted YAML value with spaces, a word beside a numeric setting, or plain words under a key that the neighboring line does not set.",
             ),
         ),
         "ephemeral-execution-artifact": RuleMeta(
@@ -1249,9 +1252,7 @@ def _physical_lines(source: str, *, keepends: bool = False, lf_only: bool = Fals
     return [line.removesuffix("\n").removesuffix("\r") for line in lines]
 
 
-def _allows_text_fix(
-    path: Path, source: str, base: Path, *, comment_facts: _MarkdownCommentFacts | None = None
-) -> bool:
+def _allows_text_fix(path: Path, source: str, base: Path, *, comment_facts: _MarkdownCommentFacts | None) -> bool:
     relative = _relative(path.resolve(), base)
     if (
         any(fnmatch(relative, pattern) for pattern in _text_policy(base).excluded)
@@ -1276,7 +1277,7 @@ def _hidden_heading_edits(
     lines: Sequence[str],
     offsets: list[int],
     *,
-    comment_facts: _MarkdownCommentFacts | None = None,
+    comment_facts: _MarkdownCommentFacts | None,
 ) -> list[TextEdit]:
     edits: list[TextEdit] = []
     for finding in _markdown_hidden_comment_findings(path, source, comment_facts=comment_facts):
@@ -1360,9 +1361,11 @@ def _disabled_config_group_edit(path: Path, lines: Sequence[str], offsets: list[
             break
         last += 1
     comments = [_standalone_comment(path, line) for line in lines[first - 1 : last]]
+    active = {_commented_config_key(path, line.strip()): line for line in (*lines[first - 2 : first - 1], *lines[last : last + 1])}
     if all(
         comment is not None
-        and _commented_config_key(path, comment.body) is not None
+        and (key := _commented_config_key(path, comment.body)) is not None
+        and _is_plain_setting(path, comment.body, active.get(key))
         and not _PROTECTED_RE.search(comment.body)
         and not _DIRECTIVE_RE.match(comment.body)
         and not _AUTOFIX_PRESERVED_COMMENT.search(comment.body)
@@ -1370,6 +1373,31 @@ def _disabled_config_group_edit(path: Path, lines: Sequence[str], offsets: list[
     ):
         return _blank_text_lines(lines, offsets, first, last)
     return None
+
+
+def _is_plain_setting(path: Path, body: str, active_line: str | None) -> bool:
+    if "#" in body:
+        return False
+    value = _setting_value(path, body)
+    text = value.strip("\"'")
+    if active_line is not None:
+        active_number = _PLAIN_NUMBER_RE.fullmatch(_setting_value(path, active_line.partition("#")[0]).strip("\"'"))
+        if active_number is not None:
+            return _PLAIN_NUMBER_RE.fullmatch(text) is not None
+    if path.suffix.lower() == ".toml" or value != text:
+        return active_line is not None or not any(character.isspace() for character in text)
+    if any(character.isspace() for character in value):
+        return False
+    return (
+        active_line is not None
+        or value.lower() in _YAML_CONSTANTS
+        or _PLAIN_NUMBER_RE.fullmatch(value) is not None
+        or _TAGGED_NAME_RE.fullmatch(value) is not None
+    )
+
+
+def _setting_value(path: Path, setting: str) -> str:
+    return setting.partition("=" if path.suffix.lower() == ".toml" else ":")[2].strip()
 
 
 def _config_wall_edits(
@@ -1521,8 +1549,8 @@ def _workflow_embedded_program_findings(
     relative: str,
     source: str,
     *,
-    shell_parser: ShellParser = parse_shell,
-    execution: _ExecutionFacts | None = None,
+    shell_parser: ShellParser,
+    execution: _ExecutionFacts | None,
 ) -> list[Finding]:
     findings = {
         (block.line, block.end_line, block.end_column): Finding(

@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shlex
 import tomllib
+from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, Literal, NamedTuple, assert_never
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
@@ -892,9 +893,23 @@ def _plan_repository_baseline(
 ) -> None:
     path = root / repository_baseline.PATH
     try:
-        contents = repository_baseline.read_optional(root)
-        if contents is None:
-            return
+        recorded = repository_baseline.read_optional(root)
+        reviewed = repository_baseline.read_next(root)
+        contents = repository_baseline.upgrade_source(
+            recorded, reviewed, target_policy_version=SarjPolicy.policy_version
+        )
+    except (OSError, TypeError, ValueError) as exc:
+        plan.errors.append(f"cannot read {repository_baseline.PATH} or {repository_baseline.NEXT_PATH}: {exc}")
+        return
+    if reviewed is not None and contents != reviewed:
+        _note_for_every_command(
+            plan,
+            f"ignored {repository_baseline.NEXT_PATH}: it applies only when its policy_version is above the "
+            f"recorded one and at most {SarjPolicy.policy_version}, with the same include_warnings",
+        )
+    if contents is None:
+        return
+    try:
         rescoped = (
             contents if previous is None else repository_baseline.rescope(contents, previous, configured, retired)
         )
@@ -904,15 +919,23 @@ def _plan_repository_baseline(
     except (OSError, TypeError, ValueError) as exc:
         plan.errors.append(f"invalid Repo Standards baseline migration: {exc}")
         return
-    if contents == migrated:
+    if recorded == migrated:
         return
     plan.writes.append((path, migrated.decode("utf-8")))
+    if contents != recorded:
+        _note_for_every_command(plan, f"took the reviewed repository findings from {repository_baseline.NEXT_PATH}")
+        return
     dropped = len(set(parse_baseline_bytes(contents).fingerprints) - set(parse_baseline_bytes(migrated).fingerprints))
     plan.notes.append(
         f"dropped {dropped} accepted repository finding(s) on files the Oxlint migration deletes"
         if dropped
         else "migrated compatible repository baseline policy metadata; fingerprints are unchanged"
     )
+
+
+def _note_for_every_command(plan: Plan, note: str) -> None:
+    plan.notes.append(note)
+    plan.migration_notes.append(note)
 
 
 def _with_reviewed_repository_rules(contents: bytes, requested: Sequence[str]) -> bytes:
@@ -1779,7 +1802,7 @@ def _merged_npm_overrides(
     overrides: Overrides | None,
     *,
     client: PackageManager,
-    package: _PackageMigration = _PackageMigration(),  # ruff: ignore[function-call-in-parameter-default] -- immutable tuple.
+    package: _PackageMigration,
     peers: bool = True,
 ) -> str | None:
     parsed = parse_json(text)
@@ -1797,6 +1820,8 @@ def _merged_npm_overrides(
     updated_runtime, updated_peers = (
         _pinned_peers(remaining_runtime, remaining) if peers else _PinnedPeers(remaining_runtime, remaining)
     )
+    if peers and client is PackageManager.NPM:
+        updated_peers = {**updated_peers, **_released_with_pinned_peers(remaining)}
     if (scripts := _migrated_scripts(parsed, package.scripts)) is not None:
         data["scripts"] = scripts
         changed = True
@@ -1818,6 +1843,9 @@ def _retained_dependencies(
     dependencies: Mapping[str, _PackageValue], retired: frozenset[str]
 ) -> dict[str, _PackageValue]:
     return {name: pin for name, pin in dependencies.items() if name not in retired}
+
+
+_PEER_RELEASED_WITH: Final = MappingProxyType({"@oxlint/plugins": "oxlint"})
 
 
 class _PinnedPeers(NamedTuple):
@@ -1844,6 +1872,15 @@ def _pinned_peers(runtime: Mapping[str, _PackageValue], development: Mapping[str
         updated_runtime[name] = peer_version
         updated_development.pop(name, None)
     return _PinnedPeers(updated_runtime, updated_development)
+
+
+def _released_with_pinned_peers(dependencies: Mapping[str, _PackageValue]) -> dict[str, str]:
+    peers = manifest.typescript_peers()
+    return {
+        companion: peers[peer]
+        for companion, peer in _PEER_RELEASED_WITH.items()
+        if _semver_major(dependencies.get(companion)) is not None
+    }
 
 
 def _migrated_scripts(
@@ -2291,7 +2328,7 @@ def _precommit_check_block(runner_prefix: str, *, item_indent: int = 2) -> str:
     )
 
 
-def _precommit_hook(runner_prefix: str, *, hook_indent: int = 6) -> str:
+def _precommit_hook(runner_prefix: str, *, hook_indent: int) -> str:
     item = " " * hook_indent
     field = " " * (hook_indent + 2)
     return (
@@ -2317,7 +2354,7 @@ def _precommit_commit_message_block(runner_prefix: str, *, item_indent: int = 2)
     )
 
 
-def _precommit_commit_message_hook(runner_prefix: str, *, hook_indent: int = 6) -> str:
+def _precommit_commit_message_hook(runner_prefix: str, *, hook_indent: int) -> str:
     item = " " * hook_indent
     field = " " * (hook_indent + 2)
     return (

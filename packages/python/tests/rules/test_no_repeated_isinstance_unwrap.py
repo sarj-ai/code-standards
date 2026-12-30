@@ -1,11 +1,9 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
-from sarj_python_lint.rules.no_repeated_isinstance_unwrap import NoRepeatedIsinstanceUnwrap
 
 
 _RULE = "no-repeated-isinstance-unwrap"
@@ -27,10 +25,6 @@ async def observe(call: ClientCall):
         call.number if isinstance(call.number, int) else None,
     )
 """
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoRepeatedIsinstanceUnwrap, analyze)
 
 
 def test_reports_once_per_function_at_the_first_nested_unwrap(tmp_path: Path) -> None:

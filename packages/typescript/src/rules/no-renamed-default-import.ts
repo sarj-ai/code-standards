@@ -390,10 +390,18 @@ function typeOrJsxRootIdentifier(node: Node): (Node & { readonly name: string })
 
 function jsxValueRootIdentifier(node: Node): (Node & { readonly name: string }) | null {
   if (node.type !== "JSXOpeningElement" && node.type !== "JSXClosingElement") return null;
-  if (node.name.type === "JSXIdentifier") {
-    return isLowercaseStart(node.name.name) ? null : node.name;
+  const name = node.name;
+  switch (name.type) {
+    case "JSXIdentifier":
+      return isLowercaseStart(name.name) ? null : name;
+    case "JSXMemberExpression":
+      return leftmostJsxIdentifier(name);
+    case "JSXNamespacedName":
+      return null;
+    default:
+      void (name satisfies never);
+      return null;
   }
-  return node.name.type === "JSXMemberExpression" ? leftmostJsxIdentifier(node.name) : null;
 }
 
 function typePositionRootIdentifier(node: Node): (Node & { readonly name: string }) | null {

@@ -16,7 +16,7 @@ _HEADER_SCAN_LINES = 20
 
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Mapping, Sequence
+    from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 
 
 def physical_lines(source: str, *, keepends: bool = False) -> list[str]:
@@ -652,6 +652,12 @@ class Block:
         return next((b for b in self.blocks if b.type == block_type), None)
 
 
+def nested_attributes(block: Block) -> Iterator[Attribute]:
+    yield from block.attributes
+    for child in block.blocks:
+        yield from nested_attributes(child)
+
+
 @dataclass(frozen=True, slots=True)
 class ParsedDocument:
     root: Block
@@ -718,9 +724,31 @@ class Token:
     col: int
 
 
+@dataclass(frozen=True, slots=True)
+class StructuralToken:
+    text: str
+    line: int
+    col: int
+    after_newline: bool
+
+
 def located_tokens(source: str) -> tuple[Token, ...]:
     newlines = _lexical_document(source).physical_newlines
     return tuple(Token(token.text, token.line, token.col) for token in _located_tokens(source, newlines))
+
+
+def structural_tokens(source: str) -> tuple[StructuralToken, ...]:
+    lexical = _lexical_document(source)
+    toks = _located_tokens(source, lexical.physical_newlines)
+    return tuple(
+        StructuralToken(
+            token.text,
+            token.line,
+            token.col,
+            index > 0 and _has_newline(lexical.newlines, toks[index - 1].end, token.start),
+        )
+        for index, token in enumerate(toks)
+    )
 
 
 def blocks(source: str) -> tuple[Block, ...]:

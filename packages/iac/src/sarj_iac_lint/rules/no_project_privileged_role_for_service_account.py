@@ -45,7 +45,8 @@ class NoProjectPrivilegedRoleForServiceAccount(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only google_project_iam_member and google_project_iam_binding resources in .tf files are checked.",
-            "Roles must resolve to static strings or literal for_each role sets through same-file locals; members must directly declare `serviceAccount:` strings or templates, or read a service account's `member`.",
+            "Roles can be static strings or literal for_each role sets through same-file locals. Members must directly declare `serviceAccount:` strings or templates, or read a service account's `member`.",
+            "For `role = local.roles[count.index]`, `count = length(local.roles)` must use the same local. It must resolve through unique same-file declarations to a tuple of literal strings.",
             "A role projected from `merge([for k, roles in <literal map> : { for role in roles : <key> => { role = role } }]...)` is resolved only when the map holds literal string tuples, the comprehensions have no filters or grouping, and every rendered key is unique.",
             "For dynamic conditions comparing a literal role against the grant's role-set iterator, literal empty or singleton tuple branches determine which roles receive a condition. IAM condition expressions are outside the scope of this check.",
             "Human users and groups are not reported.",
@@ -68,8 +69,9 @@ class NoProjectPrivilegedRoleForServiceAccount(Rule):
                         'locals { runtime_roles = ["roles/cloudsql.client", "roles/iam.serviceAccountTokenCreator"] }\n'
                         'resource "google_project_iam_member" "runtime" {\n'
                         "  for_each = toset(local.runtime_roles)\n"
+                        "  project  = google_service_account.runtime.project\n"
                         "  role     = each.value\n"
-                        '  member   = "serviceAccount:${google_service_account.runtime.email}"\n'
+                        "  member   = google_service_account.runtime.member\n"
                         "}\n"
                     ),
                     1,
@@ -82,7 +84,7 @@ class NoProjectPrivilegedRoleForServiceAccount(Rule):
                         'resource "google_service_account_iam_member" "runtime_self" {\n'
                         "  service_account_id = google_service_account.runtime.name\n"
                         '  role               = "roles/iam.serviceAccountTokenCreator"\n'
-                        '  member             = "serviceAccount:${google_service_account.runtime.email}"\n'
+                        "  member             = google_service_account.runtime.member\n"
                         "}\n"
                     ),
                     0,

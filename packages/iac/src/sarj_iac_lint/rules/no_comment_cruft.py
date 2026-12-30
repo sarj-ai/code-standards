@@ -96,7 +96,7 @@ class NoCommentCruft(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes remove diagnosed native-HCL line-comment banners and complete disabled HCL-only runs while preserving executable tokens; mixed rationale, directives, block comments and YAML remain for review.",
+            "Safe fixes remove diagnosed native-HCL line-comment banners of at most three words that only name what the file's code already shows and complete disabled HCL-only runs while preserving executable tokens; mixed rationale, directives, block comments and YAML remain for review.",
             "Commented assignments in tfvars files are allowed because they commonly document optional inputs.",
             "Generated files, testdata, and fixture trees are excluded because comments may be intentional test input.",
             "Tool directives, heredoc bodies, YAML block scalars, and malformed block comments are excluded.",
@@ -247,7 +247,7 @@ def is_decorative_banner(body: str) -> bool:
     return _BANNER_FULL_RE.fullmatch(body) is not None or _BANNER_TITLE_RE.fullmatch(body) is not None
 
 
-def _generated_header(source: str, *, hcl: bool = True) -> bool:
+def _generated_header(source: str, *, hcl: bool) -> bool:
     lines = header_comment_lines(source) if hcl else tuple(source.splitlines()[:_GENERATED_HEADER_LINES])
     header = "\n".join(line for line in lines if line.lstrip().startswith(("#", "//", "/*", "*")))
     return _GENERATED_RE.search(header) is not None

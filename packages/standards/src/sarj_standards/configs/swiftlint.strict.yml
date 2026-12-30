@@ -37,14 +37,10 @@ disabled_rules:
 
 opt_in_rules:
   - accessibility_trait_for_button
-  - balanced_xctest_lifecycle
   - comma_inheritance
   - discouraged_none_name
-  - legacy_objc_type
   - legacy_uigraphics_function
   - modifier_order
-  - non_overridable_class_declaration
-  - prefer_asset_symbols
   - private_swiftui_state
   - quick_discouraged_focused_test
   - quick_discouraged_pending_test

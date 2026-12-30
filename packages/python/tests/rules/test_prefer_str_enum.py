@@ -23,6 +23,82 @@ def _check(source: str, path: str = "<t>.py") -> list[Diagnostic]:
     return PreferStrEnum().check(Path(path), source)
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _base_model(body: str, *, name: str = "Rec", imports: str = "") -> str:
+    indented = "\n".join(f"    {line}" for line in body.splitlines())
+    return f"\nfrom pydantic import BaseModel\n{imports}\nclass {name}(BaseModel):\n{indented}\n"
+
+
+def _record(body: str, *, prefix: str = "", suffix: str = "") -> str:
+    indented = "\n".join(f"    {line}" for line in body.splitlines())
+    return f"{prefix}class Record:\n{indented}\n{suffix}"
+
+
+def _eq_pair(
+    subject: str,
+    values: tuple[str, ...],
+    *,
+    sig: str = "status: str",
+    prefix: str = "",
+    local: str = "",
+    ret: str = "int",
+    results: tuple[str, ...] = ("1", "2"),
+    fallback: str = "return 0",
+) -> str:
+    setup = f"    {local}\n" if local else ""
+    return (
+        f"{prefix}def handle({sig}) -> {ret}:\n{setup}"
+        f"    if {subject} == {values[0]}:\n        return {results[0]}\n"
+        f"    if {subject} == {values[1]}:\n        return {results[1]}\n"
+        f"    {fallback}\n"
+    )
+
+
+def _render_not_in(
+    *,
+    prefix: str = "",
+    sig: str = "kind: str",
+    collection: str = '{"text", "image"}',
+    body_prefix: str = "",
+    comment: str = "",
+) -> str:
+    before = "".join(f"    {line}\n" for line in body_prefix.splitlines()) if body_prefix else ""
+    return (
+        f"{prefix}def render({sig}) -> str:\n{before}"
+        f"    if kind not in {collection}:{comment}\n"
+        "        raise ValueError(kind)\n"
+        "    return kind\n"
+    )
+
+
+def _render_if_chain(else_body: str, *, prefix: str = "", body_prefix: str = "") -> str:
+    before = "".join(f"    {line}\n" for line in body_prefix.splitlines()) if body_prefix else ""
+    tail = "".join(f"        {line}\n" for line in else_body.splitlines())
+    return (
+        f"{prefix}def render(kind: str) -> str:\n{before}"
+        '    if kind == "text":\n        return "Text"\n'
+        '    elif kind == "image":\n        return "Image"\n'
+        f"    else:\n{tail}"
+    )
+
+
+def _render_match(wildcard_body: str, *, prefix: str = "", body_prefix: str = "") -> str:
+    before = "".join(f"    {line}\n" for line in body_prefix.splitlines()) if body_prefix else ""
+    tail = "".join(f"            {line}\n" for line in wildcard_body.splitlines())
+    return (
+        f"{prefix}def render(kind: str) -> str:\n{before}"
+        "    match kind:\n"
+        '        case "text":\n            return "Text"\n'
+        '        case "image":\n            return "Image"\n'
+        f"        case _:\n{tail}"
+    )
+
+
 _PUBLIC_EXAMPLES = PreferStrEnum.public_examples()
 
 
@@ -392,26 +468,17 @@ def test_new_advice_respects_exclusions(path: str, prefix: str, suppression: str
 
 
 def test_flags_choice_attr_with_str_field():
-    src = """
-from pydantic import BaseModel
-
-class Order(BaseModel):
-    statuses = ("pending", "shipped", "delivered")
-    status: str = "pending"
-"""
-    assert len(_check(src)) == 1
+    assert (
+        len(
+            _check(_base_model('statuses = ("pending", "shipped", "delivered")\nstatus: str = "pending"', name="Order"))
+        )
+        == 1
+    )
 
 
 @pytest.mark.parametrize("attr", ["choices", "values", "allowed"])
 def test_all_choices_attr_names_corroborate_free_name(attr: str):
-    src = f"""
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    {attr} = ("a", "b")
-    label: str = "a"
-"""
-    assert len(_check(src)) == 1
+    assert len(_check(_base_model(f'{attr} = ("a", "b")\nlabel: str = "a"'))) == 1
 
 
 @pytest.mark.parametrize(("attr", "field"), [("states", "state"), ("statuses", "status")])
@@ -428,67 +495,49 @@ class Rec:
 
 @pytest.mark.parametrize("coll", ['["a", "b"]', '("a", "b")', '{"a", "b"}'])
 def test_choices_collection_list_tuple_set(coll: str):
-    src = f"""
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    choices = {coll}
-    label: str = "a"
-"""
-    assert len(_check(src)) == 1
+    assert len(_check(_base_model(f'choices = {coll}\nlabel: str = "a"'))) == 1
 
 
 def test_django_choice_pairs_ignore_the_none_blank_sentinel():
-    src = """
-class Record:
-    status: str
-    status_choices = ((None, "---"), ("active", "Active"), ("disabled", "Disabled"))
-"""
-    assert len(_check(src)) == 1
+    assert (
+        len(
+            _check(
+                _record('status: str\nstatus_choices = ((None, "---"), ("active", "Active"), ("disabled", "Disabled"))')
+            )
+        )
+        == 1
+    )
 
 
 def test_django_choice_mapping_ignores_the_none_blank_sentinel():
-    src = """
-class Record:
-    status: str
-    status_choices = {None: "---", "active": "Active", "disabled": "Disabled"}
-"""
-    assert len(_check(src)) == 1
+    assert (
+        len(_check(_record('status: str\nstatus_choices = {None: "---", "active": "Active", "disabled": "Disabled"}')))
+        == 1
+    )
 
 
 def test_choice_field_accepts_a_local_structural_string_alias():
-    src = """
-Text = str
-class Record:
-    status: Text
-    status_choices = ("active", "disabled")
-"""
-    assert len(_check(src)) == 1
+    assert len(_check(_record('status: Text\nstatus_choices = ("active", "disabled")', prefix="Text = str\n"))) == 1
 
 
 def test_choice_field_and_comparison_cluster_report_once():
-    src = """
-class Record:
-    status: str
-    status_choices = ("active", "disabled")
-    def enabled(self) -> bool:
-        return self.status == "active" or self.status == "disabled"
-"""
+    src = _record(
+        'status: str\nstatus_choices = ("active", "disabled")\ndef enabled(self) -> bool:\n    return self.status == "active" or self.status == "disabled"'
+    )
     assert len(_check(src)) == 1
 
 
 @pytest.mark.parametrize("annotation", ["Literal['active', 'disabled']", "object", "int"])
 def test_final_class_annotation_replaces_an_earlier_string_choice(annotation: str) -> None:
-    source = (
-        "from typing import Literal\nclass Record:\n"
-        "    status_choices = ['active', 'disabled']\n    status: str\n"
-        f"    status: {annotation}\n"
+    source = _record(
+        f"status_choices = ['active', 'disabled']\nstatus: str\nstatus: {annotation}",
+        prefix="from typing import Literal\n",
     )
     assert _check(source) == []
 
 
 def test_repeated_equivalent_string_fields_have_one_stable_diagnostic() -> None:
-    source = "class Record:\n    status_choices = ['active', 'disabled']\n    status: str\n    status: str\n"
+    source = _record("status_choices = ['active', 'disabled']\nstatus: str\nstatus: str")
     [finding] = _check(source)
     assert finding.line == 3
     suppressed = source.replace("status: str\n", "status: str  # sarj-noqa: SARJ006 -- external contract\n", 1)
@@ -496,121 +545,53 @@ def test_repeated_equivalent_string_fields_have_one_stable_diagnostic() -> None:
 
 
 def test_final_string_field_replaces_a_previously_closed_type() -> None:
-    source = (
-        "from typing import Literal\nclass Record:\n"
-        "    status_choices = ['active', 'disabled']\n    status: Literal['active', 'disabled']\n"
-        "    status: str\n"
+    source = _record(
+        "status_choices = ['active', 'disabled']\nstatus: Literal['active', 'disabled']\nstatus: str",
+        prefix="from typing import Literal\n",
     )
     [finding] = _check(source)
     assert finding.line == 5
 
 
 def test_latest_default_controls_a_generic_choice_collection() -> None:
-    source = (
-        "class Record:\n    choices = ['active', 'disabled']\n"
-        "    status: str = 'active'\n    status: str = 'free-form'\n"
-    )
+    source = _record("choices = ['active', 'disabled']\nstatus: str = 'active'\nstatus: str = 'free-form'")
     assert _check(source) == []
 
 
 def test_choices_attr_name_is_case_insensitive():
-    src = """
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    CHOICES = ["a", "b"]
-    label: str = "a"
-"""
-    assert len(_check(src)) == 1
+    assert len(_check(_base_model('CHOICES = ["a", "b"]\nlabel: str = "a"'))) == 1
 
 
 def test_choices_attr_annassign_form_corroborates():
-    src = """
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    choices: list = ["a", "b"]
-    label: str = "a"
-"""
-    assert len(_check(src)) == 1
+    assert len(_check(_base_model('choices: list = ["a", "b"]\nlabel: str = "a"'))) == 1
 
 
 def test_empty_choices_collection_is_not_evidence():
-    src = """
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    choices = []
-    label: str
-"""
-    assert _check(src) == []
+    assert _check(_base_model("choices = []\nlabel: str")) == []
 
 
 def test_choices_does_not_fan_out_to_unrelated_fields():
-    src = """
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    choices = ["a", "b"]
-    label: str
-    caption: str
-"""
-    assert _check(src) == []
+    assert _check(_base_model('choices = ["a", "b"]\nlabel: str\ncaption: str')) == []
 
 
 def test_non_string_collection_does_not_corroborate():
-    src = """
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    choices = [1, 2, 3]
-    label: str
-"""
-    assert _check(src) == []
+    assert _check(_base_model("choices = [1, 2, 3]\nlabel: str")) == []
 
 
 def test_scalar_string_choices_does_not_corroborate():
-    src = """
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    choices = "active"
-    label: str
-"""
-    assert _check(src) == []
+    assert _check(_base_model('choices = "active"\nlabel: str')) == []
 
 
 def test_unrecognised_collection_attr_does_not_corroborate():
-    src = """
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    options = ["a", "b"]
-    label: str
-"""
-    assert _check(src) == []
+    assert _check(_base_model('options = ["a", "b"]\nlabel: str')) == []
 
 
 def test_choices_attr_without_str_field_is_silent():
-    src = """
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    choices = ["a", "b"]
-    count: int
-"""
-    assert _check(src) == []
+    assert _check(_base_model('choices = ["a", "b"]\ncount: int')) == []
 
 
 def test_field_col_offset_is_reported():
-    src = """
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    choices = ["a", "b"]
-    status: str = "a"
-"""
-    diags = _check(src)
+    diags = _check(_base_model('choices = ["a", "b"]\nstatus: str = "a"'))
     assert len(diags) == 1
     assert diags[0].line == 6
     assert diags[0].col == 5
@@ -618,15 +599,7 @@ class Rec(BaseModel):
 
 @pytest.mark.parametrize("ann", ["list[str]", "dict[str, str]", "tuple[str, ...]"])
 def test_non_bare_str_annotation_not_flagged(ann: str):
-    src = f"""
-from pydantic import BaseModel
-from typing import Optional
-
-class Rec(BaseModel):
-    choices = ["a", "b"]
-    status: {ann}
-"""
-    assert _check(src) == []
+    assert _check(_base_model(f'choices = ["a", "b"]\nstatus: {ann}', imports="from typing import Optional\n")) == []
 
 
 @pytest.mark.parametrize("ann", ["str | None", "Optional[str]", "Annotated[str, Meta()]"])
@@ -643,19 +616,12 @@ class Rec:
 
 @pytest.mark.parametrize("annotation", ['"str"', r'"\x73tr"', '"s" "tr"'])
 def test_stringized_str_annotation_choice_field_should_flag(annotation: str) -> None:
-    src = f"""
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    choices = ["a", "b"]
-    status: {annotation} = "a"
-"""
-    assert len(_check(src)) == 1
+    assert len(_check(_base_model(f'choices = ["a", "b"]\nstatus: {annotation} = "a"'))) == 1
 
 
 @pytest.mark.parametrize("annotation", [r'"\x73tr"', '"s" "tr"'])
 def test_encoded_string_choice_findings_do_not_depend_on_hint_comments(annotation: str) -> None:
-    source = f'class Record:\n    choices = ("a", "b")\n    status: {annotation} = "a"\n'
+    source = _record(f'choices = ("a", "b")\nstatus: {annotation} = "a"')
     commented = source.replace("class Record:", "class Record: # str")
     assert ast.dump(ast.parse(source)) == ast.dump(ast.parse(commented))
 
@@ -668,43 +634,24 @@ def test_encoded_string_choice_findings_do_not_depend_on_hint_comments(annotatio
 @pytest.mark.parametrize(
     "source",
     [
+        pytest.param(_record(r"choices = (1, 2)" + "\n" + r'status: "\x73tr" = "a"'), id="non-string-choices"),
         pytest.param(
-            r"""class Record:
-    choices = (1, 2)
-    status: "\x73tr" = "a"
-""",
-            id="non-string-choices",
-        ),
-        pytest.param(
-            r"""from application import str
-class Record:
-    choices = ("a", "b")
-    status: "\x73tr" = "a"
-""",
+            _record(r'choices = ("a", "b")' + "\n" + r'status: "\x73tr" = "a"', prefix="from application import str\n"),
             id="foreign-string-provider",
         ),
         pytest.param(
-            r"""str = int
-class Record:
-    choices = ("a", "b")
-    status: "\x73tr" = "a"
-""",
+            _record(r'choices = ("a", "b")' + "\n" + r'status: "\x73tr" = "a"', prefix="str = int\n"),
             id="rebound-builtin",
         ),
         pytest.param(
-            """from application import Unknown
-class Record:
-    choices = ("a", "b")
-    status: "Unknown" = "a"
-""",
+            _record('choices = ("a", "b")\nstatus: "Unknown" = "a"', prefix="from application import Unknown\n"),
             id="unproven-annotation",
         ),
         pytest.param(
-            r"""class Record:
-    choices = ["a", "b"]
-    status: "\x73tr" = "a"
-Record.choices.extend(runtime_choices)
-""",
+            _record(
+                r'choices = ["a", "b"]' + "\n" + r'status: "\x73tr" = "a"',
+                suffix="Record.choices.extend(runtime_choices)\n",
+            ),
             id="mutated-class-collection",
         ),
     ],
@@ -715,14 +662,7 @@ def test_encoded_choice_hint_retains_semantic_exclusions(source: str) -> None:
 
 
 def test_bare_assignment_without_annotation_not_flagged():
-    src = """
-from pydantic import BaseModel
-
-class Rec(BaseModel):
-    choices = ["a", "b"]
-    status = "pending"
-"""
-    assert _check(src) == []
+    assert _check(_base_model('choices = ["a", "b"]\nstatus = "pending"')) == []
 
 
 @pytest.mark.parametrize(
@@ -730,46 +670,29 @@ class Rec(BaseModel):
     ["status", "state", "kind", "role", "priority", "severity", "direction", "tier", "stage", "type", "mode"],
 )
 def test_bare_choice_like_name_alone_not_flagged(field: str):
-    src = f"""
-from pydantic import BaseModel
-
-class Config(BaseModel):
-    {field}: str
-"""
-    assert _check(src) == []
+    assert _check(_base_model(f"{field}: str", name="Config")) == []
 
 
 def test_bare_status_suffix_name_not_flagged():
-    src = """
-from pydantic import BaseModel
-
-class Call(BaseModel):
-    payment_status: str
-    call_direction: str
-"""
-    assert _check(src) == []
+    assert _check(_base_model("payment_status: str\ncall_direction: str", name="Call")) == []
 
 
 @pytest.mark.parametrize("field", ["name", "email", "provider_name", "description", "url"])
 def test_free_text_names_not_flagged(field: str):
-    src = f"""
-from pydantic import BaseModel
-
-class User(BaseModel):
-    {field}: str
-"""
-    assert _check(src) == []
+    assert _check(_base_model(f"{field}: str", name="User")) == []
 
 
 def test_allows_literal_type():
-    src = """
-from pydantic import BaseModel
-from typing import Literal
-
-class Order(BaseModel):
-    status: Literal["pending", "shipped", "delivered"]
-"""
-    assert _check(src) == []
+    assert (
+        _check(
+            _base_model(
+                'status: Literal["pending", "shipped", "delivered"]',
+                name="Order",
+                imports="from typing import Literal\n",
+            )
+        )
+        == []
+    )
 
 
 def test_does_not_flag_enum_class():
@@ -857,27 +780,23 @@ def handle(status: str) -> bool:
 
 
 def test_allows_uppercase_literal_cluster():
-    src = """
-def handle(code: str) -> int:
-    if code == "ACTIVE":
-        return 1
-    if code == "INACTIVE":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("code", ('"ACTIVE"', '"INACTIVE"'), sig="code: str")) == []
 
 
 def test_allows_long_literal_cluster():
-    src = """
-def handle(msg: str) -> int:
-    if msg == "this-is-a-very-long-free-text-message-not-a-token":
-        return 1
-    if msg == "another-extremely-long-free-text-message-here-too":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert (
+        _check(
+            _eq_pair(
+                "msg",
+                (
+                    '"this-is-a-very-long-free-text-message-not-a-token"',
+                    '"another-extremely-long-free-text-message-here-too"',
+                ),
+                sig="msg: str",
+            )
+        )
+        == []
+    )
 
 
 def test_one_bad_literal_disqualifies_the_cluster():
@@ -895,27 +814,11 @@ def handle(status: str) -> int:
 
 
 def test_ignores_fstring_and_attribute_comparands():
-    src = """
-def handle(status: str, expected: str) -> int:
-    if status == f"{expected}-suffix":
-        return 1
-    if status == Status.ACTIVE:
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("status", ('f"{expected}-suffix"', "Status.ACTIVE"), sig="status: str, expected: str")) == []
 
 
 def test_ignores_subscripted_left_hand_side():
-    src = """
-def handle(payload: dict) -> int:
-    if payload["status"] == "active":
-        return 1
-    if payload["status"] == "inactive":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair('payload["status"]', ('"active"', '"inactive"'), sig="payload: dict")) == []
 
 
 def test_distinct_variables_do_not_form_a_cluster():
@@ -955,52 +858,24 @@ elif sys.platform == "darwin":
 
 @pytest.mark.parametrize("path", ["test_handlers.py", "pkg/tests/handlers.py"])
 def test_comparison_cluster_skipped_in_test_files(path: str):
-    src = """
-def handle(status: str) -> int:
-    if status == "active":
-        return 1
-    if status == "inactive":
-        return 2
-    return 0
-"""
-    assert _check(src, path=path) == []
+    assert _check(_eq_pair("status", ('"active"', '"inactive"')), path=path) == []
 
 
 def test_sibling_choices_still_applies_in_test_files():
-    src = """
-from pydantic import BaseModel
-
-class Order(BaseModel):
-    choices = ["a", "b"]
-    payment_status: str = "a"
-"""
-    assert len(_check(src, path="test_models.py")) == 1
+    assert (
+        len(_check(_base_model('choices = ["a", "b"]\npayment_status: str = "a"', name="Order"), path="test_models.py"))
+        == 1
+    )
 
 
 def test_mid_uppercase_literal_disqualifies_cluster():
-    src = """
-def handle(status: str) -> int:
-    if status == "activeState":
-        return 1
-    if status == "inactive":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("status", ('"activeState"', '"inactive"'))) == []
 
 
 def test_thirtytwo_char_token_disqualifies_cluster():
     long = "a" + "b" * 31
     assert len(long) == 32
-    src = f"""
-def handle(s: str) -> int:
-    if s == "active":
-        return 1
-    if s == "{long}":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("s", ('"active"', f'"{long}"'), sig="s: str")) == []
 
 
 def test_external_attribute_membership_not_flagged():
@@ -1013,27 +888,11 @@ def build(url) -> None:
 
 
 def test_external_attribute_equality_cluster_not_flagged():
-    src = """
-def read(field) -> int:
-    if field.mode == "validation":
-        return 1
-    if field.mode == "serialization":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("field.mode", ('"validation"', '"serialization"'), sig="field")) == []
 
 
 def test_deep_attribute_chain_not_flagged():
-    src = """
-def handle(ctx) -> int:
-    if ctx.call.direction == "inbound":
-        return 1
-    if ctx.call.direction == "outbound":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("ctx.call.direction", ('"inbound"', '"outbound"'), sig="ctx")) == []
 
 
 def test_reflection_key_membership_not_flagged():
@@ -1215,33 +1074,23 @@ class Align:
 
 
 def test_inline_literal_param_cluster_not_flagged():
-    src = """
-from typing import Literal
-
-def handle(status: Literal["active", "inactive"]) -> int:
-    if status == "active":
-        return 1
-    if status == "inactive":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    source = _eq_pair(
+        "status",
+        ('"active"', '"inactive"'),
+        sig='status: Literal["active", "inactive"]',
+        prefix="from typing import Literal\n",
+    )
+    assert _check(source) == []
 
 
 def test_typealias_statement_literal_not_flagged():
-    src = """
-from typing import Literal
-
-type Mode = Literal["on", "off"]
-
-def toggle(mode: Mode) -> int:
-    if mode == "on":
-        return 1
-    if mode == "off":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    source = _eq_pair(
+        "mode",
+        ('"on"', '"off"'),
+        sig="mode: Mode",
+        prefix='from typing import Literal\ntype Mode = Literal["on", "off"]\n',
+    )
+    assert _check(source) == []
 
 
 @pytest.mark.parametrize("name", ["language", "lang", "country", "currency", "timezone", "locale", "region", "code"])
@@ -1304,27 +1153,11 @@ class View(ModelViewSet):
 
 
 def test_call_comparand_excluded():
-    src = """
-def handle(status: str) -> int:
-    if status == default():
-        return 1
-    if status == fallback():
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("status", ("default()", "fallback()"))) == []
 
 
 def test_non_string_constant_comparand_excluded():
-    src = """
-def handle(code: str) -> int:
-    if code == 1:
-        return 1
-    if code == 2:
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("code", ("1", "2"), sig="code: str")) == []
 
 
 def test_chained_comparison_excluded():
@@ -1336,27 +1169,11 @@ def handle(status: str) -> bool:
 
 
 def test_subscript_on_right_hand_side_excluded():
-    src = """
-def handle(status: str, data: dict) -> int:
-    if status == data["x"]:
-        return 1
-    if status == data["y"]:
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("status", ('data["x"]', 'data["y"]'), sig="status: str, data: dict")) == []
 
 
 def test_empty_string_literal_disqualifies_cluster():
-    src = """
-def handle(status: str) -> int:
-    if status == "":
-        return 1
-    if status == "active":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("status", ('""', '"active"'))) == []
 
 
 def test_walrus_target_in_comparison_is_not_clustered():
@@ -1457,33 +1274,11 @@ def render(kind: str) -> str:
 
 
 def test_match_with_raising_wildcard_remains_a_closed_domain() -> None:
-    src = """
-def render(kind: str) -> str:
-    match kind:
-        case "text":
-            return "Text"
-        case "image":
-            return "Image"
-        case _:
-            raise ValueError(kind)
-"""
-    assert len(_check(src)) == 1
+    assert len(_check(_render_match("raise ValueError(kind)"))) == 1
 
 
 def test_match_with_assert_never_wildcard_remains_a_closed_domain() -> None:
-    src = """
-from typing import assert_never
-
-def render(kind: str) -> str:
-    match kind:
-        case "text":
-            return "Text"
-        case "image":
-            return "Image"
-        case _:
-            assert_never(kind)
-"""
-    assert len(_check(src)) == 1
+    assert len(_check(_render_match("assert_never(kind)", prefix="from typing import assert_never\n"))) == 1
 
 
 def test_match_case_single_string_pattern_does_not_cluster():
@@ -1544,99 +1339,76 @@ def test_generated_banner_is_exempt():
 
 
 def test_destructured_wire_values_remain_open_vocabulary():
-    src = """
-def route(payload: dict[str, object]) -> int:
-    kind, value = payload["pair"]
-    if kind == "a":
-        return 1
-    if kind == "b":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert (
+        _check(
+            _eq_pair("kind", ('"a"', '"b"'), sig="payload: dict[str, object]", local='kind, value = payload["pair"]')
+        )
+        == []
+    )
 
 
 def test_chained_wire_assignment_remains_open_vocabulary():
-    src = """
-def route(payload: dict[str, object]) -> int:
-    kind = alias = payload.get("kind")
-    if kind == "a":
-        return 1
-    if kind == "b":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert (
+        _check(
+            _eq_pair(
+                "kind", ('"a"', '"b"'), sig="payload: dict[str, object]", local='kind = alias = payload.get("kind")'
+            )
+        )
+        == []
+    )
 
 
 def test_transformed_wire_value_remains_open_vocabulary():
-    src = """
-def route(payload: dict[str, object]) -> int:
-    kind = payload.get("kind").strip().lower()
-    if kind == "a":
-        return 1
-    if kind == "b":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert (
+        _check(
+            _eq_pair(
+                "kind",
+                ('"a"', '"b"'),
+                sig="payload: dict[str, object]",
+                local='kind = payload.get("kind").strip().lower()',
+            )
+        )
+        == []
+    )
 
 
 def test_string_coerced_wire_value_remains_open_vocabulary():
-    src = """
-def route(item: dict[str, object]) -> int:
-    kind = str(item.get("kind"))
-    if kind == "a":
-        return 1
-    if kind == "b":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert (
+        _check(_eq_pair("kind", ('"a"', '"b"'), sig="item: dict[str, object]", local='kind = str(item.get("kind"))'))
+        == []
+    )
 
 
 def test_cast_wire_value_remains_open_vocabulary():
-    src = """
-from typing import cast
-
-def route(item: dict[str, object]) -> int:
-    kind = cast(str, item.get("kind"))
-    if kind == "a":
-        return 1
-    if kind == "b":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    source = _eq_pair(
+        "kind",
+        ('"a"', '"b"'),
+        sig="item: dict[str, object]",
+        prefix="from typing import cast\n",
+        local='kind = cast(str, item.get("kind"))',
+    )
+    assert _check(source) == []
 
 
 def test_transformed_foreign_call_remains_open_vocabulary():
-    src = """
-import platform
-
-def route() -> int:
-    os_type = platform.system().lower()
-    if os_type == "windows":
-        return 1
-    if os_type == "darwin":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    source = _eq_pair(
+        "os_type",
+        ('"windows"', '"darwin"'),
+        sig="",
+        prefix="import platform\n",
+        local="os_type = platform.system().lower()",
+    )
+    assert _check(source) == []
 
 
 def test_annotated_nominal_enum_parameter_is_not_retreated_as_a_string():
-    src = """
-from typing import Annotated
-
-def route(status: Annotated[Status, Meta()]) -> int:
-    if status == "a":
-        return 1
-    if status == "b":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    source = _eq_pair(
+        "status",
+        ('"a"', '"b"'),
+        sig="status: Annotated[Status, Meta()]",
+        prefix="from typing import Annotated\n",
+    )
+    assert _check(source) == []
 
 
 @pytest.mark.parametrize(
@@ -1644,28 +1416,11 @@ def route(status: Annotated[Status, Meta()]) -> int:
     ["Literal['a', 'b'] | None", "Annotated[Literal['a', 'b'], Meta()]", "Union[Literal['a'], Literal['b']]"],
 )
 def test_wrapped_literal_annotation_is_already_closed(annotation: str):
-    src = f"""
-def route(status: {annotation}) -> int:
-    if status == "a":
-        return 1
-    if status == "b":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("status", ('"a"', '"b"'), sig=f"status: {annotation}")) == []
 
 
 def test_wire_provenance_survives_fallback_expression():
-    src = """
-def route(payload) -> int:
-    kind = payload.kind or "unknown"
-    if kind == "a":
-        return 1
-    if kind == "b":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("kind", ('"a"', '"b"'), sig="payload", local='kind = payload.kind or "unknown"')) == []
 
 
 def test_comprehension_target_does_not_merge_with_enclosing_name():
@@ -1745,15 +1500,7 @@ def route(values: list[{element}]) -> list[bool]:
 
 
 def test_flattened_pep604_literal_union_is_already_closed():
-    src = """
-def route(status: Literal["a"] | Literal["b"] | None) -> int:
-    if status == "a":
-        return 1
-    if status == "b":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair("status", ('"a"', '"b"'), sig='status: Literal["a"] | Literal["b"] | None')) == []
 
 
 def test_subscript_bound_variable_is_exempt():
@@ -1851,15 +1598,15 @@ def convert(tool_choice: {annotation}) -> str:
     ["name", "attr", "attribute", "action_name", "event_name", "extension", "key", "tool_name", "user_input"],
 )
 def test_generic_open_domain_names_are_not_inferred_as_enums(name: str):
-    src = f"""
-def inspect({name}: str) -> str:
-    if {name} == "source_agent":
-        return "source"
-    if {name} == "target_agent":
-        return "target"
-    return {name}
-"""
-    assert _check(src) == []
+    source = _eq_pair(
+        name,
+        ('"source_agent"', '"target_agent"'),
+        sig=f"{name}: str",
+        ret="str",
+        results=('"source"', '"target"'),
+        fallback=f"return {name}",
+    )
+    assert _check(source) == []
 
 
 def test_value_derived_from_a_typed_name_is_exempt():
@@ -1908,16 +1655,7 @@ def finalize(ref) -> int:
 def test_locals_bound_from_a_foreign_read_are_exempt(binding: str, var: str):
     # The direct form (`token.type == "text"`) never fired; aliasing it to a
     # local must not change the answer.
-    src = f"""
-def render(token, tokens, cls) -> int:
-    {binding}
-    if {var} == "text":
-        return 1
-    elif {var} == "hardbreak":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    assert _check(_eq_pair(var, ('"text"', '"hardbreak"'), sig="token, tokens, cls", local=binding)) == []
 
 
 @pytest.mark.parametrize(
@@ -2003,15 +1741,15 @@ def get_item(item_id: str) -> int:
     ],
 )
 def test_standard_open_vocabulary_names_are_not_inferred_as_enums(name: str):
-    src = f"""
-def inspect({name}: str) -> str:
-    if {name} == "first":
-        return "one"
-    if {name} == "second":
-        return "two"
-    return {name}
-"""
-    assert _check(src) == []
+    source = _eq_pair(
+        name,
+        ('"first"', '"second"'),
+        sig=f"{name}: str",
+        ret="str",
+        results=('"one"', '"two"'),
+        fallback=f"return {name}",
+    )
+    assert _check(source) == []
 
 
 def test_runtime_membership_proves_the_domain_is_dynamic():
@@ -2086,17 +1824,7 @@ class McpConfig:
 
 
 def test_if_chain_with_rejecting_else_reports_error() -> None:
-    src = """
-def render(kind: str) -> str:
-    if kind == "text":
-        return "Text"
-    elif kind == "image":
-        return "Image"
-    else:
-        log_error(kind)
-        raise ValueError(kind)
-"""
-    [diagnostic] = _check(src)
+    [diagnostic] = _check(_render_if_chain("log_error(kind)\nraise ValueError(kind)"))
     assert diagnostic.severity is Severity.ERROR
     assert "named `Literal` alias or `StrEnum`" in diagnostic.message
 
@@ -2153,45 +1881,16 @@ def render(kind: str) -> str:
 
 
 def test_match_with_rejecting_wildcard_reports() -> None:
-    src = """
-def render(kind: str) -> str:
-    match kind:
-        case "text":
-            return "Text"
-        case "image":
-            return "Image"
-        case _:
-            logger.error("unsupported")
-            raise ValueError(kind)
-"""
-    assert len(_check(src)) == 1
+    assert len(_check(_render_match('logger.error("unsupported")\nraise ValueError(kind)'))) == 1
 
 
 def test_shadowed_assert_never_does_not_prove_rejection() -> None:
-    src = """
-def assert_never(value):
-    return value
-
-def render(kind: str) -> str:
-    match kind:
-        case "text":
-            return "Text"
-        case "image":
-            return "Image"
-        case _:
-            assert_never(kind)
-"""
-    assert _check(src) == []
+    prefix = "def assert_never(value):\n    return value\n"
+    assert _check(_render_match("assert_never(kind)", prefix=prefix)) == []
 
 
 def test_rejecting_not_in_guard_reports() -> None:
-    src = """
-def render(kind: str) -> str:
-    if kind not in {"text", "image"}:
-        raise ValueError(kind)
-    return kind
-"""
-    assert len(_check(src)) == 1
+    assert len(_check(_render_not_in())) == 1
 
 
 def test_rejecting_if_chain_nested_under_optional_guard_is_open() -> None:
@@ -2255,46 +1954,20 @@ def render(kind: str) -> str:
 
 
 def test_rejecting_membership_guard_after_open_return_is_open() -> None:
-    src = """
-def render(kind: str) -> str:
-    if plugin(kind):
-        return forward(kind)
-    if kind not in {"text", "image"}:
-        raise ValueError(kind)
-    return kind
-"""
-    assert _check(src) == []
+    assert _check(_render_not_in(body_prefix="if plugin(kind):\n    return forward(kind)")) == []
 
 
 def test_rejecting_if_chain_after_open_return_is_open() -> None:
-    src = """
-def render(kind: str) -> str:
-    if plugin(kind):
-        return forward(kind)
-    if kind == "text":
-        return "Text"
-    elif kind == "image":
-        return "Image"
-    else:
-        raise ValueError(kind)
-"""
-    assert _check(src) == []
+    assert (
+        _check(_render_if_chain("raise ValueError(kind)", body_prefix="if plugin(kind):\n    return forward(kind)"))
+        == []
+    )
 
 
 def test_rejecting_match_after_open_return_is_open() -> None:
-    src = """
-def render(kind: str) -> str:
-    if plugin(kind):
-        return forward(kind)
-    match kind:
-        case "text":
-            return "Text"
-        case "image":
-            return "Image"
-        case _:
-            raise ValueError(kind)
-"""
-    assert _check(src) == []
+    assert (
+        _check(_render_match("raise ValueError(kind)", body_prefix="if plugin(kind):\n    return forward(kind)")) == []
+    )
 
 
 def test_closed_domain_dominance_scans_a_long_prefix_linearly(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2308,17 +1981,8 @@ def test_closed_domain_dominance_scans_a_long_prefix_linearly(monkeypatch: pytes
         "sarj_python_lint.rules.prefer_str_enum._statement_always_falls_through",
         counted_fallthrough,
     )
-    prefix = "\n".join(f"    value_{index} = {index}" for index in range(250))
-    src = f"""
-def render(kind: str) -> str:
-{prefix}
-    if kind == "text":
-        return "Text"
-    elif kind == "image":
-        return "Image"
-    else:
-        raise ValueError(kind)
-    """
+    prefix = "\n".join(f"value_{index} = {index}" for index in range(250))
+    src = _render_if_chain("raise ValueError(kind)", body_prefix=prefix)
 
     assert len(_check(src)) == 1
     assert callback_state.calls == 251
@@ -2368,10 +2032,9 @@ class Order:
 
 
 def test_cli_reports_blocking_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    target = tmp_path / "order.py"
-    target.write_text(
+    target = _write(
+        tmp_path / "order.py",
         'class Order:\n    statuses = ("pending", "shipped")\n    status: str = "pending"\n',
-        encoding="utf-8",
     )
 
     assert main(["check", "--rule", "prefer-str-enum", str(target)]) == 1
@@ -2490,13 +2153,7 @@ def test_match_accepting_arbitrary_strings_does_not_prove_a_closed_domain(fallba
 
 
 def test_unrelated_literal_alias_does_not_close_an_unannotated_domain() -> None:
-    source = """from typing import Literal
-Other = Literal["text", "image", "video"]
-def render(kind: str) -> str:
-    if kind not in {"text", "image"}:
-        raise ValueError(kind)
-    return kind
-"""
+    source = _render_not_in(prefix='from typing import Literal\nOther = Literal["text", "image", "video"]\n')
     [diagnostic] = _check(source, "app/render.py")
     assert (diagnostic.line, diagnostic.col) == (4, 8)
     assert "`kind`" in diagnostic.message
@@ -2544,12 +2201,7 @@ def render(kind: str, ALLOWED: set[str]) -> str:
 
 @pytest.mark.parametrize("collection", ['{"text", "image"}', '("text", "image")', '["text", "image"]'])
 def test_literal_module_collection_guard_reports_without_later_dispatch(collection: str) -> None:
-    source = f"""ALLOWED = {collection}
-def render(kind: str) -> str:
-    if kind not in ALLOWED:
-        raise ValueError(kind)
-    return kind
-"""
+    source = _render_not_in(prefix=f"ALLOWED = {collection}\n", collection="ALLOWED")
     [diagnostic] = _check(source, "app/render.py")
     assert (diagnostic.line, diagnostic.col) == (3, 8)
 
@@ -2560,18 +2212,13 @@ def render(kind: str) -> str:
         "status_choices = runtime_choices",
         "status_choices: object = runtime_choices",
         "status_choices += runtime_choices",
-        "if configured:\n        status_choices = runtime_choices",
+        "if configured:\n    status_choices = runtime_choices",
         "del status_choices",
         'status_choices.append("plugin")',
     ],
 )
 def test_rebound_class_choices_do_not_leave_stale_closed_domain_evidence(rebinding: str) -> None:
-    source = f"""class Record:
-    status_choices = ["text", "image"]
-    {rebinding}
-    status: str
-"""
-    assert _check(source) == []
+    assert _check(_record(f'status_choices = ["text", "image"]\n{rebinding}\nstatus: str')) == []
 
 
 def test_choice_field_deduplication_is_scoped_to_the_owning_class() -> None:
@@ -2601,24 +2248,12 @@ def health(service_version: {annotation} = "dev") -> str:
 
 @pytest.mark.parametrize("unrelated", ['kind == "image"', 'kind in {"image", "video"}'])
 def test_unrelated_comparisons_do_not_expand_a_singleton_rejecting_guard(unrelated: str) -> None:
-    source = f"""def render(kind: str) -> str:
-    if {unrelated}:
-        record(kind)
-    if kind not in {{"text"}}:
-        raise ValueError(kind)
-    return kind
-"""
+    source = _render_not_in(collection='{"text"}', body_prefix=f"if {unrelated}:\n    record(kind)")
     assert _check(source, "app/render.py") == []
 
 
 def test_unrelated_free_text_comparison_does_not_hide_a_closed_domain() -> None:
-    source = """def render(kind: str) -> str:
-    if kind == "an unrelated human readable message":
-        record(kind)
-    if kind not in {"text", "image"}:
-        raise ValueError(kind)
-    return kind
-"""
+    source = _render_not_in(body_prefix='if kind == "an unrelated human readable message":\n    record(kind)')
     [diagnostic] = _check(source, "app/render.py")
     assert (diagnostic.line, diagnostic.col) == (4, 8)
 
@@ -2636,12 +2271,7 @@ def test_unrelated_free_text_comparison_does_not_hide_a_closed_domain() -> None:
     ],
 )
 def test_method_mutation_invalidates_class_choice_evidence(mutation: str) -> None:
-    source = f"""class Record:
-    status_choices = ["text", "image"]
-    status: str
-    def configure(self):
-        {mutation}
-"""
+    source = _record(f'status_choices = ["text", "image"]\nstatus: str\ndef configure(self):\n    {mutation}')
     assert _check(source) == []
 
 
@@ -2654,21 +2284,14 @@ def test_method_mutation_invalidates_class_choice_evidence(mutation: str) -> Non
     ],
 )
 def test_external_class_mutation_invalidates_choice_evidence(mutation: str) -> None:
-    source = f"""class Record:
-    status_choices = ["text", "image"]
-    status: str
-{mutation}
-"""
+    source = _record('status_choices = ["text", "image"]\nstatus: str', suffix=f"{mutation}\n")
     assert _check(source) == []
 
 
 def test_membership_only_class_choice_reads_preserve_the_closed_domain() -> None:
-    source = """class Record:
-    status_choices = ["text", "image"]
-    status: str
-    def valid(self):
-        return self.status in self.status_choices
-"""
+    source = _record(
+        'status_choices = ["text", "image"]\nstatus: str\ndef valid(self):\n    return self.status in self.status_choices'
+    )
     assert len(_check(source)) == 1
 
 
@@ -2681,32 +2304,20 @@ def test_membership_only_class_choice_reads_preserve_the_closed_domain() -> None
 )
 def test_qualified_builtin_str_choice_field_reports(declaration: str) -> None:
     qualifier = "native" if " as " in declaration else "builtins"
-    source = f"""{declaration}
-class Record:
-    statuses = ("text", "image")
-    status: {qualifier}.str
-"""
+    source = _record(f'statuses = ("text", "image")\nstatus: {qualifier}.str', prefix=f"{declaration}\n")
     assert len(_check(source)) == 1
 
 
 @pytest.mark.parametrize("binding", ["allowed", "Allowed", "ALLOWED"])
 def test_proven_collection_closure_depends_on_values_and_bindings(binding: str) -> None:
-    source = f"""{binding} = {{"text", "image"}}
-def render(kind: str) -> str:
-    if kind not in {binding}:
-        raise ValueError(kind)
-    return kind
-"""
+    source = _render_not_in(prefix=f'{binding} = {{"text", "image"}}\n', collection=binding)
     assert len(_check(source, "app/render.py")) == 1
 
 
 @pytest.mark.parametrize("member", ["str", "None"])
 def test_deep_forward_string_unions_do_not_crash_the_rule(member: str) -> None:
     annotation = " | ".join(["str", *([member] * 3000)])
-    source = f"""class Record:
-    statuses = ("text", "image")
-    status: {annotation!r}
-"""
+    source = _record(f'statuses = ("text", "image")\nstatus: {annotation!r}')
     diagnostics = _check(source)
     assert len(diagnostics) == int(member == "None")
 
@@ -2714,11 +2325,7 @@ def test_deep_forward_string_unions_do_not_crash_the_rule(member: str) -> None:
 def test_reusing_rule_instance_does_not_leak_closed_collections_between_sources() -> None:
     rule = PreferStrEnum()
     path = Path("app/render.py")
-    body = """def render(kind: str) -> str:
-    if kind not in ALLOWED:
-        raise ValueError(kind)
-    return kind
-"""
+    body = _render_not_in(collection="ALLOWED")
     closed = 'ALLOWED = {"text", "image"}\n' + body
     assert len(rule.check(path, closed)) == 1
     assert rule.check(path, body) == []
@@ -2734,11 +2341,7 @@ def test_choice_field_location_uses_utf8_bytes_after_non_ascii_source() -> None:
 
 @pytest.mark.parametrize("suppression", ["SARJ006", "SARJ106"])
 def test_closed_guard_suppression_is_local_and_exact(suppression: str) -> None:
-    source = f"""def render(kind: str) -> str:
-    if kind not in {{"text", "image"}}:  # sarj-noqa: {suppression}
-        raise ValueError(kind)
-    return kind
-"""
+    source = _render_not_in(comment=f"  # sarj-noqa: {suppression}")
     assert len(_check(source, "app/render.py")) == int(suppression != "SARJ006")
 
 
@@ -2768,44 +2371,37 @@ def test_closed_dispatch_preserves_external_vocabulary_boundaries(
 
 @pytest.mark.parametrize("annotation", ['L["text", "image"]', "Domain[str]"])
 def test_separately_typed_generic_annotation_is_not_retreated_as_raw_string(annotation: str) -> None:
-    source = f"""from typing import Literal as L
-from application.types import Domain
-def render(kind: {annotation}) -> str:
-    if kind not in {{"text", "image"}}:
-        raise ValueError(kind)
-    return kind
-"""
+    source = _render_not_in(
+        prefix="from typing import Literal as L\nfrom application.types import Domain\n",
+        sig=f"kind: {annotation}",
+    )
     assert _check(source, "app/render.py") == []
 
 
 @pytest.mark.parametrize(
     "shadow",
     [
-        "try:\n        record(kind)\n    except Exception as ALLOWED:\n        pass",
-        "match payload:\n        case ALLOWED:\n            pass",
-        "match payload:\n        case [*ALLOWED]:\n            pass",
-        'match payload:\n        case {"values": _, **ALLOWED}:\n            pass',
+        "try:\n    record(kind)\nexcept Exception as ALLOWED:\n    pass",
+        "match payload:\n    case ALLOWED:\n        pass",
+        "match payload:\n    case [*ALLOWED]:\n        pass",
+        'match payload:\n    case {"values": _, **ALLOWED}:\n        pass',
     ],
 )
 def test_exception_and_pattern_bindings_shadow_module_collection_evidence(shadow: str) -> None:
-    source = f"""ALLOWED = {{"text", "image"}}
-def render(kind: str, payload: object) -> str:
-    {shadow}
-    if kind not in ALLOWED:
-        raise ValueError(kind)
-    return kind
-"""
+    source = _render_not_in(
+        prefix='ALLOWED = {"text", "image"}\n',
+        sig="kind: str, payload: object",
+        collection="ALLOWED",
+        body_prefix=shadow,
+    )
     assert _check(source, "app/render.py") == []
 
 
 def test_wildcard_import_can_replace_literal_module_collection() -> None:
-    source = """ALLOWED = {"text", "image"}
-from application.choices import *
-def render(kind: str) -> str:
-    if kind not in ALLOWED:
-        raise ValueError(kind)
-    return kind
-"""
+    source = _render_not_in(
+        prefix='ALLOWED = {"text", "image"}\nfrom application.choices import *\n',
+        collection="ALLOWED",
+    )
     assert _check(source, "app/render.py") == []
 
 
@@ -2828,24 +2424,15 @@ def render(kind: str) -> str:
 def test_import_proven_transparent_typing_aliases_preserve_raw_string_domains(
     declaration: str, annotation: str
 ) -> None:
-    source = f"""{declaration}
-def render(kind: {annotation}) -> str:
-    if kind not in {{"text", "image"}}:
-        raise ValueError(kind)
-    return kind
-"""
+    source = _render_not_in(prefix=f"{declaration}\n", sig=f"kind: {annotation}")
     assert len(_check(source, "app/render.py")) == 1
 
 
 def test_import_proven_annotated_alias_on_owned_field_preserves_raw_domain() -> None:
-    source = """from typing import Annotated as A
-class Record:
-    kind: A[str, "meta"]
-    def render(self) -> str:
-        if self.kind not in {"text", "image"}:
-            raise ValueError(self.kind)
-        return self.kind
-"""
+    source = _record(
+        'kind: A[str, "meta"]\ndef render(self) -> str:\n    if self.kind not in {"text", "image"}:\n        raise ValueError(self.kind)\n    return self.kind',
+        prefix="from typing import Annotated as A\n",
+    )
     assert len(_check(source, "app/render.py")) == 1
 
 
@@ -2857,12 +2444,7 @@ class Record:
     ],
 )
 def test_unproven_typing_aliases_remain_opaque(declaration: str) -> None:
-    source = f"""{declaration}
-def render(kind: A[str, 'meta']) -> str:
-    if kind not in {{"text", "image"}}:
-        raise ValueError(kind)
-    return kind
-"""
+    source = _render_not_in(prefix=f"{declaration}\n", sig="kind: A[str, 'meta']")
     assert _check(source, "app/render.py") == []
 
 
@@ -2877,32 +2459,21 @@ def render(kind: A[str, 'meta']) -> str:
     ],
 )
 def test_nullable_union_proof_keeps_unknown_and_non_string_domains_opaque(declaration: str, annotation: str) -> None:
-    source = f"""{declaration}
-def render(kind: {annotation}) -> str:
-    if kind not in {{'text', 'image'}}:
-        raise ValueError(kind)
-    return kind
-"""
+    source = _render_not_in(prefix=f"{declaration}\n", sig=f"kind: {annotation}", collection="{'text', 'image'}")
     assert _check(source, "app/render.py") == []
 
 
 @pytest.mark.parametrize("declaration", ["status_choices = alias", "alias = status_choices"])
 def test_chained_class_choice_binding_does_not_hide_mutation_through_an_alias(declaration: str) -> None:
-    source = f"""runtime_choices = get_runtime_choices()
-class Record:
-    {declaration} = ["text", "image"]
-    alias.extend(runtime_choices)
-    status: str
-"""
+    source = _record(
+        f'{declaration} = ["text", "image"]\nalias.extend(runtime_choices)\nstatus: str',
+        prefix="runtime_choices = get_runtime_choices()\n",
+    )
     assert _check(source) == []
 
 
 def test_single_class_choice_binding_without_alias_retains_closed_evidence() -> None:
-    source = """class Record:
-    status_choices = ["text", "image"]
-    status: str
-"""
-    assert len(_check(source)) == 1
+    assert len(_check(_record('status_choices = ["text", "image"]\nstatus: str'))) == 1
 
 
 @pytest.mark.parametrize(
@@ -2916,35 +2487,24 @@ def test_single_class_choice_binding_without_alias_retains_closed_evidence() -> 
     ],
 )
 def test_class_choice_mutation_through_explicit_class_alias_is_open(alias_chain: str) -> None:
-    source = f"""class Record:
-    status_choices = ['text', 'image']
-    status: str
-{alias_chain}
-Alias.status_choices.extend(get_runtime_choices())
-"""
+    source = _record(
+        "status_choices = ['text', 'image']\nstatus: str",
+        suffix=f"{alias_chain}\nAlias.status_choices.extend(get_runtime_choices())\n",
+    )
     assert _check(source) == []
 
 
 @pytest.mark.parametrize("alias", ["Alias = Record", "Alias: type[Record] = Record"])
 def test_class_alias_without_collection_mutation_preserves_choice_finding(alias: str) -> None:
-    source = f"""class Record:
-    status_choices = ['text', 'image']
-    status: str
-{alias}
-"""
-    assert len(_check(source)) == 1
+    assert len(_check(_record("status_choices = ['text', 'image']\nstatus: str", suffix=f"{alias}\n"))) == 1
 
 
 @pytest.mark.parametrize("alias", ["Alias = Other", "Alias: type[Other] = Other"])
 def test_unrelated_class_alias_mutation_does_not_hide_choice_finding(alias: str) -> None:
-    source = f"""class Record:
-    status_choices = ['text', 'image']
-    status: str
-class Other:
-    status_choices = []
-{alias}
-Alias.status_choices.extend(get_runtime_choices())
-"""
+    source = _record(
+        "status_choices = ['text', 'image']\nstatus: str",
+        suffix=f"class Other:\n    status_choices = []\n{alias}\nAlias.status_choices.extend(get_runtime_choices())\n",
+    )
     assert len(_check(source)) == 1
 
 
@@ -2999,74 +2559,45 @@ def test_mutated_assert_never_cannot_close_a_string_domain(mutation: str, dispat
     ],
 )
 def test_unrelated_namespace_mutation_does_not_hide_assert_never_rejection(mutation: str) -> None:
-    source = (
-        f"import typing\nimport application\n{mutation}\ndef render(kind: str) -> str:\n"
-        "    if kind == 'text':\n        return 'Text'\n"
-        "    elif kind == 'image':\n        return 'Image'\n    else:\n        typing.assert_never(kind)\n"
-    )
+    source = _render_if_chain("typing.assert_never(kind)", prefix=f"import typing\nimport application\n{mutation}\n")
     assert len(_check(source, "app/render.py")) == 1
 
 
 def test_readonly_typing_member_does_not_hide_assert_never_rejection() -> None:
-    source = (
-        "import typing\nmodule_name = typing.__name__\n"
-        "def render(kind: str) -> str:\n"
-        "    if kind == 'text':\n        return 'Text'\n"
-        "    elif kind == 'image':\n        return 'Image'\n    else:\n        typing.assert_never(kind)\n"
-    )
+    source = _render_if_chain("typing.assert_never(kind)", prefix="import typing\nmodule_name = typing.__name__\n")
     assert len(_check(source, "app/render.py")) == 1
 
 
 def test_mutated_typing_namespace_does_not_hide_literal_raise_evidence() -> None:
-    source = (
-        "import typing\ntyping.assert_never = replacement\n"
-        "def render(kind: str) -> str:\n"
-        "    if kind not in {'text', 'image'}:\n        raise ValueError(kind)\n    return kind\n"
-    )
+    source = _render_not_in(prefix="import typing\ntyping.assert_never = replacement\n", collection="{'text', 'image'}")
     assert len(_check(source, "app/render.py")) == 1
 
 
 @pytest.mark.parametrize("receiver", ["self", "cls"])
 def test_nested_fresh_receiver_has_its_own_closed_domain(receiver: str) -> None:
-    source = f"""class Record:
-    status_choices = ['text', 'image']
-    status: str
-    def outer(self):
-        def inner({receiver}):
-            if {receiver}.status not in {{'ready', 'done'}}:
-                raise ValueError({receiver}.status)
-            return {receiver}.status
-        return inner
-"""
+    source = _record(
+        f"status_choices = ['text', 'image']\nstatus: str\ndef outer(self):\n"
+        f"    def inner({receiver}):\n        if {receiver}.status not in {{'ready', 'done'}}:\n"
+        f"            raise ValueError({receiver}.status)\n        return {receiver}.status\n    return inner"
+    )
     assert [finding.line for finding in _check(source, "app/render.py")] == [3, 6]
 
 
 def test_nested_captured_receiver_keeps_the_class_field_diagnostic() -> None:
-    source = """class Record:
-    status_choices = ['text', 'image']
-    status: str
-    def outer(self):
-        def inner():
-            if self.status not in {'text', 'image'}:
-                raise ValueError(self.status)
-            return self.status
-        return inner
-"""
+    source = _record(
+        "status_choices = ['text', 'image']\nstatus: str\ndef outer(self):\n"
+        "    def inner():\n        if self.status not in {'text', 'image'}:\n"
+        "            raise ValueError(self.status)\n        return self.status\n    return inner"
+    )
     assert [finding.line for finding in _check(source, "app/render.py")] == [3]
 
 
 def test_nested_rebound_receiver_has_its_own_closed_domain() -> None:
-    source = """class Record:
-    status_choices = ['text', 'image']
-    status: str
-    def outer(self):
-        def inner(value):
-            self = value
-            if self.status not in {'ready', 'done'}:
-                raise ValueError(self.status)
-            return self.status
-        return inner
-"""
+    source = _record(
+        "status_choices = ['text', 'image']\nstatus: str\ndef outer(self):\n"
+        "    def inner(value):\n        self = value\n        if self.status not in {'ready', 'done'}:\n"
+        "            raise ValueError(self.status)\n        return self.status\n    return inner"
+    )
     assert [finding.line for finding in _check(source, "app/render.py")] == [3, 7]
 
 
@@ -3212,18 +2743,16 @@ def test_compared_field_abstains_on_conflicting_distribution_annotation(
     tmp_path: Path, *, other_distribution: bool
 ) -> None:
     (tmp_path / ".git").mkdir()
-    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'records'\n", encoding="utf-8")
-    declarations = tmp_path / "other"
-    declarations.mkdir()
+    _write(tmp_path / "pyproject.toml", "[project]\nname = 'records'\n")
     if other_distribution:
-        (declarations / "pyproject.toml").write_text("[project]\nname = 'other'\n", encoding="utf-8")
-    (declarations / "record.py").write_text(
-        "from typing import Literal\nclass Other:\n    state: Literal['open', 'closed']\n", encoding="utf-8"
+        _write(tmp_path / "other/pyproject.toml", "[project]\nname = 'other'\n")
+    _write(
+        tmp_path / "other/record.py",
+        "from typing import Literal\nclass Other:\n    state: Literal['open', 'closed']\n",
     )
-    source = tmp_path / "record.py"
-    source.write_text(
+    source = _write(
+        tmp_path / "record.py",
         "class Record:\n    state: str\ndef ready(record: Record) -> bool:\n    return record.state in ('queued', 'done')\n",
-        encoding="utf-8",
     )
     diagnostics = analyze(["prefer-str-enum"], [source])
     assert len(diagnostics) == int(other_distribution)
@@ -3261,8 +2790,8 @@ def complete(other: Other) -> bool:
 
 @pytest.mark.parametrize(("suppression", "expected_code"), [("", "SARJ006"), ("  # sarj-noqa: SARJ006", "SARJ530")])
 def test_specific_closed_field_advice_takes_precedence(tmp_path: Path, suppression: str, expected_code: str) -> None:
-    source = tmp_path / "records.py"
-    source.write_text(
+    source = _write(
+        tmp_path / "records.py",
         f"""from dataclasses import dataclass
 
 @dataclass
@@ -3272,7 +2801,6 @@ class Record:
 def ready(record: Record) -> bool:
     return record.state in ('queued', 'done')
 """,
-        encoding="utf-8",
     )
     diagnostics = analyze(["prefer-str-enum", "prefer-typed-settings-field"], [source])
     assert [(item.code, item.line, item.severity) for item in diagnostics] == [(expected_code, 5, Severity.WARNING)]

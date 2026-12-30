@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.no_project_privileged_role_for_service_account import (
     NoProjectPrivilegedRoleForServiceAccount,
 )
@@ -15,10 +13,6 @@ _RUNTIME_MEMBER = '  member = "serviceAccount:${google_service_account.runtime.e
 
 def _count(source: str, path: str = "main.tf") -> int:
     return len(NoProjectPrivilegedRoleForServiceAccount().check(Path(path), source))
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoProjectPrivilegedRoleForServiceAccount, analyze)
 
 
 @pytest.mark.parametrize(

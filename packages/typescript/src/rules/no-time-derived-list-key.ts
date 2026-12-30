@@ -89,11 +89,11 @@ export default defineRule({
 
     function isMapType(binding: Node): boolean {
       const annotation = binding.type === "Identifier" ? binding.typeAnnotation : null;
-      return annotation !== null && annotation !== undefined && /\b(?:Readonly|Weak)?Map\s*</u.test(sourceCode.getText(annotation));
+      return annotation != null && /\b(?:Readonly|Weak)?Map\s*</u.test(sourceCode.getText(annotation));
     }
 
     function isMapValue(node: Node | null | undefined): boolean {
-      const value = node === null || node === undefined ? null : unwrapExpression(node);
+      const value = node == null ? null : unwrapExpression(node);
       if (value === null) return false;
       if (value.type === "NewExpression") return value.callee.type === "Identifier" && value.callee.name === "Map";
       return value.type === "CallExpression" && isMapValue(value.arguments[0]);

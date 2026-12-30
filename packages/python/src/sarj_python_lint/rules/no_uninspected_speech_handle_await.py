@@ -351,11 +351,8 @@ def _following(body: Sequence[ast.stmt], point: int) -> _Path | None:
 
 def _until_exit(statements: Sequence[ast.stmt]) -> _Path:
     for index, statement in enumerate(statements):
-        match statement:
-            case ast.Return() | ast.Raise() | ast.Break() | ast.Continue():
-                return _Path(tuple(statements[: index + 1]), exits=True)
-            case _:
-                pass
+        if isinstance(statement, ast.Return | ast.Raise | ast.Break | ast.Continue):
+            return _Path(tuple(statements[: index + 1]), exits=True)
     return _Path(tuple(statements), exits=False)
 
 

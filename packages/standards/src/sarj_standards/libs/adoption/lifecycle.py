@@ -41,6 +41,7 @@ TYPESCRIPT_CAPABILITY: Final = manifest.TYPESCRIPT_CONFIGS[0]
 
 _PROJECT_SKIP_DIRS = frozenset({".git", ".venv", "build", "dist", "node_modules", "target", "vendor"})
 _COMMAND_TIMEOUT = timedelta(minutes=10)
+MISE_RETRIES_OVER_ONE_MINUTE: Final = "8"
 _GIT_DISCOVERY_TIMEOUT = timedelta(seconds=5)
 _GIT_SAFE_ENV = frozenset(
     {"HOME", "LANG", "LC_ALL", "LC_CTYPE", "PATH", "SYSTEMDRIVE", "SYSTEMROOT", "TMPDIR", "XDG_CONFIG_HOME"}
@@ -435,12 +436,16 @@ def _directive_paths_file(command: Command, *, paths: Sequence[str]) -> Generato
 def oxfmt_write_commands(root: Path, paths: Sequence[str]) -> list[Command]:
     from sarj_standards.libs.linting import oxfmt  # ruff: ignore[import-outside-top-level] -- oxfmt imports this module.
 
-    projects: dict[Path, list[str]] = {}
+    projects: dict[Path, list[Path]] = {}
     for path in paths:
         project = oxfmt.project_for(Path(path), root)
-        if project is not None and oxfmt.may_format(root / path, project):
-            projects.setdefault(project, []).append(path)
-    return [oxfmt.write_command(scoped, project=project, root=root) for project, scoped in sorted(projects.items())]
+        if project is not None:
+            projects.setdefault(project, []).append(Path(os.path.normpath(root.resolve() / path)))
+    return [
+        oxfmt.write_command([str(path) for path in scoped], project=project, root=root)
+        for project, candidates in sorted(projects.items())
+        if (scoped := oxfmt.formattable(candidates, project))
+    ]
 
 
 def shell_format_commands(root: Path, paths: Iterable[str] | None = None) -> list[Command]:
@@ -520,7 +525,7 @@ def execute(commands: Iterable[Command], *, stdout_to_stderr: bool = False) -> i
     return 0
 
 
-def _capture_hook_transaction(root: Path, *, lefthook: bool = False) -> transaction.FileTransaction:
+def _capture_hook_transaction(root: Path, *, lefthook: bool) -> transaction.FileTransaction:
     if lefthook:
         from sarj_standards.libs.repository import hooks as repository_hooks  # ruff: ignore[import-outside-top-level] -- load the selected manager's resolved hook ownership only for Lefthook installation.
 
@@ -608,6 +613,7 @@ def _git_environment() -> dict[str, str]:
 def _command_environment() -> dict[str, str]:
     environment = os.environ.copy()  # ruff: ignore[banned-api] -- tools must not mistake the isolated runner for the consumer environment.
     environment.pop("VIRTUAL_ENV", None)
+    environment.setdefault("MISE_HTTP_RETRIES", MISE_RETRIES_OVER_ONE_MINUTE)
     return environment
 
 

@@ -36,6 +36,29 @@
     },
     {
       "commands": [],
+      "name": "squash-message",
+      "options": [
+        {
+          "choices": [],
+          "kind": "option",
+          "metavar": null,
+          "names": [
+            "-h",
+            "--help"
+          ],
+          "repeatable": false,
+          "required": false,
+          "summary": "Show this message and exit."
+        }
+      ],
+      "path": [
+        "squash-message"
+      ],
+      "summary": "turn `gh pr view N --json author,body,commits` on stdin into the text for `gh pr merge N --squash --body-file`",
+      "usage": "code-standards squash-message [-h]"
+    },
+    {
+      "commands": [],
       "name": "doctor",
       "options": [
         {
@@ -1113,6 +1136,30 @@
         },
         {
           "commands": [],
+          "name": "repository",
+          "options": [
+            {
+              "choices": [],
+              "kind": "option",
+              "metavar": null,
+              "names": [
+                "-h",
+                "--help"
+              ],
+              "repeatable": false,
+              "required": false,
+              "summary": "Show this message and exit."
+            }
+          ],
+          "path": [
+            "baseline",
+            "repository"
+          ],
+          "summary": "match .repo-standards/baseline.json to the staged manifest and drop resolved findings; accepts no new one",
+          "usage": "code-standards baseline repository [-h]"
+        },
+        {
+          "commands": [],
           "name": "show",
           "options": [
             {
@@ -1191,7 +1238,7 @@
         "baseline"
       ],
       "summary": "grandfather today's findings so only new ones fail",
-      "usage": "code-standards baseline [-h] {init,update,fix,show}"
+      "usage": "code-standards baseline [-h] {init,update,fix,repository,show}"
     },
     {
       "commands": [
@@ -1923,6 +1970,17 @@
             {
               "choices": [],
               "kind": "option",
+              "metavar": "TEXT_FILES",
+              "names": [
+                "--text-file"
+              ],
+              "repeatable": true,
+              "required": false,
+              "summary": "extra text file to scan for private references"
+            },
+            {
+              "choices": [],
+              "kind": "option",
               "metavar": null,
               "names": [
                 "--quiet"
@@ -1937,7 +1995,7 @@
             "check"
           ],
           "summary": "run repository policy gates",
-          "usage": "code-standards maintain check [-h] [--only REPO_ONLY ...] [--commits COMMITS] [--policy-root POLICY_DEST] [--private-refs-file PRIVATE_REFS_FILE] [--quiet]"
+          "usage": "code-standards maintain check [-h] [--only REPO_ONLY ...] [--commits COMMITS] [--policy-root POLICY_DEST] [--private-refs-file PRIVATE_REFS_FILE] [--text-file TEXT_FILES ...] [--quiet]"
         },
         {
           "commands": [],
@@ -3555,6 +3613,6 @@
   },
   "program": "code-standards",
   "schemaVersion": 1,
-  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.886.0).",
-  "version": "9.886.0"
+  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.1019.0).",
+  "version": "9.1019.0"
 }

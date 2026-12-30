@@ -17,14 +17,14 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._comments import split_identifier, stem
-from sarj_python_lint.rules._docstrings import WORD_RE
+from sarj_python_lint.rules._docstrings import WORD_RE, name_words, restates_words
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._inert_model_annotation import inert_direct_model_body
 from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -34,6 +34,8 @@ if TYPE_CHECKING:
 _PYDANTIC_BASE_MODEL_SOURCES = frozenset({"pydantic", "pydantic.main", "pydantic.v1", "pydantic.v1.main"})
 _PYDANTIC_FIELD_SOURCES = frozenset({"pydantic", "pydantic.fields", "pydantic.v1", "pydantic.v1.fields"})
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
+_FASTAPI_PARAMETER_SOURCES = frozenset({"fastapi", "fastapi.param_functions", "fastapi.params"})
+_FASTAPI_PARAMETER_MARKERS = frozenset({"Path", "Query", "Header", "Cookie", "Body", "Form", "File"})
 _ENUM_SOURCES = frozenset({"enum"})
 _DOMAIN_CLAUSE = re.compile(
     r"\b(?:this\s+)?(?:(?:must|should)(?:\s+only)?\s+be(?:\s+(?:either|one\s+of)"
@@ -44,7 +46,34 @@ _DOMAIN_CLAUSE = re.compile(
 _LISTED_DOMAIN = re.compile(r"\A|[,:(]|\bcan\s+be\b", re.IGNORECASE)
 _QUOTED_VALUE = re.compile(r"(?P<quote>['\"`])(?P<value>.+?)(?P=quote)")
 _IDENTIFIER_VALUE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+_VALUE_SIGN = re.compile(r"[^\W_A-Za-z]|[%‰°$\u20a0-\u20cf\u00a2-\u00a5\ufdfc]")
 _NAME_FILLER = frozenset({"a", "an", "at", "for", "of", "the"})
+_GENERIC_MODEL_WORDS = frozenset(
+    [
+        "base",
+        "create",
+        "data",
+        "detail",
+        "dto",
+        "entity",
+        "id",
+        "in",
+        "info",
+        "list",
+        "model",
+        "out",
+        "payload",
+        "read",
+        "record",
+        "request",
+        "response",
+        "result",
+        "schema",
+        "summary",
+        "update",
+        "v",
+    ]
+)
 
 
 @final
@@ -53,9 +82,9 @@ class NoRedundantLiteralDescription(Rule):
     code = "SARJ423"
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Do not restate a field's names or its string Literal or local string Enum domain in its Pydantic description.",
+        summary="Do not restate names, or a string Literal or local string Enum domain, in a Pydantic field or FastAPI parameter description.",
         rationale=(
-            "Pydantic already publishes field names and literal and enum domains in JSON Schema; duplicate prose "
+            "Pydantic and FastAPI already publish field and parameter names and literal and enum domains in JSON Schema; duplicate prose "
             "adds no meaning and must-be lists can contradict the generated contract after a value changes."
         ),
         remediation=(
@@ -63,16 +92,18 @@ class NoRedundantLiteralDescription(Rule):
             "examples, deprecation, or rationale not encoded by the field type."
         ),
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.SAFE,
+        autofix=AutofixPolicy.NONE,
         aliases=("no-redundant-literal-description",),
         limitations=(
-            "Safe fixes apply only to a comment-free, error-level inert Field call. They remove the description when all of it repeats the domain, or only the closing sentence that does; any other surrounding text is left for review.",
-            "Only direct fields on classes with a direct BaseModel base are inspected.",
+            "Nothing is removed automatically, because the description is part of the JSON Schema that API clients and language models read.",
+            "Only direct fields on classes with a direct BaseModel base are inspected, plus function parameters with a FastAPI Path, Query, Header, Cookie, Body, Form or File marker.",
+            "A parameter description is a review-only warning when every word is in the public parameter name: the alias when the marker sets one, otherwise the Python name. A digit or a sign such as % or ? keeps it. A computed alias is skipped.",
             "Domains are resolved only from direct string Literals and static Literal aliases or string-valued Enums in the same module.",
             "Descriptions are reported only when a narrow clause repeats the complete domain without mapping or rationale.",
             "A bare list of the complete domain, on its own or after a comma, colon, parenthesis or 'can be', is a review-only warning.",
             "ERROR requires an inert direct model with no json_schema_extra options; custom construction, schema metadata, local aliases and Enum annotations retain WARNING with schema-ownership review guidance.",
-            "Name restatement is a review-only warning: every word of a digit-free literal description, apart from articles and of/for/at, must match a field, model or annotation name part.",
+            "Name restatement is a review-only warning: every word of a literal description, apart from articles and of/for/at, must match a field, model or annotation name part. A digit, a percent, degree or currency sign, or a non-ASCII letter keeps it.",
+            "On a field called `id`, a description that names only part of the model name says whose ID it is, so it stays silent: 'ID of the payment method' in PaymentMethodTokenizationSuccess.",
             "Test and generated files are excluded.",
         ),
         examples={
@@ -90,6 +121,36 @@ class NoRedundantLiteralDescription(Rule):
                 expected_count=1,
                 public=True,
             ),
+            "parameter-name-restated": RuleExample(
+                scenario="fastapi-parameter",
+                title="Path parameter name repeated in prose",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/routes.py": "from typing import Annotated\nfrom fastapi import APIRouter, Path\n\n"
+                    "router = APIRouter()\n\n"
+                    "@router.get('/roles/{role_id}')\n"
+                    "async def get_role(role_id: Annotated[str, Path(description='Role id')]) -> str:\n"
+                    "    return role_id\n"
+                },
+                focus_path="app/routes.py",
+                expected_count=1,
+                public=False,
+            ),
+            "parameter-constraint-described": RuleExample(
+                scenario="fastapi-parameter",
+                title="Path parameter description adds a constraint",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/routes.py": "from typing import Annotated\nfrom fastapi import APIRouter, Path\n\n"
+                    "router = APIRouter()\n\n"
+                    "@router.get('/roles/{role_id}')\n"
+                    "async def get_role(role_id: Annotated[str, Path(description='Role id, unique within one tenant')]) -> str:\n"
+                    "    return role_id\n"
+                },
+                focus_path="app/routes.py",
+                expected_count=0,
+                public=False,
+            ),
             "closed-domain-behavior-described": RuleExample(
                 title="Description adds behavior not present in the schema",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -103,24 +164,6 @@ class NoRedundantLiteralDescription(Rule):
                 focus_path="app/models.py",
                 expected_count=0,
                 public=True,
-            ),
-            "safe-autofix-subset": RuleExample(
-                title="A proven subset has a convergent automatic fix",
-                outcome=ExampleOutcome.MATCH,
-                files={
-                    "app/service.py": "from typing import Literal\n"
-                    "from pydantic import BaseModel, Field\n"
-                    "class Request(BaseModel):\n"
-                    "    mode: Literal['one', 'two'] = Field(description=\"Must be 'one' or 'two'.\")\n"
-                },
-                fixed_files={
-                    "app/service.py": "from typing import Literal\n"
-                    "from pydantic import BaseModel, Field\n"
-                    "class Request(BaseModel):\n"
-                    "    mode: Literal['one', 'two'] = Field()\n"
-                },
-                focus_path="app/service.py",
-                expected_count=1,
             ),
         },
     )
@@ -185,6 +228,8 @@ class NoRedundantLiteralDescription(Rule):
                     domain,
                     severity=severity,
                 )
+        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+            diagnostics.extend(_parameter_diagnostics(path, function, imports))
         return diagnostics
 
 
@@ -192,6 +237,9 @@ def _name_diagnostics(
     path: Path, statement: ast.AnnAssign, field_name: str, model_name: str, imports: ImportIndex
 ) -> list[Diagnostic]:
     names = _declared_name_stems(statement, (field_name, model_name), imports)
+    model_words = frozenset(
+        stem(part) for part in split_identifier(model_name) if not part.isdigit() and part not in _GENERIC_MODEL_WORDS
+    )
     return [
         Diagnostic(
             path=path,
@@ -210,7 +258,52 @@ def _name_diagnostics(
         and isinstance(keyword.value, ast.Constant)
         and isinstance(keyword.value.value, str)
         and _restates_names(keyword.value.value, names)
+        and not (field_name == "id" and _names_part_of_model(keyword.value.value, model_words))
     ]
+
+
+def _parameter_diagnostics(
+    path: Path, function: ast.FunctionDef | ast.AsyncFunctionDef, imports: ImportIndex
+) -> list[Diagnostic]:
+    return [
+        Diagnostic(
+            path=path,
+            line=description.lineno,
+            col=description.col_offset + 1,
+            code=NoRedundantLiteralDescription.code,
+            message=(
+                f"`{parameter.arg}` description only repeats its parameter name; remove it or state what the name cannot."
+            ),
+            severity=Severity.WARNING,
+        )
+        for parameter, default in _parameters_with_defaults(function.args)
+        for marker in _annotated_calls(parameter.annotation, default, imports)
+        if imports.resolved_symbol(marker.func, sources=_FASTAPI_PARAMETER_SOURCES) in _FASTAPI_PARAMETER_MARKERS
+        and (public_name := _public_parameter_name(parameter.arg, marker)) is not None
+        for keyword in marker.keywords
+        if keyword.arg == "description"
+        and isinstance(description := keyword.value, ast.Constant)
+        and isinstance(description.value, str)
+        and restates_words(description.value, name_words(public_name), filler=_NAME_FILLER)
+    ]
+
+
+def _parameters_with_defaults(arguments: ast.arguments) -> Iterable[tuple[ast.arg, ast.expr | None]]:
+    positional = [*arguments.posonlyargs, *arguments.args]
+    padding = [None] * (len(positional) - len(arguments.defaults))
+    yield from zip(positional, [*padding, *arguments.defaults], strict=True)
+    yield from zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
+
+
+def _public_parameter_name(name: str, marker: ast.Call) -> str | None:
+    for keyword in marker.keywords:
+        if keyword.arg in {"alias", "validation_alias"}:
+            return (
+                keyword.value.value
+                if isinstance(keyword.value, ast.Constant) and isinstance(keyword.value.value, str)
+                else None
+            )
+    return name
 
 
 def _declared_name_stems(statement: ast.AnnAssign, owners: tuple[str, ...], imports: ImportIndex) -> frozenset[str]:
@@ -233,11 +326,16 @@ def _declared_name_stems(statement: ast.AnnAssign, owners: tuple[str, ...], impo
 
 
 def _restates_names(description: str, names: frozenset[str]) -> bool:
-    if re.search(r"\d", description):
+    if _VALUE_SIGN.search(description):
         return False
     words = [match.group(0).lower() for match in WORD_RE.finditer(description)]
     content = [word for word in words if word not in _NAME_FILLER]
     return bool(content) and all(stem(word) in names for word in content)
+
+
+def _names_part_of_model(description: str, model_words: frozenset[str]) -> bool:
+    named = model_words & {stem(match.group(0).lower()) for match in WORD_RE.finditer(description)}
+    return bool(named) and named != model_words
 
 
 def _description_level(model: ast.ClassDef, context: PythonFileContext) -> DiagnosticSeverity:
@@ -378,11 +476,6 @@ def _closed_union_domain(
     return frozenset(values)
 
 
-def domain_clause_start(description: str) -> int | None:
-    match = _DOMAIN_CLAUSE.search(description)
-    return None if match is None else match.start()
-
-
 def _requires_domain(description: str, domain: frozenset[str]) -> bool:
     match = _DOMAIN_CLAUSE.search(description)
     return match is not None and _is_domain_list(match.group("body"), domain)
@@ -426,21 +519,21 @@ def _has_schema_override(annotation: ast.expr, imports: ImportIndex) -> bool:
 
 
 def _field_calls(statement: ast.AnnAssign, imports: ImportIndex) -> tuple[ast.Call, ...]:
-    candidates: list[ast.expr] = []
-    if statement.value is not None:
-        candidates.append(statement.value)
-    annotation = statement.annotation
+    return tuple(
+        call
+        for call in _annotated_calls(statement.annotation, statement.value, imports)
+        if imports.resolves(call.func, sources=_PYDANTIC_FIELD_SOURCES, symbol="Field")
+    )
+
+
+def _annotated_calls(annotation: ast.expr | None, value: ast.expr | None, imports: ImportIndex) -> tuple[ast.Call, ...]:
+    candidates = [] if value is None else [value]
     if isinstance(annotation, ast.Subscript) and imports.resolves(
         annotation.value, sources=_TYPING_SOURCES, symbol="Annotated"
     ):
         members = annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else (annotation.slice,)
         candidates.extend(members[1:])
-    return tuple(
-        candidate
-        for candidate in candidates
-        if isinstance(candidate, ast.Call)
-        and imports.resolves(candidate.func, sources=_PYDANTIC_FIELD_SOURCES, symbol="Field")
-    )
+    return tuple(candidate for candidate in candidates if isinstance(candidate, ast.Call))
 
 
 def _literal_domain(node: ast.Subscript) -> frozenset[str] | None:

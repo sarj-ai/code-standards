@@ -313,6 +313,639 @@ def test_correlated_optional_slots_are_errors(source: str) -> None:
     assert [(finding.severity, "variant" in finding.message) for finding in findings] == [(Severity.ERROR, True)]
 
 
+def test_correlated_payloads_follow_parameter_types_and_guards(subtests: pytest.Subtests) -> None:
+    cases = [
+        (
+            "from threading import Lock\nlock = Lock()\n"
+            "def save(label: str | None, labels: list[str]) -> tuple[bool, str | None]:\n"
+            "    if label is None:\n        return False, None\n"
+            "    with lock:\n        if label in labels:\n            return True, label\n"
+            "        label = label.strip()\n        labels.append(label)\n    return True, 'added'\n"
+        ),
+        (
+            "def consume(note: str | None) -> tuple[bool, str | None]:\n"
+            "    if note is None:\n        return False, None\n"
+            "    try:\n        return True, note\n    finally:\n        note = None\n"
+        ),
+        (
+            "current: str | None = None\ndef save(current: str | None) -> tuple[bool, str | None]:\n"
+            "    def cache(value: str):\n        global current\n        current = value\n"
+            "    if current is None:\n        return False, None\n    cache(current)\n    return True, current\n"
+        ),
+        (
+            "def language(local: bool, ready: bool) -> tuple[bool, str | None]:\n"
+            "    if not ready:\n        return False, None\n    name: str\n"
+            "    if local:\n        name = 'de'\n    else:\n        name = 'en'\n    return True, name\n"
+        ),
+        (
+            "label: str | None = None\ndef reset():\n    global label\n    label = None\n"
+            "def read(label: str | None) -> tuple[bool, str | None]:\n"
+            "    if label is None:\n        return False, None\n    return True, label\n"
+        ),
+        (
+            "def select(code: str | None, active: bool) -> tuple[bool, str | None]:\n"
+            "    if code is not None:\n        if active:\n            return True, code\n"
+            "        else:\n            code = None\n    return False, None\n"
+        ),
+        (
+            "def choose(code: str | None, active: bool) -> tuple[bool, str | None]:\n"
+            "    if code is not None:\n        if active:\n            return True, code\n"
+            "        else:\n            code = 'inactive'\n            raise ValueError(code)\n    return False, None\n"
+        ),
+        (
+            "def verify(code: str) -> tuple[bool, str | None]:\n"
+            "    if not code:\n        return False, None\n    return True, code\n"
+        ),
+        (
+            "def label(value: str, ready: bool) -> tuple[bool, str | None]:\n"
+            "    if ready:\n        return True, value\n    return False, None\n"
+        ),
+        (
+            "current: str | None = None\ndef set_label(value: str | None):\n    global current\n    current = value\n"
+            "def read() -> tuple[bool, str | None]:\n"
+            "    if current is None:\n        return False, None\n    return True, current\n"
+        ),
+        (
+            "from uuid import UUID as Key\n"
+            "def region(key: Key, /, *, size: int) -> tuple[Key | None, int | None]:\n"
+            "    if size < 0:\n        return None, None\n    return key, size\n"
+        ),
+        (
+            "from typing import Annotated, NewType\nItemId = NewType('ItemId', int)\n"
+            "def select(key: Annotated[ItemId, 'indexed'], ok: bool) -> tuple[bool, ItemId | None]:\n"
+            "    if ok:\n        return True, key\n    return False, None\n"
+        ),
+        (
+            "from typing import Literal\n"
+            "def channel(ok: bool, *, name: \"Literal['web', 'app']\" = 'web') -> tuple[bool, str | None]:\n"
+            "    if ok:\n        return True, name\n    return False, None\n"
+        ),
+        (
+            "from datetime import date\ntype Day = date\nclass Calendar[date]:\n"
+            "    def select(self, day: Day, ok: bool) -> tuple[bool, Day | None]:\n"
+            "        if ok:\n            return True, day\n        return False, None\n"
+        ),
+        (
+            "class Task:\n    done: bool\n"
+            "def finish(task: Task) -> tuple[bool, Task | None]:\n"
+            "    if task.done:\n        return False, None\n    task.done = True\n    return True, task\n"
+        ),
+        (
+            "def save(index: dict[str, str | None], key: str) -> tuple[bool, dict[str, str | None] | None]:\n"
+            "    if key in index:\n        return False, None\n    index[key] = None\n    return True, index\n"
+        ),
+        (
+            "def verify(code: str | None, fallback: str | None) -> tuple[bool, str | None]:\n"
+            "    if code is None:\n        code = fallback\n    if not code:\n        return False, None\n"
+            "    return True, code\n"
+        ),
+        (
+            "def lookup(labels: dict[str, str]) -> tuple[bool, str | None]:\n"
+            "    label = labels.get('title')\n    if label:\n        return True, label\n    return False, None\n"
+        ),
+        (
+            "def first(items: list[str | None]) -> tuple[bool, str | None]:\n"
+            "    for item in items:\n        if not item:\n            continue\n        return True, item\n"
+            "    return False, None\n"
+        ),
+        (
+            "def span(items: list[str]) -> tuple[int | None, int | None]:\n"
+            "    start = None\n    stop = None\n    for i, item in enumerate(items):\n"
+            "        if item == 'open':\n            start = i\n        elif item == 'close':\n            stop = i\n"
+            "    if start is None:\n        return None, None\n    left = start - 1 if start else start\n"
+            "    if stop is None:\n        end = len(items) - 1\n    else:\n        end = stop\n    return left, end\n"
+        ),
+    ]
+    for source in cases:
+        with subtests.test(source):
+            assert [(item.severity, "variant" in item.message) for item in _check(source)] == [(Severity.ERROR, True)]
+
+
+def test_unproven_or_rebound_payloads_keep_record_advice(subtests: pytest.Subtests) -> None:
+    cases = [
+        (
+            "def read(ready: bool, value: str = None) -> tuple[bool, str | None]:\n"
+            "    if ready:\n        return True, value\n"
+        ),
+        (
+            "from typing import Literal\ndef read(ready: bool, value: Literal['ok', None]) -> tuple[bool, str | None]:\n"
+            "    if ready:\n        return True, value\n"
+        ),
+        (
+            "from typing import Annotated, Optional as Maybe\ntype Note = Annotated[Maybe[str], 'optional']\n"
+            "def read(ready: bool, value: Note) -> tuple[bool, str | None]:\n    if ready:\n        return True, value\n"
+        ),
+        (
+            "type Token = str\ndef read[Token](ready: bool, value: Token) -> tuple[bool, Token | None]:\n"
+            "    if ready:\n        return True, value\n"
+        ),
+        (
+            "def read(value: str, labels: dict[str, str], ok: bool) -> tuple[bool, str | None]:\n"
+            "    value = labels.get(value)\n    if ok:\n        return True, value\n"
+        ),
+        (
+            "def read(value: str, fallback: str | None) -> tuple[bool, str | None]:\n"
+            "    if value:\n        value = fallback\n        return True, value\n"
+        ),
+        (
+            "def read(value: str | None, labels: dict[str, str | None]) -> tuple[bool, str | None]:\n"
+            "    if value is not None:\n        match labels:\n            case {'default': value}:\n"
+            "                return True, value\n"
+        ),
+        (
+            "def read(value: str | None, items: list[str | None]) -> tuple[bool, str | None]:\n"
+            "    if value:\n        for value in items:\n            return True, value\n"
+        ),
+        (
+            "def read(value: str | None, items: list[str | None]) -> tuple[bool, str | None]:\n"
+            "    edits = ((value := item) for item in items)\n"
+            "    if value:\n        next(edits, None)\n        return True, value\n"
+        ),
+        (
+            "def read(value: str | None) -> tuple[bool, str | None]:\n"
+            "    def clear():\n        nonlocal value\n        value = None\n"
+            "    if value is not None:\n        clear()\n        return True, value\n"
+        ),
+    ]
+    for source in cases:
+        with subtests.test(source):
+            complete = f"{source}    return False, None\n"
+            assert ["variant" in item.message for item in _check(complete)] == [False]
+
+
+@pytest.mark.parametrize(
+    ("declaration", "first", "second"),
+    [
+        ("from enum import Enum\nclass State(Enum):\n    ACTIVE = 1\n    LIVE = 1", "State.ACTIVE", "State.LIVE"),
+        ("State = int", "False", "0"),
+    ],
+)
+def test_potentially_equal_tags_do_not_support_new_payload_inference(declaration: str, first: str, second: str) -> None:
+    source = (
+        f"{declaration}\ndef choose(value: str, ready: bool) -> tuple[State, str | None]:\n"
+        f"    if ready:\n        return {first}, value\n    return {second}, None\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+
+
+@pytest.mark.parametrize("guard", ["not note", "note is None"])
+def test_shared_names_can_change_after_a_guard(guard: str) -> None:
+    source = (
+        "note: str | None = 'first'\ndef clear():\n    global note\n    note = None\n"
+        "def read(redact: bool) -> tuple[bool, str | None]:\n"
+        f"    if {guard}:\n        return False, None\n    if redact:\n        clear()\n    return True, note\n"
+    )
+    nested = (
+        "def outer():\n    note: str | None = 'first'\n    def clear():\n        nonlocal note\n        note = None\n"
+        "    def read(redact: bool) -> tuple[bool, str | None]:\n"
+        f"        if {guard}:\n            return False, None\n        if redact:\n            clear()\n"
+        "        return True, note\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+    assert ["variant" in item.message for item in _check(nested)] == [False]
+
+
+def test_guard_does_not_survive_an_intervening_assignment() -> None:
+    source = (
+        "def read(value: str | None, labels: dict[str, str]) -> tuple[bool, str | None]:\n"
+        "    if not value:\n        return False, None\n"
+        "    if (value := labels.get(value)) == '':\n        return False, None\n    return True, value\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+
+
+def test_payload_evidence_preserves_warning_severity() -> None:
+    source = (
+        "from abc import ABC\nfrom typing_extensions import Tuple\nfrom uuid import UUID as Key\n"
+        "def code(value: str) -> Tuple[bool, str | None]:\n"
+        "    if not value:\n        return False, None\n    return True, value\n"
+        "class Lookup(ABC):\n    def read(self, value: str, hit: bool) -> tuple[bool, str | None]:\n"
+        "        if hit:\n            return True, value\n        return False, None\n"
+        "class Cache[Key]:\n    def read(self, key: Key, hit: bool) -> tuple[bool, Key | None]:\n"
+        "        if hit:\n            return True, key\n        return False, None\n"
+        "class Store:\n    type Key = str | None\n"
+        "    def read(self, key: Key, hit: bool) -> tuple[bool, Key | None]:\n"
+        "        if hit:\n            return True, key\n        return False, None\n"
+    )
+    assert [(item.severity, "variant" in item.message) for item in _check(source)] == [
+        (Severity.WARNING, False),
+        (Severity.WARNING, True),
+        (Severity.ERROR, False),
+        (Severity.ERROR, False),
+    ]
+
+
+@pytest.mark.parametrize("shadow", ["items = [x for x in ['a']]", "def helper():\n        x = None"])
+def test_ambiguous_tags_and_warning_only_records_keep_the_existing_assignment_proof(shadow: str) -> None:
+    source = (
+        "from typing_extensions import Tuple\nfrom enum import Enum\n"
+        "class State(Enum):\n    ACTIVE = 1\n    LIVE = 1\n"
+        "def read(ok: bool) -> Tuple[bool, str | None]:\n"
+        f"    {shadow}\n    if ok:\n        x = 'hi'\n        return True, x\n    return False, None\n"
+        "def choose(ok: bool) -> tuple[State, str | None]:\n"
+        f"    {shadow}\n    if ok:\n        x = 'hi'\n        return State.ACTIVE, x\n    return State.LIVE, None\n"
+    )
+    assert [(item.severity, "variant" in item.message) for item in _check(source)] == [
+        (Severity.WARNING, False),
+        (Severity.ERROR, False),
+    ]
+
+
+@pytest.mark.parametrize("record", ["tuple", "Tuple"])
+def test_literal_replacement_keeps_a_proven_value(record: str) -> None:
+    source = (
+        "from typing_extensions import Tuple\n"
+        f"def read(value: str | None, ok: bool) -> {record}[bool, str | None]:\n"
+        "    if value is None:\n        return False, None\n    if ok:\n        value = 'ok'\n    return True, value\n"
+    )
+    assert [(item.severity, "variant" in item.message) for item in _check(source)] == [(Severity.ERROR, True)]
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    ["copy = value", "def helper():\n        copy = value", "if value:\n        copy = value"],
+)
+def test_indirect_evidence_does_not_survive_capture(assignment: str) -> None:
+    source = (
+        "def read(value: str, item: dict[str, str | None]) -> tuple[bool, str | None]:\n"
+        f"    {assignment}\n    match item:\n        case {{'data': copy}}:\n            return True, copy\n"
+        "    return False, None\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "parameter", "setup", "call"),
+    [
+        ("", ", Factory: Callable[[], str | None]", "", "Factory()"),
+        ("", ", build: Callable[[], str | None]", "    Factory = build\n", "Factory()"),
+        ("def Factory() -> str | None:\n    return None\n", "", "", "Factory()"),
+        ("", ", str: Callable[[], str | None]", "", "str()"),
+    ],
+)
+def test_callable_name_is_not_a_constructor_proof(prefix: str, parameter: str, setup: str, call: str) -> None:
+    source = (
+        f"from collections.abc import Callable\n{prefix}"
+        f"def choose(value: str, ok: bool{parameter}) -> tuple[bool, str | None]:\n{setup}"
+        f"    if not ok:\n        return False, None\n    if value:\n        return True, value\n    return True, {call}\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+
+
+def test_parameter_proof_is_limited_to_direct_return_slots() -> None:
+    source = (
+        "def choose(value: str, ready: bool) -> tuple[bool, str | None]:\n"
+        "    copy = value\n    if ready:\n        return True, copy\n    return False, None\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+
+
+def test_match_capture_cannot_supply_evidence_for_another_return() -> None:
+    source = (
+        "def label(default: str, data: dict[str, str | None]) -> tuple[bool, str | None]:\n"
+        "    if not data:\n        return False, None\n    if 'fallback' in data:\n        return True, default\n"
+        "    value: str | None = 'unnamed'\n    match data:\n        case {'label': value}:\n            pass\n"
+        "    return True, value\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+
+
+def test_call_fallback_keeps_existing_proof_and_checks_writes() -> None:
+    source = (
+        "def old(ok: bool) -> tuple[bool, Item | None]:\n"
+        "    if ok:\n        return True, Item()\n    return False, None\n"
+        "def changed(item: Item | None, other: Item | None, ok: bool) -> tuple[bool, Item | None]:\n"
+        "    if item is None:\n        return False, None\n    if ok:\n        return True, Item()\n"
+        "    item = other\n    return True, item\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [True, False]
+
+
 def test_independent_optional_slots_keep_record_advice() -> None:
     source = "def load(a: int | None, b: str | None) -> tuple[int | None, str | None]:\n    return a, b\n"
     assert ["variant" in finding.message for finding in _check(source)] == [False]
+
+
+def test_owned_public_returns_start_as_warnings_without_parameter_findings(subtests: pytest.Subtests) -> None:
+    cases = [
+        ("from abc import ABC as Base", "Base"),
+        ("from typing import Generic, TypeVar\nT = TypeVar('T')", "Generic[T]"),
+        ("import pydantic as p", "p.BaseModel"),
+        ("from pydantic import RootModel", "RootModel[int]"),
+        ("from pydantic_settings import BaseSettings", "BaseSettings"),
+        ("from pydantic import BaseModel\nfrom abc import ABC", "BaseModel, ABC"),
+        ("from enum import Enum", "Enum"),
+        ("import enum", "enum.StrEnum"),
+        ("from enum import IntFlag", "IntFlag"),
+    ]
+    for imports, bases in cases:
+        with subtests.test(bases):
+            findings = _check(
+                f"{imports}\nclass Record({bases}):\n"
+                "    def pair(self, previous: tuple[int, int]) -> tuple[int, int]: ...\n"
+                "    async def pairs(self) -> list[tuple[str, int]]: ...\n"
+                "    def values(self) -> tuple[int, ...]: ...\n"
+            )
+            assert [finding.severity for finding in findings] == [Severity.WARNING, Severity.WARNING]
+
+
+def test_only_new_public_returns_downgrade_correlated_slot_advice() -> None:
+    findings = _check(
+        "from abc import ABC\nclass Lookup(ABC):\n"
+        "    def read(self, ok: bool) -> tuple[bool, str | None]:\n"
+        "        if ok:\n            return True, 'data'\n        return False, None\n"
+        "    def _read(self, ok: bool) -> tuple[bool, str | None]:\n"
+        "        if ok:\n            return True, 'data'\n        return False, None\n"
+    )
+    assert [(item.severity, "variant" in item.message) for item in findings] == [
+        (Severity.WARNING, True),
+        (Severity.ERROR, True),
+    ]
+
+
+def test_preserves_external_and_framework_contracts(subtests: pytest.Subtests) -> None:
+    cases = [
+        "from vendor import BaseModel\nclass Record(BaseModel):",
+        "from pydantic import BaseModel\nclass BaseModel: ...\nclass Record(BaseModel):",
+        "from abc import ABC\nfrom vendor import Port\nclass Record(ABC, Port):",
+        "from typing import Protocol\nclass Record(Protocol):",
+        "from abc import ABC\nclass Port(ABC): ...\nclass Record(Port):",
+        "from abc import ABC\nfrom typing import override\nclass Record(ABC):\n    @override",
+        "from pydantic import BaseModel, model_serializer as emit\nclass Record(BaseModel):\n    @emit",
+        "from pydantic import BaseModel, functional_serializers as hooks\nclass Record(BaseModel):\n    @hooks.model_serializer",
+        "from pydantic import BaseModel, computed_field\nclass Record(BaseModel):\n    @computed_field\n    @property",
+        "import pydantic as p\nclass Record(p.BaseModel):\n    @p.field_serializer('coordinates')",
+        (
+            "from typing import Generic, TypeVar\nfrom pydantic import model_serializer\n"
+            "from pydantic.dataclasses import dataclass\nT = TypeVar('T')\n"
+            "@dataclass\nclass Record(Generic[T]):\n    @model_serializer(mode='plain')"
+        ),
+    ]
+    for declaration in cases:
+        with subtests.test(declaration):
+            assert _check(f"{declaration}\n    def pair(self) -> tuple[str, int]: ...\n") == []
+
+
+def test_local_import_can_shadow_the_module_base() -> None:
+    assert (
+        _check(
+            "from pydantic import BaseModel\n"
+            "def factory():\n"
+            "    from collections import UserDict as BaseModel\n"
+            "    class Empty(BaseModel[str, str]):\n"
+            "        def popitem(self) -> tuple[str, str]: raise KeyError('empty')\n"
+        )
+        == []
+    )
+
+
+def test_return_type_parameters_shadow_only_their_own_module_bindings() -> None:
+    findings = _check(
+        "from abc import ABC\nfrom typing import Tuple as Pair\n"
+        "type Result = tuple[str, int]\n"
+        "class Box[Result](ABC):\n"
+        "    def read(self) -> Result: ...\n"
+        "    def many(self) -> list[Result]: ...\n"
+        "    def actual(self) -> tuple[Result, int]: ...\n"
+        "class Stream(ABC):\n"
+        "    def read[Result](self) -> 'Result': ...\n"
+        "    def many[Result](self) -> list[Result]: ...\n"
+        "    def unchanged(self) -> Result: ...\n"
+        "    def custom[Pair](self) -> Pair[str, int]: ...\n"
+        "    def builtin[tuple](self) -> tuple[str, int]: ...\n"
+    )
+    assert [item.line for item in findings] == [7, 11]
+
+
+@pytest.mark.parametrize(
+    "binding",
+    ["type Result = str", "Result: TypeAlias = str", "class Result: ...", "from app import Result", "Result = str"],
+)
+def test_class_binding_shadows_module_tuple_only_on_its_owner(binding: str) -> None:
+    findings = _check(
+        "from abc import ABC\nfrom typing import TypeAlias\n"
+        "type Result = tuple[str, int]\n"
+        "class Reader(ABC):\n"
+        f"    {binding}\n"
+        "    def read(self) -> Result: ...\n"
+        "class Other(ABC):\n"
+        "    def read(self) -> Result: ...\n"
+    )
+    assert [item.line for item in findings] == [8]
+
+
+def test_annotation_only_fields_do_not_shadow_return_types() -> None:
+    findings = _check(
+        "from abc import ABC\nfrom typing import Tuple as Pair\n"
+        "type Result = tuple[str, int]\n"
+        "class Reader(ABC):\n"
+        "    Result: str\n"
+        "    Pair: str\n"
+        "    def read(self) -> Result: ...\n"
+        "    def next_pair(self) -> Pair[str, int]: ...\n"
+    )
+    assert [item.line for item in findings] == [7, 8]
+
+
+def test_serializer_can_share_the_imported_decorator_name() -> None:
+    findings = _check(
+        "from pydantic import BaseModel, model_serializer as serialize\n"
+        "class Packet(BaseModel):\n"
+        "    @serialize\n"
+        "    def serialize(self) -> tuple[int, int]: ...\n"
+    )
+    assert findings == []
+
+
+@pytest.mark.parametrize(("source", "expected"), [("pydantic", []), ("vendor", [5])])
+def test_class_local_decorator_import_precedes_the_method_binding(source: str, expected: list[int]) -> None:
+    findings = _check(
+        "from pydantic import BaseModel\n"
+        "class Packet(BaseModel):\n"
+        f"    from {source} import model_serializer as serialize\n"
+        "    @serialize(mode='plain')\n"
+        "    def serialize(self) -> tuple[int, int]: ...\n"
+    )
+    assert [item.line for item in findings] == expected
+
+
+def test_model_hooks_are_scoped_to_the_framework() -> None:
+    findings = _check(
+        "from pydantic_settings import BaseSettings\nfrom abc import ABC\n"
+        "class Config(BaseSettings):\n"
+        "    def model_dump(self) -> tuple[str, int]: ...\n"
+        "    @classmethod\n    def settings_customise_sources(cls) -> tuple[Source, Source]: ...\n"
+        "class Export(ABC):\n"
+        "    def model_dump(self) -> tuple[str, int]: ...\n"
+        "from vendor import model_serializer\n"
+        "class Custom(BaseSettings):\n"
+        "    @model_serializer\n    def encode(self) -> tuple[str, int]: ...\n"
+    )
+    assert [item.line for item in findings] == [8, 12]
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        "    def order(self, rows): return sorted(rows, key=self.rank)",
+        "    @classmethod\n    def order(cls, rows): return sorted(rows, key=cls.rank)",
+        "ordered = sorted(rows, key=Ordering.rank)",
+        "ordered = sorted(rows, key=Ordering().rank)",
+        "def order(ordering: Ordering, rows): return sorted(rows, key=ordering.rank)",
+    ],
+)
+def test_public_method_sort_keys_are_scoped_to_their_receiver(usage: str) -> None:
+    findings = _check(
+        "from abc import ABC\nclass Other(ABC):\n"
+        "    def rank(self) -> tuple[str, int]: ...\n"
+        "class Ordering(ABC):\n"
+        "    @staticmethod\n    def rank(row: Row) -> tuple[str, int]: ...\n"
+        f"{usage}\n"
+    )
+    assert [item.line for item in findings] == [3]
+
+
+def test_exempts_only_the_direct_ordering_key_method(subtests: pytest.Subtests) -> None:
+    cases = [
+        "    def order(self, rows): return sorted(rows, key=self._rank)",
+        "    def order(self, rows):\n        items = []\n        items.extend(rows)\n        items.sort(key=self._rank)",
+        "    def order(self, rows: list[Row]): rows.sort(key=self._rank, reverse=True)",
+        "    def order(self, rows: 'list[Row]'): rows.sort(key=self._rank)",
+        "    from builtins import list as Rows\n    def order(self, rows: Rows[Row]): rows.sort(key=self._rank)",
+        "    def order(self, rows):\n        items: list[Row] = rows.copy()\n        items.sort(key=self._rank)",
+        "    @classmethod\n    def first(cls, rows): return min(rows, key=cls._rank)",
+        "    def last(self, /, rows): return max(rows, key=self._rank)",
+        "    def order(self, groups): return [sorted(rows, key=self._rank) for rows in groups]",
+        "    def order(self, rows):\n        def inner(): return sorted(rows, key=self._rank)\n        return inner()",
+        "def order(ordering: Ordering, rows): return sorted(rows, key=ordering._rank)",
+        "from heapq import merge as combine\nordered = combine(left, right, key=Ordering._rank)",
+        "import bisect as search\nsearch.insort_left(rows, item, key=Ordering()._rank)",
+    ]
+    for usage in cases:
+        with subtests.test(usage):
+            findings = _check(
+                "class Other:\n    def _rank(self, row: Row) -> tuple[str, int]: ...\n"
+                "class Ordering:\n    @classmethod\n    def _rank(cls, row: Row) -> tuple[str, int]: ...\n"
+                f"{usage}\n"
+            )
+            assert [item.line for item in findings] == [2]
+
+
+def test_keeps_records_when_the_ordering_call_or_receiver_is_unproven(subtests: pytest.Subtests) -> None:
+    cases = [
+        "    def use(self): return dict(key=self.rank)",
+        "    def use(self, rows, sorted): return sorted(rows, key=self.rank)",
+        "    def use(self, rows, encoder): return encoder.max(rows, key=self.rank)",
+        "    def use(self, encoder: Encoder): return encoder.sort(key=self.rank)",
+        "    rows: Queue\n    def use(self): return self.rows.sort(key=self.rank)",
+        "    def use(self, rows: list[Row]):\n        rows = Queue()\n        rows.sort(key=self.rank)",
+        "    def use(self, sink: Queue):\n        from builtins import list as Queue\n        sink.sort(key=self.rank)",
+        (
+            "    from builtins import list as Queue\n"
+            "    def use(self):\n        def emit(sink: Queue): return sink.sort(key=self.rank)"
+        ),
+        "    def use(self, rows): return sorted(rows, key=self().rank)",
+        "    def use(self, rows):\n        def inner(self: Other): return sorted(rows, key=self.rank)",
+        "    @static\n    def use(other: Other, rows): return sorted(rows, key=other.rank)",
+        "def use(Ordering: Other, rows): return sorted(rows, key=Ordering.rank)",
+        "from app import merge\nordered = merge(left, right, key=Ordering().rank)",
+    ]
+    for usage in cases:
+        with subtests.test(usage):
+            findings = _check(
+                "from builtins import staticmethod as static\n"
+                "class Ordering:\n    def rank(self, row: Row) -> tuple[str, int]: ...\n"
+                f"{usage}\n"
+            )
+            assert [item.line for item in findings] == [3]
+
+
+def test_public_subclass_list_sort_keys_keep_their_exemption(subtests: pytest.Subtests) -> None:
+    cases = [
+        "    rows: list[str]\n    def order(self): self.rows.sort(key=self.rank)",
+        "    def __init__(self, rows): self.rows: list[str] = rows.copy()\n    def order(self): self.rows.sort(key=self.rank)",
+        "    def order(self, rows):\n        items = list[str](rows)\n        items.sort(key=self.rank)",
+        "    def order(self, rows: list[str], extra):\n        rows += extra\n        rows.sort(key=self.rank)",
+        "    def order(self, rows: list[str]):\n        rows = list(rows)\n        rows.sort(key=self.rank)",
+        "    def order(self, rows):\n        items: list[str]\n        items = rows.copy()\n        items.sort(key=self.rank)",
+    ]
+    for usage in cases:
+        with subtests.test(usage):
+            assert not _check(
+                "from abc import ABC\nclass Catalog(ABC):\n"
+                "    def rank(self, text: str) -> tuple[int, str]: ...\n"
+                f"{usage}\n"
+            )
+
+
+def test_public_subclass_record_passed_as_arbitrary_keyword_remains_a_warning() -> None:
+    findings = _check(
+        "from abc import ABC\nclass Registry(ABC):\n"
+        "    def build(self, row: Row) -> tuple[str, int]: ...\n"
+        "    def install(self): return register(key=self.build)\n"
+    )
+    assert [item.severity for item in findings] == [Severity.WARNING]
+
+
+@pytest.mark.parametrize(
+    "decorator",
+    ["typing.final", "typing_extensions.override", "property", "functools.cached_property", "abstractmethod"],
+)
+def test_known_decorators_preserve_the_method_receiver(decorator: str) -> None:
+    assert not _check(
+        "import typing, typing_extensions, functools\nfrom abc import ABC, abstractmethod\nclass Ordering(ABC):\n"
+        "    rows: list[Row]\n"
+        "    def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        f"    @{decorator}\n    def order(self): return sorted(self.rows, key=self.rank)\n"
+    )
+
+
+def test_key_parameter_annotation_resolves_outside_function_body() -> None:
+    findings = _check(
+        "class Ordering:\n    def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        "def order(by: Ordering, rows):\n"
+        "    class Ordering:\n        def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        "    return sorted(rows, key=by.rank)\n"
+    )
+    assert [item.line for item in findings] == [5]
+
+
+def test_nested_function_annotation_does_not_capture_an_enclosing_class_member() -> None:
+    findings = _check(
+        "class Ordering:\n    def rank(self, row: Row) -> int: ...\n"
+        "class Catalog:\n    class Ordering:\n        def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        "    def order(self, rows):\n"
+        "        def inner(by: Ordering): return sorted(rows, key=by.rank)\n"
+        "        return inner(Ordering())\n"
+    )
+    assert [item.line for item in findings] == [5]
+
+
+def test_comparing_key_prefixes_preserves_the_ordering_exemption() -> None:
+    assert not _check(
+        "class Ordering:\n    def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        "    def order(self, rows): return sorted(rows, key=self.rank)\n"
+        "    def tied(self, a, b): return self.rank(a)[:-1] == self.rank(b)[:-1]\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "label, size = self.rank(row)",
+        "return self.rank(row)[0]",
+        "return describe(*self.rank(row))",
+        "by = Catalog()\n        return by.rank(row)[0]",
+        "by: Catalog = Catalog()\n        label, size = by.rank(row)",
+        "match self.rank(row):\n            case (label, size): return label",
+    ],
+)
+def test_direct_positional_reads_keep_the_record_finding_for_that_method_only(use: str) -> None:
+    findings = _check(
+        "class Catalog:\n    def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        "    def order(self, rows): return sorted(rows, key=self.rank)\n"
+        f"    def describe(self, row):\n        {use}\n"
+        "class Ordering:\n    def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        "    def order(self, rows): return sorted(rows, key=self.rank)\n"
+    )
+    assert [item.line for item in findings] == [2]

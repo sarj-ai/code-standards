@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.prefer_openai_sdk_client import PreferOpenaiSdkClient
@@ -9,10 +8,6 @@ from sarj_python_lint.rules.prefer_openai_sdk_client import PreferOpenaiSdkClien
 
 _OPENAI = '[project]\nname = "speech"\ndependencies = ["httpx", "openai>=2,<3"]\n'
 _BEARER = "{'Authorization': f'Bearer {key}'}"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferOpenaiSdkClient, analyze)
 
 
 def _lines(root: Path, body: str, *, pyproject: str = _OPENAI, header: str = "import httpx\n") -> list[int]:

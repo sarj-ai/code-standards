@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
@@ -511,33 +512,40 @@ def _filter_excluded_paths(root: Path, walked: tuple[Path, ...], exclusions: Seq
 
 
 def diagnose_adoption_health(root: Path, selected: Sequence[Path] = ()) -> list[Finding]:
+    from . import devops  # ruff: ignore[import-outside-top-level] -- native analysis dependencies initialize after adoption contracts.
+
     installed = manifest.installed_versions()
     installed[_SARJ_PLUGIN] = manifest.typescript_peers()[_SARJ_PLUGIN]
     state = _load_manifest_state(root)
     files = _adoption_health_files(root, selected, state=state)
-    findings = [*_check_manifest(root, state=state)]
-    if manifest.manifest_path(root).is_file():
-        findings.extend(_check_commit_policy_manifest(root))
-    findings.extend(_check_repository_launcher(root, state=state))
-    findings.extend(_check_hook_manager(root, state=state))
-    findings.extend(_check_pin_files(root, files, installed))
-    findings.extend(_check_legacy_in_project_launcher(root, state=state))
-    if not _has_adopted_typescript(root, state=state):
-        findings.extend(_check_plugin(root, files))
-    findings.extend(check_retired_rules(root, files, state=state))
-    findings.extend(check_ruff_policy_authority(root, files))
-    findings.extend(_check_adoption_wiring(root, files, state=state))
-    findings.extend(_check_shellcheck(root, files, state=state))
-    from . import devops  # ruff: ignore[import-outside-top-level] -- native analysis dependencies initialize after adoption contracts.
+    reused_adopted = state.adopted if state.error is None else None
 
-    with devops.reuse_manifest(root, state.adopted if state.error is None else None):
-        findings.extend(devops.health_findings(root, files))
-    findings.extend(_check_ci_gate(root, state=state))
-    findings.extend(_check_commit_policy_ci(root, state=state))
+    def collect_devops_health() -> tuple[Finding, ...]:
+        with devops.reuse_manifest(root, reused_adopted):
+            return devops.health_findings(root, files)
+
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="adoption-devops") as pool:
+        devops_future = pool.submit(copy_context().run, collect_devops_health)
+        findings = [*_check_manifest(root, state=state)]
+        if manifest.manifest_path(root).is_file():
+            findings.extend(_check_commit_policy_manifest(root))
+        findings.extend(_check_repository_launcher(root, state=state))
+        findings.extend(_check_hook_manager(root, state=state))
+        findings.extend(_check_pin_files(root, files, installed))
+        findings.extend(_check_legacy_in_project_launcher(root, state=state))
+        if not _has_adopted_typescript(root, state=state):
+            findings.extend(_check_plugin(root, files))
+        findings.extend(check_retired_rules(root, files, state=state))
+        findings.extend(check_ruff_policy_authority(root, files))
+        findings.extend(_check_adoption_wiring(root, files, state=state))
+        findings.extend(_check_shellcheck(root, files, state=state))
+        findings.extend(_check_ci_gate(root, state=state))
+        findings.extend(_check_commit_policy_ci(root, state=state))
+        findings.extend(devops_future.result())
     return sorted(dict.fromkeys(findings), key=lambda finding: (finding.where, finding.id, finding.detail))
 
 
-def _check_repository_launcher(root: Path, *, state: _ManifestState | None = None) -> Iterator[Finding]:
+def _check_repository_launcher(root: Path, *, state: _ManifestState | None) -> Iterator[Finding]:
     if _adopted_manifest(root, state) is None:
         return
     path = root / launcher.RETIRED_REPOSITORY_LAUNCHER
@@ -552,7 +560,7 @@ def _check_repository_launcher(root: Path, *, state: _ManifestState | None = Non
     )
 
 
-def _check_shellcheck(root: Path, files: Sequence[Path], *, state: _ManifestState | None = None) -> Iterator[Finding]:
+def _check_shellcheck(root: Path, files: Sequence[Path], *, state: _ManifestState | None) -> Iterator[Finding]:
     adopted = _adopted_manifest(root, state)
     if adopted is None or "shellcheck" not in adopted.configs:
         return
@@ -591,9 +599,7 @@ def _check_shellcheck(root: Path, files: Sequence[Path], *, state: _ManifestStat
     )
 
 
-def _adoption_health_files(
-    root: Path, selected: Sequence[Path], *, state: _ManifestState | None = None
-) -> tuple[Path, ...]:
+def _adoption_health_files(root: Path, selected: Sequence[Path], *, state: _ManifestState | None) -> tuple[Path, ...]:
     candidates = [
         *(path if path.is_absolute() else root / path for path in selected),
         manifest.manifest_path(root),
@@ -651,7 +657,7 @@ def _scannable_subdirs(directory: Path) -> Iterator[Path]:
             yield Path(entry.path)
 
 
-def _check_hook_manager(root: Path, *, state: _ManifestState | None = None) -> Iterator[Finding]:
+def _check_hook_manager(root: Path, *, state: _ManifestState | None) -> Iterator[Finding]:
     adopted = _adopted_manifest(root, state)
     if adopted is None or adopted.hook_manager == "none":
         return
@@ -717,8 +723,8 @@ def _check_precommit_hooks(
     installed: frozenset[str],
     commit_message_installed: frozenset[str],
     *,
-    in_worktree: bool | None = None,
-    hook_state: hooks.HookConfigSnapshot | None = None,
+    in_worktree: bool | None,
+    hook_state: hooks.HookConfigSnapshot | None,
 ) -> Iterator[Finding]:
     worktree = _git_worktree(root) if in_worktree is None else in_worktree
     runs_staged = hooks.precommit_runs_staged_check(root) if hook_state is None else hook_state.precommit_runs_staged
@@ -780,8 +786,8 @@ def _check_lefthook_hooks(
     installed: frozenset[str],
     commit_message_installed: frozenset[str],
     *,
-    in_worktree: bool | None = None,
-    hook_state: hooks.HookConfigSnapshot | None = None,
+    in_worktree: bool | None,
+    hook_state: hooks.HookConfigSnapshot | None,
 ) -> Iterator[Finding]:
     worktree = _git_worktree(root) if in_worktree is None else in_worktree
     path = hooks.lefthook_config(root) if hook_state is None else hook_state.lefthook_path
@@ -1017,7 +1023,7 @@ def _git_hooks_dir(root: Path) -> Path | None:
     return hooks_path if hooks_path.is_absolute() else root / hooks_path
 
 
-def _has_adopted_typescript(root: Path, *, state: _ManifestState | None = None) -> bool:
+def _has_adopted_typescript(root: Path, *, state: _ManifestState | None) -> bool:
     adopted = _adopted_manifest(root, state)
     return adopted is not None and not set(manifest.TYPESCRIPT_CONFIGS).isdisjoint(adopted.configs)
 
@@ -1095,7 +1101,7 @@ def retired_rule_counts(
     }
 
 
-def _configured_rule_reference_files(root: Path, *, state: _ManifestState | None = None) -> frozenset[Path]:
+def _configured_rule_reference_files(root: Path, *, state: _ManifestState | None) -> frozenset[Path]:
     paths = {(root / name).resolve() for name in _STANDARD_BASELINE_NAMES}
     paths.add(manifest.manifest_path(root).resolve())
     adopted = _adopted_manifest(root, state)
@@ -1104,7 +1110,7 @@ def _configured_rule_reference_files(root: Path, *, state: _ManifestState | None
     return frozenset(paths)
 
 
-def _reference_text(text: str, *, configured: bool = False) -> str:
+def _reference_text(text: str, *, configured: bool) -> str:
     if _IGNORE_RETIRED_RULE_REFERENCES in text:
         return ""
     if configured:
@@ -1320,7 +1326,7 @@ def _ruff_extend_reaches_canonical(root: Path, source: Path, extended: str) -> b
         value = next_value
 
 
-def _check_manifest(root: Path, *, state: _ManifestState | None = None) -> Iterator[Finding]:
+def _check_manifest(root: Path, *, state: _ManifestState | None) -> Iterator[Finding]:
     loaded = _load_manifest_state(root) if state is None else state
     if loaded.error is not None:
         yield Finding(
@@ -1457,7 +1463,7 @@ def _check_preapproved_plugin_pins(
             )
 
 
-def _check_legacy_in_project_launcher(root: Path, *, state: _ManifestState | None = None) -> Iterator[Finding]:
+def _check_legacy_in_project_launcher(root: Path, *, state: _ManifestState | None) -> Iterator[Finding]:
     if (adopted := _adopted_manifest(root, state)) is None:
         return
     python_root = _manifest_destination(root, adopted.python_dest)
@@ -1572,7 +1578,7 @@ def rewrite_version_pins(
 
 
 def _rewrite_age_gate_preapprovals(
-    text: str, approvals: Mapping[str, str], *, retained_approvals: Collection[str] = ()
+    text: str, approvals: Mapping[str, str], *, retained_approvals: Collection[str]
 ) -> AgeGateRewrite:
     managed = frozenset(approvals)
     current_approvals = frozenset(f"{name}@{version}" for name, version in approvals.items())
@@ -1922,9 +1928,7 @@ def _is_object_table(value: object) -> TypeGuard[dict[str, object]]:
     return is_object_mapping(value) and all(isinstance(key, str) for key in value)
 
 
-def _check_adoption_wiring(
-    root: Path, files: Sequence[Path], *, state: _ManifestState | None = None
-) -> Iterator[Finding]:
+def _check_adoption_wiring(root: Path, files: Sequence[Path], *, state: _ManifestState | None) -> Iterator[Finding]:
     if (adopted := _adopted_manifest(root, state)) is None:
         yield from check_pyright_deprecated(root, files)
         return
@@ -2405,7 +2409,7 @@ def _check_companion_configs(
             )
 
 
-def _check_ci_gate(root: Path, *, state: _ManifestState | None = None) -> Iterator[Finding]:
+def _check_ci_gate(root: Path, *, state: _ManifestState | None) -> Iterator[Finding]:
     if _adopted_manifest(root, state) is None:
         return
     workflows = scaffold.standards_check_workflows(root)
@@ -2888,9 +2892,7 @@ def _filesystem_walk(root: Path, *, name_filter: Callable[[str], bool] | None) -
     return tuple(found)
 
 
-def _git_discovered_files(
-    root: Path, output: bytes, *, name_filter: Callable[[str], bool] | None = None
-) -> tuple[Path, ...]:
+def _git_discovered_files(root: Path, output: bytes, *, name_filter: Callable[[str], bool] | None) -> tuple[Path, ...]:
     root_str = str(root)
     root_prefix = root_str if root_str.endswith(os.sep) else f"{root_str}{os.sep}"
     posix_sort = os.sep == "/" and os.path.normcase("A") == "A"

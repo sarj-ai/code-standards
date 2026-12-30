@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING, Never
 
 import pytest
 from sarj_rule_contracts import Severity
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.prefer_semantic_temporal_types import PreferSemanticTemporalTypes
@@ -16,10 +15,6 @@ if TYPE_CHECKING:
 
 
 _HEADER = "from pydantic import BaseModel, Field\nclass Entry(BaseModel):\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferSemanticTemporalTypes, analyze)
 
 
 @pytest.mark.parametrize(
@@ -124,12 +119,25 @@ def test_function_boundaries_exclude_non_temporal_and_fixed_contracts(source: st
     assert PreferSemanticTemporalTypes().check(Path("app/client.py"), source) == []
 
 
+def test_unit_conversions_amounts_and_offsets_are_accepted() -> None:
+    source = """\
+import datetime as dt
+from datetime import timedelta
+
+def duration_ms(value: timedelta) -> int: ...
+def duration_seconds(value: dt.timedelta | None) -> int | None: ...
+def stream_sent_seconds() -> float: ...
+def flush(received_minutes: int, timestamp_ms: int) -> None: ...
+"""
+    assert PreferSemanticTemporalTypes().check(Path("app/clock.py"), source) == []
+
+
 def test_native_record_fields_use_numeric_temporal_types() -> None:
     source = """\
 import typing as t
 from typing_extensions import TypedDict as Record
 
-class Timings(Record, total=False):
+class LoggedTimings(Record, total=False):
     delay_seconds: t.NotRequired[int]
     queued_at: str
 
@@ -138,15 +146,15 @@ class Measurement(t.NamedTuple):
     started_at: float
 """
     findings = PreferSemanticTemporalTypes().check(Path("app/models.py"), source)
-    assert [finding.line for finding in findings] == [5, 9]
+    assert [finding.line for finding in findings] == [9]
 
 
 @pytest.mark.parametrize(
     "source",
     [
-        "from another import TypedDict\nclass Timings(TypedDict):\n    duration_ms: float\n",
+        "from another import NamedTuple\nclass Timings(NamedTuple):\n    duration_ms: float\n",
         "from typing import NamedTuple\nNamedTuple = object\nclass Timings(NamedTuple):\n    duration_ms: float\n",
-        "import typing as t\nt.TypedDict = object\nclass Timings(t.TypedDict):\n    duration_ms: float\n",
+        "import typing as t\nt.NamedTuple = object\nclass Timings(t.NamedTuple):\n    duration_ms: float\n",
     ],
 )
 def test_record_fields_require_proven_native_bases(source: str) -> None:
@@ -349,3 +357,272 @@ def build() -> type:
         (8, Severity.WARNING),
         (14, Severity.ERROR),
     ]
+
+
+@pytest.mark.parametrize(
+    ("annotation", "reported"),
+    [
+        ("NonNegativeInt", True),
+        ("pydantic.PositiveFloat | None", True),
+        ("Annotated[FiniteFloat, Field(gt=0)] | None", True),
+        ("Optional[NonNegativeInt]", True),
+        ("Sequence[NonNegativeInt]", False),
+        ("PositiveInt", False),
+    ],
+)
+def test_pydantic_numbers_are_reported_as_warnings(annotation: str, reported: bool) -> None:
+    source = f"""\
+from collections.abc import Sequence
+from typing import Annotated, Optional
+
+import pydantic
+from pydantic import BaseModel, Field, FiniteFloat, NonNegativeInt
+
+from another import PositiveInt
+
+class Policy(BaseModel):
+    timeout_ms: {annotation}
+
+def wait(timeout_ms: {annotation}) -> None: ...
+"""
+    findings = PreferSemanticTemporalTypes().check(Path("app/models.py"), source)
+    expected = [(10, Severity.WARNING), (12, Severity.WARNING)] if reported else []
+    assert sorted((finding.line, finding.severity) for finding in findings) == expected
+
+
+def _constant_lines(source: str, path: str = "app/client.py") -> list[int]:
+    findings = PreferSemanticTemporalTypes().check(Path(path), source)
+    assert all(finding.severity is Severity.WARNING for finding in findings)
+    return [finding.line for finding in findings]
+
+
+def test_constant_without_a_unit_is_a_warning(subtests: pytest.Subtests) -> None:
+    for constant in (
+        "_PREVIEW_TTL = 90",
+        "REQUEST_TIMEOUT: Final = 5.0",
+        "REQUEST_TIMEOUT: typing.Final[float] = 5.0",
+        "REQUEST_TIMEOUT: int = 5",
+        "TIMEOUT = 0.5",
+        "EXPORT_DEADLINE = 45.0",
+        "RETRY_DELAY = 2",
+        "RETRY_DELAYS: tuple[float, ...] = (0.3, 0.9)",
+        "_PRINT_BACKOFF_DELAYS = (3, 9)",
+        "SPOOL_RETRY_BACKOFF: Final[typing.Tuple[int, float]] = (3, 9.5)",
+        "RETRY_BACKOFF = (3, 0)",
+        "BACKOFF_DELAYS: tuple[float] = (0.3,)",
+        "RETRY_DELAYS = (3, 9)  # type: tuple[int, ...]",
+        "RETRY_DELAYS = (3, 9)  # type: ignore",
+        "ÉTÉ_RETRY_BACKOFF = (3, 9)",
+        "_FADE_DURATION = 0.25",
+        "REFRESH_COOLDOWN = 10",
+        "DRAIN_GRACE = 30.0",
+        "_INBOX_POLL_INTERVAL = 4.0",
+        "LOGIN_ATTEMPT_TIMEOUT = 12.0",
+        "RELOAD_TIMEOUT = 30  # the longest reload in room 7b",
+        "SCREEN_TIMEOUT = 20  # limits how long the lamp stays on",
+    ):
+        with subtests.test(constant=constant):
+            assert _constant_lines(f"import typing\nfrom typing import Final\n{constant}\n") == [3]
+
+
+def test_constant_message_names_both_answers() -> None:
+    [finding] = PreferSemanticTemporalTypes().check(Path("app/client.py"), "_PREVIEW_TTL = 90\n")
+    assert (finding.line, finding.col) == (1, 1)
+    assert finding.message == (
+        "`_PREVIEW_TTL` does not say its unit. Use a timedelta, or name its unit, for example `_PREVIEW_TTL_SECONDS`."
+    )
+
+
+def test_delay_tuple_advice_does_not_guess_a_unit() -> None:
+    source = "class Printer:\n    _INK_RETRY_DELAYS = (0, 3, 9)\n"
+    [finding] = PreferSemanticTemporalTypes().check(Path("app/printer.py"), source)
+    assert (finding.line, finding.col, finding.severity) == (2, 5, Severity.WARNING)
+    assert finding.message == (
+        "`_INK_RETRY_DELAYS` does not say the delays' unit. Name the unit or use a tuple of timedelta values."
+    )
+
+
+def test_other_tuples_and_documented_schedules_are_skipped(subtests: pytest.Subtests) -> None:
+    for constant in (
+        "RETRY_DELAYS_MS = (3, 9)",
+        "MS_RETRY_DELAYS = (3, 9)",
+        "MSEC_RETRY_DELAYS = (3, 9)",
+        "NSEC_RETRY_BACKOFF = (3, 9)",
+        "STEPS_RETRY_BACKOFF = (3, 9)",
+        "PRINT_DELAYS = (3, 9)",
+        "PRERETRY_DELAYS = (3, 9)",
+        "retry_delays = (3, 9)",
+        "RETRY_DELAYS = (3,",
+        "RETRY_DELAYS = ()",
+        "RETRY_DELAYS = (0, 0)",
+        "RETRY_DELAYS = (3, -1)",
+        "RETRY_DELAYS = (3, True)",
+        "RETRY_DELAYS = (3, '9s')",
+        "RETRY_DELAYS = (3, 0x9)",
+        "ÉTÉ_RETRY_BACKOFF = (3, 0x9)",
+        "RETRY_DELAYS = (3,\n    0X9)",
+        "RETRY_DELAYS = (3, 3 * 3)",
+        "RETRY_DELAYS = [3, 9]",
+        "RETRY_DELAYS = OTHER = (3, 9)",
+        "RETRY_DELAYS: tuple[int, Seconds] = (3, 9)",
+        "RETRY_DELAYS: tuple[Seconds] = (3,)",
+        "RETRY_DELAYS: tuple[Microseconds.int, ...] = (3, 9)",
+        "RETRY_DELAYS: Final[tuple[Seconds, ...]] = (3, 9)",
+        "RETRY_DELAYS = (3, 9)  # seconds",
+        "RETRY_DELAYS = (3, 9)  # type: tuple[PrinterSeconds, ...]",
+        "RETRY_DELAYS = (3, 9)  # ns",
+        "RETRY_DELAYS = (3, 9)  # usec",
+        "RETRY_DELAYS = (3, 9)  # nsec",
+        "RETRY_BACKOFF = (3, 9)  # Multipliers of the spooler's pause.",
+        "# In seconds.\nRETRY_DELAYS = (3, 9)",
+        "RETRY_DELAYS = (3, 9)\n'Pause in seconds.'",
+        "RETRY_DELAYS = (3, 9)  # sarj-noqa: SARJ573 -- the printer driver fixes the name",
+    ):
+        with subtests.test(constant=constant):
+            assert _constant_lines(f"{constant}\n") == []
+
+
+@pytest.mark.parametrize(
+    "constant",
+    [
+        "CACHE_TTL = timedelta(minutes=5)",
+        "REQUEST_TIMEOUT_SECONDS = 5.0",
+        "MS_TIMEOUT = 5000",
+        "REQUEST_TIMEOUT: Seconds = 5.0",
+        "REQUEST_TIMEOUT: Final[Seconds] = 5.0",
+        "REQUEST_TIMEOUT = 0",
+        "REQUEST_TIMEOUT = -1",
+        "HAS_TIMEOUT = True",
+        "REQUEST_TIMEOUT = None",
+        "REQUEST_TIMEOUT = '5s'",
+        "REQUEST_TIMEOUT = OTHER_TIMEOUT = 5",
+        "CACHE_TTL = 24 * 60 * 60",
+        "request_timeout = 5",
+        "MAX_AGE = 120",
+        "MAX_WAIT = 150",
+        "PROGRESS_INTERVAL = 500",
+        "TIMEOUT_CODE = 5",
+        "CLIENT_SHARE_OF_TIMEOUT = 0.5",
+        "RETRIES_BEFORE_TIMEOUT = 3",
+        "HEARTBEATS_PER_DEADLINE = 3",
+        "CACHE_TTL = 3600  # 1 hour",
+        "CACHE_TTL = 3600  # kept for 60s",
+        "CACHE_TTL = 3600  # s",
+        "CACHE_TTL = 3600  # bound (s) of a read",
+        "CACHE_TTL = 3600  # msec",
+        "CACHE_TTL = 3600  # µs",
+        "CACHE_TTL = 3600  # microseconds",
+        "SPIN_TIMEOUT = 50  # nanoseconds",
+        "TRIAL_GRACE = 2  # months",
+        "ARCHIVE_TTL = 7\n'How long, in years.'",
+        "NANOSECOND_DELAY = 40",
+        "FADE_DURATION = 16  # frames",
+        "RELOAD_TIMEOUT = (\n    30  # seconds\n)",
+        "CACHE_TTL = 300\n'How long a listing is reused, in seconds.'",
+        "MULTICAST_TTL = 2",
+        "WAIT_TIMEOUT = 0x102",
+        "# How long a listing is reused.\n# In seconds.\n# Longer would show deleted rows.\nCACHE_TTL = 60",
+        "REQUEST_TIMEOUT = 5  # sarj-noqa: SARJ573 -- the client library fixes this name",
+    ],
+)
+def test_constant_with_a_known_unit_or_another_meaning_is_accepted(constant: str) -> None:
+    assert _constant_lines(f"{constant}\n") == []
+
+
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        ("# Seconds.\nREAD_LIMIT = 5\nREAD_TIMEOUT = 5\nWRITE_TIMEOUT: Final = 9\n", []),
+        ("# Seconds.\nREAD_LIMIT = 5\n\nREAD_TIMEOUT = 5\n", [4]),
+        ("# Seconds.\nstart()\nREAD_TIMEOUT = 5\n", [3]),
+        ("CACHE_SIZE = 9  # 60 seconds of calls\nCACHE_TTL = 60\n", [2]),
+        ("start()  # 60 seconds\nCACHE_TTL = 60\n", [2]),
+        ("LIMIT = 'x'\n'Seconds.'\nCACHE_TTL = 60\n", [3]),
+    ],
+)
+def test_a_comment_covers_its_line_or_the_group_below_it(source: str, lines: list[int]) -> None:
+    assert _constant_lines(source) == lines
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "FAILED = 1\nTIMEOUT = 2\n",
+        "GATEWAY_TIMEOUT = 504\nVERSION_NOT_SUPPORTED = 505\n",
+        "FAILED = 1\n'The run failed.'\nTIMEOUT = 2\n",
+        "EXIT_OK = 0\nEXIT_USAGE = 64\nEXIT_TIMEOUT = 124\n",
+        "EXIT_TIMEOUT = 124\nEXIT_KILLED = 137\nEXIT_STOPPED = 143\n",
+        "READABLE = 1\nTIMEOUT = 4\nHANGUP = 8\n",
+    ],
+)
+def test_codes_in_a_list_are_not_spans(source: str) -> None:
+    assert _constant_lines(source) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        ("RETRY_DELAY = 1\nCONNECT_TIMEOUT = 2\nMAX_ROWS = 9\n", [1, 2]),
+        ("MAX_ROWS = 50\nREQUEST_TIMEOUT = 60\n", [2]),
+        ("MAX_ROWS = 5\nMAX_PAGES = 9\nREQUEST_TIMEOUT = 60\n", [3]),
+        ("MAX_ROWS = 50\nMAX_PAGES = 9\nMAX_TIMEOUT = 60\n", [3]),
+        ("MAX_ROWS = 5\nMAX_PAGES = 9\nMAX_TIMEOUT = 60.0\n", [3]),
+        ("MAX_ROWS = 5\nMAX_LOAD = 9.5\nMAX_TIMEOUT = 60\n", [3]),
+        ("MAX_ROWS = 5\nMAX_DELAY = 9\nMAX_TIMEOUT = 60\n", [2, 3]),
+        ("MAX_ROWS = 5\nMAX_PAGES = 9\nURL = ''\nMAX_TIMEOUT = 60\n", [4]),
+    ],
+)
+def test_limits_beside_a_span_are_not_codes(source: str, lines: list[int]) -> None:
+    assert _constant_lines(source) == lines
+
+
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        ("class Store:\n    TTL = 3600\n", [2]),
+        ("class Printer:\n    RETRY_DELAYS: ClassVar[tuple[int, ...]] = (3, 9)\n", [2]),
+        ("class Printer:\n    RETRY_DELAYS: tuple[int, ...] = (3, 9)\n", []),
+        ("class PrinterConfig:\n    RETRY_DELAYS = (3, 9)\n", []),
+        ("class Store(Remote):\n    TTL: ClassVar[int] = 3600\n", [2]),
+        ("class Store:\n    class Cache:\n        TTL = 3600\n", [3]),
+        ("class Store:\n    TTL: typing.ClassVar[Final[int]] = 3600\n", [2]),
+        ("class Store:\n    TTL: ClassVar[Seconds] = 3600\n", []),
+        ("class Store:\n    TTL: ClassVar = 3600\n", []),
+        ("class Store:\n    TTL: int = 3600\n", []),
+        ("class Store:\n    TTL: Final = 3600\n", []),
+        ("class Store:\n    TTL: Final[int] = 3600\n", []),
+        ("import enum\nclass Reason(enum.IntEnum):\n    TIMEOUT = 5\n", []),
+        ("import enum\nclass Event(enum.IntFlag):\n    TIMEOUT = 4\n", []),
+        ("import enum\nclass Event(enum.Flag):\n    TIMEOUT = 4\n", []),
+        ("class ProductionConfig:\n    CACHE_TIMEOUT = 300\n", []),
+        ("class ProductionSettings:\n    CACHE_TIMEOUT = 300\n", []),
+        ("from enum import Enum\nclass Base(Enum): ...\nclass Reason(Base):\n    TIMEOUT = 5\n", []),
+        ("from django.db import models\nclass Reason(models.IntegerChoices):\n    TIMEOUT = 5\n", []),
+        ("from pydantic.v1 import BaseSettings\nclass Options(BaseSettings):\n    TIMEOUT = 5\n", []),
+        ("def wait():\n    TIMEOUT = 5\n", []),
+    ],
+)
+def test_class_constants_are_not_fields_or_members(source: str, lines: list[int]) -> None:
+    assert _constant_lines(source) == lines
+
+
+@pytest.mark.parametrize(
+    ("path", "lines"),
+    [
+        ("app/settings.py", []),
+        ("app/local_settings.py", []),
+        ("app/settings/base.py", []),
+        ("docs/conf.py", []),
+        ("app/celeryconfig.py", []),
+        ("tests/client.py", []),
+        ("app/test_client.py", []),
+        ("app/settings_page.py", [1]),
+        ("app/config.py", [1]),
+    ],
+)
+def test_constants_named_by_a_framework_or_a_test_are_skipped(path: str, lines: list[int]) -> None:
+    assert _constant_lines("EMAIL_TIMEOUT = 30\n", path) == lines
+
+
+def test_generated_constants_are_skipped() -> None:
+    assert _constant_lines("# Generated by protoc. Do not edit.\nCACHE_TTL = 60\n") == []

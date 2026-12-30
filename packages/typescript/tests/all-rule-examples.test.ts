@@ -113,7 +113,7 @@ it("hoisting the documented refinement preserves acceptance, rejection and trimm
 it("the documented payload validator validates actual response data", async () => {
   const source = focusSource("prefer-schema-for-api-payload", "validated-payload");
   await expect(execute(source, "load(new Response(JSON.stringify({ id: 'user-1' })));", { ...ZOD_GLOBALS, Response })).resolves.toBe("user-1");
-  await expect(execute(source, "load(new Response(JSON.stringify({ id: 1 })));", { ...ZOD_GLOBALS, Response })).rejects.toThrow();
+  await expect(execute(source, "load(new Response(JSON.stringify({ id: 1 })));", { ...ZOD_GLOBALS, Response })).rejects.toThrow(z.ZodError);
 });
 
 it("removing declaration commentary preserves the enum's public values", () => {
@@ -151,4 +151,97 @@ it("the documented never helper makes an added union member a compiler error", (
   const source = focusSource("require-assert-never", "assert-never-default");
   expect(codes(source)).toEqual([]);
   expect(codes(source.replace("'a' | 'b'", "'a' | 'b' | 'c'"))).toContain(2345);
+});
+
+function queryExample() {
+  class QueryClient {}
+  type Selection = { id: string; opening: number } | { id: string; revision: number; readPreview: (id: string) => Promise<string> };
+  let client: QueryClient | undefined;
+  let state: Selection | undefined;
+  let answer: unknown;
+  let read: (() => Promise<unknown>) | undefined;
+  const keys: unknown[] = [];
+  const result = { isPending: true, isFetching: false, isSuccess: false, isError: false, data: undefined };
+  const globals = { result, require(specifier: string) {
+    if (specifier === "react") return {
+      useState(initial: Selection | (() => QueryClient)) {
+        if (typeof initial === "function") return [client ??= initial()];
+        const update = (next: Selection | ((previous: Selection) => Selection)) => {
+          state = typeof next === "function" ? next(state ?? initial) : next;
+        };
+        return [state ??= initial, update];
+      },
+    };
+    if (specifier === "./approval-actions") return { getApproval: () => Promise.resolve(answer) };
+    if (specifier !== "@tanstack/react-query") throw new Error(`Unexpected example dependency: ${specifier}`);
+    return {
+      QueryClient,
+      queryOptions: (options: unknown) => options,
+      useQuery(options: { queryKey: unknown[]; enabled?: boolean; queryFn: () => Promise<unknown> }, owner: unknown) {
+        expect(owner).toBeInstanceOf(QueryClient);
+        expect(owner).toBe(client);
+        expect(options).toMatchObject({
+          gcTime: 0, staleTime: Infinity, retry: false, networkMode: "always",
+          refetchOnReconnect: false, refetchOnWindowFocus: false,
+        });
+        if (options.queryKey[0] === "approval") expect(options.enabled).toBe(keys.length > 0);
+        if (options.enabled) read = options.queryFn;
+        keys.push(options.queryKey);
+        return result;
+      },
+    };
+  } };
+  const check = (reply: unknown) => {
+    if (read === undefined) throw new Error("Missing approval query");
+    answer = reply;
+    return read();
+  };
+  return { globals, keys, check };
+}
+
+it("no-server-data-in-effect isolates replacement readers and leaves retry to the user", () => {
+  const { globals, keys } = queryExample();
+  const source = focusSource("no-server-data-in-effect", "query-loads-the-answer");
+  expect(execute(source, `
+    const first = async () => "first";
+    const second = async () => "second";
+    const show = (readPreview, id = "a") => usePreview({ id, readPreview });
+    show(first);
+    show(first);
+    show(second);
+    Object.assign(result, { isPending: false, isError: true });
+    const failed = show(first);
+    const returned = failed.retry();
+    show(first);
+    show(first, "b");
+    show(first);
+    [failed.text, returned];
+  `, globals)).toEqual(["Unavailable", undefined]);
+  expect(keys).toEqual([0, 0, 1, 2, 3, 4, 5].map((revision) => ["preview", revision === 4 ? "b" : "a", revision]));
+});
+
+it("no-server-data-in-handler checks each opening and requires a positive verdict only for a mandatory check", async () => {
+  const { globals, keys, check } = queryExample();
+  const source = focusSource("no-server-data-in-handler", "query-for-the-selection");
+  expect(execute(source, `
+    const returned = useReview(false).open("a");
+    const pending = useReview(false);
+    pending.open("a");
+    Object.assign(result, { isPending: false, isError: true });
+    const failed = useReview(false);
+    result.data = true;
+    const blocked = useReview(true);
+    failed.open("a");
+    Object.assign(result, { isError: false, isSuccess: true, data: false });
+    const denied = useReview(true);
+    result.data = true;
+    const approved = useReview(true);
+    result.isFetching = true;
+    const refreshing = useReview(true);
+    ({ returned, warning: failed.warning, disabled: [pending, failed, blocked, denied, approved, refreshing].map(view => view.disabled) });
+  `, globals)).toEqual({ returned: undefined, warning: "Check unavailable", disabled: [true, false, true, true, false, true] });
+  expect(keys.slice(1)).toEqual([1, 2, 2, 3, 3, 3].map((opening) => ["approval", "a", opening]));
+  await expect(check({ error: "Unavailable" })).rejects.toThrow("Check unavailable");
+  await expect(check(false)).resolves.toBe(false);
+  await expect(check(true)).resolves.toBe(true);
 });

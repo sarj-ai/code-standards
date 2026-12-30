@@ -1,0 +1,303 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Diagnostic
+from sarj_python_lint.rules.no_copied_time_condition import NoCopiedTimeCondition
+
+
+_DUE = "claimed_at IS NULL OR claimed_at < NOW() - %(lease)s"
+_NEWER = "SELECT 1 FROM job AS newer WHERE newer.order_id = job.order_id AND newer.id > job.id"
+
+
+def _module(*queries: str, driver: str = "import psycopg") -> str:
+    return "\n".join((driver, *(f"QUERY_{index} = {query}" for index, query in enumerate(queries))))
+
+
+def _sql(text: str, condition: str = _DUE) -> str:
+    return f'"""{text.replace("DUE", condition)}"""'
+
+
+def _exists(text: str, subquery: str = _NEWER) -> str:
+    return f'"""{text.replace("NEWER", subquery)}"""'
+
+
+def _check(source: str, path: str = "app/job_store.py") -> list[Diagnostic]:
+    return NoCopiedTimeCondition().check(Path(path), source)
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(NoCopiedTimeCondition, analyze)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(
+            _sql("SELECT id FROM job WHERE DUE"),
+            _sql("UPDATE job SET claimed_at = NOW() WHERE id = %(id)s AND (DUE)"),
+            id="select-and-update",
+        ),
+        pytest.param(
+            _sql("SELECT id FROM job WHERE DUE"),
+            _sql(
+                "SELECT j.id FROM job AS j JOIN team AS t ON t.id = j.team_id WHERE j.claimed_at IS NULL OR j.claimed_at < now() - %(lease)s"
+            ),
+            id="alias-and-case",
+        ),
+        pytest.param(
+            _sql("SELECT expires_at IS NULL OR expires_at < NOW() AS due FROM job"),
+            _sql("DELETE FROM job WHERE expires_at IS NULL OR expires_at < NOW()"),
+            id="select-list-and-delete",
+        ),
+        pytest.param(
+            _sql("SELECT id FROM job WHERE DUE"),
+            _sql(
+                "INSERT INTO job (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET claimed_at = NOW() WHERE job.claimed_at IS NULL OR job.claimed_at < NOW() - %(lease)s"
+            ),
+            id="conflict-update",
+        ),
+        pytest.param(
+            't"SELECT id FROM job WHERE claimed_at IS NULL OR claimed_at < NOW() - {lease}"',
+            't"UPDATE job SET claimed_at = NOW() WHERE claimed_at IS NULL OR claimed_at < NOW() - {lease}"',
+            id="template-strings",
+        ),
+    ],
+)
+def test_reports_a_condition_repeated_in_another_query(first: str, second: str) -> None:
+    diagnostics = _check(_module(first, second))
+
+    assert [(item.line, item.code) for item in diagnostics] == [(3, "SARJ830")]
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        pytest.param("DELETE FROM job WHERE NOT EXISTS (NEWER)", id="same-text"),
+        pytest.param(
+            "SELECT j.id FROM job AS j WHERE NOT EXISTS (SELECT 1 FROM job AS n WHERE n.order_id = j.order_id AND n.id > j.id)",
+            id="other-aliases",
+        ),
+        pytest.param("SELECT EXISTS (NEWER) AS replaced FROM job", id="select-list"),
+    ],
+)
+def test_reports_an_exists_condition_repeated_in_another_query(second: str) -> None:
+    first = _exists("SELECT id FROM job WHERE done_at IS NULL AND NOT EXISTS (NEWER)")
+    diagnostics = _check(_module(first, _exists(second)))
+
+    assert [(item.line, item.code) for item in diagnostics] == [(3, "SARJ830")]
+    assert "an `EXISTS` condition on `job`" in diagnostics[0].message
+
+
+def test_exists_stays_silent_when_it_is_small_different_or_not_certain(subtests: pytest.Subtests) -> None:
+    query = "SELECT id FROM job WHERE EXISTS (NEWER)"
+    member = "SELECT 1 FROM member AS m WHERE m.team_id = job.team_id AND m.user_id = %(user)s AND m.active"
+    pairs = {
+        "only-a-key-link": ("SELECT 1 FROM team AS t WHERE t.id = job.team_id",) * 2,
+        "another-comparison": (_NEWER, _NEWER.replace(">", "<")),
+        "another-parameter": (member, member.replace("%(user)s", "%(owner)s")),
+        "positional-value": (member.replace("%(user)s", "%s"),) * 2,
+        "numbered-value": (member.replace("%(user)s", "$1"),) * 2,
+        "format-field": (member.replace("%(user)s", "{user}"),) * 2,
+        "column-without-a-table": (_NEWER.replace("newer.id", "id"),) * 2,
+        "same-table-twice-inside": (
+            "SELECT 1 FROM job AS a JOIN job AS b ON b.id = a.parent_id WHERE a.order_id = job.order_id",
+            "SELECT 1 FROM job AS a JOIN job AS b ON a.id = b.parent_id WHERE a.order_id = job.order_id",
+        ),
+    }
+    for name, (first, second) in pairs.items():
+        with subtests.test(name):
+            assert _check(_module(_exists(query, first), _exists(query, second))) == []
+    with subtests.test("another-outer-table"):
+        assert (
+            _check(
+                _module(
+                    _exists(query, member),
+                    _exists("SELECT id FROM task AS job WHERE EXISTS (NEWER)", member),
+                )
+            )
+            == []
+        )
+    with subtests.test("table-is-a-cte"):
+        active = "SELECT 1 FROM member AS m, picked WHERE m.team_id = job.team_id AND m.active"
+        first = "WITH picked AS (SELECT id FROM a) SELECT id FROM job WHERE EXISTS (NEWER)"
+        second = first.replace("FROM a", "FROM b")
+        assert _check(_module(_exists(first, active), _exists(second, active))) == []
+
+
+_LOOKUP = "FROM job JOIN team ON team.id = job.team_id WHERE job.id = %(id)s AND team.owner_id = %(owner)s AND job.live"
+_ONE_TABLE = "FROM job WHERE team_id = %(team)s AND kind = %(kind)s AND number = %(number)s AND done_at IS NULL"
+
+
+def _rows(text: str, rows: str = _LOOKUP) -> str:
+    return _sql(text.replace("ROWS", rows))
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(
+            _rows("SELECT 1 ROWS FOR UPDATE OF job"), _rows("SELECT job.name, team.name ROWS"), id="lock-and-read"
+        ),
+        pytest.param(
+            _rows("SELECT job.id ROWS"),
+            _sql(
+                "SELECT j.name FROM job AS j JOIN team AS t ON t.id = j.team_id WHERE j.id = %(id)s AND t.owner_id = %(owner)s AND j.live"
+            ),
+            id="other-aliases",
+        ),
+        pytest.param(
+            _rows("SELECT id ROWS", _ONE_TABLE),
+            _rows(
+                "WITH picked AS (SELECT name ROWS ORDER BY name LIMIT 1) UPDATE team SET name = picked.name FROM picked",
+                _ONE_TABLE,
+            ),
+            id="inside-a-cte",
+        ),
+        pytest.param(
+            _rows("SELECT id ROWS", _ONE_TABLE),
+            _rows("INSERT INTO task (name) SELECT 'x' WHERE NOT EXISTS (SELECT 1 ROWS)", _ONE_TABLE),
+            id="inside-a-query-without-tables",
+        ),
+    ],
+)
+def test_reports_a_row_lookup_repeated_in_another_query(first: str, second: str) -> None:
+    diagnostics = _check(_module(first, second))
+
+    assert [(item.line, item.code) for item in diagnostics] == [(3, "SARJ830")]
+    assert "a lookup of rows in `job`" in diagnostics[0].message
+
+
+def test_row_lookup_stays_silent_when_it_is_small_different_or_not_certain(subtests: pytest.Subtests) -> None:
+    lookups = {
+        "three-conditions": ("FROM job WHERE id = %(id)s AND team_id = %(team)s AND done_at IS NULL",) * 2,
+        "one-more-condition": (_LOOKUP, _LOOKUP.replace("job.live", "job.live AND team.live")),
+        "another-parameter": (_LOOKUP, _LOOKUP.replace("%(owner)s", "%(member)s")),
+        "another-join": (_LOOKUP, _LOOKUP.replace("JOIN", "LEFT JOIN")),
+        "another-table": (_ONE_TABLE, _ONE_TABLE.replace("job", "task")),
+        "positional-value": (_LOOKUP.replace("%(owner)s", "%s"),) * 2,
+        "format-field": (_LOOKUP.replace("%(owner)s", "{owner}"),) * 2,
+        "one-group-of-alternatives": ("FROM job WHERE a = 1 OR b = 2 OR (c = 3 AND d = 4 AND e = 5)",) * 2,
+        "column-without-a-table-in-a-join": (_LOOKUP.replace("job.live", "live"),) * 2,
+        "same-table-twice": (
+            "FROM job AS a JOIN job AS b ON b.id = a.parent_id WHERE a.id = %(id)s AND a.live AND b.live",
+        )
+        * 2,
+    }
+    queries = {
+        "guarded-writes": (
+            "UPDATE job SET done_at = %(now)s WHERE id = %(id)s AND team_id = %(team)s AND live AND done_at IS NULL",
+            "UPDATE job SET failed = TRUE WHERE id = %(id)s AND team_id = %(team)s AND live AND done_at IS NULL",
+        ),
+        "column-an-outer-query-can-own": ("SELECT id ROWS", "SELECT (SELECT name ROWS) FROM team"),
+        "table-is-a-cte": (
+            "WITH job AS (SELECT * FROM a) SELECT id ROWS",
+            "WITH job AS (SELECT * FROM b) SELECT name ROWS",
+        ),
+        "same-query-with-other-spacing": ("SELECT id ROWS", "SELECT id\nROWS"),
+    }
+    for name, (first, second) in lookups.items():
+        with subtests.test(name):
+            assert _check(_module(_rows("SELECT 1 ROWS", first), _rows("SELECT 2 ROWS", second))) == []
+    for name, (first, second) in queries.items():
+        with subtests.test(name):
+            assert _check(_module(_rows(first, _ONE_TABLE), _rows(second, _ONE_TABLE))) == []
+
+
+def test_reports_each_later_query_once() -> None:
+    query = _sql("SELECT id FROM job WHERE DUE")
+
+    assert [item.line for item in _check(_module(query, query, query))] == [3, 4]
+
+
+def test_stays_silent_when_the_condition_is_not_the_same_or_not_certain(subtests: pytest.Subtests) -> None:
+    pairs = {
+        "another-table": (
+            _sql("SELECT id FROM job WHERE DUE"),
+            _sql("SELECT id FROM task WHERE DUE"),
+        ),
+        "another-parameter": (
+            _sql("SELECT id FROM job WHERE DUE"),
+            _sql("SELECT id FROM job WHERE DUE", _DUE.replace("lease", "grace")),
+        ),
+        "another-comparison": (
+            _sql("SELECT id FROM job WHERE DUE"),
+            _sql("SELECT id FROM job WHERE DUE", _DUE.replace("claimed_at <", "claimed_at >")),
+        ),
+        "single-comparison": (
+            _sql("SELECT id FROM job WHERE expires_at > NOW()"),
+            _sql("UPDATE job SET seen = TRUE WHERE expires_at > NOW()"),
+        ),
+        "condition-without-a-clock": (
+            _sql("SELECT id FROM job WHERE team_id = %(team)s AND (kind = 'a' OR kind = 'b')"),
+            _sql("UPDATE job SET seen = NOW() WHERE team_id = %(team)s AND (kind = 'a' OR kind = 'b')"),
+        ),
+        "same-assignment": (
+            _sql("UPDATE job SET seen_at = GREATEST(NOW(), seen_at + INTERVAL '1 second') WHERE id = %(id)s"),
+            _sql("UPDATE job SET seen_at = GREATEST(NOW(), seen_at + INTERVAL '1 second') WHERE team_id = %(team)s"),
+        ),
+        "same-conflict-assignment": (
+            _sql(
+                "INSERT INTO job (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET seen_at = COALESCE(job.seen_at, NOW(), job.made_at)"
+            ),
+            _sql(
+                "INSERT INTO job (id) VALUES (2) ON CONFLICT (id) DO UPDATE SET seen_at = COALESCE(job.seen_at, NOW(), job.made_at)"
+            ),
+        ),
+        "positional-value": (
+            _sql("SELECT id FROM job WHERE claimed_at IS NULL OR claimed_at < NOW() - %s"),
+            _sql("UPDATE job SET seen = TRUE WHERE claimed_at IS NULL OR claimed_at < NOW() - %s"),
+        ),
+        "numbered-value": (
+            _sql("SELECT id FROM job WHERE claimed_at IS NULL OR claimed_at < NOW() - $1"),
+            _sql("UPDATE job SET seen = TRUE WHERE claimed_at IS NULL OR claimed_at < NOW() - $1"),
+        ),
+        "format-field": (
+            _sql("SELECT id FROM job WHERE claimed_at IS NULL OR claimed_at < NOW() - {lease}"),
+            _sql("UPDATE job SET seen = TRUE WHERE claimed_at IS NULL OR claimed_at < NOW() - {lease}"),
+        ),
+        "quoted-f-string-value": (
+            "f\"SELECT id FROM job WHERE claimed_at IS NULL OR claimed_at < NOW() - INTERVAL '{LEASE} s'\"",
+            "f\"SELECT id FROM job WHERE claimed_at IS NULL OR claimed_at < NOW() - INTERVAL '{GRACE} s'\"",
+        ),
+        "shared-fragment": (
+            't"SELECT id FROM job WHERE {_IS_DUE:q}"',
+            't"UPDATE job SET claimed_at = NOW() WHERE {_IS_DUE:q}"',
+        ),
+        "column-of-an-unknown-table": (
+            _sql("SELECT 1 FROM job JOIN team ON team.id = job.team_id WHERE DUE"),
+            _sql("SELECT 2 FROM job JOIN team ON team.id = job.team_id WHERE DUE"),
+        ),
+        "column-of-a-cte": (
+            _sql("WITH job AS (SELECT * FROM a) SELECT id FROM job WHERE DUE"),
+            _sql("WITH job AS (SELECT * FROM b) SELECT id FROM job WHERE DUE"),
+        ),
+        "malformed-sql": (
+            _sql("SELECT id FROM job WHERE DUE"),
+            _sql("not sql ( now()"),
+        ),
+    }
+    for name, (first, second) in pairs.items():
+        with subtests.test(name):
+            assert _check(_module(first, second)) == []
+
+
+def test_repeats_inside_one_query_stay_silent() -> None:
+    query = _sql("SELECT id FROM job WHERE DUE UNION ALL SELECT parent_id FROM job WHERE DUE")
+
+    assert _check(_module(query)) == []
+
+
+def test_tests_and_modules_without_a_postgres_driver_stay_silent() -> None:
+    query = _sql("SELECT id FROM job WHERE DUE")
+
+    assert _check(_module(query, query), "tests/test_job_store.py") == []
+    assert _check(_module(query, query, driver="import sqlite3")) == []
+
+
+def test_suppression_applies() -> None:
+    query = _sql("SELECT id FROM job WHERE DUE")
+
+    assert _check(f"{_module(query, query)}  # sarj-noqa: SARJ830 -- the retry window will change alone\n") == []

@@ -1,18 +1,12 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
 
 
 def _lines(source: str) -> list[int]:
     return [finding.line for finding in NoSysPathMutation().check(Path("service/bootstrap.py"), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoSysPathMutation, analyze)
 
 
 @pytest.mark.parametrize(

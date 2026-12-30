@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from sarj_standards_bootstrap import admission
+from sarj_standards_bootstrap import admission, cli
 from sarj_standards_bootstrap.admission import check_slot
 
 
@@ -147,9 +147,7 @@ def _contended_metadata(
         yield process
 
 
-def test_workspaces_share_the_slot_until_the_exec_replacement_exits(
-    tmp_path: Path, environment: dict[str, str]
-) -> None:
+def test_workspaces_share_the_slot_until_the_check_exits(tmp_path: Path, environment: dict[str, str]) -> None:
     first, second = tmp_path / "first", tmp_path / "second"
     with _launch(first, environment) as one:
         _started(first)
@@ -209,6 +207,19 @@ def test_a_full_queue_says_the_code_was_not_judged(tmp_path: Path, environment: 
     assert "Not checked: the check queue was full, so your code was not judged. Run the same command again." in stderr
     assert "could not execute Standards" not in stderr
     assert not (second / "started").exists()
+    assert "still counts" not in stderr
+
+
+def test_a_full_queue_names_the_last_position_instead_of_the_lock(tmp_path: Path, environment: dict[str, str]) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    with _launch(first, environment):
+        _started(first)
+        with _launch(second, {**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "1.5"}) as two:
+            _, stderr = two.communicate(timeout=10)
+    assert two.returncode == 75, stderr
+    assert "Within an hour, the time it waited still counts." in stderr
+    assert "(waiting for one of 1 shared slot(s); queue position 1)" in stderr
+    assert "metadata lock" not in stderr
 
 
 def _answer_tool_checks(directory: Path, answer: str) -> None:
@@ -264,6 +275,64 @@ def test_any_other_answer_keeps_the_check_in_the_queue(
             _, stderr = two.communicate(timeout=10)
     assert two.returncode == 7
     assert "No such option" not in stderr
+
+
+_IMPATIENT_LAUNCHER = """\
+import functools, sys
+import sarj_standards_bootstrap as bootstrap
+from sarj_standards_bootstrap import cli
+cli.EditedFilesCheck = functools.partial(cli.EditedFilesCheck, interval=0.2, settled=0.5)
+raise SystemExit(bootstrap.main(tuple(sys.argv[1:])))
+"""
+
+
+def _wait_beside_an_unstaged_edit(
+    tmp_path: Path, environment: dict[str, str], *options: str
+) -> subprocess.CompletedProcess[str]:
+    without_hook = {name: value for name, value in environment.items() if not name.startswith("GIT_")}
+    first, second = tmp_path / "first", tmp_path / "second"
+    second.mkdir()
+    (second / ".sarj-standards.toml").write_text('schema = 4\nbundle = "9.8.7"\n', encoding="utf-8")
+    (second / "staged.py").write_text("one\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=second, env=without_hook, check=True)
+    subprocess.run(["git", "add", "staged.py"], cwd=second, env=without_hook, check=True)
+    (second / "staged.py").write_text("two\n", encoding="utf-8")
+    with _launch(first, environment):
+        _started(first)
+        two = subprocess.run(
+            [sys.executable, "-c", _IMPATIENT_LAUNCHER, "check", *options],
+            cwd=second, env=without_hook, capture_output=True, text=True, check=False, timeout=20,
+        )  # fmt: skip
+    assert not (second / "started").exists()
+    assert not list((tmp_path / "state").glob("wait-*"))
+    return two
+
+
+def test_an_unstaged_edit_ends_the_wait_of_a_commit_hook(tmp_path: Path, environment: dict[str, str]) -> None:
+    two = _wait_beside_an_unstaged_edit(tmp_path, environment, "--staged", "--fix", "--trust-repository-code")
+    assert two.returncode == 2, two.stderr
+    assert "your code was not judged: staged.py." in two.stderr
+
+
+def test_an_unstaged_edit_never_ends_the_wait_of_a_machine_reader(tmp_path: Path, environment: dict[str, str]) -> None:
+    impatient = {**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "4"}
+    two = _wait_beside_an_unstaged_edit(tmp_path, impatient, "--staged", "--format", "json")
+    assert two.returncode == 75, two.stderr
+
+
+@pytest.mark.parametrize(
+    ("options", "whole_commit"),
+    [
+        pytest.param(("--staged",), True, id="staged"),
+        pytest.param(("--staged", "--fix", "--trust-repository-code"), True, id="commit-hook"),
+        pytest.param(("--staged", "--format", "json"), False, id="machine-output"),
+        pytest.param(("--staged", "other.py"), False, id="named-file"),
+        pytest.param(("--fix",), False, id="whole-tree"),
+        pytest.param((), False, id="no-option"),
+    ],
+)
+def test_only_a_text_check_of_the_whole_commit_looks_for_edits(options: tuple[str, ...], *, whole_commit: bool) -> None:
+    assert cli.checks_whole_commit(options) is whole_commit
 
 
 def test_a_slow_tool_check_never_delays_a_free_slot(tmp_path: Path, environment: dict[str, str]) -> None:
@@ -525,6 +594,7 @@ def test_metadata_contention_honors_the_admission_deadline(
         assert "within 0.5s" in stderr
         assert "waiting for admission metadata lock" in stderr
         assert stderr.count("Local checks: waiting") <= 1
+        assert ("; last queue position 1)" in stderr) is (stage == "queue-position")
         assert not (tmp_path / "contended/started").exists()
     assert not list((tmp_path / "state").glob("wait-*.lock"))
 
@@ -1018,3 +1088,227 @@ def test_non_linux_disables_fast_hook_and_burst_headroom(
             check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
         ):
             pytest.fail("Non-Linux host must fail closed to regular slots")
+
+
+_REPORTS_ITS_PID = """\
+from pathlib import Path
+import os
+Path('pid.tmp').write_text(str(os.getpid()))
+Path('pid.tmp').rename('pid')
+"""
+
+
+def _check_pid(root: Path) -> int:
+    _appeared(root / "pid")
+    return int((root / "pid").read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def reporting_environment(tmp_path: Path, environment: dict[str, str]) -> dict[str, str]:
+    (tmp_path / "uvx").write_text(f"#!{sys.executable}\n{_REPORTS_ITS_PID}{PROBE}", encoding="utf-8")
+    return environment
+
+
+@pytest.mark.parametrize("name", ["SIGKILL", "SIGTERM", "SIGSEGV"])
+def test_a_killed_check_says_the_code_was_not_judged(
+    tmp_path: Path, reporting_environment: dict[str, str], name: str
+) -> None:
+    number = signal.Signals[name]
+    first, second = tmp_path / "first", tmp_path / "second"
+    with _launch(first, reporting_environment) as process:
+        _started(first)
+        os.kill(_check_pid(first), number)
+        _, stderr = process.communicate(timeout=10)
+        assert process.returncode == 128 + number
+        assert f"Not checked: the check was killed by {name}" in stderr
+        assert "your code was not judged" in stderr
+        assert ("ran out of memory" in stderr) is (name != "SIGSEGV")
+        with _launch(second, reporting_environment):
+            _started(second)
+
+
+@pytest.mark.parametrize("status", [134, 137, 139, 143])
+def test_a_check_that_reports_its_own_kill_is_not_judged_either(
+    tmp_path: Path, environment: dict[str, str], status: int
+) -> None:
+    (tmp_path / "uvx").write_text(f"#!/bin/sh\nexit {status}\n", encoding="utf-8")
+    with _launch(tmp_path / "work", environment) as process:
+        _, stderr = process.communicate(timeout=10)
+
+    assert process.returncode == status
+    assert "Not checked" in stderr
+
+
+@pytest.mark.parametrize("status", [0, 1, 2])
+def test_a_finished_check_keeps_its_own_answer(tmp_path: Path, environment: dict[str, str], status: int) -> None:
+    (tmp_path / "uvx").write_text(f"#!/bin/sh\necho finding\nexit {status}\n", encoding="utf-8")
+    with _launch(tmp_path / "work", environment) as process:
+        stdout, stderr = process.communicate(timeout=10)
+
+    assert (process.returncode, stdout, stderr) == (status, "finding\n", "")
+
+
+def test_a_caller_that_ignores_child_exits_still_gets_the_real_answer(
+    tmp_path: Path, environment: dict[str, str]
+) -> None:
+    (tmp_path / "uvx").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / ".sarj-standards.toml").write_text('schema = 4\nbundle = "9.8.7"\n', encoding="utf-8")
+    launcher = (
+        "import signal; signal.signal(signal.SIGCHLD, signal.SIG_IGN); "
+        "import sarj_standards_bootstrap as b; raise SystemExit(b.main(('check',)))"
+    )
+    completed = subprocess.run([sys.executable, "-c", launcher], cwd=root, env=environment, check=False)
+
+    assert completed.returncode == 1
+
+
+@pytest.mark.parametrize("name", ["SIGHUP", "SIGQUIT", "SIGTERM"])
+def test_stopping_the_launcher_stops_the_check(
+    tmp_path: Path, reporting_environment: dict[str, str], name: str
+) -> None:
+    number = signal.Signals[name]
+    root = tmp_path / "work"
+    with _launch(root, reporting_environment) as process:
+        _started(root)
+        check = _check_pid(root)
+        process.send_signal(number)
+        _, stderr = process.communicate(timeout=10)
+
+    assert process.returncode == -number
+    assert "Not checked" not in stderr
+    with pytest.raises(ProcessLookupError):
+        os.kill(check, 0)
+
+
+def test_an_interrupted_launcher_interrupts_the_check(tmp_path: Path, reporting_environment: dict[str, str]) -> None:
+    root = tmp_path / "work"
+    with _launch(root, {**reporting_environment, "PYTHONUNBUFFERED": "1"}) as process:
+        _started(root)
+        check = _check_pid(root)
+        process.send_signal(signal.SIGINT)
+        _, stderr = process.communicate(timeout=10)
+
+    assert process.returncode in {-signal.SIGINT, 130}
+    assert "Not checked" not in stderr
+    with pytest.raises(ProcessLookupError):
+        os.kill(check, 0)
+
+
+_PRINTS_A_LONG_TRACEBACK = """\
+import sys
+def report(*_):
+    sys.stderr.write('x' * 5000)
+sys.excepthook = report
+"""
+
+
+def _read_until_closed(terminal: int, *, deadline: float) -> bytes:
+    output = bytearray()
+    while select.select([terminal], [], [], max(0, deadline - time.monotonic()))[0]:
+        try:
+            part = os.read(terminal, 4096)
+        except OSError:
+            break
+        if not part:
+            break
+        output += part
+    return bytes(output)
+
+
+def test_an_interrupt_in_a_terminal_reaches_the_check(tmp_path: Path, environment: dict[str, str]) -> None:
+    import pty  # ruff: ignore[import-outside-top-level] -- POSIX terminal only.
+
+    (tmp_path / "uvx").write_text(
+        f"#!{sys.executable}\n{_REPORTS_ITS_PID}{_PRINTS_A_LONG_TRACEBACK}{PROBE}", encoding="utf-8"
+    )
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / ".sarj-standards.toml").write_text('schema = 4\nbundle = "9.8.7"\n', encoding="utf-8")
+    launcher = (
+        f"import os; os.chdir({str(root)!r}); "
+        "import sarj_standards_bootstrap as b; raise SystemExit(b.main(('check',)))"
+    )
+    pid, terminal = pty.fork()
+    if pid == 0:
+        os.execve(  # ruff: ignore[start-process-with-no-shell] -- the forked child owns the terminal; fixed argv.
+            sys.executable, [sys.executable, "-c", launcher], environment
+        )
+    _started(root)
+    os.kill(pid, signal.SIGINT)
+    deadline = time.monotonic() + 10
+    output = _read_until_closed(terminal, deadline=deadline)
+    while (ended := os.waitpid(pid, os.WNOHANG)) == (0, 0) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    (root / "release").touch()
+    os.close(terminal)
+
+    assert ended[0] == pid
+    assert output.count(b"x") == 5000
+    assert os.waitstatus_to_exitcode(ended[1]) in {-signal.SIGINT, 130}
+    with pytest.raises(ProcessLookupError):
+        os.kill(_check_pid(root), 0)
+
+
+_COUNTS_INTERRUPTS = """\
+from pathlib import Path
+import signal, sys, time
+if '--tools-only' in sys.argv:
+    raise SystemExit(2)
+seen = []
+signal.signal(signal.SIGINT, lambda *_: seen.append(1))
+Path('started').touch()
+while not seen:
+    time.sleep(0.01)
+time.sleep(1)
+raise SystemExit(len(seen))
+"""
+
+
+def test_an_interrupt_of_the_whole_group_reaches_the_check_once(tmp_path: Path, environment: dict[str, str]) -> None:
+    (tmp_path / "uvx").write_text(f"#!{sys.executable}\n{_COUNTS_INTERRUPTS}", encoding="utf-8")
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / ".sarj-standards.toml").write_text('schema = 4\nbundle = "9.8.7"\n', encoding="utf-8")
+    launcher = "import sarj_standards_bootstrap as b; raise SystemExit(b.main(('check',)))"
+    with subprocess.Popen([sys.executable, "-c", launcher], cwd=root, env=environment, process_group=0) as process:
+        _started(root)
+        os.killpg(process.pid, signal.SIGINT)
+        status = process.wait(timeout=10)
+
+    assert status == 1
+
+
+_IGNORES_INTERRUPTS = """\
+from pathlib import Path
+import signal, sys, time
+if '--tools-only' in sys.argv:
+    raise SystemExit(2)
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+Path('started').touch()
+time.sleep(6)
+"""
+
+
+def test_the_time_limit_of_the_caller_still_stops_the_check(tmp_path: Path, environment: dict[str, str]) -> None:
+    (tmp_path / "uvx").write_text(f"#!{sys.executable}\n{_REPORTS_ITS_PID}{_IGNORES_INTERRUPTS}", encoding="utf-8")
+    root = tmp_path / "work"
+    with _launch(root, environment) as process:
+        _started(root)
+        check = _check_pid(root)
+        process.send_signal(signal.SIGALRM)
+        _, stderr = process.communicate(timeout=4)
+
+    assert process.returncode == -signal.SIGALRM
+    assert "Not checked" not in stderr
+    with pytest.raises(ProcessLookupError):
+        os.kill(check, 0)
+
+
+def test_the_check_starts_with_the_signal_settings_of_the_launcher(tmp_path: Path, environment: dict[str, str]) -> None:
+    (tmp_path / "uvx").write_text("#!/bin/sh\nkill -PIPE $$\nexit 5\n", encoding="utf-8")
+    with _launch(tmp_path / "work", environment) as process:
+        _, stderr = process.communicate(timeout=10)
+
+    assert (process.returncode, stderr) == (5, "")

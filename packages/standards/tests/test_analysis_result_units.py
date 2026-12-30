@@ -160,6 +160,90 @@ def test_terraform_inputs_cover_every_reachable_file(tmp_path: Path, changed: st
     assert project_inputs(tmp_path, project) != before
 
 
+def _linked_terraform_project(root: Path) -> Path:
+    project = root / "iac" / "stack"
+    _write(root, "shared/common.tf", 'variable "a" {\n  type = string\n}\n')
+    _write(root, "shared/lock.hcl", "# lock\n")
+    _write(root, "shared/module/main.tf", 'output "b" {\n  value = 1\n}\n')
+    _write(root, "shared/templates/c.tftpl", '${file("${path.module}/nested.txt")}\n')
+    _write(root, "iac/stack/nested.txt", "nested\n")
+    _write(root, "cache/provider/binary", "provider\n")
+    _write(root, "mocks/data.tfmock.hcl", "# mock\n")
+    _write(root, "iac/stack/named_mocks/data.tfmock.hcl", "# mock\n")
+    _write(root, "iac/stack/testing/setup/main.tf", "# setup\n")
+    _write(
+        root,
+        "iac/stack/main.tf",
+        'module "linked" { source = "./module" }\n'
+        'output "d" {\n  value = templatefile("${path.module}/files/${var.a}.tftpl", {})\n}\n',
+    )
+    _write(
+        root,
+        "iac/stack/tests/plan.tftest.hcl",
+        'mock_provider "google" { source = "../../mocks" }\n'
+        'mock_provider "random" { source = "named_mocks" }\n'
+        'run "setup" {\n  module {\n    source = "./testing/setup"\n  }\n}\n',
+    )
+    for link, target in (
+        ("common.tf", "../../shared/common.tf"),
+        (".terraform.lock.hcl", "../../shared/lock.hcl"),
+        ("module", "../../shared/module"),
+        ("files/linked", "../../../shared/templates"),
+        (".terraform/providers/google", "../../../../cache/provider"),
+    ):
+        path = project / link
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.symlink_to(target)
+    return project
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "shared/common.tf",
+        "shared/lock.hcl",
+        "shared/module/main.tf",
+        "shared/templates/c.tftpl",
+        "iac/stack/nested.txt",
+        "cache/provider/binary",
+        "iac/stack/tests/plan.tftest.hcl",
+        "iac/stack/tests/added.tftest.hcl",
+        "iac/stack/testing/setup/main.tf",
+        "mocks/data.tfmock.hcl",
+        "iac/stack/named_mocks/data.tfmock.hcl",
+    ],
+)
+def test_terraform_inputs_cover_links_and_test_files(tmp_path: Path, changed: str) -> None:
+    project = _linked_terraform_project(tmp_path)
+    before = project_inputs(tmp_path, project)
+
+    _write(tmp_path, changed, "# changed content\n")
+
+    assert project_inputs(tmp_path, project) != before
+
+
+def test_terraform_inputs_stay_known_beside_broken_links_and_unread_files(tmp_path: Path) -> None:
+    project = _linked_terraform_project(tmp_path)
+    (project / ".terraform/providers/gone").symlink_to("missing")
+    _write(tmp_path, "iac/stack/notes.tf", '# old source = "../../../outside"\n')
+    before = project_inputs(tmp_path, project)
+
+    _write(tmp_path, "iac/stack/tests/README.md", "how to test\n")
+    _write(tmp_path, "iac/stack/tests/helper.tf", 'output "a" {\n  value = file(var.path)\n}\n')
+
+    assert project_inputs(tmp_path, project) == before
+
+
+def test_terraform_inputs_end_at_a_link_to_a_parent_directory(tmp_path: Path) -> None:
+    project = _linked_terraform_project(tmp_path)
+    (tmp_path / "shared/templates/loop").symlink_to("..")
+    before = project_inputs(tmp_path, project)
+
+    _write(tmp_path, "shared/templates/c.tftpl", "changed\n")
+
+    assert project_inputs(tmp_path, project) != before
+
+
 def test_terraform_inputs_ignore_unreachable_files(tmp_path: Path) -> None:
     project = _terraform_project(tmp_path)
     before = project_inputs(tmp_path, project)

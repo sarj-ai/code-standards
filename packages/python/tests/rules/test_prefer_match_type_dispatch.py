@@ -36,6 +36,77 @@ def _check(source: str, path: str = "python/app/parser.py") -> list[Diagnostic]:
     ]
 
 
+def _three_arm_parse(
+    *,
+    prefix: str = "",
+    params: str = "value: object",
+    types: tuple[str, ...] = ("str", "bytes", "dict"),
+    bodies: tuple[str, ...] = ("return text(value)", "return binary(value)", "return mapping(value)"),
+    local_prefix: str = "",
+    tail: str = "    return None\n",
+) -> str:
+    return (
+        f"{prefix}def parse({params}):\n"
+        f"{local_prefix}"
+        f"    if isinstance(value, {types[0]}):\n        {bodies[0]}\n"
+        f"    elif isinstance(value, {types[1]}):\n        {bodies[1]}\n"
+        f"    elif isinstance(value, {types[2]}):\n        {bodies[2]}\n"
+        f"{tail}"
+    )
+
+
+def _text_binary_mapping(
+    declaration: str,
+    *,
+    params: str = "value: object",
+    results: tuple[str, ...] = ('return "text"', 'return "binary"', 'return "mapping"'),
+) -> str:
+    return _three_arm_parse(
+        prefix=f"{declaration}\nclass Binary: ...\nclass Mapping: ...\n",
+        params=params,
+        types=("Text", "Binary", "Mapping"),
+        bodies=results,
+    )
+
+
+def _ast_projection(
+    *,
+    imports: str = "import ast",
+    sig: str = "node: ast.expr",
+    first: tuple[str, ...] = ("ast.Name", "node.id"),
+    second: tuple[str, ...] = ("ast.Attribute", "node.attr"),
+    fallback: str = "return None",
+) -> str:
+    return (
+        f"{imports}\n\ndef dotted_tail({sig}) -> str | None:\n"
+        f"    if isinstance(node, {first[0]}):\n        return {first[1]}\n"
+        f"    if isinstance(node, {second[0]}):\n        return {second[1]}\n"
+        f"    {fallback}\n"
+    )
+
+
+def _normalize_two_arm(
+    preamble: str,
+    first: str,
+    second: str,
+    *,
+    first_result: str = "'first'",
+    second_result: str = "'second'",
+) -> str:
+    return (
+        f"{preamble}\ndef normalize(value):\n"
+        f"    if isinstance(value, {first}): return {first_result}\n"
+        f"    elif isinstance(value, {second}): return {second_result}\n"
+        "    return 'other'\n"
+    )
+
+
+def _write_pyproject(tmp_path: Path, minimum: str, name: str = "fixture") -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        f'[project]\nname = "{name}"\nversion = "0.0.0"\nrequires-python = ">={minimum}"\n'
+    )
+
+
 _MIXED_PROBLEM = RuleProblem(
     key=problem_key("mixed-type-dispatch"),
     summary="A terminating type-check prefix and a two-arm if/elif tail repeat the same dispatch subject.",
@@ -317,18 +388,7 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
 
 
 def test_flags_three_branch_isinstance_ladder_as_error() -> None:
-    source = """
-def parse(value: object):
-    if isinstance(value, str):
-        return text(value)
-    elif isinstance(value, bytes):
-        return binary(value)
-    elif isinstance(value, dict):
-        return mapping(value)
-    return None
-"""
-
-    diagnostics = _check(source)
+    diagnostics = _check(_three_arm_parse())
 
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ080"
@@ -362,16 +422,9 @@ def test_flags_two_arm_ast_name_or_attribute_projection(
     second_type: str,
     second_field: str,
 ) -> None:
-    source = f"""
-import ast
-
-def dotted_tail(node: ast.expr) -> str | None:
-    if isinstance(node, ast.{first_type}):
-        return node.{first_field}
-    if isinstance(node, ast.{second_type}):
-        return node.{second_field}
-    return None
-"""
+    source = _ast_projection(
+        first=(f"ast.{first_type}", f"node.{first_field}"), second=(f"ast.{second_type}", f"node.{second_field}")
+    )
 
     diagnostics = _check(source)
 
@@ -381,16 +434,12 @@ def dotted_tail(node: ast.expr) -> str | None:
 
 
 def test_flags_two_arm_ast_projection_with_direct_imports() -> None:
-    source = """
-from ast import Attribute, Name, expr
-
-def dotted_tail(node: expr) -> str | None:
-    if isinstance(node, Name):
-        return node.id
-    if isinstance(node, Attribute):
-        return node.attr
-    return None
-"""
+    source = _ast_projection(
+        imports="from ast import Attribute, Name, expr",
+        sig="node: expr",
+        first=("Name", "node.id"),
+        second=("Attribute", "node.attr"),
+    )
     assert len(_check(source)) == 1
 
 
@@ -411,16 +460,9 @@ def test_flags_two_arm_ast_projection_with_import_aliases(
     name_type: str,
     attribute_type: str,
 ) -> None:
-    source = f"""
-{imports}
-
-def dotted_tail(node) -> str | None:
-    if isinstance(node, {name_type}):
-        return node.id
-    if isinstance(node, {attribute_type}):
-        return node.attr
-    return None
-"""
+    source = _ast_projection(
+        imports=imports, sig="node", first=(name_type, "node.id"), second=(attribute_type, "node.attr")
+    )
 
     diagnostics = _check(source)
 
@@ -429,18 +471,7 @@ def dotted_tail(node) -> str | None:
 
 
 def test_flags_two_arm_ast_projection_with_bare_return_fallback() -> None:
-    source = """
-import ast
-
-def dotted_tail(node: ast.expr) -> str | None:
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        return node.attr
-    return
-"""
-
-    assert len(_check(source)) == 1
+    assert len(_check(_ast_projection(fallback="return"))) == 1
 
 
 @pytest.mark.parametrize(
@@ -483,41 +514,25 @@ def parse(value):
     ("source", "path"),
     [
         (
-            """# Generated by a parser generator. Do not edit.
-import ast
-
-def dotted_tail(node):
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        return node.attr
-    return None
-""",
+            _ast_projection(imports="# Generated by a parser generator. Do not edit.\nimport ast", sig="node"),
             "python/app/generated_parser.py",
         ),
         (
-            """import ast as syntax
-
-def dotted_tail(syntax, node):
-    if isinstance(node, syntax.Name):
-        return node.id
-    if isinstance(node, syntax.Attribute):
-        return node.attr
-    return None
-""",
+            _ast_projection(
+                imports="import ast as syntax",
+                sig="syntax, node",
+                first=("syntax.Name", "node.id"),
+                second=("syntax.Attribute", "node.attr"),
+            ),
             "python/app/parser.py",
         ),
         (
-            """from ast import Attribute as AstAttribute, Name as AstName
-AstName = custom_name_type
-
-def dotted_tail(node):
-    if isinstance(node, AstName):
-        return node.id
-    if isinstance(node, AstAttribute):
-        return node.attr
-    return None
-""",
+            _ast_projection(
+                imports="from ast import Attribute as AstAttribute, Name as AstName\nAstName = custom_name_type",
+                sig="node",
+                first=("AstName", "node.id"),
+                second=("AstAttribute", "node.attr"),
+            ),
             "python/app/parser.py",
         ),
     ],
@@ -783,22 +798,16 @@ def parse(value: object):
 
 
 def test_flags_unshadowed_module_local_classes() -> None:
-    source = """
-class Text: ...
-class Binary: ...
-class Mapping: ...
-
-def parse(value: object):
-    if isinstance(value, Text):
-        return text(value)
-    elif isinstance(value, Binary):
-        return binary(value)
-    elif isinstance(value, Mapping):
-        return mapping(value)
-    return None
-"""
-
-    assert len(_check(source)) == 1
+    assert (
+        len(
+            _check(
+                _text_binary_mapping(
+                    "class Text: ...", results=("return text(value)", "return binary(value)", "return mapping(value)")
+                )
+            )
+        )
+        == 1
+    )
 
 
 _INHERITED_TYPE_GROUP = """
@@ -811,99 +820,70 @@ class Base(metaclass=TypeGroup): ...
 """
 
 
-@pytest.mark.parametrize(
-    "declaration",
-    [
-        "def type_group(cls):\n    return (cls, bytes)\n\n@type_group\nclass Text: ...",
-        "class TypeGroup(type):\n    def __new__(mcls, name, bases, namespace):\n        return (str, bytes)\n\nclass Text(metaclass=TypeGroup): ...",
-        'class TypeGroup(type):\n    def __new__(mcls, name, bases, namespace):\n        return (str, bytes)\n\nclass Text(**{"metaclass": TypeGroup}): ...',
-        _INHERITED_TYPE_GROUP + "class Text(Base): ...",
-        _INHERITED_TYPE_GROUP + "class Intermediate(Base): ...\nclass Text(Intermediate): ...",
-        _INHERITED_TYPE_GROUP.replace("metaclass=TypeGroup", '**{"metaclass": TypeGroup}') + "class Text(Base): ...",
-        _INHERITED_TYPE_GROUP.replace("class Base(", "class Base[T](") + "class Text(Base[int]): ...",
-        _INHERITED_TYPE_GROUP.replace("class Base(metaclass=TypeGroup)", "type = TypeGroup\nclass Base(metaclass=type)")
-        + "class Text(Base): ...",
-        _INHERITED_TYPE_GROUP.replace(
-            "class Base(metaclass=TypeGroup): ...",
-            "class Replacement(metaclass=TypeGroup): ...\ndef expose(cls): return Replacement\n@expose\nclass Base: ...",
-        )
-        + "class Text(Base): ...",
-        "from app.parents import Base\nclass Text(Base): ...",
-        _INHERITED_TYPE_GROUP + "Alias = Base\nclass Text(Alias): ...",
-    ],
-    ids=(
-        "decorated-type-group",
-        "metaclass-type-group",
-        "unpacked-metaclass-type-group",
-        "inherited-metaclass-type-group",
-        "indirect-inherited-metaclass-type-group",
-        "inherited-unpacked-metaclass-type-group",
-        "parameterized-inherited-metaclass-type-group",
-        "shadowed-builtin-inherited-metaclass-type-group",
-        "decorated-base-changes-metaclass",
-        "external-base-metaclass-unknown",
-        "runtime-base-alias-metaclass-unknown",
-    ),
-)
-def test_allows_class_definitions_with_unproven_runtime_type(declaration: str) -> None:
-    source = f"""
-{declaration}
-class Binary: ...
-class Mapping: ...
-
-def parse(value: object):
-    if isinstance(value, Text):
-        return "text"
-    elif isinstance(value, Binary):
-        return "binary"
-    elif isinstance(value, Mapping):
-        return "mapping"
-    return None
-"""
-
-    assert _check(source) == []
+def test_allows_class_definitions_with_unproven_runtime_type(subtests: pytest.Subtests) -> None:
+    for case, declaration in [
+        ("decorated-type-group", "def type_group(cls):\n    return (cls, bytes)\n\n@type_group\nclass Text: ..."),
+        (
+            "metaclass-type-group",
+            "class TypeGroup(type):\n    def __new__(mcls, name, bases, namespace):\n        return (str, bytes)\n\nclass Text(metaclass=TypeGroup): ...",
+        ),
+        (
+            "unpacked-metaclass-type-group",
+            'class TypeGroup(type):\n    def __new__(mcls, name, bases, namespace):\n        return (str, bytes)\n\nclass Text(**{"metaclass": TypeGroup}): ...',
+        ),
+        ("inherited-metaclass-type-group", _INHERITED_TYPE_GROUP + "class Text(Base): ..."),
+        (
+            "indirect-inherited-metaclass-type-group",
+            _INHERITED_TYPE_GROUP + "class Intermediate(Base): ...\nclass Text(Intermediate): ...",
+        ),
+        (
+            "inherited-unpacked-metaclass-type-group",
+            _INHERITED_TYPE_GROUP.replace("metaclass=TypeGroup", '**{"metaclass": TypeGroup}')
+            + "class Text(Base): ...",
+        ),
+        (
+            "parameterized-inherited-metaclass-type-group",
+            _INHERITED_TYPE_GROUP.replace("class Base(", "class Base[T](") + "class Text(Base[int]): ...",
+        ),
+        (
+            "shadowed-builtin-inherited-metaclass-type-group",
+            _INHERITED_TYPE_GROUP.replace(
+                "class Base(metaclass=TypeGroup)", "type = TypeGroup\nclass Base(metaclass=type)"
+            )
+            + "class Text(Base): ...",
+        ),
+        (
+            "decorated-base-changes-metaclass",
+            _INHERITED_TYPE_GROUP.replace(
+                "class Base(metaclass=TypeGroup): ...",
+                "class Replacement(metaclass=TypeGroup): ...\ndef expose(cls): return Replacement\n@expose\nclass Base: ...",
+            )
+            + "class Text(Base): ...",
+        ),
+        ("external-base-metaclass-unknown", "from app.parents import Base\nclass Text(Base): ..."),
+        ("runtime-base-alias-metaclass-unknown", _INHERITED_TYPE_GROUP + "Alias = Base\nclass Text(Alias): ..."),
+    ]:
+        with subtests.test(case):
+            assert _check(_text_binary_mapping(declaration)) == []
 
 
-@pytest.mark.parametrize(
-    "declaration",
-    [
-        "class Base: ...\nclass Text(Base): ...",
-        "class Base: ...\nclass Intermediate(Base): ...\nclass Text(Intermediate): ...",
-        "class Base(metaclass=type): ...\nclass Text(Base): ...",
-        "from builtins import type as nominal\nclass Base(metaclass=nominal): ...\nclass Text(Base): ...",
-        "class Base[T]: ...\nclass Text(Base): ...",
-        "from builtins import object as Base\nclass Text(Base): ...",
-        "import builtins as runtime\nclass Text(runtime.object): ...",
-        "import ast\nclass Text(ast.Name): ...",
-        "from ast import Name as Base\nclass Text(Base): ...",
-    ],
-    ids=(
-        "nominal-base",
-        "indirect-nominal-base",
-        "builtin-metaclass",
-        "aliased-builtin-metaclass",
-        "generic-class",
-        "aliased-builtin-base",
-        "qualified-builtin-base",
-        "qualified-stdlib-ast-base",
-        "aliased-stdlib-ast-base",
-    ),
-)
-def test_flags_stable_local_nominal_ancestry(declaration: str) -> None:
-    source = (
-        declaration
-        + """
-class Binary: ...
-class Mapping: ...
-def parse(value: object):
-    if isinstance(value, Text): return "text"
-    elif isinstance(value, Binary): return "binary"
-    elif isinstance(value, Mapping): return "mapping"
-    return None
-"""
-    )
-
-    assert len(_check(source)) == 1
+def test_flags_stable_local_nominal_ancestry(subtests: pytest.Subtests) -> None:
+    for case, declaration in [
+        ("nominal-base", "class Base: ...\nclass Text(Base): ..."),
+        ("indirect-nominal-base", "class Base: ...\nclass Intermediate(Base): ...\nclass Text(Intermediate): ..."),
+        ("builtin-metaclass", "class Base(metaclass=type): ...\nclass Text(Base): ..."),
+        (
+            "aliased-builtin-metaclass",
+            "from builtins import type as nominal\nclass Base(metaclass=nominal): ...\nclass Text(Base): ...",
+        ),
+        ("generic-class", "class Base[T]: ...\nclass Text(Base): ..."),
+        ("aliased-builtin-base", "from builtins import object as Base\nclass Text(Base): ..."),
+        ("qualified-builtin-base", "import builtins as runtime\nclass Text(runtime.object): ..."),
+        ("qualified-stdlib-ast-base", "import ast\nclass Text(ast.Name): ..."),
+        ("aliased-stdlib-ast-base", "from ast import Name as Base\nclass Text(Base): ..."),
+    ]:
+        with subtests.test(case):
+            assert len(_check(_text_binary_mapping(declaration))) == 1
 
 
 @pytest.mark.parametrize(
@@ -918,23 +898,12 @@ def parse(value: object):
     ids=("stable-alias", "identical-conditional-import", "conflicting-import", "conditional-relative", "relative"),
 )
 def test_builtin_metaclass_alias_requires_stable_import_binding(rebinding: str, expected: int) -> None:
-    source = (
+    declaration = (
         "from builtins import type as nominal\n"
         + rebinding
-        + """
-class Base(metaclass=nominal): ...
-class Text(Base): ...
-class Binary: ...
-class Mapping: ...
-def parse(value: object):
-    if isinstance(value, Text): return "text"
-    elif isinstance(value, Binary): return "binary"
-    elif isinstance(value, Mapping): return "mapping"
-    return None
-"""
+        + "class Base(metaclass=nominal): ...\nclass Text(Base): ..."
     )
-
-    assert len(_check(source)) == expected
+    assert len(_check(_text_binary_mapping(declaration))) == expected
 
 
 @pytest.mark.parametrize(
@@ -946,20 +915,7 @@ def parse(value: object):
     ids=("generic-base-expression", "custom-base-expression"),
 )
 def test_parameterized_bases_with_unproven_class_getitem_effects_are_excluded(declaration: str) -> None:
-    source = (
-        declaration
-        + """
-class Binary: ...
-class Mapping: ...
-def parse(value: object):
-    if isinstance(value, Text): return "text"
-    elif isinstance(value, Binary): return "binary"
-    elif isinstance(value, Mapping): return "mapping"
-    return None
-"""
-    )
-
-    assert _check(source) == []
+    assert _check(_text_binary_mapping(declaration)) == []
 
 
 def test_inherited_metaclass_type_group_breaks_class_pattern_equivalence() -> None:
@@ -1000,58 +956,26 @@ else:
 
 
 def test_allows_imported_class_like_runtime_bindings() -> None:
-    source = """
-from contracts import Text, Binary, Mapping
-
-def parse(value: object):
-    if isinstance(value, Text):
-        return text(value)
-    elif isinstance(value, Binary):
-        return binary(value)
-    elif isinstance(value, Mapping):
-        return mapping(value)
-    return None
-"""
-
+    source = _three_arm_parse(
+        prefix="from contracts import Text, Binary, Mapping\n", types=("Text", "Binary", "Mapping")
+    )
     assert _check(source) == []
 
 
 def test_allows_function_shadow_of_module_class() -> None:
-    source = """
-class Text: ...
-class Binary: ...
-class Mapping: ...
-
-def parse(value: object, Text):
-    if isinstance(value, Text):
-        return text(value)
-    elif isinstance(value, Binary):
-        return binary(value)
-    elif isinstance(value, Mapping):
-        return mapping(value)
-    return None
-"""
-
+    source = _text_binary_mapping(
+        "class Text: ...",
+        params="value: object, Text",
+        results=("return text(value)", "return binary(value)", "return mapping(value)"),
+    )
     assert _check(source) == []
 
 
 def test_allows_import_rebinding_of_module_classes() -> None:
-    source = """
-class Text: ...
-class Binary: ...
-class Mapping: ...
-from groups import Text, Binary, Mapping
-
-def parse(value: object):
-    if isinstance(value, Text):
-        return text(value)
-    elif isinstance(value, Binary):
-        return binary(value)
-    elif isinstance(value, Mapping):
-        return mapping(value)
-    return None
-"""
-
+    source = _three_arm_parse(
+        prefix="class Text: ...\nclass Binary: ...\nclass Mapping: ...\nfrom groups import Text, Binary, Mapping\n",
+        types=("Text", "Binary", "Mapping"),
+    )
     assert _check(source) == []
 
 
@@ -1063,22 +987,10 @@ def parse(value: object):
     ],
 )
 def test_allows_declaration_rebinding_of_module_class(shadow: str) -> None:
-    source = f"""
-class Text: ...
-class Binary: ...
-class Mapping: ...
-{shadow}
-
-def parse(value: object):
-    if isinstance(value, Text):
-        return text(value)
-    elif isinstance(value, Binary):
-        return binary(value)
-    elif isinstance(value, Mapping):
-        return mapping(value)
-    return None
-"""
-
+    source = _three_arm_parse(
+        prefix=f"class Text: ...\nclass Binary: ...\nclass Mapping: ...\n{shadow}\n",
+        types=("Text", "Binary", "Mapping"),
+    )
     assert _check(source) == []
 
 
@@ -1091,19 +1003,11 @@ def parse(value: object):
     ],
 )
 def test_allows_runtime_type_group_bindings(declaration: str) -> None:
-    source = f"""
-{declaration}
-
-def parse(value: object):
-    if isinstance(value, Supported):
-        return scalar(value)
-    elif isinstance(value, dict):
-        return mapping(value)
-    elif isinstance(value, list):
-        return sequence(value)
-    return None
-"""
-
+    source = _three_arm_parse(
+        prefix=f"{declaration}\n",
+        types=("Supported", "dict", "list"),
+        bodies=("return scalar(value)", "return mapping(value)", "return sequence(value)"),
+    )
     assert _check(source) == []
 
 
@@ -1176,18 +1080,7 @@ def name(node):
 
 
 def test_allows_shadowed_isinstance() -> None:
-    source = """
-def parse(value: object, isinstance):
-    if isinstance(value, str):
-        return text(value)
-    elif isinstance(value, bytes):
-        return binary(value)
-    elif isinstance(value, dict):
-        return mapping(value)
-    return None
-"""
-
-    assert _check(source) == []
+    assert _check(_three_arm_parse(params="value: object, isinstance")) == []
 
 
 @pytest.mark.parametrize(
@@ -1199,91 +1092,37 @@ def parse(value: object, isinstance):
     ],
 )
 def test_allows_function_local_import_shadow(nested_import: str) -> None:
-    source = f"""
-import ast
-
-def parse(value: object):
-    {nested_import}
-    if isinstance(value, str):
-        return text(value)
-    elif isinstance(value, ast.Name):
-        return name(value)
-    elif isinstance(value, dict):
-        return mapping(value)
-    return None
-"""
-
+    source = _three_arm_parse(
+        prefix="import ast\n",
+        local_prefix=f"    {nested_import}\n",
+        types=("str", "ast.Name", "dict"),
+        bodies=("return text(value)", "return name(value)", "return mapping(value)"),
+    )
     assert _check(source) == []
 
 
 def test_allows_wildcard_import_with_unproven_bindings() -> None:
-    source = """
-from fake import *
-
-def parse(value):
-    if isinstance(value, str):
-        return text(value)
-    elif isinstance(value, bytes):
-        return binary(value)
-    elif isinstance(value, dict):
-        return mapping(value)
-"""
-
-    assert _check(source) == []
+    assert _check(_three_arm_parse(prefix="from fake import *\n", params="value", tail="")) == []
 
 
 @pytest.mark.parametrize(
-    "source",
+    ("sig", "wrapper"),
     [
-        """
-def parse(value):
-    try:
-        load()
-    except Exception as isinstance:
-        if isinstance(value, str):
-            return text(value)
-        elif isinstance(value, bytes):
-            return binary(value)
-        elif isinstance(value, dict):
-            return mapping(value)
-""",
-        """
-def parse(value):
-    try:
-        load()
-    except Exception as str:
-        if isinstance(value, str):
-            return text(value)
-        elif isinstance(value, bytes):
-            return binary(value)
-        elif isinstance(value, dict):
-            return mapping(value)
-""",
-        """
-def parse(payload, value):
-    match payload:
-        case {"fn": isinstance}:
-            if isinstance(value, str):
-                return text(value)
-            elif isinstance(value, bytes):
-                return binary(value)
-            elif isinstance(value, dict):
-                return mapping(value)
-""",
-        """
-def parse(payload, value):
-    match payload:
-        case {"type": str}:
-            if isinstance(value, str):
-                return text(value)
-            elif isinstance(value, bytes):
-                return binary(value)
-            elif isinstance(value, dict):
-                return mapping(value)
-""",
+        ("value", "try:\n        load()\n    except Exception as isinstance:"),
+        ("value", "try:\n        load()\n    except Exception as str:"),
+        ("payload, value", 'match payload:\n        case {"fn": isinstance}:'),
+        ("payload, value", 'match payload:\n        case {"type": str}:'),
     ],
+    ids=("except-isinstance", "except-str", "match-isinstance", "match-str"),
 )
-def test_allows_exception_and_pattern_shadow_bindings(source: str) -> None:
+def test_allows_exception_and_pattern_shadow_bindings(sig: str, wrapper: str) -> None:
+    indent = "            " if wrapper.startswith("match") else "        "
+    source = (
+        f"def parse({sig}):\n    {wrapper}\n"
+        f"{indent}if isinstance(value, str):\n{indent}    return text(value)\n"
+        f"{indent}elif isinstance(value, bytes):\n{indent}    return binary(value)\n"
+        f"{indent}elif isinstance(value, dict):\n{indent}    return mapping(value)\n"
+    )
     assert _check(source) == []
 
 
@@ -1345,18 +1184,7 @@ def body(node):
 
 
 def test_allows_generated_source() -> None:
-    source = """# Generated by OpenAPI generator. Do not edit.
-def parse(value: object):
-    if isinstance(value, str):
-        return text(value)
-    elif isinstance(value, bytes):
-        return binary(value)
-    elif isinstance(value, dict):
-        return mapping(value)
-    return None
-"""
-
-    assert _check(source) == []
+    assert _check(_three_arm_parse(prefix="# Generated by OpenAPI generator. Do not edit.\n")) == []
 
 
 def test_reports_multiple_dispatches_in_source_order() -> None:
@@ -1532,9 +1360,8 @@ def normalize(value: object):
     assert finding.severity is Severity.ERROR
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_unsafe_or_non_dispatch_checks_remain(subtests: pytest.Subtests) -> None:
+    for source in [
         "def f(value):\n    if isinstance(value, str):\n        consume(value)\n    if isinstance(value, object):\n        consume(value)\n",
         "def f(value):\n    if isinstance(value, str) and ready():\n        return value\n    if isinstance(value, bytes):\n        return value\n",
         "def f(value):\n    if isinstance(value, str):\n        return value\n    if isinstance(value, str):\n        return value\n",
@@ -1543,10 +1370,9 @@ def normalize(value: object):
         "from unknown import First, Second\ndef f(value):\n    if isinstance(value, First):\n        return value\n    if isinstance(value, Second):\n        return value\n",
         "def f(value, isinstance):\n    if isinstance(value, str):\n        return value\n    if isinstance(value, bytes):\n        return value\n",
         "def f(value, kinds):\n    if isinstance(value, kinds):\n        return value\n    if isinstance(value, bytes):\n        return value\n",
-    ],
-)
-def test_unsafe_or_non_dispatch_checks_remain(source: str) -> None:
-    assert _review_check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _review_check(source) == []
 
 
 def test_established_three_arm_error_does_not_gain_duplicate_warning() -> None:
@@ -1637,20 +1463,14 @@ def test_native_only_mixed_tail_retains_the_upstream_ladder_anchor() -> None:
     ],
 )
 def test_dispatch_accepts_proven_builtin_imports(preamble: str, first: str, second: str) -> None:
-    source = f"""{preamble}
-def normalize(value):
-    if isinstance(value, {first}): return 'first'
-    elif isinstance(value, {second}): return 'second'
-    return 'other'
-"""
+    source = _normalize_two_arm(preamble, first, second)
     [finding] = check_source([PreferMatchTypeDispatch()], _REVIEW_PATH, source)
     assert finding.severity is Severity.ERROR
     assert finding.fixes == ()
 
 
-@pytest.mark.parametrize(
-    "mutation",
-    [
+def test_builtin_import_dispatch_requires_stable_namespace(subtests: pytest.Subtests) -> None:
+    for mutation in [
         "native.str = (str, bytes)",
         "del native.str",
         "setattr(native, 'str', (str, bytes))",
@@ -1661,27 +1481,21 @@ def normalize(value):
         "native.isinstance = custom_check",
         "setattr(native, 'isinstance', custom_check)",
         "native = object()",
-    ],
-)
-def test_builtin_import_dispatch_requires_stable_namespace(mutation: str) -> None:
-    source = f"""import builtins as native
-{mutation}
-def normalize(value):
-    if isinstance(value, native.str): return 'text'
-    elif isinstance(value, native.bytes): return 'bytes'
-    return 'other'
-"""
-    assert _review_check(source) == []
+    ]:
+        with subtests.test(mutation=mutation):
+            source = _normalize_two_arm(
+                f"import builtins as native\n{mutation}",
+                "native.str",
+                "native.bytes",
+                first_result="'text'",
+                second_result="'bytes'",
+            )
+            assert _review_check(source) == []
 
 
 @pytest.mark.parametrize("symbol", ["PyCF_ONLY_AST", "PyCF_OPTIMIZED_AST", "MissingType", "walk"])
 def test_stdlib_ast_reference_requires_an_exported_class(symbol: str) -> None:
-    source = f"""import ast
-def normalize(value):
-    if isinstance(value, ast.{symbol}): return 'first'
-    elif isinstance(value, ast.Name): return 'name'
-    return 'other'
-"""
+    source = _normalize_two_arm("import ast", f"ast.{symbol}", "ast.Name", second_result="'name'")
     assert _review_check(source) == []
 
 
@@ -1690,13 +1504,7 @@ def normalize(value):
     [("expr", "stmt"), ("NodeVisitor", "NodeTransformer"), ("Name", "Attribute")],
 )
 def test_known_stdlib_ast_classes_remain_eligible(first: str, second: str) -> None:
-    source = f"""import ast as syntax
-def normalize(value):
-    if isinstance(value, syntax.{first}): return 'first'
-    elif isinstance(value, syntax.{second}): return 'second'
-    return 'other'
-"""
-    [finding] = _review_check(source)
+    [finding] = _review_check(_normalize_two_arm("import ast as syntax", f"syntax.{first}", f"syntax.{second}"))
     assert finding.severity is Severity.ERROR
 
 
@@ -1705,27 +1513,26 @@ def normalize(value):
     ["setattr(syntax, 'Name', (str, bytes))", "delattr(syntax, 'Name')", "setattr(syntax, field, object)"],
 )
 def test_ast_attribute_mutators_invalidate_class_identity(mutation: str) -> None:
-    source = f"""import ast as syntax
-{mutation}
-def normalize(value):
-    if isinstance(value, syntax.Name): return 'name'
-    elif isinstance(value, syntax.Attribute): return 'attribute'
-    return 'other'
-"""
+    source = _normalize_two_arm(
+        f"import ast as syntax\n{mutation}",
+        "syntax.Name",
+        "syntax.Attribute",
+        first_result="'name'",
+        second_result="'attribute'",
+    )
     assert _review_check(source) == []
 
 
 @pytest.mark.parametrize("base", ["Enum", "IntEnum", "StrEnum", "BaseModel"])
 def test_model_review_requires_proven_ancestor_import_identity(base: str) -> None:
     module = "pydantic" if base == "BaseModel" else "enum"
-    source = f"""from {module} import {base}
-{base} = object
-class Kind({base}): pass
-def normalize(value):
-    if isinstance(value, Kind): return 'kind'
-    elif isinstance(value, str): return 'text'
-    return 'other'
-"""
+    source = _normalize_two_arm(
+        f"from {module} import {base}\n{base} = object\nclass Kind({base}): pass",
+        "Kind",
+        "str",
+        first_result="'kind'",
+        second_result="'text'",
+    )
     assert _review_check(source) == []
 
 
@@ -1911,9 +1718,7 @@ def test_single_model_dispatch_cases(case: EvaluationCase) -> None:
 def test_imported_single_model_dispatch_cli(
     tmp_path: Path, capsys: CaptureFixture[str], suppression: str, minimum: str, expected: int
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        f'[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">={minimum}"\n'
-    )
+    _write_pyproject(tmp_path, minimum)
     (tmp_path / "models.py").write_text(_SINGLE_MODEL_HEADER)
     path = tmp_path / "authorization.py"
     path.write_text(
@@ -1930,130 +1735,131 @@ def test_imported_single_model_dispatch_cli(
     assert output.out.count("SARJ080") == expected
 
 
-_REUSE_CONSTRUCTION_CASES = tuple(
-    EvaluationCase(case_id, Language.PYTHON, source, expected)
-    for case_id, source, expected in (
-        (
-            "simple",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.MATCH,
-        ),
-        (
-            "install-after-construction",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n        install(ready)\n    return ready\n",
-            ExpectedOutcome.MATCH,
-        ),
-        (
-            "work-after-reuse",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n        observe(ready)\n    else:\n        ready = Handler()\n        install(ready)\n    return ready\n",
-            ExpectedOutcome.MATCH,
-        ),
-        (
-            "non-capitalized-class",
-            "class handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    if isinstance(candidate, handler):\n        ready = candidate\n    else:\n        ready = handler()\n    return ready\n",
-            ExpectedOutcome.MATCH,
-        ),
-        (
-            "typed-normalizer",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate: object, token=None) -> Handler:\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.MATCH,
-        ),
-        (
-            "match-args-not-read",
-            "class Handler:\n    __match_args__ = 7\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.MATCH,
-        ),
-        (
-            "different-target",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        other = Handler()\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "different-constructed-class",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\nclass Other: pass\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Other()\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "before-reuse-effect",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        observe(candidate)\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "before-construction-effect",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        prepare()\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "later-output-reassignment",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n        ready = object()\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "nested-constructor-call-argument",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler(make_token())\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "class-attribute-mutation",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\nHandler.status = True\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "class-setattr-mutation",
-            'class Handler:\n    def __init__(self, token=None):\n        self.token = token\nsetattr(Handler, "status", True)\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n',
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "class-escaped",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\nregister_type(Handler)\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "class-dict-exposed",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\nattributes = Handler.__dict__\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "elif-in-established-ladder",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate):\n    if isinstance(candidate, bytes):\n        return candidate\n    elif isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.MATCH,
-        ),
-        (
-            "pydantic-existing-error",
-            "from pydantic import BaseModel\nclass Handler(BaseModel): pass\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "enum-existing-error",
-            "from enum import Enum\nclass Handler(Enum): ITEM = 1\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "already-match",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate):\n    match candidate:\n        case Handler():\n            ready = candidate\n        case _:\n            ready = Handler()\n            install(ready)\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "exact-suppression",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):  # sarj-noqa: SARJ080 -- preserve this normalization boundary.\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "unrelated-suppression",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    if isinstance(candidate, Handler):  # sarj-noqa: SARJ453 -- unrelated rule.\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.MATCH,
-        ),
-        (
-            "global-output-target",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\ndef normalize(candidate, token=None):\n    global ready\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n    return ready\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
-        (
-            "classbody-normalization",
-            "class Handler:\n    def __init__(self, token=None):\n        self.token = token\nclass Settings:\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n",
-            ExpectedOutcome.NO_MATCH,
-        ),
+_HANDLER_CLASS = "class Handler:\n    def __init__(self, token=None):\n        self.token = token\n"
+_NORMALIZE_SIMPLE = (
+    "def normalize(candidate, token=None):\n"
+    "    if isinstance(candidate, Handler):\n        ready = candidate\n"
+    "    else:\n        ready = Handler()\n"
+    "    return ready\n"
+)
+
+
+def _reuse_case(
+    case_id: str,
+    *,
+    header: str = _HANDLER_CLASS,
+    body: str = _NORMALIZE_SIMPLE,
+    match: bool = False,
+) -> EvaluationCase:
+    return EvaluationCase(
+        case_id,
+        Language.PYTHON,
+        header + body,
+        ExpectedOutcome.MATCH if match else ExpectedOutcome.NO_MATCH,
     )
+
+
+_REUSE_CONSTRUCTION_CASES = (
+    _reuse_case("simple", match=True),
+    _reuse_case(
+        "install-after-construction",
+        body=_NORMALIZE_SIMPLE.replace("ready = Handler()", "ready = Handler()\n        install(ready)"),
+        match=True,
+    ),
+    _reuse_case(
+        "work-after-reuse",
+        body=_NORMALIZE_SIMPLE.replace("ready = candidate", "ready = candidate\n        observe(ready)").replace(
+            "ready = Handler()", "ready = Handler()\n        install(ready)"
+        ),
+        match=True,
+    ),
+    _reuse_case(
+        "non-capitalized-class",
+        header=_HANDLER_CLASS.replace("Handler", "handler"),
+        body=_NORMALIZE_SIMPLE.replace("Handler", "handler"),
+        match=True,
+    ),
+    _reuse_case(
+        "typed-normalizer",
+        body=_NORMALIZE_SIMPLE.replace("candidate, token=None):", "candidate: object, token=None) -> Handler:"),
+        match=True,
+    ),
+    _reuse_case(
+        "match-args-not-read",
+        header=_HANDLER_CLASS.replace("    def __init__", "    __match_args__ = 7\n    def __init__"),
+        match=True,
+    ),
+    _reuse_case("different-target", body=_NORMALIZE_SIMPLE.replace("ready = Handler()", "other = Handler()")),
+    _reuse_case(
+        "different-constructed-class",
+        header=_HANDLER_CLASS + "class Other: pass\n",
+        body=_NORMALIZE_SIMPLE.replace("ready = Handler()", "ready = Other()"),
+    ),
+    _reuse_case(
+        "before-reuse-effect",
+        body=_NORMALIZE_SIMPLE.replace("ready = candidate", "observe(candidate)\n        ready = candidate"),
+    ),
+    _reuse_case(
+        "before-construction-effect",
+        body=_NORMALIZE_SIMPLE.replace("ready = Handler()", "prepare()\n        ready = Handler()"),
+    ),
+    _reuse_case(
+        "later-output-reassignment",
+        body=_NORMALIZE_SIMPLE.replace("ready = Handler()", "ready = Handler()\n        ready = object()"),
+    ),
+    _reuse_case(
+        "nested-constructor-call-argument",
+        body=_NORMALIZE_SIMPLE.replace("ready = Handler()", "ready = Handler(make_token())"),
+    ),
+    _reuse_case("class-attribute-mutation", header=_HANDLER_CLASS + "Handler.status = True\n"),
+    _reuse_case("class-setattr-mutation", header=_HANDLER_CLASS + 'setattr(Handler, "status", True)\n'),
+    _reuse_case("class-escaped", header=_HANDLER_CLASS + "register_type(Handler)\n"),
+    _reuse_case("class-dict-exposed", header=_HANDLER_CLASS + "attributes = Handler.__dict__\n"),
+    _reuse_case(
+        "elif-in-established-ladder",
+        body=(
+            "def normalize(candidate):\n"
+            "    if isinstance(candidate, bytes):\n        return candidate\n"
+            "    elif isinstance(candidate, Handler):\n        ready = candidate\n"
+            "    else:\n        ready = Handler()\n"
+            "    return ready\n"
+        ),
+        match=True,
+    ),
+    _reuse_case("pydantic-existing-error", header="from pydantic import BaseModel\nclass Handler(BaseModel): pass\n"),
+    _reuse_case("enum-existing-error", header="from enum import Enum\nclass Handler(Enum): ITEM = 1\n"),
+    _reuse_case(
+        "already-match",
+        body=(
+            "def normalize(candidate):\n    match candidate:\n"
+            "        case Handler():\n            ready = candidate\n"
+            "        case _:\n            ready = Handler()\n            install(ready)\n"
+            "    return ready\n"
+        ),
+    ),
+    _reuse_case(
+        "exact-suppression",
+        body=_NORMALIZE_SIMPLE.replace(
+            "isinstance(candidate, Handler):",
+            "isinstance(candidate, Handler):  # sarj-noqa: SARJ080 -- preserve this normalization boundary.",
+        ),
+    ),
+    _reuse_case(
+        "unrelated-suppression",
+        body=_NORMALIZE_SIMPLE.replace(
+            "isinstance(candidate, Handler):",
+            "isinstance(candidate, Handler):  # sarj-noqa: SARJ453 -- unrelated rule.",
+        ),
+        match=True,
+    ),
+    _reuse_case(
+        "global-output-target",
+        body=_NORMALIZE_SIMPLE.replace("    if isinstance", "    global ready\n    if isinstance"),
+    ),
+    _reuse_case(
+        "classbody-normalization",
+        body="class Settings:\n    if isinstance(candidate, Handler):\n        ready = candidate\n    else:\n        ready = Handler()\n",
+    ),
 )
 _REUSE_CONSTRUCTION_ERROR_CASES = frozenset({"elif-in-established-ladder"})
 
@@ -2077,9 +1883,7 @@ def test_reuse_or_construction_normalization_cases(case: EvaluationCase) -> None
 def test_normalization_warning_respects_python_target_and_keeps_cli_success(
     tmp_path: Path, capsys: CaptureFixture[str], minimum: str, warning_count: int
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        f'[project]\nname = "normalization-fixture"\nversion = "0.0.0"\nrequires-python = ">={minimum}"\n'
-    )
+    _write_pyproject(tmp_path, minimum, name="normalization-fixture")
     path = tmp_path / "normalization.py"
     source = next(case.source for case in _REUSE_CONSTRUCTION_CASES if case.case_id == "install-after-construction")
     path.write_text(source)
@@ -2151,31 +1955,43 @@ def test_stable_local_dispatch_with_calls_or_fallthrough_warns(body: str) -> Non
     assert fix_source(Path("app/parser.py"), source, rule_ids=["prefer-match-type-dispatch"]) == source
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        "import ast\ndef inspect(ready):\n    global node\n    if isinstance(node, ast.Name) and ready():\n        return 1\n    if isinstance(node, ast.Attribute):\n        return 2\n",
-        "import ast\nif isinstance(node, ast.Name) and ready():\n    x = 1\nelif isinstance(node, ast.Attribute):\n    x = 2\n",
-        "import ast\ndef inspect(node):\n    def reset():\n        nonlocal node\n        node = None\n        return True\n    if isinstance(node, ast.Name) and reset():\n        return 1\n    if isinstance(node, ast.Attribute):\n        return 2\n",
-        "import ast\ndef inspect(node):\n    if isinstance(node, ast.Name):\n        return 1\n    if isinstance(node, ast.Name) and ready(node):\n        return 2\n",
-        "import ast\ndef inspect(node):\n    if isinstance(node, ast.Name):\n        log(node)\n    if isinstance(node, ast.Attribute) and ready(node):\n        return 2\n",
-        "import ast\ndef inspect(a, b):\n    if isinstance(a, ast.Name) and ready(a):\n        return 1\n    if isinstance(b, ast.Name):\n        return 2\n",
-        "import ast\ndef inspect(node, ast):\n    if isinstance(node, ast.Name) and ready(node):\n        return 1\n    if isinstance(node, ast.Attribute):\n        return 2\n",
-        "import ast\ndef inspect(node):\n    if isinstance(node, ast.Name) and ready(node):\n        return 1\n    return 0\n",
-    ],
-    ids=[
-        "global",
-        "module",
-        "nonlocal",
-        "dead-unguarded-repeat",
-        "nonterminating-prefix",
-        "two-subjects",
-        "shadowed-ast",
-        "single-arm",
-    ],
-)
-def test_unstable_or_non_dispatch_sequences_remain(source: str) -> None:
-    assert _check(source) == []
+def test_unstable_or_non_dispatch_sequences_remain(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        (
+            "global",
+            "import ast\ndef inspect(ready):\n    global node\n    if isinstance(node, ast.Name) and ready():\n        return 1\n    if isinstance(node, ast.Attribute):\n        return 2\n",
+        ),
+        (
+            "module",
+            "import ast\nif isinstance(node, ast.Name) and ready():\n    x = 1\nelif isinstance(node, ast.Attribute):\n    x = 2\n",
+        ),
+        (
+            "nonlocal",
+            "import ast\ndef inspect(node):\n    def reset():\n        nonlocal node\n        node = None\n        return True\n    if isinstance(node, ast.Name) and reset():\n        return 1\n    if isinstance(node, ast.Attribute):\n        return 2\n",
+        ),
+        (
+            "dead-unguarded-repeat",
+            "import ast\ndef inspect(node):\n    if isinstance(node, ast.Name):\n        return 1\n    if isinstance(node, ast.Name) and ready(node):\n        return 2\n",
+        ),
+        (
+            "nonterminating-prefix",
+            "import ast\ndef inspect(node):\n    if isinstance(node, ast.Name):\n        log(node)\n    if isinstance(node, ast.Attribute) and ready(node):\n        return 2\n",
+        ),
+        (
+            "two-subjects",
+            "import ast\ndef inspect(a, b):\n    if isinstance(a, ast.Name) and ready(a):\n        return 1\n    if isinstance(b, ast.Name):\n        return 2\n",
+        ),
+        (
+            "shadowed-ast",
+            "import ast\ndef inspect(node, ast):\n    if isinstance(node, ast.Name) and ready(node):\n        return 1\n    if isinstance(node, ast.Attribute):\n        return 2\n",
+        ),
+        (
+            "single-arm",
+            "import ast\ndef inspect(node):\n    if isinstance(node, ast.Name) and ready(node):\n        return 1\n    return 0\n",
+        ),
+    ]:
+        with subtests.test(case):
+            assert _check(source) == []
 
 
 _CALL_GUARD_ORIGINAL = """import ast
@@ -2381,64 +2197,48 @@ def test_terminating_checks_on_different_subjects_are_not_dispatch() -> None:
     assert _check_all(source) == []
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        "    if not isinstance(value, Adapter):\n        raise TypeError(value)\n",
-        "    assert isinstance(value, Adapter)\n",
-        "    return [item for item in value if isinstance(item, Adapter)]\n",
-        "    return any(isinstance(item, Adapter) for item in value)\n",
-        "    return isinstance(value, Adapter)\n",
-        "    return call(1 if isinstance(value, Adapter) else 2)\n",
-        "    while isinstance(value, Adapter):\n        value = value.parent\n",
-        "    if value.ready and isinstance(value, Adapter):\n        return 1\n",
-        "    if isinstance(load(value), Adapter):\n        return 1\n",
-        "    if isinstance(value, Mapping):\n        return 1\n",
-        "    if isinstance(value, TYPE_GROUP):\n        return 1\n",
-        "    if isinstance(value, kind):\n        return 1\n",
-        "    if isinstance(value, Adapter) or value.ready:\n        return 1\n",
-        "    if isinstance(value, Adapter):\n        consume(value)\n",
-        "    if isinstance(value, Adapter) and value.ready:\n        return 1\n    return 2\n",
-        "    if value is None or isinstance(value, Adapter):\n        return 1\n",
-        "    if isinstance(value, list):\n        return 1\n    if not isinstance(value, dict):\n        return 2\n",
-        "    return value.x if isinstance(value, Adapter) else None\n",
-        "    return isinstance(value, str) and bool(PATTERN.match(value))\n",
-        "    a = value.x if isinstance(value, Adapter) else None\n    return a\n",
-        "    a = value.x if isinstance(value, Adapter) else None\n    b = kind.y if isinstance(kind, Adapter) else None\n",
-        "    if not isinstance(value, Exception):\n        a = 1\n    else:\n        a = 2\n    return a\n",
-        "    if isinstance(value, Adapter):\n        return 1\n    else:\n        return 2\n",
-        "    if isinstance(value, Adapter):\n        return 1\n    elif value.ready:\n        return 2\n",
-    ],
-    ids=[
-        "negated-guard",
-        "assert",
-        "comprehension",
-        "any",
-        "bare-predicate",
-        "nested-ternary",
-        "while",
-        "non-leading-conjunct",
-        "call-subject",
-        "typing-alias",
-        "constant-tuple",
-        "variable-type",
-        "foreign-disjunct",
-        "single-guard",
-        "guarded-fallthrough",
-        "none-or-single-class",
-        "positive-then-negated",
-        "single-ternary",
-        "single-conjunct",
-        "ternary-then-plain",
-        "ternaries-on-different-subjects",
-        "negated-else",
-        "single-else",
-        "elif-on-other-condition",
-    ],
-)
-def test_allows_type_checks_without_clean_match_statement(body: str) -> None:
-    source = f"from typing import Mapping\nfrom pkg import Adapter, TYPE_GROUP\ndef f(value, kind, call, load):\n{body}"
-    assert _check_all(source) == []
+def test_allows_type_checks_without_clean_match_statement(subtests: pytest.Subtests) -> None:
+    for case, body in [
+        ("negated-guard", "    if not isinstance(value, Adapter):\n        raise TypeError(value)\n"),
+        ("assert", "    assert isinstance(value, Adapter)\n"),
+        ("comprehension", "    return [item for item in value if isinstance(item, Adapter)]\n"),
+        ("any", "    return any(isinstance(item, Adapter) for item in value)\n"),
+        ("bare-predicate", "    return isinstance(value, Adapter)\n"),
+        ("nested-ternary", "    return call(1 if isinstance(value, Adapter) else 2)\n"),
+        ("while", "    while isinstance(value, Adapter):\n        value = value.parent\n"),
+        ("non-leading-conjunct", "    if value.ready and isinstance(value, Adapter):\n        return 1\n"),
+        ("call-subject", "    if isinstance(load(value), Adapter):\n        return 1\n"),
+        ("typing-alias", "    if isinstance(value, Mapping):\n        return 1\n"),
+        ("constant-tuple", "    if isinstance(value, TYPE_GROUP):\n        return 1\n"),
+        ("variable-type", "    if isinstance(value, kind):\n        return 1\n"),
+        ("foreign-disjunct", "    if isinstance(value, Adapter) or value.ready:\n        return 1\n"),
+        ("single-guard", "    if isinstance(value, Adapter):\n        consume(value)\n"),
+        ("guarded-fallthrough", "    if isinstance(value, Adapter) and value.ready:\n        return 1\n    return 2\n"),
+        ("none-or-single-class", "    if value is None or isinstance(value, Adapter):\n        return 1\n"),
+        (
+            "positive-then-negated",
+            "    if isinstance(value, list):\n        return 1\n    if not isinstance(value, dict):\n        return 2\n",
+        ),
+        ("single-ternary", "    return value.x if isinstance(value, Adapter) else None\n"),
+        ("single-conjunct", "    return isinstance(value, str) and bool(PATTERN.match(value))\n"),
+        ("ternary-then-plain", "    a = value.x if isinstance(value, Adapter) else None\n    return a\n"),
+        (
+            "ternaries-on-different-subjects",
+            "    a = value.x if isinstance(value, Adapter) else None\n    b = kind.y if isinstance(kind, Adapter) else None\n",
+        ),
+        (
+            "negated-else",
+            "    if not isinstance(value, Exception):\n        a = 1\n    else:\n        a = 2\n    return a\n",
+        ),
+        ("single-else", "    if isinstance(value, Adapter):\n        return 1\n    else:\n        return 2\n"),
+        (
+            "elif-on-other-condition",
+            "    if isinstance(value, Adapter):\n        return 1\n    elif value.ready:\n        return 2\n",
+        ),
+    ]:
+        with subtests.test(case):
+            source = f"from typing import Mapping\nfrom pkg import Adapter, TYPE_GROUP\ndef f(value, kind, call, load):\n{body}"
+            assert _check_all(source) == []
 
 
 def test_terminating_same_subject_sequence_reports_first_check_once() -> None:
@@ -2487,9 +2287,8 @@ def test_single_optional_if_stays_clear_of_both_rules(read: str) -> None:
     assert check_source([PreferMatchTypeDispatch(), PreferMatchNoneCheck()], Path("app/playback.py"), source) == []
 
 
-@pytest.mark.parametrize(
-    ("old", "new"),
-    [
+def test_optional_match_excludes_structural_dispatch_and_effects(subtests: pytest.Subtests) -> None:
+    for old, new in [
         ("state.target:", "resolve(state):"),
         ("Speaker()", "Speaker(prompt=value)"),
         ("Speaker()", "Speaker() | Other()"),
@@ -2504,11 +2303,10 @@ def test_single_optional_if_stays_clear_of_both_rules(read: str) -> None:
         ("case _:", "case _ if state.ready:"),
         ("case _:", "case Other():"),
         ("def restore(state):", "def restore(state, isinstance):"),
-    ],
-)
-def test_optional_match_excludes_structural_dispatch_and_effects(old: str, new: str) -> None:
-    source = (_OPTIONAL_MATCH + _PASS_ARM).replace(old, new)
-    assert _check_all(source) == []
+    ]:
+        with subtests.test(old=old, new=new):
+            source = (_OPTIONAL_MATCH + _PASS_ARM).replace(old, new)
+            assert _check_all(source) == []
 
 
 @pytest.mark.parametrize("after", ["    return speaker\n", "    return locals()\n"])

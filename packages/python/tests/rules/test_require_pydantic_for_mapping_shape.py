@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, SourceCatalog
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, check_source
 from sarj_python_lint.rule_base import Severity
@@ -33,10 +32,6 @@ class _CallbackState:
 
 def _check(source: str, path: str = "app/claims.py"):
     return RequirePydanticForMappingShape().check(Path(path), dedent(source))
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequirePydanticForMappingShape, analyze)
 
 
 def test_public_oidc_example_reports_errors() -> None:

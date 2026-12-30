@@ -1,15 +1,9 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.store_method_repeats_entity import StoreMethodRepeatsEntity
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(StoreMethodRepeatsEntity, analyze)
 
 
 @pytest.mark.parametrize(

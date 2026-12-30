@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, main
 from sarj_python_lint.rules.prefer_bulk_upsert import PreferBulkUpsert
@@ -403,10 +402,6 @@ def test_generated_sources_are_excluded(header: str) -> None:
 )
 def test_public_examples(example: RuleExample) -> None:
     assert len(PreferBulkUpsert().check(Path(example.focus_path), example.focus_source)) == example.expected_count
-
-
-def test_native_examples() -> None:
-    verify_native_rule(PreferBulkUpsert, analyze)
 
 
 def _case_id(case: EvaluationCase) -> str:

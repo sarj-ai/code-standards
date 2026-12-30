@@ -3,9 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_sql_lint.__main__ import analyze
 from sarj_sql_lint.rule_base import DefaultLevel
 from sarj_sql_lint.rules.require_org_column_on_child import RequireOrgColumnOnChild
 
@@ -27,10 +25,6 @@ def _check(tmp_path: Path, source: str, *, earlier: str | None = None) -> list[t
     text = f"-- migrate:up\n{source}"
     path.write_text(text, encoding="utf-8")
     return [(hit.code, hit.line) for hit in _RULE.check(path, text)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireOrgColumnOnChild, analyze)
 
 
 def test_severity_is_warning(tmp_path: Path) -> None:
@@ -178,3 +172,211 @@ def test_organization_added_by_alter_in_the_same_file_or_temporary_table(tmp_pat
     added = "CREATE TABLE tag (note_id UUID REFERENCES note (id));\nALTER TABLE tag ADD COLUMN organization_id UUID;\n"
     assert _check(tmp_path, _PARENT + added) == []
     assert _check(tmp_path / "q", _PARENT + "CREATE TEMP TABLE tag (note_id UUID REFERENCES note (id));\n") == []
+
+
+def test_dropped_child_table_in_later_migration_is_retired_while_recreated_table_is_checked(tmp_path: Path) -> None:
+    root = tmp_path / "migrations"
+    root.mkdir(parents=True)
+    (root / "001_parent.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
+    first = root / "002_first.sql"
+    first_text = (
+        "-- migrate:up\n"
+        "CREATE TABLE old_item (note_id UUID REFERENCES note (id));\n"
+        "CREATE TABLE tag (note_id UUID REFERENCES note (id));\n"
+    )
+    first.write_text(first_text, encoding="utf-8")
+    second = root / "003_replace.sql"
+    second_text = (
+        "-- migrate:up\n"
+        "DROP TABLE IF EXISTS old_item, tag CASCADE;\n"
+        "CREATE TABLE tag (note_id UUID REFERENCES note (id));\n"
+    )
+    second.write_text(second_text, encoding="utf-8")
+    assert _RULE.check(first, first_text) == []
+    assert [(hit.code, hit.line) for hit in _RULE.check(second, second_text)] == [("SARJ136", 3)]
+
+
+def test_child_organization_added_or_redropped_in_later_migrations(tmp_path: Path) -> None:
+    root = tmp_path / "migrations"
+    root.mkdir(parents=True)
+    (root / "001_parent.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
+    child = root / "002_child.sql"
+    child_text = "-- migrate:up\nCREATE TABLE tag (note_id UUID REFERENCES note (id));\n"
+    child.write_text(child_text, encoding="utf-8")
+    (root / "003_add_org.sql").write_text(
+        "-- migrate:up\nALTER TABLE tag ADD COLUMN organization_id UUID NOT NULL;\n", encoding="utf-8"
+    )
+    assert _RULE.check(child, child_text) == []
+    (root / "004_drop_org.sql").write_text(
+        "-- migrate:up\nALTER TABLE tag DROP COLUMN organization_id;\n", encoding="utf-8"
+    )
+    assert [(hit.code, hit.line) for hit in _RULE.check(child, child_text)] == [("SARJ136", 2)]
+
+
+def test_tracks_table_rename_in_do_block_and_schema_move(tmp_path: Path) -> None:
+    root = tmp_path / "migrations"
+    root.mkdir(parents=True)
+    (root / "001_parent.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
+    child = root / "002_child.sql"
+    child_text = "-- migrate:up\nCREATE TABLE old_tag (note_id UUID REFERENCES note (id));\n"
+    child.write_text(child_text, encoding="utf-8")
+    (root / "003_rename.sql").write_text(
+        "-- migrate:up\nDO $$\nBEGIN\n  ALTER TABLE old_tag RENAME TO new_tag;\nEND $$;\n",
+        encoding="utf-8",
+    )
+    (root / "004_move.sql").write_text(
+        "-- migrate:up\nALTER TABLE new_tag SET SCHEMA archive;\n",
+        encoding="utf-8",
+    )
+    (root / "005_scope.sql").write_text(
+        "-- migrate:up\nALTER TABLE archive.new_tag ADD COLUMN organization_id UUID;\n",
+        encoding="utf-8",
+    )
+    assert _RULE.check(child, child_text) == []
+
+
+def test_parent_made_nullable_earlier_retires_finding(tmp_path: Path) -> None:
+    root = tmp_path / "migrations"
+    root.mkdir(parents=True)
+    (root / "001_parent.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
+    (root / "002_nullable.sql").write_text(
+        "-- migrate:up\nALTER TABLE note ALTER COLUMN organization_id DROP NOT NULL;\n", encoding="utf-8"
+    )
+    later_child = root / "003_child.sql"
+    later_text = "-- migrate:up\nCREATE TABLE tag (note_id UUID REFERENCES note (id));\n"
+    later_child.write_text(later_text, encoding="utf-8")
+    assert _RULE.check(later_child, later_text) == []
+
+
+def test_parent_made_nullable_later_retires_and_retighten_restores(tmp_path: Path) -> None:
+    root = tmp_path / "migrations"
+    root.mkdir(parents=True)
+    (root / "001_parent.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
+    child = root / "002_child.sql"
+    child_text = "-- migrate:up\nCREATE TABLE tag (note_id UUID REFERENCES note (id));\n"
+    child.write_text(child_text, encoding="utf-8")
+    (root / "003_nullable.sql").write_text(
+        "-- migrate:up\nALTER TABLE note ALTER COLUMN organization_id DROP NOT NULL;\n", encoding="utf-8"
+    )
+    assert _RULE.check(child, child_text) == []
+    (root / "004_tighten.sql").write_text(
+        "-- migrate:up\nALTER TABLE note ALTER COLUMN organization_id SET NOT NULL;\n", encoding="utf-8"
+    )
+    assert [(hit.code, hit.line) for hit in _RULE.check(child, child_text)] == [("SARJ136", 2)]
+
+
+def test_other_org_scoped_parent_still_triggers_when_one_parent_becomes_nullable(tmp_path: Path) -> None:
+    root = tmp_path / "migrations"
+    root.mkdir(parents=True)
+    (root / "001_parents.sql").write_text(
+        "-- migrate:up\n" + _PARENT + "CREATE TABLE folder (id UUID PRIMARY KEY, organization_id UUID NOT NULL);\n",
+        encoding="utf-8",
+    )
+    child = root / "002_child.sql"
+    child_text = (
+        "-- migrate:up\nCREATE TABLE item (note_id UUID REFERENCES note (id), folder_id UUID REFERENCES folder (id));\n"
+    )
+    child.write_text(child_text, encoding="utf-8")
+    (root / "003_nullable_note.sql").write_text(
+        "-- migrate:up\nALTER TABLE note ALTER COLUMN organization_id DROP NOT NULL;\n", encoding="utf-8"
+    )
+    hits = _RULE.check(child, child_text)
+    assert len(hits) == 1
+    assert "`folder`" in hits[0].message
+
+
+def test_reports_foreign_key_added_by_same_file_alter_and_respects_alter_pk(tmp_path: Path) -> None:
+    alter_fk = (
+        "CREATE TABLE tag (id UUID PRIMARY KEY, note_id UUID NOT NULL);\n"
+        "ALTER TABLE tag ADD CONSTRAINT fk_tag_note FOREIGN KEY (note_id) REFERENCES note (id);\n"
+    )
+    assert _check(tmp_path, _PARENT + alter_fk) == [("SARJ136", 3)]
+    alter_pk = (
+        "CREATE TABLE tag (note_id UUID NOT NULL);\n"
+        "ALTER TABLE tag ADD PRIMARY KEY (note_id);\n"
+        "ALTER TABLE tag ADD FOREIGN KEY (note_id) REFERENCES note (id);\n"
+    )
+    assert _check(tmp_path / "pk", _PARENT + alter_pk) == []
+
+
+def test_skips_sql_migrate_down_section_and_down_directories(tmp_path: Path) -> None:
+    assert (
+        _check(tmp_path, "-- +migrate Down\n" + _PARENT + "CREATE TABLE tag (note_id UUID REFERENCES note (id));\n")
+        == []
+    )
+    root = tmp_path / "dirs" / "migrations"
+    down_dir = root / "down"
+    down_dir.mkdir(parents=True)
+    (root / "001_parent.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
+    down_file = down_dir / "002_child.sql"
+    down_text = "-- migrate:up\nCREATE TABLE tag (note_id UUID REFERENCES note (id));\n"
+    down_file.write_text(down_text, encoding="utf-8")
+    assert _RULE.check(down_file, down_text) == []
+
+
+def test_same_file_parent_rename_and_later_retighten_still_report(tmp_path: Path) -> None:
+    renamed_parent = "CREATE TABLE tag (note_id UUID REFERENCES note (id));\nALTER TABLE note RENAME TO notes;\n"
+    assert _check(tmp_path / "rename", _PARENT + renamed_parent) == [("SARJ136", 3)]
+    root = tmp_path / "retighten" / "migrations"
+    root.mkdir(parents=True)
+    (root / "001_parent.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
+    child = root / "002_child.sql"
+    child_text = (
+        "-- migrate:up\n"
+        "CREATE TABLE tag (note_id UUID REFERENCES note (id));\n"
+        "ALTER TABLE note ALTER COLUMN organization_id DROP NOT NULL;\n"
+    )
+    child.write_text(child_text, encoding="utf-8")
+    (root / "003_tighten.sql").write_text(
+        "-- migrate:up\nALTER TABLE note ALTER COLUMN organization_id SET NOT NULL;\n", encoding="utf-8"
+    )
+    assert [(hit.code, hit.line) for hit in _RULE.check(child, child_text)] == [("SARJ136", 2)]
+
+
+def test_same_file_child_rename_before_alter_fk_is_still_checked(tmp_path: Path) -> None:
+    source = (
+        "CREATE TABLE old_tag (id UUID PRIMARY KEY, note_id UUID NOT NULL);\n"
+        "ALTER TABLE old_tag RENAME TO tag;\n"
+        "ALTER TABLE tag ADD FOREIGN KEY (note_id) REFERENCES note (id);\n"
+    )
+    assert _check(tmp_path, _PARENT + source) == [("SARJ136", 3)]
+
+
+def test_do_block_comment_quoted_language_and_nested_dollar_string(tmp_path: Path) -> None:
+    fake_do = "CREATE TABLE tag (note_id UUID REFERENCES note (id));\nSELECT -- what to DO\n$$ DROP TABLE tag; $$;\n"
+    assert _check(tmp_path / "fake", _PARENT + fake_do) == [("SARJ136", 3)]
+    long_comment = "-- " + ("retire the legacy tag table after verifying no live writers remain " * 2)
+    commented_do = (
+        "CREATE TABLE tag (note_id UUID REFERENCES note (id));\n"
+        f"DO {long_comment}\nLANGUAGE 'plpgsql' $outer$\n"
+        "BEGIN\n  PERFORM $inner$ ROLLBACK; $inner$;\n  DROP TABLE tag;\nEND $outer$;\n"
+    )
+    assert _check(tmp_path / "real", _PARENT + commented_do) == []
+
+
+def test_parent_created_or_tightened_later_in_same_file_still_reports(tmp_path: Path) -> None:
+    bottom_fk = (
+        "CREATE TABLE tag (id UUID PRIMARY KEY, note_id UUID NOT NULL);\n"
+        "CREATE TABLE note (id UUID PRIMARY KEY, organization_id UUID NOT NULL);\n"
+        "ALTER TABLE tag ADD FOREIGN KEY (note_id) REFERENCES note (id);\n"
+    )
+    assert _check(tmp_path / "bottom", bottom_fk) == [("SARJ136", 2)]
+    tightened = (
+        "CREATE TABLE note (id UUID PRIMARY KEY, organization_id UUID);\n"
+        "CREATE TABLE tag (note_id UUID REFERENCES note (id));\n"
+        "ALTER TABLE note ALTER COLUMN organization_id SET NOT NULL;\n"
+    )
+    assert _check(tmp_path / "tighten", tightened) == [("SARJ136", 3)]
+
+
+def test_dumps_and_test_fixtures_under_migrations_do_not_retire_findings(tmp_path: Path) -> None:
+    root = tmp_path / "migrations"
+    tests_dir = root / "tests"
+    tests_dir.mkdir(parents=True)
+    (root / "001_parent.sql").write_text("-- migrate:up\n" + _PARENT, encoding="utf-8")
+    child = root / "002_child.sql"
+    child_text = "-- migrate:up\nCREATE TABLE tag (note_id UUID REFERENCES note (id));\n"
+    child.write_text(child_text, encoding="utf-8")
+    (root / "schema.sql").write_text("DROP TABLE IF EXISTS tag;\n", encoding="utf-8")
+    (tests_dir / "999_reset.sql").write_text("-- migrate:up\nDROP TABLE IF EXISTS tag;\n", encoding="utf-8")
+    assert [(hit.code, hit.line) for hit in _RULE.check(child, child_text)] == [("SARJ136", 2)]

@@ -1,14 +1,19 @@
 import ast
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from sarj_python_lint.rule_base import DiagnosticSeverity, Severity
+from sarj_python_lint.rules._annotation_semantics import union_members
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._ast_names import is_none
+from sarj_python_lint.rules._ast_names import enclosing_scope, is_none
+from sarj_python_lint.rules._docstrings import without_docstring
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
+
+    from sarj_python_lint._file_context import PythonFileContext
 
 
 _MIN_CONSTRUCTIONS: Final = 2
@@ -44,21 +49,35 @@ class TagDependentRecord:
     severity: DiagnosticSeverity
 
 
-def tag_dependent_records(tree: ast.Module) -> Iterator[TagDependentRecord]:
-    in_functions = _function_nodes(tree)
+def tag_dependent_records(tree: ast.Module, context: PythonFileContext) -> Iterator[TagDependentRecord]:
+    scopes = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
     for node in walk_ast(tree):
         if not isinstance(node, ast.ClassDef) or (fields := _record_fields(node)) is None:
             continue
         calls = _constructions(tree, node)
-        if len(calls) < _MIN_CONSTRUCTIONS or not any(id(call) in in_functions for call in calls):
+        if len(calls) < _MIN_CONSTRUCTIONS or not any(enclosing_scope(context.parents, call, scopes) for call in calls):
             continue
-        bound = _bind(calls, [field.name for field in fields], positional=_binds_positionally(node))
-        if bound is None:
-            continue
-        if (finding := _finding(fields, bound)) is not None:
-            yield TagDependentRecord(node, _message(node, finding), Severity.ERROR)
-        elif not any(call.args for call in calls) and (finding := _bool_finding(fields, bound)) is not None:
-            yield TagDependentRecord(node, _message(node, finding), Severity.WARNING)
+        if (record := _record_diagnostic(node, fields, calls, context)) is not None:
+            yield record
+
+
+def _record_diagnostic(
+    node: ast.ClassDef, fields: Sequence[_Field], calls: Sequence[ast.Call], context: PythonFileContext
+) -> TagDependentRecord | None:
+    bound = _bind(calls, [field.name for field in fields], positional=_binds_positionally(node))
+    if bound is None:
+        return None
+    forwarded = {
+        field
+        for call, arguments in zip(calls, bound, strict=True)
+        for field in _forwarded_fields(call, arguments, context)
+    }
+    if (finding := _finding(fields, bound, forwarded)) is not None:
+        return TagDependentRecord(node, _message(node, finding), Severity.ERROR)
+    candidates = [field for field in fields if field.name not in forwarded]
+    if not any(call.args for call in calls) and (finding := _bool_finding(candidates, bound)) is not None:
+        return TagDependentRecord(node, _message(node, finding), Severity.WARNING)
+    return None
 
 
 def _message(cls: ast.ClassDef, finding: _Finding) -> str:
@@ -70,12 +89,26 @@ def _message(cls: ast.ClassDef, finding: _Finding) -> str:
     )
 
 
-def _function_nodes(tree: ast.Module) -> frozenset[int]:
-    nodes: set[int] = set()
-    for node in walk_ast(tree):
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
-            nodes.update(id(child) for child in walk_ast(node))
-    return frozenset(nodes)
+def _forwarded_fields(call: ast.Call, arguments: Mapping[str, ast.expr], context: PythonFileContext) -> Iterator[str]:
+    returned = context.parents.get(call)
+    if not isinstance(returned, ast.Return):
+        return
+    factory = context.parents.get(returned)
+    if not isinstance(factory, ast.FunctionDef | ast.AsyncFunctionDef) or len(without_docstring(factory.body)) != 1:
+        return
+    args = factory.args
+    nullable = {
+        arg.arg
+        for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs)
+        if arg.annotation is not None
+        and (members := union_members(arg.annotation, context.imports)) is not None
+        and any(map(is_none, members))
+        and not all(map(is_none, members))
+    }
+    uses = Counter(node.id for node in walk_ast(call) if isinstance(node, ast.Name))
+    for field, value in arguments.items():
+        if isinstance(value, ast.Name) and value.id in nullable and uses[value.id] == 1:
+            yield field
 
 
 def _last_name(node: ast.expr) -> str | None:
@@ -183,14 +216,16 @@ def _bind(calls: Sequence[ast.Call], names: Sequence[str], *, positional: bool) 
     return bound
 
 
-def _finding(fields: Sequence[_Field], bound: Sequence[Mapping[str, ast.expr]]) -> _Finding | None:
+def _finding(
+    fields: Sequence[_Field], bound: Sequence[Mapping[str, ast.expr]], forwarded: AbstractSet[str]
+) -> _Finding | None:
     for tag in fields:
         members = [_member(arguments.get(tag.name)) for arguments in bound]
         labels = [member for member in members if member is not None]
         enums = {label.partition(".")[0] for label in labels}
         if len(labels) != len(members) or len(enums) != 1 or len(set(labels)) < _MIN_MEMBERS:
             continue
-        dependents = tuple(_dependents(fields, tag.name, labels, bound))
+        dependents = tuple(dep for dep in _dependents(fields, tag.name, labels, bound) if dep.field not in forwarded)
         if dependents:
             return _Finding(tag=tag.name, dependents=dependents)
     return None

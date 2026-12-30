@@ -20,6 +20,13 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._abc_import_edit import missing_abc_import
 from sarj_python_lint.rules._ast_index import nodes, share_module, walk as walk_ast
+from sarj_python_lint.rules._constant_annotation import (
+    ConstantAnnotations,
+    has_annotation_introspection,
+    has_future_annotations,
+)
+from sarj_python_lint.rules._constant_reads import exported_names, unread_names
+from sarj_python_lint.rules._constant_uses import ConstantUses
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
@@ -37,34 +44,7 @@ _TYPING_MODULES: Final = frozenset({"typing", "typing_extensions"})
 _MAPPING_MODULES: Final = frozenset({"collections.abc", "typing"})
 _TYPING_DICT_QUALIFIED: Final = frozenset({"typing.Dict", "typing_extensions.Dict"})
 _TYPING_FINAL_QUALIFIED: Final = frozenset({"typing.final", "typing_extensions.final"})
-_ANNOTATION_INTROSPECTION_NAMES: Final = frozenset(
-    {"__annotations__", "get_type_hints", "get_annotations", "annotationlib"}
-)
 _DICT_NAMES: Final = frozenset({"dict", "Dict"})
-_READ_METHODS: Final = frozenset({"get", "items", "keys", "values", "__getitem__", "__contains__"})
-_VIEW_METHODS: Final = frozenset({"items", "keys", "values"})
-_READING_CALLS: Final = frozenset(
-    {
-        "all",
-        "any",
-        "dict",
-        "enumerate",
-        "filter",
-        "frozenset",
-        "iter",
-        "len",
-        "list",
-        "map",
-        "max",
-        "min",
-        "set",
-        "sorted",
-        "sum",
-        "tuple",
-        "zip",
-        "MappingProxyType",
-    }
-)
 
 _BAD = """\
 from collections.abc import Mapping
@@ -161,9 +141,10 @@ class PreferReadOnlyMappingConstant(ProjectRule):
                 "(`collections.abc.Mapping` or `typing.Mapping`) is already imported and unshadowed at module scope "
                 "(at runtime before the declaration, or under `if TYPE_CHECKING:` with "
                 "`from __future__ import annotations`), or when the module neither binds nor reads the name and has an "
-                "import at its top, so that a runtime import from `collections.abc` can be added. Module-level `Final` fixes apply only to private non-exported "
-                "`_NAME` constants; `ClassVar` fixes require an unsubclassed `@final` or private class with no bases "
-                "other than `object`. Bare inferred `Final = {...}`, single-use `Dict`/`typing` imports that would "
+                "import at its top, so that a runtime import from `collections.abc` can be added. Module-level `Final` fixes apply to non-exported constants: a private `_NAME`, or a public name when one Git "
+                "search of the repository shows that every other file only reads it; `ClassVar` fixes require an unsubclassed `@final` or private class with no bases "
+                "other than `object`. A bare `Final = {...}` gets `Mapping[K, V]` when literals and enum members "
+                "of the same file prove K and V; tuples and fixed tokens that need a `Literal`, single-use `Dict`/`typing` imports that would "
                 "become unused, comments inside the replaced head span, wildcard or dynamic namespaces, and modules "
                 "inspecting `__annotations__` or `get_type_hints` remain manual."
             ),
@@ -212,7 +193,7 @@ class PreferReadOnlyMappingConstant(ProjectRule):
         project = self.project_indexes
         if project is None:
             written = _non_read_names([tree], local)
-            declared = [constant for constant in declared if constant.name.startswith("_")]
+            declared = _settled_elsewhere([item for item in declared if item.name not in written], context)
         else:
             written = self._project_written(context, project) | _non_read_names([tree], local)
         reported = [
@@ -223,9 +204,12 @@ class PreferReadOnlyMappingConstant(ProjectRule):
         if not reported:
             return []
         subclassed = _subclassed_names([tree])
+        proven = project is None
         if project is not None:
             subclassed |= self._project_subclassed(context, project)
-        fixes_by_node = _build_fixes(reported, tree, context, subclassed)
+        fixes_by_node = _build_fixes(reported, tree, context, subclassed, public=proven) | _inferred_fixes(
+            reported, tree, context, public=proven
+        )
         return [self._diagnostic(context, constant, fixes_by_node.get(id(constant.node), ())) for constant in reported]
 
     def _diagnostic(self, context: PythonFileContext, constant: _Constant, fixes: tuple[Fix, ...] = ()) -> Diagnostic:
@@ -241,6 +225,7 @@ class PreferReadOnlyMappingConstant(ProjectRule):
                     "infers `dict`, so in-place writes stay legal. Annotate it `Final[Mapping[K, V]]` with its key "
                     "and value types so the type checker rejects writes."
                 ),
+                fixes=fixes,
             )
         return Diagnostic(
             path=context.path,
@@ -277,6 +262,16 @@ class PreferReadOnlyMappingConstant(ProjectRule):
             ]
             self._subclassed[root] = _subclassed_names(trees)
         return self._subclassed[root]
+
+
+def _settled_elsewhere(constants: Sequence[_Constant], context: PythonFileContext) -> list[_Constant]:
+    candidates = [item for item in constants if item.name.startswith("_") or item.owner is None]
+    uses = ConstantUses(context, [constant.name for constant in candidates])
+    return [
+        constant
+        for constant in candidates
+        if (not uses.may_be_written(constant.name) if constant.name.startswith("_") else uses.only_read(constant.name))
+    ]
 
 
 def _unit_constants(unit: SourceUnit) -> frozenset[str]:
@@ -381,27 +376,8 @@ def _non_read_names(trees: Iterable[ast.Module], candidates: frozenset[str]) -> 
         index = share_module(tree).index
         bare = _bare_names(tree, index, candidates)
         for node in index.query((ast.Name, ast.Attribute, ast.Global, ast.Nonlocal, ast.ImportFrom)):
-            written.update(_unread_names(node, index, bare, candidates))
+            written.update(unread_names(node, index.parents, bare, candidates))
     return frozenset(written)
-
-
-def _unread_names(node: ast.AST, index: NodeIndex, bare: frozenset[str], candidates: frozenset[str]) -> frozenset[str]:
-    match node:
-        case ast.Name(id=name, ctx=ast.Load()) if name in bare:
-            unread = not _read(node, index.parents)
-        case ast.Attribute(attr=name, ctx=ast.Load()) if name in candidates:
-            unread = not _read(node, index.parents)
-        case ast.Name(id=name, ctx=ast.Store() | ast.Del()) if name in bare:
-            unread = not _declaration(node, index.parents)
-        case ast.Attribute(attr=name, ctx=ast.Store() | ast.Del()) if name in candidates:
-            unread = True
-        case ast.Global(names=names) | ast.Nonlocal(names=names):
-            return candidates.intersection(names)
-        case ast.ImportFrom(names=aliases):
-            return candidates.intersection(alias.name for alias in aliases if alias.asname not in {None, alias.name})
-        case _:
-            return frozenset()
-    return frozenset({name}) if unread else frozenset()
 
 
 def _bare_names(tree: ast.Module, index: NodeIndex, candidates: frozenset[str]) -> frozenset[str]:
@@ -413,103 +389,6 @@ def _bare_names(tree: ast.Module, index: NodeIndex, candidates: frozenset[str]) 
                 candidates if any(alias.name == "*" for alias in node.names) else (alias.name for alias in node.names)
             )
     return candidates.intersection(visible)
-
-
-def _declaration(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    match parents.get(node):
-        case ast.AnnAssign(target=target) as statement if target is node:
-            return isinstance(parents.get(statement), ast.Module | ast.ClassDef)
-        case ast.Assign(targets=targets) as statement if any(target is node for target in targets):
-            return isinstance(parents.get(statement), ast.ClassDef)
-        case _:
-            return False
-
-
-def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST], *, aliased: bool = False) -> bool:
-    parent = parents.get(node)
-    match parent:
-        case ast.Subscript(value=value, ctx=ast.Load()) if value is node:
-            return True
-        case ast.Attribute(value=value, attr=attribute) if value is node:
-            call = parents.get(parent)
-            return (
-                attribute in _READ_METHODS
-                and isinstance(call, ast.Call)
-                and call.func is parent
-                and not _reversed_view(call, attribute, parents)
-            )
-        case ast.Compare(ops=[ast.Eq() | ast.NotEq()]):
-            return True
-        case ast.Compare(comparators=comparators, ops=ops):
-            return any(item is node for item in comparators) and all(isinstance(op, ast.In | ast.NotIn) for op in ops)
-        case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable):
-            return iterable is node
-        case ast.Call(func=ast.Name(id=function), args=args) if function in _READING_CALLS:
-            return any(argument is node for argument in args)
-        case ast.Call(func=ast.Attribute(value=ast.Constant(value=str()), attr="join"), args=[argument]):
-            return argument is node
-        case ast.IfExp(test=test):
-            return test is not node and _read(parent, parents, aliased=aliased)
-        case ast.Assign(targets=[ast.Name(id=alias)]):
-            return not aliased and _alias_read(alias, parent, parents)
-        case ast.keyword(arg=None) | ast.Starred():
-            return True
-        case ast.Dict(keys=keys, values=values):
-            return any(key is None and value is node for key, value in zip(keys, values, strict=True))
-        case ast.Return():
-            return _returns_mapping(parent, parents)
-        case _:
-            return False
-
-
-def _reversed_view(call: ast.Call, method: str, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    match parents.get(call):
-        case ast.Call(func=ast.Name(id="reversed")):
-            return method in _VIEW_METHODS
-        case _:
-            return False
-
-
-def _alias_read(alias: str, statement: ast.Assign, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    scope = parents.get(statement)
-    while scope is not None and not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-        scope = parents.get(scope)
-    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
-        return False
-    return all(_keeps_alias_read_only(node, alias, parents) for node in walk_ast(scope))
-
-
-def _keeps_alias_read_only(node: ast.AST, alias: str, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    match node:
-        case ast.Name(id=name, ctx=ast.Load()) if name == alias:
-            return _read(node, parents, aliased=True)
-        case ast.Name(id=name) if name == alias:
-            match parents.get(node):
-                case ast.Assign(targets=[_], value=ast.Name() | ast.Attribute() | ast.IfExp()):
-                    return True
-                case _:
-                    return False
-        case ast.arg(arg=name):
-            return name != alias
-        case ast.Global(names=names) | ast.Nonlocal(names=names):
-            return alias not in names
-        case _:
-            return True
-
-
-def _returns_mapping(statement: ast.Return, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    scope = parents.get(statement)
-    while scope is not None and not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
-        scope = parents.get(scope)
-    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
-        return False
-    match scope.returns:
-        case ast.Subscript(value=ast.Name(id="Mapping") | ast.Attribute(attr="Mapping")) | (
-            ast.Name(id="Mapping") | ast.Attribute(attr="Mapping")
-        ):
-            return True
-        case _:
-            return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -540,6 +419,22 @@ class _FixEnvironment:
     exported_names: frozenset[str]
     subclassed: frozenset[str]
     comment_positions: tuple[_CommentPosition, ...]
+    public: bool
+
+
+def _inferred_fixes(
+    reported: Sequence[_Constant], tree: ast.Module, context: PythonFileContext, *, public: bool
+) -> dict[int, tuple[Fix, ...]]:
+    inferred = [item for item in reported if item.inferred and _is_movable_name(item.name, public=public)]
+    if not inferred:
+        return {}
+    exported = exported_names(tree)
+    annotations = ConstantAnnotations(context)
+    return {
+        id(constant.node): annotations.subscripted_final(constant.node)
+        for constant in inferred
+        if constant.name not in exported
+    }
 
 
 def _build_fixes(
@@ -547,10 +442,12 @@ def _build_fixes(
     tree: ast.Module,
     context: PythonFileContext,
     subclassed: frozenset[str],
+    *,
+    public: bool,
 ) -> dict[int, tuple[Fix, ...]]:
-    if context.has_wildcard_import or context.dynamic_namespace or _has_annotation_introspection(context):
+    if context.has_wildcard_import or context.dynamic_namespace or has_annotation_introspection(context):
         return {}
-    has_future = _has_future_annotations(tree)
+    has_future = has_future_annotations(tree)
     mapping_binding = _mapping_binding_or_import(reported, tree, context, has_future_annotations=has_future)
     if not mapping_binding.available or (comments := _comment_positions(context.source)) is None:
         return {}
@@ -558,9 +455,10 @@ def _build_fixes(
         context=context,
         has_future_annotations=has_future,
         mapping_binding=mapping_binding,
-        exported_names=_exported_names(tree),
+        exported_names=exported_names(tree),
         subclassed=subclassed,
         comment_positions=comments,
+        public=public,
     )
     candidates = [candidate for constant in reported if (candidate := _dict_head_candidate(constant, env)) is not None]
     if not candidates:
@@ -588,16 +486,6 @@ def _build_fixes(
             ),
         )
     return fixes
-
-
-def _has_future_annotations(tree: ast.Module) -> bool:
-    return any(
-        isinstance(statement, ast.ImportFrom)
-        and statement.module == "__future__"
-        and statement.level == 0
-        and any(alias.name == "annotations" for alias in statement.names)
-        for statement in tree.body
-    )
 
 
 def _mapping_binding_or_import(
@@ -666,7 +554,7 @@ def _dict_head_candidate(constant: _Constant, env: _FixEnvironment) -> _FixCandi
     if constant.inferred or not _mapping_available_at(constant.node.lineno, env):
         return None
     if constant.owner is None:
-        if not _is_private_name(constant.name) or constant.name in env.exported_names:
+        if not _is_movable_name(constant.name, public=env.public) or constant.name in env.exported_names:
             return None
     elif not _safe_classvar_owner(constant.owner, env):
         return None
@@ -739,6 +627,10 @@ def _inner_dict_head(annotation: ast.expr) -> ast.expr | None:
             return head
         case _:
             return None
+
+
+def _is_movable_name(name: str, *, public: bool) -> bool:
+    return _is_private_name(name) or (public and not name.startswith("_"))
 
 
 def _is_private_name(name: str) -> bool:
@@ -838,30 +730,6 @@ def _expression_names(expression: ast.expr) -> set[str]:
     return result
 
 
-def _exported_names(tree: ast.Module) -> frozenset[str]:
-    names: set[str] = set()
-    for statement in tree.body:
-        if _targets_dunder_all(statement):
-            names.update(
-                node.value
-                for node in walk_ast(statement)
-                if isinstance(node, ast.Constant) and isinstance(node.value, str)
-            )
-    return frozenset(names)
-
-
-def _targets_dunder_all(statement: ast.stmt) -> bool:
-    match statement:
-        case ast.Assign(targets=targets):
-            return any(isinstance(target, ast.Name) and target.id == "__all__" for target in targets)
-        case (ast.AnnAssign(target=ast.Name(id="__all__")) | ast.AugAssign(target=ast.Name(id="__all__"))) | ast.Expr(
-            value=ast.Call(func=ast.Attribute(value=ast.Name(id="__all__")))
-        ):
-            return True
-        case _:
-            return False
-
-
 def _retained_import_use(root: ast.Name, context: PythonFileContext, replaced_root_ids: frozenset[int]) -> bool:
     provenance = context.resource_provenance
     binding = provenance.binding(root.id, root)
@@ -896,37 +764,3 @@ def _comment_inside_head(head: ast.expr, comments: Sequence[_CommentPosition]) -
     start = (head.lineno, head.col_offset)
     end = (head.end_lineno, head.end_col_offset)
     return any(start <= (comment.line, comment.byte_col) < end for comment in comments)
-
-
-def _has_annotation_introspection(context: PythonFileContext) -> bool:
-    return any(
-        _node_references_annotation_introspection(node)
-        for node in context.nodes(ast.Name, ast.Attribute, ast.Import, ast.ImportFrom, ast.Constant)
-    )
-
-
-def _node_references_annotation_introspection(node: ast.AST) -> bool:
-    match node:
-        case ast.Name(id=name):
-            return name in _ANNOTATION_INTROSPECTION_NAMES
-        case ast.Attribute(attr=attr):
-            return attr in _ANNOTATION_INTROSPECTION_NAMES
-        case ast.Import(names=aliases):
-            return _aliases_reference_introspection(aliases)
-        case ast.ImportFrom(module=module, names=aliases):
-            return (
-                module is not None and module.partition(".")[0] in _ANNOTATION_INTROSPECTION_NAMES
-            ) or _aliases_reference_introspection(aliases)
-        case ast.Constant(value=str() as text):
-            return text in _ANNOTATION_INTROSPECTION_NAMES
-        case _:
-            return False
-
-
-def _aliases_reference_introspection(aliases: Sequence[ast.alias]) -> bool:
-    return any(
-        alias.name.partition(".")[0] in _ANNOTATION_INTROSPECTION_NAMES
-        or alias.name in _ANNOTATION_INTROSPECTION_NAMES
-        or alias.asname in _ANNOTATION_INTROSPECTION_NAMES
-        for alias in aliases
-    )

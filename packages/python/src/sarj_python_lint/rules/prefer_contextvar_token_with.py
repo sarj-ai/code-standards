@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._native_object_contracts import SourcePosition
 from sarj_python_lint.rules._py314_projects import Py314Projects
 from sarj_python_lint.rules._suite_flow import previous_statements
 
@@ -215,11 +216,11 @@ def _build_fix(found: _TokenReset, context: PythonFileContext) -> tuple[Fix, ...
     lines = [line.encode() for line in StringIO(context.source, newline="").readlines()]
     reset_end = _end(found.reset)
     removed = (
-        (_Position(found.assignment.lineno, 0), _start(found.assignment), ""),
+        (SourcePosition(found.assignment.lineno, 0), _start(found.assignment), ""),
         (_end(found.assignment.targets[0]), _start(found.value), "="),
         (_end(found.value), _start(first), "try:"),
         (_end(last), _start(found.reset), "finally:"),
-        (reset_end, _Position(reset_end.line, len(lines[reset_end.line - 1])), ""),
+        (reset_end, SourcePosition(reset_end.line, len(lines[reset_end.line - 1])), ""),
     )
     if (
         found.guarded.handlers
@@ -227,7 +228,7 @@ def _build_fix(found: _TokenReset, context: PythonFileContext) -> tuple[Fix, ...
         or any(_between(lines, start, end).strip() != expected for start, end, expected in removed)
     ):
         return ()
-    body = _Position(found.guarded.lineno, found.guarded.col_offset + len("try:"))
+    body = SourcePosition(found.guarded.lineno, found.guarded.col_offset + len("try:"))
     return (
         Fix(
             "Use the token as a context manager",
@@ -242,26 +243,20 @@ def _build_fix(found: _TokenReset, context: PythonFileContext) -> tuple[Fix, ...
     )
 
 
-@dataclass(frozen=True, slots=True)
-class _Position:
-    line: int
-    column: int
+def _start(node: ast.stmt | ast.expr) -> SourcePosition:
+    return SourcePosition(node.lineno, node.col_offset)
 
 
-def _start(node: ast.stmt | ast.expr) -> _Position:
-    return _Position(node.lineno, node.col_offset)
+def _end(node: ast.stmt | ast.expr) -> SourcePosition:
+    return SourcePosition(node.end_lineno or node.lineno, node.end_col_offset or node.col_offset)
 
 
-def _end(node: ast.stmt | ast.expr) -> _Position:
-    return _Position(node.end_lineno or node.lineno, node.end_col_offset or node.col_offset)
-
-
-def _between(lines: Sequence[bytes], start: _Position, end: _Position) -> str:
+def _between(lines: Sequence[bytes], start: SourcePosition, end: SourcePosition) -> str:
     covered = list(lines[start.line - 1 : end.line])
     covered[-1] = covered[-1][: end.column]
     covered[0] = covered[0][start.column :]
     return b"".join(covered).decode()
 
 
-def _edit(start: _Position, end: _Position, replacement: str) -> TextEdit:
+def _edit(start: SourcePosition, end: SourcePosition, replacement: str) -> TextEdit:
     return TextEdit(start.line, start.column + 1, end.line, end.column + 1, replacement)

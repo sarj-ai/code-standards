@@ -355,7 +355,7 @@ def _is_documentation_path(path: Path) -> bool:
 
 
 def _class_shadowed_annotation_ids(
-    tree: ast.Module, semantics: AnnotationSemantics, *, node_index: NodeIndex | None = None
+    tree: ast.Module, semantics: AnnotationSemantics, *, node_index: NodeIndex | None
 ) -> set[int]:
     shadowed: set[int] = set()
     for class_node in nodes(tree, ast.ClassDef, index=node_index):

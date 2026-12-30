@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tomllib
 
 import pytest
 import yaml
@@ -153,16 +154,31 @@ def test_every_setup_uv_step_pins_the_uv_binary() -> None:
     )
 
 
+def test_uv_settings_pin_uv_and_use_its_built_in_python_list() -> None:
+    tracked = subprocess.run(
+        ("git", "ls-files", "uv.toml", "*/uv.toml"), cwd=REPO_ROOT, check=True, capture_output=True, text=True
+    ).stdout.splitlines()
+    settings = {path: tomllib.loads((REPO_ROOT / path).read_text(encoding="utf-8")) for path in tracked}
+    assert {"uv.toml", "packages/standards/uv.toml"} <= settings.keys()
+    assert {path: values.get("required-version") for path, values in settings.items()} == dict.fromkeys(
+        settings, "==0.14.0"
+    )
+    assert [path for path, values in settings.items() if "python-downloads-json-url" in values] == []
+
+
+def test_size_check_uses_the_python_list_inside_uv() -> None:
+    [action] = [step for step in _ci_steps("size") if str(step["uses"]).startswith("sarj-ai/repo-standards@")]
+    assert action["env"] == {"UV_NO_CONFIG": "1"}
+
+
 def test_private_reference_scanner_uses_its_trusted_projects_uv_pin() -> None:
     steps = _ci_steps("scan", "private-refs.yml")
     trusted = _named_step(steps, "Check out trusted scanner")
     install = _named_step(steps, "Install trusted scanner")
     candidate = _named_step(steps, "Check out candidate as data")
-    uv_steps = [
+    [uv_step] = [
         step for step in steps if isinstance(uses := step.get("uses"), str) and uses.startswith("astral-sh/setup-uv@")
     ]
-    assert len(uv_steps) == 1
-    uv_step = uv_steps[0]
     assert uv_step["with"] == {"version-file": "trusted/packages/standards/uv.toml"}
     assert trusted["with"] == {
         "ref": "${{ github.event.pull_request.base.sha || github.sha }}",

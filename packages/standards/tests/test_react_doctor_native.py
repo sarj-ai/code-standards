@@ -670,3 +670,229 @@ def test_file_level_migration_exclusion_keeps_generated_security(installation: P
         for item in report.diagnostics
     )
     assert any(item.rule_id == "react-doctor/artifact-secret-leak" for item in report.diagnostics)
+
+
+def test_staged_scoped_checkout_keeps_selected_project_security_and_workspace_siblings(
+    installation: Path, project: Path
+) -> None:
+    web = project / "apps/web"
+    shared = project / "libs/shared"
+    backend = project / "python/service"
+    for directory in (web / "src", shared, backend):
+        directory.mkdir(parents=True)
+    (project / "package.json").write_text('{"private":true,"workspaces":["apps/*","libs/*"]}')
+    (project / "doctor.config.json").write_text((project / "config.json").read_text())
+    (project / "doctor.config.ts").write_text(
+        'import managed from "./doctor.config.json" with { type: "json" };\nexport default managed;\n'
+    )
+    (web / "package.json").write_text('{"dependencies":{"react":"19.2.8"}}')
+    (web / "src/view.tsx").write_text((project / "src/view.tsx").read_text())
+    (web / "firestore.rules").write_text((project / "firestore.rules").read_text())
+    (shared / "package.json").write_text('{"name":"@test/shared"}')
+    (shared / "index.ts").write_text("export const helper = 1;\n")
+    (backend / "worker.py").write_text("def run(request):\n    exec(f\"{request.query['cmd']}\")\n")
+    assert execute(project, "git", "add", ".").returncode == 0
+    (web / "src/view.tsx").write_text("export const Clean = () => <div />;\n")
+    (web / "firestore.rules").write_text("// clean worktree\n")
+    request: dict[str, JsonValue] = {
+        "installRoot": str(installation),
+        "config": str(project / "doctor.config.ts"),
+        "trustRepositoryCode": True,
+        "repositoryRoot": str(project),
+        "fullScan": False,
+        "includeCompiler": False,
+        "staged": True,
+        "paths": [str(web / "src/view.tsx")],
+        "projects": [
+            {"root": str(project), "excluded": [str(web)]},
+            {"root": str(web), "excluded": []},
+        ],
+    }
+    output = execute(
+        installation,
+        "node",
+        str(CONFIGS / "react-doctor-runner.mjs"),
+        input_bytes=json.dumps(request).encode(),
+        guarded=True,
+    )
+    assert output.returncode == 0, output.stderr
+    findings = external.parse_react_doctor(output.stdout, root=project)
+    assert {(item.location.path, item.rule_id) for item in findings} >= {
+        ("apps/web/src/view.tsx", "react-doctor/no-array-index-as-key"),
+        ("apps/web/firestore.rules", "react-doctor/firebase-permissive-rules"),
+    }
+    assert all(not item.location.path.startswith("python/") for item in findings)
+    probe_dir = project / ".probe-snapshot"
+    probe_dir.mkdir()
+    probe = (
+        f"import {{ stagedRequest }} from {json.dumps((CONFIGS / 'staged-request.mjs').as_uri())};\n"
+        f"import {{ createRequire }} from 'node:module';\n"
+        f"import {{ existsSync }} from 'node:fs';\n"
+        f"import {{ join }} from 'node:path';\n"
+        f"const req = {json.dumps(request)};\n"
+        f"const pluginPath = createRequire({json.dumps(str(installation / 'package.json'))}).resolve('oxlint-plugin-react-doctor');\n"
+        f"const {{ parseSync, visitorKeys }} = createRequire(pluginPath)('oxc-parser');\n"
+        f"const res = await stagedRequest(req, {json.dumps(str(probe_dir))}, {{ selectedProjects: [req.projects[1]], parser: {{ parseSync, visitorKeys }} }});\n"
+        f"console.log(JSON.stringify({{ pythonCheckedOut: existsSync(join(res.snapshotRoot, 'python/service/worker.py')), webCheckedOut: existsSync(join(res.snapshotRoot, 'apps/web/src/view.tsx')) }}));\n"
+    )
+    probe_out = execute(installation, "node", "--input-type=module", "-e", probe)
+    assert probe_out.returncode == 0, probe_out.stderr
+    assert json.loads(probe_out.stdout) == {"pythonCheckedOut": False, "webCheckedOut": True}
+
+
+def test_staged_nested_install_root_symlinks_hoisted_node_modules(installation: Path, project: Path) -> None:
+    workspace = project / "frontend"
+    web = workspace / "apps/web"
+    (web / "src").mkdir(parents=True)
+    (workspace / "package.json").write_text('{"private":true,"workspaces":["apps/*"]}')
+    (workspace / "node_modules").symlink_to(installation / "node_modules", target_is_directory=True)
+    (web / "package.json").write_text('{"dependencies":{"react":"19.2.8"}}')
+    (web / "src/view.tsx").write_text((project / "src/view.tsx").read_text())
+    (project / "package.json").unlink()
+    (project / "src/view.tsx").unlink()
+    (project / "firestore.rules").unlink()
+    assert execute(project, "git", "add", ".").returncode == 0
+    request: dict[str, JsonValue] = {
+        "installRoot": str(workspace),
+        "config": str(project / "config.json"),
+        "trustRepositoryCode": False,
+        "repositoryRoot": str(project),
+        "fullScan": False,
+        "includeCompiler": False,
+        "staged": True,
+        "paths": [str(web / "src/view.tsx")],
+        "projects": [{"root": str(web), "excluded": []}],
+    }
+    output = execute(
+        installation,
+        "node",
+        str(CONFIGS / "react-doctor-runner.mjs"),
+        input_bytes=json.dumps(request).encode(),
+        guarded=True,
+    )
+    assert output.returncode == 0, output.stderr
+    findings = external.parse_react_doctor(output.stdout, root=project)
+    assert any(item.rule_id == "react-doctor/no-array-index-as-key" for item in findings)
+
+
+def test_staged_unmerged_index_falls_back_cleanly(installation: Path, project: Path) -> None:
+    assert execute(project, "git", "add", ".").returncode == 0
+    assert (
+        execute(
+            project, "git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base"
+        ).returncode
+        == 0
+    )
+    (project / "conflict.txt").write_text("base\n")
+    assert execute(project, "git", "add", "conflict.txt").returncode == 0
+    blob = execute(project, "git", "rev-parse", ":conflict.txt").stdout.strip()
+    assert (
+        execute(
+            project,
+            "git",
+            "update-index",
+            "--index-info",
+            input_bytes=f"0 {'0' * 40}\tconflict.txt\n100644 {blob} 1\tconflict.txt\n100644 {blob} 2\tconflict.txt\n".encode(),
+        ).returncode
+        == 0
+    )
+    output = scan(installation, project, staged=True)
+    assert output.returncode == 0, output.stderr
+    findings = external.parse_react_doctor(output.stdout, root=project)
+    assert any(item.rule_id == "react-doctor/no-array-index-as-key" for item in findings)
+
+
+def test_staged_non_relative_config_import_falls_back_to_full_checkout(installation: Path, project: Path) -> None:
+    web = project / "apps/web"
+    backend = project / "python/service"
+    for directory in (web / "src", backend):
+        directory.mkdir(parents=True)
+    (web / "package.json").write_text('{"dependencies":{"react":"19.2.8"}}')
+    (web / "src/view.tsx").write_text((project / "src/view.tsx").read_text())
+    (backend / "worker.py").write_text("VALUE = 1\n")
+    (project / "doctor.config.mjs").write_text(
+        'import { createRequire } from "node:module";\nexport default { ignore: { rules: [typeof createRequire] } };\n'
+    )
+    assert execute(project, "git", "add", ".").returncode == 0
+    probe_dir = project / ".probe-non-relative"
+    probe_dir.mkdir()
+    request: dict[str, JsonValue] = {
+        "installRoot": str(installation),
+        "config": str(project / "doctor.config.mjs"),
+        "trustRepositoryCode": True,
+        "repositoryRoot": str(project),
+        "fullScan": False,
+        "includeCompiler": False,
+        "staged": True,
+        "paths": [str(web / "src/view.tsx")],
+        "projects": [{"root": str(web), "excluded": []}],
+    }
+    probe = (
+        f"import {{ stagedRequest }} from {json.dumps((CONFIGS / 'staged-request.mjs').as_uri())};\n"
+        f"import {{ createRequire }} from 'node:module';\n"
+        f"import {{ existsSync }} from 'node:fs';\n"
+        f"import {{ join }} from 'node:path';\n"
+        f"const req = {json.dumps(request)};\n"
+        f"const pluginPath = createRequire({json.dumps(str(installation / 'package.json'))}).resolve('oxlint-plugin-react-doctor');\n"
+        f"const {{ parseSync, visitorKeys }} = createRequire(pluginPath)('oxc-parser');\n"
+        f"const res = await stagedRequest(req, {json.dumps(str(probe_dir))}, {{ selectedProjects: req.projects, parser: {{ parseSync, visitorKeys }} }});\n"
+        f"console.log(JSON.stringify({{ pythonCheckedOut: existsSync(join(res.snapshotRoot, 'python/service/worker.py')) }}));\n"
+    )
+    probe_out = execute(installation, "node", "--input-type=module", "-e", probe)
+    assert probe_out.returncode == 0, probe_out.stderr
+    assert json.loads(probe_out.stdout) == {"pythonCheckedOut": True}
+
+
+def test_staged_dynamic_config_falls_back_to_full_checkout(installation: Path, project: Path) -> None:
+    (project / "node_modules").symlink_to(installation / "node_modules", target_is_directory=True)
+    (project / "extra-ignore.txt").write_text("firestore.rules\n")
+    (project / "doctor.config.mjs").write_text(
+        'import { readFileSync } from "node:fs";\n'
+        'const ignored = readFileSync(new URL("./extra-ignore.txt", import.meta.url), "utf8").trim();\n'
+        "export default { ignore: { files: [ignored] } };\n"
+    )
+    assert execute(project, "git", "add", ".").returncode == 0
+    (project / "extra-ignore.txt").write_text("src/view.tsx\n")
+    request: dict[str, JsonValue] = {
+        "installRoot": str(installation),
+        "config": str(project / "doctor.config.mjs"),
+        "trustRepositoryCode": True,
+        "repositoryRoot": str(project),
+        "fullScan": False,
+        "includeCompiler": False,
+        "staged": True,
+        "paths": [str(project / "src/view.tsx")],
+        "projects": [{"root": str(project), "excluded": []}],
+    }
+    output = execute(
+        installation,
+        "node",
+        str(CONFIGS / "react-doctor-runner.mjs"),
+        input_bytes=json.dumps(request).encode(),
+        guarded=True,
+    )
+    assert output.returncode == 0, output.stderr
+    findings = external.parse_react_doctor(output.stdout, root=project)
+    assert {item.rule_id for item in findings} == {"react-doctor/no-array-index-as-key"}
+
+
+def test_warnings_false_hides_default_warnings_but_keeps_explicit_warn_override(
+    installation: Path, project: Path
+) -> None:
+    (project / "firestore.rules").unlink()
+    (project / "config.json").write_text(
+        json.dumps(
+            {
+                "warnings": False,
+                "rules": {"react-doctor/no-array-index-as-key": "warn"},
+            }
+        )
+    )
+    output = scan(installation, project)
+    assert output.returncode == 0, output.stderr
+    diagnostics = Report.model_validate_json(output.stdout).diagnostics
+    assert [(item.rule, item.severity) for item in diagnostics] == [("no-array-index-as-key", "warning")]
+    (project / "config.json").write_text(json.dumps({"warnings": False}))
+    hidden = scan(installation, project)
+    assert hidden.returncode == 0, hidden.stderr
+    assert Report.model_validate_json(hidden.stdout).diagnostics == ()

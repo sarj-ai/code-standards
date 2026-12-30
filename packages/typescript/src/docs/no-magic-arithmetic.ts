@@ -9,6 +9,7 @@ export const NO_MAGIC_ARITHMETIC_DOCUMENTATION = {
   category: "maintainability",
   limitations: [
     "Checks numeric delays in source-resolved timers and chained clock factors used in a Date constructor inside production functions.",
+    "Also checks 86_400_000 in offsets from direct Date.parse or Date.now calls and as the divisor of a difference between those calls. It does not infer timestamps from variable names.",
     "Named constants, const-asserted tables, defaults and the trivial numbers -2, -1, 0, 1 and 2 are accepted.",
   ],
   examples: [

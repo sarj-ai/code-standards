@@ -76,23 +76,25 @@ def test_eslint_selectors_round_trip_to_their_oxlint_spelling(legacy: str, curre
     assert legacy in oxlint_ids.legacy_selectors(current)
 
 
-def test_eslint_selectors_follow_the_oxlint_rule_map(tmp_path: Path) -> None:
+def _load_rule_map(tmp_path: Path, mapping: dict[str, JsonValue]) -> oxlint_ids.OxlintRuleMap:
     path = tmp_path / "oxlint.rule-map.json"
-    path.write_text(
-        json.dumps(
-            {
-                "@typescript-eslint/no-explicit-any": {"kind": "native", "oxlintId": "typescript/no-explicit-any"},
-                "regexp/no-missing-g-flag": {
-                    "kind": "replaced",
-                    "oxlintId": ["oxc/bad-replace-all-arg", "oxc/bad-match-all-arg"],
-                },
-                "no-sync": {"kind": "dropped", "oxlintId": None},
-                "eqeqeq": {"kind": "native", "oxlintId": "eqeqeq"},
-            }
-        ),
-        encoding="utf-8",
+    path.write_text(json.dumps(mapping), encoding="utf-8")
+    return oxlint_ids.OxlintRuleMap.load(path)
+
+
+def test_eslint_selectors_follow_the_oxlint_rule_map(tmp_path: Path) -> None:
+    rule_map = _load_rule_map(
+        tmp_path,
+        {
+            "@typescript-eslint/no-explicit-any": {"kind": "native", "oxlintId": "typescript/no-explicit-any"},
+            "regexp/no-missing-g-flag": {
+                "kind": "replaced",
+                "oxlintId": ["oxc/bad-replace-all-arg", "oxc/bad-match-all-arg"],
+            },
+            "no-sync": {"kind": "dropped", "oxlintId": None},
+            "eqeqeq": {"kind": "native", "oxlintId": "eqeqeq"},
+        },
     )
-    rule_map = oxlint_ids.OxlintRuleMap.load(path)
 
     assert oxlint_ids.canonical_selectors("eslint:@typescript-eslint/no-explicit-any", rule_map) == (
         "oxlint:typescript/no-explicit-any",
@@ -123,16 +125,14 @@ def test_eslint_selectors_follow_the_oxlint_rule_map(tmp_path: Path) -> None:
     ],
 )
 def test_oxlint_rule_map_rejects_entries_without_an_oxlint_id(tmp_path: Path, entry: JsonValue) -> None:
-    path = tmp_path / "oxlint.rule-map.json"
-    path.write_text(json.dumps({"no-alert": entry}), encoding="utf-8")
-
     with pytest.raises(ValueError, match="needs an oxlintId"):
-        oxlint_ids.OxlintRuleMap.load(path)
+        _load_rule_map(tmp_path, {"no-alert": entry})
 
 
 def test_bundled_rule_map_keeps_sarj_rule_names() -> None:
-    rule_map = oxlint_ids.bundled()
+    sarj_rules = [
+        (rule, targets) for rule, targets in oxlint_ids.bundled().oxlint_ids.items() if rule.startswith("@sarj/")
+    ]
 
-    assert all(
-        targets == (eslint_id,) for eslint_id, targets in rule_map.oxlint_ids.items() if eslint_id.startswith("@sarj/")
-    )
+    assert sarj_rules
+    assert all(targets == (rule,) for rule, targets in sarj_rules)

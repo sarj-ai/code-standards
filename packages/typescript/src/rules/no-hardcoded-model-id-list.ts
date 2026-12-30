@@ -28,7 +28,7 @@ const FILE_EXTENSION = /\.(?:[cm]?[jt]sx?|json|md|py|ya?ml|css)$/u;
 const GATEWAY_PREFIX = /^[\w.-]+\//u;
 
 function modelIdIn(node: ESTree.Node | null | undefined, prefixes: readonly string[]): boolean {
-  if (node === null || node === undefined || node.type === "SpreadElement") return false;
+  if (node == null || node.type === "SpreadElement") return false;
   const text = staticString(node);
   if (text === null) return false;
   const id = text.replace(GATEWAY_PREFIX, "");
@@ -39,7 +39,7 @@ function modelIdIn(node: ESTree.Node | null | undefined, prefixes: readonly stri
 function isJsxIncludesReceiver(node: ESTree.ArrayExpression): boolean {
   const member = node.parent;
   if (member?.type !== "MemberExpression" || member.object !== node || getPropertyName(member) !== "includes") return false;
-  for (let parent: ESTree.Node | null | undefined = member.parent; parent !== null && parent !== undefined; parent = parent.parent) {
+  for (let parent: ESTree.Node | null | undefined = member.parent; parent != null; parent = parent.parent) {
     if (parent.type === "JSXExpressionContainer") return true;
     if (parent.type === "ArrowFunctionExpression" || parent.type === "FunctionExpression") return false;
   }

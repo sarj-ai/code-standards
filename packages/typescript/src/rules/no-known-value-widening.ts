@@ -174,7 +174,11 @@ function receiverIsUnobserved(symbol: TsSymbol, native: NativeTypes): boolean {
   return inspect(symbol);
 }
 
-export function closedRegistryMembers(node: ESTree.VariableDeclarator, source: SourceCode, allowTypeQueries = false): readonly ESTree.MemberExpression[] | undefined {
+export function closedRegistryMembers(
+  node: ESTree.VariableDeclarator,
+  source: SourceCode,
+  policy: "allow-type-queries" | "members-only" = "members-only",
+): readonly ESTree.MemberExpression[] | undefined {
   if (node.id.type !== "Identifier" || node.init?.type !== "ObjectExpression" ||
     node.init.properties.length === 0 || node.init.properties.some((property) =>
       property.type !== "Property" || property.computed || property.kind !== "init") ||
@@ -186,7 +190,7 @@ export function closedRegistryMembers(node: ESTree.VariableDeclarator, source: S
     !variable.references.some((reference) => reference.isRead() || typeOnlyReference(reference))) return undefined;
   const members = [];
   for (const reference of variable.references) {
-    if (reference.init === true || allowTypeQueries && typeOnlyReference(reference)) continue;
+    if (reference.init === true || policy === "allow-type-queries" && typeOnlyReference(reference)) continue;
     const value = outerExpression(reference.identifier);
     const member = parentOf(value);
     if (member?.type !== "MemberExpression" || member.object !== value || writtenMember(member)) return undefined;
@@ -196,7 +200,7 @@ export function closedRegistryMembers(node: ESTree.VariableDeclarator, source: S
 }
 
 function closedRegistry(node: ESTree.VariableDeclarator, source: SourceCode, sourceType: Type, targetType: Type, native: NativeTypes): boolean {
-  const members = closedRegistryMembers(node, source, true);
+  const members = closedRegistryMembers(node, source, "allow-type-queries");
   if (members === undefined) return false;
   const { checker } = native;
   const indexes = checker.getIndexInfosOfType(targetType);
@@ -368,7 +372,7 @@ export default defineRule({
         const annType = node.id.typeAnnotation.typeAnnotation;
         if (isNonWideningAnnotation(annType, context.sourceCode) ||
           (!couldBeIndependentInitializer(node.init) &&
-            (node.init.type !== "ObjectExpression" || closedRegistryMembers(node, context.sourceCode, true) === undefined))) return;
+            (node.init.type !== "ObjectExpression" || closedRegistryMembers(node, context.sourceCode, "allow-type-queries") === undefined))) return;
         candidates.push({ kind: "declarator", node: node as DeclaratorCandidate["node"], annotation: node.id.typeAnnotation });
       },
       PropertyDefinition(node) {

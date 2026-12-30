@@ -163,6 +163,12 @@ ignore = [
   # first-party boundaries. Consumers without the Sarj Python hooks should
   # re-enable PLC2701 rather than leaving this concern unchecked.
   "PLC2701",
+
+  # Both rewrites lose types: `operator.eq` returns Any, which strict
+  # basedpyright rejects, and `starmap` accepts tuples that do not match the
+  # parameters of the function it calls.
+  "FURB118",
+  "FURB140",
 ]
 
 # SLF001 stays enabled, with a documented limitation: Ruff cannot determine

@@ -16,7 +16,7 @@ type Signature = Node & {
   readonly returnType?: ESTree.TSTypeAnnotation | null;
 };
 
-function secondBoolean(signature: Signature): Identifier | undefined {
+export function secondBoolean(signature: Signature): Identifier | undefined {
   if (signature.returnType?.typeAnnotation.type === "TSTypePredicate") return undefined;
   let seenBoolean = false;
   for (const parameter of signature.params) {

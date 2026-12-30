@@ -15,7 +15,8 @@ const projectionDescription = {
   'config-explicit': 'Config-explicit rules only; implicit upstream defaults are not projected.',
   'provider-only': 'Pinned executable policy; individual provider rules are not expanded in this catalog.',
 }[provider.projectionScope];
-const displayedRuleCount = provider.id === 'mobsfscan' ? 'Runtime rules' : `${rules.length} rules`;
+const ruleNoun = rules.length === 1 ? 'rule' : 'rules';
+const displayedRuleCount = provider.id === 'mobsfscan' ? 'Runtime rules' : `${rules.length} ${ruleNoun}`;
 ---
 
 <header class="provider-header directory-heading">

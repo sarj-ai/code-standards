@@ -7,6 +7,8 @@ from typing import ClassVar, Final, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from sqlfluff.core import FluffConfig, Linter
+from sqlfluff.core.errors import SQLBaseError, SQLLintError
+from sqlfluff.core.parser import BaseSegment
 
 from .sqlfluff_protocol import (
     MAX_INPUT_BYTES,
@@ -24,6 +26,7 @@ __run_by__ = "packages/standards/src/sarj_standards/libs/linting/embedded_sql.py
 
 _PARSE_CODES: Final = frozenset({"PRS", "LXR", "TMP"})
 _NAMED_PARAMETER: Final = re.compile(r"%\([^)]+\)s")
+_INSERT_SOURCE_WRAPPERS: Final = frozenset({"bracketed", "set_expression", "with_compound_statement"})
 _INLINE_CONFIG: Final = re.compile(r"(?im)^\s*--\s*sqlfluff\s*:")
 
 
@@ -74,13 +77,28 @@ def _lint(query: str, clients: dict[str, Linter]) -> SQLResult:
     found = linted.get_violations()
     if linted.tree is None or any(item.rule_code() in _PARSE_CODES for item in found):
         return SQLResult(unsupported=True)
-    violations = tuple(_NativeViolation.model_validate(item.to_dict()) for item in found)
+    violations = tuple(
+        _NativeViolation.model_validate(item.to_dict())
+        for item in found
+        if not _insert_matches_columns_by_position(item, linted.tree)
+    )
     return SQLResult(
         violations=tuple(
             SQLViolation(code=item.code, description=item.description, line=item.line, column=item.column)
             for item in violations
         )
     )
+
+
+def _insert_matches_columns_by_position(item: SQLBaseError, tree: BaseSegment) -> bool:
+    if item.rule_code() != "AL08" or not isinstance(item, SQLLintError) or item.segment is None:
+        return False
+    parents = [step.segment.get_type() for step in tree.path_to(item.segment)]
+    while parents and parents.pop() != "select_statement":
+        pass
+    while parents and parents[-1] in _INSERT_SOURCE_WRAPPERS:
+        parents.pop()
+    return bool(parents) and parents[-1] == "insert_statement"
 
 
 if __name__ == "__main__":

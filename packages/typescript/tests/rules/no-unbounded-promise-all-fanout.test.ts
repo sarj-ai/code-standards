@@ -21,6 +21,18 @@ ruleTester().run("no-unbounded-promise-all-fanout", rule, {
       code: "const FILES = ['a.js', 'b.js'] as const; async function load() { return Promise.all(FILES.map((file) => readFile(file))); }",
     },
     {
+      name: "conditional of statically small arrays",
+      code: "async function load(includeExtra: boolean) { const statuses = includeExtra ? ([null, 'delisted'] as const) : ([null] as const); return Promise.all(statuses.map((status) => fetchItem(status))); }",
+    },
+    {
+      name: "filtered statically small const array",
+      code: "export const DESIRED = ['a', 'b'] as const; async function load(has: (id: string) => boolean) { const stale = DESIRED.filter((id) => !has(id)); return Promise.all(stale.map((id) => fetchItem(id))); }",
+    },
+    {
+      name: "sorted statically small array literal",
+      code: "async function load() { return Promise.all(['b', 'a'].toSorted().map((id) => fetchItem(id))); }",
+    },
+    {
       name: "explicit slice window",
       code: "async function load(ids: string[]) { return Promise.all(ids.slice(0, 5).map((id) => fetchItem(id))); }",
     },
@@ -61,6 +73,31 @@ ruleTester().run("no-unbounded-promise-all-fanout", rule, {
     {
       name: "unbounded spread copy map",
       code: "async function load(ids: Set<string>) { return Promise.all([...ids].map((id) => fetchItem(id))); }",
+      errors: [{ messageId: "unboundedFanout" }],
+    },
+    {
+      name: "conditional with one dynamic branch",
+      code: "async function load(flag: boolean, dynamicIds: string[]) { const targets = flag ? dynamicIds : ['a']; return Promise.all(targets.map((id) => fetchItem(id))); }",
+      errors: [{ messageId: "unboundedFanout" }],
+    },
+    {
+      name: "conditional with one oversized static branch",
+      code: "async function load(flag: boolean) { const targets = flag ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : [1]; return Promise.all(targets.map((id) => fetchItem(id))); }",
+      errors: [{ messageId: "unboundedFanout" }],
+    },
+    {
+      name: "filtered dynamic array",
+      code: "async function load(ids: string[], keep: (id: string) => boolean) { const stale = ids.filter(keep); return Promise.all(stale.map((id) => fetchItem(id))); }",
+      errors: [{ messageId: "unboundedFanout" }],
+    },
+    {
+      name: "filtered oversized static array",
+      code: "const ITEMS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]; async function load(keep: (id: number) => boolean) { return Promise.all(ITEMS.filter(keep).map((id) => fetchItem(id))); }",
+      errors: [{ messageId: "unboundedFanout" }],
+    },
+    {
+      name: "flatMap on small static array may expand",
+      code: "const GROUPS = ['a', 'b'] as const; async function load(expand: (group: string) => string[]) { return Promise.all(GROUPS.flatMap(expand).map((id) => fetchItem(id))); }",
       errors: [{ messageId: "unboundedFanout" }],
     },
   ],

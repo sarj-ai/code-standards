@@ -65,7 +65,13 @@ class DefectXfailRequiresExplicitStrict(Rule):
         aliases=("defect-xfail-requires-strict", "xfail-requires-strict"),
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes add a missing literal strict=True only to direct, non-parametrized function markers. Existing strict choices, class/module policies and parametrized functions remain review-only.",
+            (
+                "Safe fixes add a missing literal strict=True only where the test runs once: the marker is the only decorator "
+                "of a module-level function without parameters, in a file that mentions no `pytestmark`, "
+                "`autouse`, `pytest_generate_tests` or fixture `params`, where no `conftest.py` up to the pytest "
+                "configuration defines the last two and that configuration sets no `usefixtures`. With several runs, one "
+                "passing case would fail the suite. Fixtures of plugins, imported from another module, or made through an alias or `partial` are not visible."
+            ),
             "Only markers resolved through an unambiguous pytest or pytest.mark import are analyzed.",
             "Only xfail reasons that explicitly identify a defect are analyzed.",
             "Exception narrowing and defect identity remain manual review; strictness or a typed marker alone does not establish failure origin.",

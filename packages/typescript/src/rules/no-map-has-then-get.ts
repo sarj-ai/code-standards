@@ -373,7 +373,7 @@ function trackedIdentifierNames(hasCall: HasCall, source: SourceCode): Set<strin
 }
 
 function patternBindsAny(pattern: Node | null | undefined, names: ReadonlySet<string>): boolean {
-  if (pattern === null || pattern === undefined) return false;
+  if (pattern == null) return false;
   switch (pattern.type) {
     case "Identifier":
       return names.has(pattern.name);

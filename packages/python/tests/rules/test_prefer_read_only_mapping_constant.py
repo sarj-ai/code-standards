@@ -415,7 +415,7 @@ def test_safe_autofix_rewrites_supported_declarations(source: str, expected: str
     "source",
     [
         pytest.param(
-            "from collections.abc import Mapping\nfrom typing import Final\n\n_RATES: Final = {'a': 1.0}\n",
+            "from collections.abc import Mapping\nfrom typing import Final\n\n_RATES: Final = {'a': rate()}\n",
             id="bare-inferred-final",
         ),
         pytest.param(
@@ -602,13 +602,13 @@ def test_autofix_adds_one_missing_import_for_every_constant() -> None:
 def test_autofix_mixed_fixable_and_bailout_in_same_file() -> None:
     source = (
         "from collections.abc import Mapping\nfrom typing import Dict, Final\n\n"
-        "_INFERRED: Final = {'a': 1}\n"
+        "_INFERRED: Final = {'a': unknown()}\n"
         "_SINGLE_DICT: Final[Dict[str, int]] = {'b': 2}\n"
         "_BUILTIN: Final[dict[str, int]] = {'c': 3}\n"
     )
     expected = (
         "from collections.abc import Mapping\nfrom typing import Dict, Final\n\n"
-        "_INFERRED: Final = {'a': 1}\n"
+        "_INFERRED: Final = {'a': unknown()}\n"
         "_SINGLE_DICT: Final[Dict[str, int]] = {'b': 2}\n"
         "_BUILTIN: Final[Mapping[str, int]] = {'c': 3}\n"
     )

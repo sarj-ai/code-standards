@@ -1,78 +1,22 @@
 // vitest: shared-module-graph
 import rule from "../../src/rules/require-static-next-matcher.js";
-import { ruleTester } from "./_tester.js";
+import { ruleTester, withDefaults } from "./_tester.js";
 
 const RULE_TESTER = ruleTester();
-
-const REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION = {
-  examples: [
-    {
-      id: "literal-matcher",
-      title: "Use a literal matcher",
-      outcome: "no-match",
-      files: [
-        {
-          path: "src/middleware.ts",
-          source: 'export const config = { matcher: "/api/:path*" };',
-        },
-      ],
-      focusPath: "src/middleware.ts",
-      expectedCount: 0,
-      public: true,
-    },
-    {
-      id: "computed-matcher",
-      title: "Do not compute the matcher",
-      outcome: "match",
-      files: [
-        {
-          path: "src/middleware.ts",
-          source:
-            'const matcher = "/api/:path*"; export const config = { matcher };',
-        },
-      ],
-      focusPath: "src/middleware.ts",
-      expectedCount: 1,
-      public: true,
-    },
-    {
-      id: "safe-autofix",
-      title: "Inline the existing private literal route",
-      outcome: "match",
-      files: [
-        {
-          path: "src/middleware.ts",
-          source:
-            'const matcher = "/api/:path*"; export const config = { matcher };',
-        },
-      ],
-      fixedFiles: [
-        {
-          path: "src/middleware.ts",
-          source: 'export const config = { matcher: "/api/:path*" };',
-        },
-      ],
-      focusPath: "src/middleware.ts",
-      expectedCount: 1,
-    },
-  ],
-} as const;
 
 const MIDDLEWARE = "/repo/src/middleware.ts";
 const PROXY = "/repo/src/proxy.ts";
 
-RULE_TESTER.run("require-static-next-matcher", rule, {
+RULE_TESTER.run("require-static-next-matcher", rule, withDefaults({ filename: MIDDLEWARE }, {
   valid: [
     {
       name: "accepts the documented literal matcher",
-      code: REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION.examples[0].files[0]
-        .source,
-      filename: REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION.examples[0].focusPath,
+      code: 'export const config = { matcher: "/api/:path*" };',
+      filename: "src/middleware.ts",
     },
     {
       name: "accepts a literal string matcher",
       code: `export const config = { matcher: "/api/:path*" };`,
-      filename: MIDDLEWARE,
     },
     {
       name: "accepts a literal matcher array",
@@ -84,24 +28,20 @@ RULE_TESTER.run("require-static-next-matcher", rule, {
       code: `export const config = {
         matcher: [{ source: "/api/:path*", locale: false, has: [{ type: "header", key: "x-ready", value: "yes" }] }],
       };`,
-      filename: MIDDLEWARE,
     },
     {
       name: "accepts a non-interpolated matcher template",
       code: "export const config = { matcher: `/api/:path*` };",
-      filename: MIDDLEWARE,
     },
     {
       name: "accepts a satisfies wrapper around static config",
       code: `export const config = {
         matcher: ["/api/:path*"],
       } satisfies MiddlewareConfig;`,
-      filename: MIDDLEWARE,
     },
     {
       name: "ignores unrelated config objects",
       code: `export const config = { runtime: getRuntime() };`,
-      filename: MIDDLEWARE,
     },
     {
       name: "ignores matcher properties outside Next entry files",
@@ -111,12 +51,10 @@ RULE_TESTER.run("require-static-next-matcher", rule, {
     {
       name: "ignores non-exported application objects",
       code: `const config = { matcher: getApplicationMatcher() };`,
-      filename: MIDDLEWARE,
     },
     {
       name: "ignores unrelated computed config keys",
       code: `export const config = { ["runtime"]: getRuntime() };`,
-      filename: MIDDLEWARE,
     },
   ],
   invalid: [
@@ -220,9 +158,8 @@ RULE_TESTER.run("require-static-next-matcher", rule, {
     },
     {
       name: "reports the documented computed matcher",
-      code: REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION.examples[1].files[0]
-        .source,
-      filename: REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION.examples[1].focusPath,
+      code: 'const matcher = "/api/:path*"; export const config = { matcher };',
+      filename: "src/middleware.ts",
       errors: [{ messageId: "dynamicMatcher" }],
       output: 'export const config = { matcher: "/api/:path*" };',
     },
@@ -236,20 +173,17 @@ RULE_TESTER.run("require-static-next-matcher", rule, {
     {
       name: "retains CRLF inside the exported declaration",
       code: 'const route = "/api/:path*";\r\nexport const config = {\r\n  matcher: route,\r\n};\r\n',
-      filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
       output: 'export const config = {\r\n  matcher: "/api/:path*",\r\n};\r\n',
     },
     {
       name: "rejects String.raw tagged templates",
       code: `export const config = { matcher: String.raw\`/api\\.json\` };`,
-      filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
     },
     {
       name: "rejects matcher identifiers",
       code: `const matcher = "/api/:path*"; export const config = { matcher };`,
-      filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
       output: 'export const config = { matcher: "/api/:path*" };',
     },
@@ -262,43 +196,36 @@ RULE_TESTER.run("require-static-next-matcher", rule, {
     {
       name: "rejects dynamic values behind a computed literal matcher key",
       code: `export const config = { ["matcher"]: createMatcher() };`,
-      filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
     },
     {
       name: "rejects concatenated matcher strings",
       code: `export const config = { matcher: "/api/" + suffix };`,
-      filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
     },
     {
       name: "rejects interpolated matcher templates",
       code: "export const config = { matcher: `/api/${segment}` };",
-      filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
     },
     {
       name: "rejects array spreads",
       code: `export const config = { matcher: ["/api/:path*", ...extraMatchers] };`,
-      filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
     },
     {
       name: "rejects dynamic values nested in matcher objects",
       code: `export const config = { matcher: [{ source: routeSource, locale: false }] };`,
-      filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
     },
     {
       name: "rejects object spreads",
       code: `export const config = { matcher: [{ source: "/api/:path*", ...conditions }] };`,
-      filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
     },
     {
       name: "rejects dynamic matcher in separately exported config",
       code: `const config = { matcher: dynamicRoutes }; export { config };`,
-      filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
     },
     {
@@ -310,14 +237,12 @@ RULE_TESTER.run("require-static-next-matcher", rule, {
     {
       name: "rejects dynamic matcher with static template literal computed key",
       code: "export const config = { [`matcher`]: dynamicRoutes };",
-      filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
     },
     {
       name: "rejects dynamic matcher via single-hop const config alias",
       code: `const baseConfig = { matcher: dynamicRoutes }; export const config = baseConfig;`,
-      filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
     },
   ],
-});
+}));

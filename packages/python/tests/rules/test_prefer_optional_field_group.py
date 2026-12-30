@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -25,10 +24,6 @@ class PlaybackCounts(BaseModel):
 """
 _ABSENT = "PlaybackCounts(audio_frames=None, dropped_frames=None)"
 _PRESENT = "PlaybackCounts(audio_frames=0, dropped_frames=sum(1 for frame in frames))"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferOptionalFieldGroup, analyze)
 
 
 @pytest.mark.parametrize("marker", ["", "  # sarj-noqa: SARJ700 -- Serialized fields are stable."])

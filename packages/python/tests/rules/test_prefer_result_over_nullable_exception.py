@@ -2,9 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_result_over_nullable_exception import PreferResultOverNullableException
 
@@ -15,10 +13,6 @@ if TYPE_CHECKING:
 
 def _check(source: str, path: str = "app/service.py") -> list[Diagnostic]:
     return PreferResultOverNullableException().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferResultOverNullableException, analyze)
 
 
 _ERRORS = "class BaseError(Exception):\n    pass\nclass ParsingError(BaseError):\n    pass\n"

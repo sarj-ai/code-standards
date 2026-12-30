@@ -61,7 +61,7 @@ class FrozenConfigFixer:
             or not (edits := _config_edits(model, context))
         ):
             return ()
-        return (Fix("Freeze the private model", AutofixPolicy.SAFE, python_source_hash(context.source), edits),)
+        return (Fix("Freeze the private model", AutofixPolicy.SUGGESTION, python_source_hash(context.source), edits),)
 
     @cached_property
     def _file_is_closed(self) -> bool:

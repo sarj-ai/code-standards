@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -40,10 +39,6 @@ class Settings(BaseModel):
 
 def _check(body: str, path: str = "app/docks.py") -> list[str]:
     return [item.message for item in NoErasedNominalReturn().check(Path(path), _RECORDS + body)]
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(NoErasedNominalReturn, analyze) == 3
 
 
 @pytest.mark.parametrize(

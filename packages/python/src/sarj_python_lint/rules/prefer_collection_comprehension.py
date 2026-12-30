@@ -1417,11 +1417,11 @@ def _comprehension_local_nodes(nodes: Iterable[ast.AST], names: frozenset[str]) 
     return local_nodes
 
 
-def _set_is_shadowed(tree: ast.Module, *, node_index: NodeIndex | None = None) -> bool:
+def _set_is_shadowed(tree: ast.Module, *, node_index: NodeIndex | None) -> bool:
     return _names_are_shadowed(tree, frozenset({"set"}), node_index=node_index)
 
 
-def _names_are_shadowed(tree: ast.Module, targets: frozenset[str], *, node_index: NodeIndex | None = None) -> bool:
+def _names_are_shadowed(tree: ast.Module, targets: frozenset[str], *, node_index: NodeIndex | None) -> bool:
     for node in walk_ast(tree, index=node_index):
         match node:
             case ast.arg(arg=name) if name in targets:
@@ -1447,7 +1447,7 @@ def _names_are_shadowed(tree: ast.Module, targets: frozenset[str], *, node_index
     return False
 
 
-def _replacement_fits(init: _Init, name: str, expression: str, *, allow_multiline: bool = False) -> bool:
+def _replacement_fits(init: _Init, name: str, expression: str, *, allow_multiline: bool) -> bool:
     comprehension = ast.parse(expression, mode="eval").body
     prefix = f"{name} = "
     if isinstance(init, ast.AnnAssign):

@@ -16,6 +16,8 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+from sarj_python_lint.rules._keyed_reads import shared_read_table
+from sarj_python_lint.rules._repeated_inserts import repeated_inserts
 from sarj_python_lint.rules._sql import is_store_module
 from sarj_python_lint.rules._store_writes import (
     MethodPair,
@@ -27,6 +29,8 @@ from sarj_python_lint.rules._store_writes import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -82,6 +86,35 @@ _SUPPORTED_DECORATORS = frozenset(
     }
 )
 _MAX_LOCAL_CLASSES = 64
+_NAMED_READS = """from psycopg import AsyncConnection
+class OrderStore:
+    def __init__(self, connection: AsyncConnection[Order]) -> None:
+        self.connection = connection
+
+    async def get_by_order_id(self, order_id: OrderId) -> Order | None:
+        READ_ONE
+
+    async def list_by_order_ids(self, order_ids: list[OrderId]) -> dict[OrderId, Order]:
+        rows = await self.connection.execute('SELECT id, total FROM orders WHERE id = ANY(%s)', (order_ids,))
+        return {row.id: row async for row in rows}
+"""
+
+
+_ADD_MANY = """from psycopg import AsyncConnection
+class OrderStore:
+    def __init__(self, connection: AsyncConnection) -> None:
+        self.connection = connection
+
+    async def add_many(self, shop_ids: list[ShopId], totals: list[int]) -> None:
+        await self.connection.execute(
+            'INSERT INTO orders (shop_id, total) SELECT shop_id, total '
+            'FROM unnest(%s::uuid[], %s::int[]) AS new (shop_id, total) ON CONFLICT (shop_id) DO NOTHING',
+            (shop_ids, totals),
+        )
+
+    async def add(self, shop_id: ShopId, total: int) -> None:
+        ADD_ONE
+"""
 
 
 class _BulkResultTypes(NamedTuple):
@@ -129,6 +162,8 @@ class StoreGetDelegatesToBulkRead(Rule):
             "Signature compatibility is advisory: dynamic helpers and behavior not visible in the two method bodies require review.",
             "Closed literal starred collection expansions preserve singleton delegation; unknown iterable expansion or additional keys do not prove the singleton contract.",
             "Straight-line command and singleton-collection aliases preserve delegation; reassigned inputs and unsupported alias mutations do not prove that the original command reaches the bulk primitive.",
+            "A read pair with other names, such as `get_by_order_id` and `list_by_order_ids`, is a warning. It needs the same typed key and row contract, one recognized PostgreSQL SELECT in each method, and SQL that proves the same columns, tables and other filters with the same values, with `key = value` in one and `key = ANY(values)` in the other. A sorted singleton, row limits, different locks and unresolved SQL composition are not reported.",
+            "Two methods of one class that run the same `INSERT` are a warning whatever their names are, also when both write many rows. Both statements must be recognized PostgreSQL that only stores given values, as one `VALUES` row or a `SELECT` from `unnest` of parameters. The table, the columns, every fixed value and the `ON CONFLICT` clause must match; `RETURNING` may differ. Statements with a CTE, a `WHERE`, a subquery or an unresolved fragment, and methods that run one shared constant, are not reported.",
             "Pure single-statement pass-through proxies that forward both the singleton and bulk methods to the same `self.<delegate>` attribute are excluded because the wrapped store owns delegation.",
             "Rebound or duplicate class members and visible instance member writes, including source-proven literal builtin setattr/delattr, defer advisory pairs; receiver __class__ writes defer the whole API. Same-file ancestor mutation discovery stops at 64 classes; opaque calls and imported constructor effects are not inferred. Unknown or rewriting class/method decorators defer body equivalence; supported abc and typing markers must retain their declaration-time binding.",
         ),
@@ -160,6 +195,60 @@ class StoreGetDelegatesToBulkRead(Rule):
                     "        return await self.query_many(user_ids)\n"
                 },
                 focus_path="app/user_store.py",
+                expected_count=0,
+                public=True,
+            ),
+            "duplicate-named-query": RuleExample(
+                scenario="named-read",
+                title="Do not write the same query again for one key",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/order_store.py": _NAMED_READS.replace(
+                        "READ_ONE",
+                        "rows = await self.connection.execute('SELECT id, total FROM orders WHERE id = %s', (order_id,))\n"
+                        "        return await rows.fetchone()",
+                    )
+                },
+                focus_path="app/order_store.py",
+                expected_count=1,
+                public=True,
+            ),
+            "named-query-delegates": RuleExample(
+                scenario="named-read",
+                title="Read one key through the list query",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/order_store.py": _NAMED_READS.replace(
+                        "READ_ONE", "return (await self.list_by_order_ids([order_id])).get(order_id)"
+                    )
+                },
+                focus_path="app/order_store.py",
+                expected_count=0,
+                public=True,
+            ),
+            "duplicate-insert": RuleExample(
+                scenario="insert",
+                title="Do not write the same insert again for one row",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/order_store.py": _ADD_MANY.replace(
+                        "ADD_ONE",
+                        "await self.connection.execute(\n"
+                        "            'INSERT INTO orders (shop_id, total) VALUES (%s, %s) ON CONFLICT (shop_id) DO NOTHING',\n"
+                        "            (shop_id, total),\n"
+                        "        )",
+                    )
+                },
+                focus_path="app/order_store.py",
+                expected_count=1,
+                public=True,
+            ),
+            "insert-delegates": RuleExample(
+                scenario="insert",
+                title="Add one row through the insert for many",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/order_store.py": _ADD_MANY.replace("ADD_ONE", "await self.add_many([shop_id], [total])")},
+                focus_path="app/order_store.py",
                 expected_count=0,
                 public=True,
             ),
@@ -215,7 +304,8 @@ class StoreGetDelegatesToBulkRead(Rule):
             if not isinstance(statement, ast.ClassDef):
                 continue
             methods = _methods_by_name(statement)
-            for singleton, bulk in _candidate_pairs(statement, context):
+            pairs = _candidate_pairs(statement, context)
+            for singleton, bulk in pairs:
                 is_read = singleton.name == "get"
                 if _already_canonical(singleton, bulk, methods, is_read=is_read):
                     continue
@@ -235,19 +325,86 @@ class StoreGetDelegatesToBulkRead(Rule):
                         severity=Severity.ERROR,
                     )
                 )
+            diagnostics.extend(self._same_sql_reads(statement, context, methods, reported=pairs))
+            diagnostics.extend(self._same_sql_inserts(statement, context, reported=pairs))
         return diagnostics
+
+    def _same_sql_inserts(
+        self, owner: ast.ClassDef, context: PythonFileContext, *, reported: Sequence[MethodPair]
+    ) -> Iterator[Diagnostic]:
+        for method, earlier, table in repeated_inserts(owner, context):
+            if any({method, earlier} == {pair.singleton, pair.bulk} for pair in reported):
+                continue
+            yield Diagnostic(
+                path=context.path,
+                line=method.lineno,
+                col=method.col_offset + 1,
+                code=self.code,
+                message=(
+                    f"`{owner.name}.{method.name}` repeats the `{table}` INSERT of `{earlier.name}`. Call one method "
+                    "from the other, or keep the statement in one constant that both run, so a new column or conflict "
+                    "rule is written once."
+                ),
+                severity=Severity.WARNING,
+            )
+
+    def _same_sql_reads(
+        self,
+        owner: ast.ClassDef,
+        context: PythonFileContext,
+        methods: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef],
+        *,
+        reported: Sequence[MethodPair],
+    ) -> Iterator[Diagnostic]:
+        for pair in _supported_pairs(_keyed_read_pairs(owner), owner, context):
+            if pair in reported or _already_canonical(*pair, methods, is_read=True):
+                continue
+            if (table := shared_read_table(pair, context)) is not None:
+                yield Diagnostic(
+                    path=context.path,
+                    line=pair.singleton.lineno,
+                    col=pair.singleton.col_offset + 1,
+                    code=self.code,
+                    message=(
+                        f"`{owner.name}.{pair.singleton.name}` repeats the `{table}` query of `{pair.bulk.name}` for one "
+                        f"key. Call `{pair.bulk.name}` with that key and return its row or None, so the columns and "
+                        "filters are written once."
+                    ),
+                    severity=Severity.WARNING,
+                )
 
 
 def _candidate_pairs(owner: ast.ClassDef, context: PythonFileContext) -> list[MethodPair]:
-    masked = _instance_member_masks(owner, context)
-    if masked is None or "__class__" in masked:
-        return []
-    stable = stable_methods(owner)
     read_pair = _compatible_pair(owner)
     pairs = ([] if read_pair is None else [read_pair]) + _compatible_write_pairs(owner)
     upserts = upsert_pair(owner, context.module_imports)
     if upserts is not None and _is_concrete(upserts[0]):
         pairs.append(MethodPair(*upserts))
+    return _supported_pairs(pairs, owner, context)
+
+
+def _keyed_read_pairs(owner: ast.ClassDef) -> list[MethodPair]:
+    if not owner.name.endswith("Store"):
+        return []
+    concrete = [method for method in stable_methods(owner).values() if _is_concrete(method)]
+    singletons = [method for method in concrete if _nullable_value(method.returns) and _singleton_key_contract(method)]
+    bulks = [method for method in concrete if _bulk_result_types(method.returns) and _bulk_key_contract(method)]
+    return [
+        pair
+        for singleton in singletons
+        for bulk in bulks
+        if isinstance(singleton, ast.AsyncFunctionDef) is isinstance(bulk, ast.AsyncFunctionDef)
+        and (pair := _compatible_method_contracts(singleton, bulk)) is not None
+    ]
+
+
+def _supported_pairs(pairs: Sequence[MethodPair], owner: ast.ClassDef, context: PythonFileContext) -> list[MethodPair]:
+    if not pairs:
+        return []
+    masked = _instance_member_masks(owner, context)
+    if masked is None or "__class__" in masked:
+        return []
+    stable = stable_methods(owner)
     supported: list[MethodPair] = []
     for singleton, bulk in pairs:
         if (
@@ -310,7 +467,9 @@ def _already_canonical(
         return True
     if is_read:
         return (
-            _calls_method(singleton, bulk.name) or _shares_private_helper(singleton, bulk) or _calls_method(bulk, "get")
+            _calls_method(singleton, bulk.name)
+            or _shares_private_helper(singleton, bulk)
+            or _calls_method(bulk, singleton.name)
         )
     return _has_unsupported_write_control_flow(singleton) or _valid_write_delegation(singleton, bulk, methods)
 

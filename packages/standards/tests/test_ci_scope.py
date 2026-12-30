@@ -4,8 +4,10 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -408,6 +410,7 @@ class WorkflowJob(BaseModel):
     condition: str = Field(default="", alias="if")
     outputs: dict[str, str] = Field(default_factory=dict)
     steps: list[WorkflowStep] = Field(default_factory=list)
+    concurrency: dict[str, str | bool] = Field(default_factory=dict)
 
 
 class Workflow(BaseModel):
@@ -573,6 +576,52 @@ def test_ci_detects_changes_once_and_never_deploys_on_schedule() -> None:
     assert deploy.condition == (
         "github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')"
     )
+    assert deploy.concurrency == {"group": "code-standards-docs-deploy", "queue": "max"}
+    names = [step.name for step in deploy.steps]
+    after = deploy.steps[names.index("Check whether a newer commit is already live") + 1 :]
+    assert {"Deploy immutable build to Cloudflare Workers", "Verify deployed revision and catalog"} <= {
+        step.name for step in after
+    }
+    assert {step.condition for step in after} == {"steps.live.outputs.superseded != 'true'"}
+
+
+@pytest.mark.parametrize(
+    ("health", "relation", "superseded"),
+    [
+        (json.dumps({"commit": "b" * 40}), "ahead", "true"),
+        (json.dumps({"commit": "b" * 40}), "behind", "false"),
+        (json.dumps({"commit": "b" * 40}), "identical", "false"),
+        (json.dumps({"commit": "b" * 40}), "", "false"),
+        (json.dumps({"commit": "main"}), "ahead", "false"),
+        ("<html>", "ahead", "false"),
+        ("", "ahead", "false"),
+    ],
+)
+def test_docs_deploy_is_skipped_only_when_a_newer_commit_is_live(
+    tmp_path: Path, health: str, relation: str, superseded: str
+) -> None:
+    for name, output in (("curl", health), ("gh", relation)):
+        executable = tmp_path / "bin" / name
+        executable.parent.mkdir(exist_ok=True)
+        executable.write_text(f"#!/usr/bin/env bash\n[[ -n '{output}' ]] && echo '{output}'\n", encoding="utf-8")
+        executable.chmod(0o755)
+    environment = credential_free_environment()
+    environment["PATH"] = str(tmp_path / "bin") + os.pathsep + environment.get("PATH", os.defpath)
+    output_file = tmp_path / "output"
+    environment |= {
+        "DOCS_BASE_URL": "https://docs.example.invalid",
+        "GITHUB_OUTPUT": str(output_file),
+        "GITHUB_REPOSITORY": "owner/repo",
+        "GITHUB_SHA": "a" * 40,
+    }
+    subprocess.run(
+        ("bash", str(SCRIPT.with_name("ci-docs-superseded.sh"))),
+        env=environment,
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert output_file.read_text(encoding="utf-8") == f"superseded={superseded}\n"
 
 
 @pytest.mark.parametrize(
@@ -717,6 +766,140 @@ def test_analysis_certificate_does_not_mask_metadata_failure(repository: Path, f
     assert not (destination / "proof.json").exists()
 
 
+def test_pull_requests_check_changed_modules_and_their_imports_before_the_proof() -> None:
+    steps = workflow("ci.yml").jobs["static-analysis"].steps
+    names = [step.name for step in steps]
+    related = steps[names.index("Check changed modules and the modules they import")]
+    assert related.condition == steps[names.index("Check changed files against repository standards")].condition
+    assert related.run == "bash ../../.github/scripts/ci-check-related-sources.sh"
+    changed_rules = steps[names.index("Check every file with the changed rules")]
+    assert changed_rules.condition == related.condition
+    assert changed_rules.run == "bash ../../.github/scripts/ci-check-changed-rules.sh"
+    assert max(map(steps.index, (related, changed_rules))) < names.index("Record the successfully checked PR tree")
+
+
+def test_wheel_tests_of_a_rule_pull_request_are_no_proof_for_main() -> None:
+    steps = {step.name: step.condition for step in workflow("ci.yml").jobs["package-tests"].steps}
+    for name in ("Record the successfully tested PR wheel bytes", "Keep immutable reviewed distributions"):
+        assert "steps.plan.outputs.rule-local != 'true'" in steps[name]
+
+
+def test_related_check_reads_the_source_folders_that_main_checks() -> None:
+    script = SCRIPT.with_name("ci-check-related-sources.sh").read_text()
+    manifest = SCRIPT.parents[2].joinpath(".sarj-standards.toml").read_text()
+    sources = re.search(r"^sources=\((.+)\)$", script, re.MULTILINE)
+    assert sources is not None
+    assert sources[1].split() == re.findall(r'^  "(packages/\w+/src)",$', manifest, re.MULTILINE)
+    folders = re.findall(r'^  "(packages/\w+/(?:src|tests))",$', manifest, re.MULTILINE)
+    pattern = "packages/{contracts,python,sql,iac,standards}/{src,tests}"
+    printed = subprocess.run(("bash", "-c", f"echo {pattern}"), check=True, capture_output=True, text=True, timeout=30)
+    assert sorted(printed.stdout.split()) == sorted(folders)
+    assert pattern in script
+    assert pattern in SCRIPT.with_name("ci-check-changed-rules.sh").read_text()
+
+
+def test_related_check_leaves_out_what_main_changed_meanwhile(tmp_path: Path) -> None:
+    source = tmp_path / "packages/python/src"
+    git(tmp_path, "init", "--quiet", "--initial-branch=main")
+    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
+    git(tmp_path, *identity, "commit", "--quiet", "--allow-empty", "--message=base")
+    for branch, name in (("change", "mine.py"), ("main", "theirs.py")):
+        git(tmp_path, "checkout", "--quiet", "-B", branch, "main")
+        source.mkdir(parents=True, exist_ok=True)
+        source.joinpath(name).touch()
+        git(tmp_path, "add", ".")
+        git(tmp_path, *identity, "commit", "--quiet", f"--message={branch}")
+    git(tmp_path, *identity, "merge", "--quiet", "--no-edit", "change")
+    uv = tmp_path / "bin/uv"
+    uv.parent.mkdir()
+    uv.write_text('#!/usr/bin/env bash\n[[ "$*" == *" analyze "* ]] && echo "${@: -1}" || cat\n')
+    uv.chmod(0o755)
+    printed = subprocess.run(
+        ("bash", str(SCRIPT.with_name("ci-check-related-sources.sh"))),
+        cwd=tmp_path,
+        env={"PATH": f"{uv.parent}:{os.defpath}"},
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    ).stdout
+    assert printed == "packages/python/src/mine.py\n"
+
+
+def test_changed_rules_check_every_file_and_the_files_that_suppress_them(tmp_path: Path) -> None:
+    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
+    rules = {
+        "python/src/lint/rules/kept.py": '    id = "kept"\n    code = "SARJ402"\n',
+        "python/src/lint/rules/removed.py": '    id = "removed"\n    code = "SARJ002"\n',
+        "sql/src/lint/rules/other.py": '    id: ClassVar[str] = "other"\n    code = "SARJ003"\n',
+        "standards/src/sarj_standards/libs/linting/text_rules/prose.py": '    id = "prose"\n',
+        "python/src/lint/rules/_shared.py": "",
+    }
+    suppressing = {
+        "standards/tests/test_a.py": "x = 1  # sarj-noqa: SARJ429, SARJ402 -- reason\n",
+        "standards/tests/test_b.py": "x = 1  # sarj-noqa: SARJ429 -- SARJ4020\n",
+    }
+    git(tmp_path, "init", "--quiet", "--initial-branch=main")
+    for name, text in {**rules, **suppressing}.items():
+        path = tmp_path / "packages" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    git(tmp_path, "add", ".")
+    git(tmp_path, *identity, "commit", "--quiet", "--message=base")
+    for name, text in rules.items():
+        (tmp_path / "packages" / name).write_text(text + "# changed\n")
+    (tmp_path / "packages/python/src/lint/rules/removed.py").unlink()
+    git(tmp_path, *identity, "commit", "--quiet", "--all", "--message=change")
+    uv = tmp_path / "bin/uv"
+    uv.parent.mkdir()
+    uv.write_text('#!/usr/bin/env bash\ncase "$*" in *related_sources*) cat;; *) echo "${@:8}"; exit 1;; esac\n')
+    uv.chmod(0o755)
+    printed: dict[str, list[str]] = {}
+    for script in ("ci-check-changed-rules.sh", "ci-check-related-sources.sh"):
+        result = subprocess.run(
+            ("bash", str(SCRIPT.with_name(script))),
+            cwd=tmp_path,
+            env={"PATH": f"{uv.parent}:{os.defpath}"},
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 1, result.stderr
+        printed[script] = result.stdout.splitlines()
+    assert printed["ci-check-changed-rules.sh"][0] == "--rule python:kept --rule sql:other --rule text:prose ."
+    assert "::error::" in printed["ci-check-changed-rules.sh"][1]
+    assert printed["ci-check-related-sources.sh"][0].split() == [
+        "packages/python/src/lint/rules/_shared.py",
+        "packages/python/src/lint/rules/kept.py",
+        "packages/sql/src/lint/rules/other.py",
+        "packages/standards/src/sarj_standards/libs/linting/text_rules/prose.py",
+        "packages/standards/tests/test_a.py",
+    ]
+
+
+def test_related_sources_are_changed_modules_and_what_they_import(tmp_path: Path) -> None:
+    changed = tmp_path / "a/src/a/changed.py"
+    modules = [tmp_path / "a/src/a" / name for name in ("sibling.py", "parent.py", "unrelated.py")]
+    other = tmp_path / "b/src/b/other.py"
+    for path in (*modules, other):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    changed.write_text(
+        "import os\nfrom . import sibling\nfrom a.parent import name\n\ndef late():\n    import b.other\n"
+    )
+    printed = subprocess.run(
+        (sys.executable, str(SCRIPT.with_name("ci_related_sources.py")), "--source=a/src", "--source=b/src"),
+        input="a/src/a/changed.py\na/src/a/deleted.py\na/src/a/data.json\ntools/loose.py\n",
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    ).stdout
+    assert printed.split() == ["a/src/a/changed.py", "a/src/a/parent.py", "a/src/a/sibling.py", "b/src/b/other.py"]
+
+
 @pytest.mark.parametrize("failed", ["none", "ruff", "ruff-helpers", "types", "dogfood", "shellcheck", "shfmt"])
 def test_parallel_static_gate_propagates_every_background_failure(tmp_path: Path, failed: str) -> None:
     job = workflow("ci.yml").jobs["static-analysis"]
@@ -791,10 +974,18 @@ def test_parallel_static_gate_propagates_every_background_failure(tmp_path: Path
             timeout=30,
         )
 
-    result = run_step(steps[0])
+    result = static = run_step(steps[0])
     if result.returncode == 0:
         result = run_step(steps[1])
     assert result.returncode == (0 if failed == "none" else 1), result.stderr
+    named = {
+        "ruff": "Ruff",
+        "ruff-helpers": "Ruff release helpers",
+        "types": "Typecheck",
+        "shellcheck": "ShellCheck",
+        "shfmt": "ShellFormat",
+    }
+    assert static.stdout.splitlines() == ([f"::error::Failed: {named[failed]}"] if failed in named else [])
     assert len(summary.read_text().splitlines()) == 5
     checks = (tmp_path / "checks.log").read_text().splitlines()
     assert checks.count("dogfood") == (1 if failed in {"none", "dogfood"} else 0)

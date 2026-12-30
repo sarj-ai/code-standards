@@ -110,7 +110,7 @@ function isPureNew(node: ESTree.NewExpression): boolean {
 function subtreeMatches(
   stmt: Node,
   predicate: (node: Node) => boolean,
-  descendIntoFunctions = false,
+  scope: "current-function" | "all-functions" = "current-function",
 ): boolean {
   let found = false;
 
@@ -123,7 +123,7 @@ function subtreeMatches(
       return;
     }
     forEachOwnAstChild(current, visit, key =>
-      descendIntoFunctions || !NESTED_FUNCTION_TYPES.has(current.type) || key !== "body");
+      scope === "all-functions" || !NESTED_FUNCTION_TYPES.has(current.type) || key !== "body");
   };
 
   visit(stmt);
@@ -215,7 +215,7 @@ function isSimpleBareCallStatement(stmt: ESTree.Statement): boolean {
       node.type === "AssignmentExpression" ||
       node.type === "UpdateExpression" ||
       node.type === "AwaitExpression",
-    true,
+    "all-functions",
   );
 }
 
@@ -349,7 +349,7 @@ function handlerMentionsCaughtBinding(handler: ESTree.CatchClause): boolean {
       n.type === "Identifier" &&
       names.has(n.name) &&
       !isPropertyName(n),
-    true,
+    "all-functions",
   );
 }
 

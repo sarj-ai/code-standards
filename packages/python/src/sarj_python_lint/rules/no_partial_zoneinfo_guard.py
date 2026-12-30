@@ -3,15 +3,18 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
+from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
+    Fix,
     Rule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._imports import ImportIndex
@@ -61,6 +64,15 @@ def resolve_zone(name: str) -> ZoneInfo:
     except ZoneInfoNotFoundError, ValueError, OSError:
         return ZoneInfo("UTC")
 """
+_FIXED = """from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+def resolve_zone(name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return ZoneInfo("UTC")
+"""
 _RAISING_VALIDATOR = """from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
@@ -104,16 +116,18 @@ class NoPartialZoneinfoGuard(Rule):
             "so Pydantic validates it and reports every failure as a validation error."
         ),
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Only a `try` whose body calls `zoneinfo.ZoneInfo` with a non-literal argument and that has a handler for `ZoneInfoNotFoundError`, `KeyError` or `LookupError` is checked.",
             "A missing `ValueError` is accepted when every handler raises, because the `ValueError` then escapes like the handler's own error.",
+            "The fix adds the missing errors only when the lookup is the whole `try` body, its argument is a name or attribute, one handler without `as` covers it and no other `try` or `with` encloses it.",
         ),
         examples={
             "fallback-misses-malformed-and-long-names": RuleExample(
                 title="A fallback to UTC catches only an unknown zone",
                 outcome=ExampleOutcome.MATCH,
                 files={"app/zones.py": _REJECT},
+                fixed_files={"app/zones.py": _FIXED},
                 focus_path="app/zones.py",
                 expected_count=1,
                 public=True,
@@ -166,16 +180,17 @@ class NoPartialZoneinfoGuard(Rule):
                         code=self.code,
                         severity=Severity.ERROR,
                         message=(
-                            f"`{ast.unparse(call)}` can also raise {' and '.join(missing)}, which this guard does not "
+                            f"`{ast.unparse(call)}` can also raise {' and '.join(f'`{failure.value}`' for failure in missing)}, which this guard does not "
                             "catch; catch `ZoneInfoNotFoundError, ValueError, OSError`, or type the value as "
                             "`zoneinfo.ZoneInfo`."
                         ),
+                        fixes=_guard_fix(statement, call, missing, context, imports),
                     )
                 )
         return findings
 
 
-def _uncaught(statement: ast.Try, imports: ImportIndex) -> list[str]:
+def _uncaught(statement: ast.Try, imports: ImportIndex) -> list[_ZoneFailure]:
     caught: set[_ZoneFailure] = set()
     for handler in statement.handlers:
         caught.update(_covered(handler, imports))
@@ -184,7 +199,84 @@ def _uncaught(statement: ast.Try, imports: ImportIndex) -> list[str]:
     needed = set(_EVERY_FAILURE)
     if all(_ends_in_raise(handler) for handler in statement.handlers):
         needed.discard(_ZoneFailure.MALFORMED)
-    return [f"`{failure.value}`" for failure in _ZoneFailure if failure in needed and failure not in caught]
+    return [failure for failure in _ZoneFailure if failure in needed and failure not in caught]
+
+
+def _guard_fix(
+    statement: ast.Try,
+    call: ast.Call,
+    missing: Sequence[_ZoneFailure],
+    context: PythonFileContext,
+    imports: ImportIndex,
+) -> tuple[Fix, ...]:
+    if (
+        not _only_looks_up(statement.body, call)
+        or _inside_handler(statement, context.parents)
+        or not all(imports.builtin_is_unshadowed(failure.value) for failure in missing)
+    ):
+        return ()
+    match statement.handlers:
+        case [ast.ExceptHandler(type=ast.expr() as caught, name=None)]:
+            pass
+        case _:
+            return ()
+    added = "".join(f", {failure.value}" for failure in missing)
+    match caught:
+        case ast.Tuple(elts=[*_, previous, last]) if "(" not in _between(previous, last, context.source):
+            edits = (_insertion(last.end_lineno, last.end_col_offset, added),)
+        case ast.Tuple():
+            return ()
+        case _:
+            edits = (
+                _insertion(caught.lineno, caught.col_offset, "("),
+                _insertion(caught.end_lineno, caught.end_col_offset, f"{added})"),
+            )
+    return (
+        Fix(
+            title="Catch every way the zone lookup fails",
+            safety=AutofixPolicy.SAFE,
+            source_hash=python_source_hash(context.source),
+            edits=edits,
+        ),
+    )
+
+
+def _between(previous: ast.expr, following: ast.expr, source: str) -> str:
+    lines = source.encode("utf-8").split(b"\n")[(previous.end_lineno or previous.lineno) - 1 : following.lineno]
+    lines[-1] = lines[-1][: following.col_offset]
+    lines[0] = lines[0][previous.end_col_offset :]
+    return b"\n".join(lines).decode("utf-8")
+
+
+def _insertion(line: int | None, column: int | None, text: str) -> TextEdit:
+    if line is None or column is None:
+        msg = "parsed expression has no end position"
+        raise ValueError(msg)
+    return TextEdit(line, column + 1, line, column + 1, text)
+
+
+def _only_looks_up(body: Sequence[ast.stmt], call: ast.Call) -> bool:
+    match body:
+        case [
+            ast.Expr(value=value)
+            | ast.Return(value=value)
+            | ast.Assign(targets=[ast.Name()], value=value)
+            | ast.AnnAssign(target=ast.Name(), value=value)
+        ] if value is call:
+            return isinstance(call.args[0] if call.args else call.keywords[0].value, ast.Name | ast.Attribute)
+        case _:
+            return False
+
+
+def _inside_handler(statement: ast.Try, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    node: ast.AST = statement
+    while (parent := parents.get(node)) is not None and not isinstance(
+        parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
+    ):
+        if isinstance(parent, ast.Try | ast.TryStar | ast.With | ast.AsyncWith):
+            return True
+        node = parent
+    return False
 
 
 def _zone_lookup(body: Sequence[ast.stmt], imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> ast.Call | None:

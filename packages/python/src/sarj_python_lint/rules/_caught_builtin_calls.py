@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from functools import cached_property
 import re
 from typing import TYPE_CHECKING
-from weakref import WeakKeyDictionary
 
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
@@ -165,20 +164,17 @@ def _imports_target(project: ProjectIndexSet, unit: SourceUnit, scope: _TargetSc
     return any(imported.module == scope.module for imported in unit.imports.values())
 
 
-_CACHE: WeakKeyDictionary[ProjectIndexSet, CaughtBuiltinCalls] = WeakKeyDictionary()
-
-
 def caught_builtin_calls(context: PythonFileContext, *, targets: AbstractSet[str] | None = None) -> CaughtBuiltinCalls:
     project = context.session.project
     if project is None:
         return _CallerIndex(context.session).collect([context])
-    if (cached := _CACHE.get(project)) is None:
+    if (cached := context.session.caught_builtin_calls.get(project)) is None:
         cached = CaughtBuiltinCalls(
             _project=project,
             _session=context.session,
             _indexer=_CallerIndex(context.session),
         )
-        _CACHE[project] = cached
+        context.session.caught_builtin_calls[project] = cached
     target = project.unit(context.path)
     scope = _TargetScope(target.path, target.module) if target is not None else None
     cached.scan_catches(scope=scope, targets=targets)

@@ -19,6 +19,7 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+from sarj_python_lint.rules._checker_only_names import is_unshadowed
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._literal_alias_suggestion import suggest_literal_aliases
@@ -35,7 +36,6 @@ from sarj_python_lint.rules.no_discarded_tagged_outcome import (
     _Function,  # pyright: ignore[reportPrivateUsage] -- reuse the shared function AST alias.
 )
 from sarj_python_lint.rules.prefer_read_only_container_parameter import (
-    _abc_unshadowed,  # pyright: ignore[reportPrivateUsage] -- reuse scope and PEP 695 shadowing check.
     _has_future_annotations,  # pyright: ignore[reportPrivateUsage] -- reuse future-annotations detector.
     _HeadImport,  # pyright: ignore[reportPrivateUsage] -- reuse retained-import record.
     _retained_import_use,  # pyright: ignore[reportPrivateUsage] -- reuse retained-import guard.
@@ -666,9 +666,7 @@ def _eligible_fix(node: ast.Subscript, env: _FixEnvironment) -> _EligibleFix | N
 
 
 def _alias_usable_at(alias: _ModuleAlias, function: _Function, env: _FixEnvironment) -> bool:
-    return _alias_declared_in_time(alias, function, env) and _abc_unshadowed(
-        alias.name, function, env.context, env.tree
-    )
+    return _alias_declared_in_time(alias, function, env) and is_unshadowed(alias.name, function, env.context, env.tree)
 
 
 def _has_fixable_span(node: ast.Subscript, env: _FixEnvironment) -> bool:
@@ -906,7 +904,7 @@ def _literal_head_import(node: ast.Subscript, function: _Function, env: _FixEnvi
     root: ast.expr = node.value
     while isinstance(root, ast.Attribute):
         root = root.value
-    if not isinstance(root, ast.Name) or not _abc_unshadowed(root.id, function, context, env.tree):
+    if not isinstance(root, ast.Name) or not is_unshadowed(root.id, function, context, env.tree):
         return None
     binding = env.provenance.binding(root.id, node)
     if not isinstance(binding, ast.alias) or not isinstance(context.parents.get(binding), ast.Import | ast.ImportFrom):

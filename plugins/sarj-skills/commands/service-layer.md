@@ -80,6 +80,30 @@ Startup tests should cover absent/malformed required input, empty/textual-boolea
 coercion traps, permitted defaults, aliases/source precedence and nested settings;
 prove validation precedes effects and consumers reuse the parsed settings object.
 
+## Injected callables
+
+Pass the value or its owning object when the caller has it. Otherwise type an
+injected Python callable with a callback Protocol beside its consumer:
+
+```python
+class EnforcementLookup(Protocol):
+    async def __call__(self, organization_id: OrganizationId, /) -> Enforcement: ...
+```
+
+It names the argument and appears by name in type errors. Async functions, bound
+methods and `functools.partial` satisfy it. Keep `/` unless callers pass keywords;
+without it implementations must repeat the parameter name. Return an enum instead
+of `bool | None` when `None` is a third outcome.
+
+- Use a `type` alias when many constructors share one signature or the types say
+  everything: `type Sleep = Callable[[float], Awaitable[None]]`.
+- Use an ABC with named methods for several operations or owned state.
+
+Inline `Callable` suits decorators, sort keys, simple predicates and local
+higher-order functions.
+
+## Lifecycles and writes
+
 Trace acquisition/close ownership through the last consumer, including lazy
 responses. FastAPI provider changes must preserve authorization/security schema:
 `Security` and `Depends` can differ for the same callable.

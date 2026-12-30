@@ -37,7 +37,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Measure pull-request size
-        uses: sarj-ai/repo-standards@6d52085ff1946c789ccfbf7bc3843f5139be6155 # v8.31.0
+        uses: sarj-ai/repo-standards@2dd9cc4957575364306b3cbd0d6316f6764c0dab # v8.31.1
+        # The action's own uv settings name a Python list on raw.githubusercontent.com,
+        # which often answers 503. Without them uv uses the list it contains.
+        env:
+          UV_NO_CONFIG: '1'
 
   changes:
     name: Detect affected checks
@@ -283,6 +287,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash ../../.github/scripts/ci-python-tests.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"
       - run: uv run ruff check src/ tests/
+      - run: uv run ruff format --check src/ tests/
       - run: uv build
 
   sql:
@@ -322,6 +327,7 @@ jobs:
       - run: uv audit --locked
       - run: uv run pytest -q
       - run: uv run ruff check src/ tests/
+      - run: uv run ruff format --check src/ tests/
       - run: uv run basedpyright
       - run: uv build
 
@@ -367,6 +373,7 @@ jobs:
         run: bash ../../.github/scripts/ci-install-terraform.sh
       - run: uv run pytest -q
       - run: uv run ruff check src/ tests/
+      - run: uv run ruff format --check src/ tests/
       - run: uv run basedpyright
       - run: uv build
 
@@ -414,6 +421,10 @@ jobs:
         with:
           version: '0.14.0'
           enable-cache: false
+      - name: Require packages that every consumer may install
+        if: needs.changes.outputs.typescript != 'false' && github.event_name == 'pull_request'
+        working-directory: .
+        run: bash .github/scripts/ci-consumer-package-age.sh HEAD^1
       - run: npm ci --ignore-scripts --no-audit --no-fund
         if: needs.changes.outputs.typescript != 'false'
       - run: npm --prefix ../standards/src/sarj_standards/configs/action-parser ci --ignore-scripts --no-audit --no-fund
@@ -681,6 +692,14 @@ jobs:
         env:
           SARJ_STANDARDS_BASE: ${{ needs.changes.outputs.comparison-base }}
         run: uv run code-standards --root ../.. check --trust-repository-code --jobs 2
+      # The check above reports findings on changed lines. A changed caller or a new
+      # import can also put one on an unchanged line or in the module it imports.
+      - name: Check changed modules and the modules they import
+        if: needs.changes.outputs.reviewed-static != 'true' && github.event_name == 'pull_request'
+        run: bash ../../.github/scripts/ci-check-related-sources.sh
+      - name: Check every file with the changed rules
+        if: needs.changes.outputs.reviewed-static != 'true' && github.event_name == 'pull_request'
+        run: bash ../../.github/scripts/ci-check-changed-rules.sh
       - name: Record the successfully checked PR tree
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         run: bash ../../.github/scripts/ci-record-analysis.sh static "$RUNNER_TEMP/reviewed-static"
@@ -736,8 +755,8 @@ jobs:
         run: uv python install 3.14 3.15
       - if: needs.changes.outputs.reviewed-wheels != 'true'
         run: uv sync --locked --dev
-      # Rule-local pull requests are tested by their language package job; the
-      # main push and nightly audit run wheel integration for them.
+      # Rule-local pull requests run only the wheel tests that name a changed
+      # rule; the main push and nightly audit run wheel integration for them.
       - name: Select affected wheel tests
         id: plan
         if: needs.changes.outputs.reviewed-wheels != 'true'
@@ -787,6 +806,20 @@ jobs:
         with:
           path: build/native-config-tests/*.deb
           key: native-config-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/setup-native-config-tests.sh') }}
+      # mise reads kube-linter's signing key from raw.githubusercontent.com, which can
+      # answer 503 to one runner for minutes. An installed tool needs no key.
+      - name: Cache kube-linter
+        if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
+        continue-on-error: true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+        with:
+          path: ~/.local/share/mise/installs/aqua-stackrox-kube-linter/0.8.3/kube-linter
+          key: kube-linter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/ci-check-cached-kube-linter.sh') }}
+      - name: Check the cached kube-linter
+        if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
+        run: bash ../../.github/scripts/ci-check-cached-kube-linter.sh
       - name: Install and attest integration native tools
         if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
         env:
@@ -821,10 +854,10 @@ jobs:
         if: steps.plan.outputs.skip != 'true'
         run: bash ../../.github/scripts/ci-bind-distributions.sh
       - name: Record the successfully tested PR wheel bytes
-        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true'
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true' && steps.plan.outputs.rule-local != 'true'
         run: bash ../../.github/scripts/ci-record-analysis.sh wheels dist
       - name: Keep immutable reviewed distributions
-        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true'
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true' && steps.plan.outputs.rule-local != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reviewed-wheels-${{ github.run_attempt }}
@@ -971,6 +1004,18 @@ jobs:
         with:
           path: build/native-config-tests/*.deb
           key: native-config-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/setup-native-config-tests.sh') }}
+      # mise reads kube-linter's signing key from raw.githubusercontent.com, which can
+      # answer 503 to one runner for minutes. An installed tool needs no key.
+      - name: Cache kube-linter
+        continue-on-error: true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+        with:
+          path: ~/.local/share/mise/installs/aqua-stackrox-kube-linter/0.8.3/kube-linter
+          key: kube-linter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/ci-check-cached-kube-linter.sh') }}
+      - name: Check the cached kube-linter
+        run: bash .github/scripts/ci-check-cached-kube-linter.sh
       - name: Install and attest integration native tools
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -1098,6 +1143,10 @@ jobs:
     needs: [docs-build, npm-audit]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # One site: deploy one commit at a time. The `live` step skips a commit that a newer one has overtaken.
+    concurrency:
+      group: code-standards-docs-deploy
+      queue: max
     environment:
       name: code-standards-production
       url: https://engineering.sarj.ai/projects/code-standards/
@@ -1117,7 +1166,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: bash ../../.github/scripts/ci-docs-credentials.sh
+      - name: Check whether a newer commit is already live
+        id: live
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOCS_BASE_URL: https://engineering.sarj.ai/projects/code-standards
+        run: bash ../../.github/scripts/ci-docs-superseded.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.live.outputs.superseded != 'true'
         with:
           node-version: '24'
           cache: npm
@@ -1125,24 +1181,30 @@ jobs:
             .github/deploy/package-lock.json
             apps/docs/package-lock.json
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.live.outputs.superseded != 'true'
         with:
           name: code-standards-site
           path: apps/docs/dist
       - name: Install locked deployment toolchain
+        if: steps.live.outputs.superseded != 'true'
         run: npm --prefix ../../.github/deploy ci --ignore-scripts --no-audit --no-fund
       - name: Install locked documentation verification dependencies
+        if: steps.live.outputs.superseded != 'true'
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Configure Cloudflare routes before publishing assets
+        if: steps.live.outputs.superseded != 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: ../../.github/deploy/node_modules/.bin/wrangler triggers deploy --config wrangler.jsonc
       - name: Deploy immutable build to Cloudflare Workers
+        if: steps.live.outputs.superseded != 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: ../../.github/deploy/node_modules/.bin/wrangler deploy --config wrangler.jsonc
       - name: Verify deployed revision and catalog
+        if: steps.live.outputs.superseded != 'true'
         env:
           EXPECTED_COMMIT: ${{ github.sha }}
         run: npm run verify:deployment

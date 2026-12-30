@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rule_base import DefaultLevel
@@ -47,10 +46,6 @@ def _lines(source: str) -> list[int]:
     return [diagnostic.line for diagnostic in SharedPodLabels().check(Path("main.tf"), source)]
 
 
-def test_documented_examples() -> None:
-    verify_native_rule(SharedPodLabels, analyze)
-
-
 @pytest.mark.parametrize(
     "other",
     [
@@ -68,9 +63,33 @@ def test_a_second_selector_with_the_same_labels_is_reported(other: str) -> None:
     assert _lines(_workload() + other) == [8]
 
 
-def test_a_copy_blocks() -> None:
+def test_a_repeated_selector_is_an_error() -> None:
     [found] = SharedPodLabels().check(Path("main.tf"), _workload() + _service())
     assert found.severity is DefaultLevel.ERROR
+
+
+def test_manifest_metadata_references_can_hide_different_namespaces() -> None:
+    monitor = _MONITOR.replace("KIND", "PodMonitoring").replace('{ name = "api", namespace = "voice" }', "local.blue")
+    other = monitor.replace('"monitor"', '"other"').replace("local.blue", "local.green")
+    assert _lines(monitor + other) == []
+
+
+def test_dynamic_metadata_can_hide_different_namespaces() -> None:
+    service = """resource "kubernetes_service_v1" "blue" {
+  dynamic "metadata" {
+    for_each = var.blue
+    content {
+      name      = "api"
+      namespace = metadata.value
+    }
+  }
+  spec {
+    selector = { app = "api" }
+  }
+}
+"""
+    other = service.replace("blue", "green")
+    assert _lines(service + other) == []
 
 
 def test_other_selectors_are_not_reported(subtests: pytest.Subtests) -> None:
@@ -124,9 +143,8 @@ def test_other_selectors_are_not_reported(subtests: pytest.Subtests) -> None:
             assert _lines(source) == []
 
 
-@pytest.mark.parametrize(
-    "kind",
-    [
+def test_every_workload_is_read(subtests: pytest.Subtests) -> None:
+    for kind in [
         "daemonset",
         "daemon_set_v1",
         "deployment",
@@ -134,15 +152,13 @@ def test_other_selectors_are_not_reported(subtests: pytest.Subtests) -> None:
         "replication_controller_v1",
         "stateful_set",
         "stateful_set_v1",
-    ],
-)
-def test_every_workload_is_read(kind: str) -> None:
-    assert _lines(_service() + _workload().replace("deployment_v1", kind)) == [7]
+    ]:
+        with subtests.test(kind=kind):
+            assert _lines(_service() + _workload().replace("deployment_v1", kind)) == [7]
 
 
-@pytest.mark.parametrize(
-    "kind",
-    [
+def test_every_manifest_kind_is_read(subtests: pytest.Subtests) -> None:
+    for kind in [
         "DaemonSet",
         "Deployment",
         "PodDisruptionBudget",
@@ -150,10 +166,9 @@ def test_every_workload_is_read(kind: str) -> None:
         "ReplicaSet",
         "ReplicationController",
         "StatefulSet",
-    ],
-)
-def test_every_manifest_kind_is_read(kind: str) -> None:
-    assert _lines(_service() + _MONITOR.replace("KIND", kind)) == [7]
+    ]:
+        with subtests.test(kind=kind):
+            assert _lines(_service() + _MONITOR.replace("KIND", kind)) == [7]
 
 
 def _reported(folder: Path, files: dict[str, str]) -> list[tuple[str, ...]]:

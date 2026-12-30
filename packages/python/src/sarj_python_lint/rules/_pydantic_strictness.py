@@ -428,6 +428,10 @@ def _wire_form_field(call: ast.Call, context: PythonFileContext) -> bool:
             pass
         case _:
             return False
+    return reads_lax_text(annotation, context)
+
+
+def reads_lax_text(annotation: ast.expr, context: PythonFileContext) -> bool:
     return _wire_form(annotation, context, remaining=_MAX_MODEL_DEPTH) is True
 
 
@@ -678,15 +682,13 @@ def _receiver_binding(receiver: ast.Name, context: PythonFileContext) -> ast.AST
         if receiver.id in provenance.bindings.get(scope, {}):
             return None
         scope = provenance.scope(scope)
-    match scope:
-        case ast.ClassDef():
-            return None
+    if isinstance(scope, ast.ClassDef):
+        return None
+    match context.runtime_bindings.lookup(scope, receiver.id):
+        case (binding,):
+            return binding
         case _:
-            match context.runtime_bindings.lookup(scope, receiver.id):
-                case (binding,):
-                    return binding
-                case _:
-                    return None
+            return None
 
 
 def _native_model_validator(

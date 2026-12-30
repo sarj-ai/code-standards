@@ -108,7 +108,7 @@ export default defineRule({
         if (results === null) return;
         candidates.forEach((candidate, i) => {
           const literals = results[i];
-          if (literals === null || literals === undefined) return;
+          if (literals == null) return;
           context.report({
             node: candidate.guard,
             messageId: candidate.negated ? "rejectByInequality" : "rejectByEquality",

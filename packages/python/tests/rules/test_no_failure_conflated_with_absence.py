@@ -2,11 +2,9 @@ from textwrap import indent
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
-from sarj_python_lint.rules.no_failure_conflated_with_absence import NoFailureConflatedWithAbsence
 
 
 if TYPE_CHECKING:
@@ -42,10 +40,6 @@ def _findings(tmp_path: Path, source: str, relative: str = "lookup.py") -> list[
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source)
     return analyze([_RULE], [path])
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoFailureConflatedWithAbsence, analyze)
 
 
 @pytest.mark.parametrize(

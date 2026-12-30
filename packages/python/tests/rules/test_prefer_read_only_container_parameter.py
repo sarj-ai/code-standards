@@ -1,3 +1,4 @@
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
@@ -130,6 +131,9 @@ def test_documented_examples() -> None:
         "def once(words: list[str]) -> list[str]:\n    return list(dict.fromkeys(words))\n",
         "def steps(words: list[str]) -> int:\n    import itertools\n    return len(list(itertools.pairwise(words)))\n",
         "def pick(words: list[str]) -> str:\n    import random\n    return random.choice(words)\n",
+        "def slot(ends: list[int], start: int) -> int:\n    import bisect\n    return bisect.bisect_right(ends, start)\n",
+        "def p95(values: list[float]) -> float:\n    import statistics\n    return statistics.quantiles(values, n=100)[94]\n",
+        "def top(values: list[int]) -> list[int]:\n    import heapq\n    return heapq.nlargest(3, values)\n",
         "def polite(words: list[str]) -> bool:\n    match words:\n        case ['please', *_] | [_, 'please']:\n            return True\n        case _:\n            return False\n",
         "def kind(labels: dict[str, str]) -> str | None:\n    match labels:\n        case {'kind': name}:\n            return name\n        case _:\n            return None\n",
     ],
@@ -163,6 +167,13 @@ def test_reports_a_container_parameter_that_is_only_read(tmp_path: Path, body: s
         "@router.get('/words')\ndef route(words: list[str]) -> int:\n    return len(words)\n",
         "class Reader(Protocol):\n    def read(self, words: list[str]) -> int:\n        return len(words)\n",
         "def largest(words: list[str], others: list[str]) -> list[str]:\n    return max(words, others)\n",
+        "def flatten(rows: typing.Sequence[list[str]], start: list[str]) -> list[str]:\n    return sum(rows, start)\n",
+        "def until_stop(read_next: typing.Callable[[], list[str]], stop: list[str]) -> list[list[str]]:\n    return list(iter(read_next, stop))\n",
+        "def search_target(haystack: typing.Sequence[list[int]], needle: list[int]) -> int:\n    import bisect\n    return bisect.bisect_left(haystack, needle)\n",
+        "def bisect_mapping(labels: dict[int, str], key: int) -> int:\n    import bisect\n    return bisect.bisect_left(labels, key)\n",
+        "def reverse_items(labels: dict[str, int]) -> list[str]:\n    return [key for key, _ in reversed(labels.items())]\n",
+        "def reverse_keys(labels: dict[str, int]) -> list[str]:\n    import builtins\n    return list(builtins.reversed(labels.keys()))\n",
+        "def reverse_values(labels: dict[str, int]) -> list[int]:\n    return list(reversed(labels.values()))\n",
         "def chained(words: list[str]) -> str:\n    first, second = kept = words\n    return kept[0]\n",
         "def filled(words: list[str]) -> dict[str, list[str]]:\n    return dict.fromkeys(['a'], words)\n",
         "def pick(names: dict[int, str]) -> str:\n    import random\n    return random.choice(names)\n",
@@ -251,6 +262,11 @@ class Counter:
     def count(self, words: Sequence[str]) -> int:
         return len(words)
 
+    def rebound(self, words: Sequence[str]) -> int:
+        return len(words)
+
+    rebound = grow
+
     def forward(self, words: list[str]) -> int:
         return self.count(words)
 
@@ -330,6 +346,7 @@ def test_reports_a_container_parameter_forwarded_to_a_read_only_parameter(tmp_pa
         "def forward(words: list[str], counter: Counter) -> str:\n    return counter.longest(words)\n",
         "def forward(words: list[str], counter: Counter) -> int:\n    return counter.missing(words)\n",
         "def forward(words: list[str], counter: Counter) -> int:\n    return counter.forward(words)\n",
+        "def forward(words: list[str], counter: Counter) -> int:\n    return counter.rebound(words)\n",
         "def forward(words: list[str], counter: Counter | Tally) -> int:\n    return counter.count(words)\n",
         pytest.param("def forward(names: set[str]) -> bool:\n    return known('a', names)\n", id="abstract-set-slot"),
     ],
@@ -716,6 +733,7 @@ def test_reports_a_container_passed_to_a_set_field_of_an_imported_class(tmp_path
     ],
 )
 def test_autofix_rewrites_safe_container_heads(tmp_path: Path, source: str, expected: str) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     path = tmp_path / "app" / "service.py"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
@@ -815,6 +833,7 @@ def test_autofix_rewrites_a_whole_forwarding_chain(tmp_path: Path) -> None:
 
 
 def test_autofix_adds_every_missing_name(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     source = (
         "import re\n\n\n"
         "def count(items: list[str], labels: dict[str, int], known: set[str]) -> int:\n"
@@ -865,14 +884,6 @@ def test_autofix_respects_suppression_and_unicode_separator(tmp_path: Path) -> N
 @pytest.mark.parametrize(
     "source",
     [
-        pytest.param(
-            "def count(items: list[str]) -> int:\n    return len(items)\n",
-            id="module-without-imports",
-        ),
-        pytest.param(
-            "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from collections.abc import Sequence\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
-            id="type-checking-without-future-annotations",
-        ),
         pytest.param(
             "def count(items: list[str]) -> int:\n    return len(items)\n\nfrom collections.abc import Sequence\n",
             id="runtime-import-after-function",
@@ -1019,10 +1030,6 @@ def test_autofix_respects_suppression_and_unicode_separator(tmp_path: Path) -> N
         pytest.param(
             "import re\n\n\nclass Base:\n    def _hook(self, xs: list[str]) -> int:\n        return len(xs)\n\n\nclass Sub(Base):\n    def _hook(self, xs: list[str]) -> int:\n        xs.append('a')\n        return len(xs)\n",
             id="method-overridden-in-the-module",
-        ),
-        pytest.param(
-            "import re\n\n\ndef keys(d: dict[str, int]) -> list[str]:\n    return [key for key, _ in reversed(d.items())]\n",
-            id="reversed-mapping-view",
         ),
     ],
 )

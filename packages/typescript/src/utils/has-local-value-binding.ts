@@ -44,7 +44,7 @@ function isTypeOnlyNamespace(declaration: ESTree.TSModuleDeclaration): boolean {
     if (current?.body === undefined || current.body === null) return false;
     for (const statement of current.body.body) {
       const inner = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
-      if (inner === null || inner === undefined) return false;
+      if (inner == null) return false;
       if (inner.type === "TSInterfaceDeclaration" || inner.type === "TSTypeAliasDeclaration") continue;
       if (inner.type !== "TSModuleDeclaration") return false;
       pending.push(inner as ESTree.TSModuleDeclaration);

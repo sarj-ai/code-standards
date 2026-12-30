@@ -1,18 +1,12 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.require_exp_on_jwt_decode import RequireExpOnJwtDecode
 
 
 def _lines(source: str, path: str = "auth.py") -> list[int]:
     return [finding.line for finding in RequireExpOnJwtDecode().check(Path(path), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireExpOnJwtDecode, analyze)
 
 
 @pytest.mark.parametrize(

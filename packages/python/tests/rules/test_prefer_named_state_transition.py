@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.prefer_named_state_transition import PreferNamedStateTransition
@@ -25,10 +24,6 @@ _HEAD = (
     "    def __init__(self, pool: AsyncConnectionPool) -> None:\n"
     "        self.pool = pool\n\n"
 )
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferNamedStateTransition, analyze)
 
 
 def _lines(root: Path, body: str, *, name: str = "app/seat_store.py") -> list[int]:

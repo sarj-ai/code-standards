@@ -23,6 +23,12 @@ RULE_TESTER.run("interface-contract-members-private", rule, typed({
     { code: "interface Store { load(): void } class DiskStore implements Store { load() {} helper() {} }", filename: "generated/store.ts" },
   ],
   invalid: [
+    {
+      name: "keeps a member that a pattern reads",
+      code: "export {}; interface Store { load(): void } class DiskStore implements Store { load() { const { read } = this; read(); } read() {} }",
+      output: null,
+      errors: [{ messageId: "nonContractMemberMustBePrivate" }],
+    },
     { name: "removes explicit public accessibility when privatizing an inert helper", code: "export {}; interface Store { load(): void } class DiskStore implements Store { load() { this.read(); } public read() {} }", output: "export {}; interface Store { load(): void } class DiskStore implements Store { load() { this.#read(); } #read() {} }", errors: [{ messageId: "nonContractMemberMustBePrivate" }] },
     { name: "fixes an unused module class without changing the interface", code: "export {}; interface Store { load(): void } class DiskStore implements Store { load() { this.read(); } read() {} }", output: "export {}; interface Store { load(): void } class DiskStore implements Store { load() { this.#read(); } #read() {} }", errors: [{ messageId: "nonContractMemberMustBePrivate" }] },
     { name: "preserves implicit static instance registration", code: "export {}; interface Store { load(): void } class DiskStore implements Store { static { register(new this()); } load() {} read() {} }", output: null, errors: [{ messageId: "nonContractMemberMustBePrivate" }] },

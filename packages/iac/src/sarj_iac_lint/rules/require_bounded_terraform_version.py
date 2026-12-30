@@ -56,6 +56,8 @@ class _FeatureFloors:
 
 _EPHEMERAL_BLOCK = _Floor(_Version(1, 10, 0), "Terraform", "ephemeral blocks")
 _WRITE_ONLY_ARGUMENT = _Floor(_Version(1, 11, 0), "Terraform", "write-only arguments")
+_KUBERNETES_SECRET = _Floor(_Version(2, 36, 0), "hashicorp/kubernetes", "write-only Secret fields")
+_SECRET_VALUES = ("data_wo", "binary_data_wo")
 _WRITE_ONLY_SOURCE = "hashicorp/google"
 _WRITE_ONLY_ARGUMENTS: Final[Mapping[str, str]] = {"google_secret_manager_secret_version": "secret_data_wo"}
 _EPHEMERAL_FLOORS: Final[Mapping[str, _Floor]] = {
@@ -98,6 +100,7 @@ class RequireBoundedTerraformVersion(Rule):
             "required_providers version constraints are checked in every .tf module.",
             "A literal version constraint whose every part is >= or > is reported; ~>, =, exact versions and < upper bounds are accepted.",
             'In every module, required_version must exclude Terraform before 1.10 when a .tf file declares an ephemeral block and before 1.11 when it sets google_secret_manager_secret_version.secret_data_wo; a hashicorp/random constraint must exclude releases before 3.7 for ephemeral "random_password" and 3.9 for ephemeral "random_bytes".',
+            "For kubernetes_secret and kubernetes_secret_v1, data_wo, binary_data_wo and their revision fields require hashicorp/kubernetes 2.36.0 or later, and non-null data_wo or binary_data_wo requires Terraform 1.11.0 or later. The Terraform 1.11 check skips literal null values (including parenthesized null) and does not evaluate expressions.",
             "Feature floors skip modules with override files, provider arguments that are not a provider reference, unsatisfiable constraints, prerelease versions and single-segment ~> constraints.",
         ),
         examples={
@@ -296,20 +299,41 @@ def _feature_floors(module: tuple[Block, ...]) -> _FeatureFloors:
     for block in module:
         if block.type not in {"ephemeral", "resource"} or not block.labels:
             continue
-        kind, source = block.labels[0], _block_provider(block, sources)
+        source = _block_provider(block, sources)
+        floor = _provider_feature_floor(block)
+        if floor is not None and source == floor.product:
+            providers[floor.product] = max(providers.get(floor.product, floor), floor)
         if block.type == "ephemeral":
             terraform.append(_EPHEMERAL_BLOCK)
-            floor = _EPHEMERAL_FLOORS.get(kind)
-            if floor is not None and source == floor.product:
-                providers[floor.product] = max(providers.get(floor.product, floor), floor)
-        elif (
-            source == _WRITE_ONLY_SOURCE
-            and (argument := _WRITE_ONLY_ARGUMENTS.get(kind)) is not None
-            and (value := block.attribute(argument)) is not None
-            and value.value.strip() != "null"
-        ):
+        elif _uses_write_only_value(block, source, floor):
             terraform.append(_WRITE_ONLY_ARGUMENT)
     return _FeatureFloors(max(terraform, default=None), providers)
+
+
+def _provider_feature_floor(block: Block) -> _Floor | None:
+    kind = block.labels[0]
+    if block.type == "ephemeral":
+        return _EPHEMERAL_FLOORS.get(kind)
+    if (
+        kind in {"kubernetes_secret", "kubernetes_secret_v1"}
+        and block.attribute(*_SECRET_VALUES, "data_wo_revision", "binary_data_wo_revision") is not None
+    ):
+        return _KUBERNETES_SECRET
+    return None
+
+
+def _uses_write_only_value(block: Block, source: str | None, floor: _Floor | None) -> bool:
+    if source == _KUBERNETES_SECRET.product and floor == _KUBERNETES_SECRET:
+        return any(
+            attr.name in _SECRET_VALUES and strip_outer_parentheses(tokens(attr.value)) != ("null",)
+            for attr in block.attributes
+        )
+    return (
+        source == _WRITE_ONLY_SOURCE
+        and (argument := _WRITE_ONLY_ARGUMENTS.get(block.labels[0])) is not None
+        and (value := block.attribute(argument)) is not None
+        and strip_outer_parentheses(tokens(value.value)) != ("null",)
+    )
 
 
 def _block_provider(block: Block, sources: Mapping[str, str | None]) -> str | None:

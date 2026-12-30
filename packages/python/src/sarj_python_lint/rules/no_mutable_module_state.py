@@ -1,6 +1,7 @@
 import ast
-from collections.abc import Sequence, Set as AbstractSet
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
+from functools import cached_property
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
@@ -14,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._annotation_semantics import module_rebindings
 from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._ast_names import argument_names, assignment_names
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -92,6 +94,7 @@ def current_mode(key: str) -> str:
 """
 
 
+type _Binding = ast.Assign | ast.AnnAssign
 type _ScopeNode = (
     ast.FunctionDef
     | ast.AsyncFunctionDef
@@ -195,7 +198,8 @@ class NoMutableModuleState(Rule):
         }
         if not candidates or context.generated:
             return []
-        mutated = _mutated_module_containers(tree, frozenset(candidates))
+        visitor = _MutationVisitor(candidates, context)
+        visitor.visit(tree)
         return [
             Diagnostic(
                 path=context.path,
@@ -209,13 +213,13 @@ class NoMutableModuleState(Rule):
                 ),
             )
             for name, statement in candidates.items()
-            if name in mutated and not context.suppressions.is_suppressed(statement.lineno, self.code)
+            if name in visitor.mutated and not context.suppressions.is_suppressed(statement.lineno, self.code)
         ]
 
 
-def _module_mutable_containers(tree: ast.Module, context: PythonFileContext, source: str) -> dict[str, ast.stmt]:
+def _module_mutable_containers(tree: ast.Module, context: PythonFileContext, source: str) -> dict[str, _Binding]:
     has_collections_token = any(token in source for token in _MUTABLE_COLLECTIONS)
-    containers: dict[str, ast.stmt] = {}
+    containers: dict[str, _Binding] = {}
     for statement in tree.body:
         match statement:
             case ast.Assign(targets=targets, value=value) if _is_mutable_container(
@@ -255,15 +259,10 @@ def _is_mutable_container(value: ast.expr, context: PythonFileContext, *, has_co
             return False
 
 
-def _mutated_module_containers(tree: ast.Module, targets: frozenset[str]) -> frozenset[str]:
-    visitor = _MutationVisitor(targets)
-    visitor.visit(tree)
-    return frozenset(visitor.mutated)
-
-
 @final
 class _MutationVisitor(ast.NodeVisitor):
-    def __init__(self, targets: frozenset[str]) -> None:
+    def __init__(self, targets: Mapping[str, _Binding], context: PythonFileContext) -> None:
+        self._context = context
         self._targets = targets
         self.mutated: set[str] = set()
         self._fn_scopes: list[_ScopeNode] = []
@@ -329,6 +328,12 @@ class _MutationVisitor(ast.NodeVisitor):
         self._visit_comprehension(node, node.generators, (node.elt,))
 
     @override
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        if self._fn_scopes and isinstance(node.target, ast.Subscript):
+            self._record_root(node.target)
+        self.generic_visit(node)
+
+    @override
     def visit_Subscript(self, node: ast.Subscript) -> None:
         if self._fn_scopes and isinstance(node.ctx, (ast.Store, ast.Del)):
             self._record_root(node.value)
@@ -385,13 +390,29 @@ class _MutationVisitor(ast.NodeVisitor):
 
     def _record_root(self, expr: ast.expr) -> None:
         current = expr
+        only_slices = isinstance(current, ast.Subscript)
         while isinstance(current, ast.Subscript):
+            only_slices = only_slices and isinstance(current.slice, ast.Slice)
             current = current.value
         match current:
             case ast.Name(id=name) if self._is_module_ref(name):
+                if only_slices and name in self._copied_slices:
+                    return
                 self.mutated.add(name)
             case _:
                 pass
+
+    @cached_property
+    def _copied_slices(self) -> frozenset[str]:
+        tree = self._context.tree
+        if tree is None or self._context.has_wildcard_import:
+            return frozenset()
+        rebound = module_rebindings(tree)
+        for declaration in self._context.nodes(ast.Global):
+            rebound.update(declaration.names)
+        return frozenset(
+            name for name, binding in self._targets.items() if name not in rebound and _slicing_copies(binding.value)
+        )
 
     def _is_module_ref(self, name: str) -> bool:
         if not self._fn_scopes or name not in self._targets or name in self.mutated:
@@ -417,6 +438,16 @@ class _MutationVisitor(ast.NodeVisitor):
         bindings = _build_scope_bindings(scope_node)
         self._bindings_cache[key] = bindings
         return bindings
+
+
+def _slicing_copies(initializer: ast.expr | None) -> bool:
+    match initializer:
+        case ast.List() | ast.ListComp():
+            return True
+        case ast.Call(func=ast.Subscript(value=base)) | ast.Call(func=base):
+            return isinstance(base, ast.Name) and base.id in {"list", "bytearray"}
+        case _:
+            return False
 
 
 def _build_scope_bindings(scope_node: _ScopeNode) -> _ScopeBindings:

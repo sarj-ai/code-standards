@@ -82,6 +82,11 @@ class NoInjectedDependencyClose(Rule):
                 "A class with a classmethod that constructs `cls(...)` is treated as a factory that transfers "
                 "ownership and is skipped. Tests, test support and generated files are excluded."
             ),
+            (
+                "A wrapper that subclasses the annotated type of the parameter it closes is skipped, because "
+                "forwarding close is part of the interface it implements. Only a base and an annotation written the "
+                "same way are matched, ignoring type arguments; optional and quoted annotations are not."
+            ),
         ),
         examples={
             "consumer-closes-injected-client": RuleExample(
@@ -115,6 +120,22 @@ class NoInjectedDependencyClose(Rule):
                 focus_path="speech/synthesizer.py",
                 expected_count=0,
                 public=True,
+            ),
+            "wrapper-forwards-close": RuleExample(
+                title="A wrapper with the same interface forwards close",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "speech/transport.py": (
+                        "import httpx\n\n\n"
+                        "class RetryingTransport(httpx.AsyncBaseTransport):\n"
+                        "    def __init__(self, inner: httpx.AsyncBaseTransport) -> None:\n"
+                        "        self._inner = inner\n\n"
+                        "    async def aclose(self) -> None:\n"
+                        "        await self._inner.aclose()\n"
+                    )
+                },
+                focus_path="speech/transport.py",
+                expected_count=0,
             ),
         },
     )
@@ -153,7 +174,7 @@ def _injected_closes(owner: ast.ClassDef) -> Iterator[tuple[_Method, str, ast.Ca
     initializer = next((method for method in methods if method.name == "__init__"), None)
     if initializer is None or any(_constructs_cls(method) for method in methods):
         return
-    injected = _injected_attributes(initializer, methods)
+    injected = _injected_attributes(initializer, methods, interfaces=frozenset(map(_interface, owner.bases)))
     if not injected:
         return
     for method in methods:
@@ -203,13 +224,17 @@ def _constructs_cls(method: _Method) -> bool:
     )
 
 
-def _injected_attributes(initializer: _Method, methods: Sequence[_Method]) -> frozenset[str]:
+def _injected_attributes(
+    initializer: _Method, methods: Sequence[_Method], *, interfaces: frozenset[str]
+) -> frozenset[str]:
     if (receiver := _receiver(initializer)) is None:
         return frozenset()
     arguments = initializer.args
-    parameters = {argument.arg for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)} - {
-        receiver
-    }
+    parameters = {
+        argument.arg
+        for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
+        if argument.annotation is None or _interface(argument.annotation) not in interfaces
+    } - {receiver}
     direct: dict[str, str] = {}
     for statement in initializer.body:
         match statement:
@@ -224,6 +249,10 @@ def _injected_attributes(initializer: _Method, methods: Sequence[_Method]) -> fr
                 pass
     writes = _attribute_writes(methods)
     return frozenset(attribute for attribute in direct if writes.get(attribute, 0) == 1)
+
+
+def _interface(expression: ast.expr) -> str:
+    return ast.unparse(expression.value if isinstance(expression, ast.Subscript) else expression)
 
 
 def _attribute_writes(methods: Sequence[_Method]) -> Mapping[str, int]:

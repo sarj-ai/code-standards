@@ -17,6 +17,7 @@ import {
   type ThirdPartyProvider,
   type ThirdPartyRule,
 } from "../src/lib/third-party-catalog.ts";
+import { mapChunked } from "./_map-chunked.ts";
 import { array, record, text } from "./_json.ts";
 
 const appRoot = resolve(import.meta.dirname, "..");
@@ -308,9 +309,9 @@ async function verifyDist(ruleCounts: Map<string, number>) {
     );
   }
 
-  for (const provider of catalog.providers) {
-    await verifyProviderPages(provider, expectedProviderOrder);
-  }
+  await mapChunked(catalog.providers, async (provider) =>
+    verifyProviderPages(provider, expectedProviderOrder),
+  );
 
   const sitemap = await readFile(resolve(distRoot, "sitemap-0.xml"), "utf8");
   assert.ok(
@@ -331,23 +332,26 @@ async function verifyDist(ruleCounts: Map<string, number>) {
 
 async function verifyInternalLinks() {
   const files = new Set(await readdir(assetRoot, { recursive: true }));
-  for (const file of files) {
-    if (!file.endsWith(".html")) continue;
-    const document = await readFile(resolve(assetRoot, file), "utf8");
-    for (const href of htmlHrefs(document)) {
-      if (!href.startsWith("/") || href.startsWith("//")) continue;
-      const path = new URL(href, SITE_ORIGIN).pathname;
-      if (engineeringDestinations.has(path)) continue;
-      assert.ok(
-        path.startsWith(SITE_BASE_PATH),
-        `${file}: link escapes project base: ${href}`,
-      );
-      const target = decodeURIComponent(path.slice(1));
-      assert.ok(
-        files.has(target) || files.has(`${target}index.html`),
-        `${file}: missing link target: ${href}`,
-      );
-    }
+  const pages = [...files].filter((file) => file.endsWith(".html"));
+  await mapChunked(pages, async (file) => {
+    verifyLinksOf(file, await readFile(resolve(assetRoot, file), "utf8"), files);
+  });
+}
+
+function verifyLinksOf(file: string, document: string, files: ReadonlySet<string>) {
+  for (const href of htmlHrefs(document)) {
+    if (!href.startsWith("/") || href.startsWith("//")) continue;
+    const path = new URL(href, SITE_ORIGIN).pathname;
+    if (engineeringDestinations.has(path)) continue;
+    assert.ok(
+      path.startsWith(SITE_BASE_PATH),
+      `${file}: link escapes project base: ${href}`,
+    );
+    const target = decodeURIComponent(path.slice(1));
+    assert.ok(
+      files.has(target) || files.has(`${target}index.html`),
+      `${file}: missing link target: ${href}`,
+    );
   }
 }
 
@@ -421,18 +425,14 @@ async function verifyProviderPages(
   );
 
   const providerDocHrefs: string[] = [];
-  for (let pageNumber = 1; pageNumber <= totalPages; pageNumber += 1) {
-    const pagePath =
-      pageNumber === 1
-        ? resolve(distRoot, "third-party-linters", provider.id, "index.html")
-        : resolve(
-            distRoot,
-            "third-party-linters",
-            provider.id,
-            String(pageNumber),
-            "index.html",
-          );
-    const page = await readFile(pagePath, "utf8");
+  const pages = await mapChunked(["", ...expectedPageDirectories], async (directory) =>
+    readFile(
+      resolve(distRoot, "third-party-linters", provider.id, directory, "index.html"),
+      "utf8",
+    ),
+  );
+  for (const [index, page] of pages.entries()) {
+    const pageNumber = index + 1;
     assert.ok(
       new TextEncoder().encode(page).byteLength <= 100_000,
       `${provider.id} page ${String(pageNumber)} must stay at or below 100 KB raw HTML`,

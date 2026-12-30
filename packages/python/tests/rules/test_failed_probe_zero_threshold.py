@@ -2,9 +2,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.failed_probe_zero_threshold import FailedProbeZeroThreshold
 
@@ -142,7 +140,3 @@ def test_finally_can_override_the_apparent_success(finalizer: str) -> None:
 
 def test_runtime_test_files_are_excluded() -> None:
     assert FailedProbeZeroThreshold().check(Path("tests/test_recovery.py"), _SOURCE) == []
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(FailedProbeZeroThreshold, analyze) == 2

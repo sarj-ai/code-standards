@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServerlessEnvName
@@ -17,10 +16,6 @@ def _service(env: str, kind: str = "google_cloud_run_v2_service") -> str:
 
 def _env(name: str) -> str:
     return f'      env {{\n        name  = "{name}"\n        value = "x"\n      }}\n'
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoReservedServerlessEnvName, analyze)
 
 
 @pytest.mark.parametrize("name", ["PORT", "K_SERVICE", "K_REVISION", "K_CONFIGURATION", "X_GOOGLE_PROJECT"])

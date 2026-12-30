@@ -12,7 +12,7 @@ from sarj_python_lint.rules.no_redundant_literal_description import NoRedundantL
 
 
 if TYPE_CHECKING:
-    from sarj_python_lint.rule_base import RuleExample
+    from sarj_python_lint.rule_base import Diagnostic, RuleExample
 
 
 def _check(source: str, path: str = "models.py"):
@@ -308,6 +308,32 @@ def test_warns_on_name_only_descriptions(field: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("model", "field", "description", "reported"),
+    [
+        ("PaymentMethodTokenizationSuccess", "id", "ID of the payment method.", False),
+        ("PaymentMethodTokenizationSuccess", "id", "ID.", True),
+        ("PaymentMethodTokenizationSuccess", "id", "Payment method tokenization success ID.", True),
+        ("PaymentMethodTokenizationSuccess", "status", "Payment method status.", True),
+        ("CallOut", "id", "Call ID", True),
+        ("CallRead", "id", "Call ID", True),
+        ("CallBase", "id", "Call ID", True),
+        ("CallIn", "id", "Call ID", True),
+        ("CallUpdate", "id", "Call ID", True),
+        ("CreateCallRequest", "id", "Call ID", True),
+        ("CallV2", "id", "Call ID", True),
+        ("OrderDetail", "id", "ID of the order", True),
+        ("OrderIdModel", "id", "The ID", True),
+        ("IdDocument", "id", "ID", True),
+        ("UserProfile", "id", "User ID.", False),
+        ("StoredPaymentMethodSchema", "id", "ID of the stored payment method.", True),
+    ],
+)
+def test_an_id_description_may_say_whose_id_it_is(model: str, field: str, description: str, reported: bool) -> None:
+    source = f"from pydantic import BaseModel, Field\nclass {model}(BaseModel):\n    {field}: str = Field(description={description!r})\n"
+    assert len(_check(source)) == int(reported)
+
+
+@pytest.mark.parametrize(
     "description",
     ["Call ID assigned by the carrier.", "Rating from 1 to 5.", "Required as true when retrying the call."],
 )
@@ -355,19 +381,104 @@ def test_keeps_lists_that_differ_from_the_domain(description: str) -> None:
     assert _check(source) == []
 
 
+def test_published_descriptions_are_not_edited_automatically(subtests: pytest.Subtests) -> None:
+    path = Path("app/models.py")
+    for description in ("Must be 'call' or 'chat'.", "How the customer is reached. Must be 'call' or 'chat'."):
+        with subtests.test(description):
+            source = (
+                "from typing import Literal\nfrom pydantic import BaseModel, Field\nclass Request(BaseModel):\n"
+                f"    kind: Literal['call', 'chat'] = Field(description={description!r})\n"
+            )
+            (finding,) = NoRedundantLiteralDescription().check(path, source)
+            assert (finding.severity, finding.fixes) == (Severity.ERROR, ())
+            assert fix_source(path, source, rule_ids=[NoRedundantLiteralDescription.id]) == source
+
+
+def _parameter(
+    parameter: str, *, imports: str = "from fastapi import Body, Depends, Header, Path, Query"
+) -> list[Diagnostic]:
+    return NoRedundantLiteralDescription().check(
+        Path("app/routes.py"), f"from typing import Annotated\n{imports}\nasync def route(*, {parameter}):\n    ...\n"
+    )
+
+
 @pytest.mark.parametrize(
-    ("description", "fixed"),
+    "parameter",
     [
-        ("How the customer is reached. Must be 'call' or 'chat'.", "How the customer is reached."),
-        ("Retry channel, must be 'call' or 'chat'", "Retry channel, must be 'call' or 'chat'"),
+        "role_id: Annotated[RoleId, Path(description='Role id')]",
+        "body: Annotated[RoleCreate, Body(description='The body.')]",
+        "role_id: str = Query(..., description='Role ID')",
+        "x_token: Annotated[str, Header(description='X token')] = 'a'",
+        "log_param: Annotated[str, Path(alias='log_id', description='Log ID')]",
+        "log_param: Annotated[str, Query(validation_alias='log-id', description='Log ID')]",
     ],
 )
-def test_autofix_keeps_text_outside_the_domain_sentence(description: str, fixed: str) -> None:
+def test_fastapi_parameter_description_that_repeats_the_name_is_a_warning(parameter: str) -> None:
+    (finding,) = _parameter(parameter)
+    assert (finding.line, finding.severity, finding.fixes) == (3, Severity.WARNING, ())
+    assert "only repeats its parameter name" in finding.message
+
+
+@pytest.mark.parametrize(
+    "parameter",
+    [
+        pytest.param("log_param: Annotated[str, Path(alias='log_id', description='Generation Log ID')]", id="alias"),
+        pytest.param("log_id: Annotated[str, Header(alias='X-Log', description='Log ID')]", id="alias-hides-name"),
+        pytest.param("log_id: Annotated[str, Query(alias=LOG, description='Log ID')]", id="computed-alias"),
+        pytest.param("role_id: Annotated[RoleId, Path(description='Role id, unique per tenant')]", id="constraint"),
+        pytest.param("limit: Annotated[int, Query(description='Limit in seconds')]", id="unit"),
+        pytest.param("data: Annotated[RoleCreate, Body(description='Role data')]", id="type-word"),
+        pytest.param("limit: Annotated[int, Query(description='Limit 5')]", id="number"),
+        pytest.param("processing: Annotated[int, Query(description='Processed')]", id="other-verb-form"),
+        pytest.param("line_2: Annotated[str, Query(description='Line 2')]", id="number-in-name"),
+        *(
+            pytest.param(f"price: Annotated[int, Query(description='Price ({sign})')]", id=f"sign-{sign}")
+            for sign in "%$€<>=≥≤+/?"
+        ),
+        pytest.param("role_id: Annotated[RoleId, Path()]", id="bare-marker"),
+        pytest.param("role_id: Annotated[RoleId, Path(description=ROLE_ID)]", id="computed-description"),
+        pytest.param("role_id: Annotated[RoleId, Path(title='Role id')]", id="title"),
+        pytest.param("role_id: Annotated[RoleId, Depends(description='Role id')]", id="other-marker"),
+    ],
+)
+def test_fastapi_parameter_description_that_adds_something_is_kept(parameter: str) -> None:
+    assert _parameter(parameter) == []
+
+
+@pytest.mark.parametrize(
+    "description", [*(f"Last name ({sign})" for sign in "%‰°$€£¥₹﷼"), "Last name (الاسم)", "Last name 2"]
+)
+def test_unit_signs_digits_and_other_scripts_keep_a_model_field_description(description: str) -> None:
+    source = f"""\
+        from pydantic import BaseModel, Field
+        class Person(BaseModel):
+            last_name: str = Field(description={description!r})
+    """
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize("description", ["`last_name`", "Last/name", "Last name *", "Last name?"])
+def test_signs_do_not_excuse_a_model_field_description(description: str) -> None:
+    source = f"""\
+        from pydantic import BaseModel, Field
+        class Person(BaseModel):
+            last_name: str = Field(description={description!r})
+    """
+    assert len(_check(source)) == 1
+
+
+def test_fastapi_markers_are_resolved_through_their_import() -> None:
+    renamed = "role_id: Annotated[str, PathParam(description='Role id')]"
+    assert len(_parameter(renamed, imports="from fastapi import Path as PathParam")) == 1
+    assert _parameter(renamed, imports="from cli import Path as PathParam") == []
+    assert len(_parameter("role_id=fastapi.Query(description='Role id')", imports="import fastapi")) == 1
+
+
+def test_positional_defaults_are_paired_with_their_own_parameters() -> None:
     source = (
-        "from typing import Literal\nfrom pydantic import BaseModel, Field\nclass Request(BaseModel):\n"
-        "    kind: Literal['call', 'chat'] = Field(description={!r})\n"
+        "from fastapi import Query\n"
+        "def route(role, /, slug, limit=Query(description='Limit'), page=Query(description='Limit')):\n    ...\n"
     )
-    path = Path("app/models.py")
-    result = fix_source(path, source.format(description), rule_ids=[NoRedundantLiteralDescription.id])
-    assert result == source.format(fixed)
-    assert fix_source(path, result, rule_ids=[NoRedundantLiteralDescription.id]) == result
+    assert [
+        finding.message.split()[0] for finding in NoRedundantLiteralDescription().check(Path("app.py"), source)
+    ] == ["`limit`"]

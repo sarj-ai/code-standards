@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
     from pathlib import Path
 
+    from sarj_python_lint._analysis_session import AnalysisSession
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
@@ -119,6 +120,12 @@ class NoDuplicateRecordClass(ProjectRule):
                 "The first matching definition by dotted module name is treated as the shared one. A definition in a "
                 "standalone script outside a package is only offered to modules in the same directory."
             ),
+            (
+                "Copies in two packages of one repository are ignored when nothing links the packages: their manifests "
+                "are static, reach neither each other nor a shared repository package through runtime, optional or "
+                "group dependencies, and neither package imports the other. If any pyproject.toml of the repository "
+                "has neither a readable [project] table nor a uv workspace table, the copies are reported."
+            ),
         ),
         examples={
             "copied-record": RuleExample(
@@ -158,7 +165,7 @@ class NoDuplicateRecordClass(ProjectRule):
             declared = copy.node
             if context.suppressions.is_suppressed(declared.lineno, self.code):
                 continue
-            original = _original(comparer, copy)
+            original = _original(context.session, comparer, copy)
             if original is None or (original.pydantic and _imports_from(unit, original.module)):
                 continue
             findings.append(
@@ -179,7 +186,7 @@ def _production(context: PythonFileContext) -> bool:
     return not (context.generated or is_test_path(context.path) or is_test_support_path(context.path))
 
 
-def _original(comparer: DefinitionComparer, copy: _Declaration) -> _Declaration | None:
+def _original(session: AnalysisSession, comparer: DefinitionComparer, copy: _Declaration) -> _Declaration | None:
     project = comparer.project
     index = _PROJECT_RECORDS.get(project)
     if index is None:
@@ -192,6 +199,7 @@ def _original(comparer: DefinitionComparer, copy: _Declaration) -> _Declaration 
             and candidate.fields == copy.fields
             and not _unimportable(project, copy.path, candidate.path)
             and comparer.same_definition(candidate.path, copy.path, copy.node.name)
+            and not session.nominal_project.proves_unlinked(copy.path, candidate.path, session.first_party, project)
         ),
         None,
     )

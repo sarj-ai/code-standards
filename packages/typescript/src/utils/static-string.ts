@@ -14,7 +14,7 @@ import { unwrapExpression } from "./ast.js";
 
 // eslint-disable-next-line @sarj/no-none-passthrough-parameter -- Shared ESTree adapter intentionally accepts absent AST child nodes and returns null.
 export function staticString(node: Node | undefined | null): string | null {
-  if (node === undefined || node === null) return null;
+  if (node == null) return null;
   const value = unwrapExpression(node);
   if (value.type === "Literal" && typeof value.value === "string") return value.value;
   return value.type === "TemplateLiteral" && value.expressions.length === 0
@@ -106,7 +106,7 @@ export function staticPropertyName(
 
 // eslint-disable-next-line @sarj/no-none-passthrough-parameter -- Shared ESTree adapter intentionally accepts absent AST child nodes and returns null.
 function getStringIfConstant(node: Node | null | undefined): string | null {
-  if (node === null || node === undefined) return null;
+  if (node == null) return null;
   if (node.type === "Literal" && node.value === null) {
     const literal = node as { regex?: { pattern: string; flags: string }; bigint?: string };
     if (literal.regex) return `/${literal.regex.pattern}/${literal.regex.flags}`;
@@ -133,7 +133,7 @@ type ArrayNode = Extract<Node, { type: "ArrayExpression" }>;
 
 /** Fold literals and operators over them, as eslint-utils `getStaticValue(node, null)`. */
 export function staticValue(node: Node | null | undefined): Static {
-  if (node === null || node === undefined) return null;
+  if (node == null) return null;
   switch (node.type) {
     case "Literal":
       return literalValue(node);
@@ -208,7 +208,7 @@ function logicalValue(node: LogicalNode): Static {
 function shortCircuits(operator: string, left: unknown): boolean {
   if (operator === "||") return Boolean(left);
   if (operator === "&&") return !left;
-  return left !== null && left !== undefined;
+  return left != null;
 }
 
 function unaryValue(node: UnaryNode): Static {

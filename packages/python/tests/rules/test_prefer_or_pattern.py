@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 import pytest
 
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules import prefer_or_pattern as prefer_or_pattern_module
 from sarj_python_lint.rules.prefer_or_pattern import PreferOrPattern
@@ -131,6 +132,110 @@ def test_reports_two_separate_runs_in_one_match():
     )
     assert len(diags) == 2
     assert [d.line for d in diags] == [4, 10]
+
+
+_SEPARATED = """\
+def dispatch(value):
+    match value:
+        case 'busy' | 'missed':
+            return retry()
+        case 'connected':
+            return None
+        case 'offline':
+            return retry()
+        case _:
+            return None
+"""
+
+
+def test_separated_string_arms_warn_without_changing_comparison_order() -> None:
+    (warning,) = _check(_SEPARATED)
+    assert (warning.code, warning.line, warning.col, warning.severity) == ("SARJ070", 3, 14, Severity.WARNING)
+    assert "equality" in warning.message
+    assert "order" in warning.message
+    assert fix_source(Path(SRC_PATH), _SEPARATED, rule_ids=[PreferOrPattern.id]) == _SEPARATED
+
+
+def test_separated_warning_leaves_adjacent_error_and_fix_intact() -> None:
+    source = _SEPARATED.replace("        case _:", "        case 'late':\n            return retry()\n        case _:")
+    assert [(d.line, d.severity) for d in _check(source)] == [(3, Severity.WARNING), (7, Severity.ERROR)]
+    assert fix_source(Path(SRC_PATH), source, rule_ids=[PreferOrPattern.id]) == _SEPARATED.replace(
+        "case 'offline':", "case 'offline' | 'late':"
+    )
+
+
+def test_deep_expression_in_a_separated_arm_does_not_break_analysis() -> None:
+    source = _SEPARATED.replace("retry()", " + ".join(["value"] * 1200)).replace(
+        "return None", "record()\n            return None"
+    )
+    assert _check(source) == []
+
+
+def test_separated_warning_respects_pattern_body_and_comment_boundaries(subtests: pytest.Subtests) -> None:
+    for original, replacement in (
+        ("'connected'", "'connected' if allowed"),
+        ("'connected'", "1"),
+        ("'connected'", "Code.CONNECTED"),
+        ("'connected'", "'connected' | Code.OTHER"),
+        ("'connected'", "'connected' | 'missed'"),
+        ("'offline'", "'busy'"),
+        ("'offline'", "'offline' as outcome"),
+        ("'offline'", "_ if allowed"),
+        ("retry()", "retry(value)"),
+        ("return retry()", "pass"),
+        ("match value:", "match value:\n        # These cases follow protocol order."),
+        ("'connected':", "'connected':  # Keep between retries."),
+        ("'offline':", "'offline':  # Distinct downstream handling."),
+    ):
+        with subtests.test(replacement=replacement):
+            assert _check(_SEPARATED.replace(original, replacement)) == []
+
+
+_ENUM_DISPATCH = """\
+from enum import StrEnum
+
+class Code(StrEnum):
+    BUSY = "busy"
+    CONNECTED = "connected"
+    OFFLINE = "offline"
+    DONE = "done"
+
+def dispatch(value: Code):
+    match value:
+        case Code.BUSY:
+            return retry()
+        case Code.CONNECTED:
+            return None
+        case Code.OFFLINE:
+            return retry()
+        case Code.DONE:
+            return None
+"""
+
+
+@pytest.mark.parametrize("base", ["StrEnum", "Enum"])
+def test_separated_enum_arms_warn_once_per_shared_body(base: str) -> None:
+    assert [(d.line, d.severity) for d in _check(_ENUM_DISPATCH.replace("StrEnum", base))] == [
+        (11, Severity.WARNING),
+        (13, Severity.WARNING),
+    ]
+
+
+def test_separated_warning_requires_distinct_declared_enum_members(subtests: pytest.Subtests) -> None:
+    for original, replacement in (
+        ("from enum", "from vendor"),
+        ("class Code(StrEnum)", "class Code"),
+        ("class Code", "@custom\nclass Code"),
+        ('"connected"', '"busy"'),
+        ('"offline"', "BUSY"),
+        ('"offline"', "3"),
+        ("value: Code", "value, Code"),
+        ("def dispatch", "Code = replacement\n\ndef dispatch"),
+        ("Code.OFFLINE", "Other.OFFLINE"),
+        ("Code.OFFLINE", "Code.UNKNOWN"),
+    ):
+        with subtests.test(replacement=replacement):
+            assert _check(_ENUM_DISPATCH.replace(original, replacement)) == []
 
 
 def test_reports_each_match_statement_separately():
@@ -946,9 +1051,6 @@ def test_identical_bodies_in_different_matches_are_not_merged():
         )
         == []
     )
-
-
-# path gating and robustness                                                   #
 
 
 @pytest.mark.parametrize(

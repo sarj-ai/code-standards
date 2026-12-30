@@ -23,6 +23,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_iac_lint.rules._cloud_run import SERVICE_EXAMPLE_START
 from sarj_iac_lint.rules._env_maps import env_loops, env_map_members
 from sarj_iac_lint.rules._literal_policy import balanced_blocks, local_collections
 
@@ -40,7 +41,6 @@ _SECRET_NAME_REFERENCE = re.compile(r"google_secret_manager_secret\.\w+\.(?:secr
 _SECRET_NAME = re.compile(r"^(?:[A-Z0-9]+_)*(?:SECRET|TOKEN|PASSWORD|API_KEY|PRIVATE_KEY)$")
 _MAX_METADATA_DEPTH = 32
 _COMPUTE_INSTANCES = frozenset({"google_compute_instance", "google_compute_instance_template"})
-
 
 _SCENARIOS: Final[Mapping[str, str]] = {
     "metadata-does-not-exempt-secret": "metadata-composition",
@@ -68,7 +68,9 @@ class NoPlaintextSecretEnv(Rule):
         ),
         remediation=(
             "Store the secret in Secret Manager and reference it with `value_source { secret_key_ref { ... } }` or "
-            "`value_from { secret_key_ref { ... } }`; for VM metadata, pass the secret id and read the secret at boot."
+            "`value_from { secret_key_ref { ... } }`. For Cloud Run environment variables, pin each secret to its "
+            "version number. When you rotate a secret, update its number and deploy a new revision. "
+            "For VM metadata, pass the secret id and read the secret at boot."
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
@@ -98,7 +100,7 @@ class NoPlaintextSecretEnv(Rule):
                     "An API key is injected as a plain value",
                     ExampleOutcome.MATCH,
                     (
-                        'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                        f"{SERVICE_EXAMPLE_START}\n"
                         '      env {\n        name  = "API_KEY"\n        value = var.api_key\n      }\n    }\n  }\n}\n'
                     ),
                     1,
@@ -108,8 +110,8 @@ class NoPlaintextSecretEnv(Rule):
                     "An API key is injected from a map of plain values",
                     ExampleOutcome.MATCH,
                     (
-                        'locals {\n  environment = {\n    LOG_LEVEL = "info"\n    API_KEY   = var.api_key\n  }\n}\n'
-                        'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                        'locals {\n  environment = {\n    LOG_LEVEL = "info"\n    API_KEY   = var.api_key\n  }\n}\n\n'
+                        f"{SERVICE_EXAMPLE_START}\n"
                         '      dynamic "env" {\n        for_each = local.environment\n        content {\n'
                         "          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
                     ),
@@ -117,27 +119,31 @@ class NoPlaintextSecretEnv(Rule):
                 ),
                 (
                     "secret-references-in-map",
-                    "A map names the secrets that the container reads",
+                    "Each secret in the map has its own version number",
                     ExampleOutcome.NO_MATCH,
                     (
-                        "locals {\n  secret_environment = {\n    API_KEY = google_secret_manager_secret.api_key.secret_id\n  }\n}\n"
-                        'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                        "locals {\n  secret_environment = {\n"
+                        "    API_KEY = {\n      secret  = google_secret_manager_secret.api_key.secret_id\n"
+                        '      version = "3"\n    }\n'
+                        "    WEBHOOK_TOKEN = {\n      secret  = google_secret_manager_secret.webhook.secret_id\n"
+                        '      version = "7"\n    }\n  }\n}\n\n'
+                        f"{SERVICE_EXAMPLE_START}\n"
                         '      dynamic "env" {\n        for_each = local.secret_environment\n        content {\n'
                         "          name = env.key\n          value_source {\n            secret_key_ref {\n"
-                        '              secret  = env.value\n              version = "latest"\n            }\n'
+                        "              secret  = env.value.secret\n              version = env.value.version\n            }\n"
                         "          }\n        }\n      }\n    }\n  }\n}\n"
                     ),
                     0,
                 ),
                 (
                     "secret-reference",
-                    "An API key is read from Secret Manager",
+                    "The container reads a specific version of an API key",
                     ExampleOutcome.NO_MATCH,
                     (
-                        'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                        f"{SERVICE_EXAMPLE_START}\n"
                         '      env {\n        name = "API_KEY"\n        value_source {\n          secret_key_ref {\n'
                         "            secret  = google_secret_manager_secret.api_key.secret_id\n"
-                        '            version = "latest"\n          }\n        }\n      }\n    }\n  }\n}\n'
+                        '            version = "3"\n          }\n        }\n      }\n    }\n  }\n}\n'
                     ),
                     0,
                 ),
@@ -146,7 +152,7 @@ class NoPlaintextSecretEnv(Rule):
                     "A public secret name does not hide a secret value",
                     ExampleOutcome.MATCH,
                     (
-                        'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                        f"{SERVICE_EXAMPLE_START}\n"
                         '      env {\n        name = "API_KEY"\n'
                         '        value = format("%s/%s", google_secret_manager_secret.api.name, var.api_key)\n'
                         "      }\n    }\n  }\n}\n"
@@ -181,7 +187,7 @@ class NoPlaintextSecretEnv(Rule):
                     "A composed secret name contains only public metadata",
                     ExampleOutcome.NO_MATCH,
                     (
-                        'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                        f"{SERVICE_EXAMPLE_START}\n"
                         '      env {\n        name = "API_KEY"\n'
                         '        value = format("projects/%s", google_secret_manager_secret.api.name)\n'
                         "      }\n    }\n  }\n}\n"

@@ -12,10 +12,14 @@ from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
 
 from sarj_standards.api import AnalysisMode, Standards
+from sarj_standards.cli.main import main as cli_main
 from sarj_standards.libs.adoption import devops
 from sarj_standards.libs.adoption.manifest import Manifest, as_table, load
+from sarj_standards.libs.diagnostics import baseline
 from sarj_standards.libs.json_boundary import parse_json
+from sarj_standards.libs.linting import repository_process
 from sarj_standards.libs.linting.analysis import analyze as analyze_core
+from sarj_standards.libs.linting.bounded_query import run_bounded_query
 from sarj_standards.libs.linting.iac_guard_contracts import CONTRACT_PATH, CoreIAC
 from sarj_standards.libs.staged_git import isolated_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
@@ -23,6 +27,7 @@ from sarj_standards.libs.typed_containers import is_object_list, is_object_mappi
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from datetime import timedelta
     from pathlib import Path
 
     from sarj_iac_lint.guard_contracts import GuardContract
@@ -82,7 +87,7 @@ def guard_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _GuardFixt
     def git(_self: CoreIAC, *arguments: str, absent_ok: bool = False) -> str:
         assert isinstance(absent_ok, bool)
         if arguments[0] == "log":
-            return _INTRODUCTION + "\n" if state.introduced else ""
+            return f"{_INTRODUCTION} {_REVISION}\n" if state.introduced else ""
         if arguments[:2] == ("rev-parse", "--verify"):
             return _REVISION + "\n"
         if arguments[0] in {"ls-tree", "ls-files"}:
@@ -143,15 +148,41 @@ def _configuration() -> str:
     return '[iac.no-terraform-guard-blocks]\ncontracts = ".sarj-terraform-guards.json"\n'
 
 
-def test_tools_setup_rejects_invalid_guard_provenance_before_installation(
-    guard_adapter: _GuardFixture,
-) -> None:
-    root = guard_adapter.adapter.root
+def _write_guard_manifest(root: Path) -> None:
     (root / ".sarj-standards.toml").write_text(
         Manifest(
             version="9.4.5", configs=(), python_dest=".", typescript_dest=".", terraform_guard_contracts=CONTRACT_PATH
         ).render()
     )
+
+
+def test_baseline_refresh_retires_guard_debt_after_contract_adoption(
+    tmp_path: Path, guard_adapter: _GuardFixture
+) -> None:
+    _write_guard_manifest(tmp_path)
+    selector = "iac:no-terraform-guard-blocks"
+    raw = Standards(tmp_path).analyze(["main.tf"], mode=AnalysisMode.CORPUS, rules=[selector])
+    path = tmp_path / "diagnostic-baseline.json"
+    path.write_text(baseline.render(raw.diagnostics))
+    assert sum(baseline.load(path).values()) == 1
+
+    update = ["--root", str(tmp_path), "baseline", "update", "--rule", selector, "main.tf"]
+    assert cli_main(update) == 0
+    assert not baseline.load(path)
+
+    unchanged = path.read_bytes()
+    assert cli_main(update) == 0
+    assert path.read_bytes() == unchanged
+    guard_adapter.state.original = _ORIGINAL.replace("condition = var.approved", "condition = true")
+    assert cli_main(update) == 2
+    assert path.read_bytes() == unchanged
+
+
+def test_tools_setup_rejects_invalid_guard_provenance_before_installation(
+    guard_adapter: _GuardFixture,
+) -> None:
+    root = guard_adapter.adapter.root
+    _write_guard_manifest(root)
     guard_adapter.state.original = _ORIGINAL.replace("condition = var.approved", "condition = true")
 
     with pytest.raises(ValueError, match="immutable original source"):
@@ -475,7 +506,7 @@ class _RecordedGuardProof:
     revision: str
     introduction: str
     calls: tuple[tuple[str, ...], ...]
-    reads: tuple[tuple[str, ...], ...]
+    reads: tuple[str, ...]
 
 
 def _record_guard_proof(tmp_path: Path, paths: Sequence[str], *, staged: bool) -> _RecordedGuardProof:
@@ -494,21 +525,17 @@ def _record_guard_proof(tmp_path: Path, paths: Sequence[str], *, staged: bool) -
     _commit(tmp_path, "Adopt guards")
     introduction = _git(tmp_path, "rev-parse", "HEAD")
     calls: list[tuple[str, ...]] = []
-    reads: list[tuple[str, ...]] = []
+    reads: list[str] = []
 
     class RecordingCoreIAC(CoreIAC):
         @override
-        def _git(self, *arguments: str, absent_ok: bool = False) -> str:
-            calls.append(arguments)
-            return super()._git(*arguments, absent_ok=absent_ok)
-
-        @override
-        def _blobs(self, names: Sequence[str]) -> tuple[str, ...]:
-            reads.append(tuple(names))
-            return super()._blobs(names)
+        def _run(self, arguments: Sequence[str], stdin: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+            calls.append(tuple(arguments))
+            reads.append((stdin or b"").decode())
+            return super()._run(arguments, stdin)
 
     assert RecordingCoreIAC(tmp_path, staged=staged).prepare() is not None
-    return _RecordedGuardProof(revision, introduction, tuple(calls), tuple(reads))
+    return _RecordedGuardProof(revision, introduction, tuple(calls), tuple(filter(None, reads)))
 
 
 @pytest.mark.parametrize(
@@ -524,10 +551,14 @@ def test_guard_provenance_batches_literal_paths(tmp_path: Path, name: str, count
     assert all(arguments[:4] == ("ls-tree", "-z", proof.revision, "--") for arguments in tree_reads)
     assert all(len(arguments) <= 68 for arguments in tree_reads)
     assert [path for arguments in tree_reads for path in arguments[4:]] == sorted(paths)
-    assert proof.calls.count(("show", f"{proof.introduction}:{CONTRACT_PATH}")) == 1
-    assert proof.calls.count(("rev-parse", "--verify", f"{proof.introduction}^1")) == 1
-    assert proof.reads[0] == tuple(f"{proof.revision}:{path}" for path in sorted(paths))
-    assert proof.reads[1:] == ((tuple(f":{path}" for path in sorted(paths)),) if staged else ())
+    index = [f":{path}" for path in (CONTRACT_PATH, ".sarj-standards.toml", *sorted(paths))] if staged else []
+    names = [
+        f"{proof.introduction}:{CONTRACT_PATH}",
+        *index,
+        *(f"{proof.revision}:{path}" for path in sorted(paths)),
+    ]
+    assert proof.reads == ("".join(f"{name}\0" for name in names),)
+    assert {"show", "rev-parse"}.isdisjoint(arguments[0] for arguments in proof.calls[1:])
 
 
 @pytest.mark.parametrize("kind", ["symlink", "directory", "missing"])
@@ -780,25 +811,23 @@ def _adopted(root: Path, source: str = _ORIGINAL, *, others: Mapping[str, str] |
     _commit(root, "Adopt guard contracts")
 
 
-def _slow_git(monkeypatch: pytest.MonkeyPatch, *, slow_reads: int) -> None:
-    run = subprocess.run
+def _slow_git(monkeypatch: pytest.MonkeyPatch, *, slow_reads: int, stopped_after: float = 10) -> None:
     remaining = iter(range(slow_reads))
 
     def starved(
-        command: Sequence[str],
+        argv: Sequence[str],
         *,
-        env: dict[str, str],
-        timeout: float,
-        input: bytes | None,  # ruff: ignore[builtin-parameter-shadowing] -- mirrors the subprocess.run keyword.
-        capture_output: bool,
-        check: bool,
+        environment: Mapping[str, str],
+        stdin: bytes | None,
+        limit: timedelta,
+        wall_limit: timedelta,
     ) -> subprocess.CompletedProcess[bytes]:
-        if "log" in command and next(remaining, None) is not None:
-            raise subprocess.TimeoutExpired(command, timeout)
-        return run(command, env=env, timeout=timeout, input=input, capture_output=capture_output, check=check)
+        if "log" in argv and next(remaining, None) is not None:
+            raise subprocess.TimeoutExpired(argv, stopped_after)
+        return run_bounded_query(argv, environment=environment, stdin=stdin, limit=limit, wall_limit=wall_limit)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- only an intercepted process call reproduces a Git timeout without waiting for it.
-        "sarj_standards.libs.linting.iac_guard_contracts.subprocess.run", starved
+        "sarj_standards.libs.linting.iac_guard_contracts.run_bounded_query", starved
     )
 
 
@@ -815,6 +844,87 @@ def test_git_that_stays_slow_still_fails_closed(tmp_path: Path, monkeypatch: pyt
 
     with pytest.raises(subprocess.TimeoutExpired):
         CoreIAC(tmp_path).prepare()
+
+
+def test_git_that_waited_long_for_a_cpu_is_not_tried_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _adopted(tmp_path)
+    _slow_git(monkeypatch, slow_reads=1, stopped_after=25)
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        CoreIAC(tmp_path).prepare()
+
+
+def _count_proofs(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    proofs: list[bool] = []
+    prepare = CoreIAC.prepare
+
+    def counted(self: CoreIAC) -> GuardContracts | None:
+        proofs.append(self.staged)
+        return prepare(self)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- tell a proof from the started process apart from one made in this process.
+        CoreIAC, "prepare", counted
+    )
+    return proofs
+
+
+@pytest.mark.parametrize(
+    ("selected", "changed", "proofs"),
+    [
+        pytest.param("notes.txt", "notes.txt", [], id="proven-early"),
+        pytest.param("main.tf", "notes.txt", [True], id="terraform-needs-the-contracts"),
+        pytest.param("notes.txt", CONTRACT_PATH, [True], id="tampered-manifest"),
+        pytest.param("notes.txt", "main.tf", [True], id="worktree-differs-from-index"),
+    ],
+)
+def test_only_a_successful_early_proof_replaces_the_guard_analysis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selected: str, changed: str, proofs: list[bool]
+) -> None:
+    _adopted(tmp_path)
+    (tmp_path / "notes.txt").write_text("notes\n")
+    _git(tmp_path, "add", "notes.txt")
+    path = tmp_path / changed
+    path.write_text(path.read_text().replace("Ownership approval", "Ownership approvals"))
+    inline = analyze_core([selected], root=tmp_path, staged=True)
+    counted = _count_proofs(monkeypatch)
+
+    with repository_process.started(tmp_path):
+        report = analyze_core([selected], root=tmp_path, staged=True)
+
+    assert counted == proofs
+    assert report.issues == inline.issues
+    assert bool(report.issues) is (changed != "notes.txt")
+    assert report.diagnostics == inline.diagnostics
+
+
+def test_an_early_guard_proof_counts_once_and_only_for_its_repository(tmp_path: Path) -> None:
+    _adopted(tmp_path)
+
+    with repository_process.started(tmp_path):
+        assert not repository_process.has_guard_proof(tmp_path.parent)
+        assert repository_process.has_guard_proof(tmp_path)
+        assert not repository_process.has_guard_proof(tmp_path)
+    assert not repository_process.has_guard_proof(tmp_path)
+
+
+def test_parallel_analysis_uses_the_early_guard_proof(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _adopted(tmp_path)
+    (tmp_path / "notes.txt").write_text("notes\n")
+    _git(tmp_path, "add", "notes.txt")
+    proofs = _count_proofs(monkeypatch)
+
+    with repository_process.started(tmp_path):
+        Standards(tmp_path).analyze(["notes.txt"], staged=True, external=True, jobs=2)
+
+    assert proofs == []
+
+
+def test_no_early_guard_proof_without_a_manifest(tmp_path: Path) -> None:
+    _adopted(tmp_path)
+    (tmp_path / CONTRACT_PATH).unlink()
+
+    with repository_process.started(tmp_path):
+        assert not repository_process.has_guard_proof(tmp_path)
 
 
 def _move_into_module(

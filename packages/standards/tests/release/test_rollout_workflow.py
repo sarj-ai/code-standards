@@ -481,6 +481,10 @@ def test_rollout_version_looks_up_the_upgrade_release_only_for_the_schedule(
         (("9.879.0", "9.879.1", "9.880.0"), (), "9.879.1"),
         (("9.873.0", "9.874.0", "9.880.0"), (), "9.873.0"),
         (("9.869.0", "9.874.0", "9.880.0"), (), "9.869.0"),
+        (("9.908.0", "9.909.0", "9.910.0"), (), "9.910.0"),
+        (("9.908.0", "9.909.0", "9.910.0", "9.911.0"), (), "9.910.0"),
+        (("9.908.0", "9.909.0", "9.910.0", "9.911.0"), ("9.910.0",), "9.908.0"),
+        (("9.909.0", "9.910.0", "9.919.0", "9.920.0"), (), "9.919.0"),
         (("9.869.0", "9.879.0", "9.880.0"), ("9.879.0", "9.880.0"), "9.869.0"),
         (("9.999.0", "9.1000.0"), (), "9.999.0"),
         (("9.883.0", "10.0.0"), (), "9.883.0"),
@@ -493,6 +497,10 @@ def test_rollout_version_looks_up_the_upgrade_release_only_for_the_schedule(
         "patch",
         "broken",
         "only-broken-skips-the-group",
+        "replacement-of-a-broken-upgrade",
+        "replacement-stays-until-the-group-ends",
+        "yanked-replacement",
+        "next-group-follows-a-replacement",
         "only-yanked-skips-the-group",
         "numeric-order",
         "major",
@@ -828,13 +836,11 @@ def test_rollout_workflow_defaults_to_preservation_and_keeps_explicit_manual_cho
     assert _is_object(job)
     steps = job["steps"]
     assert _is_array(steps)
-    selected = [
+    [step] = [
         step
         for step in steps
         if _is_object(step) and step.get("name") == "Apply or reconcile the deterministic rollout"
     ]
-    assert len(selected) == 1
-    step = selected[0]
     assert _is_object(step)
     environment = step["env"]
     assert _is_object(environment)

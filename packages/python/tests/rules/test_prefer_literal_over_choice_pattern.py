@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_literal_over_choice_pattern import PreferLiteralOverChoicePattern
 
@@ -16,10 +14,6 @@ _HELPER = (
 
 def _check(source: str):
     return PreferLiteralOverChoicePattern().check(Path("app/models.py"), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferLiteralOverChoicePattern, analyze)
 
 
 @pytest.mark.parametrize(

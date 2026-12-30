@@ -10,6 +10,7 @@ from sarj_iac_lint.rule_base import ExampleOutcome, is_suppressed
 from sarj_iac_lint.rules import REGISTRY
 from sarj_iac_lint.rules.no_delayed_module_reads import NoDelayedModuleReads
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
+from sarj_iac_lint.rules.no_unreachable_environment_default import NoUnreachableEnvironmentDefault
 from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
@@ -448,6 +449,7 @@ def test_noqa_requires_complete_directive_codes(
             NoUnusedModuleOutputs.id,
             NoUnusedModuleInputs.id,
             NoUnusedModuleDefault.id,
+            NoUnreachableEnvironmentDefault.id,
         }
     ),
 )

@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.no_literal_secret_version import NoLiteralSecretVersion
 
@@ -17,10 +15,6 @@ def _version(container: str = "google_secret_manager_secret.token.id", data: str
 
 def _lines(source: str, path: str = "main.tf") -> list[int]:
     return [finding.line for finding in NoLiteralSecretVersion().check(Path(path), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoLiteralSecretVersion, analyze)
 
 
 def test_reports_literal_value() -> None:

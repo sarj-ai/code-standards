@@ -3,11 +3,12 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from threading import Barrier, Event
+from threading import Barrier, Event, get_ident
 from typing import TYPE_CHECKING, override
 
 import pytest
 
+from sarj_standards import api
 from sarj_standards.libs.diagnostics import (
     Completion,
     Diagnostic,
@@ -17,10 +18,13 @@ from sarj_standards.libs.diagnostics import (
     Severity,
     ToolReport,
 )
-from sarj_standards.libs.linting import scheduling
+from sarj_standards.libs.linting import external as external_module, scheduling
 from sarj_standards.libs.linting.analysis import report_from_tools
+from sarj_standards.libs.linting.embedded_sql import EmbeddedSQLPass
 from sarj_standards.libs.linting.external import analyze_external
+from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.linting.process import (
+    OverlapCancellation,
     ProcessCancelledError,
     ProcessCapabilities,
     ProcessOutput,
@@ -34,8 +38,9 @@ from sarj_standards.libs.linting.scheduling import analyze_groups
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
+    from sarj_standards.libs.adoption.manifest import Manifest
     from sarj_standards.libs.linting.scheduling import AnalyzeGroup
 
 
@@ -59,6 +64,193 @@ def test_two_jobs_overlap_groups_without_reordering_results(tmp_path: Path) -> N
 
     reports = analyze_groups(tmp_path, native, external, jobs=2)
     assert [report.name for report in reports] == ["native", "external"]
+
+
+def _analyze_beside_fixes(
+    cancellation: OverlapCancellation, root: Path, native: AnalyzeGroup, external: AnalyzeGroup
+) -> tuple[ToolReport, ...]:
+    initialize_process_cancellation(cancellation)
+    return analyze_groups(root, native, external, jobs=2)
+
+
+def test_native_rules_wait_for_the_safe_fixes_while_tools_run(tmp_path: Path) -> None:
+    cancellation = OverlapCancellation()
+    tool_finished = Event()
+    native_after_fixes: list[bool] = []
+
+    def native() -> tuple[ToolReport, ...]:
+        native_after_fixes.append(cancellation.fixes_applied.is_set())
+        return (ToolReport("native", Completion.COMPLETE),)
+
+    def external() -> tuple[ToolReport, ...]:
+        tool_finished.set()
+        return (ToolReport("external", Completion.COMPLETE),)
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        analysis = worker.submit(_analyze_beside_fixes, cancellation, tmp_path, native, external)
+        assert tool_finished.wait(timeout=30)
+        assert native_after_fixes == []
+        cancellation.fixes_applied.set()
+
+        assert [report.name for report in analysis.result(timeout=30)] == ["native", "external"]
+    assert native_after_fixes == [True]
+
+
+def test_a_superseded_analysis_stops_waiting_for_the_safe_fixes(tmp_path: Path) -> None:
+    cancellation = OverlapCancellation()
+    analyzed: list[str] = []
+
+    def native() -> tuple[ToolReport, ...]:
+        analyzed.append("native")
+        return ()
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        analysis = worker.submit(_analyze_beside_fixes, cancellation, tmp_path, native, lambda: ())
+        cancellation.set()
+
+        with pytest.raises(ProcessCancelledError):
+            analysis.result(timeout=30)
+    assert analyzed == []
+
+
+class _RecordedWaits(Event):
+    def __init__(self) -> None:
+        super().__init__()
+        self.threads: set[int] = set()
+
+    @override
+    def wait(self, timeout: float | None = None) -> bool:
+        self.threads.add(get_ident())
+        return True
+
+
+def test_ruff_waits_for_safe_fixes_while_basedpyright_and_typescript_start_early(tmp_path: Path) -> None:
+    outputs = _typed_project(tmp_path)
+    cancellation = OverlapCancellation()
+    cancellation.fixes_applied = waits = _RecordedWaits()
+    waited: dict[str, bool] = {}
+
+    def execute(request: ProcessRequest) -> ProcessOutput:
+        tool = _tool(request, outputs)
+        waited[tool or "ruff"] = get_ident() in waits.threads
+        return ProcessOutput(0, "[]" if tool is None else outputs[tool], "")
+
+    def analyze() -> None:
+        initialize_process_cancellation(cancellation)
+        _typed_reports(tmp_path, execute, parallel=True)
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        worker.submit(analyze).result(timeout=30)
+
+    assert waited == {"ruff": True, "basedpyright": False, "oxlint": False, "oxfmt": False}
+
+
+def _unused_helper_pyright_outputs(tmp_path: Path, test_file: Path) -> dict[str, str]:
+    outputs = _typed_project(tmp_path)
+    test_file.write_text("def _unused() -> int:\n    return 1\n", encoding="utf-8")
+    outputs["basedpyright"] = (
+        '{"generalDiagnostics": [{"file": '
+        f'"{test_file.as_posix()}", "severity": "error", "message": "unused", '
+        '"rule": "reportUnusedFunction", '
+        '"range": {"start": {"line": 0, "character": 4}, "end": {"line": 0, "character": 11}}}], '
+        '"summary": {"filesAnalyzed": 1}}'
+    )
+    return outputs
+
+
+def test_basedpyright_helper_ast_parse_waits_for_safe_fixes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    test_file = tmp_path / "test_helper.py"
+    outputs = _unused_helper_pyright_outputs(tmp_path, test_file)
+    cancellation, pyright_started, parsed_after_fixes = OverlapCancellation(), Event(), list[bool]()
+    original_lines = external_module._private_helper_lines  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- observe the exact in-process AST parse boundary.
+
+    def observed_lines(path: Path) -> frozenset[int] | None:
+        parsed_after_fixes.append(cancellation.fixes_applied.is_set())
+        return original_lines(path)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe when Python AST helper parsing runs relative to fixes_applied.
+        external_module, "_private_helper_lines", observed_lines
+    )
+
+    def execute(request: ProcessRequest) -> ProcessOutput:
+        tool = _tool(request, outputs)
+        if tool == "basedpyright":
+            pyright_started.set()
+        return ProcessOutput(0, "[]" if tool is None else outputs[tool], "")
+
+    def analyze() -> tuple[ToolReport, ...]:
+        initialize_process_cancellation(cancellation)
+        return analyze_external(
+            (str(test_file),),
+            root=tmp_path,
+            trust="trusted",
+            runner=RequestExecutor(execute, ProcessCapabilities(ToolResolution.PROVIDED)),
+            capabilities=frozenset({"pyright"}),
+            parallel=True,
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        future = worker.submit(analyze)
+        assert pyright_started.wait(timeout=10)
+        assert parsed_after_fixes == []
+        cancellation.fixes_applied.set()
+        reports = future.result(timeout=30)
+
+    assert parsed_after_fixes == [True]
+    assert [d.severity for r in reports for d in r.diagnostics] == [Severity.WARNING]
+
+
+def test_oxfmt_overlaps_oxlint_without_reordering_reports(tmp_path: Path) -> None:
+    outputs = _typed_project(tmp_path)
+    started = Barrier(2, timeout=5)
+
+    def execute(request: ProcessRequest) -> ProcessOutput:
+        tool = _tool(request, outputs)
+        if tool in {"oxlint", "oxfmt"}:
+            started.wait()
+        return ProcessOutput(0, "[]" if tool is None else outputs[tool], "")
+
+    reports = analyze_external(
+        (str(tmp_path / "app.ts"),),
+        root=tmp_path,
+        trust="trusted",
+        runner=RequestExecutor(execute, ProcessCapabilities(ToolResolution.PROVIDED)),
+        capabilities=frozenset({"typescript"}),
+        parallel=True,
+    )
+    assert [report.name for report in reports] == ["oxlint", "oxfmt"]
+
+
+def test_embedded_sql_waits_for_the_safe_fixes(tmp_path: Path) -> None:
+    cancellation = OverlapCancellation()
+    cancellation.fixes_applied = waits = _RecordedWaits()
+    analyzed = Event()
+    waited: list[bool] = []
+
+    def analyze_sql(_root: Path, _files: Sequence[str], _adopted: Manifest | None) -> None:
+        waited.append(get_ident() in waits.threads)
+        analyzed.set()
+
+    def native() -> tuple[ToolReport, ...]:
+        assert analyzed.wait(timeout=30)
+        return ()
+
+    def analyze() -> None:
+        initialize_process_cancellation(cancellation)
+        api._grouped_analysis(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- the SQL pass starts inside this private step.
+            tmp_path,
+            native,
+            lambda: (),
+            jobs=2,
+            sql_pass=EmbeddedSQLPass(tmp_path, files=(), adopted=None, enabled=True, analyze=analyze_sql),
+            policy=Policy.from_manifest(tmp_path, None),
+            repository=None,
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        worker.submit(analyze).result(timeout=30)
+
+    assert waited == [True]
 
 
 def test_repository_group_overlaps_both_groups_and_reports_last(tmp_path: Path) -> None:

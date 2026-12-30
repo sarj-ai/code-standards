@@ -29,14 +29,18 @@ _REGION_ASSIGNMENT = 'region = "me-central2"\n'
 _TFVARS_NAME = "terraform.tfvars"
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def _write_root(tmp_path: Path, variables: str, envs: dict[str, str]) -> Path:
     root = tmp_path / "stack"
-    root.mkdir()
-    (root / "variables.tf").write_text(variables, encoding="utf-8")
+    _write(root / "variables.tf", variables)
     for env, tfvars in envs.items():
         env_dir = root / "env" / env
-        env_dir.mkdir(parents=True)
-        (env_dir / _TFVARS_NAME).write_text(tfvars, encoding="utf-8")
+        _write(env_dir / _TFVARS_NAME, tfvars)
     return root
 
 
@@ -72,9 +76,7 @@ def test_grouped_dynamic_default_remains_unknown(tmp_path: Path) -> None:
 )
 def test_documentation_examples_are_executable(example: RuleExample, tmp_path: Path) -> None:
     for file_path, file_source in example.files.items():
-        target = tmp_path / file_path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(file_source, encoding="utf-8")
+        _write(tmp_path / file_path, file_source)
     focus = tmp_path / example.focus_path
 
     findings = NoDeadEnvironmentInput().check(focus, example.focus_source)
@@ -278,10 +280,9 @@ def test_a_single_environment_root_still_gets_equals_default_and_orphans(tmp_pat
 
 def test_root_level_tfvars_layout_is_supported(tmp_path: Path) -> None:
     root = tmp_path / "stack"
-    root.mkdir()
-    (root / "variables.tf").write_text(_DECLARED_BOOL, encoding="utf-8")
-    (root / "dev.tfvars").write_text('pagerduty_enabled = "false"\n', encoding="utf-8")
-    (root / "prod.tfvars").write_text('pagerduty_enabled = "false"\n', encoding="utf-8")
+    _write(root / "variables.tf", _DECLARED_BOOL)
+    _write(root / "dev.tfvars", 'pagerduty_enabled = "false"\n')
+    _write(root / "prod.tfvars", 'pagerduty_enabled = "false"\n')
     diags = _check_file(root / "dev.tfvars")
     assert len(diags) == 1
     assert "constant-everywhere" in diags[0].message
@@ -289,15 +290,12 @@ def test_root_level_tfvars_layout_is_supported(tmp_path: Path) -> None:
 
 def test_a_tfvars_without_a_variable_declaring_root_produces_nothing(tmp_path: Path) -> None:
     orphan_dir = tmp_path / "fixtures"
-    orphan_dir.mkdir()
-    tfvars = orphan_dir / "dev.tfvars"
-    tfvars.write_text("anything = true\n", encoding="utf-8")
+    tfvars = _write(orphan_dir / "dev.tfvars", "anything = true\n")
     assert _check_file(tfvars) == []
 
 
 def test_non_tfvars_files_are_ignored(tmp_path: Path) -> None:
-    tf = tmp_path / "main.tf"
-    tf.write_text('variable "x" {\n  default = 1\n}\n', encoding="utf-8")
+    tf = _write(tmp_path / "main.tf", 'variable "x" {\n  default = 1\n}\n')
     assert NoDeadEnvironmentInput().check(tf, tf.read_text(encoding="utf-8")) == []
 
 
@@ -312,7 +310,7 @@ def test_an_envs_manifest_secret_environment_suppresses_value_judgments(tmp_path
         "preview": {"tfvars_secret": "deployment-tfvars"},
         "prod": {"tfvars_secret": "production-tfvars"},
     }
-    (root / "envs.json").write_text(json.dumps(manifest), encoding="utf-8")
+    _write(root / "envs.json", json.dumps(manifest))
     assert _check_env(root, "dev") == []
 
 
@@ -322,7 +320,7 @@ def test_an_incomplete_environment_set_emits_no_speculative_diagnostic(tmp_path:
         _DECLARED_BOOL,
         {"dev": 'pagerduty_enabled = "false"\n', "preview": 'pagerduty_enabled = "false"\n'},
     )
-    (root / "envs.json").write_text('{"prod": {"tfvars_secret": "production-tfvars"}}', encoding="utf-8")
+    _write(root / "envs.json", '{"prod": {"tfvars_secret": "production-tfvars"}}')
     assert _check_env(root, "dev") == []
     assert _check_env(root, "preview") == []
 
@@ -344,8 +342,7 @@ def test_json_environment_participates_in_mixed_format_comparison(tmp_path: Path
         {"dev": 'pagerduty_enabled = "false"\n', "prod": 'pagerduty_enabled = "false"\n'},
     )
     staging = root / "env" / "staging"
-    staging.mkdir()
-    (staging / "terraform.tfvars.json").write_text('{"pagerduty_enabled": "false"}', encoding="utf-8")
+    _write(staging / "terraform.tfvars.json", '{"pagerduty_enabled": "false"}')
     assert len(_check_env(root, "dev")) == 1
 
 
@@ -355,7 +352,7 @@ def test_blind_roots_keep_only_the_declaration_based_finding(tmp_path: Path) -> 
         'variable "tier" {\n  type    = string\n  default = "BASIC"\n}\n',
         {"dev": 'tier = "BASIC"\nghost = 1\n', "preview": 'tier = "BASIC"\n'},
     )
-    (root / "envs.json").write_text('{"prod": {"tfvars_secret": "production-tfvars"}}', encoding="utf-8")
+    _write(root / "envs.json", '{"prod": {"tfvars_secret": "production-tfvars"}}')
     dev_messages = [diag.message for diag in _check_env(root, "dev")]
     assert len(dev_messages) == 1
     assert dev_messages[0].startswith("orphaned-key:")
@@ -368,7 +365,7 @@ def test_an_unparseable_envs_manifest_causes_conservative_abstention(tmp_path: P
         _DECLARED_BOOL,
         {"dev": 'pagerduty_enabled = "false"\n', "prod": 'pagerduty_enabled = "false"\n'},
     )
-    (root / "envs.json").write_text("{not json", encoding="utf-8")
+    _write(root / "envs.json", "{not json")
     assert _check_env(root, "dev") == []
 
 
@@ -416,7 +413,7 @@ def test_cli_run_over_an_incomplete_root_does_not_report_tool_uncertainty(
         _DECLARED_BOOL,
         {"dev": 'pagerduty_enabled = "false"\n', "preview": 'pagerduty_enabled = "false"\n'},
     )
-    (root / "envs.json").write_text('{"prod": {"tfvars_secret": "production-tfvars"}}', encoding="utf-8")
+    _write(root / "envs.json", '{"prod": {"tfvars_secret": "production-tfvars"}}')
 
     rc = main(["check", "--rule", "no-dead-environment-input", str(root)])
 
@@ -440,10 +437,8 @@ def test_cli_noqa_suppresses_end_to_end(tmp_path: Path, capsys: pytest.CaptureFi
 
 def test_vendored_terraform_directories_are_never_roots(tmp_path: Path) -> None:
     vendored = tmp_path / ".terraform" / "modules" / "x"
-    vendored.mkdir(parents=True)
-    (vendored / "variables.tf").write_text(_DECLARED_TIER, encoding="utf-8")
-    tfvars = vendored / "dev.tfvars"
-    tfvars.write_text("ghost = 1\n", encoding="utf-8")
+    _write(vendored / "variables.tf", _DECLARED_TIER)
+    tfvars = _write(vendored / "dev.tfvars", "ghost = 1\n")
     assert _check_file(tfvars) == []
 
 
@@ -518,12 +513,9 @@ def test_a_list_value_is_not_compared_without_full_type_normalization(tmp_path: 
 
 def test_a_backup_tfvars_is_neither_linted_nor_an_environment(tmp_path: Path) -> None:
     root = tmp_path / "stack"
-    root.mkdir()
-    (root / "variables.tf").write_text(_DECLARED_REGION, encoding="utf-8")
-    live = root / "production.tfvars"
-    live.write_text(_REGION_ASSIGNMENT, encoding="utf-8")
-    backup = root / "backup.tfvars"
-    backup.write_text(_REGION_ASSIGNMENT, encoding="utf-8")
+    _write(root / "variables.tf", _DECLARED_REGION)
+    live = _write(root / "production.tfvars", _REGION_ASSIGNMENT)
+    backup = _write(root / "backup.tfvars", _REGION_ASSIGNMENT)
 
     assert _check_file(backup) == []
     assert _check_file(live) == []
@@ -532,12 +524,9 @@ def test_a_backup_tfvars_is_neither_linted_nor_an_environment(tmp_path: Path) ->
 @pytest.mark.parametrize("label", ["backup", "old", "copy", "tmp", "example", "sample", "template", "prod.bak"])
 def test_copy_and_specimen_labels_are_not_environments(label: str, tmp_path: Path) -> None:
     root = tmp_path / "stack"
-    root.mkdir()
-    (root / "variables.tf").write_text(_DECLARED_REGION, encoding="utf-8")
-    live = root / "prod.tfvars"
-    live.write_text(_REGION_ASSIGNMENT, encoding="utf-8")
-    specimen = root / f"{label}.tfvars"
-    specimen.write_text(_REGION_ASSIGNMENT, encoding="utf-8")
+    _write(root / "variables.tf", _DECLARED_REGION)
+    live = _write(root / "prod.tfvars", _REGION_ASSIGNMENT)
+    specimen = _write(root / f"{label}.tfvars", _REGION_ASSIGNMENT)
 
     assert _check_file(specimen) == []
     assert _check_file(live) == []
@@ -555,40 +544,33 @@ def test_an_untyped_variable_is_left_alone(tmp_path: Path) -> None:
 
 def test_auto_loaded_files_are_one_environment_not_several(tmp_path: Path) -> None:
     root = tmp_path / "stack"
-    root.mkdir()
-    (root / "variables.tf").write_text(_DECLARED_REGION, encoding="utf-8")
-    first = root / "a.auto.tfvars"
-    first.write_text(_REGION_ASSIGNMENT, encoding="utf-8")
-    (root / "b.auto.tfvars").write_text('region = "me-central2"\n', encoding="utf-8")
+    _write(root / "variables.tf", _DECLARED_REGION)
+    first = _write(root / "a.auto.tfvars", _REGION_ASSIGNMENT)
+    _write(root / "b.auto.tfvars", 'region = "me-central2"\n')
 
     assert not [d for d in _check_file(first) if d.message.startswith("required-but-constant:")]
 
 
 def test_a_specimen_word_inside_a_longer_name_is_still_an_environment(tmp_path: Path) -> None:
     root = tmp_path / "stack"
-    root.mkdir()
-    (root / "variables.tf").write_text(_DECLARED_REGION, encoding="utf-8")
-    west = root / "old-west.tfvars"
-    west.write_text(_REGION_ASSIGNMENT, encoding="utf-8")
-    (root / "prod.tfvars").write_text(_REGION_ASSIGNMENT, encoding="utf-8")
+    _write(root / "variables.tf", _DECLARED_REGION)
+    west = _write(root / "old-west.tfvars", _REGION_ASSIGNMENT)
+    _write(root / "prod.tfvars", _REGION_ASSIGNMENT)
 
     assert [d for d in _check_file(west) if "old-west, prod" in d.message]
 
 
 def test_one_json_environment_with_no_default_is_not_compared(tmp_path: Path) -> None:
     root = tmp_path / "stack"
-    root.mkdir()
-    (root / "variables.tf").write_text(_DECLARED_REGION, encoding="utf-8")
-    json_tfvars = root / "dev.tfvars.json"
-    json_tfvars.write_text('{"region": "me-central2"}', encoding="utf-8")
+    _write(root / "variables.tf", _DECLARED_REGION)
+    json_tfvars = _write(root / "dev.tfvars.json", '{"region": "me-central2"}')
 
     assert _check_file(json_tfvars) == []
 
 
 def test_json_orphan_has_the_top_level_key_location(tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {})
-    path = root / "dev.tfvars.json"
-    path.write_text('{\n  "region": "west",\n  "ghost": {"region": "nested"}\n}\n', encoding="utf-8")
+    path = _write(root / "dev.tfvars.json", '{\n  "region": "west",\n  "ghost": {"region": "nested"}\n}\n')
 
     findings = _check_file(path)
 
@@ -612,8 +594,7 @@ def test_json_orphan_has_the_top_level_key_location(tmp_path: Path) -> None:
 )
 def test_invalid_json_abstains_and_blinds_other_environments(source: str, tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {"dev": _REGION_ASSIGNMENT, "prod": _REGION_ASSIGNMENT})
-    path = root / "staging.tfvars.json"
-    path.write_text(source, encoding="utf-8")
+    path = _write(root / "staging.tfvars.json", source)
 
     assert _check_file(path) == []
     assert _check_env(root, "dev") == []
@@ -638,8 +619,7 @@ def test_json_scalar_conversion_matches_declared_types(
     scalar_type: str, hcl: str, native: str | int | list[str] | None, expected: int, tmp_path: Path
 ) -> None:
     root = _write_root(tmp_path, f'variable "input" {{\n  type = {scalar_type}\n}}\n', {"dev": f"input = {hcl}\n"})
-    path = root / "prod.tfvars.json"
-    path.write_text(json.dumps({"input": native}), encoding="utf-8")
+    path = _write(root / "prod.tfvars.json", json.dumps({"input": native}))
 
     assert len(_check_file(path)) == expected
     assert len(_check_env(root, "dev")) == expected
@@ -648,7 +628,7 @@ def test_json_scalar_conversion_matches_declared_types(
 def test_json_literal_template_looking_string_is_not_reinterpreted(tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {})
     for env in ("dev", "prod"):
-        (root / f"{env}.tfvars.json").write_text('{"region":"${literal}"}', encoding="utf-8")
+        _write(root / f"{env}.tfvars.json", '{"region":"${literal}"}')
 
     assert len(_check_file(root / "dev.tfvars.json")) == 1
 
@@ -657,8 +637,7 @@ def test_json_sensitive_equals_default_never_prints_value(tmp_path: Path) -> Non
     root = _write_root(
         tmp_path, 'variable "token" {\n  type = string\n  sensitive = true\n  default = "secret-marker"\n}\n', {}
     )
-    path = root / "dev.tfvars.json"
-    path.write_text('{"token":"secret-marker"}', encoding="utf-8")
+    path = _write(root / "dev.tfvars.json", '{"token":"secret-marker"}')
 
     findings = _check_file(path)
 
@@ -669,9 +648,8 @@ def test_json_sensitive_equals_default_never_prints_value(tmp_path: Path) -> Non
 
 def test_json_decimal_precision_is_preserved(tmp_path: Path) -> None:
     root = _write_root(tmp_path, 'variable "input" {\n  type = number\n}\n', {})
-    first = root / "dev.tfvars.json"
-    first.write_text('{"input":1.00000000000000000001}', encoding="utf-8")
-    (root / "prod.tfvars.json").write_text('{"input":1.00000000000000000002}', encoding="utf-8")
+    first = _write(root / "dev.tfvars.json", '{"input":1.00000000000000000001}')
+    _write(root / "prod.tfvars.json", '{"input":1.00000000000000000002}')
 
     assert _check_file(first) == []
 
@@ -679,7 +657,7 @@ def test_json_decimal_precision_is_preserved(tmp_path: Path) -> None:
 def test_json_extreme_numeric_string_conversion_abstains(tmp_path: Path) -> None:
     root = _write_root(tmp_path, 'variable "input" {\n  type = string\n}\n', {})
     for env in ("dev", "prod"):
-        (root / f"{env}.tfvars.json").write_text('{"input":1e100000000}', encoding="utf-8")
+        _write(root / f"{env}.tfvars.json", '{"input":1e100000000}')
 
     assert _check_file(root / "dev.tfvars.json") == []
 
@@ -688,7 +666,7 @@ def test_json_extreme_numeric_string_conversion_abstains(tmp_path: Path) -> None
 def test_quoted_unrepresentable_json_number_preserves_string_literals(scalar_type: str, tmp_path: Path) -> None:
     root = _write_root(tmp_path, f'variable "input" {{\n  type = {scalar_type}\n}}\n', {})
     for env in ("dev", "prod"):
-        (root / f"{env}.tfvars.json").write_text('{"input":"1e9999999999999999999999999"}', encoding="utf-8")
+        _write(root / f"{env}.tfvars.json", '{"input":"1e9999999999999999999999999"}')
 
     assert len(_check_file(root / "dev.tfvars.json")) == (1 if scalar_type == "string" else 0)
 
@@ -712,8 +690,7 @@ def test_json_number_to_string_conversion_does_not_round(tmp_path: Path) -> None
     root = _write_root(
         tmp_path, 'variable "input" {\n  type = string\n}\n', {"dev": "input = 123456789012345678901234567891\n"}
     )
-    path = root / "prod.tfvars.json"
-    path.write_text('{"input":123456789012345678901234567892}', encoding="utf-8")
+    path = _write(root / "prod.tfvars.json", '{"input":123456789012345678901234567892}')
 
     assert _check_file(path) == []
     assert _check_env(root, "dev") == []
@@ -722,8 +699,7 @@ def test_json_number_to_string_conversion_does_not_round(tmp_path: Path) -> None
 @pytest.mark.parametrize("name", ["terraform.tfvars.json", "settings.auto.tfvars.json"])
 def test_json_auto_loaded_baseline_with_named_files_abstains(name: str, tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {"dev": _REGION_ASSIGNMENT, "prod": _REGION_ASSIGNMENT})
-    path = root / name
-    path.write_text('{"region":"me-central2"}', encoding="utf-8")
+    path = _write(root / name, '{"region":"me-central2"}')
 
     assert _check_file(path) == []
     assert _check_env(root, "dev") == []
@@ -731,24 +707,22 @@ def test_json_auto_loaded_baseline_with_named_files_abstains(name: str, tmp_path
 
 def test_hcl_and_json_auto_files_form_one_environment(tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {})
-    (root / "a.auto.tfvars").write_text(_REGION_ASSIGNMENT, encoding="utf-8")
-    path = root / "b.auto.tfvars.json"
-    path.write_text('{"region":"me-central2"}', encoding="utf-8")
+    _write(root / "a.auto.tfvars", _REGION_ASSIGNMENT)
+    path = _write(root / "b.auto.tfvars.json", '{"region":"me-central2"}')
 
     assert _check_file(path) == []
 
 
 def test_mixed_files_conflicting_for_one_environment_blind_comparisons(tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {"dev": _REGION_ASSIGNMENT, "prod": _REGION_ASSIGNMENT})
-    (root / "env" / "dev" / "terraform.tfvars.json").write_text('{"region":"east"}', encoding="utf-8")
+    _write(root / "env" / "dev" / "terraform.tfvars.json", '{"region":"east"}')
 
     assert _check_env(root, "prod") == []
 
 
 def test_json_unreadable_sibling_blinds_comparisons(tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {"dev": _REGION_ASSIGNMENT, "prod": _REGION_ASSIGNMENT})
-    path = root / "staging.tfvars.json"
-    path.write_text('{"region":"me-central2"}', encoding="utf-8")
+    path = _write(root / "staging.tfvars.json", '{"region":"me-central2"}')
     path.chmod(0o000)
     try:
         assert _check_env(root, "prod") == []
@@ -758,9 +732,7 @@ def test_json_unreadable_sibling_blinds_comparisons(tmp_path: Path) -> None:
 
 def test_unreadable_sibling_directory_blinds_comparisons(tmp_path: Path) -> None:
     root = _write_root(tmp_path, 'variable "region" {\n  type = string\n  default = "west"\n}\n', {})
-    live = root / "env" / "dev" / "terraform.tfvars.json"
-    live.parent.mkdir(parents=True)
-    live.write_text('{"region":"west"}', encoding="utf-8")
+    live = _write(root / "env" / "dev" / "terraform.tfvars.json", '{"region":"west"}')
     sibling = root / "env" / "prod"
     sibling.mkdir()
     sibling.chmod(0o000)
@@ -773,8 +745,7 @@ def test_unreadable_sibling_directory_blinds_comparisons(tmp_path: Path) -> None
 @pytest.mark.parametrize("name", ["backend.tfvars.json", "backend-config.tfvars.json", "sample.tfvars.json"])
 def test_json_specimens_are_not_variable_environments(name: str, tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {})
-    path = root / name
-    path.write_text('{"ghost":true}', encoding="utf-8")
+    path = _write(root / name, '{"ghost":true}')
 
     assert _check_file(path) == []
 
@@ -782,9 +753,7 @@ def test_json_specimens_are_not_variable_environments(name: str, tmp_path: Path)
 @pytest.mark.parametrize("directory", ["fixture", "fixtures", "testdata"])
 def test_json_fixture_inputs_are_excluded(directory: str, tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {})
-    path = root / directory / "dev.tfvars.json"
-    path.parent.mkdir()
-    path.write_text('{"ghost":true}', encoding="utf-8")
+    path = _write(root / directory / "dev.tfvars.json", '{"ghost":true}')
 
     assert _check_file(path) == []
 
@@ -794,11 +763,8 @@ def test_json_fixture_inputs_are_excluded(directory: str, tmp_path: Path) -> Non
 def test_fixture_files_do_not_invent_a_second_environment(suffix: str, directory: str, tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {})
     source = '{"region":"west"}' if suffix.endswith(".json") else 'region = "west"\n'
-    live = root / f"dev{suffix}"
-    live.write_text(source, encoding="utf-8")
-    fixture = root / directory / f"prod{suffix}"
-    fixture.parent.mkdir()
-    fixture.write_text(source, encoding="utf-8")
+    live = _write(root / f"dev{suffix}", source)
+    fixture = _write(root / directory / f"prod{suffix}", source)
 
     assert _check_file(live) == []
     assert _check_file(fixture) == []
@@ -807,15 +773,14 @@ def test_fixture_files_do_not_invent_a_second_environment(suffix: str, directory
 @pytest.mark.parametrize("suffix", [".tfvars", ".tfvars.json"])
 def test_fixture_sibling_does_not_hide_defaults_or_valid_orphan_check(suffix: str, tmp_path: Path) -> None:
     root = _write_root(tmp_path, 'variable "region" {\n  type = string\n  default = "west"\n}\n', {})
-    live = root / "env" / "dev" / f"terraform{suffix}"
-    live.parent.mkdir(parents=True)
-    live.write_text(
+    live = _write(
+        root / "env" / "dev" / f"terraform{suffix}",
         '{"region":"west","ghost":true}' if suffix.endswith(".json") else 'region = "west"\nghost = true\n',
-        encoding="utf-8",
     )
-    fixture = root / "env" / "fixtures" / f"terraform{suffix}"
-    fixture.parent.mkdir()
-    fixture.write_text('{"region":"east"}' if suffix.endswith(".json") else 'region = "east"\n', encoding="utf-8")
+    _write(
+        root / "env" / "fixtures" / f"terraform{suffix}",
+        '{"region":"east"}' if suffix.endswith(".json") else 'region = "east"\n',
+    )
 
     findings = _check_file(live)
 
@@ -830,10 +795,8 @@ def test_generated_files_are_excluded_from_environment_discovery(suffix: str, tm
     live = root / "env" / "dev" / f"terraform{suffix}"
     live.parent.mkdir(parents=True)
     source = '{"region":"west"}' if suffix.endswith(".json") else 'region = "west"\n'
-    live.write_text(source, encoding="utf-8")
-    generated = root / "env" / "prod" / f"terraform{suffix}"
-    generated.parent.mkdir()
-    generated.write_text("# Generated fixture. DO NOT EDIT.\n" + source, encoding="utf-8")
+    _write(live, source)
+    generated = _write(root / "env" / "prod" / f"terraform{suffix}", "# Generated fixture. DO NOT EDIT.\n" + source)
 
     assert len(_check_file(live)) == 1
     assert _check_file(generated) == []
@@ -841,15 +804,14 @@ def test_generated_files_are_excluded_from_environment_discovery(suffix: str, tm
 
 def test_generated_hcl_fixture_does_not_invent_a_second_environment(tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {"dev": 'region = "west"\n'})
-    (root / "prod.tfvars").write_text('# Generated fixture. DO NOT EDIT.\nregion = "west"\n', encoding="utf-8")
+    _write(root / "prod.tfvars", '# Generated fixture. DO NOT EDIT.\nregion = "west"\n')
 
     assert _check_env(root, "dev") == []
 
 
 def test_json_escaped_orphan_key_location_and_decoded_name(tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {})
-    path = root / "dev.tfvars.json"
-    path.write_text('{"region":{"ghost":true},"gh\\u006fst":true}', encoding="utf-8")
+    path = _write(root / "dev.tfvars.json", '{"region":{"ghost":true},"gh\\u006fst":true}')
 
     findings = _check_file(path)
 
@@ -862,8 +824,7 @@ def test_unreadable_declaration_suppresses_orphans_and_comparisons(tmp_path: Pat
     root = _write_root(
         tmp_path, _DECLARED_REGION, {"dev": _REGION_ASSIGNMENT + "hidden = true\n", "prod": _REGION_ASSIGNMENT}
     )
-    hidden = root / "extra.tf"
-    hidden.write_text('variable "hidden" { type = bool }\n', encoding="utf-8")
+    hidden = _write(root / "extra.tf", 'variable "hidden" { type = bool }\n')
     hidden.chmod(0o000)
     try:
         assert _check_env(root, "dev") == []
@@ -895,7 +856,7 @@ def test_rejected_declaration_suppresses_orphans_and_comparisons(tmp_path: Path,
     root = _write_root(
         tmp_path, _DECLARED_REGION, {"dev": _REGION_ASSIGNMENT + "hidden = true\n", "prod": _REGION_ASSIGNMENT}
     )
-    (root / "extra.tf").write_text(declaration, encoding="utf-8")
+    _write(root / "extra.tf", declaration)
 
     assert _check_env(root, "dev") == []
 
@@ -914,11 +875,11 @@ def test_override_declaration_semantics_are_not_guessed(name: str, tmp_path: Pat
     root = _write_root(
         tmp_path, 'variable "region" {\n  type = string\n  default = "west"\n}\n', {"dev": 'region = "east"\n'}
     )
-    (root / name).write_text(
+    _write(
+        root / name,
         'variable "region" {\n  type = string\n  default = "east"\n}\n'
         if name.endswith(".tf")
         else '{"variable":{"region":{"default":"east"}}}',
-        encoding="utf-8",
     )
 
     assert _check_env(root, "dev") == []
@@ -942,12 +903,9 @@ def test_an_unreadable_environment_suppresses_cross_environment_judgments(tmp_pa
 
 def test_a_symlinked_input_is_linted_in_the_root_it_is_linked_into(tmp_path: Path) -> None:
     external = tmp_path / "external"
-    external.mkdir()
-    source = external / _TFVARS_NAME
-    source.write_text(_REGION_ASSIGNMENT, encoding="utf-8")
+    source = _write(external / _TFVARS_NAME, _REGION_ASSIGNMENT)
     root = tmp_path / "stack"
-    root.mkdir()
-    (root / "variables.tf").write_text(_DECLARED_REGION, encoding="utf-8")
+    _write(root / "variables.tf", _DECLARED_REGION)
     env_dir = root / "env" / "dev"
     env_dir.mkdir(parents=True)
     linked = env_dir / _TFVARS_NAME
@@ -959,10 +917,8 @@ def test_a_symlinked_input_is_linted_in_the_root_it_is_linked_into(tmp_path: Pat
 
 def test_a_symlinked_alias_is_not_a_second_environment(tmp_path: Path) -> None:
     root = tmp_path / "stack"
-    root.mkdir()
-    (root / "variables.tf").write_text(_DECLARED_REGION, encoding="utf-8")
-    live = root / "prod.tfvars"
-    live.write_text(_REGION_ASSIGNMENT, encoding="utf-8")
+    _write(root / "variables.tf", _DECLARED_REGION)
+    live = _write(root / "prod.tfvars", _REGION_ASSIGNMENT)
     (root / "current.tfvars").symlink_to(live)
 
     assert _check_file(live) == []
@@ -970,15 +926,10 @@ def test_a_symlinked_alias_is_not_a_second_environment(tmp_path: Path) -> None:
 
 def test_env_directory_of_named_files_is_one_environment_each(tmp_path: Path) -> None:
     root = tmp_path / "stack"
-    root.mkdir()
-    (root / "variables.tf").write_text(
-        'variable "gke_enabled" {\n  type    = bool\n  default = false\n}\n', encoding="utf-8"
-    )
+    _write(root / "variables.tf", 'variable "gke_enabled" {\n  type    = bool\n  default = false\n}\n')
     env = root / "env"
-    env.mkdir()
-    dev = env / "dev.tfvars"
-    dev.write_text("gke_enabled = true\n", encoding="utf-8")
-    (env / "prod.tfvars").write_text("gke_enabled = true\n", encoding="utf-8")
+    dev = _write(env / "dev.tfvars", "gke_enabled = true\n")
+    _write(env / "prod.tfvars", "gke_enabled = true\n")
 
     messages = [d.message for d in _check_file(dev)]
 
@@ -991,7 +942,7 @@ def test_an_auto_loaded_var_file_beside_named_environments_goes_blind(tmp_path: 
         'variable "gke_enabled" {\n  type    = bool\n  default = false\n}\n',
         {"dev": "gke_enabled = true\n", "prod": "gke_enabled = true\n"},
     )
-    (root / "terraform.tfvars").write_text("gke_enabled = true\n", encoding="utf-8")
+    _write(root / "terraform.tfvars", "gke_enabled = true\n")
 
     messages = [d.message for d in _check_env(root, "dev")]
 
@@ -1064,8 +1015,7 @@ def test_two_files_disagreeing_about_one_environment_cause_abstention(tmp_path: 
         'variable "gke_enabled" {\n  type    = bool\n  default = false\n}\n',
         {"prod": "gke_enabled = true\n", "dev": "gke_enabled = true\n"},
     )
-    conflicting = root / "prod.tfvars"
-    conflicting.write_text("gke_enabled = false\n", encoding="utf-8")
+    conflicting = _write(root / "prod.tfvars", "gke_enabled = false\n")
 
     across_root = [d.message for d in (*_check_env(root, "dev"), *_check_file(conflicting))]
 
@@ -1079,7 +1029,7 @@ def test_two_files_agreeing_about_one_environment_stay_analyzable(tmp_path: Path
         'variable "gke_enabled" {\n  type    = bool\n  default = false\n}\n',
         {"prod": "gke_enabled = true\n", "dev": "gke_enabled = true\n"},
     )
-    (root / "prod.tfvars").write_text("gke_enabled = true\n", encoding="utf-8")
+    _write(root / "prod.tfvars", "gke_enabled = true\n")
 
     messages = [d.message for d in _check_env(root, "dev")]
 
@@ -1141,10 +1091,7 @@ def test_number_conversion_compares_a_quoted_number_safely(tmp_path: Path) -> No
 
 def test_tf_json_declarations_make_orphan_analysis_incomplete(tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {"dev": "json_declared = true\n"})
-    (root / "extra.tf.json").write_text(
-        '{"variable":{"json_declared":{"type":"bool"}}}',
-        encoding="utf-8",
-    )
+    _write(root / "extra.tf.json", '{"variable":{"json_declared":{"type":"bool"}}}')
 
     assert _check_env(root, "dev") == []
 
@@ -1152,10 +1099,8 @@ def test_tf_json_declarations_make_orphan_analysis_incomplete(tmp_path: Path) ->
 @pytest.mark.parametrize("name", ["backend.tfvars", "backend-config.tfvars"])
 def test_backend_configuration_is_not_assumed_to_be_variable_input(name: str, tmp_path: Path) -> None:
     root = tmp_path / "stack"
-    root.mkdir()
-    (root / "variables.tf").write_text(_DECLARED_REGION, encoding="utf-8")
-    backend = root / name
-    backend.write_text('bucket = "terraform-state"\n', encoding="utf-8")
+    _write(root / "variables.tf", _DECLARED_REGION)
+    backend = _write(root / name, 'bucket = "terraform-state"\n')
 
     assert _check_file(backend) == []
 
@@ -1181,7 +1126,7 @@ def test_repeated_checks_observe_sibling_file_changes(tmp_path: Path) -> None:
     )
     assert len(_check_env(root, "dev")) == 1
 
-    (root / "env" / "prod" / _TFVARS_NAME).write_text("enabled = false\n", encoding="utf-8")
+    _write(root / "env" / "prod" / _TFVARS_NAME, "enabled = false\n")
 
     assert _check_env(root, "dev") == []
 

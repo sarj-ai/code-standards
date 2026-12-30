@@ -1,10 +1,8 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint.rules.no_presence_mirror_flag import NoPresenceMirrorFlag
 
 
 _RULE = "no-presence-mirror-flag"
@@ -44,10 +42,6 @@ def _check(project: Path, record: str, callers: str) -> list[str]:
     path = _write(project, "app/records.py", record)
     _write(project, "app/build.py", f"from app.records import *\n\n\ndef build(a, b, reason, items):\n{callers}")
     return [finding.message for finding in analyze([_RULE], [path])]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoPresenceMirrorFlag, analyze)
 
 
 def test_reports_the_flag_field_built_from_a_sibling_in_another_module(project: Path) -> None:

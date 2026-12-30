@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -19,10 +18,6 @@ class Credentials(BaseSettings):
     description: str = ""
     optional: str | None = None
 """
-
-
-def test_public_examples() -> None:
-    assert verify_native_rule(NoEmptyStringAbsenceDefault, analyze) == 2
 
 
 @pytest.mark.parametrize(

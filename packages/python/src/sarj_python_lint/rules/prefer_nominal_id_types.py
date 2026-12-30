@@ -427,6 +427,7 @@ class PreferNominalIdTypes(ProjectRule):
             "Non-ID role discovery uses exact snake-case names and proven matching carriers; it does not infer brands from names alone. Dependency discovery respects declared workspace members and exclusions, and excludes optional and transitive dependencies.",
             "Rebound aliases, generic aliases, carrier names shadowed by type parameters, and mutated or escaped canonical provider namespaces are skipped conservatively across the file.",
             "Provider paths and wire models under adapters or integrations are excluded. First-party integration packages use the ordinary boundary checks.",
+            "Files under audit, logging, observability, telemetry or tracing paths are checked only for record fields whose name has a project type. Generic IDs such as request_id stay exempt everywhere, because one name covers unrelated requests.",
             "Generated code, migrations, operational context, settings models, SQLAlchemy Mapped fields, ambiguous imports, and unlike carrier shapes are excluded.",
             "TypedDict fields, Pydantic model fields, fields with Pydantic wire aliases, non-settings Config, Credentials, and Settings boundaries, and proven nested FastAPI route parameters are errors for newly visible swappable raw ID roles (platform sample: 36/37), with fields that have matching validated domains left to the validated-domain diagnostic. A name suffix alone does not establish a settings contract.",
             "Functions and properties receive a warning when a raw return erases a unique matching nominal ID. Return roles match exactly, optionally after one leading verb, and plural roles require a collection carrier. Methods of classes that inherit a non-marker base keep the inherited return contract and are skipped.",
@@ -649,7 +650,7 @@ class PreferNominalIdTypes(ProjectRule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if _is_excluded_path(context.path) or context.generated:
+        if context.generated or _is_foreign_path(context.path):
             return []
         tree = context.tree
         if tree is None or context.has_wildcard_import:
@@ -658,6 +659,8 @@ class PreferNominalIdTypes(ProjectRule):
         imports = context.annotation_imports
         original_facts = _type_facts(tree, imports, node_index=context.node_index)
         contracts = DeclaredContracts(context)
+        if _is_operational_path(context.path):
+            return self._project_nominal_diagnostics(contracts, original_facts, ())
         boundaries = _boundary_nodes(tree, imports, original_facts)
         boundaries.extend(_owned_inheritance_methods(tree, contracts, imports, original_facts.shadowed_names))
         facts = (
@@ -1216,13 +1219,17 @@ def _local_abstract_methods(context: PythonFileContext, facts: _TypeFacts) -> di
 
 
 def _is_excluded_path(path: Path) -> bool:
+    return _is_foreign_path(path) or _is_operational_path(path)
+
+
+def _is_foreign_path(path: Path) -> bool:
+    return not _MIGRATION_PARTS.isdisjoint(part.lower() for part in path.parts) or _is_external_adapter_path(path)
+
+
+def _is_operational_path(path: Path) -> bool:
     lowered = {part.lower() for part in path.parts}
     path_tokens = {token for part in path.parts for token in part.lower().removesuffix(".py").split("_")}
-    return (
-        not _MIGRATION_PARTS.isdisjoint(lowered)
-        or bool((lowered | path_tokens) & _OPERATIONAL_PATH_PARTS)
-        or _is_external_adapter_path(path)
-    )
+    return bool((lowered | path_tokens) & _OPERATIONAL_PATH_PARTS)
 
 
 def _boundary_nodes(
@@ -1816,7 +1823,7 @@ def _type_facts(
     imports: ImportIndex,
     seed: _TypeFacts | None = None,
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> _TypeFacts:
     raw_aliases: dict[str, str] = dict(seed.raw_aliases) if seed is not None else {}
     nominal_aliases: dict[str, str] = dict(seed.nominal_aliases) if seed is not None else {}
@@ -1849,7 +1856,7 @@ def _collect_type_aliases(
     nominal_targets: set[str],
     shadowed: frozenset[str],
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> None:
     bindings = _binding_counts(tree, node_index=node_index)
     for statement in tree.body:
@@ -1935,9 +1942,7 @@ def _carrier(annotation: ast.expr, imports: ImportIndex, facts: _TypeFacts) -> _
     return _subscript_carrier(annotation, imports, facts)
 
 
-def _carrier_shadowed_names(
-    tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None = None
-) -> frozenset[str]:
+def _carrier_shadowed_names(tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None) -> frozenset[str]:
     shadowed = _escaped_provider_names(tree, imports, node_index=node_index)
     for node in nodes(tree, ast.TypeVar, ast.ParamSpec, ast.TypeVarTuple, ast.Attribute, ast.Call, index=node_index):
         match node:
@@ -2203,7 +2208,7 @@ def _module_facts(
 
 
 def _unambiguous_exports(
-    tree: ast.Module, imports: ImportIndex, facts: _TypeFacts, *, node_index: NodeIndex | None = None
+    tree: ast.Module, imports: ImportIndex, facts: _TypeFacts, *, node_index: NodeIndex | None
 ) -> _TypeFacts:
     assignments: dict[str, list[_AliasAssignment]] = {}
     for statement in tree.body:
@@ -2269,7 +2274,7 @@ def _imported_facts(
     *,
     requested: str | None = None,
     include_annotations: bool = False,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> _TypeFacts:
     raw: dict[str, str] = {}
     nominal: dict[str, str] = {}
@@ -2300,7 +2305,7 @@ def _requested_imports(local: str, symbol: str | None, needed: AbstractSet[str])
 
 
 def _needed_carrier_names(
-    tree: ast.Module, imports: ImportIndex, *, include_annotations: bool, node_index: NodeIndex | None = None
+    tree: ast.Module, imports: ImportIndex, *, include_annotations: bool, node_index: NodeIndex | None
 ) -> set[str]:
     expressions: list[ast.expr] = []
     for statement in tree.body:

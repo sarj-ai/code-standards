@@ -10,6 +10,10 @@ const ASSUME_AVAILABLE = [{ assumeAvailable: true }] as const;
 const SHARED_BUTTON_EXAMPLE = "import { Button } from '@/components/ui/button'; const action = <Button>Save</Button>;";
 const RAW_BUTTON_EXAMPLE = "import { Card } from '@/components/ui/card'; const action = <button>Save</button>;";
 
+function preferPrimitive(data: { element: string; replacement: string }) {
+  return { messageId: "preferShadcnPrimitive", data };
+}
+
 RULE_TESTER.run("prefer-shadcn-primitives", rule, {
   valid: [
     { name: "native multi-select has no equivalent Select contract", code: "<select multiple />", options: ASSUME_AVAILABLE },
@@ -110,12 +114,7 @@ RULE_TESTER.run("prefer-shadcn-primitives", rule, {
       code: `<button>Save</button>`,
       options: ASSUME_AVAILABLE,
       output: null,
-      errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "button", replacement: "Button" },
-        },
-      ],
+      errors: [preferPrimitive({ element: "button", replacement: "Button" })],
     },
     {
       name: "uses a shared primitive import as repository adoption evidence",
@@ -128,148 +127,80 @@ RULE_TESTER.run("prefer-shadcn-primitives", rule, {
       name: "rejects a raw dialog",
       code: `<dialog>Confirmation</dialog>`,
       options: ASSUME_AVAILABLE,
-      errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: {
-            element: "dialog",
-            replacement: "Dialog or AlertDialog family",
-          },
-        },
-      ],
+      errors: [preferPrimitive({ element: "dialog", replacement: "Dialog or AlertDialog family" })],
     },
     {
       name: "rejects a raw text input",
       code: `<input type="text" />`,
       options: ASSUME_AVAILABLE,
-      errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "input", replacement: "Input" },
-        },
-      ],
+      errors: [preferPrimitive({ element: "input", replacement: "Input" })],
     },
     {
       name: "rejects a raw checkbox",
       code: `<input type="checkbox" />`,
       options: ASSUME_AVAILABLE,
-      errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "input", replacement: "Checkbox" },
-        },
-      ],
+      errors: [preferPrimitive({ element: "input", replacement: "Checkbox" })],
     },
     {
       name: "rejects statically wrapped visible input types",
       code: `<><input type={"text" as const} /><input type={"checkbox" satisfies string} /><input type={\`${"text"}\`} /></>`,
       options: ASSUME_AVAILABLE,
       errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "input", replacement: "Input" },
-        },
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "input", replacement: "Checkbox" },
-        },
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "input", replacement: "Input" },
-        },
+        preferPrimitive({ element: "input", replacement: "Input" }),
+        preferPrimitive({ element: "input", replacement: "Checkbox" }),
+        preferPrimitive({ element: "input", replacement: "Input" }),
       ],
     },
     {
       name: "rejects a raw radio input",
       code: `<input type="radio" />`,
       options: ASSUME_AVAILABLE,
-      errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "input", replacement: "RadioGroup family" },
-        },
-      ],
+      errors: [preferPrimitive({ element: "input", replacement: "RadioGroup family" })],
     },
     {
       name: "rejects a lowercase import alias because JSX treats it as intrinsic",
       code: `import { Input as input } from "@/components/ui/input"; <input />`,
       options: ASSUME_AVAILABLE,
-      errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "input", replacement: "Input" },
-        },
-      ],
+      errors: [preferPrimitive({ element: "input", replacement: "Input" })],
     },
     {
       name: "rejects a raw label",
       code: `<label htmlFor="name">Name</label>`,
       options: ASSUME_AVAILABLE,
-      errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "label", replacement: "Label" },
-        },
-      ],
+      errors: [preferPrimitive({ element: "label", replacement: "Label" })],
     },
     {
       name: "rejects a label wrapping a labelable control",
       code: `<label>Name <><span><input type="text" /></span></></label>`,
       options: ASSUME_AVAILABLE,
       errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "label", replacement: "Label" },
-        },
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "input", replacement: "Input" },
-        },
+        preferPrimitive({ element: "label", replacement: "Label" }),
+        preferPrimitive({ element: "input", replacement: "Input" }),
       ],
     },
     {
       name: "rejects a raw progress element",
       code: `<progress max={100} value={50} />`,
       options: ASSUME_AVAILABLE,
-      errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "progress", replacement: "Progress" },
-        },
-      ],
+      errors: [preferPrimitive({ element: "progress", replacement: "Progress" })],
     },
     {
       name: "rejects a raw select",
       code: `<select><option>One</option></select>`,
       options: ASSUME_AVAILABLE,
-      errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "select", replacement: "Select family" },
-        },
-      ],
+      errors: [preferPrimitive({ element: "select", replacement: "Select family" })],
     },
     {
       name: "rejects a raw table once",
       code: `<table><tbody><tr><td>Value</td></tr></tbody></table>`,
       options: ASSUME_AVAILABLE,
-      errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "table", replacement: "Table family" },
-        },
-      ],
+      errors: [preferPrimitive({ element: "table", replacement: "Table family" })],
     },
     {
       name: "rejects a raw textarea",
       code: `<textarea defaultValue="Notes" />`,
       options: ASSUME_AVAILABLE,
-      errors: [
-        {
-          messageId: "preferShadcnPrimitive",
-          data: { element: "textarea", replacement: "Textarea" },
-        },
-      ],
+      errors: [preferPrimitive({ element: "textarea", replacement: "Textarea" })],
     },
   ],
 });

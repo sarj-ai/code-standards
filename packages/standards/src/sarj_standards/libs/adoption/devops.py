@@ -49,7 +49,7 @@ def required_tools(
     capabilities = manifest.DEVOPS_ANALYZERS if capabilities is None else capabilities
     selected = frozenset(capabilities)
     names: set[str] = set()
-    for path in files:
+    for path in sorted(files, key=lambda path: path.suffix.casefold() == ".json"):
         names.update(_file_tools(path, path.relative_to(root).as_posix(), selected, probe_shell="shfmt" not in names))
     if "compose" in selected:
         if compose_projects is None:
@@ -221,7 +221,7 @@ def _health_finding_for_tool(
     runner: ProcessExecutor,
     compose_version: str | None,
 ) -> Finding:
-    from sarj_standards.libs.linting.devops_tools import TOOLS, checked_tool  # ruff: ignore[import-outside-top-level] -- read-only doctor checks start after adoption modules initialize.
+    from sarj_standards.libs.linting.devops_tools import TOOLS, NativeToolTimeoutError, checked_tool  # ruff: ignore[import-outside-top-level] -- read-only doctor checks start after adoption modules initialize.
 
     from .doctor import Finding, Level  # ruff: ignore[import-outside-top-level] -- doctor record boundary avoids recursive module imports.
 
@@ -232,6 +232,14 @@ def _health_finding_for_tool(
             root=root,
             runner=runner,
             expected_version=compose_version if name == "docker" else None,
+        )
+    except NativeToolTimeoutError as error:
+        return Finding(
+            Level.DRIFT,
+            name,
+            f"{error}, so its version is unknown and your code was not judged",
+            f"doctor.devops.{name}.version",
+            "repeat the command once, often the machine was only busy; if it stays silent, run `code-standards setup --tools-only`",
         )
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return Finding(

@@ -171,6 +171,7 @@ coroutines:
     active: true
   SuspendFunSwallowedCancellation:
     active: true
+    excludes: ['**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**']
   SuspendFunWithCoroutineScopeReceiver:
     active: true
   SuspendFunWithFlowReturnType:
@@ -332,7 +333,8 @@ naming:
   NoNameShadowing:
     active: true
   NonBooleanPropertyPrefixedWithIs:
-    active: true
+    # Reports observable booleans such as `isMuted: StateFlow<Boolean>`.
+    active: false
   ObjectPropertyNaming:
     active: true
     constantPattern: '[A-Za-z][_A-Za-z0-9]*'
@@ -384,6 +386,7 @@ potential-bugs:
       - 'kotlin.String'
   CastNullableToNonNullableType:
     active: true
+    excludes: ['**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**']
   CastToNullableType:
     active: true
   Deprecation:
@@ -454,12 +457,15 @@ potential-bugs:
     active: true
   NullableToStringCall:
     active: true
+    excludes: ['**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**']
   PropertyUsedBeforeDeclaration:
-    active: true
+    # Reports functions that read a property declared below them, which is safe.
+    active: false
   UnconditionalJumpStatementInLoop:
     active: true
   UnnecessaryNotNullCheck:
-    active: true
+    # Reports needed checks on Java calls that can return null, such as `ClassLoader.getResource`.
+    active: false
   UnnecessaryNotNullOperator:
     active: true
   UnnecessarySafeCall:
@@ -474,7 +480,8 @@ potential-bugs:
   UnsafeCast:
     active: true
   UnusedUnaryOperator:
-    active: true
+    # Reports signed values passed to an infix call, such as Compose keyframes `-OFFSET at time`.
+    active: false
   UselessPostfixExpression:
     active: true
   WrongEqualsTypeParameter:
@@ -606,8 +613,8 @@ style:
   MandatoryBracesLoops:
     active: false
   MaxChainedCallsOnSameLine:
-    active: true
-    maxChainedCalls: 5
+    # ktlint owns line wrapping; this rule also counts the dots of a qualified name.
+    active: false
   MaxLineLength:
     # ktlint owns line wrapping and emits the canonical diagnostic.
     active: false
@@ -642,7 +649,8 @@ style:
   OptionalAbstractKeyword:
     active: true
   OptionalUnit:
-    active: true
+    # ktlint writes `else -> { Unit }`, which this rule rejects. ktlint already removes `: Unit` from function bodies.
+    active: false
   PreferToOverPairSyntax:
     active: false
   ProtectedMemberInFinalClass:
@@ -688,8 +696,11 @@ style:
     allowNonStandardGrouping: false
   UnnecessaryAbstractClass:
     active: true
+    # Dagger and Hilt modules are abstract classes by convention.
+    ignoreAnnotated: ['Module']
   UnnecessaryAnnotationUseSiteTarget:
-    active: true
+    # Kotlin 2.2 asks for the explicit `@param:` target that this rule removes.
+    active: false
   UnnecessaryApply:
     active: true
   UnnecessaryBackticks:

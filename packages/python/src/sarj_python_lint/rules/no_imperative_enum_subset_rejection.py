@@ -13,9 +13,13 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._declared_contracts import DeclaredContracts
+from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import dotted_parts
+from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import class_enum_members, stdlib_enum_base
+from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._project_index import SymbolRef
 
 
 if TYPE_CHECKING:
@@ -23,9 +27,15 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
+    from sarj_python_lint.rules._project_index import SourceUnit
+    from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
 _PYDANTIC = frozenset({"pydantic", "pydantic.functional_validators", "pydantic.class_validators", "pydantic.v1"})
+_FUNCTIONAL_VALIDATORS = frozenset({"AfterValidator", "BeforeValidator", "WrapValidator", "PlainValidator"})
+_FUNCTOOLS_SOURCES = frozenset({"functools"})
+_NON_OVERRIDE_METHODS = frozenset({"__init__", "__new__"})
+_MAX_BASE_DEPTH = 16
 _ENUM_BASES = frozenset({"Enum", "StrEnum", "IntEnum"})
 _MIXIN_BASES = frozenset({"str", "int", "object"})
 _SET_CONSTRUCTORS = frozenset({"frozenset", "set"})
@@ -130,7 +140,7 @@ class NoImperativeEnumSubsetRejection(ProjectRule):
         limitations=(
             "Only inspects entry-guard `if` statements (before subsequent handler logic) on annotated parameters other than `self` and `cls` whose body ends in `raise ValueError(...)` or `raise HTTPException(status_code=400|422, ...)`.",
             "Compares `<param>` or `<param>.<field>` against resolved first-party `Enum`/`StrEnum`/`IntEnum` members forming a proper subset of the enum, spelled inline or as a tuple or `frozenset` assigned once earlier in the same file.",
-            "Dedicated single-guard validation helpers without subsequent logic, `409 Conflict` runtime state rejections, Pydantic validator methods, tests, and generated files are skipped.",
+            "Dedicated single-guard validation helpers without subsequent logic, `409 Conflict` runtime state rejections, Pydantic validator methods and validator-only functional validator callbacks (`AfterValidator`, `BeforeValidator`, `WrapValidator`, `PlainValidator`, including simple module-level callback aliases and `functools.partial` wrappers, provided the callback is not also invoked directly), `@override` methods and overrides of same-project base-class methods, tests, and generated files are skipped.",
         ),
         examples={
             "imperative-enum-rejection": RuleExample(
@@ -162,7 +172,11 @@ class NoImperativeEnumSubsetRejection(ProjectRule):
         contracts = DeclaredContracts(context)
         diagnostics: list[Diagnostic] = []
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-            if _is_validator(function, context):
+            if (
+                _is_validator(function, context)
+                or _is_functional_validator_callback(function, context)
+                or _is_override_method(function, context, contracts)
+            ):
                 continue
             for rejection in _function_rejections(function, contracts):
                 if context.suppressions.is_suppressed(rejection.node.lineno, self.code):
@@ -191,9 +205,294 @@ def _is_validator(function: ast.FunctionDef | ast.AsyncFunctionDef, context: Pyt
                 pass
             case _:
                 target = item
-        if context.imports.resolved_symbol(target, sources=_PYDANTIC):
+        if context.module_imports.resolved_symbol(target, sources=_PYDANTIC):
             return True
     return False
+
+
+def _is_functional_validator_callback(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> bool:
+    provenance = context.static_resource_provenance
+    owner = context.parents.get(function)
+    match owner:
+        case ast.Module():
+            if (
+                function.decorator_list
+                or function.name in provenance.mutated | provenance.external_bindings
+                or provenance.binding(function.name, function) is not function
+            ):
+                return False
+            initial_reads: list[ast.expr] = list(provenance.binding_reads(function.name, function))
+        case ast.ClassDef() if isinstance(context.parents.get(owner), ast.Module):
+            initial_reads = _class_method_reads(owner, function, context, provenance)
+        case _:
+            return False
+    return _validator_only_uses(initial_reads, context, provenance)
+
+
+def _class_method_reads(
+    owner: ast.ClassDef,
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+    provenance: ResourceProvenance,
+) -> list[ast.expr]:
+    if (
+        owner.name in provenance.mutated | provenance.external_bindings
+        or provenance.binding(owner.name, owner) is not owner
+        or provenance.binding(function.name, function) is not function
+        or any(not (isinstance(dec, ast.Name) and dec.id == "staticmethod") for dec in function.decorator_list)
+        or _has_receiver_method_read(owner, function.name)
+    ):
+        return []
+    method_reads: list[ast.expr] = []
+    for cls_read in provenance.binding_reads(owner.name, owner):
+        parent = context.parents.get(cls_read)
+        if isinstance(parent, ast.Attribute) and parent.value is cls_read:
+            if parent.attr == function.name:
+                method_reads.append(parent)
+            continue
+        if _is_annotation_read(cls_read, context):
+            continue
+        return []
+    method_reads.extend(provenance.binding_reads(function.name, function))
+    return method_reads
+
+
+def _is_annotation_read(node: ast.AST, context: PythonFileContext) -> bool:
+    current = node
+    while (parent := context.parents.get(current)) is not None:
+        match parent:
+            case ast.AnnAssign(annotation=annotation) if annotation is current:
+                return True
+            case ast.arg(annotation=annotation) if annotation is current:
+                return True
+            case ast.FunctionDef(returns=returns) | ast.AsyncFunctionDef(returns=returns) if returns is current:
+                return True
+            case ast.TypeAlias(value=value) if value is current:
+                return True
+            case ast.Subscript() | ast.BinOp(op=ast.BitOr()) | ast.Tuple() | ast.List():
+                current = parent
+            case _:
+                return False
+    return False
+
+
+def _has_receiver_method_read(owner: ast.ClassDef, method_name: str) -> bool:
+    return any(
+        isinstance(node, ast.Attribute)
+        and node.attr == method_name
+        and isinstance(node.value, ast.Name)
+        and node.value.id in _SELF_PARAMS
+        for node in walk_ast(owner)
+    )
+
+
+def _validator_only_uses(
+    initial_reads: Sequence[ast.expr],
+    context: PythonFileContext,
+    provenance: ResourceProvenance,
+) -> bool:
+    if not initial_reads:
+        return False
+    pending_reads: list[Sequence[ast.expr]] = [initial_reads]
+    seen_aliases: set[ast.Name] = set()
+    registered = False
+    while pending_reads:
+        for read in pending_reads.pop():
+            effective = _unwrap_partial(read, context)
+            if _is_validator_registration(effective, context):
+                registered = True
+                continue
+            alias = _callback_alias(effective, context, provenance)
+            if alias is None or not _enqueue_alias_reads(alias, seen_aliases, pending_reads, provenance):
+                return False
+    return registered
+
+
+def _enqueue_alias_reads(
+    alias: ast.Name,
+    seen_aliases: set[ast.Name],
+    pending_reads: list[Sequence[ast.expr]],
+    provenance: ResourceProvenance,
+) -> bool:
+    if alias in seen_aliases:
+        return True
+    if len(seen_aliases) >= _MAX_BASE_DEPTH:
+        return False
+    seen_aliases.add(alias)
+    alias_reads = provenance.binding_reads(alias.id, alias)
+    if not alias_reads:
+        return False
+    pending_reads.append(alias_reads)
+    return True
+
+
+def _unwrap_partial(expr: ast.expr, context: PythonFileContext) -> ast.expr:
+    parent = context.parents.get(expr)
+    if (
+        isinstance(parent, ast.Call)
+        and parent.args
+        and parent.args[0] is expr
+        and context.module_imports.resolves(parent.func, sources=_FUNCTOOLS_SOURCES, symbol="partial")
+    ):
+        return parent
+    return expr
+
+
+def _is_validator_registration(expr: ast.expr, context: PythonFileContext) -> bool:
+    parent = context.parents.get(expr)
+    call = context.parents.get(parent) if isinstance(parent, ast.keyword) else parent
+    if (
+        not isinstance(call, ast.Call)
+        or context.module_imports.resolved_symbol(call.func, sources=_PYDANTIC) not in _FUNCTIONAL_VALIDATORS
+    ):
+        return False
+    if call.args:
+        return call.args[0] is expr and not any(keyword.arg == "func" for keyword in call.keywords)
+    return isinstance(parent, ast.keyword) and parent.arg == "func" and parent.value is expr
+
+
+def _callback_alias(expr: ast.expr, context: PythonFileContext, provenance: ResourceProvenance) -> ast.Name | None:
+    statement = context.parents.get(expr)
+    if statement is None or not isinstance(context.parents.get(statement), ast.Module):
+        return None
+    match statement:
+        case ast.Assign(targets=[ast.Name() as target], value=value) if value is expr:
+            pass
+        case ast.AnnAssign(target=ast.Name() as target, value=value) if value is expr:
+            pass
+        case _:
+            return None
+    if (
+        target.id in provenance.mutated | provenance.external_bindings
+        or provenance.binding(target.id, target) is not target
+    ):
+        return None
+    return target
+
+
+def _is_override_method(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+    contracts: DeclaredContracts,
+) -> bool:
+    if any(
+        context.module_imports.resolves(decorator, sources=TYPING_SOURCES, symbol="override")
+        for decorator in function.decorator_list
+    ):
+        return True
+    owner = context.parents.get(function)
+    if (
+        not isinstance(owner, ast.ClassDef)
+        or context.parents.get(owner) is not context.tree
+        or not owner.bases
+        or function.name in _NON_OVERRIDE_METHODS
+    ):
+        return False
+    return _overrides_base_method(owner, function.name, contracts)
+
+
+def _overrides_base_method(owner: ast.ClassDef, method_name: str, contracts: DeclaredContracts) -> bool:
+    if contracts.unit is None:
+        return False
+    pending = _resolved_bases(owner, contracts.unit, contracts)
+    seen: set[SymbolRef] = set()
+    while pending and len(seen) < _MAX_BASE_DEPTH:
+        current = pending.pop()
+        key = SymbolRef(current.unit.module or "", current.declaration.name)
+        if key in seen:
+            continue
+        seen.add(key)
+        if _defines_method(current.declaration, method_name):
+            return True
+        pending.extend(_resolved_bases(current.declaration, current.unit, contracts))
+    return False
+
+
+def _resolved_bases(owner: ast.ClassDef, unit: SourceUnit, contracts: DeclaredContracts) -> list[DeclaredClass]:
+    return [resolved for base in owner.bases if (resolved := _resolve_class_def(contracts, base, unit)) is not None]
+
+
+def _defines_method(declaration: ast.ClassDef, method_name: str) -> bool:
+    return any(
+        isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef) and stmt.name == method_name
+        for stmt in declaration.body
+    )
+
+
+def _resolve_class_def(contracts: DeclaredContracts, expression: ast.expr, unit: SourceUnit) -> DeclaredClass | None:
+    base_expr = expression.value if isinstance(expression, ast.Subscript) else expression
+    if (symbol := _resolve_symbol_ref(contracts, base_expr, unit)) is None:
+        return None
+    seen: set[SymbolRef] = set()
+    current = symbol
+    for _ in range(_MAX_BASE_DEPTH):
+        if current in seen:
+            return None
+        seen.add(current)
+        if (provider := contracts.project.source_unit(current.module)) is None or provider.tree is None:
+            return None
+        if (found := _last_class_def(provider.tree, current.name)) is not None:
+            return DeclaredClass(provider, found)
+        if current.name in _local_names(provider.tree):
+            return None
+        reexported = provider.imports.get(current.name)
+        if reexported is None or not reexported.name:
+            return None
+        current = reexported
+    return None
+
+
+def _last_class_def(tree: ast.Module, name: str) -> ast.ClassDef | None:
+    found: ast.ClassDef | None = None
+    for stmt in tree.body:
+        if isinstance(stmt, ast.ClassDef) and stmt.name == name:
+            found = stmt
+    return found
+
+
+def _resolve_symbol_ref(contracts: DeclaredContracts, expression: ast.expr, unit: SourceUnit) -> SymbolRef | None:
+    if isinstance(expression, ast.Name) and expression.id in _local_names(unit.tree):
+        return SymbolRef(unit.module, expression.id) if unit.module is not None else None
+    if (symbol := contracts.project.resolve(unit, expression)) is not None:
+        return symbol
+    if (
+        isinstance(expression, ast.Attribute)
+        and (parts := dotted_parts(expression)) is not None
+        and (root := unit.imports.get(parts[0])) is not None
+    ):
+        module_parts = (
+            *(root.module.split(".") if root.module else ()),
+            *((root.name,) if root.name else ()),
+            *parts[1:-1],
+        )
+        if module_parts:
+            return SymbolRef(".".join(module_parts), parts[-1])
+    qualified = contracts.imports_for(unit).resolved_qualified_name(expression)
+    if qualified is None or "." not in qualified:
+        return None
+    module, _, name = qualified.rpartition(".")
+    return SymbolRef(module, name)
+
+
+def _local_names(tree: ast.Module | None) -> frozenset[str]:
+    if tree is None:
+        return frozenset()
+    names: set[str] = set()
+    for node in tree.body:
+        match node:
+            case ast.ClassDef(name=name) | ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name):
+                names.add(name)
+            case ast.TypeAlias(name=ast.Name(id=name)):
+                names.add(name)
+            case ast.Assign(targets=targets):
+                names.update(target.id for target in targets if isinstance(target, ast.Name))
+            case ast.AnnAssign(target=ast.Name(id=name)):
+                names.add(name)
+            case _:
+                continue
+    return frozenset(names)
 
 
 def _function_rejections(

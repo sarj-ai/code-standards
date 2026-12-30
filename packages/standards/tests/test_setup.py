@@ -50,7 +50,7 @@ def _write_npm_project(project: Path, *, lock_version: str = "1.0.0", pkg_versio
     )
 
 
-def _materialize_fake_node_modules(project: Path, *, absolute_symlink: bool = False) -> None:
+def _materialize_fake_node_modules(project: Path, *, absolute_symlink: bool) -> None:
     nm = project / "node_modules"
     if nm.exists():
         shutil.rmtree(nm)

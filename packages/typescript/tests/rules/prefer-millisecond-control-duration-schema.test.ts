@@ -8,6 +8,8 @@ const zod = (code: string): string => `import { z } from "zod";\n${code}`;
 
 RULE_TESTER.run("prefer-millisecond-control-duration-schema", rule, {
   valid: [
+    { name: "does not own the contract it reads from an API", code: zod("export const PollSettingsFromApiSchema = z.object({ attempts: z.int(), pollIntervalSeconds: z.int().positive() });") },
+    { name: "does not own a nested or wrapped part of that contract", code: zod("const JobFromApi = z.object({ poll: z.object({ pollIntervalSeconds: z.int() }).nullish() });") },
     { name: "does not infer quoted factory imports from a different library", code: 'import { "object" as shape, "number" as numeric } from "other"; const Schema = shape({ timeout_seconds: numeric() });' },
     { name: "does not infer a shadowed quoted factory binding", code: 'import { "strictObject" as shape, "number" as numeric } from "zod"; function build(shape: Builder) { return shape({ timeout_seconds: numeric() }); }' },
     { name: "preserves nonnumeric feature flags", code: zod("const Schema = z.object({ timeoutSeconds: z.boolean() });") },
@@ -57,6 +59,8 @@ RULE_TESTER.run("prefer-millisecond-control-duration-schema", rule, {
     },
   ],
   invalid: [
+    { name: "reports a contract that is sent to an API", code: zod("const PollSettingsToApiSchema = z.object({ pollIntervalSeconds: z.int() });"), errors: [ERROR] },
+    { name: "reports a contract whose name only starts like an API", code: zod("const FromApiarySchema = z.object({ pollIntervalSeconds: z.int() });"), errors: [ERROR] },
     { name: "supports quoted direct object factory imports", code: 'import { "object" as shape, "number" as numeric } from "zod"; const Schema = shape({ timeout_seconds: numeric() });', errors: [ERROR] },
     { name: "supports quoted direct strict object factory imports", code: 'import { "strictObject" as shape, "number" as numeric } from "zod/v4"; const Schema = shape({ timeout_seconds: numeric() });', errors: [ERROR] },
     { name: "reports an integer check in seconds", code: zod("const Schema = z.object({ timeout_seconds: z.number().check(z.int()).positive() });"), errors: [ERROR] },

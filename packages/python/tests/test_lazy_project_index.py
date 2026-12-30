@@ -42,10 +42,10 @@ def test_project_index_build_and_snapshot_parse_units_lazily(tmp_path: Path) -> 
     loaded = {selected: selected.read_text(encoding="utf-8")}
     project = ProjectIndexSet.build([selected], loaded)
 
-    assert all(unit.parsed_tree_if_loaded() is None for unit in project.source_units)
+    assert {unit.parsed_tree_if_loaded() for unit in project.source_units} == {None}
 
     restored = ProjectIndexSet.from_source_snapshot(project.source_snapshot())
-    assert all(unit.parsed_tree_if_loaded() is None for unit in restored.source_units)
+    assert {unit.parsed_tree_if_loaded() for unit in restored.source_units} == {None}
 
     service_unit = project.unit(selected)
     assert service_unit is not None
@@ -237,6 +237,22 @@ def test_project_index_build_loads_unrelated_sources_lazily(tmp_path: Path) -> N
     assert restored_unrelated is not None
     assert restored_unrelated.loaded_source_if_present() is None
     assert "class Unrelated" in restored_unrelated.source
+
+
+def test_a_staged_file_sees_callers_in_a_repository_over_50_mb(tmp_path: Path) -> None:
+    _write_project(
+        tmp_path,
+        {
+            "app/greeting.py": "def _greet(name, tone='kind'):\n    return name, tone\n\n\n_greet('Sara', 'dry')\n",
+            "tests/test_greeting.py": "from app.greeting import _greet\n\n_greet('Omar')\n",
+        },
+    )
+    filler = tmp_path / "filler"
+    filler.mkdir()
+    for index in range(100):
+        with (filler / f"part_{index}.py").open("wb") as sparse:
+            sparse.truncate(500_000)
+    assert analyze(["no-unused-private-default"], [tmp_path / "app/greeting.py"]) == []
 
 
 def test_scoped_subclass_and_consumer_queries_skip_unrelated_units(tmp_path: Path) -> None:

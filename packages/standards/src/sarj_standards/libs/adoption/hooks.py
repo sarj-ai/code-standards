@@ -36,7 +36,13 @@ else:
 
 LEFTHOOK_NAMES: Final = ("lefthook.yml", "lefthook.yaml")
 PRECOMMIT_NAMES: Final = (".pre-commit-config.yaml", ".pre-commit-config.yml")
-SOURCE_STAGED_COMMAND: Final = "uv run --no-config --project packages/standards --frozen code-standards check --staged --fix --trust-repository-code"
+_SOURCE_RUN: Final = "uv run --no-config --project packages/standards --frozen"
+_SOURCE_STAGED_CHECK: Final = "code-standards check --staged --fix --trust-repository-code"
+SOURCE_STAGED_COMMAND: Final = f"{_SOURCE_RUN} {_SOURCE_STAGED_CHECK}"
+_REPEATED_SOURCE_STAGED_COMMAND: Final = (
+    f"PYTHONPATH=packages/bootstrap/src {_SOURCE_RUN} "
+    f"python .github/scripts/repeat-killed-check.py {_SOURCE_STAGED_CHECK}"
+)
 _COMMANDS_BLOCK: Final = re.compile(r"(?m)^(?P<indent> +)commands:(?P<tail>[^\n]*)$")
 _JOBS_BLOCK: Final = re.compile(r"(?m)^(?P<indent> +)jobs:(?P<tail>[^\n]*)$")
 _MAX_JOB_DEPTH: Final = 64
@@ -851,10 +857,11 @@ def _runs_staged_check(value: object) -> bool:
         tokens = shlex.split(command)
     except ValueError:
         return False
-    source_tokens = shlex.split(SOURCE_STAGED_COMMAND)
-    source_prefix = source_tokens[: source_tokens.index("check") + 2]
-    if tokens[: len(source_prefix)] == source_prefix:
-        return True
+    for source_command in (SOURCE_STAGED_COMMAND, _REPEATED_SOURCE_STAGED_COMMAND):
+        source_tokens = shlex.split(source_command)
+        source_prefix = source_tokens[: source_tokens.index("check") + 2]
+        if tokens[: len(source_prefix)] == source_prefix:
+            return True
     prefix = launcher.repository_argv()
     if _is_exact_standards_argv(tokens):
         prefix = tuple(tokens[: len(launcher.repository_argv())])
@@ -897,7 +904,7 @@ def _runs_commit_message_check(value: object) -> bool:
     )
 
 
-def _is_canonical_precommit_commit_message(value: object, *, root: Path, runner_prefix: str | None = None) -> bool:
+def _is_canonical_precommit_commit_message(value: object, *, root: Path, runner_prefix: str | None) -> bool:
     if not isinstance(value, str):
         return False
     try:
@@ -925,13 +932,21 @@ def _is_exact_standards_argv(tokens: list[str]) -> bool:
 
 
 def canonical_staged_command(root: Path | None = None) -> str:
-    if root is not None and (root / "packages" / "standards" / "pyproject.toml").is_file():
-        return SOURCE_STAGED_COMMAND
+    if _is_source_checkout(root):
+        return _REPEATED_SOURCE_STAGED_COMMAND
     return f"{launcher.repository_command()} check --staged --fix --trust-repository-code"
 
 
-def _canonical_commit_message_command(root: Path | None = None, *, runner_prefix: str | None = None) -> str:
-    if root is not None and (root / "packages" / "standards" / "pyproject.toml").is_file():
+def canonical_empty_index_command(root: Path | None = None) -> str:
+    return SOURCE_STAGED_COMMAND if _is_source_checkout(root) else canonical_staged_command(root)
+
+
+def _is_source_checkout(root: Path | None) -> bool:
+    return root is not None and (root / "packages" / "standards" / "pyproject.toml").is_file()
+
+
+def _canonical_commit_message_command(root: Path | None, *, runner_prefix: str | None) -> str:
+    if _is_source_checkout(root):
         return "uv run --no-config --project packages/standards --frozen code-standards commit-message {1}"
     prefix = launcher.repository_command() if runner_prefix is None else runner_prefix
     argument = '"{1}"'
@@ -988,7 +1003,7 @@ def _replace_lefthook_run(text: str, *, old: str, new: str) -> str | None:
     return f"{text[: match.start()]}{match.group('prefix')}{new}{text[match.end() :]}"
 
 
-def _jobs_run_staged_check(value: object, seen: set[int] | None = None, *, depth: int = 0) -> bool:
+def _jobs_run_staged_check(value: object, seen: set[int] | None, *, depth: int) -> bool:
     if not is_object_list(value):
         return False
     if depth > _MAX_JOB_DEPTH:

@@ -28,7 +28,7 @@ const NAME = "prefer-zod-infer";
 
 /** Absent optional AST field: undefined in TS-ESTree, null in Oxlint. */
 function absent(value: unknown) {
-  return value === undefined || value === null;
+  return value == null;
 }
 
 /** Chained methods that preserve a schema's inferred shape. */
@@ -762,12 +762,7 @@ export default defineRule({
     }
 
     function reportRepeatedUnions(twinTypeNames: ReadonlySet<string>): void {
-      const aliasesBySchema = new Map<string, InferredAliasInfo[]>();
-      for (const alias of inferredAliases) {
-        const aliases = aliasesBySchema.get(alias.schemaName) ?? [];
-        aliases.push(alias);
-        aliasesBySchema.set(alias.schemaName, aliases);
-      }
+      const aliasesBySchema = Map.groupBy(inferredAliases, ({ schemaName }) => schemaName);
       const groups = new Map<string, RepeatedGroup>();
       for (const occurrence of literalUnionOccurrences) {
         const { ownerName } = occurrence;

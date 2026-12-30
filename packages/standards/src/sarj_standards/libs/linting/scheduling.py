@@ -6,6 +6,7 @@ from threading import Event
 from typing import TYPE_CHECKING, Final
 
 from sarj_standards.libs.diagnostics import Completion, ExecutionIssue, ToolReport
+from sarj_standards.libs.diagnostics.failure import failure_text
 
 from .execution_plan import AnalysisPlan, AnalyzeGroup as AnalyzeGroup, GroupKind, GroupTask, analysis_jobs
 from .process import (
@@ -13,6 +14,7 @@ from .process import (
     current_cancellation,
     initialize_process_cancellation,
     raise_if_cancelled,
+    wait_for_fixes,
 )
 
 
@@ -147,12 +149,14 @@ def _attach_worker_error(interruption: BaseException, error: BaseException, labe
 
 def _run_group(task: GroupTask, root: Path) -> tuple[ToolReport, ...]:
     raise_if_cancelled(current_cancellation())
+    if task.kind is not GroupKind.EXTERNAL:
+        wait_for_fixes()
     try:
         return task.analyze()
     except (OSError, TypeError, ValueError, RuntimeError) as exc:
         cancellation = current_cancellation()
         if cancellation is not None and cancellation.is_set():
             raise
-        message = f"{type(exc).__name__}: {exc}".replace(str(root), ".")
+        message = failure_text(exc).replace(str(root), ".")
         issue = ExecutionIssue(task.kind.value, "execution-failure", message)
         return (ToolReport(task.kind.value, Completion.FAILED, issues=(issue,)),)

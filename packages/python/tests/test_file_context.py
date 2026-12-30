@@ -318,7 +318,7 @@ def test_runner_shares_then_releases_file_contexts() -> None:
     assert check_source([first, second], Path("app.py"), "value = 1\n") == []
     assert first.context_ids == second.context_ids
     gc.collect()
-    assert all(reference() is None for reference in (*first.contexts, *second.contexts, *first.trees, *second.trees))
+    assert {reference() for reference in (*first.contexts, *second.contexts, *first.trees, *second.trees)} == {None}
 
 
 def test_explicit_context_session_owns_target_policy(tmp_path: Path) -> None:

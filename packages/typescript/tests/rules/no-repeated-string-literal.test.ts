@@ -2,77 +2,11 @@
 import rule from "../../src/rules/no-repeated-string-literal.js";
 import { ruleTester } from "./_tester.js";
 
-const NO_REPEATED_STRING_LITERAL_DOCUMENTATION = {
-  summary:
-    "Disallow a long structured string literal repeated across functions; the copies drift when one is edited. Extract a module-level constant.",
-  rationale:
-    "Independent copies of a query, route template, or identifier can diverge and silently change behavior.",
-  remediation:
-    "Extract the repeated value to one module-level constant and reference it from each function.",
-  category: "maintainability",
-  autofix: "safe",
-  limitations: [
-    "Test files, short strings, prose, substitutions, module sources, JSX attributes, and repetition within one function are excluded.",
-    "Automatic edits only reuse an already authored and already read private const primitive string declared first in an otherwise declaration-only explicit module. All ordinary zero-argument functions must directly return that constant or the identical literal. Imports, comments, annotations on the constant, other statements or uses, callbacks, shadowing, generics and initialization effects remain manual; no domain name is invented.",
-  ],
-  examples: [
-    {
-      id: "shared-constant",
-      title: "Share one structured value",
-      outcome: "no-match",
-      files: [
-        {
-          path: "src/queries.ts",
-          source:
-            "const QUERY = 'SELECT id, status, created_at FROM candidates';\nfunction one() { return QUERY; }\nfunction two() { return QUERY; }",
-        },
-      ],
-      focusPath: "src/queries.ts",
-      expectedCount: 0,
-      public: true,
-    },
-    {
-      id: "repeated-query",
-      title: "Do not copy a structured value across functions",
-      outcome: "match",
-      files: [
-        {
-          path: "src/queries.ts",
-          source:
-            "function one() { return 'SELECT id, status, created_at FROM candidates'; }\nfunction two() { return 'SELECT id, status, created_at FROM candidates'; }",
-        },
-      ],
-      focusPath: "src/queries.ts",
-      expectedCount: 1,
-      public: true,
-    },
-    {
-      id: "safe-autofix",
-      title: "Reuse the existing primitive constant",
-      outcome: "match",
-      files: [
-        {
-          path: "src/queries.ts",
-          source:
-            "const QUERY = 'SELECT id, status, created_at FROM candidates';\nexport function current() { return QUERY; }\nexport function one() { return 'SELECT id, status, created_at FROM candidates'; }\nexport function two() { return 'SELECT id, status, created_at FROM candidates'; }",
-        },
-      ],
-      fixedFiles: [
-        {
-          path: "src/queries.ts",
-          source:
-            "const QUERY = 'SELECT id, status, created_at FROM candidates';\nexport function current() { return QUERY; }\nexport function one() { return QUERY; }\nexport function two() { return QUERY; }",
-        },
-      ],
-      focusPath: "src/queries.ts",
-      expectedCount: 2,
-    },
-  ],
-} as const;
-
 const RULE_TESTER = ruleTester();
 
 const COLUMNS = "id, ashby_candidate_id, dataset_id, status, expires_at";
+
+const TWO_REPEATED_LITERALS = [{ messageId: "noRepeatedStringLiteral" }, { messageId: "noRepeatedStringLiteral" }];
 
 RULE_TESTER.run("no-repeated-string-literal", rule, {
   valid: [
@@ -121,8 +55,7 @@ RULE_TESTER.run("no-repeated-string-literal", rule, {
     },
     {
       name: "accepts the documented shared constant",
-      code: NO_REPEATED_STRING_LITERAL_DOCUMENTATION.examples[0].files[0]
-        .source,
+      code: "const QUERY = 'SELECT id, status, created_at FROM candidates';\nfunction one() { return QUERY; }\nfunction two() { return QUERY; }",
     },
 
     {
@@ -282,56 +215,38 @@ RULE_TESTER.run("no-repeated-string-literal", rule, {
       code: "const QUERY = 'SELECT id, status, created_at FROM candidates'; export function current() { return QUERY; } export function one() { return 'SELECT id, status, created_at FROM candidates'; } export function two() { return 'SELECT id, status, created_at FROM candidates'; }",
       output:
         "const QUERY = 'SELECT id, status, created_at FROM candidates'; export function current() { return QUERY; } export function one() { return QUERY; } export function two() { return QUERY; }",
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
     {
       name: "preserves CRLF while reusing an existing constant",
       code: "const QUERY = 'SELECT id, status, created_at FROM candidates';\r\nexport function current() { return QUERY; } export function one() { return 'SELECT id, status, created_at FROM candidates'; } export function two() { return 'SELECT id, status, created_at FROM candidates'; }",
       output:
         "const QUERY = 'SELECT id, status, created_at FROM candidates';\r\nexport function current() { return QUERY; } export function one() { return QUERY; } export function two() { return QUERY; }",
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
     {
       name: "retains imports",
       code: "import \"setup\"; const QUERY = 'SELECT id, status, created_at FROM candidates'; export function current() { return QUERY; } export function one() { return 'SELECT id, status, created_at FROM candidates'; } export function two() { return 'SELECT id, status, created_at FROM candidates'; }",
       output: null,
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
     {
       name: "retains comments",
       code: "/* independent contract */ const QUERY = 'SELECT id, status, created_at FROM candidates'; export function current() { return QUERY; } export function one() { return 'SELECT id, status, created_at FROM candidates'; } export function two() { return 'SELECT id, status, created_at FROM candidates'; }",
       output: null,
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
     {
       name: "retains annotated canonical constants",
       code: "const QUERY: string = 'SELECT id, status, created_at FROM candidates'; export function current() { return QUERY; } export function one() { return 'SELECT id, status, created_at FROM candidates'; } export function two() { return 'SELECT id, status, created_at FROM candidates'; }",
       output: null,
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
     {
       name: "retains mutable canonical constants",
       code: "let QUERY = 'SELECT id, status, created_at FROM candidates'; export function current() { return QUERY; } export function one() { return 'SELECT id, status, created_at FROM candidates'; } export function two() { return 'SELECT id, status, created_at FROM candidates'; }",
       output: null,
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
     {
       name: "requires an existing value reader",
@@ -347,46 +262,31 @@ RULE_TESTER.run("no-repeated-string-literal", rule, {
       name: "retains other initialization effects",
       code: "const QUERY = 'SELECT id, status, created_at FROM candidates'; export function current() { return QUERY; } export function one() { return 'SELECT id, status, created_at FROM candidates'; } export function two() { return 'SELECT id, status, created_at FROM candidates'; } observe();",
       output: null,
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
     {
       name: "retains function argument shadowing",
       code: "const QUERY = 'SELECT id, status, created_at FROM candidates'; export function current() { return QUERY; } export function one(QUERY: string) { return 'SELECT id, status, created_at FROM candidates'; } export function two() { return 'SELECT id, status, created_at FROM candidates'; }",
       output: null,
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
     {
       name: "retains callback observations",
       code: "const QUERY = 'SELECT id, status, created_at FROM candidates'; export function current() { consume(QUERY); return QUERY; } export function one() { return 'SELECT id, status, created_at FROM candidates'; } export function two() { return 'SELECT id, status, created_at FROM candidates'; }",
       output: null,
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
     {
       name: "retains return literal assertions",
       code: "const QUERY = 'SELECT id, status, created_at FROM candidates'; export function current() { return QUERY; } export function one() { return 'SELECT id, status, created_at FROM candidates' as const; } export function two() { return 'SELECT id, status, created_at FROM candidates' as const; }",
       output: null,
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
     {
       name: "retains exported canonical value contracts",
       code: "export const QUERY = 'SELECT id, status, created_at FROM candidates'; export function current() { return QUERY; } export function one() { return 'SELECT id, status, created_at FROM candidates'; } export function two() { return 'SELECT id, status, created_at FROM candidates'; }",
       output: null,
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
     {
       name: "retains alias ambiguity",
@@ -400,8 +300,7 @@ RULE_TESTER.run("no-repeated-string-literal", rule, {
     },
     {
       name: "reports the documented repeated query",
-      code: NO_REPEATED_STRING_LITERAL_DOCUMENTATION.examples[1].files[0]
-        .source,
+      code: "function one() { return 'SELECT id, status, created_at FROM candidates'; }\nfunction two() { return 'SELECT id, status, created_at FROM candidates'; }",
       errors: [{ messageId: "noRepeatedStringLiteral" }],
     },
 
@@ -419,10 +318,7 @@ RULE_TESTER.run("no-repeated-string-literal", rule, {
         `function readAll() { return \`SELECT ${COLUMNS} FROM candidates WHERE id = ?\`; }`,
         `function readOne() { return \`SELECT ${COLUMNS} FROM candidates WHERE id = ?\`; }`,
       ].join("\n"),
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
 
     {
@@ -431,10 +327,7 @@ RULE_TESTER.run("no-repeated-string-literal", rule, {
         "function b() { return 'github_commit_email_by_login_and_email_idx'; }",
         "function c() { return 'github_commit_email_by_login_and_email_idx'; }",
       ].join("\n"),
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
 
     {
@@ -477,10 +370,7 @@ RULE_TESTER.run("no-repeated-string-literal", rule, {
         `  readOnce() { return \`SELECT ${COLUMNS} FROM candidates WHERE id = ?\`; }`,
         "}",
       ].join("\n"),
-      errors: [
-        { messageId: "noRepeatedStringLiteral" },
-        { messageId: "noRepeatedStringLiteral" },
-      ],
+      errors: TWO_REPEATED_LITERALS,
     },
   ],
 });

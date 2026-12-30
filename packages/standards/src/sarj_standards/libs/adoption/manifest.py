@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field as dataclass_field
 from enum import StrEnum
-from functools import cache
+from functools import cache, lru_cache
 from itertools import starmap
 import json
 from pathlib import Path, PurePosixPath
@@ -60,9 +60,9 @@ class _UpstreamRuleEngine(StrEnum):
 LINT_CONFIGS: Final = "code-standards"
 _PYTHON_LINT: Final = "sarj-python-lint"
 SIBLING_PACKAGES: Final = (_PYTHON_LINT, "sarj-sql-lint", "sarj-iac-lint")
-REPO_STANDARDS_VERSION: Final = "8.31.0"
-REPO_STANDARDS_ACTION_VERSION: Final = "8.31.0"
-REPO_STANDARDS_REVISION: Final = "6d52085ff1946c789ccfbf7bc3843f5139be6155"
+REPO_STANDARDS_VERSION: Final = "8.31.1"
+REPO_STANDARDS_ACTION_VERSION: Final = "8.31.1"
+REPO_STANDARDS_REVISION: Final = "2dd9cc4957575364306b3cbd0d6316f6764c0dab"
 
 
 def adopted_version() -> str:
@@ -440,7 +440,7 @@ def load(root: Path) -> Manifest | None:
     return _load_schema(root, MANIFEST_SCHEMA)
 
 
-def _load_schema(  # ruff: ignore[too-many-locals] - one validation boundary keeps manifest errors coherent.
+def _load_schema(
     root: Path,
     expected_schema: int,
     *,
@@ -449,8 +449,25 @@ def _load_schema(  # ruff: ignore[too-many-locals] - one validation boundary kee
     path = manifest_path(root)
     if not path.is_file():
         return None
+    raw = path.read_bytes()
+    resolved_root = root.resolve()
+    loaded = _parse_manifest_cached(resolved_root, str(path), expected_schema, raw, discard_removed=discard_removed)
+    _verify_manifest_paths(resolved_root, loaded)
+    return loaded
+
+
+@lru_cache(maxsize=16)
+def _parse_manifest_cached(  # ruff: ignore[too-many-locals] - one validation boundary keeps manifest errors coherent.
+    root: Path,
+    path_label: str,
+    expected_schema: int,
+    raw: bytes,
+    *,
+    discard_removed: bool,
+) -> Manifest:
+    path = Path(path_label)
     try:
-        parsed: object = tomllib.loads(path.read_text(encoding="utf-8"))
+        parsed: object = tomllib.loads(raw.decode("utf-8"))
     except tomllib.TOMLDecodeError as exc:
         msg = f"{path} is not valid TOML: {exc}"
         raise ValueError(msg) from exc
@@ -545,6 +562,32 @@ def _load_schema(  # ruff: ignore[too-many-locals] - one validation boundary kee
         ci_commit_policy=_ci_commit_policy(ci_table),
         knip_application=_knip_application(_manifest_table(data, "knip")),
     )
+
+
+def _verify_manifest_paths(root: Path, loaded: Manifest) -> None:
+    _contained_dest(root, "swift", loaded.swift_dest)
+    _contained_dest(root, "kotlin", loaded.kotlin_dest)
+    for value in loaded.verify_paths:
+        try:
+            (root / value).resolve().relative_to(root)
+        except ValueError as exc:
+            msg = f"manifest [verify].paths entry escapes repository root: {value}"
+            raise ValueError(msg) from exc
+    if loaded.diagnostic_baseline is not None:
+        try:
+            (root / loaded.diagnostic_baseline).resolve().relative_to(root)
+        except ValueError as exc:
+            msg = f"manifest [baseline].diagnostics escapes repository root: {loaded.diagnostic_baseline}"
+            raise ValueError(msg) from exc
+    for files in loaded.compose_projects:
+        for name in files:
+            if not (root / name).resolve().is_relative_to(root):
+                message = "Compose project files must be repository-relative paths"
+                raise ValueError(message)
+    for target in loaded.prepared_targets:
+        if not (root / target.source).resolve().is_relative_to(root):
+            msg = "prepared target source must stay beneath the repository root"
+            raise ValueError(msg)
 
 
 def _compose_projects(root: Path, table: Mapping[str, object]) -> tuple[tuple[str, ...], ...]:
@@ -827,7 +870,7 @@ def _rule_selectors(
     table: Mapping[str, object],
     key: str,
     *,
-    discard_removed: bool = False,
+    discard_removed: bool,
 ) -> tuple[str, ...]:
     from sarj_standards.libs.rules import (  # ruff: ignore[import-outside-top-level] -- avoid a manifest/rules import cycle.
         oxlint_ids,
@@ -1003,7 +1046,7 @@ def _exclusion_overrides(
     root: Path,
     table: Mapping[str, object],
     *,
-    discard_removed: bool = False,
+    discard_removed: bool,
 ) -> tuple[ExclusionOverride, ...]:
     values = list_field(table, "overrides")
     overrides: list[ExclusionOverride] = []

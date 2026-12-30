@@ -38,6 +38,8 @@ export function returnedOperands(ast: NativeAst): ReadonlySet<number> {
   return operatorKinds(ast).returnedOperands;
 }
 
+type ViewMode = "scalar" | "jsx";
+
 interface ParameterView {
   readonly native: NativeTypes;
   /** Set when scalar consumers may call local helpers. */
@@ -75,7 +77,7 @@ function parameterReads(
   if (!aliases) return null;
   const expression = returnedExpression(ast, body);
   const view: ParameterView = { native, props: checker.getTypeAtLocation(parameter), root, aliases, reads, calls, auxiliaries };
-  return expression && scalarView(expression, view, jsx) ? reads : null;
+  return expression && scalarView(expression, view, jsx ? "jsx" : "scalar") ? reads : null;
 }
 
 export function scalarType(native: NativeTypes, type: Type, allowUndefined = true): boolean {
@@ -108,11 +110,11 @@ export function returnedExpression(ast: NativeAst, body: Node): Node | undefined
   return statement && ast.isReturnStatement(statement) ? statement.expression : undefined;
 }
 
-function scalarView(node: Node, view: ParameterView, jsx = false): boolean {
+function scalarView(node: Node, view: ParameterView, mode: ViewMode = "scalar"): boolean {
   const { ast, checker } = view.native;
   if (scalarLiteral(ast, node)) return true;
-  if (ast.isCallExpression(node)) return !jsx && scalarCall(node, view);
-  if (ast.isJsxExpression(node)) return !node.dotDotDotToken && (!node.expression || scalarView(node.expression, view, jsx));
+  if (ast.isCallExpression(node)) return mode === "scalar" && scalarCall(node, view);
+  if (ast.isJsxExpression(node)) return !node.dotDotDotToken && (!node.expression || scalarView(node.expression, view, mode));
   if (ast.isIdentifier(node)) {
     const binding = checker.getSymbolAtLocation(node);
     if (binding && view.auxiliaries?.has(binding.id)) return scalarType(view.native, checker.getTypeAtLocation(node));
@@ -120,21 +122,21 @@ function scalarView(node: Node, view: ParameterView, jsx = false): boolean {
     return key !== undefined && readField(node, key, view);
   }
   if (ast.isPropertyAccessExpression(node) || ast.isElementAccessExpression(node)) return memberRead(node, view);
-  return scalarOperation(node, view, jsx);
+  return scalarOperation(node, view, mode);
 }
 
 /** Compose scalar reads without changing which operands may return JSX. */
-function scalarOperation(node: Node, view: ParameterView, jsx: boolean): boolean {
+function scalarOperation(node: Node, view: ParameterView, mode: ViewMode): boolean {
   const { ast } = view.native;
-  if (ast.isParenthesizedExpression(node) || ast.isNonNullExpression(node)) return scalarView(node.expression, view, jsx);
+  if (ast.isParenthesizedExpression(node) || ast.isNonNullExpression(node)) return scalarView(node.expression, view, mode);
   if (ast.isTypeOfExpression(node)) return scalarView(node.expression, view);
   if (ast.isConditionalExpression(node)) {
-    return scalarView(node.condition, view) && scalarView(node.whenTrue, view, jsx) && scalarView(node.whenFalse, view, jsx);
+    return scalarView(node.condition, view) && scalarView(node.whenTrue, view, mode) && scalarView(node.whenFalse, view, mode);
   }
-  if (ast.isBinaryExpression(node)) return binaryView(node, view, jsx);
+  if (ast.isBinaryExpression(node)) return binaryView(node, view, mode);
   if (ast.isPrefixUnaryExpression(node)) return operatorKinds(ast).scalarPrefixes.has(node.operator) && scalarView(node.operand, view);
   if (ast.isTemplateExpression(node)) return node.templateSpans.every((span) => scalarView(span.expression, view));
-  return jsx && jsxView(node, view);
+  return mode === "jsx" && jsxView(node, view);
 }
 
 /** Only primitive values cross a local helper call; the parameter object never does. */
@@ -164,11 +166,11 @@ function localHelper(ast: NativeAst, node: Node) {
 }
 
 /** Logical operands may return React children; scalar operators require scalar operands. */
-function binaryView(node: Node, view: ParameterView, jsx: boolean): boolean {
+function binaryView(node: Node, view: ParameterView, mode: ViewMode): boolean {
   const { ast } = view.native;
   if (!ast.isBinaryExpression(node)) return false;
   const { scalarOperators, returnedOperands: returned } = operatorKinds(ast);
-  const operands = jsx && returned.has(node.operatorToken.kind);
+  const operands = returned.has(node.operatorToken.kind) ? mode : "scalar";
   return scalarOperators.has(node.operatorToken.kind) && scalarView(node.left, view, operands) && scalarView(node.right, view, operands);
 }
 
@@ -197,8 +199,8 @@ function readField(node: Node, key: string, view: ParameterView): boolean {
 
 function jsxView(node: Node, view: ParameterView): boolean {
   const { ast } = view.native;
-  if (ast.isJsxFragment(node)) return node.children.every((child) => scalarView(child, view, true));
-  if (ast.isJsxElement(node)) return jsxView(node.openingElement, view) && node.children.every((child) => scalarView(child, view, true));
+  if (ast.isJsxFragment(node)) return node.children.every((child) => scalarView(child, view, "jsx"));
+  if (ast.isJsxElement(node)) return jsxView(node.openingElement, view) && node.children.every((child) => scalarView(child, view, "jsx"));
   if (!ast.isJsxOpeningElement(node) && !ast.isJsxSelfClosingElement(node) || !ast.isIdentifier(node.tagName) || !/^[a-z][A-Za-z0-9]*$/u.test(node.tagName.text)) return false;
   return node.attributes.properties.every((attribute) => intrinsicAttribute(attribute, view));
 }

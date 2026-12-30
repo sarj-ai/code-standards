@@ -94,15 +94,19 @@ console.log(JSON.stringify(loaded));`,
       .filter((id) => id.startsWith(`${alias}/`))
       .map((id) => id.slice(alias.length + 1))
       .sort();
-  for (const { name, specifier } of jsPlugins(MANAGED)) {
-    if (specifier.startsWith("@sarj/eslint-plugin/"))
-      expect(loaded[name]).toEqual(
-        [
-          ...selected(name),
-          ...(name === "unicorn-js" ? ["no-async-promise-finally", "prefer-https", "prefer-switch"] : []),
-        ].sort(),
-      );
-    else expect(loaded[name]).toEqual(expect.arrayContaining(selected(name)));
+  const plugins = jsPlugins(MANAGED);
+  const ownedPlugins = plugins.filter(({ specifier }) => specifier.startsWith("@sarj/eslint-plugin/"));
+  const externalPlugins = plugins.filter(({ specifier }) => !specifier.startsWith("@sarj/eslint-plugin/"));
+  for (const { name } of ownedPlugins) {
+    expect(loaded[name]).toEqual(
+      [
+        ...selected(name),
+        ...(name === "unicorn-js" ? ["no-async-promise-finally", "prefer-https", "prefer-switch"] : []),
+      ].sort(),
+    );
+  }
+  for (const { name } of externalPlugins) {
+    expect(loaded[name]).toEqual(expect.arrayContaining(selected(name)));
   }
 });
 

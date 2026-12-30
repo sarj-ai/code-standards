@@ -1,14 +1,9 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.no_ignored_declared_attribute import NoIgnoredDeclaredAttribute
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoIgnoredDeclaredAttribute, analyze)
 
 
 @pytest.mark.parametrize(

@@ -78,6 +78,17 @@ def test_parse_ruff_metadata_indexes_name_only_preview_metadata() -> None:
     assert set(parsed) == {"F401", "pytest-fixture-autouse"}
 
 
+def test_catalog_keeps_every_entry_on_its_own_line_so_two_changes_merge() -> None:
+    committed = ARTIFACT.read_text(encoding="utf-8")
+    catalog = _object(parse_json(committed))
+    changed = catalog | {"rules": [*_array(catalog["rules"]), {"key": "z"}]}
+
+    assert third_party_catalog_artifact.render_catalog(catalog) == committed
+    added = set(third_party_catalog_artifact.render_catalog(changed).splitlines()) - set(committed.splitlines())
+    assert len(added) == 2
+    assert '{"key":"z"}' in added
+
+
 def test_committed_third_party_catalog_has_a_closed_effective_inventory() -> None:
     payload = _object(parse_json(ARTIFACT.read_text(encoding="utf-8")))
     assert set(payload) == {"profiles", "providers", "rules", "schemaVersion"}

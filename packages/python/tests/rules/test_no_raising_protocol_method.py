@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.autofix import fix_source
@@ -14,10 +12,6 @@ from sarj_python_lint.rules.no_raising_protocol_method import NoRaisingProtocolM
 
 _RULE_ID = "no-raising-protocol-method"
 _PATH = Path("app/sink.py")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoRaisingProtocolMethod, analyze)
 
 
 @pytest.mark.parametrize(

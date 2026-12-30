@@ -649,6 +649,130 @@ def test_a_chained_assignment_binds_one_collaborator():
     assert _check(src) == []
 
 
+@pytest.mark.parametrize(
+    "factory",
+    [
+        pytest.param('patch("app.storage.Client", return_value=stub)', id="dotted-target"),
+        pytest.param('mock.patch.object(storage, "Client", return_value=stub) as make', id="object-handle"),
+        pytest.param('replace("app.storage.Client", return_value=stub)', id="aliased-patch"),
+    ],
+)
+def test_a_local_stub_returned_by_the_patched_factory_is_one_collaborator(factory: str):
+    source = f"""
+        from unittest.mock import MagicMock as Double, patch as replace
+
+        def test_fetch():
+            stub = Double()
+            stub.read.return_value = "value"
+            with (
+                patch("app.events.send"),
+                patch("app.audit.send"),
+                patch("app.billing.send"),
+                patch("app.dispatch.send"),
+                {factory},
+            ):
+                assert fetch("item") == "value"
+            stub.read.assert_called_once_with("item")
+    """
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("setup", "factory"),
+    [
+        pytest.param("stub = other", 'patch("app.storage.Client", return_value=stub)', id="rebound"),
+        pytest.param("inject(stub)", 'patch("app.storage.Client", return_value=stub)', id="shared-input"),
+        pytest.param("pass", 'patch("app.storage.Client", side_effect=stub)', id="side-effect"),
+        pytest.param("pass", 'patch("app.storage.Client", stub)', id="replacement"),
+        pytest.param("pass", 'patch("app.storage.Client", return_value=wrap(stub))', id="indirect"),
+        pytest.param("pass", 'patch("app.storage.Client", new_callable=build, return_value=stub)', id="custom"),
+        pytest.param("pass", 'patch.multiple("app.storage", return_value=stub)', id="multiple"),
+    ],
+)
+def test_uncertain_patch_ownership_keeps_the_sixth_double(setup: str, factory: str):
+    source = f"""
+        def test_fetch():
+            stub = MagicMock()
+            {setup}
+            with (
+                patch("app.events.send"),
+                patch("app.audit.send"),
+                patch("app.billing.send"),
+                patch("app.dispatch.send"),
+                {factory},
+            ):
+                assert fetch("item") == "value"
+    """
+    [diagnostic] = _check(source)
+    assert "uses 6 independently rooted" in diagnostic.message
+
+
+@pytest.mark.parametrize(
+    ("setup", "inside"),
+    [
+        pytest.param("parent.child = child", "pass", id="already-wired"),
+        pytest.param("pass", "parent.child = child", id="wired-inside-patch"),
+        pytest.param("parent.branch = branch", "branch.child = child", id="transitive"),
+    ],
+)
+def test_returning_the_owning_mock_does_not_split_its_graph(setup: str, inside: str):
+    source = f"""
+        def test_fetch():
+            parent = Mock()
+            child = Mock()
+            branch = parent.branch
+            parent.title = "root"
+            {setup}
+            with (
+                patch("app.events.send"),
+                patch("app.audit.send"),
+                patch("app.billing.send"),
+                patch("app.dispatch.send"),
+                patch.object(child, "get_parent", return_value=parent),
+            ):
+                {inside}
+                assert root_title(child) == "root"
+    """
+    assert _check(source) == []
+
+
+def test_patch_on_a_module_with_the_same_name_as_the_stub_keeps_its_own_root():
+    source = """
+        def test_fetch():
+            redis = Mock()
+            redis.get.return_value = "value"
+            with (
+                patch("app.events.send"),
+                patch("app.audit.send"),
+                patch("app.billing.send"),
+                patch("app.dispatch.send"),
+                patch("redis.from_url"),
+                patch("app.clients.build_redis", return_value=redis),
+            ):
+                assert fetch("item") == "value"
+    """
+    [diagnostic] = _check(source)
+    assert "uses 6 independently rooted" in diagnostic.message
+
+
+def test_two_factories_sharing_a_result_still_have_distinct_owners():
+    source = """
+        def test_fetch():
+            stub = Mock()
+            with (
+                patch("app.events.send"),
+                patch("app.audit.send"),
+                patch("app.billing.send"),
+                patch("app.dispatch.send"),
+                patch("app.storage.Client", return_value=stub),
+                patch("app.analytics.Client", return_value=stub),
+            ):
+                assert fetch("item") == "value"
+    """
+    [diagnostic] = _check(source)
+    assert "uses 7 independently rooted" in diagnostic.message
+
+
 def test_a_patch_handle_belongs_to_the_object_it_patched():
     # mlflow/tests/store/_unity_catalog/model_registry/ test_unity_catalog_rest_store.py:900 — six `patch.object(store, ...)` handles, each carrying a response object.
     src = """
@@ -1174,6 +1298,168 @@ def test_patch_injected_parameters_are_not_counted_twice():
         @patch("e.five")
         def test_thing(mock_a, mock_b, mock_c, mock_d, mock_e):
             assert run() == 1
+    """
+    assert _check(src) == []
+
+
+def test_expanded_arguments_precede_method_patches_and_preserve_trailing_mocks() -> None:
+    src = """
+        from django.test import override_settings
+        from parameterized import parameterized as cases
+
+        @provide_client()
+        class TestService:
+            @cases.expand([("one", MagicMock()), ("two", MagicMock())])
+            @override_settings(ENABLED=True)
+            @patch("a.run")
+            @patch.object(b, "run")
+            def test_it(self, label, value, /, mock_b, mock_a, client_mock):
+                mock_a.return_value = value
+                mock_b.child = MagicMock()
+                store = Mock()
+                bus = Mock()
+                assert run(label, store, bus)
+    """
+    assert _check(src) == []
+    [diag] = _check(src.replace("bus = Mock()", "bus = Mock()\n                audit = Mock()"))
+    assert "uses 6 independently rooted" in diag.message
+
+
+def test_expanded_function_aligns_unnamed_patch_facets_with_their_owners() -> None:
+    src = """
+        import parameterized as rows
+
+        @rows.parameterized.expand(input=(["one", 1], ["two", 2]))
+        @patch("a.run")
+        @patch("b.run")
+        @patch("c.run")
+        @patch("d.run")
+        @patch("e.run")
+        def test_it(label, value, e_handle, d_handle, c_handle, b_handle, a_handle):
+            a_handle.child = Mock()
+            assert run(label, value)
+    """
+    assert _check(src) == []
+
+
+def test_uncertain_case_bindings_keep_the_original_count(subtests: pytest.Subtests) -> None:
+    src = textwrap.dedent("""\
+        from parameterized import parameterized as cases
+
+        class TestIt:
+            @cases.expand([('a', 1), ('b', 2)])
+            @patch('a.run')
+            @patch('b.run')
+            @patch('c.run')
+            @patch('d.run')
+            @patch('e.run')
+            def test_it(self, label, value, mock_e, mock_d, mock_c, mock_b, mock_a):
+                assert run()
+        """)
+    for case, before, after in (
+        ("different-provider", "parameterized import", "other import"),
+        ("class-shadow", "class TestIt:", "class TestIt:\n    cases = other"),
+        ("module-shadow", "class TestIt:", "cases = other\nclass TestIt:"),
+        ("mutated-provider", "class TestIt:", "cases.expand = other\nclass TestIt:"),
+        ("varying-width", "('b', 2)", "('b',)"),
+        ("unpacked-row", "('b', 2)", "(*pair,)"),
+        ("unknown-row", "('b', 2)", "row"),
+        ("unknown-wrapper", "@patch('a.run')", "@wrapper()\n    @patch('a.run')"),
+        ("bare-wrapper", "@patch('a.run')", "@wrapper\n    @patch('a.run')"),
+        ("unknown-replacement", "@patch('a.run')", "@patch('a.run', **options)"),
+        ("too-few-slots", ", mock_a):", "):"),
+        ("mock-named-input", "label, value", "label, value_mock"),
+        ("longer-row", "('b', 2)", "('b', 2, 3)"),
+    ):
+        with subtests.test(case):
+            [diag] = _check(src.replace(before, after))
+            assert "independently rooted" in diag.message
+
+
+@pytest.mark.parametrize(
+    ("row", "parameters", "action"),
+    [
+        pytest.param("('one', Mock())", "label, mock_sink, worker", "run(mock_sink)", id="case-mock"),
+        pytest.param("('one',)", "label, worker", "worker = Mock()", id="rebound-patch"),
+        pytest.param("('one', Mock())", "label, sink, mock_worker", "run(sink)", id="unnamed-case-mock"),
+        pytest.param("('one',)", "label, mock_sink, item, worker", "run(mock_sink)", id="extra-inputs"),
+        pytest.param("('one',)", "label, b", "worker = Mock()", id="handle-named-like-module"),
+        pytest.param("('one', Mock())", "label, sink, mock_worker", "def deliver(): run(sink)", id="closure"),
+        pytest.param("('one', Mock())", "label, sink, mock_worker", "holder.return_value = sink", id="other-holder"),
+    ],
+)
+def test_expanded_cases_keep_independent_mocks(row: str, parameters: str, action: str) -> None:
+    src = f"""
+        from parameterized import parameterized
+
+        @parameterized.expand([{row}])
+        @patch("a.run")
+        def test_it({parameters}):
+            {action}
+            with patch("b.run"), patch("c.run"), patch("d.run"), patch("e.run"):
+                assert verify(label)
+    """
+    [diag] = _check(src)
+    assert "uses 6 independently rooted" in diag.message
+
+
+@pytest.mark.parametrize(
+    ("fourth", "action"),
+    [
+        pytest.param("writer", "with patch.object(trim, 'child'): publish(page)", id="handle-child"),
+        pytest.param("store", "publish(page)", id="module-collision"),
+    ],
+)
+def test_ambiguous_expanded_handles_preserve_the_sixth_owner(fourth: str, action: str) -> None:
+    src = f"""
+        from parameterized import parameterized
+
+        @parameterized.expand([("one",), ("two",)])
+        @patch("page.run")
+        @patch("store.save")
+        @patch("d.run")
+        @patch("c.run")
+        @patch("b.run")
+        @patch("a.run")
+        def test_it(page, trim, render, convert, {fourth}, save, mock_page):
+            {action}
+    """
+    [diag] = _check(src)
+    assert "uses 6 independently rooted" in diag.message
+
+
+def test_patch_of_an_expanded_handle_child_keeps_its_parent() -> None:
+    src = """
+        from parameterized import parameterized
+
+        @parameterized.expand([("one",)])
+        @patch("a.run")
+        @patch("b.run")
+        @patch("c.run")
+        @patch("d.run")
+        @patch("e.run")
+        def test_it(label, child_owner, d_handle, c_handle, b_handle, a_handle):
+            with patch.object(child_owner, "child"):
+                assert run(label)
+    """
+    assert _check(src) == []
+
+
+def test_class_patch_alone_precedes_expanded_data() -> None:
+    src = """
+        from parameterized import parameterized
+
+        @patch("a.run")
+        class TestService:
+            @parameterized.expand([("one",), ("two",)])
+            def test_it(self, mock_a, item):
+                mock_a.child = Mock()
+                store = Mock()
+                bus = Mock()
+                cart = Mock()
+                user = Mock()
+                with patch("a.other"):
+                    assert run(item)
     """
     assert _check(src) == []
 

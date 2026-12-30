@@ -423,7 +423,7 @@ def _named_expression_targets(node: ast.AST) -> set[str]:
     return {expression.target.id for expression in walk_ast(node) if isinstance(expression, ast.NamedExpr)}
 
 
-def _shadowed_builtins(tree: ast.Module, *, node_index: NodeIndex | None = None) -> frozenset[str]:
+def _shadowed_builtins(tree: ast.Module, *, node_index: NodeIndex | None) -> frozenset[str]:
     stored = _stored_names(tree, node_index=node_index)
     return _TRACKED_BUILTINS if "*" in stored else frozenset(stored.intersection(_TRACKED_BUILTINS))
 

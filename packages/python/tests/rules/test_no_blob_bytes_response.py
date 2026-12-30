@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_blob_bytes_response import NoBlobBytesResponse
 
@@ -141,10 +139,6 @@ def test_file_response_for_literal_static_path_is_accepted(path: str) -> None:
 
 def test_file_response_for_a_computed_path_is_reported() -> None:
     assert _check("@router.get('/x')\nasync def f(p):\n    return FileResponse(p)\n")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoBlobBytesResponse, analyze)
 
 
 def test_reports_anyio_open_file_read() -> None:

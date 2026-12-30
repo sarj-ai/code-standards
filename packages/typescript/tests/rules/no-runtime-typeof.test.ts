@@ -4,139 +4,35 @@ import { ruleTester } from "./_tester.js";
 
 const RULE_TESTER = ruleTester();
 
-const NO_RUNTIME_TYPEOF_DOCUMENTATION = {
-  examples: [
-    {
-      id: "runtime-representation-check",
-      title: "Replace a representation check with an explicit contract",
-      outcome: "match",
-      files: [{ path: "src/input.ts", source: 'function parse(value: unknown) { if (typeof value === "object" && value !== null && !Array.isArray(value) && "id" in value && typeof value.id === "string") return { id: value.id }; throw new Error("Expected a record with a text id"); }' }],
-      focusPath: "src/input.ts",
-      expectedCount: 2,
-      public: true,
-    },
-    {
-      id: "specific-boundary-schema",
-      title: "Validate consumed fields at their boundary",
-      outcome: "no-match",
-      files: [{ path: "src/input.ts", source: 'import { z } from "zod"; const UserSchema = z.object({ id: z.string() }); function parse(value: unknown) { return UserSchema.parse(value); }' }],
-      installedDependencies: [{ module: "zod", version: "4.6.7" }],
-      focusPath: "src/input.ts",
-      expectedCount: 0,
-      public: true,
-    },
-    {
-      id: "untagged-domain-union",
-      scenarioId: "domain-variants",
-      title: "Give owned variants a domain discriminator",
-      outcome: "match",
-      files: [{ path: "src/value.ts", source: 'type Value = { value: string } | { value: number }; function render(item: Value) { return typeof item.value === "string" ? item.value : item.value.toString(); }' }],
-      focusPath: "src/value.ts",
-      expectedCount: 1,
-      public: true,
-    },
-    {
-      id: "discriminated-domain-union",
-      scenarioId: "domain-variants",
-      title: "Branch on an owned domain discriminator",
-      outcome: "no-match",
-      files: [{ path: "src/value.ts", source: 'type Value = { kind: "text"; value: string } | { kind: "count"; value: number }; function render(value: Value) { return value.kind === "text" ? value.value : value.value.toString(); }' }],
-      focusPath: "src/value.ts",
-      expectedCount: 0,
-      public: true,
-    },
-    {
-      id: "bound-undefined-check",
-      scenarioId: "global-existence",
-      title: "Read a declared value directly when checking undefined",
-      outcome: "match",
-      files: [{ path: "src/environment.ts", source: 'function missing(value: unknown) { return typeof value === "undefined"; }' }],
-      focusPath: "src/environment.ts",
-      expectedCount: 1,
-      public: true,
-    },
-    {
-      id: "global-existence-probe",
-      scenarioId: "global-existence",
-      title: "Probe a potentially absent global without reading it",
-      outcome: "no-match",
-      files: [{ path: "src/environment.ts", source: 'const isServer = typeof document === "undefined";' }],
-      focusPath: "src/environment.ts",
-      expectedCount: 0,
-      public: true,
-    },
-    {
-      id: "unknown-primitive-narrowing",
-      scenarioId: "primitive-narrowing",
-      title: "Parse an unknown value instead of probing its representation",
-      outcome: "match",
-      files: [{ path: "src/label.ts", source: 'function label(value: unknown) { return typeof value === "string" ? value : ""; }' }],
-      focusPath: "src/label.ts",
-      expectedCount: 1,
-      public: true,
-    },
-    {
-      id: "declared-primitive-union",
-      scenarioId: "primitive-narrowing",
-      title: "Narrow a declared primitive union",
-      outcome: "no-match",
-      files: [{ path: "src/label.ts", source: 'function label(value: string | number) { return typeof value === "string" ? value : value.toFixed(0); }' }],
-      focusPath: "src/label.ts",
-      expectedCount: 0,
-      public: true,
-    },
-    {
-      id: "runtime-query",
-      scenarioId: "type-query",
-      title: "Keep a type query out of executable code",
-      outcome: "match",
-      files: [{ path: "src/value.ts", source: 'declare const value: { id: string }; const kind = typeof value;' }],
-      focusPath: "src/value.ts",
-      expectedCount: 1,
-      public: true,
-    },
-    {
-      id: "type-only-query",
-      scenarioId: "type-query",
-      title: "Preserve the erased TypeScript type query",
-      outcome: "no-match",
-      files: [{ path: "src/value.ts", source: 'declare const value: { id: string }; type Value = typeof value;' }],
-      focusPath: "src/value.ts",
-      expectedCount: 0,
-      public: true,
-    },
-  ],
-} as const;
-
 const ERROR = { messageId: "runtimeTypeof" } as const;
-
-const DOCUMENTED_EXAMPLES: readonly {
-  readonly id: string;
-  readonly outcome: string;
-  readonly focusPath: string;
-  readonly expectedCount: number;
-  readonly files: readonly { readonly path: string; readonly source: string }[];
-  readonly fixedFiles?: readonly { readonly path: string; readonly source: string }[];
-}[] = NO_RUNTIME_TYPEOF_DOCUMENTATION.examples;
-const EXAMPLE_VALID = DOCUMENTED_EXAMPLES.filter((example) => example.outcome === "no-match").map((example) => ({
-  name: `documented example ${example.id} (./ path keeps it distinct from an explicit case)`,
-  filename: `./${example.focusPath}`,
-  code: example.files.find((file) => file.path === example.focusPath)?.source ?? "",
-}));
-const EXAMPLE_INVALID = DOCUMENTED_EXAMPLES.filter((example) => example.outcome === "match").map((example) => {
-  const fixed = example.fixedFiles?.find((file) => file.path === example.focusPath)?.source;
-  const testCase = {
-    name: `documented example ${example.id} (./ path keeps it distinct from an explicit case)`,
-    filename: `./${example.focusPath}`,
-    code: example.files.find((file) => file.path === example.focusPath)?.source ?? "",
-  };
-  const errors = Array.from({ length: example.expectedCount }, () => ({ messageId: "runtimeTypeof" }));
-  return fixed === undefined ? { ...testCase, errors } : { ...testCase, output: fixed, errors };
-});
 
 RULE_TESTER.run("no-runtime-typeof", rule, {
   valid: [
-    ...EXAMPLE_VALID,
+    {
+      name: "documented example specific-boundary-schema (./ path keeps it distinct from an explicit case)",
+      filename: "./src/input.ts",
+      code: 'import { z } from "zod"; const UserSchema = z.object({ id: z.string() }); function parse(value: unknown) { return UserSchema.parse(value); }',
+    },
+    {
+      name: "documented example discriminated-domain-union (./ path keeps it distinct from an explicit case)",
+      filename: "./src/value.ts",
+      code: 'type Value = { kind: "text"; value: string } | { kind: "count"; value: number }; function render(value: Value) { return value.kind === "text" ? value.value : value.value.toString(); }',
+    },
+    {
+      name: "documented example global-existence-probe (./ path keeps it distinct from an explicit case)",
+      filename: "./src/environment.ts",
+      code: 'const isServer = typeof document === "undefined";',
+    },
+    {
+      name: "documented example declared-primitive-union (./ path keeps it distinct from an explicit case)",
+      filename: "./src/label.ts",
+      code: 'function label(value: string | number) { return typeof value === "string" ? value : value.toFixed(0); }',
+    },
+    {
+      name: "documented example type-only-query (./ path keeps it distinct from an explicit case)",
+      filename: "./src/value.ts",
+      code: 'declare const value: { id: string }; type Value = typeof value;',
+    },
     { name: "preserves an unwrapped script arguments probe", filename: "src/probe.js", languageOptions: { sourceType: "script" }, code: 'typeof arguments === "undefined";' },
     { name: "uses declared script mode over the CommonJS filename", filename: "src/probe.cjs", languageOptions: { sourceType: "script" }, code: 'typeof arguments === "undefined";' },
     { name: "preserves absent module arguments", filename: "src/probe.js", code: 'typeof arguments === "undefined";' },
@@ -178,7 +74,36 @@ RULE_TESTER.run("no-runtime-typeof", rule, {
     { name: "accepts a declared primitive union variable", code: 'let size: number | `${number}px` = read(); const pixels = typeof size === "number" ? size : parseFloat(size);' },
   ],
   invalid: [
-    ...EXAMPLE_INVALID,
+    {
+      name: "documented example runtime-representation-check (./ path keeps it distinct from an explicit case)",
+      filename: "./src/input.ts",
+      code: 'function parse(value: unknown) { if (typeof value === "object" && value !== null && !Array.isArray(value) && "id" in value && typeof value.id === "string") return { id: value.id }; throw new Error("Expected a record with a text id"); }',
+      errors: [ERROR, ERROR],
+    },
+    {
+      name: "documented example untagged-domain-union (./ path keeps it distinct from an explicit case)",
+      filename: "./src/value.ts",
+      code: 'type Value = { value: string } | { value: number }; function render(item: Value) { return typeof item.value === "string" ? item.value : item.value.toString(); }',
+      errors: [ERROR],
+    },
+    {
+      name: "documented example bound-undefined-check (./ path keeps it distinct from an explicit case)",
+      filename: "./src/environment.ts",
+      code: 'function missing(value: unknown) { return typeof value === "undefined"; }',
+      errors: [ERROR],
+    },
+    {
+      name: "documented example unknown-primitive-narrowing (./ path keeps it distinct from an explicit case)",
+      filename: "./src/label.ts",
+      code: 'function label(value: unknown) { return typeof value === "string" ? value : ""; }',
+      errors: [ERROR],
+    },
+    {
+      name: "documented example runtime-query (./ path keeps it distinct from an explicit case)",
+      filename: "./src/value.ts",
+      code: 'declare const value: { id: string }; const kind = typeof value;',
+      errors: [ERROR],
+    },
     { name: "retains implicit function arguments", code: 'function probe() { return typeof arguments === "undefined"; }', errors: [ERROR] },
     { name: "retains implicit expression arguments", code: 'const probe = function () { return typeof arguments === "undefined"; };', errors: [ERROR] },
     { name: "retains arguments captured by an arrow", code: 'function probe() { return () => typeof arguments === "undefined"; }', errors: [ERROR] },

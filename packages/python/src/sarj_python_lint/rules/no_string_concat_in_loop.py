@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast
 from bisect import bisect_left
 from operator import itemgetter
-from typing import TYPE_CHECKING, NamedTuple, TypeGuard, final, override
+from typing import TYPE_CHECKING, Final, NamedTuple, TypeGuard, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -13,18 +13,36 @@ from sarj_python_lint.rule_base import (
     RuleCategory,
     RuleDocumentation,
     RuleExample,
+    Severity,
 )
 from sarj_python_lint.rules._ast_index import children, walk
+from sarj_python_lint.rules._copied_accumulator import AccumulatorKind, copied_accumulators
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
 
 _RANGE_MAX_ARGS = 3
+_COPY_MESSAGES: Final[Mapping[AccumulatorKind, str]] = {
+    AccumulatorKind.BYTES: (
+        "Growing `bytes` in a loop copies the whole value each time — collect the parts and call "
+        '`b"".join(parts)` once, or extend a `bytearray` and call `bytes()` once after the loop.'
+    ),
+    AccumulatorKind.DICT: (
+        "Rebuilding a dict in a loop to add to it copies every item each time — assign the item or call `update`."
+    ),
+    AccumulatorKind.LIST: (
+        "Rebuilding a list in a loop to add to it copies every element each time — use `append` or `extend`."
+    ),
+    AccumulatorKind.TUPLE: (
+        "Growing a tuple in a loop copies every element each time — append to a list and call `tuple()` once "
+        "after the loop."
+    ),
+}
 
 
 class _StringStateEvent(NamedTuple):
@@ -49,9 +67,9 @@ class NoStringConcatInLoop(Rule):
     id: str = "no-string-concat-in-loop"
     code: str = "SARJ002"
     documentation = RuleDocumentation(
-        summary="Avoid repeatedly growing a proven string accumulator across a loop backedge.",
-        rationale="Repeated immutable-string growth can copy the accumulated value on each iteration and become quadratic.",
-        remediation="Collect fragments and join once, or use `io.StringIO` when incremental writes are required.",
+        summary="Avoid growing a string, bytes, tuple, list or dict in a loop by copying it on every iteration.",
+        rationale="Each iteration can copy everything collected so far, so the work grows with the square of the number of items.",
+        remediation="Strings: collect fragments and join once, or use `io.StringIO` when incremental writes are required. Bytes: join the parts once, or extend a `bytearray` and call `bytes()` once after the loop. Lists: `append` or `extend`. Tuples: append to a list and call `tuple()` once after the loop. Dicts: assign the item or call `update`.",
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.SAFE,
         aliases=("inefficient-string-concat-in-loop",),
@@ -60,6 +78,9 @@ class NoStringConcatInLoop(Rule):
             "Containing callables must also be ordinary synchronous nongenerators with proven inert execution; unknown callouts, properties, overloads, reachable frame-exporting exceptions, and helper references crossing additional function, class, lambda, or comprehension scopes prevent fixes.",
             "The rule requires syntax that establishes string-like growth and excludes generated files.",
             "Subscript targets, per-iteration reinitialization, and intermediate values consumed by the loop are excluded.",
+            "Bytes, tuple, list and dict copies are warnings without an autofix. They need a local name whose every earlier binding proves the type; attributes, subscripts, sets and values prepended to a list or tuple are not reported.",
+            "A copied accumulator stays silent when the loop binds it in another way or when another use in the loop could keep the old object or needs its exact type. Length checks, truth tests and statements that leave the loop are allowed; lists, tuples and dicts also allow element reads and membership (not tuple slices).",
+            "Copies in a loop with a small literal bound, a value added only while the accumulator is empty, and dict keys that do not change between iterations are not reported.",
             "Single-iteration range exemptions require a proven native range callable and literal signed integer bounds; shadowed callables do not prove an iteration count.",
         ),
         examples={
@@ -101,6 +122,42 @@ class NoStringConcatInLoop(Rule):
                 public=True,
                 scenario="fstring-growth",
             ),
+            "bytes-growth-in-loop": RuleExample(
+                title="Audio bytes copied for every frame",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/audio.py": 'def collect(frames):\n    audio = b""\n    for frame in frames:\n        audio += frame.payload\n    return audio\n'
+                },
+                focus_path="app/audio.py",
+                expected_count=1,
+            ),
+            "bytearray-extended-in-loop": RuleExample(
+                title="Audio frames extend a bytearray",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/audio.py": "def collect(frames):\n    audio = bytearray()\n    for frame in frames:\n        audio += frame.payload\n    return bytes(audio)\n"
+                },
+                focus_path="app/audio.py",
+                expected_count=0,
+            ),
+            "list-copied-in-loop": RuleExample(
+                title="List copied to add one element",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/turns.py": "def without_repeats(turns):\n    kept = []\n    for turn in turns:\n        if not kept or kept[-1] != turn:\n            kept = [*kept, turn]\n    return kept\n"
+                },
+                focus_path="app/turns.py",
+                expected_count=1,
+            ),
+            "list-appended-in-loop": RuleExample(
+                title="Element appended to the same list",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/turns.py": "def without_repeats(turns):\n    kept = []\n    for turn in turns:\n        if not kept or kept[-1] != turn:\n            kept.append(turn)\n    return kept\n"
+                },
+                focus_path="app/turns.py",
+                expected_count=0,
+            ),
             "safe-autofix": RuleExample(
                 title="A closed literal loop collects fragments and joins once",
                 outcome=ExampleOutcome.MATCH,
@@ -121,16 +178,18 @@ class NoStringConcatInLoop(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
         source = context.source
-        if context.generated:
-            return []
-        if ("+" not in source and "{" not in source) or ("for" not in source and "while" not in source):
+        if (
+            context.generated
+            or not any(token in source for token in "+{*|")
+            or ("for" not in source and "while" not in source)
+        ):
             return []
         tree = context.tree
         if tree is None:
             return []
         visitor = _ConcatVisitor(context)
         visitor.visit(tree)
-        return [
+        strings = [
             Diagnostic(
                 path=path,
                 line=node.lineno,
@@ -143,6 +202,18 @@ class NoStringConcatInLoop(Rule):
             )
             for node in visitor.hits
         ]
+        copies = [
+            Diagnostic(
+                path=path,
+                line=copied.statement.lineno,
+                col=copied.statement.col_offset + 1,
+                code=self.code,
+                message=_COPY_MESSAGES[copied.kind],
+                severity=Severity.WARNING,
+            )
+            for copied in copied_accumulators(context, visitor.assignments)
+        ]
+        return [*strings, *copies]
 
 
 class _ConcatVisitor(ast.NodeVisitor):
@@ -157,6 +228,17 @@ class _ConcatVisitor(ast.NodeVisitor):
         self._functions: list[ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda] = []
         self._assignment_events: dict[ast.FunctionDef | ast.AsyncFunctionDef, dict[str, list[_StringStateEvent]]] = {}
         self.hits: list[ast.AugAssign | ast.Assign] = []
+        self.assignments: list[ast.AugAssign | ast.Assign] = []
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        if self._loop_depth:
+            self.assignments.append(node)
+        self.generic_visit(node)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        if self._loop_depth:
+            self.assignments.append(node)
+        self.generic_visit(node)
 
     @override
     def generic_visit(self, node: ast.AST) -> None:

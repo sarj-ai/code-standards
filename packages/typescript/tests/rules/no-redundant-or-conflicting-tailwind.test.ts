@@ -4,36 +4,34 @@ import { expect, it } from "vitest";
 import { RULES } from "../../src/catalog.js";
 import rule from "../../src/rules/no-redundant-or-conflicting-tailwind.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
-import { ruleTester } from "./_tester.js";
+import { ruleTester, withDefaults } from "./_tester.js";
 
 const COMPONENT = "/repo/src/components/panel.tsx";
 
-ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
+ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, withDefaults({ filename: COMPONENT }, {
   valid: [
-    { name: "accepts different responsive variants", code: '<div className="p-4 sm:p-2 md:p-6" />', filename: COMPONENT },
-    { name: "accepts orthogonal padding axes", code: '<div className="p-2 px-4 pt-6" />', filename: COMPONENT },
-    { name: "accepts a size utility with a single-axis override", code: '<><div className="size-auto w-full" /><div className="size-4 w-6" /><span className="h-5 size-4" /></>', filename: COMPONENT },
-    { name: "accepts font-size alongside text-color and text-align", code: '<p className="text-sm text-muted-foreground text-center" />', filename: COMPONENT },
-    { name: "accepts conditional overrides in cn", code: '<div className={cn("p-2", compact && "p-1")} />', filename: COMPONENT },
-    { name: "accepts mutually exclusive ternary branches", code: '<div className={active ? "hidden" : "flex"} />', filename: COMPONENT },
-    { name: "accepts cva base overridden by variant", code: 'cva("p-4 text-sm", { variants: { size: { sm: "p-2 text-xs" } } })', filename: COMPONENT },
-    { name: "accepts width alongside max-width", code: '<div className="w-full max-w-md min-w-0" />', filename: COMPONENT },
-    { name: "accepts transition property alongside duration, easing, and behavior", code: '<div className="transition-colors duration-200 ease-out transition-discrete" />', filename: COMPONENT },
-    { name: "accepts an arbitrary transition property with a responsive behavior override", code: '<div className="transition-[opacity] transition-normal md:transition-discrete duration-150" />', filename: COMPONENT },
-    { name: "accepts object-fit alongside object-position", code: '<img className="object-cover object-center" />', filename: COMPONENT },
-    { name: "accepts orthogonal width and height without size", code: '<div className="w-4 h-6 border border-solid border-border tabular-nums lining-nums" />', filename: COMPONENT },
-    { name: "accepts font-size without slash alongside leading and grid-cols alongside grid-rows", code: '<div className="text-sm leading-6 grid-cols-2 grid-rows-3 flex-1 order-1 aspect-video delay-150" />', filename: COMPONENT },
-    { name: "accepts line-clamp without a display utility, reset on another variant", code: '<><p className="line-clamp-2 overflow-hidden text-sm md:block md:line-clamp-none" /><p className="line-clamp-none block" /></>', filename: COMPONENT },
-    { name: "accepts an unrelated custom utility with the line-clamp prefix", code: '<p className="line-clamp-none line-clamp-preview flex" />', filename: COMPONENT },
+    { name: "accepts different responsive variants", code: '<div className="p-4 sm:p-2 md:p-6" />' },
+    { name: "accepts orthogonal padding axes", code: '<div className="p-2 px-4 pt-6" />' },
+    { name: "accepts a size utility with a single-axis override", code: '<><div className="size-auto w-full" /><div className="size-4 w-6" /><span className="h-5 size-4" /></>' },
+    { name: "accepts font-size alongside text-color and text-align", code: '<p className="text-sm text-muted-foreground text-center" />' },
+    { name: "accepts conditional overrides in cn", code: '<div className={cn("p-2", compact && "p-1")} />' },
+    { name: "accepts mutually exclusive ternary branches", code: '<div className={active ? "hidden" : "flex"} />' },
+    { name: "accepts cva base overridden by variant", code: 'cva("p-4 text-sm", { variants: { size: { sm: "p-2 text-xs" } } })' },
+    { name: "accepts width alongside max-width", code: '<div className="w-full max-w-md min-w-0" />' },
+    { name: "accepts transition property alongside duration, easing, and behavior", code: '<div className="transition-colors duration-200 ease-out transition-discrete" />' },
+    { name: "accepts an arbitrary transition property with a responsive behavior override", code: '<div className="transition-[opacity] transition-normal md:transition-discrete duration-150" />' },
+    { name: "accepts object-fit alongside object-position", code: '<img className="object-cover object-center" />' },
+    { name: "accepts orthogonal width and height without size", code: '<div className="w-4 h-6 border border-solid border-border tabular-nums lining-nums" />' },
+    { name: "accepts font-size without slash alongside leading and grid-cols alongside grid-rows", code: '<div className="text-sm leading-6 grid-cols-2 grid-rows-3 flex-1 order-1 aspect-video delay-150" />' },
+    { name: "accepts line-clamp without a display utility, reset on another variant", code: '<><p className="line-clamp-2 overflow-hidden text-sm md:block md:line-clamp-none" /><p className="line-clamp-none block" /></>' },
+    { name: "accepts an unrelated custom utility with the line-clamp prefix", code: '<p className="line-clamp-none line-clamp-preview flex" />' },
     {
       name: "ignores utility prefixes and suffixes that touch a template interpolation",
       code: '<><p className={`${prefix}line-clamp-none line-clamp-2`} /><p className={`${"debug-"}line-clamp-none line-clamp-2`} /><p className={`line-clamp-2 line-clamp-none${"-debug"}`} /></>',
-      filename: COMPONENT,
     },
     {
       name: "does not split a class on a nonbreaking space",
       code: '<><span className="flex\u00a0flex" /><span className={cn("flex\u00a0flex", "flex")} /></>',
-      filename: COMPONENT,
     },
     { name: "ignores test files", code: '<div className="flex flex p-2 p-4" />', filename: "/repo/src/components/panel.test.tsx" },
   ],
@@ -42,14 +40,12 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
       name: "autofixes exact duplicate class in literal",
       code: '<div className="flex items-center flex" />',
       output: '<div className="flex items-center" />',
-      filename: COMPONENT,
       errors: [{ messageId: "duplicateClass", data: { utility: "flex" } }],
     },
     {
       name: "autofixes multiple duplicates in one literal",
       code: '<div className="flex p-2 flex p-2" />',
       output: '<div className="flex p-2" />',
-      filename: COMPONENT,
       errors: [
         { messageId: "duplicateClass", data: { utility: "flex" } },
         { messageId: "duplicateClass", data: { utility: "p-2" } },
@@ -59,7 +55,6 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
       name: "reports a duplicate when fixing it could change override order",
       code: '<div className={cn("px-4 p-2 px-4")} />',
       output: null,
-      filename: COMPONENT,
       errors: [{ messageId: "duplicateClass", data: { utility: "px-4" } }],
     },
     {
@@ -67,21 +62,18 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
       code: '<div className={cn("p-2 px-4 px-4")} />',
       output: '<div className={cn("p-2 px-4")} />',
       recursive: true,
-      filename: COMPONENT,
       errors: [{ messageId: "duplicateClass", data: { utility: "px-4" } }],
     },
     {
       name: "reports a duplicate without moving a class used by a selector",
       code: '<div className={clsx("flex items-center [&[class^=flex]]:underline flex")} />',
       output: null,
-      filename: COMPONENT,
       errors: [{ messageId: "duplicateClass", data: { utility: "flex" } }],
     },
     {
       name: "does not remove adjacent duplicates observed by a class attribute selector",
       code: `<><p className="[&[class$='flex_flex']]:underline flex flex" /><p className={clsx("[&[class$='flex_flex']]:underline", "flex flex")} /><p className="[&[*|class$='flex_flex']]:underline flex flex" /></>`,
       output: null,
-      filename: COMPONENT,
       errors: [
         { messageId: "duplicateClass", data: { utility: "flex" } },
         { messageId: "duplicateClass", data: { utility: "flex" } },
@@ -92,7 +84,6 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
       name: "reports neighboring ASCII-delimited tokens when a class contains a nonbreaking space",
       code: '<><p className={"flex flex custom\u00a0token p-2 p-4"} /><p className={clsx("flex", "flex custom\u00a0token")} /></>',
       output: null,
-      filename: COMPONENT,
       errors: [
         { messageId: "duplicateClass", data: { utility: "flex" } },
         { messageId: "conflictingClasses", data: { first: "p-2", second: "p-4" } },
@@ -103,20 +94,17 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
       name: "reports a complete duplicate before a known empty interpolation",
       code: '<p className={`flex flex${""} ${extra}`} />',
       output: null,
-      filename: COMPONENT,
       errors: [{ messageId: "duplicateClass", data: { utility: "flex" } }],
     },
     {
       name: "reports duplicates in clsx object keys without renaming the key",
       code: '<div className={clsx({ "flex items-center flex": true, "flex items-center": false, "items-center flex": false })} />',
       output: null,
-      filename: COMPONENT,
       errors: [{ messageId: "duplicateClass", data: { utility: "flex" } }],
     },
     {
       name: "flags conflicting padding on same variant",
       code: '<><div className="p-2 p-4" /><div className={`p-2 p-4${""}`} /></>',
-      filename: COMPONENT,
       errors: [
         { messageId: "conflictingClasses", data: { first: "p-2", second: "p-4" } },
         { messageId: "conflictingClasses", data: { first: "p-2", second: "p-4" } },
@@ -125,7 +113,6 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
     {
       name: "flags conflicting width, font-size, display, and justify",
       code: '<div className="w-full w-1/2 text-sm text-lg hidden flex justify-start justify-between" />',
-      filename: COMPONENT,
       errors: [
         { messageId: "conflictingClasses", data: { first: "w-full", second: "w-1/2" } },
         { messageId: "conflictingClasses", data: { first: "text-sm", second: "text-lg" } },
@@ -136,7 +123,6 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
     {
       name: "flags a display utility that disables line-clamp",
       code: '<><p className="line-clamp-2 block" /><p className="md:flex md:line-clamp-[3]" /><p className="line-clamp-2 line-clamp-3" /></>',
-      filename: COMPONENT,
       errors: [
         { messageId: "conflictingClasses", data: { first: "line-clamp-2", second: "block" } },
         { messageId: "conflictingClasses", data: { first: "md:flex", second: "md:line-clamp-[3]" } },
@@ -146,13 +132,11 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
     {
       name: "flags conflicting utilities sharing identical variant prefix",
       code: '<div className="sm:block sm:inline-block" />',
-      filename: COMPONENT,
       errors: [{ messageId: "conflictingClasses", data: { first: "sm:block", second: "sm:inline-block" } }],
     },
     {
       name: "flags a line-clamp reset on the same variant",
       code: '<><p className="line-clamp-2 line-clamp-none" /><p className={cn("md:line-clamp-none", "md:line-clamp-(--lines)")} /><p className={`line-clamp-2 line-clamp-none ${className}`} /></>',
-      filename: COMPONENT,
       errors: [
         { messageId: "conflictingClasses", data: { first: "line-clamp-2", second: "line-clamp-none" } },
         { messageId: "conflictingClasses", data: { first: "md:line-clamp-none", second: "md:line-clamp-(--lines)" } },
@@ -162,7 +146,6 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
     {
       name: "flags duplicate and conflict across unconditional cn string args",
       code: '<div className={cn("flex p-2", "flex p-4")} />',
-      filename: COMPONENT,
       errors: [
         { messageId: "duplicateClass", data: { utility: "flex" } },
         { messageId: "conflictingClasses", data: { first: "p-2", second: "p-4" } },
@@ -171,7 +154,6 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
     {
       name: "flags conflicting transition, timing, object-fit, select, decoration, and font-style utilities",
       code: '<div className="transition-colors transition-opacity duration-150 duration-300 ease-in ease-out object-cover object-contain select-none select-text underline no-underline italic not-italic" />',
-      filename: COMPONENT,
       errors: [
         { messageId: "conflictingClasses", data: { first: "transition-colors", second: "transition-opacity" } },
         { messageId: "conflictingClasses", data: { first: "duration-150", second: "duration-300" } },
@@ -185,7 +167,6 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
     {
       name: "flags competing transition behavior and arbitrary properties",
       code: '<><p className="transition-normal transition-discrete" /><p className="transition-shadow transition-[opacity]" /><p className="md:transition-all md:transition-(--properties)" /></>',
-      filename: COMPONENT,
       errors: [
         { messageId: "conflictingClasses", data: { first: "transition-normal", second: "transition-discrete" } },
         { messageId: "conflictingClasses", data: { first: "transition-shadow", second: "transition-[opacity]" } },
@@ -195,7 +176,6 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
     {
       name: "flags conflicting size shorthands and competing width or height overrides",
       code: '<><div className="size-4 w-6 w-8" /><span className="size-4 h-5 h-6" /><i className="size-4 size-6" /></>',
-      filename: COMPONENT,
       errors: [
         { messageId: "conflictingClasses", data: { first: "w-6", second: "w-8" } },
         { messageId: "conflictingClasses", data: { first: "h-5", second: "h-6" } },
@@ -205,7 +185,6 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
     {
       name: "flags conflicting border-style, isolation, overscroll, scroll-behavior, appearance, hyphens, smoothing, table, and numeric-figure utilities",
       code: '<div className="border-solid border-dashed isolate isolation-auto overscroll-contain overscroll-none scroll-auto scroll-smooth appearance-none appearance-auto hyphens-none hyphens-auto antialiased subpixel-antialiased table-auto table-fixed border-collapse border-separate tabular-nums proportional-nums" />',
-      filename: COMPONENT,
       errors: [
         { messageId: "conflictingClasses", data: { first: "border-solid", second: "border-dashed" } },
         { messageId: "conflictingClasses", data: { first: "isolate", second: "isolation-auto" } },
@@ -222,7 +201,6 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
     {
       name: "flags conflicting flex shorthand, grid tracks, alignment, order, aspect, delay, and slash line-height utilities",
       code: '<div className="flex-1 flex-none grid-cols-2 grid-cols-3 grid-rows-2 grid-rows-4 grid-flow-row grid-flow-col order-1 order-2 aspect-square aspect-video delay-100 delay-200 content-start content-center justify-items-start justify-items-end justify-self-start justify-self-center place-items-start place-items-center text-sm/6 leading-5" />',
-      filename: COMPONENT,
       errors: [
         { messageId: "conflictingClasses", data: { first: "flex-1", second: "flex-none" } },
         { messageId: "conflictingClasses", data: { first: "grid-cols-2", second: "grid-cols-3" } },
@@ -239,7 +217,7 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
       ],
     },
   ],
-});
+}));
 
 it("executes the documented examples", async () => {
   await expect(verifyRuleExamples(RULES["no-redundant-or-conflicting-tailwind"])).resolves.toBeGreaterThan(0);

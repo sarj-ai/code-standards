@@ -27,7 +27,8 @@ from sarj_standards.libs.typed_containers import is_object_list, is_object_mappi
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
+    from datetime import timedelta
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,6 +197,8 @@ _LOCAL_ATTESTATIONS: Final[dict[_LocalToolKey, _AttestationSlot]] = {}
 
 _DISK_CACHE_SCHEMA: Final = 1
 _DISK_CACHE_FILENAME: Final = "tool-attestations-v1.json"
+_BINARY_VERSIONS_FILENAME: Final = "tool-binary-versions-v1.json"
+_TOOLS_WITH_ONE_VERSION_PER_BINARY: Final = frozenset({"terraform", "tflint"})
 _DISK_CACHE_MAX_ENTRIES: Final = 128
 
 
@@ -231,6 +234,23 @@ class NativeToolMissingError(NativeToolError):
     pass
 
 
+class NativeToolVersionError(NativeToolError):
+    pass
+
+
+class NativeToolTimeoutError(NativeToolError):
+    pass
+
+
+class _VersionMismatchError(NativeToolError):
+    pass
+
+
+class _MiseKilledError(NativeToolError):
+    pass
+
+
+NATIVE_TOOLS_SETUP: Final = "code-standards setup --tools-only"
 MISE_REFS: Final = MappingProxyType({spec.tool.name: spec.mise_ref for spec in _MANAGED_TOOL_SPECS})
 
 
@@ -375,7 +395,7 @@ def _raise_if_abandoned(tool: NativeTool, *, bound: float, deadline: float) -> N
     raise_if_cancelled(None)
     if time.monotonic() >= deadline:
         msg = f"{tool.name} query timed out after {bound} seconds"
-        raise NativeToolError(msg)
+        raise NativeToolTimeoutError(msg)
 
 
 def _unchanged(attested: _Attested) -> bool:
@@ -451,6 +471,10 @@ def _store_disk_cache(tool: NativeTool, attested: _Attested, *, root: Path, cwd:
             {"path": cand_path, "identity": _identity_to_dict(cand_id)} for cand_path, cand_id in attested.candidates
         ],
     }
+    _write_disk_cache_entry(cache_path, cache_key, entry)
+
+
+def _write_disk_cache_entry(cache_path: Path, cache_key: str, entry: dict[str, object]) -> None:
     with _DISK_CACHE_LOCK:
         entries = _read_disk_cache_entries(cache_path)
         entries.pop(cache_key, None)
@@ -666,6 +690,8 @@ def _partition_candidates(candidates: tuple[str | None, ...], *, skip_shims: boo
     direct: list[str] = []
     shims: list[str] = []
     for candidate in dict.fromkeys(item for item in candidates if item is not None):
+        if _is_mise_itself(Path(candidate)):
+            continue
         if skip_shims and _is_mise_shim(Path(candidate)):
             shims.append(candidate)
         else:
@@ -685,7 +711,12 @@ def _try_direct_candidates(
     for candidate in candidates:
         try:
             executable = Path(candidate).resolve(strict=True)
-            attested = _attest(replace(tool, executable=executable), root=root, runner=runner)
+            attested = _attest(
+                replace(tool, executable=executable),
+                root=root,
+                runner=runner,
+                binary_versions_cached=bool(candidate_snapshot),
+            )
             disk_id = (
                 attested.disk_identity
                 if attested.disk_identity is not None
@@ -694,7 +725,9 @@ def _try_direct_candidates(
             )
             return Success(replace(attested, disk_identity=disk_id, candidates=candidate_snapshot))
         except (OSError, NativeToolError) as error:
-            if first_error is None:
+            if first_error is None or (
+                isinstance(first_error, _VersionMismatchError) and not isinstance(error, _VersionMismatchError)
+            ):
                 first_error = error
     return Failure(_NoCandidate() if first_error is None else _CandidateError(first_error))
 
@@ -710,17 +743,19 @@ def _resolve_managed_fallback(
 ) -> _Attested:
     try:
         installed = _mise_tool(tool, root=root, runner=runner)
-    except NativeToolMissingError:
+    except (NativeToolMissingError, _MiseKilledError) as lookup:
         match _try_direct_candidates(tool, shim_candidates, root=root, runner=runner, candidate_snapshot=()):
             case Success(value=attested):
                 return replace(attested, disk_identity=None)
             case Failure(error=shim_miss):
-                if isinstance(miss, _CandidateError):
-                    raise miss.error from None
-                if isinstance(shim_miss, _CandidateError):
-                    raise shim_miss.error from None
-                raise
-    attested = _attest(installed.tool, root=root, runner=runner, version_pinned=installed.owned)
+                raise _fallback_error(lookup, miss, shim_miss) from None
+    attested = _attest(
+        installed.tool,
+        root=root,
+        runner=runner,
+        version_pinned=installed.owned,
+        binary_versions_cached=installed.owned and bool(candidate_snapshot),
+    )
     return replace(
         attested,
         disk_identity=attested.identity if installed.owned else None,
@@ -729,8 +764,24 @@ def _resolve_managed_fallback(
     )
 
 
+def _fallback_error(
+    lookup: NativeToolMissingError | _MiseKilledError, *misses: _CandidateMiss
+) -> OSError | NativeToolError:
+    errors = [miss.error for miss in misses if isinstance(miss, _CandidateError)]
+    unanswered = next((error for error in errors if not isinstance(error, _VersionMismatchError)), None)
+    if unanswered is not None:
+        return unanswered
+    if not errors or isinstance(lookup, _MiseKilledError):
+        return lookup
+    return NativeToolVersionError(f"{errors[0]}; run `{NATIVE_TOOLS_SETUP}`")
+
+
 def _is_mise_shim(path: Path) -> bool:
     return path.parent.name == "shims" and (path.parent.parent / "installs").is_dir()
+
+
+def _is_mise_itself(path: Path) -> bool:
+    return path.resolve().stem == "mise"
 
 
 def _is_versioned_immutable_path(path: Path, version: str) -> bool:
@@ -739,6 +790,10 @@ def _is_versioned_immutable_path(path: Path, version: str) -> bool:
     venv_bin = Path(sys.executable).parent.resolve()
     if path.parent == venv_bin:
         return _is_native_binary_file(path)
+    return _is_versioned_install(path, version)
+
+
+def _is_versioned_install(path: Path, version: str) -> bool:
     parts = path.parts
     for index, part in enumerate(parts[:-2]):
         if part == "installs" and parts[index + 2] == version:
@@ -760,8 +815,31 @@ def _is_native_binary_file(path: Path) -> bool:
     return head in _NATIVE_BINARY_MAGICS or (sys.platform == "win32" and head.startswith(b"MZ"))
 
 
-def _attest(tool: NativeTool, *, root: Path, runner: ProcessExecutor, version_pinned: bool = False) -> _Attested:
+def _attest(
+    tool: NativeTool,
+    *,
+    root: Path,
+    runner: ProcessExecutor,
+    version_pinned: bool = False,
+    binary_versions_cached: bool = False,
+) -> _Attested:
     before = _executable_identity(tool.executable)
+    binary_version = _binary_version_key(tool, before) if binary_versions_cached else None
+    if binary_version is None or not _binary_version_is_known(binary_version):
+        _query_exact_version(tool, before, root=root, runner=runner)
+        if binary_version is not None and binary_version == _binary_version_key(tool, before):
+            _remember_binary_version(binary_version, tool)
+    cacheable = version_pinned and before is not None and before.inode != 0
+    return _Attested(
+        tool=tool,
+        identity=before if cacheable else None,
+        disk_identity=before if before is not None and before.inode != 0 else None,
+    )
+
+
+def _query_exact_version(
+    tool: NativeTool, before: _ExecutableIdentity | None, *, root: Path, runner: ProcessExecutor
+) -> None:
     output = _version_output(
         _argv(tool, tool.version_args),
         root=root,
@@ -771,16 +849,54 @@ def _attest(tool: NativeTool, *, root: Path, runner: ProcessExecutor, version_pi
     actual = _version(tool, output.stderr if tool.version_stderr else output.stdout)
     if output.returncode or actual != tool.version:
         msg = f"{tool.name} {actual} is installed; exact version {tool.version} is required"
-        raise NativeToolError(msg)
+        raise NativeToolError(msg) if output.returncode or actual == "unknown" else _VersionMismatchError(msg)
     if _executable_identity(tool.executable) != before:
         msg = f"{tool.name} changed during its version query; attest it again"
         raise NativeToolError(msg)
-    cacheable = version_pinned and before is not None and before.inode != 0
-    return _Attested(
-        tool=tool,
-        identity=before if cacheable else None,
-        disk_identity=before if before is not None and before.inode != 0 else None,
+
+
+def _binary_version_key(tool: NativeTool, identity: _ExecutableIdentity | None) -> str | None:
+    if (
+        identity is None
+        or tool.name not in _TOOLS_WITH_ONE_VERSION_PER_BINARY
+        or identity.inode == 0
+        or not os.access(identity.path, os.X_OK)
+        or not _is_versioned_install(identity.path, tool.version)
+    ):
+        return None
+    payload = json.dumps(
+        [
+            tool.name,
+            tool.version,
+            tuple(map(_packaged_config_digest, tool.version_args)),
+            _identity_to_dict(identity),
+            identity.path.stat().st_ctime_ns,
+        ],
+        separators=(",", ":"),
     )
+    return sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _packaged_config_digest(argument: str) -> str:
+    path = Path(argument)
+    return sha256(path.read_bytes()).hexdigest() if path.parent == CONFIGS_DIR else argument
+
+
+def _binary_version_is_known(key: str) -> bool:
+    if (cache_path := _binary_versions_file()) is None:
+        return False
+    with _DISK_CACHE_LOCK:
+        return key in _read_disk_cache_entries(cache_path)
+
+
+def _remember_binary_version(key: str, tool: NativeTool) -> None:
+    if (cache_path := _binary_versions_file()) is not None:
+        _write_disk_cache_entry(cache_path, key, {"tool": tool.name, "version": tool.version})
+
+
+def _binary_versions_file() -> Path | None:
+    cache_path = _disk_cache_file()
+    return None if cache_path is None else cache_path.with_name(_BINARY_VERSIONS_FILENAME)
 
 
 def _version_query_seconds(tool: NativeTool) -> float:
@@ -794,7 +910,7 @@ def _version_output(
         return runner.run(process_request(argv, cwd=root, timeout_seconds=timeout_seconds))
     except subprocess.TimeoutExpired as error:
         msg = f"{Path(argv[0]).name} query timed out after {error.timeout} seconds"
-        raise NativeToolError(msg) from error
+        raise NativeToolTimeoutError(msg) from error
 
 
 def _version(tool: NativeTool, source: str) -> str:
@@ -837,7 +953,7 @@ def installed_compose_version(root: Path, *, runner: ProcessExecutor = DEFAULT_E
 
 def _mise_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor) -> _MiseInstall:
     if (mise := shutil.which("mise")) is None:
-        msg = f"{tool.name} {tool.version} is missing; run explicit setup to install pinned native tools"
+        msg = f"{tool.name} {tool.version} is missing; run `{NATIVE_TOOLS_SETUP}`"
         raise NativeToolMissingError(msg)
     output = _version_output(
         (mise, "--no-config", "--no-env", "--no-hooks", "where", f"{MISE_REFS[tool.name]}@{tool.version}"),
@@ -845,8 +961,11 @@ def _mise_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor) -> _Mis
         runner=runner,
     )
     lines = output.stdout.strip().splitlines()
+    if output.returncode < 0:
+        msg = f"mise was killed while it looked for {tool.name} {tool.version}"
+        raise _MiseKilledError(msg)
     if output.returncode:
-        msg = f"mise has no installed {tool.name} {tool.version}; run explicit setup"
+        msg = f"{tool.name} {tool.version} is missing; run `{NATIVE_TOOLS_SETUP}`"
         raise NativeToolMissingError(msg)
     if len(lines) != 1 or not Path(lines[0]).is_absolute():
         msg = f"mise has no unambiguous installed {tool.name} {tool.version}; run explicit setup"
@@ -901,7 +1020,25 @@ def _argv(tool: NativeTool, args: tuple[str, ...]) -> tuple[str, ...]:
 def invoke(
     tool: NativeTool, args: tuple[str, ...], *, root: Path, runner: ProcessExecutor = DEFAULT_EXECUTOR
 ) -> ProcessOutput:
-    output = runner.run(process_request(_argv(tool, args), cwd=root))
+    return checked_output(tool, runner.run(process_request(_argv(tool, args), cwd=root)))
+
+
+def invoke_isolated(
+    tool: NativeTool,
+    args: tuple[str, ...],
+    *,
+    root: Path,
+    runner: ProcessExecutor,
+    environment: Mapping[str, str],
+    timeout: timedelta,
+) -> ProcessOutput:
+    request = process_request(
+        _argv(tool, args), cwd=root, environment=environment, timeout_seconds=timeout.total_seconds()
+    )
+    return checked_output(tool, runner.run(request))
+
+
+def checked_output(tool: NativeTool, output: ProcessOutput) -> ProcessOutput:
     if output.returncode not in {0, *tool.finding_exits}:
         msg = f"{tool.name} failed with exit {output.returncode}: {output.stderr.strip()}"
         raise NativeToolError(msg)

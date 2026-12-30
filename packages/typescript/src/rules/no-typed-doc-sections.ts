@@ -154,6 +154,8 @@ function typedTagEdit(
   if (comment.type !== "Block" || !comment.value.startsWith("*")) return null;
   const removal = ownLineCommentRemovalRange(sourceCode.text, comment);
   if (removal === null || /(?:eslint|@ts-|prettier|biome-|istanbul|[cv]8 ignore)/iu.test(comment.value)) return null;
+  // Without the `*` gutter, a leading star or indentation belongs to the text.
+  if (comment.value.split("\n").slice(1).some((line) => line.trim() !== "" && !/^[\t ]*\*/u.test(line))) return null;
   let removed = false;
   const retained = tagChunks(comment).flatMap((chunk) => {
     const [tag, ...others] = typedTags(chunk.join("\n"));
@@ -171,10 +173,10 @@ function typedTagEdit(
     return endings === null ? null : { range: removal.range, text: endings };
   }
   const eol = sourceCode.text.includes("\r\n") ? "\r\n" : "\n";
-  const indent = " ".repeat(comment.loc.start.column);
+  const indent = sourceCode.text.slice(removal.range[0], comment.range[0]);
   return {
     range: comment.range,
-    text: ["/**", ...retained.map((line) => `${indent} *${line.length === 0 ? "" : ` ${line}`}`), `${indent} */`].join(eol),
+    text: ["/**", ...retained.map((line) => `${indent} *${/^\S/u.test(line) ? ` ${line}` : line}`), `${indent} */`].join(eol),
   };
 }
 
@@ -182,7 +184,7 @@ function typedTagEdit(
 function tagChunks(comment: Comment): string[][] {
   const chunks: string[][] = [];
   for (const raw of comment.value.replace(/^\*/u, "").split("\n")) {
-    const line = raw.replace(/^[\t ]*\*?[\t ]?/u, "").replace(/\r$/u, "");
+    const line = raw.replace(/^[\t ]*\*?/u, "").replace(/\r$/u, "");
     const last = chunks.at(-1);
     if (last === undefined || line.trimStart().startsWith("@")) chunks.push([line]);
     else last.push(line);

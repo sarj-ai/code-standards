@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_mirror_model import NoMirrorModel
@@ -22,10 +21,6 @@ class OtpChallenge(pydantic.BaseModel):
     masked_phone: str
     channel: Channel = Channel.SMS
 """
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoMirrorModel, analyze)
 
 
 def _project(root: Path, mirror: str, original: str = _OTP) -> list[tuple[str, int]]:

@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import enclosing_scope
 from sarj_python_lint.rules._async_lifecycle import AsyncApiProof
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -156,8 +157,7 @@ def _owner_name(node: ast.AST, context: PythonFileContext) -> str | None:
 def _stored_on_attribute(call: ast.Call, context: PythonFileContext) -> bool:
     if _owned_context(call, context):
         return True
-    function = _enclosing_function(call, context)
-    if function is None:
+    if (function := enclosing_scope(context.parents, call, (ast.FunctionDef, ast.AsyncFunctionDef))) is None:
         return False
     names = _local_names(call, context)
     return any(
@@ -165,17 +165,6 @@ def _stored_on_attribute(call: ast.Call, context: PythonFileContext) -> bool:
         for node in walk_ast(function)
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in names
     )
-
-
-def _enclosing_function(node: ast.AST, context: PythonFileContext) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
-    current = context.parents.get(node)
-    while current is not None:
-        match current:
-            case ast.FunctionDef() | ast.AsyncFunctionDef():
-                return current
-            case _:
-                current = context.parents.get(current)
-    return None
 
 
 def _owned_context(node: ast.AST, context: PythonFileContext) -> bool:

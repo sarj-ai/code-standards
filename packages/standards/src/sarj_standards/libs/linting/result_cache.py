@@ -269,8 +269,14 @@ def file_identity(path: Path) -> str:
     if not path.exists() and not path.is_symlink():
         return "missing"
     if path.is_symlink():
-        return f"symlink:{path.readlink()}"
+        return f"symlink:{path.readlink()}={_linked_content(path)}"
     return _file_digest(path)
+
+
+def _linked_content(link: Path) -> str:
+    if link.is_file():
+        return _file_digest(link)
+    return "directory" if link.is_dir() else "missing"
 
 
 def executable_identity(path: Path) -> str:

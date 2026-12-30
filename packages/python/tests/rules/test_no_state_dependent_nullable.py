@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentNullable
@@ -13,10 +12,6 @@ _TIED = (
     "class Call:\n    def __post_init__(self):\n"
     "        if (self.status is Status.QUEUED) != (self.phone is not None):\n            raise ValueError\n\n"
 )
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoStateDependentNullable, analyze)
 
 
 def _lines(root: Path, body: str, *, name: str = "app/store.py") -> list[int]:

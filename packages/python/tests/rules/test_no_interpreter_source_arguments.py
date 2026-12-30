@@ -3,7 +3,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 import sarj_python_lint._parallel as parallel_engine
@@ -89,10 +88,6 @@ def test_labeled_interpreter_source_arguments(case_id: str, source: str, expecte
     findings = NoInterpreterSourceArguments().check(Path("tools/check.py"), case.source)
     assert bool(findings) is (case.expected is ExpectedOutcome.MATCH), case.case_id
     assert len(findings) <= 1
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoInterpreterSourceArguments, analyze)
 
 
 def test_exact_suppression_and_error_level() -> None:

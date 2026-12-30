@@ -202,7 +202,7 @@ export default defineRule({
       return subtreeSome(node, (inner) =>
         inner.type === "NewExpression" ||
         inner.type === "TaggedTemplateExpression" ||
-        (inner.type === "CallExpression" && !isSchemaConstruction(inner)), true);
+        (inner.type === "CallExpression" && !isSchemaConstruction(inner)), "eager");
     }
 
     function isSharedEnumDomain(

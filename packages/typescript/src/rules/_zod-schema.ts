@@ -1,6 +1,6 @@
 /** @fileoverview _zod-schema — recognize local Zod constructors, schema chains and object fields. */
 
-import type { ESTree, Node, ObjectPropertyNode, SourceCode } from "../types.js";
+import type { ESTree, Identifier, Node, ObjectPropertyNode, SourceCode } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { stableValueBinding } from "../utils/stable-value-binding.js";
@@ -22,6 +22,40 @@ const SCHEMA_FACTORIES: ReadonlySet<string> = new Set([
   "xor",
   "coerce.bigint", "coerce.boolean", "coerce.date", "coerce.number", "coerce.string",
   "iso.date", "iso.datetime", "iso.duration", "iso.time",
+]);
+const NUMERIC_FACTORIES: ReadonlySet<string> = new Set([
+  "number",
+  "coerce.number",
+  "int",
+  "int32",
+  "uint32",
+  "float32",
+  "float64",
+]);
+const NUMERIC_REFINEMENTS: ReadonlySet<string> = new Set([
+  "int",
+  "min",
+  "max",
+  "gte",
+  "gt",
+  "lte",
+  "lt",
+  "positive",
+  "nonnegative",
+  "negative",
+  "nonpositive",
+  "finite",
+  "safe",
+  "multipleOf",
+  "optional",
+  "nullable",
+  "nullish",
+  "default",
+  "prefault",
+  "describe",
+  "meta",
+  "brand",
+  "readonly",
 ]);
 export const ZOD_PARSE_METHODS: ReadonlySet<string> = new Set([
   "parse", "parseAsync", "safeParse", "safeParseAsync", "spa",
@@ -169,4 +203,36 @@ export function unwrapZodFieldWrappers(input: Node, source: Readonly<SourceCode>
     if (inner === undefined || inner.type === "SpreadElement") return current;
     current = unwrapExpression(inner);
   }
+}
+
+const FROM_API = /FromApi(?![a-z])/u;
+
+/** The unquoted keys that we name and that hold a number in a `z.object({...})` or `.extend({...})` call. */
+export function* zodNumberKeys(call: ESTree.CallExpression, source: SourceCode): Generator<Identifier> {
+  const shape = zodObjectShape(call, source) ?? zodExtensionShape(call);
+  if (shape === null || readsFromApi(call)) return;
+  for (const member of shape.properties) {
+    if (member.type === "Property" && !member.computed && member.key.type === "Identifier" && isNumericSchema(member.value, source)) {
+      yield member.key;
+    }
+  }
+}
+
+/** Whether the schema is part of a constant such as `SettingsFromApiSchema`: the API it reads named the keys. */
+function readsFromApi(call: ESTree.CallExpression): boolean {
+  let node = parentOf(call);
+  while (node !== null && node.type !== "VariableDeclarator") node = parentOf(node);
+  return node?.id.type === "Identifier" && FROM_API.test(node.id.name);
+}
+
+function isNumericSchema(input: Node, sourceCode: SourceCode): boolean {
+  const node = unwrapZodFieldWrappers(input, sourceCode);
+  if (node.type !== "CallExpression") return false;
+  const factory = zodFactory(node.callee, sourceCode);
+  if (factory !== null && NUMERIC_FACTORIES.has(factory)) return true;
+  const callee = unwrapExpression(node.callee);
+  if (callee.type !== "MemberExpression") return false;
+  const method = getPropertyName(callee);
+  return method !== null && NUMERIC_REFINEMENTS.has(zodMethodName({ name: method, call: node }, sourceCode)) &&
+    isNumericSchema(callee.object, sourceCode);
 }

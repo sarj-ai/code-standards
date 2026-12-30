@@ -240,7 +240,7 @@ class TrailingValueNarration(Rule):
         return diags
 
 
-def _numeric_assignments(tree: ast.AST, *, node_index: NodeIndex | None = None) -> dict[int, frozenset[str]]:
+def _numeric_assignments(tree: ast.AST, *, node_index: NodeIndex | None) -> dict[int, frozenset[str]]:
     statements_per_line: dict[int, int] = {}
     candidates: dict[int, list[frozenset[str]]] = {}
     for statement in walk_ast(tree, index=node_index):

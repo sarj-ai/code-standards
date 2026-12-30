@@ -41,6 +41,7 @@ _PLUGIN_INDEXES = frozenset({"packages/typescript/src/index.ts", "packages/types
 _RULE_REGISTRATION_LINE = re.compile(
     r'import (?:\w+|\{ \w+ \}) from "\./(?:rules/)?[a-z0-9-]+\.js";|\s*"[a-z0-9-]+": \w+,'
 )
+_RULE_NAME_LINE = re.compile(r'^    (?:id|code)\b[^"\n]*"([^"\n]+)"$', re.MULTILINE)
 _PLUGIN_DOCS = "packages/typescript/src/docs/"
 _RESTAMPED_JSON_KEYS = MappingProxyType({_BASELINE: "provenance", _FORMATTED_CODE: "cliSha256"})
 _RESTAMPED_LINES = MappingProxyType(
@@ -86,6 +87,7 @@ class TestPlan(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
 
     full: bool
+    rule_local: bool = False
     reason: str
     changed_files: tuple[str, ...]
     tests: tuple[str, ...]
@@ -293,9 +295,10 @@ def select_tests(
         ):
             return TestPlan(
                 full=False,
-                reason="rule-local pull request; its language package job tests it and main pushes run wheel integration",
+                rule_local=True,
+                reason="rule-local pull request; tests that name a changed rule, main pushes run wheel integration",
                 changed_files=changed,
-                tests=(),
+                tests=tuple(str(path.relative_to(root / _PACKAGE)) for path in _rule_tests(root, changed, tests)),
                 total_files=len(tests),
             )
         selected = _focused_tests(root, comparison, tests, runner)
@@ -328,6 +331,20 @@ def _referencing_tests(root: Path, changed: Sequence[str], tests: Sequence[Path]
     paths = [Path(path) for path in changed if path.startswith(_GITHUB)]
     names = _callers(root, {path.name for path in paths} | {path.stem for path in paths if path.suffix == ".py"})
     return {path for path in tests if any(name in _text(path) for name in names)}
+
+
+def _rule_tests(root: Path, changed: Sequence[str], tests: Sequence[Path]) -> list[Path]:
+    names = {name for path in changed if "/src/" in path and "/rules/" in path for name in _rule_names(root / path)}
+    if not names:
+        return []
+    named = re.compile(rf"(?<![\w-])(?:{'|'.join(map(re.escape, sorted(names)))})(?![\w-])")
+    return [path for path in tests if named.search(_text(path))]
+
+
+def _rule_names(path: Path) -> Sequence[str]:
+    if path.suffix == ".ts":
+        return (f"@sarj/{path.stem}",)
+    return _RULE_NAME_LINE.findall(_text(path)) if path.is_file() else ()
 
 
 def _callers(root: Path, names: set[str]) -> set[str]:

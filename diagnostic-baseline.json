@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.886.0",
+    "bundleVersion": "9.1019.0",
     "consumerBaseSha": "ad3cb39eeebc7040a3ec7e1227a72df7fe2ae5d2",
-    "catalogDigest": "c7c626ae6c46c4d761956e2bd526d91c60de6c063eed035404c4153cc4f323b1"
+    "catalogDigest": "33a92d985e1c281f8a67b144f93245501f65dbca7560a5e969f63f0600f948cc"
   },
   "diagnostics": [
     {
@@ -12856,7 +12856,7 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-digest-field-type",
       "path": "packages/standards/src/sarj_standards/libs/release/reviewed_analysis.py",
-      "count": 3
+      "count": 1
     },
     {
       "fingerprint": "380b4a0361df8361ee28f377e066d443205ea49ea833cc711356aa5097fa4142",
@@ -19415,20 +19415,6 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-walrus-awaited-none-guard",
       "path": "packages/standards/tests/test_native_attestation_memo.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "0632d058e02ce2493e195104abc014df53e411e00d9e2d551ee7db6cb5b600a0",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/linting/native_byte_process.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "0aa6198cea944cd1d02f9a6352e0ab3b1be6aceffc2cfafbf519934be05ddc36",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/repository/python_rule_descriptors.py",
       "count": 1
     },
     {

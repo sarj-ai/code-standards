@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_configured_cloud_scope import PreferConfiguredCloudScope
 
@@ -11,10 +9,6 @@ from sarj_python_lint.rules.prefer_configured_cloud_scope import PreferConfigure
 P = Path("app/publish.py")
 ACCOUNT = "0123456789abcdef0123456789abcdef"
 URL = f"https://api.cloudflare.com/client/v4/accounts/{ACCOUNT}/workers/scripts"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferConfiguredCloudScope, analyze)
 
 
 @pytest.mark.parametrize(

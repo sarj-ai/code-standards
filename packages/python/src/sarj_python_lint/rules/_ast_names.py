@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
 
 class ParameterDefault(NamedTuple):
@@ -91,6 +91,12 @@ def assignment_names(node: ast.AST) -> set[str]:
             return assignment_names(value)
         case _:
             return set()
+
+
+def assigned_names(nodes: Iterable[ast.AST]) -> Iterator[str]:
+    for node in nodes:
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            yield node.id
 
 
 def assigned_values(statements: Sequence[ast.stmt]) -> Iterator[tuple[ast.expr, ast.expr]]:

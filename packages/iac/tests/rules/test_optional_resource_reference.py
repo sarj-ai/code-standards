@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
@@ -14,10 +13,6 @@ def _messages(tmp_path: Path, declaration: str, value: str) -> list[str]:
     (tmp_path / "main.tf").write_text(declaration)
     (tmp_path / "outputs.tf").write_text(f'output "bucket" {{\n  value = {value}\n}}\n')
     return [diagnostic.message for diagnostic in analyze([OptionalResourceReference.id], sorted(tmp_path.iterdir()))]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(OptionalResourceReference, analyze)
 
 
 @pytest.mark.parametrize(

@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 
 import pytest
+from sarj_iac_lint.terraform import terraform_blocks
 
 from sarj_standards.cli.main import main
 from sarj_standards.libs.adoption import manifest, transaction
@@ -156,24 +157,66 @@ def test_a_failed_second_write_rolls_back_the_first_file(tmp_path: Path, monkeyp
     assert (fixture.source.read_bytes(), fixture.target.read_bytes()) == original
 
 
+def test_the_staged_cli_says_why_a_declaration_stays(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    fixture = _repository(tmp_path)
+    _git(tmp_path, "commit", "--quiet", "-m", "both files")
+    fixture.source.write_text(fixture.source.read_text() + '\nvariable "zone" { type = string }\n')
+    _git(tmp_path, "add", ".")
+    before = fixture.source.read_bytes()
+
+    main(["--root", str(tmp_path), "check", "--staged", "--fix", "--trust-repository-code"])
+
+    assert (
+        "not moved (SARJ224): service.tf: variable zone: variables.tf is not among the files to fix"
+        in capsys.readouterr().err
+    )
+    assert fixture.source.read_bytes() == before
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_a_contracted_validation_moves_and_keeps_its_contract(tmp_path: Path, *, staged: bool) -> None:
+    fixture = _repository(tmp_path)
+    guard = 'variable "value" {\n  type = string\n  validation {\n    condition     = var.value != ""\n    error_message = "Required."\n  }\n}\n'
+    guarded = tmp_path / "guarded.tf"
+    guarded.write_text(guard)
+    _guard_contract(tmp_path, "guarded.tf")
+    files = (str(guarded), str(fixture.target))
+
+    plan = autofix.apply_native_fixes(tmp_path, files, staged=staged)
+
+    assert plan.kept_declarations == ()
+    assert not guarded.read_text()
+    assert fixture.target.read_text().endswith(f"\n\n{guard}")
+    _git(tmp_path, "add", ".")
+    contracts = CoreIAC(tmp_path, staged=staged).prepare()
+    moved = terraform_blocks(fixture.target, fixture.target.read_text())[-1]
+    assert contracts is not None
+    assert contracts.accepts(fixture.target, moved, moved.blocks[0])
+    assert autofix.fix_paths(tmp_path, files, staged=staged) == ()
+
+
+def _guard_contract(root: Path, *paths: str) -> None:
+    adopted = manifest.Manifest(manifest.adopted_version(), (), ".", ".")
+    (root / manifest.MANIFEST_NAME).write_text(adopted.render())
+    _git(root, "add", ".")
+    _git(root, "commit", "--quiet", "-m", "guard baseline")
+    revision = _git(root, "rev-parse", "HEAD").decode().strip()
+    content = CoreIAC(root).initialize(paths, original_revision=revision)
+    (root / ".sarj-terraform-guards.json").write_text(content)
+    (root / manifest.MANIFEST_NAME).write_text(
+        replace(adopted, terraform_guard_contracts=".sarj-terraform-guards.json").render()
+    )
+    _git(root, "add", ".")
+    _git(root, "commit", "--quiet", "-m", "existing guard contract")
+
+
 def test_existing_immutable_guard_contracts_refuse_redundant_validation_deletion(tmp_path: Path) -> None:
     _repository(tmp_path)
     guarded = tmp_path / "guarded.tf"
     guarded.write_text(
         'variable "value" {\n type = string\n nullable = false\n validation {\n condition = var.value != null\n error_message = "Preserve the existing contract."\n }\n}\n'
     )
-    adopted = manifest.Manifest(manifest.adopted_version(), (), ".", ".")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render())
-    _git(tmp_path, "add", ".")
-    _git(tmp_path, "commit", "--quiet", "-m", "guard baseline")
-    revision = _git(tmp_path, "rev-parse", "HEAD").decode().strip()
-    content = CoreIAC(tmp_path).initialize(("guarded.tf",), original_revision=revision)
-    (tmp_path / ".sarj-terraform-guards.json").write_text(content)
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        replace(adopted, terraform_guard_contracts=".sarj-terraform-guards.json").render()
-    )
-    _git(tmp_path, "add", ".")
-    _git(tmp_path, "commit", "--quiet", "-m", "existing guard contract")
+    _guard_contract(tmp_path, "guarded.tf")
     original = guarded.read_bytes()
 
     assert autofix.fix_paths(tmp_path, (str(guarded),), staged=True) == ()

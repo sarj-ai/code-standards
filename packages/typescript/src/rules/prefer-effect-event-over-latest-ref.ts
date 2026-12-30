@@ -106,7 +106,7 @@ export default defineRule({
       const definition = variable?.defs[0];
       if (variable === null || variable.defs.length !== 1 || definition?.node.type !== "VariableDeclarator" || sourceCode.getScope(definition.node).variableScope !== mirror.owner) return false;
       const init = definition.node.init;
-      if (init === null || init === undefined) return false;
+      if (init == null) return false;
       const call = unwrapExpression(init);
       if (call.type !== "CallExpression" || !isImportedCall(sourceCode, call, REF_HOOKS, REACT_MODULES)) return false;
       const declared = definition.node.id;

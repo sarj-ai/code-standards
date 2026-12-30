@@ -155,7 +155,7 @@ def test_native_repository_gate_keeps_new_review_rules_nonblocking(
     assert shell_checks.check(tmp_path, tool="shellcheck") == status
     output = capsys.readouterr().out
     assert ".github/scripts/job.sh:" in output
-    assert rule in output
+    assert f"{'error' if status else 'warning'} {rule}" in output
 
 
 @pytest.mark.parametrize(
@@ -263,6 +263,24 @@ def test_single_quoted_command_on_the_line_after_an_option_is_reported(tmp_path:
         pytest.param("printf '%s\\n' '#!/bin/sh' >tick; echo '$HOME'", True, id="next-command"),
         pytest.param("printf '%s\\n' '#!/bin/sh'\n'$HOME/bin/tick' now", True, id="next-line"),
         pytest.param("grep -q '#!/bin/sh' '$HOME/tick'", True, id="shebang-search"),
+        pytest.param("grep printf '%s' '#!/bin/sh' '$HOME/tick'", True, id="printf-argument"),
+        pytest.param("command grep -F printf '%s' '#!/bin/sh' '$HOME/tick'", True, id="wrapped-search"),
+        pytest.param("grep \\\n  printf '%s' '#!/bin/sh' '$HOME/tick'", True, id="continued-argument"),
+        pytest.param("# printf '%s' '#!/bin/sh' \\\n'$HOME/tick'", True, id="comment-before-command"),
+        pytest.param("true && command printf '%s\\n' '#!/bin/sh' 'echo $1' >tick", False, id="command-printf"),
+        pytest.param("builtin printf '%s\\n' '#!/bin/sh' 'echo $1' >tick", False, id="builtin-printf"),
+        pytest.param("builtin -- printf '%s\\n' '#!/bin/sh' 'echo $1' >tick", False, id="builtin-end-options"),
+        pytest.param("'command' printf '%s\\n' '#!/bin/sh' 'echo $1' >tick", False, id="quoted-command"),
+        pytest.param("env '-i' printf '%s\\n' '#!/bin/sh' 'echo $1' >tick", False, id="quoted-option"),
+        pytest.param("/bin/busybox printf '%s\\n' '#!/bin/sh' 'echo $1' >tick", False, id="busybox-applet"),
+        pytest.param("nice -n 5 printf '%s\\n' '#!/bin/sh' 'echo $1' >tick", False, id="nice-printf"),
+        pytest.param("/bin/fgrep printf '%s' '#!/bin/sh' '$HOME/tick'", True, id="fgrep-argument"),
+        pytest.param("env LC_ALL=\"C\" printf '%s\\n' '#!/bin/sh' 'echo $1' >tick", False, id="env-printf"),
+        pytest.param(
+            "env TOOL=$(which grep 2>/dev/null) printf '%s\\n' '#!/bin/sh' 'echo $1' >tick",
+            False,
+            id="grep-in-env-value",
+        ),
         pytest.param("my-printf '%s\\n' '#!/bin/sh' '$HOME/tick'", True, id="longer-command-name"),
     ],
 )

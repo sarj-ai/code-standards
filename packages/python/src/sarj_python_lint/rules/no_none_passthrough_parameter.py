@@ -14,12 +14,14 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import has_own_yield, walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
+from sarj_python_lint.rules._runtime_names import RuntimeNames
+from sarj_python_lint.rules._suite_flow import previous_statements
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -99,8 +101,9 @@ class NoNonePassthroughParameter(Rule):
         ),
         remediation=(
             "Type the parameter as `X`, drop the guard, and let the caller skip the call when it has no value "
-            "(`if config is not None: keep_stored_use_cases(config, stored)`). Preserve the evaluation order "
-            "of arguments when moving the guard."
+            "(`if config is not None: keep_stored_use_cases(config, stored)`). For `if not p: return`, move "
+            "the full truthiness check to the caller (`if p: ...`) so other falsy values still skip the call. "
+            "Preserve the evaluation order of arguments when moving the guard."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
@@ -108,7 +111,12 @@ class NoNonePassthroughParameter(Rule):
             (
                 "Reports an `if p is None:` or `if not p:` statement among a function's first three statements "
                 "(after a docstring) whose only body is a bare `return` or `return None` and that has no else, "
-                "where `p` is a parameter annotated `X | None`, `None | X` or `Optional[X]`."
+                "where `p` is a parameter annotated `X | None`, `None | X` or `Optional[X]`. Only declarations, "
+                "`pass` and simple local literal initializations may precede the guard."
+            ),
+            (
+                "Generators can represent absence as an empty sequence. They are skipped, as are explicit "
+                "overrides and overloaded implementations identified by `typing` or `typing_extensions` decorators."
             ),
             (
                 "A guard that returns any other value is skipped: mapping absence to a default, an empty "
@@ -196,6 +204,8 @@ class NoNonePassthroughParameter(Rule):
             if not _is_validator(function)
             for guard in _passthrough_guards(function)
             if not context.suppressions.is_suppressed(guard.statement.lineno, self.code)
+            and not has_own_yield(function)
+            and not _has_signature_contract(context, function)
         ]
 
 
@@ -205,6 +215,28 @@ def _production(path: Path, source: str) -> bool:
 
 def _is_validator(function: _Function) -> bool:
     return any(_decorator_name(decorator) in _VALIDATOR_DECORATORS for decorator in function.decorator_list)
+
+
+def _has_signature_contract(context: PythonFileContext, function: _Function) -> bool:
+    if "overload" not in context.symbol_source and (
+        not function.decorator_list or "override" not in context.symbol_source
+    ):
+        return False
+    names = RuntimeNames(context)
+    if any(
+        names.imported_qualified(decorator) in {"typing.override", "typing_extensions.override"}
+        for decorator in function.decorator_list
+    ):
+        return True
+    if "overload" not in context.symbol_source:
+        return False
+    for sibling in reversed(previous_statements(function, context.parents[function])):
+        if isinstance(sibling, ast.FunctionDef | ast.AsyncFunctionDef) and sibling.name == function.name:
+            return any(
+                names.imported_qualified(decorator) in {"typing.overload", "typing_extensions.overload"}
+                for decorator in sibling.decorator_list
+            )
+    return False
 
 
 def _decorator_name(decorator: ast.expr) -> str | None:
@@ -233,10 +265,29 @@ def _passthrough_guards(function: _Function) -> Iterator[_Guard]:
         match statement:
             case ast.If(test=test, body=[ast.Return(value=None | ast.Constant(value=None))], orelse=[]):
                 name = _none_tested(test)
-                if name in optional:
+                if name in optional and _safe_prefix(body[:index], name):
                     yield _Guard(statement, name, optional[name], leads_body=index == 0 and len(body) > 1)
             case _:
                 pass
+
+
+def _safe_prefix(prefix: Sequence[ast.stmt], parameter: str) -> bool:
+    external: set[str] = set()
+    for statement in prefix:
+        match statement:
+            case ast.Global(names=names) | ast.Nonlocal(names=names):
+                external.update(names)
+            case ast.Pass():
+                continue
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=value)
+            ):
+                if name == parameter or name in external or not isinstance(value, ast.Constant | None):
+                    return False
+            case _:
+                return False
+    return True
 
 
 def _none_tested(test: ast.expr) -> str | None:

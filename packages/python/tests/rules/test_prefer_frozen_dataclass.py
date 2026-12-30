@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.autofix import fix_source
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.prefer_frozen_dataclass import PreferFrozenDataclass
 
 
@@ -25,10 +26,6 @@ _PUBLIC = _PRIVATE.replace("_Record", "Record").replace("@dataclass", "@dataclas
 def module(tmp_path: Path) -> Path:
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.1.0'\n", encoding="utf-8")
     return tmp_path / "records.py"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferFrozenDataclass, analyze)
 
 
 def test_reports_playback_binding(module: Path) -> None:
@@ -130,9 +127,13 @@ def test_skips_tests(module: Path) -> None:
     ("options", "fixed_options"),
     [("eq=False", "frozen=True, eq=False"), ("eq=False, frozen=False", "eq=False, frozen=True")],
 )
-def test_fixes_private_records_with_a_stable_hash(module: Path, options: str, fixed_options: str) -> None:
+def test_suggests_freezing_private_records_with_a_stable_hash(module: Path, options: str, fixed_options: str) -> None:
     source = _PRIVATE.replace("@dataclass", f"@dataclass({options})")
-    fixed = fix_source(module, source, rule_ids=[_RULE])
+    module.write_text(source, encoding="utf-8")
+    ((fix,),) = (finding.fixes for finding in analyze([_RULE], [module]))
+    assert fix.safety is AutofixPolicy.SUGGESTION
+    assert fix_source(module, source, rule_ids=[_RULE]) == source
+    fixed = apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE)])
     assert fixed == source.replace(options, fixed_options)
     module.write_text(fixed, encoding="utf-8")
     assert analyze([_RULE], [module]) == []

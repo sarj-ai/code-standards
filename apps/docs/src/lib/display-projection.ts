@@ -1,6 +1,7 @@
 import { hash } from "node:crypto";
 
 import type { Rule } from "./catalog-validation.ts";
+import type { CliReference } from "./cli.ts";
 
 type ProjectedRules = Readonly<Partial<Record<string, { readonly sourceSha256: string }>>>;
 
@@ -10,6 +11,25 @@ export function sha256(source: string): string {
 
 export function ruleSha256(rule: Rule): string {
   return sha256(JSON.stringify(rule));
+}
+
+export function cliSha256(cli: CliReference): string {
+  return sha256(
+    JSON.stringify({
+      schemaVersion: cli.schemaVersion,
+      program: cli.program,
+      epilog: cli.epilog,
+      globalOptions: cli.globalOptions,
+      commands: cli.commands,
+      launcher: cli.launcher,
+    }),
+  );
+}
+
+export function assertCliCurrent(cli: CliReference, projectedSha256: string): void {
+  if (projectedSha256 !== cliSha256(cli)) {
+    throw new Error("Formatted code projection is stale for the CLI reference.");
+  }
 }
 
 export function assertRulesCurrent(rules: readonly Rule[], projected: ProjectedRules): void {

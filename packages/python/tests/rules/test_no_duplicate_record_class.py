@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_duplicate_record_class import NoDuplicateRecordClass
@@ -47,10 +46,6 @@ _IMPORTED = (
     "from app.auth_routes import _RedactedIssue as RedactedIssue\n\n\ndef issues() -> list[RedactedIssue]:\n"
     "    return []\n"
 )
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDuplicateRecordClass, analyze)
 
 
 def _project(root: Path, copy: str, original: str = _ORIGINAL) -> list[str]:
@@ -378,3 +373,37 @@ def test_skips_sources_a_copy_cannot_import(tmp_path: Path, files: dict[str, str
         paths.append(tmp_path / name)
     found = analyze([NoDuplicateRecordClass.id], paths)
     assert sorted(item.path.relative_to(tmp_path).as_posix() for item in found) == expected
+
+
+@pytest.mark.parametrize(
+    ("dependencies", "leads", "expected"),
+    [
+        ({}, {}, []),
+        ({"worker": ["api"]}, {}, ["worker/worker/issues.py"]),
+        ({"api": ["worker"]}, {}, ["worker/worker/issues.py"]),
+        ({"api": ["shared"], "worker": ["shared"]}, {}, ["worker/worker/issues.py"]),
+        ({}, {"worker": "import api.settings\n"}, ["worker/worker/issues.py"]),
+        ({}, {"api": "import worker.settings\n"}, ["worker/worker/issues.py"]),
+    ],
+    ids=["unlinked", "depends", "depended-on", "shared-dependency", "copy-imports", "original-imports"],
+)
+def test_keeps_copies_in_unlinked_packages(
+    tmp_path: Path, dependencies: dict[str, list[str]], leads: dict[str, str], expected: list[str]
+) -> None:
+    (tmp_path / ".git").mkdir()
+    paths: list[Path] = []
+    for name in ("api", "worker", "shared"):
+        package = tmp_path / name / name
+        package.mkdir(parents=True)
+        (tmp_path / name / "pyproject.toml").write_text(
+            f"[project]\nname = '{name}'\nversion = '0.1.0'\ndependencies = {dependencies.get(name, [])}\n",
+            encoding="utf-8",
+        )
+        (package / "__init__.py").write_text("", encoding="utf-8")
+        (package / "settings.py").write_text("LIMIT = 1\n", encoding="utf-8")
+        paths.append(package / "settings.py")
+    for name in ("api", "worker"):
+        paths.append(tmp_path / name / name / "issues.py")
+        paths[-1].write_text(leads.get(name, "") + _ORIGINAL, encoding="utf-8")
+    found = analyze([NoDuplicateRecordClass.id], paths)
+    assert [item.path.relative_to(tmp_path).as_posix() for item in found] == expected

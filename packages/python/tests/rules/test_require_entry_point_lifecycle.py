@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.require_entry_point_lifecycle import RequireEntryPointLifecycle
 
@@ -12,10 +10,6 @@ _GUARD = 'if __name__ == "__main__":\n    run()\n'
 _PERMANENT = '__permanent__ = "Operators inspect the archive on demand."\n'
 _RETIRE = '__retire_by__ = "2099-12-31"\n'
 _REMOVE = '__remove_when__ = "Delete after the archive backfill finishes."\n'
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireEntryPointLifecycle, analyze)
 
 
 def test_reports_error_at_module_guard_without_an_autofix() -> None:
@@ -82,6 +76,46 @@ def test_checks_the_named_caller(tmp_path: Path, caller: str, caller_source: str
         caller_path.parent.mkdir(parents=True, exist_ok=True)
         caller_path.write_text(caller_source, encoding="utf-8")
     assert (RequireEntryPointLifecycle().check(path, source) == []) is is_valid
+
+
+@pytest.mark.parametrize(
+    ("caller_source", "is_valid"),
+    [
+        ("from tools.jobs import seed\n", True),
+        ("def start():\n    from tools.jobs import other, seed as job\n", True),
+        ("from . import seed\n", True),
+        ("from .seed import PATH\n", True),
+        ("from ..jobs import seed\n", True),
+        ("from seed import run\n", True),
+        ("import seed\n", True),
+        ("import other.seed\n", False),
+        ("from tools.other import seed\n", False),
+        ("from jobs import seed\n", False),
+        ("from .other import seed\n", False),
+        ("from .. import seed\n", False),
+        ("from ......... import seed\n" + "from " + "." * 99 + " import seed\n", False),
+        ("from tools.jobs import other as seed\n", False),
+        ("# from tools.jobs import seed\n", False),
+        ("from tools.jobs import seed\nif [\n", False),
+    ],
+)
+def test_python_caller_can_import_the_entry_point(tmp_path: Path, caller_source: str, is_valid: bool) -> None:
+    (tmp_path / ".git").mkdir()
+    caller = tmp_path / "tools/jobs/start.py"
+    caller.parent.mkdir(parents=True)
+    caller.write_text(caller_source, encoding="utf-8")
+    source = '__run_by__ = "tools/jobs/start.py"\n' + _GUARD
+    assert (RequireEntryPointLifecycle().check(caller.with_name("seed.py"), source) == []) is is_valid
+
+
+def test_import_resolves_below_a_nested_src_layout(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    project = tmp_path / "services/api"
+    entry = project / "src/app/seed.py"
+    entry.parent.mkdir(parents=True)
+    (project / "pyproject.toml").write_text("", encoding="utf-8")
+    (project / "start.py").write_text("from app import seed\n", encoding="utf-8")
+    assert RequireEntryPointLifecycle().check(entry, '__run_by__ = "services/api/start.py"\n' + _GUARD) == []
 
 
 def test_caller_symlink_cannot_leave_checkout(tmp_path: Path) -> None:

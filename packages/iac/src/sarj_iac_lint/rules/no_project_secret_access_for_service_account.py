@@ -41,7 +41,8 @@ class NoProjectSecretAccessForServiceAccount(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only google_project_iam_member and google_project_iam_binding resources in .tf files are checked.",
-            "Roles must resolve to static strings or literal for_each role sets through same-file locals and joins; members must directly declare `serviceAccount:` strings or templates, or read a service account's `member`, individually or in a list, including up to 32 nested `toset` and `tolist` conversions.",
+            "Roles can be static strings or literal for_each role sets through same-file locals and joins. Members must directly declare `serviceAccount:` strings or templates, or read a service account's `member`, individually or in a list, including up to 32 nested `toset` and `tolist` conversions.",
+            "For `role = local.roles[count.index]`, `count = length(local.roles)` must use the same local. It must resolve through unique same-file declarations to a tuple of literal strings.",
             "For dynamic conditions comparing a literal role against the grant's role-set iterator, literal empty or singleton tuple branches determine which roles receive a condition. IAM condition expressions are outside the scope of this check.",
             "Human users and groups are not reported, and access inherited from folders or organizations is not inferred.",
         ),
@@ -66,8 +67,9 @@ class NoProjectSecretAccessForServiceAccount(Rule):
                     ExampleOutcome.MATCH,
                     (
                         'resource "google_project_iam_member" "api" {\n'
-                        '  role   = "roles/secretmanager.secretAccessor"\n'
-                        '  member = "serviceAccount:${google_service_account.api.email}"\n'
+                        "  project = google_secret_manager_secret.api_key.project\n"
+                        '  role    = "roles/secretmanager.secretAccessor"\n'
+                        "  member  = google_service_account.api.member\n"
                         "}\n"
                     ),
                     1,
@@ -78,8 +80,9 @@ class NoProjectSecretAccessForServiceAccount(Rule):
                     ExampleOutcome.MATCH,
                     (
                         'resource "google_project_iam_member" "api" {\n'
-                        '  role = join("", ["roles/secret", "manager.secretAccessor"])\n'
-                        '  member = "serviceAccount:worker@example.com"\n}\n'
+                        "  project = var.project\n"
+                        '  role    = join("", ["roles/secret", "manager.secretAccessor"])\n'
+                        '  member  = "serviceAccount:worker@example.com"\n}\n'
                     ),
                     1,
                 ),
@@ -89,8 +92,9 @@ class NoProjectSecretAccessForServiceAccount(Rule):
                     ExampleOutcome.NO_MATCH,
                     (
                         'resource "google_project_iam_member" "api" {\n'
-                        '  role = join("", ["roles/secret", "manager.secretAccessor"])\n'
-                        '  member = replace("serviceAccount:eng@example.com", "serviceAccount:", "group:")\n}\n'
+                        "  project = var.project\n"
+                        '  role    = join("", ["roles/secret", "manager.secretAccessor"])\n'
+                        '  member  = replace("serviceAccount:eng@example.com", "serviceAccount:", "group:")\n}\n'
                     ),
                     0,
                 ),
@@ -102,7 +106,7 @@ class NoProjectSecretAccessForServiceAccount(Rule):
                         'resource "google_secret_manager_secret_iam_member" "api" {\n'
                         "  secret_id = google_secret_manager_secret.api_key.id\n"
                         '  role      = "roles/secretmanager.secretAccessor"\n'
-                        '  member    = "serviceAccount:${google_service_account.api.email}"\n'
+                        "  member    = google_service_account.api.member\n"
                         "}\n"
                     ),
                     0,

@@ -3,10 +3,10 @@
 import type { FixFn as ReportFix } from "@oxlint/plugins";
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 import { zodFactory, zodSchemaChain, type ZodMethod, type ZodSchemaChain } from "./_zod-schema.js";
 
@@ -42,6 +42,17 @@ const STRING_FORMAT_TARGETS: ReadonlyMap<string, string> = new Map([
   ["duration", "iso.duration"],
 ]);
 
+const FORMAT_OPTIONS: ReadonlySet<string> = new Set([
+  "alg", "hostname", "local", "normalize", "offset", "precision", "protocol",
+]);
+
+/** Methods that hand the same string schema on, so a later format call still needs a `ZodString`. */
+const STRING_SCHEMA_METHODS: ReadonlySet<string> = new Set([
+  "brand", "check", "clone", "describe", "endsWith", "includes", "length", "lowercase", "max", "meta", "min", "nonempty",
+  "normalize", "refine", "regex", "register", "startsWith", "superRefine", "toLowerCase", "toUpperCase", "trim", "uppercase",
+]);
+
+const ZOD_V3_MODULE = "zod/v3";
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const NONEMPTY_FACTORIES: ReadonlySet<string> = new Set(["array", "string"]);
 const OBJECT_METHOD_REPLACEMENTS: ReadonlyMap<string, string> = new Map([
@@ -82,9 +93,8 @@ export default defineRule({
         return !isTestFile(file) && !isGeneratedFile(file, context.sourceCode.text);
       },
       ImportDeclaration(node: Node) {
-        if (node.type === "ImportDeclaration" && node.importKind !== "type" && isZodModule(node.source.value)) {
-          hasZodImport = true;
-        }
+        if (node.type !== "ImportDeclaration" || node.importKind === "type") return;
+        if (isZodModule(node.source.value) && node.source.value !== ZOD_V3_MODULE) hasZodImport = true;
       },
       CallExpression(node: Node) {
         if (!hasZodImport || node.type !== "CallExpression") return;
@@ -116,15 +126,26 @@ function inspectZodCall(
 ): void {
   const factory = zodFactory(call.callee, source);
   if (factory !== null) {
+    if (isZodV3Factory(call, source)) return;
     reportErrorMapOption(call, reportedNodes, emit);
     return;
   }
   const chain = zodSchemaChain(call, source);
-  if (chain === null || chain.methods.length === 0) return;
+  if (chain === null || chain.methods.length === 0 || isZodV3Factory(chain.base, source)) return;
   const lastMethod = chain.methods.at(-1);
   if (lastMethod === undefined || lastMethod.call !== call) return;
   reportErrorMapOption(call, reportedNodes, emit);
   reportDeprecatedMethod(chain, lastMethod, source, reportedNodes, emit);
+}
+
+/** Whether the factory's own binding comes from `zod/v3`, which has none of the v4 replacements. */
+function isZodV3Factory(call: ESTree.CallExpression, source: Readonly<SourceCode>): boolean {
+  let root = unwrapExpression(call.callee);
+  while (root.type === "MemberExpression") root = unwrapExpression(root.object);
+  if (root.type !== "Identifier") return false;
+  const definition = findVariable(source.getScope(root), root.name)?.defs[0]?.node;
+  const declaration = definition === undefined ? null : parentOf(definition);
+  return declaration?.type === "ImportDeclaration" && declaration.source.value === ZOD_V3_MODULE;
 }
 
 function reportDeprecatedMethod(
@@ -177,7 +198,7 @@ function reportDeprecatedMethod(
   }
   if (NONEMPTY_FACTORIES.has(chain.factory) && method.name === "nonempty") {
     reportedNodes.add(method.call);
-    const fix = fixStringNonempty(chain, method.call, source);
+    const fix = fixNonempty(method.call, source);
     emit(withFix({ node: method.call, messageId: "deprecatedNonempty" }, fix));
   }
 }
@@ -205,7 +226,51 @@ function fixDirectFactoryReplacement(
     const numericBase = source.getText(chain.base);
     return (fixer) => fixer.replaceText(call, `${numericBase}.check(${nativeCall})`);
   }
+  // A format schema reports its own message for a missing value, and is not a `ZodString`.
+  if (!call.arguments.every(isFormatOption) || needsStringSchema(call, source)) return undefined;
   return (fixer) => fixer.replaceText(call, nativeCall);
+}
+
+function isFormatOption(argument: Node): boolean {
+  const options = unwrapExpression(argument);
+  return options.type === "ObjectExpression" && options.properties.every((property) =>
+    property.type === "Property" && FORMAT_OPTIONS.has(getPropertyName(property) ?? ""));
+}
+
+function needsStringSchema(schema: Node, source: SourceCode, seen: Set<Node> = new Set()): boolean {
+  if (seen.has(schema)) return false;
+  seen.add(schema);
+  let current: Node = schema;
+  let parent = parentOf(current);
+  while (parent !== null && unwrapExpression(parent) === unwrapExpression(current)) {
+    if (parent.type === "TSSatisfiesExpression" || parent.type === "TSAsExpression") return true;
+    current = parent;
+    parent = parentOf(current);
+  }
+  switch (parent?.type) {
+    case "MemberExpression": {
+      const name = parent.property.type === "Identifier" ? parent.property.name : null;
+      if (parent.computed || name === null || STRING_FORMAT_TARGETS.has(name)) return true;
+      const next = parentOf(parent);
+      return next?.type === "CallExpression" && next.callee === parent && STRING_SCHEMA_METHODS.has(name) &&
+        needsStringSchema(next, source, seen);
+    }
+    case "VariableDeclarator":
+      if (parent.id.type !== "Identifier" || parent.id.typeAnnotation != null) return true;
+      return findVariable(source.getScope(parent), parent.id.name)?.references.some((reference) => {
+        const use = parentOf(reference.identifier);
+        return reference.init !== true && (use?.type === "MemberExpression" || use?.type === "CallExpression") &&
+          needsStringSchema(reference.identifier, source, seen);
+      }) ?? false;
+    case "ReturnStatement":
+      return true;
+    case "ArrowFunctionExpression":
+      return parent.returnType != null;
+    case "CallExpression":
+      return parent.callee.type !== "MemberExpression";
+    default:
+      return false;
+  }
 }
 
 function fixObjectModeModifier(
@@ -223,8 +288,12 @@ function fixObjectModeModifier(
     return undefined;
   }
   const member = zodNamespaceMember(chain.base);
+  const callee = unwrapExpression(method.call.callee);
   if (
     member === null ||
+    callee.type !== "MemberExpression" ||
+    source.getTokenAfter(chain.base)?.value !== "." ||
+    source.getTokenAfter(callee.property)?.value !== "(" ||
     source.getCommentsInside(method.call).length !== source.getCommentsInside(chain.base).length
   ) {
     return undefined;
@@ -235,13 +304,11 @@ function fixObjectModeModifier(
   ];
 }
 
-function fixStringNonempty(
-  chain: ZodSchemaChain,
+function fixNonempty(
   call: ESTree.CallExpression,
   source: Readonly<SourceCode>,
 ): ReportFix | undefined {
   if (
-    chain.factory !== "string" ||
     call.arguments.length > 1 ||
     call.arguments[0]?.type === "SpreadElement"
   ) {
@@ -252,6 +319,7 @@ function fixStringNonempty(
     callee.type !== "MemberExpression" ||
     callee.computed ||
     callee.optional ||
+    source.getTokenAfter(callee.property)?.value !== "(" ||
     source.getCommentsInside(call).length !== source.getCommentsInside(callee.object).length
   ) {
     return undefined;

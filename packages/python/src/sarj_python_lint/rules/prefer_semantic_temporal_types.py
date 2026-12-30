@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, final, override
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
+    DiagnosticSeverity,
     ExampleOutcome,
     ProjectRule,
     RuleCategory,
@@ -14,10 +15,13 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, bit_or_members
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
+from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._scalar_aliases import scalar_members
+from sarj_python_lint.rules._unnamed_time_units import unnamed_time_units
 from sarj_python_lint.rules._value_models import value_model
 
 
@@ -29,12 +33,23 @@ if TYPE_CHECKING:
 _UNITS = frozenset({"ms", "milliseconds", "us", "microseconds", "s", "seconds", "minutes", "hours"})
 _INSTANTS = frozenset({"created", "updated", "expires", "expired", "deleted", "received", "sent", "timestamp"})
 _DURATIONS = frozenset({"ttl", "duration", "timeout", "elapsed", "delay", "interval", "latency"})
+_AMOUNT_NAMES = frozenset(f"{role}_{unit}" for role in ("received", "sent") for unit in ("seconds", "minutes", "hours"))
+_OFFSET_NAMES = frozenset({"timestamp_ms", "timestamp_milliseconds"})
 _NUMERIC_TYPES = frozenset({"int", "float"})
+_PYDANTIC_NUMBERS = frozenset(
+    f"{bound}{number}"
+    for bound in ("Finite", "Negative", "NonNegative", "NonPositive", "Positive", "Strict")
+    for number in ("Float", "Int")
+)
+_PYDANTIC_SOURCES = frozenset({"pydantic", "pydantic.types"})
+_TIMEDELTA_SOURCES = frozenset({"datetime"})
 _CLI_PROVIDERS = ("typer.", "click.")
 _STRING_TYPE = frozenset({"str"})
 _STRING_INSTANT_SUFFIXES = ("_at", "_timestamp")
 _HEADER = "from pydantic import BaseModel\nclass CacheEntry(BaseModel):\n"
-_SUMMARY = "Use semantic types for temporal fields and function boundaries."
+_SUMMARY = (
+    "Use semantic types for temporal fields and function boundaries, and name the unit of a numeric time constant."
+)
 
 
 @final
@@ -44,14 +59,18 @@ class PreferSemanticTemporalTypes(ProjectRule):
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
         summary=_SUMMARY,
-        rationale="Primitive numbers erase the distinction between instants and durations and allow accidental mixing of units. Strings leave Pydantic instant fields unparsed.",
-        remediation="Represent instants with datetime, or Pydantic AwareDatetime when timezone awareness is required. Represent durations and TTLs with timedelta. Convert explicit units at boundaries and preserve the serialized contract.",
+        rationale="Primitive numbers erase the distinction between instants and durations and allow accidental mixing of units. A constant such as REQUEST_TIMEOUT = 5 hides its unit: the reader must find the call that uses it. Strings leave Pydantic instant fields unparsed.",
+        remediation="Represent instants with datetime, or Pydantic AwareDatetime when timezone awareness is required. Represent durations and TTLs with timedelta. Give a constant a timedelta, or put the unit in its name when the API it feeds takes a plain number: REQUEST_TIMEOUT_SECONDS. Convert explicit units at boundaries and preserve the serialized contract.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Numeric annotations require both a temporal role token and an explicit unit suffix; nanosecond units are excluded because timedelta and datetime hold only microseconds. Named aliases over int or float (type statements, TypeAlias, plain Annotated assignments, local or imported) are resolved, so a DurationSeconds alias is still a number. A timedelta field in a Pydantic model serializes as an ISO 8601 duration by default, which changes a published JSON schema: keep the wire format with a PlainSerializer or a separate wire model when consumers expect seconds. The rule checks parameters, return annotations using the function name, and annotated fields of import-proven dataclasses, Pydantic models and settings, TypedDicts, and NamedTuples.",
+            "Numeric annotations require both a temporal role token and an explicit unit suffix; nanosecond units are excluded because timedelta and datetime hold only microseconds. Named aliases over int or float (type statements, TypeAlias, plain Annotated assignments, local or imported) are resolved, so a DurationSeconds alias is still a number. A timedelta field in a Pydantic model serializes as an ISO 8601 duration by default, which changes a published JSON schema: keep the wire format with a PlainSerializer or a separate wire model when consumers expect seconds. The rule checks parameters, return annotations using the function name, and annotated fields of import-proven dataclasses, Pydantic models and settings, and NamedTuples. TypedDict fields are skipped: nothing converts a typed dictionary on its way to JSON, SQL or logs, so its numbers are already the serialized form.",
+            "A function that takes a timedelta and returns a number in its named unit is the conversion this rule asks for, so its return type is skipped. Names such as sent_seconds count an amount of time that was sent or received rather than an instant. Pydantic numbers such as NonNegativeInt and PositiveFloat are reported as warnings.",
             "String fields ending in _at or _timestamp receive ISO datetime advice only on import-proven Pydantic models and settings. Names identify candidates for review. The rule supports transparent Optional and Annotated forms and excludes class metadata, generated files, tests, and signed numeric defaults.",
-            "Parameters declared as Typer or Click options or arguments are skipped because those parsers read numbers, not timedelta. Numeric durations are errors; numeric instants and ISO string instants are warnings, because a name such as timestamp_ms can hold an offset rather than an instant. Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The rule has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
+            "Parameters declared as Typer or Click options or arguments are skipped because those parsers read numbers, not timedelta. Numeric durations are errors; numeric instants and ISO string instants are warnings, because their names are weaker evidence. A numeric timestamp in milliseconds is not reported: in practice it counts from the start of a call or recording, not from an epoch. Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The rule has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
+            "An UPPER_CASE module or class constant is a warning when its name ends in cooldown, deadline, delay, duration, grace, timeout, ttl or poll_interval, names no unit, and its value is a bare positive number. A product such as 24 * 60 * 60 is silent because its factors show the unit. So is a constant whose unit stands in a comment on its line, in the comment above it or above its group, or in a string directly below it. Names with a counting word (steps, retries, share) are skipped. A weight, a probability or a network hop count under such a name can still be reported.",
+            "Names that a framework may fix are skipped: modules called conf or celeryconfig or ending in settings, and classes ending in Config or Settings, enum members, Pydantic models and annotated class fields. An integer is taken for a code, not a span, when it is hexadecimal, differs by one from the constant beside it, or stands in an ascending run of three integers with one prefix (EXIT_USAGE, EXIT_TIMEOUT) or is a bare word such as TIMEOUT in one. Any other code (CURL_EXIT_TIMEOUT = 28), an IP time to live in hops, a note length in beats and a unit stated only in the module docstring are still reported.",
+            "The same warning applies to constants ending in RETRY_DELAYS, BACKOFF_DELAYS or RETRY_BACKOFF with a tuple of bare nonnegative numbers and at least one positive delay. The rule skips lists, computed values, hexadecimal codes and tuple annotations with custom or qualified element types. Comments can identify multipliers or give a unit, including in a type name such as RetrySeconds. The rule cannot infer the unit from callers.",
             "When selected together, this temporal advice supersedes the generic SARJ530 numeric-domain warning at the same field. Exact-code suppressions retain the generic warning when temporal advice is suppressed.",
         ),
         examples={
@@ -77,6 +96,26 @@ class PreferSemanticTemporalTypes(ProjectRule):
                     "class PollPolicy(BaseModel):\n    poll_interval: timedelta = timedelta(seconds=5)\n    poll_timeout: timedelta = timedelta(seconds=60)\n"
                 },
                 focus_path="app/message.py",
+                expected_count=0,
+                public=True,
+            ),
+            "constant-hides-its-unit": RuleExample(
+                scenario="constant-unit",
+                title="A constant does not say its unit",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/client.py": "REQUEST_TIMEOUT = 5.0\n"},
+                focus_path="app/client.py",
+                expected_count=1,
+                public=True,
+            ),
+            "constant-names-its-unit": RuleExample(
+                scenario="constant-unit",
+                title="A timedelta, or a name with the unit, tells the reader",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/client.py": "from datetime import timedelta\n\nCACHE_TTL = timedelta(minutes=5)\nREQUEST_TIMEOUT_SECONDS = 5.0\n"
+                },
+                focus_path="app/client.py",
                 expected_count=0,
                 public=True,
             ),
@@ -151,6 +190,27 @@ class PreferSemanticTemporalTypes(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
+        return [*self._constant_findings(context), *self._annotation_findings(context)]
+
+    def _constant_findings(self, context: PythonFileContext) -> list[Diagnostic]:
+        return [
+            Diagnostic(
+                context.path,
+                constant.target.lineno,
+                constant.target.col_offset + 1,
+                self.code,
+                (
+                    f"`{constant.target.id}` does not say the delays' unit. Name the unit or use a tuple of timedelta values."
+                    if constant.schedule
+                    else f"`{constant.target.id}` does not say its unit. Use a timedelta, or name its unit, for example `{constant.target.id}_SECONDS`."
+                ),
+                severity=Severity.WARNING,
+            )
+            for constant in unnamed_time_units(context)
+            if not context.suppressions.is_suppressed(constant.target.lineno, self.code)
+        ]
+
+    def _annotation_findings(self, context: PythonFileContext) -> list[Diagnostic]:
         functions = _function_temporal_annotations(context)
         has_field_candidates = any(
             isinstance(field.target, ast.Name)
@@ -162,10 +222,10 @@ class PreferSemanticTemporalTypes(ProjectRule):
         facts = AnnotationOrigins(context)
         contracts = DeclaredContracts(context)
         findings = [
-            _temporal_diagnostic(annotation, kind, context, self.code)
+            _temporal_diagnostic(annotation, kind, context, self.code, severity=severity)
             for annotation, kind in functions.items()
             if not context.suppressions.is_suppressed(annotation.lineno, self.code)
-            and _annotation_uses_builtin(annotation, _NUMERIC_TYPES, facts, contracts)
+            and (severity := _temporal_severity(annotation, kind, facts, contracts)) is not None
         ]
         if has_field_candidates:
             findings.extend(_field_findings(context, facts, contracts, self.code))
@@ -183,9 +243,23 @@ def _function_temporal_annotations(context: PythonFileContext) -> dict[ast.expr,
                 and not _cli_option(parameter.annotation, default, context)
             ):
                 annotations[parameter.annotation] = kind
-        if function.returns is not None and (kind := _temporal_kind(function.name)) is not None:
+        if (
+            function.returns is not None
+            and (kind := _temporal_kind(function.name)) is not None
+            and not _converts_timedelta(function.args, context)
+        ):
             annotations[function.returns] = kind
     return annotations
+
+
+def _converts_timedelta(arguments: ast.arguments, context: PythonFileContext) -> bool:
+    return any(
+        isinstance(node, ast.Name | ast.Attribute)
+        and context.module_imports.resolves(node, sources=_TIMEDELTA_SOURCES, symbol="timedelta")
+        for parameter in _parameter_defaults(arguments)
+        if parameter.annotation is not None
+        for node in walk_ast(parameter.annotation)
+    )
 
 
 def _cli_option(annotation: ast.expr, default: ast.expr | None, context: PythonFileContext) -> bool:
@@ -215,16 +289,16 @@ def _field_findings(
 ) -> Iterator[Diagnostic]:
     for model in _temporal_models(context, contracts):
         for field in contracts.model_fields(model).values():
-            if context.suppressions.is_suppressed(field.lineno, code):
+            kind = _field_temporal_kind(field)
+            if kind is None or context.suppressions.is_suppressed(field.lineno, code):
                 continue
-            kind = _field_temporal_kind(field, facts, contracts)
-            if kind is None:
-                continue
-            if kind == "string-instant" and not value_model(
-                model, contracts, include_settings=True, include_dataclasses=False
+            severity = _temporal_severity(field.annotation, kind, facts, contracts)
+            if severity is None or (
+                kind == "string-instant"
+                and not value_model(model, contracts, include_settings=True, include_dataclasses=False)
             ):
                 continue
-            yield _temporal_diagnostic(field, kind, context, code)
+            yield _temporal_diagnostic(field, kind, context, code, severity=severity)
 
 
 def _temporal_models(context: PythonFileContext, contracts: DeclaredContracts) -> Iterator[DeclaredClass]:
@@ -232,22 +306,53 @@ def _temporal_models(context: PythonFileContext, contracts: DeclaredContracts) -
         return
     for declaration in context.nodes(ast.ClassDef):
         model = DeclaredClass(contracts.unit, declaration)
-        if value_model(model, contracts, include_settings=True, include_typing_records=True):
+        if value_model(model, contracts, include_settings=True, include_named_tuples=True):
             yield model
 
 
-def _field_temporal_kind(field: ast.AnnAssign, facts: AnnotationOrigins, contracts: DeclaredContracts) -> str | None:
+def _field_temporal_kind(field: ast.AnnAssign) -> str | None:
     if not isinstance(field.target, ast.Name):
         return None
     name = field.target.id
     if (kind := _temporal_kind(name)) is not None:
-        if not _negative_default(field.value) and _annotation_uses_builtin(
-            field.annotation, _NUMERIC_TYPES, facts, contracts
-        ):
-            return kind
-    elif _string_instant_name(name) and _annotation_uses_builtin(field.annotation, _STRING_TYPE, facts, contracts):
-        return "string-instant"
-    return None
+        return None if _negative_default(field.value) else kind
+    return "string-instant" if _string_instant_name(name) else None
+
+
+def _temporal_severity(
+    annotation: ast.expr, kind: str, facts: AnnotationOrigins, contracts: DeclaredContracts
+) -> DiagnosticSeverity | None:
+    if kind == "string-instant":
+        return Severity.WARNING if _annotation_uses_builtin(annotation, _STRING_TYPE, facts, contracts) else None
+    if _annotation_uses_builtin(annotation, _NUMERIC_TYPES, facts, contracts):
+        return Severity.ERROR if kind == "duration" else Severity.WARNING
+    if contracts.unit is None or contracts.unit.tree is None:
+        return None
+    imports = ImportIndex.from_tree(contracts.unit.tree, module_scope_only=True)
+    pydantic_number = any(
+        imports.resolved_symbol(member, sources=_PYDANTIC_SOURCES) in _PYDANTIC_NUMBERS
+        for member in _direct_members(annotation, imports)
+    )
+    return Severity.WARNING if pydantic_number else None
+
+
+def _direct_members(annotation: ast.expr, imports: ImportIndex) -> Iterator[ast.expr]:
+    match AnnotationSemantics.parse(annotation):
+        case ast.BinOp(op=ast.BitOr()) as union:
+            for member in bit_or_members(union):
+                yield from _direct_members(member, imports)
+        case ast.Subscript(value=wrapper, slice=arguments):
+            match imports.resolved_symbol(wrapper, sources=TYPING_SOURCES), arguments:
+                case "Annotated", ast.Tuple(elts=[member, *_]):
+                    yield from _direct_members(member, imports)
+                case "Optional", member:
+                    yield from _direct_members(member, imports)
+                case _:
+                    pass
+        case ast.Name() | ast.Attribute() as member:
+            yield member
+        case _:
+            pass
 
 
 def _string_instant_name(name: str) -> bool:
@@ -266,7 +371,7 @@ def _annotation_uses_builtin(
 
 
 def _temporal_diagnostic(
-    node: ast.AnnAssign | ast.expr, kind: str, context: PythonFileContext, code: str
+    node: ast.AnnAssign | ast.expr, kind: str, context: PythonFileContext, code: str, *, severity: DiagnosticSeverity
 ) -> Diagnostic:
     if kind == "string-instant":
         message = "Use datetime or Pydantic AwareDatetime for this ISO datetime field. Preserve the accepted string format at the serialization boundary."
@@ -283,7 +388,7 @@ def _temporal_diagnostic(
         node.col_offset + 1,
         code,
         message,
-        severity=Severity.ERROR if kind == "duration" else Severity.WARNING,
+        severity=severity,
     )
 
 
@@ -293,7 +398,7 @@ def _temporal_kind(name: str) -> str | None:
         return None
     instant = not _INSTANTS.isdisjoint(tokens[:-1])
     duration = not _DURATIONS.isdisjoint(tokens[:-1])
-    if instant == duration:
+    if instant == duration or "_".join(tokens[-2:]) in _AMOUNT_NAMES | _OFFSET_NAMES:
         return None
     return "instant" if instant else "duration"
 

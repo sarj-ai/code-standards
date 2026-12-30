@@ -61,6 +61,14 @@ _MISSING_RUNTIME_MESSAGE = (
     "block and start the file with `uv run --script`, or run it from the project environment, then declare the "
     "command with Typer."
 )
+_EDIT_STORY_RE = re.compile(
+    r"\b(?:this\s+tooling\s+(?:upgrade|change)|during\s+(?:standards|nominal-id)\s+adoption)"
+    r"(?=\s*(?:[.,;:)]|$|does\s+not\b))"
+    r"|\b(?:former|removed)\s+cast\s+(?:did\s+not|narrowed)\b"
+    r"|\bafter\s+(?:removing\s+its\s+static-only\s+cast|its\s+static-only\s+cast\s+is\s+removed|identity-cast\s+removal)\b",
+    re.IGNORECASE,
+)
+_TRACKED_RE = re.compile(r"#\d|\b(?!(?:UTF|SHA|ISO|RFC|PEP)-)[A-Z]{2,}-\d|https?://")
 
 
 @final
@@ -81,6 +89,7 @@ class NoVagueSuppressionDescription(Rule):
             "Blanket directives, formatter and coverage pragmas, Pylint directives, and whether a suppression is necessary remain outside this rule.",
             "Ordinary scoped directives must be attached to code; recognized Ruff and Flake8 file directives may stand alone.",
             "A sarj-noqa for SARJ533 whose reason is that the interpreter has no dependencies (bare Python, before dependencies or setup, standard library only) is reported. Declare Typer in an inline script dependency block. A reason that names the step installing uv after the script runs is accepted.",
+            "A reason that refers to the edit which added it is a warning: this tooling upgrade or change, during Standards or nominal-ID adoption, or a cast that an earlier edit removed. Other wording is not detected, and a reason that cites an issue or link is accepted.",
             "Generated-source markers do not waive this check. Generated/vendor boundaries belong in explicit whole-path exclusions.",
         ),
         examples={
@@ -133,6 +142,28 @@ class NoVagueSuppressionDescription(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "edit-story-reason": RuleExample(
+                scenario="edit-story",
+                title="The upgrade that added the comment does not explain the type error",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/widgets.py": "show(widget_id)  # pyright: ignore[reportArgumentType] -- keeps the existing value during this tooling upgrade\n"
+                },
+                focus_path="app/widgets.py",
+                expected_count=1,
+                public=True,
+            ),
+            "checker-mistake-reason": RuleExample(
+                scenario="edit-story",
+                title="Say what the checker gets wrong",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/widgets.py": "show(widget_id)  # pyright: ignore[reportArgumentType] -- the route pattern guarantees an ID; the stub types it as optional\n"
+                },
+                focus_path="app/widgets.py",
+                expected_count=0,
+                public=True,
+            ),
             "explained-suppression-reason": RuleExample(
                 scenario="missing-reason",
                 title="Explain the concrete dependency typing boundary",
@@ -168,6 +199,21 @@ class NoVagueSuppressionDescription(Rule):
                             code=self.code,
                             message=_MISSING_RUNTIME_MESSAGE,
                             severity=Severity.ERROR,
+                            column_encoding=ColumnEncoding.CODEPOINTS,
+                        )
+                    )
+                elif (phrase := _edit_story_phrase(comment)) is not None:
+                    diagnostics.append(
+                        Diagnostic(
+                            path=path,
+                            line=comment.line,
+                            col=comment.col,
+                            code=self.code,
+                            message=(
+                                f'Suppression reason says "{phrase}", which refers to a past edit; fix the code so the '
+                                "suppression goes away, or say only why the finding is wrong here."
+                            ),
+                            severity=Severity.WARNING,
                             column_encoding=ColumnEncoding.CODEPOINTS,
                         )
                     )
@@ -212,3 +258,13 @@ def _missing_runtime_reason(comment: Comment) -> bool:
         and _UV_BOOTSTRAP_RE.search(match["description"]) is None
         for match in _DIRECTIVE_RE.finditer(comment.body)
     )
+
+
+def _edit_story_phrase(comment: Comment) -> str | None:
+    for match in _DIRECTIVE_RE.finditer(comment.body):
+        if comment.standalone and match["file"] is None:
+            continue
+        story = _EDIT_STORY_RE.search(match["description"])
+        if story is not None and _TRACKED_RE.search(match["description"]) is None:
+            return story[0]
+    return None

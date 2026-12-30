@@ -20,6 +20,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 @runtime_checkable
 class _Coded(Protocol):
     @property
@@ -161,10 +167,7 @@ def test_doctor_finds_retired_iac_suppression_and_manifest_selector(tmp_path: Pa
         "groups = local.groups # sarj-noqa: SARJ208 -- legacy exception\n",
         encoding="utf-8",
     )
-    (tmp_path / ".sarj-standards.toml").write_text(
-        '[rules]\nexclude = ["iac:no-environment-derived-access-grant"]\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / ".sarj-standards.toml", '[rules]\nexclude = ["iac:no-environment-derived-access-grant"]\n')
 
     findings = sorted(check_retired_rules(tmp_path), key=lambda item: item.where)
 
@@ -177,30 +180,27 @@ def test_doctor_ignores_historical_rule_names_in_workflow_comments(tmp_path: Pat
     workflows = tmp_path / ".github" / "workflows"
     workflows.mkdir(parents=True)
     for name in ("python-ci.yml", "typescript-ci.yml"):
-        (workflows / name).write_text(
+        _write(
+            workflows / name,
             "steps:\n  # hand-kept list (which is how SARJ061 and rule names went stale)\n  - run: make lint\n",
-            encoding="utf-8",
         )
 
     assert not list(check_retired_rules(tmp_path))
 
 
 def test_doctor_ignores_retired_selector_fixtures_in_baseline_test_module(tmp_path: Path) -> None:
-    fixture = tmp_path / "packages" / "standards" / "tests" / "test_diagnostic_baseline.py"
-    fixture.parent.mkdir(parents=True)
-    fixture.write_text(
+    _write(
+        tmp_path / "packages" / "standards" / "tests" / "test_diagnostic_baseline.py",
         'CASES = [("sarj-sql-lint:no-create-trigger", "sql:no-create-trigger"), '
         '("sarj-sql-lint", "no-create-trigger", "sql:no-create-trigger")]\n',
-        encoding="utf-8",
     )
 
     assert not list(check_retired_rules(tmp_path))
 
 
 def test_doctor_names_a_removed_eslint_rule_in_a_config(tmp_path: Path) -> None:
-    (tmp_path / "eslint.config.mjs").write_text(
-        'export default [{ rules: { "@sarj/prefer-setup-file-mocks": "error" } }];\n',
-        encoding="utf-8",
+    _write(
+        tmp_path / "eslint.config.mjs", 'export default [{ rules: { "@sarj/prefer-setup-file-mocks": "error" } }];\n'
     )
     findings = list(check_retired_rules(tmp_path))
     assert [finding.level for finding in findings] == [Level.DRIFT]
@@ -210,16 +210,9 @@ def test_doctor_names_a_removed_eslint_rule_in_a_config(tmp_path: Path) -> None:
 
 def test_doctor_removes_loose_type_guard_references_without_replacement(tmp_path: Path) -> None:
     rule = "@sarj/ban-loose-type-guards-in-tests"
-    (tmp_path / "eslint.config.mjs").write_text(
-        f'export default [{{ rules: {{ "{rule}": "error" }} }}];\n', encoding="utf-8"
-    )
-    (tmp_path / "widget.test.ts").write_text(
-        f"// eslint-disable-next-line {rule}\nexpect(typeof value).toBe('string');\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "eslint-suppressions.json").write_text(
-        f'{{"widget.test.ts": {{"{rule}": {{"count": 1}}}}}}\n', encoding="utf-8"
-    )
+    _write(tmp_path / "eslint.config.mjs", f'export default [{{ rules: {{ "{rule}": "error" }} }}];\n')
+    _write(tmp_path / "widget.test.ts", f"// eslint-disable-next-line {rule}\nexpect(typeof value).toBe('string');\n")
+    _write(tmp_path / "eslint-suppressions.json", f'{{"widget.test.ts": {{"{rule}": {{"count": 1}}}}}}\n')
 
     findings = sorted(check_retired_rules(tmp_path), key=lambda finding: finding.where)
     assert [finding.where for finding in findings] == [
@@ -241,9 +234,7 @@ _ALIASES_DELETED_IN_9_0_0 = {
 
 @pytest.mark.parametrize(("old", "new"), sorted(_ALIASES_DELETED_IN_9_0_0.items()))
 def test_doctor_points_a_deleted_alias_at_its_replacement(tmp_path: Path, old: str, new: str) -> None:
-    (tmp_path / "eslint.config.mjs").write_text(
-        f'export default [{{ rules: {{ "{old}": "error" }} }}];\n', encoding="utf-8"
-    )
+    _write(tmp_path / "eslint.config.mjs", f'export default [{{ rules: {{ "{old}": "error" }} }}];\n')
     findings = list(check_retired_rules(tmp_path))
     assert [finding.level for finding in findings] == [Level.DRIFT], (
         f"{old} stopped resolving in 9.0.0; a consumer who adopted 7.0.0's alias gets"
@@ -257,14 +248,8 @@ def test_doctor_points_a_deleted_alias_at_its_replacement(tmp_path: Path, old: s
 def test_doctor_finds_a_deleted_alias_in_source_and_suppressions(tmp_path: Path) -> None:
     old = "@sarj/jsdoc-restates-signature"
     new = "@sarj/no-restated-jsdoc"
-    (tmp_path / "widget.ts").write_text(
-        f"// eslint-disable-next-line {old}\nexport const widget = 1;\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "eslint-suppressions.json").write_text(
-        f'{{"widget.ts": {{"{old}": {{"count": 1}}}}}}\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / "widget.ts", f"// eslint-disable-next-line {old}\nexport const widget = 1;\n")
+    _write(tmp_path / "eslint-suppressions.json", f'{{"widget.ts": {{"{old}": {{"count": 1}}}}}}\n')
 
     findings = sorted(check_retired_rules(tmp_path), key=lambda finding: finding.where)
     assert [finding.where for finding in findings] == [
@@ -275,9 +260,7 @@ def test_doctor_finds_a_deleted_alias_in_source_and_suppressions(tmp_path: Path)
 
 
 def test_doctor_migrates_the_renamed_python_rule_without_confusing_its_eslint_twin(tmp_path: Path) -> None:
-    (tmp_path / ".pre-commit-config.yaml").write_text(
-        "repos:\n  - hooks:\n      - id: sarj-trailing-value-narration\n", encoding="utf-8"
-    )
+    _write(tmp_path / ".pre-commit-config.yaml", "repos:\n  - hooks:\n      - id: sarj-trailing-value-narration\n")
     findings = list(check_retired_rules(tmp_path))
     assert [finding.level for finding in findings] == [Level.DRIFT]
     assert "trailing-value-narration x1" in findings[0].where
@@ -286,9 +269,8 @@ def test_doctor_migrates_the_renamed_python_rule_without_confusing_its_eslint_tw
 
 
 def test_doctor_names_a_stale_disable_directive(tmp_path: Path) -> None:
-    (tmp_path / "widget.tsx").write_text(
-        "// eslint-disable-next-line @sarj/no-implicit-attribute-access\nexport const a = 1;\n",
-        encoding="utf-8",
+    _write(
+        tmp_path / "widget.tsx", "// eslint-disable-next-line @sarj/no-implicit-attribute-access\nexport const a = 1;\n"
     )
     findings = list(check_retired_rules(tmp_path))
     assert len(findings) == 1, (
@@ -310,12 +292,12 @@ def test_doctor_names_a_stale_python_directive_in_a_stub(tmp_path: Path) -> None
 
 
 def test_doctor_names_every_sarj061_consumer_reference(tmp_path: Path) -> None:
-    (tmp_path / ".pre-commit-config.yaml").write_text(
+    _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n  - repo: local\n    hooks:\n      - id: sarj-no-patching-system-under-test\n",
-        encoding="utf-8",
     )
     (tmp_path / "service.py").write_text("value = load()  # sarj-noqa: SARJ061\n", encoding="utf-8")
-    (tmp_path / ".sarj-python-baseline.json").write_text('{"service.py": {"SARJ061": 2}}\n', encoding="utf-8")
+    _write(tmp_path / ".sarj-python-baseline.json", '{"service.py": {"SARJ061": 2}}\n')
 
     findings = sorted(check_retired_rules(tmp_path), key=lambda finding: finding.where)
     assert [finding.where for finding in findings] == [
@@ -338,11 +320,9 @@ def test_doctor_tells_a_chained_retirement_to_delete_rather_than_renumber(
 
 
 def test_doctor_names_a_removed_python_hook_and_its_code(tmp_path: Path) -> None:
-    (tmp_path / ".pre-commit-config.yaml").write_text(
-        "repos:\n  - hooks:\n      - id: sarj-no-implicit-attribute-access\n", encoding="utf-8"
-    )
+    _write(tmp_path / ".pre-commit-config.yaml", "repos:\n  - hooks:\n      - id: sarj-no-implicit-attribute-access\n")
     (tmp_path / "service.py").write_text("value = payload['id']  # sarj-noqa: SARJ083\n", encoding="utf-8")
-    (tmp_path / ".sarj-python-baseline.json").write_text('{"src/api.py": {"SARJ083": 4}}\n', encoding="utf-8")
+    _write(tmp_path / ".sarj-python-baseline.json", '{"src/api.py": {"SARJ083": 4}}\n')
     findings = sorted(check_retired_rules(tmp_path), key=lambda finding: finding.where)
     assert [finding.where for finding in findings] == [
         ".pre-commit-config.yaml: no-implicit-attribute-access x1",
@@ -354,12 +334,12 @@ def test_doctor_names_a_removed_python_hook_and_its_code(tmp_path: Path) -> None
 
 
 def test_doctor_explains_why_match_destructuring_was_retired(tmp_path: Path) -> None:
-    (tmp_path / ".pre-commit-config.yaml").write_text(
+    _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n  - hooks:\n      - id: sarj-prefer-match-pattern-destructuring\n",
-        encoding="utf-8",
     )
     (tmp_path / "service.py").write_text("use(value)  # sarj-noqa: SARJ069\n", encoding="utf-8")
-    (tmp_path / ".sarj-python-baseline.json").write_text('{"service.py": {"SARJ069": 1}}\n', encoding="utf-8")
+    _write(tmp_path / ".sarj-python-baseline.json", '{"service.py": {"SARJ069": 1}}\n')
 
     findings = sorted(check_retired_rules(tmp_path), key=lambda finding: finding.where)
     assert [finding.where for finding in findings] == [
@@ -372,24 +352,20 @@ def test_doctor_explains_why_match_destructuring_was_retired(tmp_path: Path) -> 
 
 
 def test_doctor_does_not_flag_prose_that_merely_contains_a_rule_name(tmp_path: Path) -> None:
-    (tmp_path / "notes.py").write_text(
-        "# we used to rely on no-patching-system-under-test for sarj checks\n", encoding="utf-8"
-    )
+    _write(tmp_path / "notes.py", "# we used to rely on no-patching-system-under-test for sarj checks\n")
     assert not list(check_retired_rules(tmp_path))
 
 
 def test_doctor_prunes_generated_playwright_mcp_artifacts(tmp_path: Path) -> None:
-    generated = tmp_path / ".playwright-mcp" / "page-2026-08-04.yml"
-    generated.parent.mkdir()
-    generated.write_text('entry: "@sarj/no-implicit-attribute-access"\n', encoding="utf-8")
+    _write(tmp_path / ".playwright-mcp" / "page-2026-08-04.yml", 'entry: "@sarj/no-implicit-attribute-access"\n')
 
     assert not list(check_retired_rules(tmp_path))
 
 
 def test_doctor_counts_repeats_in_one_file(tmp_path: Path) -> None:
-    (tmp_path / "eslint-suppressions.json").write_text(
+    _write(
+        tmp_path / "eslint-suppressions.json",
         '{"a": {"@sarj/prefer-setup-file-mocks": 1}, "b": {"@sarj/prefer-setup-file-mocks": 2}}\n',
-        encoding="utf-8",
     )
     findings = list(check_retired_rules(tmp_path))
     assert len(findings) == 1, "one line per file per rule, not one per occurrence"

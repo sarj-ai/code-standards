@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -22,10 +21,6 @@ def _run(tmp_path: Path, source: str, *, rel: str = "app/document_store.py") -> 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
     return [(d.line, d.code) for d in analyze([_RULE], [path])]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoNullableTenantScope, analyze)
 
 
 @pytest.mark.parametrize(
@@ -215,3 +210,62 @@ def test_reports_stringified_and_aliased_tenant_scope_and_allows_nested_fastapi_
         "    return organization_id\n"
     )
     assert _run(tmp_path, nested_fastapi, rel="app/auth_service.py") == []
+
+
+@pytest.mark.parametrize(
+    ("declaration", "expected"),
+    [
+        ("class OrderStore:\n    def find(self, organization_ids: Collection[OrganizationId] | None) -> int: ...\n", 1),
+        ("class OrderStore:\n    def find(self, organization_ids: tuple[OrganizationId, ...] | None) -> int: ...\n", 1),
+        ("class OrderSweepImpl:\n    def find(self, tenant_ids: list[OrganizationId] | None) -> int: ...\n", 1),
+        ("@dataclass\nclass ListOrdersInput:\n    organization_ids: list[OrganizationId] | None = None\n", 1),
+        ("class OrderStore:\n    def find(self, organization_ids: 'list[\"OrganizationId\"] | None') -> int: ...\n", 1),
+        ("class OrderStore:\n    def find(self, allowed_ids: Collection[OrganizationId] | None) -> int: ...\n", 1),
+        ("class OrderStore:\n    def find(self, buyer_organization_ids: list[_OrgRef] | None) -> int: ...\n", 1),
+        ("class OrderStore:\n    def find(self, organization_ids: Collection[OrganizationId]) -> int: ...\n", 0),
+        ("class OrderStore:\n    def find(self, allowed_ids: Collection[OrganizationId]) -> int: ...\n", 0),
+        ("class OrderStore:\n    def find(self, allowed_ids: Collection[ScenarioId] | None) -> int: ...\n", 0),
+        ("class OrderStore:\n    def find(self, names: dict[OrganizationId, str] | None) -> int: ...\n", 0),
+        ("def allow(requested: list[OrganizationId] | None) -> list[OrganizationId]: ...\n", 0),
+        ("class OrderStore:\n    def find(self, organization_ids: dict[OrganizationId, str] | None) -> int: ...\n", 0),
+        ("class OrderStore:\n    def find(self, organization_ids: Collection[str] | None) -> int: ...\n", 0),
+        ("class OrderStore:\n    def find(self, scenario_ids: Collection[ScenarioId] | None) -> int: ...\n", 0),
+        ("class Report:\n    def find(self, organization_ids: Collection[OrganizationId] | None) -> int: ...\n", 0),
+    ],
+    ids=[
+        "collection",
+        "tuple",
+        "impl-owner",
+        "filter-model",
+        "quoted",
+        "other-name",
+        "aliased-type",
+        "required",
+        "other-name-required",
+        "other-name-other-ids",
+        "other-name-mapping",
+        "module-function",
+        "mapping",
+        "plain-strings",
+        "other-ids",
+        "not-an-owner",
+    ],
+)
+def test_warns_on_nullable_tenant_collections(tmp_path: Path, declaration: str, expected: int) -> None:
+    path = tmp_path / "orders.py"
+    path.write_text(
+        "from collections.abc import Collection\nfrom dataclasses import dataclass\n"
+        f"from app.types import OrganizationId, OrganizationId as _OrgRef, ScenarioId\n\n{declaration}",
+        encoding="utf-8",
+    )
+    findings = analyze([_RULE], [path])
+    assert [finding.severity for finding in findings] == [Severity.WARNING] * expected
+
+
+def test_impl_sweeps_with_one_nullable_tenant_are_errors(tmp_path: Path) -> None:
+    source = (
+        "from app.types import OrganizationId\n\n"
+        "class OrderSweepImpl:\n"
+        "    def run(self, organization_id: OrganizationId | None) -> None: ...\n"
+    )
+    assert _run(tmp_path, source, rel="app/sweeps.py") == [(4, "SARJ725")]

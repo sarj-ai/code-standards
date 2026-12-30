@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.feature_flag_options import FeatureFlagOptions, parse_feature_flag_options
@@ -45,10 +44,6 @@ def _lines(root: Path, body: str, *, manifest: str | None = _MANIFEST, name: str
     findings = analyze([NoRetainedFeatureFlag.id], [path])
     assert {(finding.code, finding.severity) for finding in findings} <= {("SARJ594", Severity.ERROR)}
     return [finding.line - _FIRST_LINE + 1 for finding in findings]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoRetainedFeatureFlag, analyze)
 
 
 @pytest.mark.parametrize(

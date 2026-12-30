@@ -1,6 +1,6 @@
 {
   "name": "@sarj/eslint-plugin",
-  "version": "19.241.0",
+  "version": "19.290.0",
   "packageManager": "npm@12.2.3",
   "description": "Custom Oxlint rules for hypermodern TypeScript / React / Next.js projects",
   "type": "module",
@@ -89,7 +89,8 @@
   "dependencies": {
     "@eslint/css-tree": "4.1.5",
     "change-case": "5.4.4",
-    "oxc-parser": "0.164.0"
+    "oxc-parser": "0.164.0",
+    "tailwind-merge": "3.7.3"
   },
   "devDependencies": {
     "@oxlint/plugins": "1.99.0",

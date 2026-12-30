@@ -5,7 +5,6 @@ import sys
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules._project_index import ProjectIndexSet
@@ -14,10 +13,6 @@ from sarj_python_lint.rules.require_explicit_contract_implementation import Requ
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireExplicitContractImplementation, analyze)
 
 
 def test_relative_source_inside_a_package_has_bounded_ownership_resolution(tmp_path: Path) -> None:

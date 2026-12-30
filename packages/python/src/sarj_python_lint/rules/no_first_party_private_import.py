@@ -139,7 +139,7 @@ def _is_ours(module: str, path: Path, own_top: str | None, facts: FirstPartyFact
     return is_first_party_module(module, path, facts=facts)
 
 
-def _private_imports(tree: ast.Module, *, node_index: NodeIndex | None = None) -> list[_PrivateImport]:
+def _private_imports(tree: ast.Module, *, node_index: NodeIndex | None) -> list[_PrivateImport]:
     hits: list[_PrivateImport] = []
     for node in nodes(tree, ast.ImportFrom, ast.Import, index=node_index):
         if isinstance(node, ast.ImportFrom):
@@ -149,7 +149,7 @@ def _private_imports(tree: ast.Module, *, node_index: NodeIndex | None = None) -
     return hits
 
 
-def _dynamic_private_imports(tree: ast.Module, *, node_index: NodeIndex | None = None) -> list[_PrivateImport]:
+def _dynamic_private_imports(tree: ast.Module, *, node_index: NodeIndex | None) -> list[_PrivateImport]:
     bindings = _stable_import_module_bindings(tree, node_index=node_index)
     hits: list[_PrivateImport] = []
     for call in nodes(tree, ast.Call, index=node_index):
@@ -180,7 +180,7 @@ def _dynamic_private_imports(tree: ast.Module, *, node_index: NodeIndex | None =
     return hits
 
 
-def _stable_import_module_bindings(tree: ast.Module, *, node_index: NodeIndex | None = None) -> _ImportModuleBindings:
+def _stable_import_module_bindings(tree: ast.Module, *, node_index: NodeIndex | None) -> _ImportModuleBindings:
     module_candidates: set[str] = set()
     function_candidates: set[str] = set()
     import_binding_counts: dict[str, int] = {}
@@ -205,7 +205,7 @@ def _stable_import_module_bindings(tree: ast.Module, *, node_index: NodeIndex | 
     )
 
 
-def _non_import_bindings(tree: ast.Module, *, node_index: NodeIndex | None = None) -> frozenset[str]:
+def _non_import_bindings(tree: ast.Module, *, node_index: NodeIndex | None) -> frozenset[str]:
     bound = {
         node.id
         for node in walk_ast(tree, index=node_index)

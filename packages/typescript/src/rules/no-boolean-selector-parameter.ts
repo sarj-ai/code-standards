@@ -50,7 +50,7 @@ function directTest(identifier: Identifier): { readonly test: Node; readonly sel
 }
 
 /** The if statement or conditional expression a single-statement body selects with. */
-function singleStatementSelection(statement: Node | undefined): ESTree.IfStatement | ESTree.ConditionalExpression | null {
+export function singleStatementSelection(statement: Node | undefined): ESTree.IfStatement | ESTree.ConditionalExpression | null {
   if (statement?.type === "IfStatement") return statement;
   const selected = statement?.type === "ReturnStatement" ? statement.argument :
     statement?.type === "ExpressionStatement" ? statement.expression : null;

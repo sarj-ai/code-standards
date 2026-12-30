@@ -3,7 +3,6 @@ from textwrap import indent
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.require_explicit_psycopg_transaction import RequireExplicitPsycopgTransaction
@@ -158,10 +157,6 @@ CASES = (
 def test_labeled_cases(case: EvaluationCase) -> None:
     diagnostics = RequireExplicitPsycopgTransaction().check(Path("repository.py"), case.source)
     assert len(diagnostics) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireExplicitPsycopgTransaction, analyze)
 
 
 @pytest.mark.parametrize(

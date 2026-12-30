@@ -164,7 +164,7 @@ export default defineRule({
       noLogOnlyCatch:
         "Logging then swallowing the error hides failures. Rethrow the error or handle it for real.",
       emptyCatch:
-        "Empty catch silently swallows the error. Rethrow it, handle it, or add a comment explaining why it is safe to ignore.",
+        "Empty catch silently swallows the error. Rethrow it, handle it, or put the call in a function that returns whether it worked.",
     },
   },
   createOnce(context) {

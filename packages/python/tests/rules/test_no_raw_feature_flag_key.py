@@ -2,7 +2,6 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -18,10 +17,6 @@ def _analyze_source(tmp_path: Path, rel_path: str, source: str):
     target.parent.mkdir(parents=True, exist_ok=True)
     assert target.write_text(source, encoding="utf-8") == len(source)
     return analyze([NoRawFeatureFlagKey.id], [target])
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(NoRawFeatureFlagKey, analyze) == 4
 
 
 def test_warning_without_autofix_is_enabled_by_default() -> None:

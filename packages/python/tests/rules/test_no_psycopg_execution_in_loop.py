@@ -3,9 +3,8 @@ from textwrap import dedent, indent
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze, check_source
+from sarj_python_lint.__main__ import check_source
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecutionInLoop
 
@@ -15,10 +14,6 @@ if TYPE_CHECKING:
 
 
 P = Path("app/store.py")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoPsycopgExecutionInLoop, analyze)
 
 
 @pytest.mark.parametrize("receiver", ["connection", "alias"])

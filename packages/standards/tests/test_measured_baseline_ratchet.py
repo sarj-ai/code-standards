@@ -1,11 +1,14 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
 from sarj_python_lint.rules.no_permissive_pydantic_input_config import NoPermissivePydanticInputConfig
+from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedTestDouble
+from sarj_python_lint.rules.no_wide_interface import NoWideInterface
 from sarj_python_lint.rules.prefer_immutable_module_constant import PreferImmutableModuleConstant
 
 from sarj_standards import api
@@ -18,8 +21,16 @@ from sarj_standards.libs.diagnostics import (
     Severity,
     ToolReport,
     baseline,
+    diagnostic_fingerprint,
 )
 from sarj_standards.libs.linting.analysis import baseline_alternates, report_from_tools
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from sarj_python_lint.rule_base import Rule
+    from sarj_rule_contracts import RuleId
 
 
 _PAGE = "app/page.tsx"
@@ -56,6 +67,34 @@ def _barrel(count: int) -> Diagnostic:
         )
     ).diagnostics
     return finding
+
+
+def _python(rule: Rule, path: str, source: str) -> Diagnostic:
+    (found,) = rule.check(Path(path), source)
+    (finding,) = _report(
+        Diagnostic(
+            found.code,
+            found.message,
+            Severity(found.severity),
+            "sarj-python-lint",
+            Location(path, position=Position(found.line - 1, found.col - 1, 0)),
+            rule_id=rule.id,
+        )
+    ).diagnostics
+    return finding
+
+
+def _wide_interface(operations: int, *, name: str = "CallStore", path: str = "calls/store.py") -> Diagnostic:
+    methods = "".join(f"    async def read_{index}(self) -> int: ...\n" for index in range(operations))
+    source = f"from typing import Protocol\n\n\nclass {name}(Protocol):\n{methods}"
+    return _python(NoWideInterface(), path, source)
+
+
+def _stubbed_double(stubs: int, *, name: str = "FakeCallStore", path: str = "tests/fakes/call_store.py") -> Diagnostic:
+    methods = "".join(
+        f"    async def read_{index}(self) -> int:\n        raise NotImplementedError\n" for index in range(stubs)
+    )
+    return _python(NoUnimplementedTestDouble(), path, f"class {name}(CallStore):\n{methods}")
 
 
 def _budget(*diagnostics: Diagnostic) -> dict[str, int]:
@@ -98,6 +137,109 @@ def test_unrelated_line_edit_in_an_over_limit_file_keeps_its_baselined_row(*, cu
     scope = baseline.KnownChangedLines(frozenset({_PAGE}), {_PAGE: frozenset({12})})
 
     assert _visible(_max_lines(current), _max_lines(685), scope) == (() if accepted else (_max_lines(current),))
+
+
+@pytest.mark.parametrize(
+    ("finding", "elsewhere"),
+    [
+        pytest.param(_wide_interface, "tasks/store.py", id="wide-interface"),
+        pytest.param(_stubbed_double, "tests/fakes/task_store.py", id="stubbed-double"),
+    ],
+)
+def test_deleting_a_method_keeps_the_accepted_row_of_its_class(
+    finding: Callable[..., Diagnostic], elsewhere: str
+) -> None:
+    accepted = finding(18)
+
+    assert _visible(finding(16), accepted) == ()
+    assert _visible(finding(18), accepted) == ()
+
+    grown, other_class, other_module = finding(19), finding(16, name="Other"), finding(16, path=elsewhere)
+    assert _visible(grown, accepted) == (grown,)
+    assert _visible(other_class, accepted) == (other_class,)
+    assert _visible(other_module, accepted) == (other_module,)
+
+
+@dataclass(frozen=True, slots=True)
+class _RecordedBase:
+    recorded: AnalysisReport
+    asked: list[tuple[frozenset[str], frozenset[RuleId]]] = field(default_factory=list)
+
+    def report(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None:
+        self.asked.append((files, python_rules))
+        return self.recorded
+
+    def report_with_base_imports(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None:
+        self.asked.append((files, python_rules))
+        return self.recorded
+
+
+def _python_finding(path: str, rule: str) -> Diagnostic:
+    finding = Diagnostic(
+        "SARJ000", rule, Severity.ERROR, "sarj-python-lint", Location(path, position=Position(3, 0, 0)), rule
+    )
+    return replace(finding, fingerprint=f"{path}:{rule}")
+
+
+def _python_report(*diagnostics: Diagnostic) -> AnalysisReport:
+    return AnalysisReport.from_tools(
+        Path(), (ToolReport("sarj-python-lint", Completion.COMPLETE, diagnostics=diagnostics),)
+    )
+
+
+def test_the_base_runs_only_the_rules_and_files_whose_findings_no_row_accepts() -> None:
+    accepted, older, unrelated = (
+        _python_finding("app.py", "accepted-rule"),
+        _python_finding("app.py", "older-rule"),
+        _python_finding("elsewhere.py", "unselected-rule"),
+    )
+    scope = baseline.KnownChangedLines(frozenset({"app.py"}), {"app.py": frozenset({90})})
+    base = _RecordedBase(_python_report(older))
+
+    visible = api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+        _python_report(accepted, older, unrelated), {"app.py:accepted-rule": 1}, changed_scope=scope, base_analysis=base
+    )
+
+    assert visible.diagnostics == (unrelated,)
+    assert base.asked == [(frozenset({"app.py"}), frozenset({"older-rule"}))] * 2
+
+
+@pytest.mark.parametrize("current", [pytest.param(5, id="unchanged"), pytest.param(4, id="shrunk-by-earlier-commit")])
+def test_a_new_finding_never_takes_the_row_of_an_older_one(current: int) -> None:
+    older, added = _stubbed_double(current), _stubbed_double(2)
+    path = older.location.path
+    scope = baseline.KnownChangedLines(frozenset({path}), {path: frozenset({90})})
+
+    def analysis(*findings: Diagnostic) -> AnalysisReport:
+        tool = ToolReport("sarj-python-lint", Completion.COMPLETE, diagnostics=findings)
+        return AnalysisReport.from_tools(Path(), (tool,))
+
+    for order in ((added, older), (older, added)):
+        visible = api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+            analysis(*order),
+            _budget(_stubbed_double(5)),
+            changed_scope=scope,
+            base_analysis=_RecordedBase(analysis(older)),
+        )
+        assert visible.diagnostics == (added,)
+
+
+def test_one_row_hides_one_of_two_identical_findings() -> None:
+    finding = _stubbed_double(5)
+
+    visible = api._without_baselined_diagnostics(_report(finding, finding), _budget(finding)).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == (finding,)
+
+
+def test_baseline_update_keeps_the_finding_its_row_was_written_for() -> None:
+    accepted, added = _stubbed_double(5), _stubbed_double(2)
+
+    retained = baseline.within_budget(
+        (added, accepted), baseline.Budget(_budget(accepted), None), alternates=baseline_alternates
+    )
+
+    assert retained == (accepted,)
 
 
 def test_rows_written_by_earlier_releases_keep_matching_and_ratchet() -> None:
@@ -168,6 +310,28 @@ def test_reworded_rule_keeps_rows_written_with_its_former_message() -> None:
     assert visible == (added, elsewhere)
 
 
+def test_reworded_empty_catch_rule_keeps_rows_written_with_its_former_message() -> None:
+    def empty_catch(path: str) -> Diagnostic:
+        return Diagnostic(
+            "sarj(no-log-only-catch)",
+            "Empty catch silently swallows the error. Rethrow it, handle it, or put the call in a function that returns "
+            "whether it worked.",
+            Severity.ERROR,
+            "oxlint",
+            Location(path),
+            rule_id="@sarj/no-log-only-catch",
+        )
+
+    written = "587c8e92fad0438c5297b28a28c5d3bcef1918be81d620d3b7da1ba37fae23d6"
+    accepted, added, elsewhere = _report(
+        empty_catch(_PAGE), empty_catch(_PAGE), empty_catch("app/panel.tsx")
+    ).diagnostics
+
+    visible = api._without_baselined_diagnostics(_report(accepted, added, elsewhere), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == (added, elsewhere)
+
+
 def test_reworded_zod_recovery_rule_keeps_rows_written_with_its_former_messages() -> None:
     def recovery(message: str, path: str) -> Diagnostic:
         return Diagnostic(
@@ -206,6 +370,81 @@ def test_reworded_zod_recovery_rule_keeps_rows_written_with_its_former_messages(
     visible = api._without_baselined_diagnostics(report, written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
 
     assert visible == (new_config, new_rows)
+
+
+def test_projection_advice_added_later_keeps_the_recorded_row() -> None:
+    projection = Diagnostic(
+        "SARJ771",
+        "`Target.model_validate` re-validates `source.model_dump()`; use "
+        "`Target.model_validate(source, from_attributes=True)`. That skips the source's serializers "
+        "and excludes, and a source that is already the target's class is returned without validation.",
+        Severity.ERROR,
+        "sarj-python-lint",
+        Location("app/report.py"),
+        rule_id="no-model-dump-revalidate",
+    )
+    written = {"aa62dc3fb76f9a65a72617169bee4d416e5224e032347cd892ed5f0c4bdebfde": 1}
+
+    report = _report(projection)
+    visible = api._without_baselined_diagnostics(report, written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == ()
+
+
+def test_direct_json_advice_added_later_keeps_the_recorded_rows() -> None:
+    def direct_json(message: str) -> Diagnostic:
+        return Diagnostic(
+            "SARJ713",
+            message,
+            Severity.ERROR,
+            "sarj-python-lint",
+            Location("app/events.py"),
+            rule_id="prefer-model-validate-json",
+        )
+
+    dumped = direct_json(
+        "Use `.model_dump_json(...)` directly instead of `json.dumps(...model_dump(...))`. "
+        "Check readers first: the text becomes compact, keeps non-ASCII characters and writes NaN as null."
+    )
+    loaded = direct_json(
+        "Use `.model_validate_json(...)` directly instead of `.model_validate(json.loads(...))`. "
+        "Check callers first: broken JSON then raises ValidationError, whose text quotes the input."
+    )
+    written = {
+        "431dba9bbf1aa4aa248360ec3ebf2185b1c2537aa5aa887fcc8a2baaa0f262c1": 1,
+        "10bd9afac615f31e148ea334e6efdc5f57e7fd951a28f2b5da56e5450d0246fb": 1,
+    }
+
+    visible = api._without_baselined_diagnostics(_report(dumped, loaded), written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == ()
+
+
+def test_interface_naming_advice_added_later_keeps_the_recorded_row() -> None:
+    recorded = (
+        "`HostPolicies` runs PostgreSQL I/O from get without an interface: declare an `abc.ABC` with these abstract "
+        "operations and implement it (`class PsqlXStore(XStore)`)."
+    )
+
+    def interface(message: str) -> Diagnostic:
+        return Diagnostic(
+            "SARJ465",
+            message,
+            Severity.WARNING,
+            "sarj-python-lint",
+            Location("app/policies.py"),
+            rule_id="require-explicit-service-contract",
+        )
+
+    advised = interface(
+        f"{recorded} Name the ABC `HostPolicies` and the implementation `PsqlHostPolicies`, so consumers and fakes "
+        "depend only on the ABC."
+    )
+    written = {diagnostic_fingerprint(interface(recorded), anchor=recorded): 1}
+
+    visible = api._without_baselined_diagnostics(_report(advised), written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == ()
 
 
 def test_reworded_rule_keeps_rows_whose_former_message_names_the_symbol() -> None:

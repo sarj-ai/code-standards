@@ -9,7 +9,7 @@
  */
 
 import type { ESTree, Node, ObjectPropertyNode, SourceCode } from "../types.js";
-import { forEachOwnAstChild, unwrapExpression } from "./ast.js";
+import { forEachOwnAstChild, parentOf, unwrapExpression } from "./ast.js";
 import { findVariable, getPropertyName } from "./static-string.js";
 
 export function exportedNextConfigProperty(
@@ -71,7 +71,10 @@ function objectProperty(node: ESTree.ObjectExpression, name: string): ObjectProp
 }
 
 /** Explicit module contracts may require literal true even after an alias is resolved. */
-export function canAutofixNextConfigLiteral(sourceCode: Readonly<SourceCode>): boolean {
+export function canAutofixNextConfigLiteral(sourceCode: Readonly<SourceCode>, property: ObjectPropertyNode): boolean {
+  const { line } = property.loc.end;
+  if (hasCommentAbove(property, sourceCode) ||
+    sourceCode.getAllComments().some((comment) => comment.loc.start.line === line)) return false;
   const constrained = (node: Node): boolean => {
     if (node.type === "TSAsExpression") {
       if (!(node.typeAnnotation.type === "TSTypeReference" && node.typeAnnotation.typeName.type === "Identifier" &&
@@ -85,4 +88,14 @@ export function canAutofixNextConfigLiteral(sourceCode: Readonly<SourceCode>): b
   };
   return !constrained(sourceCode.ast) &&
     !sourceCode.getAllComments().some((comment) => /@(?:type|satisfies|enum)\b/u.test(comment.value));
+}
+
+/** Whether a comment above the property, or above an object that holds it, may explain it. */
+function hasCommentAbove(property: Node, sourceCode: Readonly<SourceCode>): boolean {
+  for (let node: Node | null = property; node !== null && node.type !== "Program"; node = parentOf(node)) {
+    const before = sourceCode.getTokenBefore(node);
+    const settingAbove = before?.value === "," ? before.loc.end.line : null;
+    if (sourceCode.getCommentsBefore(node).some((comment) => comment.loc.start.line !== settingAbove)) return true;
+  }
+  return false;
 }

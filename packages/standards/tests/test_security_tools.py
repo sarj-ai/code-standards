@@ -11,12 +11,12 @@ from sarj_standards._meta import CONFIGS_DIR
 from sarj_standards.api import Standards
 from sarj_standards.libs.adoption import configs, doctor, lifecycle, manifest, scaffold
 from sarj_standards.libs.adoption.service import plan_init
-from sarj_standards.libs.diagnostics import Completion, Severity, TrustMode
+from sarj_standards.libs.diagnostics import Completion, Severity, ToolReport, TrustMode
 from sarj_standards.libs.linting import external, security_tools
 from sarj_standards.libs.linting.external import ProcessOutput, analyze_external
 from sarj_standards.libs.linting.process import ProcessRequest, RequestExecutor
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
-from tests.process_fakes import FakeProcessExecutor
+from tests.process_fakes import FakeProcessExecutor, LegacyProcessFake
 
 
 if TYPE_CHECKING:
@@ -24,6 +24,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pydantic import JsonValue
+
+
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
 def _mapping(value: object) -> dict[object, object]:
@@ -53,7 +59,7 @@ def _checkov(
             "skipped_checks": [],
             "parsing_errors": [],
         },
-        "summary": {"checkov_version": "3.4.16", "parsing_errors": 0},
+        "summary": {"checkov_version": "3.4.16", "parsing_errors": 0, "failed": 1},
     }
 
 
@@ -84,13 +90,26 @@ def _zizmor(path: Path) -> dict[str, JsonValue]:
     }
 
 
+def _analyze(root: Path, path: Path, run: LegacyProcessFake, *capabilities: str) -> tuple[ToolReport, ...]:
+    return analyze_external(
+        [str(path)],
+        root=root,
+        trust=TrustMode.SAFE,
+        runner=FakeProcessExecutor(run),
+        capabilities=frozenset(capabilities),
+    )
+
+
 @pytest.mark.parametrize(
     ("audit", "severity"),
-    [("unpinned-uses", Severity.ERROR), ("artipacked", Severity.ERROR), ("template-injection", Severity.WARNING)],
+    [
+        ("unpinned-uses", Severity.ERROR),
+        ("excessive-permissions", Severity.ERROR),
+        ("dangerous-triggers", Severity.WARNING),
+    ],
 )
 def test_zizmor_blocks_only_calibrated_audits(tmp_path: Path, audit: str, severity: Severity) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text("on: push\n", encoding="utf-8")
+    path = _write(tmp_path / "workflow.yml", "on: push\n")
     payload = json.dumps(_zizmor(path)).replace("zizmor/template-injection", f"zizmor/{audit}")
 
     assert security_tools.parse_zizmor(payload, root=tmp_path)[0].severity is severity
@@ -108,11 +127,8 @@ def test_pinned_commands_are_isolated_and_checks_are_offline() -> None:
 
 
 def test_checkov_normalizes_upstream_id_without_source_snippets(tmp_path: Path) -> None:
-    path = tmp_path / "main.tf"
-    path.write_text('resource "google_project_iam_member" "app" {}\n', encoding="utf-8")
-    findings = security_tools.parse_checkov(json.dumps(_checkov(path)), root=tmp_path)
-    assert len(findings) == 1
-    item = findings[0]
+    path = _write(tmp_path / "main.tf", 'resource "google_project_iam_member" "app" {}\n')
+    [item] = security_tools.parse_checkov(json.dumps(_checkov(path)), root=tmp_path)
     assert (item.code, item.rule_id, item.source, item.severity, item.location.path) == (
         "CKV_GCP_41",
         "CKV_GCP_41",
@@ -124,21 +140,19 @@ def test_checkov_normalizes_upstream_id_without_source_snippets(tmp_path: Path) 
 
 
 def test_zizmor_preserves_upstream_identity_and_decodes_local_uri(tmp_path: Path) -> None:
-    path = tmp_path / "workflow space.yml"
-    path.write_text("on: push\n", encoding="utf-8")
+    path = _write(tmp_path / "workflow space.yml", "on: push\n")
     item = security_tools.parse_zizmor(json.dumps(_zizmor(path)), root=tmp_path)[0]
     assert (item.source, item.code, item.severity, item.location.path) == (
         "zizmor",
         "template-injection",
-        Severity.WARNING,
+        Severity.ERROR,
         path.name,
     )
 
 
 @pytest.mark.parametrize("failure", ["parsing-errors", "version", "outside", "unsupported-check", "line", "unknown"])
 def test_checkov_rejects_incomplete_or_invalid_reports(tmp_path: Path, failure: str) -> None:
-    path = tmp_path / "main.tf"
-    path.write_text("resource {}\n", encoding="utf-8")
+    path = _write(tmp_path / "main.tf", "resource {}\n")
     report = _checkov(path)
     results = report["results"]
     assert isinstance(results, dict)
@@ -149,7 +163,7 @@ def test_checkov_rejects_incomplete_or_invalid_reports(tmp_path: Path, failure: 
         case "parsing-errors":
             results["parsing_errors"] = ["main.tf"]
         case "version":
-            report["summary"] = {"checkov_version": "unexpected", "parsing_errors": 0}
+            report["summary"] = {"checkov_version": "unexpected", "parsing_errors": 0, "failed": 1}
         case "outside":
             finding["file_abs_path"] = str(tmp_path.parent / "outside.tf")
         case "unsupported-check":
@@ -214,8 +228,7 @@ def test_checkov_bare_summary_requires_all_scan_counters(tmp_path: Path) -> None
 
 @pytest.mark.parametrize("failure", ["version", "incomplete", "remote-uri", "outside", "line", "unknown-audit"])
 def test_zizmor_rejects_incomplete_or_invalid_reports(tmp_path: Path, failure: str) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text("on: push\n", encoding="utf-8")
+    path = _write(tmp_path / "workflow.yml", "on: push\n")
     report = _zizmor(path)
     runs = report["runs"]
     assert isinstance(runs, list)
@@ -250,10 +263,9 @@ def test_zizmor_rejects_incomplete_or_invalid_reports(tmp_path: Path, failure: s
 
 @pytest.mark.parametrize("image", ['"${IMAGE}"', '"{{ IMAGE }}"'])
 def test_image_template_defer_is_informational_and_resource_scoped(tmp_path: Path, image: str) -> None:
-    path = tmp_path / "pod.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "pod.yml",
         f"apiVersion: v1\nkind: Pod\nmetadata:\n  name: app\nspec:\n  containers:\n    - image: {image}\n",
-        encoding="utf-8",
     )
     report = _checkov(path, code="CKV_K8S_43", resource="Pod.default.app")
     item = security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0]
@@ -265,11 +277,672 @@ def test_image_template_defer_is_informational_and_resource_scoped(tmp_path: Pat
     assert security_tools.parse_checkov(json.dumps(resources), root=tmp_path)[0].severity is Severity.WARNING
 
 
+def test_a_bucket_that_can_become_public_is_reported(tmp_path: Path) -> None:
+    path = _write(tmp_path / "main.tf", 'resource "google_storage_bucket" "uploads" {\n  name = "uploads"\n}\n')
+    report = _checkov(path, code="CKV_GCP_114", resource="google_storage_bucket.uploads")
+    assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is Severity.WARNING
+
+
+@pytest.mark.parametrize(
+    ("code", "severity"),
+    [
+        ("CKV_K8S_16", Severity.ERROR),
+        ("CKV_K8S_17", Severity.ERROR),
+        ("CKV_K8S_18", Severity.ERROR),
+        ("CKV_K8S_27", Severity.ERROR),
+        ("CKV_K8S_39", Severity.ERROR),
+        ("CKV_K8S_37", Severity.WARNING),
+    ],
+)
+def test_host_access_is_an_error(tmp_path: Path, code: str, severity: Severity) -> None:
+    path = _write(tmp_path / "pod.yml", _workload())
+    report = _checkov(path, code=code, resource="Job.default.app")
+    assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is severity
+
+
+@pytest.mark.parametrize(
+    ("resource", "source"),
+    [
+        (
+            "Pod.team.app",
+            (
+                "apiVersion: v1\nkind: Pod\nmetadata: {name: app, namespace: team}\n"
+                "spec:\n  hostNetwork: true\n  containers: [{name: web, image: web:1}]\n"
+            ),
+        ),
+        (
+            "Deployment.team.app",
+            (
+                "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: app, namespace: team}\n"
+                "spec:\n  template:\n    spec:\n      hostNetwork: true\n"
+                "      containers: [{name: web, image: web:1}]\n"
+            ),
+        ),
+        (
+            "CronJob.team.app",
+            (
+                "apiVersion: batch/v1\nkind: CronJob\nmetadata: {name: app, namespace: team}\n"
+                "spec:\n  jobTemplate:\n    spec:\n      template:\n        spec:\n"
+                "          hostNetwork: true\n          containers: [{name: job, image: job:1}]\n"
+            ),
+        ),
+        (
+            "Deployment.team.app",
+            (
+                "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: app, namespace: team}\n"
+                "spec:\n  template:\n    spec:\n      hostNetwork: true\n      containers: [{name: web}]\n"
+            ),
+        ),
+    ],
+    ids=["pod", "deployment", "cronjob", "merge-patch"],
+)
+def test_host_network_blocks_stable_kubernetes_workloads(tmp_path: Path, resource: str, source: str) -> None:
+    path = _write(tmp_path / "workload.yaml", source)
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "CKV_K8S_19" in argv[argv.index("--check") + 1].split(",")
+        return ProcessOutput(1, json.dumps(_checkov(path, code="CKV_K8S_19", resource=resource)), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    (finding,) = result.diagnostics
+    assert finding.code == "CKV_K8S_19"
+    assert finding.severity is Severity.ERROR
+    assert finding.help is not None
+    assert "hostNetwork" in finding.help
+    assert "Service" in finding.help
+
+
+@pytest.mark.parametrize(
+    ("api", "value"),
+    [
+        ("batch/v1", "false"),
+        ("batch/v1", "null"),
+        ("batch/v1", '"false"'),
+        ("batch/v1", '"${HOST_NETWORK}"'),
+        ("batch/v1", "1"),
+        ("run.googleapis.com/v1", "true"),
+    ],
+)
+def test_host_network_requires_literal_true_on_reported_kubernetes_workload(
+    tmp_path: Path, api: str, value: str
+) -> None:
+    job = _workload(api).replace("      containers:", f"      hostNetwork: {value}\n      containers:")
+    other = (
+        _workload()
+        .replace("name: app", "name: other")
+        .replace("      containers:", "      hostNetwork: true\n      containers:")
+    )
+    path = _write(tmp_path / "jobs.yaml", f"{job}---\n{other}")
+    report = _checkov(path, code="CKV_K8S_19", resource="Job.default.app")
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "checkov" in argv
+        return ProcessOutput(1, json.dumps(report), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
+@pytest.mark.parametrize(
+    ("code", "resource", "help_needle", "source"),
+    [
+        (
+            "CKV_K8S_155",
+            "ClusterRole.default.webhook-mgr",
+            "webhook",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                "metadata: {name: webhook-mgr}\nrules:\n"
+                "  - apiGroups: ['']\n    resources: [pods]\n    verbs: [get]\n"
+                "  - apiGroups: [admissionregistration.k8s.io]\n"
+                "    resources: [validatingwebhookconfigurations]\n    verbs: [patch]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_156",
+            "ClusterRole.default.csr-approver",
+            "certificatesigningrequests/approval",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                "metadata: {name: csr-approver}\nrules:\n"
+                "  - apiGroups: [certificates.k8s.io]\n"
+                "    resources: ['*/approval']\n    verbs: [update]\n"
+                "  - apiGroups: [certificates.k8s.io]\n"
+                "    resources: [signers]\n    verbs: [approve]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "Role.team.role-escalator",
+            "escalate",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: role-escalator, namespace: team}\nrules:\n"
+                "  - apiGroups: ['']\n    resources: [pods]\n    verbs: [get]\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [roles]\n    verbs: [escalate]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "ClusterRole.default.listed-escalator",
+            "escalate",
+            (
+                "apiVersion: v1\nkind: List\nitems:\n"
+                "  - apiVersion: rbac.authorization.k8s.io/v1\n    kind: ClusterRole\n"
+                "    metadata: {name: listed-escalator}\n    rules:\n"
+                "      - apiGroups: [rbac.authorization.k8s.io]\n"
+                "        resources: [clusterroles]\n        verbs: [escalate]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_155",
+            "ClusterRole.default.wildcard-admin",
+            "webhook",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                "metadata: {name: wildcard-admin}\nrules:\n"
+                "  - apiGroups: ['*']\n    resources: ['*']\n    verbs: ['*']\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "Role.team.mixed-list-entries",
+            "escalate",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: mixed-list-entries, namespace: team}\nrules:\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [[roles], roles]\n    verbs: [true, [escalate], escalate]\n"
+            ),
+        ),
+    ],
+    ids=[
+        "webhooks",
+        "csr-split-wildcard-subresource",
+        "role-escalate",
+        "listed-clusterrole-escalate",
+        "wildcard-admin",
+        "mixed-list-entries",
+    ],
+)
+def test_rbac_privilege_escalation_blocks_stable_kubernetes_roles(
+    tmp_path: Path, code: str, resource: str, help_needle: str, source: str
+) -> None:
+    path = _write(tmp_path / "rbac.yaml", source)
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert code in argv[argv.index("--check") + 1].split(",")
+        return ProcessOutput(1, json.dumps(_checkov(path, code=code, resource=resource)), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    (finding,) = result.diagnostics
+    assert finding.code == code
+    assert finding.severity is Severity.ERROR
+    assert finding.help is not None
+    assert help_needle in finding.help
+
+
+@pytest.mark.parametrize(
+    ("code", "resource", "source"),
+    [
+        (
+            "CKV_K8S_155",
+            "ClusterRole.default.custom-role",
+            (
+                "apiVersion: custom.example.com/v1\nkind: ClusterRole\n"
+                "metadata: {name: custom-role}\nrules:\n"
+                "  - apiGroups: [admissionregistration.k8s.io]\n"
+                "    resources: [mutatingwebhookconfigurations]\n    verbs: [create]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_155",
+            "Role.team.namespaced-webhooks",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: namespaced-webhooks, namespace: team}\nrules:\n"
+                "  - apiGroups: [admissionregistration.k8s.io]\n"
+                "    resources: [mutatingwebhookconfigurations]\n    verbs: [create]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_156",
+            "ClusterRole.default.csr-only-approval",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                "metadata: {name: csr-only-approval}\nrules:\n"
+                "  - apiGroups: [certificates.k8s.io]\n"
+                "    resources: [certificatesigningrequests/approval]\n    verbs: [update]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_156",
+            "ClusterRole.default.csr-only-signers",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                "metadata: {name: csr-only-signers}\nrules:\n"
+                "  - apiGroups: [certificates.k8s.io]\n"
+                "    resources: [signers]\n    verbs: [approve]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "Role.team.string-verbs",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: string-verbs, namespace: team}\nrules:\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [roles]\n    verbs: 'get *'\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "ClusterRole.default.beta-role",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1beta1\nkind: ClusterRole\n"
+                "metadata: {name: beta-role}\nrules:\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [clusterroles]\n    verbs: [escalate]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "Role.team.safe-role",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: safe-role, namespace: team}\nrules:\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [roles]\n    verbs: [get, list]\n"
+                "---\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: other-role, namespace: team}\nrules:\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [roles]\n    verbs: [escalate]\n"
+            ),
+        ),
+    ],
+    ids=[
+        "crd-clusterrole",
+        "namespaced-webhooks",
+        "csr-half-grant",
+        "csr-only-signers",
+        "non-list-verbs",
+        "beta-rbac",
+        "other-doc-isolated",
+    ],
+)
+def test_rbac_privilege_escalation_skips_non_matching_or_non_rbac_resources(
+    tmp_path: Path, code: str, resource: str, source: str
+) -> None:
+    path = _write(tmp_path / "rbac.yaml", source)
+    report = _checkov(path, code=code, resource=resource)
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "checkov" in argv
+        return ProcessOutput(1, json.dumps(report), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
+@pytest.mark.parametrize("field", ["containers", "initContainers"])
+def test_extra_capabilities_after_a_low_port_exception(tmp_path: Path, field: str) -> None:
+    path = _write(
+        tmp_path / "pod.yaml",
+        "apiVersion: v1\nkind: Pod\nmetadata: {name: app, namespace: team}\nspec:\n"
+        "  containers:\n    - name: web\n      image: web:1\n"
+        "      securityContext: {capabilities: {add: [NET_BIND_SERVICE]}}\n"
+        + ("  initContainers:\n" if field == "initContainers" else "")
+        + "    - name: helper\n      image: helper:1\n"
+        "      securityContext: {capabilities: {drop: [ALL], add: [NET_BIND_SERVICE, NET_RAW]}}\n",
+    )
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "CKV_K8S_25" in argv[argv.index("--check") + 1].split(",")
+        return ProcessOutput(1, json.dumps(_checkov(path, code="CKV_K8S_25", resource="Pod.team.app")), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    (finding,) = result.diagnostics
+    assert finding.severity is Severity.ERROR
+    assert finding.help is not None
+    assert "NET_BIND_SERVICE" in finding.help
+
+
+@pytest.mark.parametrize(
+    ("api", "os_name", "added"),
+    [
+        ("batch/v1", "linux", "[NET_BIND_SERVICE]"),
+        ("batch/v1", "linux", "[SYS_ADMIN]"),
+        ("batch/v1", "linux", '["${CAP}"]'),
+        ("batch/v1", "linux", "null"),
+        ("batch/v1", "windows", "[NET_RAW]"),
+        ("run.googleapis.com/v1", "linux", "[NET_RAW]"),
+    ],
+)
+def test_only_extra_linux_capabilities_on_the_reported_workload_fail(
+    tmp_path: Path, api: str, os_name: str, added: str
+) -> None:
+    job = _workload(api, f"securityContext: {{capabilities: {{add: {added}}}}}").replace(
+        "      containers:", f"      os: {{name: {os_name}}}\n      containers:"
+    )
+    other = _workload(container="securityContext: {capabilities: {add: [NET_RAW]}}").replace("name: app", "name: other")
+    path = _write(tmp_path / "jobs.yaml", f"{job}---\n{other}")
+    report = _checkov(path, code="CKV_K8S_25", resource="Job.default.app")
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "checkov" in argv
+        return ProcessOutput(1, json.dumps(report), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
+@pytest.mark.parametrize("field", ["containers", "initContainers"])
+def test_host_port_blocks_even_after_a_zero_port(tmp_path: Path, field: str) -> None:
+    main = "  containers: [{name: main, image: main:1}]\n" if field == "initContainers" else ""
+    path = _write(
+        tmp_path / "pod.yaml",
+        f"apiVersion: v1\nkind: Pod\nmetadata: {{name: app, namespace: team}}\nspec:\n{main}"
+        f"  {field}:\n    - name: app\n      image: app:1\n      ports:\n"
+        "        - {containerPort: 80, hostPort: 0}\n        - {containerPort: 81, hostPort: 8081}\n",
+    )
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "CKV_K8S_26" in argv[argv.index("--check") + 1].split(",")
+        return ProcessOutput(1, json.dumps(_checkov(path, code="CKV_K8S_26", resource="Pod.team.app")), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    (finding,) = result.diagnostics
+    assert finding.severity is Severity.ERROR
+    assert finding.help is not None
+    assert "Service" in finding.help
+
+
+@pytest.mark.parametrize(
+    ("api", "port"),
+    [("batch/v1", "0"), ("batch/v1", "null"), ("batch/v1", '"${PORT}"'), ("run.googleapis.com/v1", "8080")],
+)
+def test_host_port_requires_a_positive_port_on_the_reported_kubernetes_workload(
+    tmp_path: Path, api: str, port: str
+) -> None:
+    job = _workload(api, f"ports: [{{containerPort: 80, hostPort: {port}}}]")
+    other = _workload(container="ports: [{containerPort: 80, hostPort: 8080}]").replace("name: app", "name: other")
+    path = _write(tmp_path / "jobs.yaml", f"{job}---\n{other}")
+    report = _checkov(path, code="CKV_K8S_26", resource="Job.default.app")
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "checkov" in argv
+        return ProcessOutput(1, json.dumps(report), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
+def test_checkov_exit_one_still_requires_a_finding(tmp_path: Path) -> None:
+    path = _write(tmp_path / "job.yaml", _workload())
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "checkov" in argv
+        return ProcessOutput(1, json.dumps(_empty_checkov_summary()), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    assert result.completion is Completion.FAILED
+    assert result.issues
+
+
+@pytest.mark.parametrize(
+    ("framework", "resource", "filename", "source"),
+    [
+        (
+            "kubernetes",
+            "RoleBinding.team.reader",
+            "access.yaml",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\n"
+                "metadata: {name: reader, namespace: team}\n"
+                "roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: reader}\n"
+                "subjects: [{kind: ServiceAccount, name: default, namespace: team}]\n"
+            ),
+        ),
+        (
+            "terraform",
+            "kubernetes_cluster_role_binding_v1.reader",
+            "main.tf",
+            (
+                'resource "kubernetes_cluster_role_binding_v1" "reader" {\n'
+                '  metadata { name = "reader" }\n'
+                '  role_ref {\n    api_group = "rbac.authorization.k8s.io"\n'
+                '    kind = "ClusterRole"\n    name = "reader"\n  }\n'
+                '  subject {\n    kind = "ServiceAccount"\n    name = "default"\n    namespace = "team"\n  }\n}\n'
+            ),
+        ),
+    ],
+)
+def test_default_service_account_bindings_are_blocked(
+    tmp_path: Path, framework: str, resource: str, filename: str, source: str
+) -> None:
+    path = _write(tmp_path / filename, source)
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert argv[argv.index("--framework") + 1] == framework
+        assert "CKV_K8S_42" in argv[argv.index("--check") + 1].split(",")
+        report = _checkov(path, code="CKV_K8S_42", resource=resource)
+        report["check_type"] = framework
+        return ProcessOutput(1, json.dumps(report), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    (finding,) = result.diagnostics
+    assert finding.code == "CKV_K8S_42"
+    assert finding.severity is Severity.ERROR
+    assert finding.help is not None
+    assert "dedicated ServiceAccount" in finding.help
+
+
+@pytest.mark.parametrize("kind", ["Role", "ClusterRole"])
+def test_wildcard_permissions_are_an_error(tmp_path: Path, kind: str) -> None:
+    path = _write(
+        tmp_path / "access.yaml",
+        f"apiVersion: rbac.authorization.k8s.io/v1\nkind: {kind}\nmetadata:\n  name: reader\n"
+        'rules:\n  - apiGroups: [""]\n    resources: ["*"]\n    verbs: [get]\n',
+    )
+    report = _checkov(path, code="CKV_K8S_49", resource=f"{kind}.default.reader")
+    (finding,) = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
+    assert finding.severity is Severity.ERROR
+
+
+def test_terraform_wildcard_permissions_are_an_error(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "main.tf",
+        'resource "kubernetes_role_v1" "reader" {\n'
+        '  metadata { name = "reader" }\n'
+        '  rule {\n    api_groups = [""]\n    resources = ["*"]\n    verbs = ["get"]\n  }\n}\n',
+    )
+    report = _checkov(path, code="CKV_K8S_49", resource="kubernetes_role_v1.reader")
+    report["check_type"] = "terraform"
+    (finding,) = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
+    assert finding.severity is Severity.ERROR
+
+
+def _workload(api: str = "batch/v1", container: str = "image: app:1") -> str:
+    return (
+        f"apiVersion: {api}\nkind: Job\nmetadata:\n  name: app\n"
+        f"spec:\n  template:\n    spec:\n      containers:\n        - {container}\n"
+    )
+
+
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_30", "CKV_K8S_31", "CKV_K8S_37"])
+@pytest.mark.parametrize(
+    ("source", "reported"),
+    [
+        (_workload(), 1),
+        (_workload(container="name: app"), 0),
+        (_workload(api="run.googleapis.com/v1"), 0),
+        (_workload().replace("name: app", "name: other"), 1),
+    ],
+    ids=["pod", "merge-patch", "cloud-run", "unmatched-resource"],
+)
+def test_pod_hardening_ignores_merge_patches_and_cloud_run(
+    tmp_path: Path, code: str, source: str, reported: int
+) -> None:
+    path = _write(tmp_path / "job.yml", source)
+    report = _checkov(path, code=code, resource="Job.default.app")
+    assert len(security_tools.parse_checkov(json.dumps(report), root=tmp_path)) == reported
+
+
+@pytest.mark.parametrize("code", ["CKV_K8S_10", "CKV_K8S_12", "CKV_K8S_13", "CKV_K8S_43"])
+@pytest.mark.parametrize(
+    ("api", "container", "reported"), [("batch/v1", "name: app", 0), ("run.googleapis.com/v1", "image: app:1", 1)]
+)
+def test_resources_and_digest_ignore_merge_patches_but_not_cloud_run(
+    tmp_path: Path, code: str, api: str, container: str, reported: int
+) -> None:
+    path = _write(tmp_path / "job.yml", _workload(api=api, container=container))
+    report = _checkov(path, code=code, resource="Job.default.app")
+    assert len(security_tools.parse_checkov(json.dumps(report), root=tmp_path)) == reported
+
+
+def _patch_scan(root: Path, path: Path, payload: JsonValue) -> ToolReport:
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == root
+        assert argv[argv.index("--framework") + 1] == "kubernetes"
+        return ProcessOutput(1, json.dumps(payload), "")
+
+    (result,) = _analyze(root, path, run, "checkov")
+    return result
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "CKV_K8S_10",
+        "CKV_K8S_12",
+        "CKV_K8S_13",
+        "CKV_K8S_20",
+        "CKV_K8S_30",
+        "CKV_K8S_31",
+        "CKV_K8S_37",
+        "CKV_K8S_43",
+    ],
+)
+def test_filtered_container_patch_explains_checkov_exit_one(tmp_path: Path, code: str) -> None:
+    path = _write(tmp_path / "update.yaml", _workload(container="name: worker\n          args: [start]"))
+    report = _checkov(path, code=code, resource="Job.default.app")
+    result = _patch_scan(tmp_path, path, report)
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
+def test_suppressed_check_does_not_turn_other_patch_warnings_into_protocol_errors(tmp_path: Path) -> None:
+    patch = _workload(container="name: worker\n          securityContext: {privileged: true}")
+    path = _write(tmp_path / "job.yaml", patch)
+    report = _checkov(path, code="CKV_K8S_20", resource="Job.default.app")
+    _mapping(report["results"])["skipped_checks"] = [{"check_id": "CKV_K8S_16"}]
+    result = _patch_scan(tmp_path, path, report)
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
+def test_patch_keeps_explicit_violations_and_full_workload_warnings(tmp_path: Path) -> None:
+    patch = _workload(container="name: worker\n          securityContext: {privileged: true}")
+    path = _write(tmp_path / "mixed.yaml", patch + "---\n" + _workload().replace("name: app", "name: full"))
+    reports: list[JsonValue] = [
+        _checkov(path, code="CKV_K8S_20", resource="Job.default.app"),
+        _checkov(path, code="CKV_K8S_16", resource="Job.default.app"),
+        _checkov(path, code="CKV_K8S_20", resource="Job.default.full"),
+    ]
+    result = _patch_scan(tmp_path, path, reports)
+    assert result.completion is Completion.COMPLETE
+    assert [(d.code, d.severity) for d in result.diagnostics] == [
+        ("CKV_K8S_16", Severity.ERROR),
+        ("CKV_K8S_20", Severity.WARNING),
+    ]
+
+
+@pytest.mark.parametrize(
+    "container",
+    [
+        "name: app\n          image: null",
+        "args: [start]",
+        "name: app\n          image: 1",
+        "name: app\n          securityContext: {allowPrivilegeEscalation: true}",
+        "name: app\n          securityContext: {seccompProfile: {type: Unconfined}}",
+        "name: app\n          securityContext: {capabilities: {drop: []}}",
+        "name: app\n          resources: {}",
+        "name: app\n      initContainers: {}",
+    ],
+)
+def test_only_inherited_container_settings_explain_checkov_exit_one(tmp_path: Path, container: str) -> None:
+    path = _write(tmp_path / "job.yaml", _workload(container=container))
+    report = _checkov(path, code="CKV_K8S_43", resource="Job.default.app")
+    assert _patch_scan(tmp_path, path, report).completion is Completion.FAILED
+
+
+@pytest.mark.parametrize(
+    ("fragment", "replacement"),
+    [
+        ("spec:", "spec:\n  $patch: replace"),
+        ("containers:", "$patch: replace\n      containers:"),
+        ("name: worker", "name: worker\n          $patch: replace"),
+        ("runAsNonRoot: true", "$patch: replace, runAsNonRoot: true"),
+        ("runAsNonRoot: true", "$retainKeys: [runAsNonRoot], runAsNonRoot: true"),
+    ],
+)
+def test_patch_directives_can_remove_inherited_settings(tmp_path: Path, fragment: str, replacement: str) -> None:
+    patch = _workload(container="name: worker\n          securityContext: {runAsNonRoot: true}")
+    path = _write(tmp_path / "job.yaml", patch.replace(fragment, replacement, 1))
+    report = _checkov(path, code="CKV_K8S_20", resource="Job.default.app")
+    assert _patch_scan(tmp_path, path, report).completion is Completion.FAILED
+
+
+@pytest.mark.parametrize(("key", "value"), [("parsing_errors", 1), ("failed", 2), ("checkov_version", "unexpected")])
+def test_filtered_patch_cannot_explain_incomplete_reports(tmp_path: Path, key: str, value: int | str) -> None:
+    path = _write(tmp_path / "job.yaml", _workload(container="name: app"))
+    report = _checkov(path, code="CKV_K8S_20", resource="Job.default.app")
+    _mapping(report["summary"])[key] = value
+    assert _patch_scan(tmp_path, path, report).completion is Completion.FAILED
+
+
+@pytest.mark.parametrize("lines", [[0, 1], [1, 999]], ids=["before-start", "past-end"])
+def test_filtered_patch_requires_valid_source_lines(tmp_path: Path, lines: list[int]) -> None:
+    path = _write(tmp_path / "job.yaml", _workload(container="name: app"))
+    report = _checkov(path, code="CKV_K8S_20", resource="Job.default.app")
+    findings = _mapping(report["results"])["failed_checks"]
+    assert is_object_list(findings)
+    _mapping(findings[0])["file_line_range"] = lines
+    assert _patch_scan(tmp_path, path, report).completion is Completion.FAILED
+
+
+def test_terraform_pod_hardening_findings_are_always_reported(tmp_path: Path) -> None:
+    path = _write(tmp_path / "main.tf", 'resource "kubernetes_deployment_v1" "app" {}\n')
+    report = _checkov(path, code="CKV_K8S_30", resource="kubernetes_deployment_v1.app")
+    report["check_type"] = "terraform"
+    assert len(security_tools.parse_checkov(json.dumps(report), root=tmp_path)) == 1
+
+
+def test_a_privileged_merge_patch_is_still_an_error(tmp_path: Path) -> None:
+    path = _write(tmp_path / "job.yml", _workload(container="name: app"))
+    report = _checkov(path, code="CKV_K8S_16", resource="Job.default.app")
+    assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is Severity.ERROR
+
+
 def test_mixed_static_and_template_images_do_not_hide_static_digest_findings(tmp_path: Path) -> None:
-    path = tmp_path / "pod.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "pod.yml",
         'apiVersion: v1\nkind: Pod\nmetadata:\n  name: app\nspec:\n  containers:\n    - image: "${IMAGE}"\n    - image: app:latest\n',
-        encoding="utf-8",
     )
     report = _checkov(path, code="CKV_K8S_43", resource="Pod.default.app")
     assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is Severity.WARNING
@@ -285,7 +958,7 @@ def test_terraform_kubernetes_digest_findings_never_use_yaml_template_classifica
         if suffix == ".tf"
         else '{"resource":{"kubernetes_deployment":{"app":{"image":"${var.image}"}}}}\n'
     )
-    path.write_text(source, encoding="utf-8")
+    _write(path, source)
     report = _checkov(path, code="CKV_K8S_43", resource="kubernetes_deployment.app")
     report["check_type"] = "terraform"
     findings = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
@@ -295,13 +968,9 @@ def test_terraform_kubernetes_digest_findings_never_use_yaml_template_classifica
 
 
 def test_security_routing_uses_actual_selected_source_and_offline_managed_config(tmp_path: Path) -> None:
-    workflow = tmp_path / ".github" / "workflows" / "ci.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text("on: push\n", encoding="utf-8")
-    terraform = tmp_path / "main.tf"
-    terraform.write_text("resource {}\n", encoding="utf-8")
-    config = tmp_path / "settings.yml"
-    config.write_text("setting: true\n", encoding="utf-8")
+    workflow = _write(tmp_path / ".github" / "workflows" / "ci.yml", "on: push\n")
+    terraform = _write(tmp_path / "main.tf", "resource {}\n")
+    config = _write(tmp_path / "settings.yml", "setting: true\n")
     calls: list[tuple[str, ...]] = []
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
@@ -315,16 +984,13 @@ def test_security_routing_uses_actual_selected_source_and_offline_managed_config
             assert "--no-ignores" in argv
             return ProcessOutput(0, json.dumps(_zizmor(workflow)), "")
         assert argv[argv.index("--framework") + 1] == "terraform"
+        assert {"CKV_K8S_19", "CKV_K8S_25", "CKV_K8S_26", "CKV_K8S_155", "CKV_K8S_156", "CKV_K8S_158"}.isdisjoint(
+            argv[argv.index("--check") + 1].split(",")
+        )
         assert "--skip-download" in argv
         return ProcessOutput(1, json.dumps(_checkov(terraform)), "")
 
-    reports = analyze_external(
-        [str(tmp_path)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"zizmor", "checkov"}),
-    )
+    reports = _analyze(tmp_path, tmp_path, run, "zizmor", "checkov")
     assert [report.name for report in reports] == ["zizmor", "checkov"]
     assert all(report.completion is Completion.COMPLETE for report in reports)
     assert [report.version for report in reports] == ["1.33.1", "3.4.16"]
@@ -333,41 +999,27 @@ def test_security_routing_uses_actual_selected_source_and_offline_managed_config
 
 @pytest.mark.parametrize(("code", "payload"), [(0, "{}"), (1, "{}"), (2, "{}")])
 def test_process_and_protocol_failures_are_execution_issues(tmp_path: Path, code: int, payload: str) -> None:
-    path = tmp_path / "main.tf"
-    path.write_text("resource {}\n", encoding="utf-8")
+    path = _write(tmp_path / "main.tf", "resource {}\n")
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         assert "checkov" in argv
         assert cwd == tmp_path
         return ProcessOutput(code, payload, "")
 
-    report = analyze_external(
-        [str(path)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"checkov"}),
-    )[0]
+    report = _analyze(tmp_path, path, run, "checkov")[0]
     assert report.completion is Completion.FAILED
     assert report.issues
 
 
 def test_zizmor_exit_one_is_audit_failure_even_with_findings(tmp_path: Path) -> None:
-    path = tmp_path / "action.yml"
-    path.write_text("name: fixture\n", encoding="utf-8")
+    path = _write(tmp_path / "action.yml", "name: fixture\n")
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         assert "zizmor" in argv
         assert cwd == tmp_path
         return ProcessOutput(1, json.dumps(_zizmor(path)), "")
 
-    report = analyze_external(
-        [str(path)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"zizmor"}),
-    )[0]
+    report = _analyze(tmp_path, path, run, "zizmor")[0]
     assert report.completion is Completion.FAILED
 
 
@@ -431,18 +1083,16 @@ def test_public_analysis_retains_only_the_selected_upstream_rule(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str
 ) -> None:
     if tool == "checkov":
-        path = tmp_path / "main.tf"
-        path.write_text('resource "google_project_iam_member" "app" {}\n', encoding="utf-8")
+        path = _write(tmp_path / "main.tf", 'resource "google_project_iam_member" "app" {}\n')
         payload = _checkov(path)
         results = _mapping(payload["results"])
         findings = results["failed_checks"]
         assert is_object_list(findings)
         findings.append({**_mapping(findings[0]), "check_id": "CKV_GCP_95"})
+        _mapping(payload["summary"])["failed"] = 2
         rule = "CKV_GCP_41"
     else:
-        path = tmp_path / ".github" / "workflows" / "ci.yml"
-        path.parent.mkdir(parents=True)
-        path.write_text("on: push\n", encoding="utf-8")
+        path = _write(tmp_path / ".github" / "workflows" / "ci.yml", "on: push\n")
         payload = _zizmor(path)
         runs = payload["runs"]
         assert isinstance(runs, list)
@@ -454,12 +1104,12 @@ def test_public_analysis_retains_only_the_selected_upstream_rule(
     binary_directory.mkdir()
     executable = binary_directory / "uvx"
     expected = ["--check", rule] if tool == "checkov" else ["--persona", "auditor"]
-    executable.write_text(
+    _write(
+        executable,
         "#!/usr/bin/env python3\nimport sys\n"
         f"expected = {expected!r}\n"
         "assert sys.argv[sys.argv.index(expected[0]) + 1] == expected[1]\n"
         f"print({json.dumps(payload)!r})\n",
-        encoding="utf-8",
     )
     executable.chmod(0o755)
     monkeypatch.setenv("PATH", str(binary_directory), prepend=":")
@@ -470,10 +1120,8 @@ def test_public_analysis_retains_only_the_selected_upstream_rule(
 
 
 def test_security_adoption_detects_sources_and_prepares_tools_separately(tmp_path: Path) -> None:
-    action = tmp_path / "action.yml"
-    action.write_text("name: fixture\n", encoding="utf-8")
-    terraform = tmp_path / "main.tf"
-    terraform.write_text("resource {}\n", encoding="utf-8")
+    _write(tmp_path / "action.yml", "name: fixture\n")
+    _write(tmp_path / "main.tf", "resource {}\n")
     detected = scaffold.detect(tmp_path)
     assert detected.actions
     assert detected.infrastructure
@@ -500,12 +1148,12 @@ def test_doctor_recognizes_and_verifies_adopted_security_configs(tmp_path: Path,
         typescript_dest=".",
         hook_manager="none",
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
     source, target = configs.CONFIG_NAMES[tool]
     if state == "current":
         (tmp_path / target).write_bytes((CONFIGS_DIR / source).read_bytes())
     elif state == "drift":
-        (tmp_path / target).write_text("different: true\n", encoding="utf-8")
+        _write(tmp_path / target, "different: true\n")
     findings = doctor.diagnose_adoption_health(tmp_path)
     assert not any(finding.id == "doctor.config.unknown" for finding in findings)
     assert any(finding.id == f"doctor.config.{state}" and finding.where == target for finding in findings)
@@ -520,10 +1168,7 @@ def test_ci_prepares_pinned_tools_before_offline_analysis(tmp_path: Path) -> Non
 
 
 def test_old_manifest_does_not_implicitly_enable_new_security_capabilities(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        'schema = 4\nbundle = "8.12.1"\n[capabilities]\ndisable = []\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / manifest.MANIFEST_NAME, 'schema = 4\nbundle = "8.12.1"\n[capabilities]\ndisable = []\n')
     adopted = manifest.load(tmp_path)
     assert adopted is not None
     assert "zizmor" not in adopted.enabled_capabilities
@@ -531,21 +1176,14 @@ def test_old_manifest_does_not_implicitly_enable_new_security_capabilities(tmp_p
 
 
 def test_terraform_json_is_routed_to_checkov(tmp_path: Path) -> None:
-    path = tmp_path / "main.tf.json"
-    path.write_text('{"resource":{}}\n', encoding="utf-8")
+    path = _write(tmp_path / "main.tf.json", '{"resource":{}}\n')
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         assert str(path) in argv
         assert cwd == tmp_path
         return ProcessOutput(1, json.dumps(_checkov(path)), "")
 
-    reports = analyze_external(
-        [str(path)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"checkov"}),
-    )
+    reports = _analyze(tmp_path, path, run, "checkov")
     assert len(reports) == 1
     assert reports[0].completion is Completion.COMPLETE
 
@@ -559,14 +1197,12 @@ def test_terraform_json_is_routed_to_checkov(tmp_path: Path) -> None:
     ],
 )
 def test_kubernetes_discovery_parses_valid_yaml_ownership(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "manifest.yml"
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / "manifest.yml", source)
     assert security_tools.select_inputs([str(path)], root=tmp_path).kubernetes == (str(path),)
 
 
 def test_nested_metadata_does_not_own_generic_yaml(tmp_path: Path) -> None:
-    path = tmp_path / "dataset.yml"
-    path.write_text("fields:\n  apiVersion: text\n  kind: text\n", encoding="utf-8")
+    path = _write(tmp_path / "dataset.yml", "fields:\n  apiVersion: text\n  kind: text\n")
     assert security_tools.select_inputs([str(path)], root=tmp_path).kubernetes == ()
 
 
@@ -579,8 +1215,7 @@ def test_nested_metadata_does_not_own_generic_yaml(tmp_path: Path) -> None:
     ],
 )
 def test_kubernetes_discovery_does_not_depend_on_block_key_spelling(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "manifest.yml"
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / "manifest.yml", source)
     assert security_tools.select_inputs([str(path)], root=tmp_path).kubernetes == (str(path),)
 
 
@@ -593,18 +1228,16 @@ def test_kubernetes_discovery_does_not_depend_on_block_key_spelling(tmp_path: Pa
     ],
 )
 def test_nested_or_quoted_flow_keys_do_not_own_generic_yaml(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "dataset.yml"
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / "dataset.yml", source)
     assert security_tools.select_inputs([str(path)], root=tmp_path).kubernetes == ()
 
 
 def test_discovery_ignores_large_unrelated_dataset_but_limits_owned_sources(tmp_path: Path) -> None:
-    dataset = tmp_path / "dataset.yml"
-    dataset.write_text("rows:\n" + "  - value\n" * 250_000, encoding="utf-8")
+    dataset = _write(tmp_path / "dataset.yml", "rows:\n" + "  - value\n" * 250_000)
     assert not scaffold.detect(tmp_path).infrastructure
     # Explicit adoption of an unrelated capability must also complete discovery.
     assert plan_init(tmp_path, configs=("yamllint",), hook_manager="none").scaffold.configs == ("yamllint",)
-    dataset.write_text("apiVersion: v1\nkind: Pod\n" + "# padding\n" * 250_000, encoding="utf-8")
+    _write(dataset, "apiVersion: v1\nkind: Pod\n" + "# padding\n" * 250_000)
     with pytest.raises(ValueError, match="2 MiB size limit"):
         security_tools.select_inputs([str(dataset)], root=tmp_path)
 
@@ -651,19 +1284,18 @@ def test_digest_deferral_uses_only_upstream_container_paths(
     if container_key != "containers":
         source += f"{indentation}{container_key}:\n"
     source += f"{indentation}  - image: {companion}\n"
-    path.write_text(source, encoding="utf-8")
+    _write(path, source)
     report = _checkov(path, code="CKV_K8S_43", resource=f"{kind}.default.app")
     assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is severity
 
 
 def test_list_digest_deferral_is_scoped_to_the_upstream_resource(tmp_path: Path) -> None:
-    path = tmp_path / "pods.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "pods.yml",
         "apiVersion: v1\nkind: List\nitems:\n  - apiVersion: v1\n    kind: Pod\n"
         '    metadata: {name: app}\n    spec:\n      containers:\n        - image: "${IMAGE}"\n'
         "  - apiVersion: v1\n    kind: Pod\n    metadata: {name: other}\n"
         "    spec:\n      containers:\n        - image: app:latest\n",
-        encoding="utf-8",
     )
     for resource, severity in (("Pod.default.app", Severity.INFO), ("Pod.default.other", Severity.WARNING)):
         report = _checkov(path, code="CKV_K8S_43", resource=resource)
@@ -675,8 +1307,7 @@ def test_list_digest_deferral_is_scoped_to_the_upstream_resource(tmp_path: Path)
 def test_explicit_zizmor_audit_enables_auditor_persona_without_relaxing_protocol(
     tmp_path: Path, selected: bool, payload: str
 ) -> None:
-    path = tmp_path / "action.yml"
-    path.write_text("name: fixture\n", encoding="utf-8")
+    path = _write(tmp_path / "action.yml", "name: fixture\n")
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         assert cwd == tmp_path
@@ -711,10 +1342,8 @@ def test_online_only_zizmor_selectors_fail_with_offline_diagnostic(tmp_path: Pat
 def test_explicit_checkov_selection_limits_checks_and_preserves_terraform_provider_coverage(
     tmp_path: Path, code: str
 ) -> None:
-    terraform = tmp_path / "main.tf"
-    terraform.write_text('locals { region = "local" }\n', encoding="utf-8")
-    pod = tmp_path / "pod.yml"
-    pod.write_text("apiVersion: v1\nkind: Pod\nspec:\n  containers: [\n", encoding="utf-8")
+    terraform = _write(tmp_path / "main.tf", 'locals { region = "local" }\n')
+    pod = _write(tmp_path / "pod.yml", "apiVersion: v1\nkind: Pod\nspec:\n  containers: [\n")
     calls: list[tuple[str, ...]] = []
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
@@ -743,9 +1372,7 @@ def test_explicit_checkov_selection_limits_checks_and_preserves_terraform_provid
 def test_zizmor_uses_one_canonical_invocation_for_workflows_and_composite_actions(
     tmp_path: Path, filename: str
 ) -> None:
-    path = tmp_path / filename
-    path.parent.mkdir(parents=True)
-    path.write_text("name: fixture\n", encoding="utf-8")
+    path = _write(tmp_path / filename, "name: fixture\n")
     calls: list[tuple[str, ...]] = []
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
@@ -758,13 +1385,7 @@ def test_zizmor_uses_one_canonical_invocation_for_workflows_and_composite_action
         assert argv[-1] == str(path)
         return ProcessOutput(0, json.dumps(_zizmor(path)), "")
 
-    reports = analyze_external(
-        [str(path)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"zizmor"}),
-    )
+    reports = _analyze(tmp_path, path, run, "zizmor")
     assert len(calls) == 1
     assert len(reports) == 1
     assert reports[0].name == "zizmor"
@@ -776,8 +1397,7 @@ def test_zizmor_uses_one_canonical_invocation_for_workflows_and_composite_action
 def test_zizmor_grouped_locations_preserve_one_finding_and_validate_every_primary(
     tmp_path: Path, secondary: str
 ) -> None:
-    path = tmp_path / "action.yml"
-    path.write_text("name: fixture\n", encoding="utf-8")
+    path = _write(tmp_path / "action.yml", "name: fixture\n")
     payload = _zizmor(path)
     runs = payload["runs"]
     assert isinstance(runs, list)

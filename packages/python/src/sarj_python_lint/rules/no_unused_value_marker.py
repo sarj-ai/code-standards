@@ -42,7 +42,7 @@ class NoUnusedValueMarker(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes remove only primitive literal markers directly in function bodies, inserting pass when necessary. Calls, parameters, resource retention, chained assignments and annotations remain review-only.",
+            "Safe fixes remove only primitive literal markers directly in function bodies, inserting pass when necessary, and drop only the binding of a Psycopg `execute` on a named connection or cursor, of `cancel()` on a known asyncio task or future, and of an awaited task or plain `asyncio.wait` on futures held by a local name. Other calls, parameters, resource retention, chained assignments and annotations remain review-only.",
             "Plain and annotated assignments whose standalone target is `_` are reported, including chained assignments.",
             "Formal-parameter references are reported too, including positional, keyword-only, and variadic parameters.",
             "Unpacking placeholders, loop targets, wildcard imports, and underscore-prefixed names are excluded.",

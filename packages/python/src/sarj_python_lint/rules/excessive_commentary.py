@@ -48,7 +48,8 @@ _COMPOUND = (
     ast.TryStar,
 )
 _DIRECTIVE = re.compile(
-    r"^(?:noqa\b|sarj-noqa\b|type:|pragma:|(?:based)?pyright:|mypy:|fmt:|isort:|ruff:|pylint:|flake8:|codespell:|nosec\b|nosemgrep\b|coding[:=]|-\*-)",
+    r"^(?:noqa\b|sarj-noqa\b|type:|pragma:|(?:based)?pyright:|mypy:|fmt:|isort:|ruff:|pylint:|flake8:|codespell:|nosec\b|nosemgrep\b|coding[:=]|-\*-"
+    r"|(?-i:ty:\s*ignore\[[a-z][a-z0-9-]*(?:\s*,\s*[a-z][a-z0-9-]*)*\]|gitleaks:allow)(?!\S))",
     re.IGNORECASE,
 )
 
@@ -86,7 +87,7 @@ class ExcessiveCommentary(Rule):
             "Guards, loops, branches, additional statements, intervening comments, arguments, qualified calls, quoted text, novel words and meaning-bearing qualifiers cause abstention. Arbitrary prose is not inferred to be redundant from its length.",
             "Outside test sources, every nonempty standalone comment paragraph and inline comment is reported, including concise hidden constraints and tracked TODO notes. Test sources owned by no-test-comments keep only the two-line, 40-word paragraph and 40-word inline budget here. These findings are review-only; safe fixes still require the separate ordered-narration proof.",
             "A finding inside a function or method spans from the comment to the end of the statement it annotates (the header of a compound statement), so a baselined comment is reported again when a diff changes the comment or that statement, not other lines of the function. Module-level and class-body comments keep their own line as their span. A comment line moved within its file with unchanged text (whitespace aside) does not count as changed.",
-            "Generated files, validated PEP 723 metadata, shebangs, encoding cookies, legal notices and docstrings are excluded. A comment that starts with a noqa, sarj-noqa, type, pragma, pyright, basedpyright, mypy, fmt, isort, ruff, pylint, flake8, codespell, nosec or nosemgrep directive is exempt together with its trailing suppression description. A directive on one line does not exempt adjacent ordinary prose, and blank lines do not split an otherwise uninterrupted paragraph.",
+            "Generated files, validated PEP 723 metadata, shebangs, encoding cookies, legal notices and docstrings are excluded. A comment that starts with a noqa, sarj-noqa, type, pragma, pyright, basedpyright, mypy, fmt, isort, ruff, pylint, flake8, codespell, nosec or nosemgrep directive, `ty: ignore[rule]` or `gitleaks:allow` is exempt together with its trailing suppression description. A directive on one line does not exempt adjacent ordinary prose, and blank lines do not split an otherwise uninterrupted paragraph.",
         ),
         examples={
             "activation-narration": RuleExample(

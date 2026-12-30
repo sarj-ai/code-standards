@@ -2,9 +2,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_uninspected_speech_handle_await import NoUninspectedSpeechHandleAwait
 
@@ -266,7 +264,3 @@ def test_helper_speech_is_reported_at_the_speech() -> None:
 )
 def test_test_sources_are_excluded(path: Path) -> None:
     assert NoUninspectedSpeechHandleAwait().check(path, _BAD) == []
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoUninspectedSpeechHandleAwait, analyze)

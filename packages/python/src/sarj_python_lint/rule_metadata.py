@@ -41,7 +41,7 @@ def _object_tuple(value: object) -> TypeIs[tuple[object, ...]]:
     return isinstance(value, tuple)
 
 
-def _nonempty_text(value: object) -> TypeIs[str]:
+def _nonempty_text(value: object) -> bool:
     return isinstance(value, str) and bool(value)
 
 

@@ -577,30 +577,57 @@ const NAMED_COLORS: ReadonlySet<string> = new Set(
 const COLOR_FUNCTIONS: ReadonlySet<string> = new Set([
   "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color",
 ]);
+const OPAQUE_FUNCTIONS: ReadonlySet<string> = new Set(["var", "element", "-moz-element", "paint"]);
+const DYNAMIC_FUNCTIONS: ReadonlySet<string> = new Set(["var", "env", "attr", "light-dark"]);
+const COLOR_ARGUMENT_RE =
+  /^(?:(?:repeating-)?(?:linear|conic|radial)-gradient|light-dark|color-mix|contrast-color|drop-shadow)$/u;
 const VALID_HEX_RE = /^(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/iu;
 const MASK_PROPERTY_RE = /^(?:-webkit-)?mask(?:-|$)/u;
 const COLOR_PROPERTY_RE =
-  /(?:^|-)color$|^(?:background(?:-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|outline|box-shadow|text-shadow|fill|stroke|text-decoration|text-emphasis|column-rule|(?:backdrop-)?filter)$/u;
+  /(?:^|-)color$|^(?:background(?:-image)?|border-image(?:-source)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|outline|box-shadow|text-shadow|fill|stroke|text-decoration|text-emphasis|column-rule|(?:backdrop-)?filter)$/u;
 
-function literalColors(value: string, colorProperty: boolean): readonly string[] {
+interface LiteralColor {
+  readonly label: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+function literalColors(value: string, colorProperty: boolean): readonly LiteralColor[] {
   const ast = parsedValue(value);
   if (ast === undefined) return [];
-  const found: string[] = [];
+  const found: LiteralColor[] = [];
   walk(ast, {
     enter(node) {
-      if (node.type === "Url" || node.type === "String" || (node.type === "Function" && keyword(node.name) === "var")) {
+      if (node.type === "Url" || node.type === "String" || (node.type === "Function" && OPAQUE_FUNCTIONS.has(keyword(node.name)))) {
         return walk.skip;
       }
-      if (node.type === "Hash" && VALID_HEX_RE.test(node.value)) found.push(`#${node.value}`);
-      else if (colorProperty && node.type === "Identifier" && NAMED_COLORS.has(keyword(node.name))) found.push(node.name);
-      else if (node.type === "Function" && COLOR_FUNCTIONS.has(keyword(node.name))) {
+      if (!node.loc) return undefined;
+      const start = node.loc.start.offset;
+      const end = node.loc.end.offset;
+      if (node.type === "Hash" && VALID_HEX_RE.test(node.value)) {
+        found.push({ label: `#${node.value}`, start, end });
+      } else if (node.type === "Identifier" && NAMED_COLORS.has(keyword(node.name))) {
+        const fn = this.function;
+        const name = fn?.type === "Function" ? keyword(fn.name) : "";
+        if (
+          (fn?.children?.first === node && ["attr", "env"].includes(name)) ||
+          (!colorProperty && !COLOR_ARGUMENT_RE.test(name) && !COLOR_FUNCTIONS.has(name))
+        ) return undefined;
+        found.push({ label: node.name, start, end });
+      } else if (node.type === "Function" && COLOR_FUNCTIONS.has(keyword(node.name))) {
         let dynamic = false;
         walk(node, {
           enter(child) {
-            if (child.type === "Function" && keyword(child.name) === "var") dynamic = true;
+            if (
+              (child.type === "Function" && DYNAMIC_FUNCTIONS.has(keyword(child.name))) ||
+              // Relative colors depend on their origin, which may be a system color.
+              (child.type === "Identifier" && keyword(child.name) === "from")
+            ) dynamic = true;
           },
         });
-        if (!dynamic) found.push(`${node.name}()`);
+        // A dynamic function can still have a literal origin or light-dark() branches.
+        if (dynamic) return undefined;
+        found.push({ label: `${node.name}()`, start, end });
         return walk.skip;
       }
       return undefined;
@@ -611,7 +638,7 @@ function literalColors(value: string, colorProperty: boolean): readonly string[]
 
 function parsedValue(value: string): Value | undefined {
   try {
-    const parsed = parse(value, { context: "value" });
+    const parsed = parse(value, { context: "value", positions: true });
     if (parsed.type !== "Value") return undefined;
     return parsed;
   } catch {
@@ -619,18 +646,50 @@ function parsedValue(value: string): Value | undefined {
   }
 }
 
-const literalColorRule: Rule = (enabled) => (root, result) => {
-  if (!stylelint.utils.validateOptions(result, LITERAL_COLOR_NAME, { actual: enabled })) return;
+interface ColorOptions {
+  readonly tokens?: Readonly<Record<string, string>>;
+}
+
+function tokenName(value: string | undefined): boolean {
+  return typeof value === "string" && /^--[\w-]+$/u.test(value);
+}
+
+function tokenMap(value: unknown): boolean {
+  return value instanceof Object && !Array.isArray(value) && Object.values(value).every(tokenName);
+}
+
+const literalColorRule: Rule<true, ColorOptions | undefined> = (enabled, options) => (root, result) => {
+  if (!stylelint.utils.validateOptions(result, LITERAL_COLOR_NAME,
+    { actual: enabled },
+    { actual: options, possible: { tokens: [tokenMap] }, optional: true },
+  )) return;
+  const tokens = new Map(Object.entries(options?.tokens ?? {}));
   root.walkDecls((declaration) => {
     const property = keyword(declaration.prop);
     if (property.startsWith("--") || MASK_PROPERTY_RE.test(property)) return;
-    for (const color of literalColors(declaration.value, COLOR_PROPERTY_RE.test(property))) {
+    const parent = declaration.parent;
+    if (parent?.type === "atrule" && keyword(parent.name) === "property") return;
+    const raw = declaration.raws.value;
+    let value = raw?.value === declaration.value ? raw.raw : declaration.value;
+    const offset = declaration.prop.length + (declaration.raws.between ?? ":").length;
+    // Work backwards so a replacement cannot shift another literal's source range.
+    for (const { label, start, end } of literalColors(value, COLOR_PROPERTY_RE.test(property)).toReversed()) {
+      const token = tokens.get(value.slice(start, end));
+      // A hash can touch a dimension (1px#fff), but var() would join its unit.
+      const canFix = tokenName(token) && (start === 0 || /[\s,(]/u.test(value.charAt(start - 1)));
       stylelint.utils.report({
         ruleName: LITERAL_COLOR_NAME,
         result,
         node: declaration,
-        word: color,
-        message: `Use a theme token (a custom property or token utility) instead of the literal color '${color}' in '${declaration.prop}'.`,
+        index: offset + start,
+        endIndex: offset + end,
+        message: `Use a theme token (a custom property or token utility) instead of the literal color '${label}' in '${declaration.prop}'.`,
+        ...(canFix && {
+          fix: () => {
+            value = value.slice(0, start) + `var(${token})` + value.slice(end);
+            declaration.value = value;
+          },
+        }),
       });
     }
   });
@@ -639,7 +698,7 @@ literalColorRule.ruleName = LITERAL_COLOR_NAME;
 literalColorRule.messages = {
   literal: "Use a theme token instead of a literal color outside custom-property definitions.",
 };
-literalColorRule.meta = { url: DOCS_URL };
+literalColorRule.meta = { url: DOCS_URL, fixable: true };
 
 export default [
   stylelint.createPlugin(SHORTHAND_RESET_NAME, shorthandResetRule),

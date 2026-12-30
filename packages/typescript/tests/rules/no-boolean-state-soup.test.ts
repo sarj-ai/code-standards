@@ -8,6 +8,33 @@ import { ruleTester } from "./_tester.js";
 ruleTester().run("no-boolean-state-soup", rule, {
   valid: [
     {
+      name: "false denotes absence of a failure payload alongside three flags",
+      filename: "src/components/preview.tsx",
+      code: `import { useState } from 'react';
+        export function usePreview() {
+          const [failure, setFailure] = useState<{ error: unknown } | false>(false);
+          const [selecting] = useState(false);
+          const [submitting] = useState(false);
+          const [expanded] = useState(true);
+          return { failure, selecting, submitting, expanded, fail: (error: unknown) => setFailure({ error }) };
+        }`,
+    },
+    ...[
+      "{ error?: unknown }", "string[]", "[number]", "string", "number", "bigint", "symbol", "object",
+      "'pending'", "-1", "(number | string)", "readonly [string]", "readonly number[]", "(() => string)",
+      "({ detail: string } & { size: number })",
+    ].map((payload) => ({
+      name: `a lazy true sentinel can also hold ${payload}`,
+      filename: "src/components/preview.tsx",
+      options: [{ max: 2 }],
+      code: `import { useState } from 'react';
+        export function usePreview() {
+          const [result] = useState<true | ${payload}>(() => true);
+          const [expanded] = useState(true);
+          return { result, expanded };
+        }`,
+    })),
+    {
       name: "three boolean flags stays under default max of 4",
       filename: "src/components/drawer.tsx",
       code: "import { useState } from 'react'; export function Drawer() { const [open] = useState(false); const [saving] = useState(false); const [dirty] = useState(false); return <div>{String(open)}{String(saving)}{String(dirty)}</div>; }",
@@ -29,6 +56,42 @@ ruleTester().run("no-boolean-state-soup", rule, {
     },
   ],
   invalid: [
+    ...[
+      "boolean | { reason: never }", "boolean | { reason: string }", "(true | false) | string",
+      "false | Flag | string", "false | {}", "false | { 'valueOf': () => boolean }", "false | { valueOf: () => boolean }",
+      "false | { toString(): string; detail?: string }", "false | { detail?: string; valueOf: () => boolean }",
+      "false | keyof { error: unknown }", "false | keyof string[]",
+      "false | keyof {}", "false | (Flag & string)", "false | { [key: string]: unknown }",
+      "false | (true & true)", "false | { [key]: () => boolean }", "| false",
+    ].map((state) => ({
+      name: `does not infer a single sentinel for ${state}`,
+      filename: "src/components/preview.tsx",
+      options: [{ max: 2 }],
+      code: `import { useState } from 'react';
+        type Flag = boolean;
+        const key = 'valueOf';
+        export function usePreview() {
+          const [failed] = useState<${state}>(false);
+          const [expanded] = useState(true);
+          return { failed, expanded };
+        }`,
+      errors: [{ messageId: "booleanStateSoup" }],
+    })),
+    {
+      name: "boolean aliases and literal unions still count at the correct position after a payload",
+      filename: "src/components/preview.tsx",
+      code: `import { useState } from 'react';
+        type Flag = boolean;
+        export function usePreview() {
+          const [failure] = useState<false | { error: unknown }>(false);
+          const [open] = useState<true | false>(false);
+          const [saving] = useState<Flag>(true);
+          const [dirty] = useState<Flag | false>(false);
+          const [submitted] = useState(true);
+          return { failure, open, saving, dirty, submitted };
+        }`,
+      errors: [{ messageId: "booleanStateSoup", line: 8 }],
+    },
     {
       name: "four boolean useState calls trigger default max",
       filename: "src/components/clone-voice.tsx",

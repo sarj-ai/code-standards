@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
 from sarj_iac_lint.terraform import TerraformSession
 
@@ -32,10 +30,6 @@ def _written(name: str) -> str:
 def _messages(source: str, *, session: TerraformSession | None = None) -> list[str]:
     rule = RequireLogMetricReference() if session is None else RequireLogMetricReference(session=session)
     return [diagnostic.message for diagnostic in rule.check(Path("main.tf"), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireLogMetricReference, analyze)
 
 
 def test_reports_a_metric_name_that_the_module_declares(subtests: pytest.Subtests) -> None:

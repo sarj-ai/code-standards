@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.no_increase_over_log_metric import NoIncreaseOverLogMetric
 
 
@@ -16,10 +14,6 @@ def _policy(query: str) -> str:
 
 def _lines(source: str, path: str = "main.tf") -> list[int]:
     return [finding.line for finding in NoIncreaseOverLogMetric().check(Path(path), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoIncreaseOverLogMetric, analyze)
 
 
 def test_reports_interpolated_metric_name() -> None:

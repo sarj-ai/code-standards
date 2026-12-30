@@ -6,6 +6,7 @@ from sarj_python_lint.rules._fastapi_access import FastapiAccessFacts
 from sarj_python_lint.rules._first_party import FirstPartyFacts
 from sarj_python_lint.rules._local_source import LocalSourceFacts
 from sarj_python_lint.rules._nominal_project import NominalProjectFacts
+from sarj_python_lint.rules._parametrize_readers import ParametrizeReaderFacts
 from sarj_python_lint.rules._paths import GeneratedPathFacts
 from sarj_python_lint.rules._pytest_config import PytestConfigFacts
 from sarj_python_lint.vendor_boundary_options import VendorBoundaryFacts
@@ -13,6 +14,8 @@ from sarj_python_lint.vendor_boundary_options import VendorBoundaryFacts
 
 if TYPE_CHECKING:
     from sarj_python_lint._prepared_sources import PreparedSourceInputs
+    from sarj_python_lint.rules._caught_builtin_calls import CaughtBuiltinCalls
+    from sarj_python_lint.rules._exception_classes import ExceptionClassFacts
     from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
@@ -20,6 +23,8 @@ if TYPE_CHECKING:
 class AnalysisSession:
     def __init__(self, *, source_inputs: PreparedSourceInputs | None = None) -> None:
         self.project: ProjectIndexSet | None = None
+        self.exception_classes: dict[ProjectIndexSet, ExceptionClassFacts] = {}
+        self.caught_builtin_calls: dict[ProjectIndexSet, CaughtBuiltinCalls] = {}
         self.source_inputs = source_inputs
         self.lazy_project_sources = source_inputs is None
         self.single_file_analysis = False
@@ -31,6 +36,7 @@ class AnalysisSession:
         )
         self.python_target = PythonTargetFacts()
         self.pytest_config = PytestConfigFacts()
+        self.parametrize_readers = ParametrizeReaderFacts()
         self.generated_paths = GeneratedPathFacts()
         self.nominal_project = NominalProjectFacts(self.generated_paths)
         self.feature_flags = FeatureFlagFacts()

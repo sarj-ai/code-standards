@@ -339,6 +339,16 @@ def drop_namespace_keys(drop: IndexDrop, active_keys: AbstractSet[str]) -> froze
     return frozenset(resolved)
 
 
+def drops_index(drop: IndexDrop, index: IndexDefinition) -> bool:
+    if (key := index_namespace_key(index)) is None:
+        return False
+    created = _identifier_components(key)
+    return any(
+        dropped[-1:] == created[-1:] and (len(dropped) == 1 or dropped[:-1] == (created[:-1] or ("public",)))
+        for dropped in map(_identifier_components, drop.names)
+    )
+
+
 def _parse_index_suffix(masked: str, start: int, end: int) -> IndexSuffix | None:
     parser = _IndexSuffixParser(start)
     while True:

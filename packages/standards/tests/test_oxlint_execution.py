@@ -141,7 +141,7 @@ def test_typed_rules_falling_back_to_untyped_fail_the_run(tmp_path: Path) -> Non
     result = oxlint.read_oxlint(output, root=tmp_path, cwd=tmp_path, selected=False)
 
     (issue,) = result.issues
-    assert issue.kind == "tool-failure"
+    assert issue.kind == "type-server-lost"
     assert issue.message.startswith(oxlint.TSRS_FAILURE)
 
 
@@ -428,7 +428,7 @@ def test_useless_undefined_fixes_agree_with_managed_empty_function_policy(manage
     root = managed_return_policy_project
     before = analyze(root, oxlint.OxlintRequest(forced={}), "callbacks.ts")
     assert before.issues == ()
-    assert [item.rule_id for item in before.diagnostics] == ["unicorn/no-useless-undefined"] * 2
+    assert [item.rule_id for item in before.diagnostics] == ["unicorn/no-useless-undefined"]
 
     (fix,) = commands(root, "callbacks.ts", fix=True)
     first = run_native(fix)

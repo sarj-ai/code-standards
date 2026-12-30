@@ -5,9 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_before_validator_input_mutation import NoBeforeValidatorInputMutation
 
 
@@ -311,10 +309,6 @@ def test_labeled_validator_cases(case: EvaluationCase) -> None:
     findings = _check(case.source)
     assert bool(findings) is (case.expected is ExpectedOutcome.MATCH)
     assert all(finding.code == "SARJ482" for finding in findings)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoBeforeValidatorInputMutation, analyze)
 
 
 def test_field_validator_alias() -> None:

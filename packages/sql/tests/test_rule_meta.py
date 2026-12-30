@@ -4,7 +4,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts import relative_path
+from sarj_rule_contracts.examples import verify_native_rule
 
+from sarj_sql_lint.__main__ import analyze
 from sarj_sql_lint.rule_base import ExampleOutcome, Rule, RuleExample
 from sarj_sql_lint.rules import REGISTRY
 
@@ -90,3 +92,8 @@ def test_rule_examples_are_private_by_default_path_aware_and_multi_file() -> Non
 def test_rule_example_files_reject_unsafe_paths(path: str) -> None:
     with pytest.raises(ValueError, match="safe relative paths"):
         relative_path(path)
+
+
+@pytest.mark.parametrize("rule_id", sorted(REGISTRY))
+def test_documented_examples(rule_id: RuleId) -> None:
+    verify_native_rule(REGISTRY[rule_id], analyze)

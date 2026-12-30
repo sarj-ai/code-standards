@@ -1,10 +1,10 @@
 // vitest: shared-module-graph
 import rule from "../../src/rules/no-tautological-expect.js";
-import { ruleTester } from "./_tester.js";
+import { ruleTester, withDefaults } from "./_tester.js";
 
 const TEST_FILE = "/repo/src/tests/dummy.test.ts";
 
-ruleTester().run("no-tautological-expect", rule, {
+ruleTester().run("no-tautological-expect", rule, withDefaults({ filename: TEST_FILE }, {
   valid: [
     ...([
       ["keeps independent result bindings", "const before=operation(); const after=operation(); expect(before).toBe(after);"],
@@ -42,10 +42,10 @@ ruleTester().run("no-tautological-expect", rule, {
       ["keeps shadowed message assertion bindings unproven", "import {expect} from 'vitest'; function contract(expect) {expect(true, 'ready').toBe(true);}"],
       ["retains captured snapshot state", "import {expect} from 'vitest'; const before = read(); act(); expect(before, 'captured').toEqual(read());"],
     ] as const).map(([name, code]) => ({name, code, filename: TEST_FILE})),
-    { name: "keeps failing literal assertions after unwrapping", filename: TEST_FILE, code: 'expect((false as const)).toBe((true as const));' },
-    { name: "preserves structural identity checks after unwrapping", filename: TEST_FILE, code: 'expect(([] as const)).toBe(([] as const));' },
-    { name: "keeps asserted dynamic results opaque", filename: TEST_FILE, code: 'expect((read() as boolean)).toBe((true as const));' },
-    { name: "keeps distinct literal representations after unwrapping", filename: TEST_FILE, code: 'expect((1 as const)).toBe((1.0 as const));' },
+    { name: "keeps failing literal assertions after unwrapping", code: 'expect((false as const)).toBe((true as const));' },
+    { name: "preserves structural identity checks after unwrapping", code: 'expect(([] as const)).toBe(([] as const));' },
+    { name: "keeps asserted dynamic results opaque", code: 'expect((read() as boolean)).toBe((true as const));' },
+    { name: "keeps distinct literal representations after unwrapping", code: 'expect((1 as const)).toBe((1.0 as const));' },
 
     ...([
       ["failing negated matcher", "expect(true).not.toBeTruthy();"],
@@ -73,117 +73,96 @@ ruleTester().run("no-tautological-expect", rule, {
       ["custom expect", "const expect = custom; const value = true; expect(value).toBe(true);"],
       ["regexp", "const value = /x/; expect(value).toBeDefined();"],
     ] as const).map(([name, code]) => ({name, code, filename: TEST_FILE})),
-    { name: "assigned configured global", filename: TEST_FILE, languageOptions: { globals: { expect: "writable" } }, code: "expect = custom; expect(true).toBeTruthy();" },
-    { filename: TEST_FILE, code: "expect(/x/).toBe(/x/);" },
-    { filename: TEST_FILE, code: "expect(null).toBeUndefined();" },
-    { filename: TEST_FILE, code: "expect([]).toBeFalsy();" },
-    { filename: TEST_FILE, code: "expect(1).toBeNaN();" },
-    { filename: TEST_FILE, code: "expect(false).toBeTruthy();" },
-    { filename: TEST_FILE, code: "expect(+1n).toBe(+1n);" },
-    { filename: TEST_FILE, code: "function check(expect) { expect(true).toBe(true); }" },
+    { name: "assigned configured global", languageOptions: { globals: { expect: "writable" } }, code: "expect = custom; expect(true).toBeTruthy();" },
+    { code: "expect(/x/).toBe(/x/);" },
+    { code: "expect(null).toBeUndefined();" },
+    { code: "expect([]).toBeFalsy();" },
+    { code: "expect(1).toBeNaN();" },
+    { code: "expect(false).toBeTruthy();" },
+    { code: "expect(+1n).toBe(+1n);" },
+    { code: "function check(expect) { expect(true).toBe(true); }" },
     {
       name: "allows determinism assertions on call results",
-      filename: TEST_FILE,
       code: "it('hashes deterministically', () => { expect(hash([o])).toEqual(hash([o])); });",
     },
     {
       name: "allows reflexivity assertions on identifiers",
-      filename: TEST_FILE,
       code: "it('is reflexive', () => { expect(a).toEqual(a); });",
     },
     {
       name: "allows memoization assertions on call results",
-      filename: TEST_FILE,
       code: "it('memoizes', () => { expect(memo(x)).toBe(memo(x)); });",
     },
     {
       name: "allows stability assertions on member expressions",
-      filename: TEST_FILE,
       code: "it('is stable', () => { expect(config.value).toBe(config.value); });",
     },
     {
       name: "allows a produced value compared with a literal",
-      filename: TEST_FILE,
       code: "it('adds', () => { expect(add(1, 1)).toBe(2); });",
     },
     {
       name: "allows a literal compared with a produced value",
-      filename: TEST_FILE,
       code: "it('returns one', () => { expect(1).toBe(result); });",
     },
     {
       name: "allows a zero-argument matcher on a produced value",
-      filename: TEST_FILE,
       code: "it('is defined', () => { expect(result).toBeDefined(); });",
     },
     {
       name: "allows different literal values",
-      filename: TEST_FILE,
       code: "it('is one', () => { expect(1).toBe(2); });",
     },
     {
       name: "allows equal literals with different source text",
-      filename: TEST_FILE,
       code: "it('same value, different spelling', () => { expect(1).toBe(1.0); });",
     },
     {
       name: "allows a negated identical-literal comparison",
-      filename: TEST_FILE,
       code: "it('negates', () => { expect(true).not.toBe(true); });",
     },
     {
       name: "allows a resolves chain with identical literals",
-      filename: TEST_FILE,
       code: "it('resolves', async () => { await expect(1).resolves.toBe(1); });",
     },
     {
       name: "allows a rejects chain with identical literals",
-      filename: TEST_FILE,
       code: "it('rejects', async () => { await expect(1).rejects.toBe(1); });",
     },
     {
       name: "allows array spreads that depend on runtime values",
-      filename: TEST_FILE,
       code: "it('spreads', () => { expect([...xs]).toEqual([...xs]); });",
     },
     {
       name: "allows interpolated template literals",
-      filename: TEST_FILE,
       code: "it('interpolates', () => { expect(`${id}`).toEqual(`${id}`); });",
     },
     {
       name: "allows object spreads that depend on runtime values",
-      filename: TEST_FILE,
       code: "it('spreads an object', () => { expect({ ...base }).toBeTruthy(); });",
     },
     {
       name: "does not call distinct object references a passing tautology",
-      filename: TEST_FILE,
       code: "it('compares references', () => { expect({ a: 1 }).toBe({ a: 1 }); });",
     },
     {
       name: "does not call distinct array references a passing tautology",
-      filename: TEST_FILE,
       code: "it('compares references', () => { expect([1]).toBe([1]); });",
     },
     {
       name: "allows nested array values produced at runtime",
-      filename: TEST_FILE,
       code: "it('keeps a value', () => { expect([value]).toEqual([value]); });",
     },
     {
       name: "allows nested object values produced at runtime",
-      filename: TEST_FILE,
       code: "it('keeps a value', () => { expect({ value }).toEqual({ value }); });",
     },
     {
       name: "allows uninspected matchers",
-      filename: TEST_FILE,
       code: "it('closes', () => { expect(0.1).toBeCloseTo(sum); });",
     },
     {
       name: "ignores calls not named expect",
-      filename: TEST_FILE,
       code: "it('parses', () => { parser(true).toBe(true); });",
     },
     {
@@ -194,7 +173,7 @@ ruleTester().run("no-tautological-expect", rule, {
     { name: "literal-only-assertion-dynamic-member", filename: "src/add.test.ts", code: "it('works', () => { expect(true)[auditDynamicMember](true); });" },
   ],
   invalid: [
-    { name: "preserves exact-code explained suppression for a setup assertion (reported: Oxlint's RuleTester ignores disable directives)", filename: TEST_FILE, code: "// eslint-disable-next-line @rule-tester/no-tautological-expect -- assertion extension contract is under test\nexpect(false).not.toBeTruthy();", errors: [{ messageId: "tautologicalMatcher" }] },
+    { name: "preserves exact-code explained suppression for a setup assertion (reported: Oxlint's RuleTester ignores disable directives)", code: "// eslint-disable-next-line @rule-tester/no-tautological-expect -- assertion extension contract is under test\nexpect(false).not.toBeTruthy();", errors: [{ messageId: "tautologicalMatcher" }] },
     ...([
       ["reports self identity of a produced result", "const result=operation(); expect(result).toBe(result);"],
       ["reports self identity of a produced object", "const result={value:read()}; expect(result).toBe(result);"],
@@ -215,9 +194,9 @@ ruleTester().run("no-tautological-expect", rule, {
       ["keeps custom outer expectations from claiming exception contracts", "import {expect} from 'vitest'; custom(() => expect(true).toBe(true)).not.toThrow();", "tautologicalComparison"],
       ["keeps async callbacks outside synchronous throw contracts", "expect(async () => expect(true).toBe(true)).not.toThrow();", "tautologicalComparison"],
     ] as const).map(([name, code, messageId]) => ({name, code, filename: TEST_FILE, errors: [{messageId}]})),
-    { name: "retains identical literal assertions through const assertions", filename: TEST_FILE, code: 'expect((true as const)).toBe((true as const));', errors: [{ messageId: "tautologicalComparison" }] },
-    { name: "recognizes static computed literal matchers", filename: TEST_FILE, code: 'expect(true)["toBe"](true);', errors: [{ messageId: "tautologicalComparison" }] },
-    { name: "retains literal zero-argument matcher proofs through erased wrappers", filename: TEST_FILE, code: 'expect((true satisfies boolean)).toBeTruthy();', errors: [{ messageId: "tautologicalMatcher" }] },
+    { name: "retains identical literal assertions through const assertions", code: 'expect((true as const)).toBe((true as const));', errors: [{ messageId: "tautologicalComparison" }] },
+    { name: "recognizes static computed literal matchers", code: 'expect(true)["toBe"](true);', errors: [{ messageId: "tautologicalComparison" }] },
+    { name: "retains literal zero-argument matcher proofs through erased wrappers", code: 'expect((true satisfies boolean)).toBeTruthy();', errors: [{ messageId: "tautologicalMatcher" }] },
 
     ...([
       ["negated literal truthiness", "expect(false).not.toBeTruthy();", "tautologicalMatcher"],
@@ -251,85 +230,71 @@ ruleTester().run("no-tautological-expect", rule, {
     },
     {
       name: "reports an identical boolean comparison",
-      filename: TEST_FILE,
       code: "it('works', () => { expect(true).toBe(true); });",
       errors: [{ messageId: "tautologicalComparison" }],
     },
     {
       name: "reports an identical number comparison",
-      filename: TEST_FILE,
       code: "it('works', () => { expect(1).toEqual(1); });",
       errors: [{ messageId: "tautologicalComparison" }],
     },
     {
       name: "reports toStrictEqual with identical literals",
-      filename: TEST_FILE,
       code: "it('works', () => { expect('a').toStrictEqual('a'); });",
       errors: [{ messageId: "tautologicalComparison" }],
     },
     {
       name: "reports identical array literals",
-      filename: TEST_FILE,
       code: "it('works', () => { expect([1, 2]).toEqual([1, 2]); });",
       errors: [{ messageId: "tautologicalComparison" }],
     },
     {
       name: "reports identical object literals",
-      filename: TEST_FILE,
       code: "it('works', () => { expect({ a: 1 }).toEqual({ a: 1 }); });",
       errors: [{ messageId: "tautologicalComparison" }],
     },
     {
       name: "reports identical signed numeric literals",
-      filename: TEST_FILE,
       code: "it('works', () => { expect(-1).toBe(-1); });",
       errors: [{ messageId: "tautologicalComparison" }],
     },
     {
       name: "reports identical static template literals",
-      filename: TEST_FILE,
       code: "it('works', () => { expect(`fixed`).toEqual(`fixed`); });",
       errors: [{ messageId: "tautologicalComparison" }],
     },
     {
       name: "reports toBeDefined on a literal",
-      filename: TEST_FILE,
       code: "it('works', () => { expect(true).toBeDefined(); });",
       errors: [{ messageId: "tautologicalMatcher" }],
     },
     {
       name: "reports toBeFalsy on null",
-      filename: TEST_FILE,
       code: "it('works', () => { expect(null).toBeFalsy(); });",
       errors: [{ messageId: "tautologicalMatcher" }],
     },
     {
       name: "reports toBeTruthy on a literal",
-      filename: TEST_FILE,
       code: "it('works', () => { expect('x').toBeTruthy(); });",
       errors: [{ messageId: "tautologicalMatcher" }],
     },
     {
       name: "reports toBeNull on a literal",
-      filename: TEST_FILE,
       code: "it('works', () => { expect(null).toBeNull(); });",
       errors: [{ messageId: "tautologicalMatcher" }],
     },
     {
       name: "reports toBeFalsy on zero",
-      filename: TEST_FILE,
       code: "it('works', () => { expect(0).toBeFalsy(); });",
       errors: [{ messageId: "tautologicalMatcher" }],
     },
     {
       name: "reports toBeTruthy on an array",
-      filename: TEST_FILE,
       code: "it('works', () => { expect([1]).toBeTruthy(); });",
       errors: [{ messageId: "tautologicalMatcher" }],
     },
     {
       name: "reports each tautology in a test body",
-      filename: TEST_FILE,
       code: [
         "it('placeholder suite', () => {",
         "  expect(true).toBe(true);",
@@ -346,4 +311,4 @@ ruleTester().run("no-tautological-expect", rule, {
     },
     { name: "literal-only-assertion-static-member", filename: "src/add.test.ts", code: "it('works', () => { expect(true)[\"toBe\"](true); });", errors: [{ messageId: "tautologicalComparison" }] },
   ],
-});
+}));

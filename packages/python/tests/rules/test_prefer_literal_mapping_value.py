@@ -1,10 +1,8 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint.rules.prefer_literal_mapping_value import PreferLiteralMappingValue
 
 
 _RULE = "prefer-literal-mapping-value"
@@ -18,10 +16,6 @@ def _check(tmp_path: Path, source: str, name: str = "app/routes.py") -> list[str
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
     return [finding.message for finding in analyze([_RULE], [path])]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferLiteralMappingValue, analyze)
 
 
 @pytest.mark.parametrize(

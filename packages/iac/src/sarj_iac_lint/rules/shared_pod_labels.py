@@ -120,7 +120,7 @@ class SharedPodLabels(Rule):
                 "values, affinity terms and the peers of a network policy are not."
             ),
             "Each file reports a map once per namespace and provider alias, at its first selector or, for a manifest, at the manifest argument. .tf.json files are not reported.",
-            "Modules with an override file are skipped.",
+            "The rule requires a static metadata block or an inline manifest metadata object. Modules with an override file are skipped.",
         ),
         examples={
             "repeated-labels": RuleExample(
@@ -198,10 +198,10 @@ def _typed_selector(block: Block, cluster: str) -> _Selector | None:
         at is None
         or (selector is not None and selector.blocks)
         or (labels := _literal_labels(tokens(at.value))) is None
+        or (metadata := block.child("metadata")) is None
     ):
         return None
-    metadata = block.child("metadata")
-    namespace = None if metadata is None else metadata.attribute("namespace")
+    namespace = metadata.attribute("namespace")
     return _Selector(_Pods(labels, "" if namespace is None else "".join(tokens(namespace.value)), cluster), at)
 
 
@@ -223,7 +223,9 @@ def _manifest_selector(block: Block, cluster: str) -> _Selector | None:
             pass
     if (pods := _literal_labels(selector)) is None:
         return None
-    metadata = object_members(manifest.get("metadata", ())) or {}
+    metadata = object_members(manifest.get("metadata", ()))
+    if metadata is None:
+        return None
     return _Selector(_Pods(pods, "".join(metadata.get("namespace", ())), cluster), at)
 
 

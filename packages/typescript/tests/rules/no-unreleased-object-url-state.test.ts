@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { RULES } from "../../src/catalog.js";
 import rule from "../../src/rules/no-unreleased-object-url-state.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
-import { ruleTester } from "./_tester.js";
+import { ruleTester, withDefaults } from "./_tester.js";
 
 const filename = "src/components/recorder.tsx";
 const error = (state: string) => ({ messageId: "noUnreleasedObjectUrlState" as const, data: { state } });
@@ -16,11 +16,10 @@ ${body}
 }
 `;
 
-ruleTester().run("no-unreleased-object-url-state", rule, {
+ruleTester().run("no-unreleased-object-url-state", rule, withDefaults({ filename }, {
   valid: [
     {
       name: "an await confined to the other branch does not establish ordering",
-      filename,
       code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
   useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
   async function show(wait: boolean) {
@@ -30,7 +29,6 @@ ruleTester().run("no-unreleased-object-url-state", rule, {
     },
     {
       name: "a property allocation in a deferred callback after an await is outside the boundary",
-      filename,
       code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
   useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
   async function show() {
@@ -40,7 +38,6 @@ ruleTester().run("no-unreleased-object-url-state", rule, {
     },
     {
       name: "an await in a different switch case does not establish ordering",
-      filename,
       code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
   useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
   async function show(step: string) {
@@ -52,7 +49,6 @@ ruleTester().run("no-unreleased-object-url-state", rule, {
     },
     {
       name: "a shadowed URL in an asynchronous property publication",
-      filename,
       code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
   useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
   async function show(URL: { createObjectURL(blob: Blob): string }) {
@@ -62,7 +58,6 @@ ruleTester().run("no-unreleased-object-url-state", rule, {
     },
     {
       name: "an asynchronous property publication through a custom setter",
-      filename,
       code: component(`  const [playback, publish] = useCustomPlayback();
   useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
   async function show() {
@@ -72,7 +67,6 @@ ruleTester().run("no-unreleased-object-url-state", rule, {
     },
     {
       name: "an effect owns the exact URL published as a property",
-      filename,
       code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
   useEffect(() => {
     const url = URL.createObjectURL(blob);
@@ -82,7 +76,6 @@ ruleTester().run("no-unreleased-object-url-state", rule, {
     },
     {
       name: "a nested callback's await does not establish an asynchronous continuation",
-      filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   const show = async () => {
@@ -92,7 +85,6 @@ ruleTester().run("no-unreleased-object-url-state", rule, {
     },
     {
       name: "explicit synchronous publication in a nested callback",
-      filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   const show = async () => {
@@ -103,7 +95,6 @@ import { flushSync } from "react-dom";`),
     },
     {
       name: "a URL owned independently of React state after an await",
-      filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
   const owner = useRef<string | null>(null);
   useEffect(() => () => { if (owner.current) URL.revokeObjectURL(owner.current); }, []);
@@ -118,7 +109,6 @@ import { flushSync } from "react-dom";`),
     },
     {
       name: "a ref owns the URL and a shared helper revokes it on replacement and unmount",
-      filename,
       code: component(`  const [take, setTake] = useState<{ url: string } | null>(null);
   const owner = useRef<string | null>(null);
   const release = useCallback(() => {
@@ -136,7 +126,6 @@ import { flushSync } from "react-dom";`),
     },
     {
       name: "a ref owns the URL with separate replacement and unmount revocations",
-      filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
   const owner = useRef<string | null>(null);
   useEffect(() => () => { if (owner.current) URL.revokeObjectURL(owner.current); }, []);
@@ -149,7 +138,6 @@ import { flushSync } from "react-dom";`),
     },
     {
       name: "a cleanup keyed on the URL state revokes it",
-      filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
   useEffect(() => () => {
     if (url) URL.revokeObjectURL(url);
@@ -158,7 +146,6 @@ import { flushSync } from "react-dom";`),
     },
     {
       name: "a cleanup keyed on the object state revokes the same property",
-      filename,
       code: component(`  const [playback, setPlayback] = useState<{ url: string; saved: boolean } | null>(null);
   useLayoutEffect(() => () => {
     if (playback) URL.revokeObjectURL(playback.url);
@@ -168,7 +155,6 @@ import { flushSync } from "react-dom";`),
     },
     {
       name: "the URL is created and revoked inside one effect",
-      filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     const next = URL.createObjectURL(blob);
@@ -178,27 +164,23 @@ import { flushSync } from "react-dom";`),
     },
     {
       name: "a shadowed URL binding",
-      filename,
       code: component(`  const URL = { createObjectURL: (value: Blob) => String(value.size) };
   const [url, setUrl] = useState<string | null>(null);
   const show = async () => { await record(); setUrl(URL.createObjectURL(blob)); };`),
     },
     {
       name: "a setter that is not from useState",
-      filename,
       code: component(`  const [url, setUrl] = useCustomUrl();
   const show = () => setUrl(URL.createObjectURL(blob));`,
       `import { useCustomUrl } from "./use-custom-url";\nimport { useState } from "react";`),
     },
     {
       name: "a URL passed to a non-setter call",
-      filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
   const show = () => window.open(URL.createObjectURL(blob));`),
     },
     {
       name: "a computed property key",
-      filename,
       code: component(`  const [take, setTake] = useState<Record<string, string>>({});
   const show = (key: string) => setTake({ [key]: URL.createObjectURL(blob) });`),
     },
@@ -220,7 +202,6 @@ import { flushSync } from "react-dom";`),
   invalid: [
     {
       name: "a ref revoked only on unmount leaks every replaced URL",
-      filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
   const owner = useRef<string | null>(null);
   useEffect(() => () => { if (owner.current) URL.revokeObjectURL(owner.current); }, []);
@@ -233,7 +214,6 @@ import { flushSync } from "react-dom";`),
     },
     {
       name: "a ref helper that no effect runs leaks the last URL",
-      filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
   const owner = useRef<string | null>(null);
   const release = () => { if (owner.current) URL.revokeObjectURL(owner.current); };
@@ -246,7 +226,6 @@ import { flushSync } from "react-dom";`),
     },
     {
       name: "a guarded property publication after an await in a switch case",
-      filename,
       code: component(`  const [playback, publish] = state<{ url: string; saved: boolean } | null>(null);
   effect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
   async function advance(step: string, mounted: boolean) {
@@ -264,7 +243,6 @@ import { flushSync } from "react-dom";`),
     },
     {
       name: "a property publication following a definite await in the same block",
-      filename,
       code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
   useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
   async function show() {
@@ -275,7 +253,6 @@ import { flushSync } from "react-dom";`),
     },
     {
       name: "a switch consequent without an extra block",
-      filename,
       code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
   useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
   async function show(step: string) {
@@ -290,7 +267,6 @@ import { flushSync } from "react-dom";`),
     },
     {
       name: "renamed setter and namespace cleanup after an await expression",
-      filename,
       code: component(`  const [url, publish] = state<string | null>(null);
   React.useLayoutEffect(() => () => { if (url) globalThis.URL.revokeObjectURL(url); }, [url]);
   async function show() {
@@ -302,7 +278,6 @@ import { useState as state } from "react";`),
     },
     {
       name: "an awaited result stored before commit escapes a state-keyed cleanup",
-      filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
   useEffect(() => () => {
     if (url) URL.revokeObjectURL(url);
@@ -320,7 +295,6 @@ import { useState as state } from "react";`),
     },
     {
       name: "the URL is stored with the take and revoked only after a save",
-      filename,
       code: component(`  const [take, setTake] = useState<{ blob: Blob; url: string } | null>(null);
   const stop = () => setTake({ blob, url: URL.createObjectURL(blob) });
   const submit = () => {
@@ -330,14 +304,12 @@ import { useState as state } from "react";`),
     },
     {
       name: "the URL is stored directly with no release",
-      filename,
       code: component(`  const [preview, setPreview] = useState<string | null>(null);
   const choose = (file: File) => setPreview(URL.createObjectURL(file));`),
       errors: [error("preview")],
     },
     {
       name: "an unkeyed cleanup only revokes the first URL",
-      filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
   useEffect(() => () => {
     if (url) URL.revokeObjectURL(url);
@@ -347,7 +319,6 @@ import { useState as state } from "react";`),
     },
     {
       name: "the cleanup revokes a different property",
-      filename,
       code: component(`  const [take, setTake] = useState<{ url: string; other: string } | null>(null);
   useEffect(() => () => {
     if (take) URL.revokeObjectURL(take.other);
@@ -357,7 +328,6 @@ import { useState as state } from "react";`),
     },
     {
       name: "the cleanup revokes another state",
-      filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
   const [old, setOld] = useState<string | null>(null);
   useEffect(() => () => {
@@ -368,7 +338,6 @@ import { useState as state } from "react";`),
     },
     {
       name: "renamed and namespace React imports",
-      filename,
       code: `import * as React from "react";
 import { useState as useLocalState } from "react";
 
@@ -386,14 +355,12 @@ export function Recorder({ blob }: { blob: Blob }) {
     },
     {
       name: "window.URL.createObjectURL stored with no release",
-      filename,
       code: component(`  const [preview, setPreview] = useState<string | null>(null);
   const choose = (file: File) => setPreview(window.URL.createObjectURL(file));`),
       errors: [error("preview")],
     },
     {
       name: "globalThis.URL.createObjectURL via intermediate const binding with no release",
-      filename,
       code: component(`  const [preview, setPreview] = useState<string | null>(null);
   const choose = (file: File) => {
     const nextUrl = globalThis.URL.createObjectURL(file);
@@ -403,7 +370,6 @@ export function Recorder({ blob }: { blob: Blob }) {
     },
     {
       name: "intermediate const binding stored as object property with no release",
-      filename,
       code: component(`  const [take, setTake] = useState<{ url: string } | null>(null);
   const choose = (file: File) => {
     const url = URL.createObjectURL(file);
@@ -413,7 +379,6 @@ export function Recorder({ blob }: { blob: Blob }) {
     },
     {
       name: "computed URL['createObjectURL'] and window['URL']['createObjectURL'] stored with no release",
-      filename,
       code: component(`  const [first, setFirst] = useState<string | null>(null);
   const [second, setSecond] = useState<string | null>(null);
   const choose = (file: File) => {
@@ -424,19 +389,17 @@ export function Recorder({ blob }: { blob: Blob }) {
     },
     {
       name: "lazy useState initializer storing URL.createObjectURL with no release",
-      filename,
       code: component(`  const [preview] = useState(() => URL.createObjectURL(blob));`),
       errors: [error("preview")],
     },
     {
       name: "updater callback storing URL.createObjectURL in object property with no release",
-      filename,
       code: component(`  const [take, setTake] = useState<{ url: string } | null>(null);
   const choose = (file: File) => setTake((prev) => ({ ...prev, url: URL.createObjectURL(file) }));`),
       errors: [error("take")],
     },
   ],
-});
+}));
 
 it("executes the documented examples", async () => {
   await expect(verifyRuleExamples(RULES["no-unreleased-object-url-state"])).resolves.toBeGreaterThan(0);

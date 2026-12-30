@@ -13,6 +13,7 @@ export const PREFER_READONLY_COMPONENT_PROPS_DOCUMENTATION = {
   category: "maintainability",
   limitations: [
     "Checks top-level exported `*Props` interfaces and type aliases (including intersections, unions, `PropsWithChildren`, and named re-exports), as well as inline or same-file prop types on top-level PascalCase or default-exported JSX components (including `React.FC`, `memo`, and `forwardRef`). Cross-file imported prop definitions are checked in the module that exports them.",
+    "In TSX, a component can also return Base UI’s `useRender` result without JSX. The rule checks expression bodies and direct return statements, including one local const, for imports from `@base-ui/react/use-render`.",
     "Test files, generated files, ambient `declare` blocks, and plain JavaScript files are excluded.",
   ],
   examples: [

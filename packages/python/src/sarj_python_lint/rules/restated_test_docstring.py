@@ -214,8 +214,8 @@ class RestatedTestDocstring(Rule):
         summary="Collected test docstring only repeats names and visible code.",
         rationale="A docstring that narrates visible test code creates duplicate prose that can drift without explaining the regression or contract.",
         remediation=(
-            "Delete only the restatement and put the scenario and expected outcome in the test name. Keep concise "
-            "non-obvious regression, constraint, or contract context in the docstring or a local comment."
+            "Delete the restatement and put the scenario and expected outcome in the test name. Put non-obvious "
+            "regression, constraint, or contract context in a helper name or an assertion message."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.NONE,
@@ -407,7 +407,7 @@ def _class_bindings_before(
     return frozenset(bound)
 
 
-def _consumed_docstring_owners(tree: ast.Module, *, node_index: NodeIndex | None = None) -> set[int]:
+def _consumed_docstring_owners(tree: ast.Module, *, node_index: NodeIndex | None) -> set[int]:
     bindings: dict[str, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | None] = {}
     binding_counts: dict[str, int] = {}
     consumed: set[int] = set()
@@ -471,7 +471,7 @@ def _consume_scope_docstrings(
     binding_counts: Mapping[str, int],
     consumed: set[int],
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> None:
     for scope in walk_ast(tree, index=node_index):
         if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):

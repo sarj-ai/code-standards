@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.limit_requires_order_by import LimitRequiresOrderBy
 
 
@@ -15,10 +13,6 @@ def _module_with(query: str) -> str:
 
 def _count(query: str, path: str = "app/item_store.py") -> int:
     return len(LimitRequiresOrderBy().check(Path(path), _module_with(query)))
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(LimitRequiresOrderBy, analyze)
 
 
 @pytest.mark.parametrize(

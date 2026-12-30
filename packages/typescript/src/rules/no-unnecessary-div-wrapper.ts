@@ -12,6 +12,12 @@ const NAME = "no-unnecessary-div-wrapper";
 const JSX_INDENTATION = /^[ \t]*[\r\n][ \t\r\n]*$/u;
 const LAYOUT_CONTAINER = /^(?:inline-)?(?:flex|grid)$/u;
 const NON_STRETCH_ALIGNMENT = /^(?:place-)?items-(?!stretch$)/u;
+const INLINE_DISPLAY = /(?:^|:)!?(?:inline(?:-|!?$)|contents!?$)/u;
+const BLOCK_ELEMENTS: ReadonlySet<string> = new Set([
+  "address", "article", "aside", "blockquote", "details", "div", "dl", "fieldset", "figure", "footer", "form",
+  "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "main",
+  "menu", "nav", "ol", "p", "pre", "search", "section", "table", "ul",
+]);
 const TRANSPARENT_PARENT_TYPES: ReadonlySet<string> = new Set([
   "ConditionalExpression",
   "JSXExpressionContainer",
@@ -30,6 +36,23 @@ const EMPTY_CLASS_COMPOSITOR_NAMES: ReadonlySet<string> = new Set([
 interface RemovableWrapper {
   readonly node: ESTree.JSXElement;
   readonly child: ESTree.JSXElement;
+}
+
+/** The only child of a div without meaningful attributes. */
+function wrappedChild(
+  { openingElement, children }: ESTree.JSXElement,
+  sourceCode: SourceCode,
+): ESTree.JSXElement | null {
+  if (
+    openingElement.selfClosing ||
+    openingElement.name.type !== "JSXIdentifier" ||
+    openingElement.name.name !== "div" ||
+    !hasOnlyNoOpAttributes(openingElement.attributes)
+  ) {
+    return null;
+  }
+  const [child, ...rest] = meaningfulChildren(children, sourceCode);
+  return rest.length === 0 && child?.type === "JSXElement" ? child : null;
 }
 
 function hasOnlyNoOpAttributes(
@@ -103,14 +126,35 @@ function meaningfulChildren(
   });
 }
 
-/** Whether removing the wrapper would make its flex or grid parent stretch the child instead. */
-function isStretchedLayoutItem(wrapper: ESTree.JSXElement): boolean {
-  let parent: Node | null = wrapper.parent;
-  while (parent !== null && TRANSPARENT_PARENT_TYPES.has(parent.type)) parent = parentOf(parent);
-  if (parent?.type !== "JSXElement") return false;
-  const classes = unconditionalClasses(jsxClassName(parent.openingElement));
-  return classes.some((token) => LAYOUT_CONTAINER.test(token)) &&
-    !classes.some((token) => NON_STRETCH_ALIGNMENT.test(token));
+/**
+ * Whether the wrapper stops its parent stretching the child, or gives a possibly inline child its own row.
+ * Enclosing reported wrappers are looked through, because they are removed together with this one.
+ */
+function affectsLayout(
+  { node, child }: RemovableWrapper,
+  reported: ReadonlySet<Node>,
+  sourceCode: SourceCode,
+): boolean {
+  let hasSiblings = false;
+  let parent: Node | null = node.parent;
+  while (parent !== null && (TRANSPARENT_PARENT_TYPES.has(parent.type) || reported.has(parent))) {
+    if (parent.type === "JSXFragment") hasSiblings ||= meaningfulChildren(parent.children, sourceCode).length > 1;
+    parent = parentOf(parent);
+  }
+  if (parent?.type === "JSXElement") {
+    const classes = unconditionalClasses(jsxClassName(parent.openingElement));
+    if (classes.some((token) => LAYOUT_CONTAINER.test(token))) {
+      return !classes.some((token) => NON_STRETCH_ALIGNMENT.test(token));
+    }
+    hasSiblings ||= meaningfulChildren(parent.children, sourceCode).length > 1;
+  }
+  return hasSiblings && !isBlockElement(child);
+}
+
+function isBlockElement({ openingElement }: ESTree.JSXElement): boolean {
+  return openingElement.name.type === "JSXIdentifier" &&
+    BLOCK_ELEMENTS.has(openingElement.name.name) &&
+    !unconditionalClasses(jsxClassName(openingElement)).some((token) => INLINE_DISPLAY.test(token));
 }
 
 export default defineRule({
@@ -130,6 +174,7 @@ export default defineRule({
   },
   createOnce(context) {
     const removable: RemovableWrapper[] = [];
+    const reported = new Set<Node>();
     let hasLintDirectives = false;
 
     function reportGroup(group: readonly RemovableWrapper[]): void {
@@ -158,6 +203,7 @@ export default defineRule({
     return {
       before() {
         removable.length = 0;
+        reported.clear();
         const file = { filename: context.filename, cwd: context.cwd };
         if (isTestFile(file) || isStoryFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
         hasLintDirectives = context.sourceCode.getDisableDirectives().directives.length > 0;
@@ -165,18 +211,10 @@ export default defineRule({
       },
       JSXElement(node: ESTree.JSXElement) {
         const { openingElement, closingElement, parent } = node;
-        if (
-          openingElement.selfClosing ||
-          openingElement.name.type !== "JSXIdentifier" ||
-          openingElement.name.name !== "div" ||
-          !hasOnlyNoOpAttributes(openingElement.attributes)
-        ) {
-          return;
-        }
         const source = context.sourceCode;
-        const children = meaningfulChildren(node.children, source);
-        const child = children[0];
-        if (children.length !== 1 || child?.type !== "JSXElement" || isStretchedLayoutItem(node)) return;
+        const child = wrappedChild(node, source);
+        if (child === null || affectsLayout({ node, child }, reported, source)) return;
+        reported.add(node);
 
         // Keep the child in JSX parsing context rather than exposing a generic arrow ambiguity.
         const canUnwrap =

@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_sql_lint.__main__ import analyze
 from sarj_sql_lint.clickhouse_options import MANIFEST_NAME, parse_clickhouse_migration_options
@@ -23,10 +22,6 @@ def _setup_root(tmp_path: Path) -> Path:
     migrations = tmp_path / "datastores" / "clickhouse" / "migrations"
     migrations.mkdir(parents=True)
     return migrations
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(ClickhouseSingleStatementMigration, analyze)
 
 
 def test_replay_multi_statement_up_and_down_sections_report_errors(tmp_path: Path) -> None:

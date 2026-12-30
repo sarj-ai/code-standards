@@ -244,7 +244,7 @@ def has_durable_environment(path: Path) -> bool:
 
 
 def empty_index_gate(root: Path | None = None, *, command: str | None = None) -> str:
-    selected_command = adoption_hooks.canonical_staged_command(root) if command is None else command
+    selected_command = adoption_hooks.canonical_empty_index_command(root) if command is None else command
     return (
         f"{_EMPTY_INDEX_MARKER}\n"
         "git diff --cached --quiet --exit-code\n"

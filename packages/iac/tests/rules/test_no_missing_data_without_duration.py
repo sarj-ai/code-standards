@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.no_missing_data_without_duration import NoMissingDataWithoutDuration
@@ -17,10 +16,6 @@ def _lines(tmp_path: Path, duration: str, missing: str, kind: str = "google_moni
         f"      evaluation_missing_data = {missing}\n    }}\n  }}\n}}\n"
     )
     return [diagnostic.line for diagnostic in analyze([NoMissingDataWithoutDuration.id], [path])]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoMissingDataWithoutDuration, analyze)
 
 
 def test_reports_the_attribute(tmp_path: Path) -> None:

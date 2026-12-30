@@ -1,10 +1,7 @@
 from pathlib import Path
 
-from sarj_rule_contracts.examples import verify_native_rule
-
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
-from sarj_python_lint.rules.no_stringified_optional import NoStringifiedOptional
 
 
 def _run(source: str, tmp_path: Path) -> list[tuple[str, Severity]]:
@@ -13,10 +10,6 @@ def _run(source: str, tmp_path: Path) -> list[tuple[str, Severity]]:
     target.write_text(source, encoding="utf-8")
     diagnostics = analyze(["no-stringified-optional"], [target], root=tmp_path)
     return [(diagnostic.code, diagnostic.severity) for diagnostic in diagnostics]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoStringifiedOptional, analyze)
 
 
 def test_reports_error_for_str_and_fstring_into_dict_and_constructor(tmp_path: Path) -> None:

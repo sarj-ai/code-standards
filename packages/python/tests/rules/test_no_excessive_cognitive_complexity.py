@@ -57,9 +57,7 @@ def _guards(count: int) -> str:
 def test_reports_only_above_threshold_with_score_and_contributors() -> None:
     rule = NoExcessiveCognitiveComplexity()
     assert rule.check(Path("src/sample.py"), _guards(20)) == []
-    diagnostics = rule.check(Path("src/sample.py"), _guards(21))
-    assert len(diagnostics) == 1
-    diagnostic = diagnostics[0]
+    [diagnostic] = rule.check(Path("src/sample.py"), _guards(21))
     assert (diagnostic.line, diagnostic.col, diagnostic.severity) == (1, 1, Severity.ERROR)
     assert "21" in diagnostic.message
     assert "20" in diagnostic.message

@@ -27,14 +27,17 @@ from sarj_sql_lint.rules._index_analysis import (
     IndexSignature,
     authored_index_operations,
     drop_namespace_keys,
+    drops_index,
     index_namespace_key,
     normalize_column_spelling,
 )
+from sarj_sql_lint.rules._later_checks import NamedConstraint, dropped_constraints, is_rollback, later_sources
+from sarj_sql_lint.rules._org_schema import relation_key
 from sarj_sql_lint.rules.require_fk_index import constraint_index_keys
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
 
@@ -61,7 +64,7 @@ class NoDuplicateIndex(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only explicit indexes in one authored production migration are checked; PRIMARY KEY / UNIQUE constraints declared earlier in the same migration section are compared as unique access paths at WARNING; tests, dumps, fixtures, recognized generator-owned migrations, and indexes that exist only outside the file are excluded.",
-            "Apply and rollback sections in dbmate and Goose migrations are checked independently. A DROP INDEX removes a definition from its own direction before comparisons.",
+            "Apply and rollback sections in dbmate and Goose migrations are checked independently. A DROP INDEX removes a definition from its own direction before comparisons, and so does a DROP INDEX in the apply section of a later migration under the same root. An index that is created again the same way counts as present. A later DROP CONSTRAINT is followed for a UNIQUE constraint with the name PostgreSQL gives it by default; a later DROP TABLE, a rename, a CREATE UNIQUE INDEX that replaces the constraint, or a second constraint on the same columns is not followed. Migrations of two databases under one root are read as one history.",
             "The normalized definition includes uniqueness, table and ONLY scope, access method, ordered key expressions and operator classes, INCLUDE columns, NULLS DISTINCT treatment, storage parameters, tablespace, and WHERE predicate.",
             "Semantically equivalent expressions with different normalized source spelling are intentionally not inferred.",
             "Left-prefix review is limited to ordinary non-unique B-tree indexes with identical physical options and compatible INCLUDE coverage.",
@@ -97,15 +100,25 @@ class NoDuplicateIndex(Rule):
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         source = mask_copy_input(source)
-        findings = [
-            finding
-            for indexes in _active_indexes_by_direction(path, source)
-            for finding in self._check_active(path, source, [normalize_column_spelling(index) for index in indexes])
-        ]
+        findings: list[Diagnostic] = []
+        for active in _active_indexes_by_direction(path, source):
+            indexes = [normalize_column_spelling(index) for index in active]
+            found = self._check_active(path, source, indexes)
+            if found and not is_rollback(path, source, active[0].start):
+                later = tuple(later_sources(path))
+                remaining = _still_present(path, indexes, later)
+                found = self._check_active(path, source, remaining, dropped_constraints(later))
+            findings.extend(found)
         findings.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
         return findings
 
-    def _check_active(self, path: Path, source: str, indexes: Sequence[IndexDefinition]) -> list[Diagnostic]:
+    def _check_active(
+        self,
+        path: Path,
+        source: str,
+        indexes: Sequence[IndexDefinition],
+        dropped: frozenset[NamedConstraint] = frozenset(),
+    ) -> list[Diagnostic]:
         findings: list[Diagnostic] = []
         reported: set[int] = set()
         seen: dict[IndexSignature, IndexDefinition] = {}
@@ -154,8 +167,28 @@ class NoDuplicateIndex(Rule):
                     severity=DefaultLevel.WARNING,
                 )
             )
-        _find_constraint_backed_copies(source, indexes, reported, findings, path, code=self.code)
+        _find_constraint_backed_copies(source, indexes, reported, findings, path, dropped=dropped, code=self.code)
         return findings
+
+
+def _still_present(path: Path, indexes: Sequence[IndexDefinition], later: Sequence[str]) -> list[IndexDefinition]:
+    names = {index: index_namespace_key(index) for index in indexes}
+    dropped: set[IndexDefinition] = set()
+    for operation in _applied_operations(path, later):
+        if isinstance(operation, IndexDrop):
+            dropped.update(index for index in indexes if drops_index(operation, index))
+            continue
+        created = index_namespace_key(operation)
+        signature = normalize_column_spelling(operation).signature
+        dropped = {index for index in dropped if names[index] != created or index.signature != signature}
+    return [index for index in indexes if index not in dropped]
+
+
+def _applied_operations(path: Path, later: Sequence[str]) -> Iterator[IndexDefinition | IndexDrop]:
+    for text in later:
+        for operation in authored_index_operations(path, text):
+            if not is_rollback(path, text, operation.start):
+                yield operation
 
 
 def _find_constraint_backed_copies(
@@ -165,6 +198,7 @@ def _find_constraint_backed_copies(
     findings: list[Diagnostic],
     path: Path,
     *,
+    dropped: frozenset[NamedConstraint],
     code: str,
 ) -> None:
     if not indexes:
@@ -181,6 +215,9 @@ def _find_constraint_backed_copies(
             if bisect_right(sections, index.line) != section or index.keys not in constraint.keys.get(
                 sql_relation_key(index.table), ()
             ):
+                continue
+            table = sql_relation_key(index.table)
+            if NamedConstraint(relation_key(table), "_".join((table[-1], *index.keys, "key"))) in dropped:
                 continue
             reported.add(index.start)
             findings.append(

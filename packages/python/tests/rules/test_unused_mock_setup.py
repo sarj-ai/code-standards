@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from sarj_python_lint._file_context import PythonFileContext
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rules.unused_mock_setup import UnusedMockSetup
 
 
@@ -70,6 +71,374 @@ def test_skips_non_test_paths(path: str):
 
 def test_flags_adjacent_overwrite():
     assert len(_check(_OVERWRITTEN)) == 1
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "import order\n    fetch.return_value = 2",
+        "from order import amount; fetch.return_value = 2",
+        "import order\n    fetch.configure_mock(return_value=2)",
+        "import order\n    fetch.assert_not_called()",
+        "fetch.assert_not_called()\n    import order",
+        "with patch('order.watch'):\n        pass\n    fetch.assert_not_called()",
+        "patch('order.watch').start()\n    fetch.assert_not_called()",
+        "pending.start()\n    fetch.assert_not_called()",
+        "TestCase().enterContext(pending)\n    fetch.assert_not_called()",
+        "OrderCase.enterClassContext(patch('order.watch'))\n    fetch.assert_not_called()",
+        "with pending:\n        pass\n    fetch.assert_not_called()",
+        "with patch.dict('order.watch', {}):\n        pass\n    fetch.assert_not_called()",
+        "with patch.multiple('order', watch=2):\n        pass\n    fetch.assert_not_called()",
+    ],
+)
+def test_import_can_observe_a_patch_without_calling_it(tmp_path: Path, action: str) -> None:
+    (tmp_path / "target.py").write_text("fetch = None\n")
+    (tmp_path / "order.py").write_text(
+        "import target\namount = target.fetch.return_value\nassert amount == 1\nwatch = {}\n"
+    )
+    source = (
+        "from unittest import TestCase\n"
+        "class OrderCase(TestCase): pass\n"
+        "from unittest.mock import patch\n"
+        "@patch('target.fetch')\n"
+        "def test_order(fetch):\n"
+        "    pending = patch('order.watch')\n"
+        "    fetch.return_value = 1\n"
+        f"    {action}\n"
+        "test_order()\n"
+    )
+    [diagnostic] = _check(source)
+    fixed = fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id])
+    path = tmp_path / "test_order.py"
+    path.write_text(fixed)
+    result = subprocess.run([sys.executable, str(path)], capture_output=True, text=True, timeout=10, check=False)
+    assert result.returncode == 0, result.stderr
+    assert fixed == source
+    assert diagnostic.message in diagnostic.format()
+    assert "no fix" in diagnostic.format()
+    assert "import" in diagnostic.format()
+    assert "no fix" not in diagnostic.message
+    assert "__dict__" not in type(diagnostic).__dict__
+
+
+def test_import_can_call_a_published_mock_before_overwrite(tmp_path: Path) -> None:
+    (tmp_path / "target.py").write_text("fetch = None\n")
+    (tmp_path / "order.py").write_text("import target\namount = target.fetch()\n")
+    source = (
+        "import target\n"
+        "from unittest.mock import Mock\n"
+        "def test_order():\n"
+        "    gateway = Mock()\n"
+        "    target.fetch = gateway\n"
+        "    gateway.return_value = 1\n"
+        "    import order\n"
+        "    gateway.return_value = 2\n"
+        "    assert order.amount == 1\n"
+        "    assert gateway() == 2\n"
+        "test_order()\n"
+    )
+    [diagnostic] = _check(source)
+    fixed = fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id])
+    path = tmp_path / "test_order.py"
+    path.write_text(fixed)
+    result = subprocess.run([sys.executable, str(path)], capture_output=True, text=True, timeout=10, check=False)
+    assert result.returncode == 0, result.stderr
+    assert fixed == source
+    assert "no fix" in diagnostic.format()
+
+
+@pytest.mark.parametrize(
+    ("header", "prefix", "call"),
+    [
+        ("from importlib import reload\nimport order\n", "", "reload(order)"),
+        ("import importlib\nimport order\n", "", "importlib.reload(order)"),
+        ("from importlib import reload as reimport\nimport order\n", "", "reimport(order)"),
+        ("import importlib\nimport order\n", "    reimport = importlib.reload\n", "reimport(order)"),
+        ("import pkgutil\n", "", "pkgutil.resolve_name('order:watch')"),
+        ("import runpy\n", "", "runpy.run_module('order')"),
+        ("import pydoc\n", "", "pydoc.locate('order.watch')"),
+        ("import pytest\n", "", "pytest.importorskip('order')"),
+        ("def load_order():\n    import order\n", "", "load_order()"),
+        ("", "    def load():\n        import order\n", "load()"),
+        ("", "    pending = patch('order.watch')\n    activate = lambda: pending.start()\n", "activate()"),
+        ("", "    pending = patch('order.watch')\n    start = pending.start\n", "start()"),
+        ("", "", "patch('order.watch')(lambda _: None)()"),
+        ("", "", "@patch('order.watch')\n    def inner(_): pass\n    inner()"),
+        ("", "", "@patch.dict('order.watch', {})\n    def inner(): pass\n    inner()"),
+    ],
+)
+def test_reload_helpers_aliases_and_dynamic_imports_keep_never_called_setup(
+    tmp_path: Path, header: str, prefix: str, call: str
+) -> None:
+    (tmp_path / "target.py").write_text("fetch = None\n")
+    (tmp_path / "order.py").write_text(
+        "import target\nwatch = {}\nif target.fetch is not None:\n    assert target.fetch.return_value == 1\n"
+    )
+    source = (
+        f"{header}"
+        "from unittest.mock import patch\n"
+        "@patch('target.fetch')\n"
+        "def test_order(fetch):\n"
+        f"{prefix}"
+        "    fetch.return_value = 1\n"
+        f"    {call}\n"
+        "    fetch.assert_not_called()\n"
+        "test_order()\n"
+    )
+    assert len(_check(source)) == 1
+    fixed = fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id])
+    path = tmp_path / "test_order.py"
+    path.write_text(fixed)
+    result = subprocess.run([sys.executable, str(path)], capture_output=True, text=True, timeout=10, check=False)
+    assert result.returncode == 0, result.stderr
+    assert fixed == source
+
+
+def test_async_context_exec_module_and_mocker_alias_keep_never_called_setup(subtests: pytest.Subtests) -> None:
+    for name, source in [
+        (
+            "mocker-alias",
+            (
+                "from unittest.mock import patch\n"
+                "@patch('target.fetch')\n"
+                "def test_order(fetch, mocker):\n"
+                "    mp = mocker.patch\n"
+                "    fetch.return_value = 1\n"
+                "    mp('order.watch')\n"
+                "    fetch.assert_not_called()\n"
+            ),
+        ),
+        (
+            "exec-module",
+            (
+                "from unittest.mock import patch\n"
+                "@patch('target.fetch')\n"
+                "def test_order(fetch, loader, mod):\n"
+                "    fetch.return_value = 1\n"
+                "    loader.exec_module(mod)\n"
+                "    fetch.assert_not_called()\n"
+            ),
+        ),
+        (
+            "enter-async-context",
+            (
+                "from unittest.mock import patch\n"
+                "@patch('target.fetch')\n"
+                "async def test_order(fetch, stack, cm):\n"
+                "    fetch.return_value = 1\n"
+                "    await stack.enter_async_context(cm)\n"
+                "    fetch.assert_not_called()\n"
+            ),
+        ),
+        (
+            "enter-async-context-unittest",
+            (
+                "from unittest.mock import patch\n"
+                "@patch('target.fetch')\n"
+                "async def test_order(fetch, case, cm):\n"
+                "    fetch.return_value = 1\n"
+                "    await case.enterAsyncContext(cm)\n"
+                "    fetch.assert_not_called()\n"
+            ),
+        ),
+        (
+            "aenter",
+            (
+                "from unittest.mock import patch\n"
+                "@patch('target.fetch')\n"
+                "async def test_order(fetch, cm):\n"
+                "    fetch.return_value = 1\n"
+                "    await cm.__aenter__()\n"
+                "    fetch.assert_not_called()\n"
+            ),
+        ),
+    ]:
+        with subtests.test(case=name):
+            assert len(_check(source)) == 1
+            assert fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id]) == source
+
+
+def test_safe_controls_remain_autofixable(subtests: pytest.Subtests) -> None:
+    for name, source in [
+        (
+            "local-mock-pytest-raises",
+            (
+                "from unittest.mock import Mock\n"
+                "import pytest\n"
+                "def test_local_mock_with_pytest_raises():\n"
+                "    sender = Mock()\n"
+                "    sender.return_value = 1\n"
+                "    with pytest.raises(ValueError):\n"
+                "        validate('')\n"
+                "    sender.assert_not_called()\n"
+            ),
+        ),
+        (
+            "local-mock-with-import",
+            (
+                "from unittest.mock import Mock\n"
+                "def test_local_mock_with_import():\n"
+                "    sender = Mock()\n"
+                "    sender.return_value = 1\n"
+                "    import json\n"
+                "    _ = json\n"
+                "    sender.assert_not_called()\n"
+            ),
+        ),
+        (
+            "patch-decorator-adjacent-overwrite",
+            (
+                "from unittest.mock import patch\n"
+                "@patch('target.fetch')\n"
+                "def test_patch_adjacent_overwrite(fetch):\n"
+                "    fetch.return_value = 1\n"
+                "    fetch.return_value = 2\n"
+                "    assert fetch() == 2\n"
+            ),
+        ),
+        (
+            "with-patch-adjacent-overwrite",
+            (
+                "from unittest.mock import patch\n"
+                "def test_with_patch_adjacent_overwrite():\n"
+                "    with patch('target.fetch') as fetch:\n"
+                "        fetch.return_value = 1\n"
+                "        fetch.return_value = 2\n"
+                "        assert fetch() == 2\n"
+            ),
+        ),
+        (
+            "mocker-patch-constructor-adjacent-overwrite",
+            (
+                "def test_mocker_patch_adjacent_overwrite(mocker):\n"
+                "    fetch = mocker.patch('target.fetch', return_value=1)\n"
+                "    fetch.return_value = 2\n"
+                "    assert fetch() == 2\n"
+            ),
+        ),
+    ]:
+        with subtests.test(case=name):
+            assert len(_check(source)) == 1
+            fixed = fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id])
+            assert fixed != source
+            assert "return_value=1" not in fixed
+            assert "return_value = 1" not in fixed
+            assert fix_source(Path(TEST_PATH), fixed, rule_ids=[UnusedMockSetup.id]) == fixed
+
+
+def test_patched_never_called_setup_with_exit_stack_and_alias_stays_review_only(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    (tmp_path / "target.py").write_text("fetch = None\n")
+    (tmp_path / "order.py").write_text("import target\nwatch = {}\nassert target.fetch.return_value == 1\n")
+    for name, source in [
+        (
+            "exit-stack-callback",
+            (
+                "from contextlib import ExitStack\n"
+                "from unittest.mock import patch\n"
+                "def load_order():\n"
+                "    import order\n"
+                "@patch('target.fetch')\n"
+                "def test_order(fetch):\n"
+                "    with ExitStack() as stack:\n"
+                "        stack.callback(load_order)\n"
+                "        fetch.return_value = 1\n"
+                "    fetch.assert_not_called()\n"
+                "test_order()\n"
+            ),
+        ),
+        (
+            "aliased-patch",
+            (
+                "from unittest.mock import patch as mock_patch\n"
+                "@mock_patch('target.fetch')\n"
+                "def test_order(fetch):\n"
+                "    fetch.return_value = 1\n"
+                "    with mock_patch('order.watch'):\n"
+                "        pass\n"
+                "    fetch.assert_not_called()\n"
+                "test_order()\n"
+            ),
+        ),
+    ]:
+        with subtests.test(case=name):
+            [diag] = _check(source)
+            fixed = fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id])
+            path = tmp_path / "test_order.py"
+            path.write_text(fixed)
+            result = subprocess.run(
+                [sys.executable, str(path)], capture_output=True, text=True, timeout=10, check=False
+            )
+            assert result.returncode == 0, result.stderr
+            assert fixed == source
+            assert "no fix" in diag.format()
+
+
+def test_safe_overwrite_in_with_block_is_fixed_beside_import_sensitive_setup() -> None:
+    source = (
+        "from unittest.mock import patch\n"
+        "def test_order():\n"
+        "    with patch('target.fetch') as fetch:\n"
+        "        fetch.return_value = 1\n"
+        "        fetch.return_value = 2\n"
+        "        import order\n"
+        "    fetch.assert_not_called()\n"
+    )
+    assert len(_check(source)) == 2
+    fixed = fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id])
+    assert fixed == source.replace("        fetch.return_value = 1\n", "")
+    assert fix_source(Path(TEST_PATH), fixed, rule_ids=[UnusedMockSetup.id]) == fixed
+
+
+@pytest.mark.parametrize("observer", ["import order", "watch = mocker.patch('order.watch', return_value=4)"])
+def test_import_keeps_patch_keyword_but_allows_a_later_dead_write(observer: str) -> None:
+    source = (
+        "def test_order(mocker):\n"
+        "    fetch = mocker.patch('target.fetch', return_value=1)\n"
+        f"    {observer}\n"
+        "    fetch.return_value = 2\n"
+        "    fetch.return_value = 3\n"
+        "    assert fetch() == 3\n"
+        "    import unrelated\n"
+    )
+    assert len(_check(source)) == 2
+    fixed = fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id])
+    assert fixed == source.replace("    fetch.return_value = 2\n", "")
+    assert fix_source(Path(TEST_PATH), fixed, rule_ids=[UnusedMockSetup.id]) == fixed
+
+
+@pytest.mark.parametrize("patch", ["dict('order.watch', {})", "multiple('order', watch=2)"])
+def test_mocker_patch_can_import_a_module_before_a_never_called_assertion(patch: str) -> None:
+    source = (
+        "from unittest.mock import patch\n"
+        "@patch('target.fetch')\n"
+        "def test_order(fetch, mocker):\n"
+        "    fetch.return_value = 1\n"
+        f"    mocker.patch.{patch}\n"
+        "    fetch.assert_not_called()\n"
+    )
+    assert len(_check(source)) == 1
+    assert fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id]) == source
+
+
+@pytest.mark.parametrize("target", ["pending", "self.pending"])
+def test_patcher_activation_does_not_require_a_unique_factory_binding(target: str) -> None:
+    source = (
+        "from unittest.mock import patch\n"
+        "import unittest.mock as mock\n"
+        "def helper(factory=patch): pass\n"
+        "class TestOrder:\n"
+        "    @mock.patch('target.fetch')\n"
+        "    def test_order(self, fetch):\n"
+        f"        {target} = patch('order.watch')\n"
+        "        fetch.return_value = 1\n"
+        f"        {target}.start()\n"
+        f"        {target} = None\n"
+        "        fetch.assert_not_called()\n"
+    )
+    assert len(_check(source)) == 1
+    assert fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id]) == source
 
 
 def test_flags_overwritten_side_effect():
@@ -614,7 +983,7 @@ from unittest.mock import Mock
 
 def test_skips_lookup():
     lookup = Mock()
-    lookup.side_effect = ValueError
+    lookup.side_effect = [1, 2]
     handle(request)
     lookup.assert_not_called()
 """
@@ -1293,7 +1662,7 @@ def test_three():
 
 
 def test_diagnostics_carry_the_rule_code():
-    assert all(d.code == "SARJ067" for d in _check(_ASSERTED_NOT_CALLED))
+    assert {d.code for d in _check(_ASSERTED_NOT_CALLED)} == {"SARJ067"}
 
 
 def test_the_exact_overwrite_message():
@@ -1328,10 +1697,7 @@ class TestBilling:
         "def test_values():\n    value = 1\n    return value\n",
         "from unittest.mock import Mock as Factory\ndef test_values():\n    value: object = None\n",
         "import unittest.mock as doubles\ndef test_values(mocker: object):\n    value = None\n",
-        (
-            "from unittest.mock import patch\n@patch('app.service')\n"
-            "def test_values(double):\n    double.return_value = 1\n"
-        ),
+        ("import pytest\n@pytest.mark.slow\ndef test_values(double):\n    double.return_value = 1\n"),
         (
             "def outer():\n    async def test_values(mocker):\n        value = 0\n"
             "        for item in items:\n            value = provider()\n"
@@ -1411,3 +1777,1228 @@ def test_constructor_candidates_preserve_existing_function_discovery_and_resolve
 def test_extra_constructor_candidates_keep_the_complete_existing_analysis(assignment: str) -> None:
     context = PythonFileContext(Path(TEST_PATH), f"def test_value():\n    {assignment}\n")
     assert UnusedMockSetup().check_context(context) == []
+
+
+@pytest.mark.parametrize(
+    ("setup", "expected_diags", "removed"),
+    [
+        ('mocker.patch("app.fetch_total")\n    fetch.return_value = 5', 0, False),
+        ("Mock()\n    fetch.return_value = 5", 1, True),
+    ],
+)
+def test_keeps_the_setup_of_a_patched_name_that_later_code_can_reach(
+    setup: str, expected_diags: int, removed: bool
+) -> None:
+    source = (
+        f"from unittest.mock import Mock\n\n\ndef test_total_is_lazy(mocker):\n    fetch = {setup}\n    order = Order()\n"
+        "    fetch.assert_not_called()\n    assert order.total == 5\n"
+    )
+    assert len(_check(source)) == expected_diags
+    fixed = fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id])
+    assert fixed == (source.replace("    fetch.return_value = 5\n", "") if removed else source)
+
+
+def test_withholds_autofix_for_terminal_mocker_patch_never_called_setup() -> None:
+    source = (
+        'def test_total_skips_fetch(mocker):\n    fetch = mocker.patch("app.fetch_total")\n'
+        "    fetch.return_value = 5\n    order = Order()\n    fetch.assert_not_called()\n"
+    )
+    assert len(_check(source)) == 1
+    assert fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id]) == source
+
+
+@pytest.mark.parametrize(
+    "guard",
+    [
+        pytest.param("AssertionError", id="assertion-error-type"),
+        pytest.param('AssertionError("must not load gpu")', id="assertion-error-instance"),
+        pytest.param("RuntimeError", id="runtime-error-type"),
+        pytest.param('ValueError("unexpected")', id="value-error-instance"),
+    ],
+)
+def test_exempts_fail_fast_exception_side_effect_paired_with_assert_not_called(guard: str) -> None:
+    src = f"""
+def test_completed_run_never_loads_gpu(mocker):
+    load_gpu = mocker.patch("app.runner.load_gpu")
+    load_gpu.side_effect = {guard}
+    result = resume_completed_run()
+    assert result == "cached"
+    load_gpu.assert_not_called()
+"""
+    assert _check(src) == []
+
+
+def test_exempts_fail_fast_exception_side_effect_in_patch_keyword() -> None:
+    src = """
+from unittest.mock import patch
+
+def test_completed_run_never_loads_gpu():
+    with patch("app.runner.load_gpu", side_effect=AssertionError("must not run")) as load_gpu:
+        result = resume_completed_run()
+    assert result == "cached"
+    load_gpu.assert_not_called()
+"""
+    assert _check(src) == []
+
+
+def test_return_value_set_to_exception_type_is_still_flagged_as_dead() -> None:
+    src = """
+from unittest.mock import Mock
+
+def test_skips_lookup():
+    lookup = Mock()
+    lookup.return_value = AssertionError
+    handle(request)
+    lookup.assert_not_called()
+"""
+    assert len(_check(src)) == 1
+
+
+def test_overwritten_fail_fast_exception_side_effect_is_still_flagged() -> None:
+    src = """
+from unittest.mock import Mock
+
+def test_charge():
+    charge = Mock()
+    charge.side_effect = AssertionError
+    charge.side_effect = RuntimeError
+    charge()
+"""
+    assert len(_check(src)) == 1
+
+
+def test_flags_with_patch_keyword_config_asserted_not_called_after_with() -> None:
+    src = """
+from unittest.mock import patch
+
+def test_oversized_attachment_skips_presign():
+    with (
+        patch("app.storage.get_presigned_url", return_value="https://signed") as presign,
+        patch("app.storage.head_object", return_value={"ContentLength": 99_000_000}),
+    ):
+        result = attach_image("img-1")
+
+    assert result == "too_large"
+    presign.assert_not_called()
+"""
+    [diag] = _check(src)
+    assert (diag.line, diag.col) == (6, 9)
+    assert "`presign.return_value`" in diag.message
+    assert fix_source(Path(TEST_PATH), textwrap.dedent(src), rule_ids=[UnusedMockSetup.id]) == textwrap.dedent(src)
+
+
+def test_flags_with_patch_keyword_config_asserted_not_called_inside_with() -> None:
+    src = """
+from unittest.mock import patch
+
+def test_skips_presign():
+    with patch("app.storage.get_presigned_url", return_value="https://signed") as presign:
+        attach_image("img-1")
+        presign.assert_not_called()
+"""
+    assert len(_check(src)) == 1
+
+
+def test_flags_with_patch_nested_in_patch_blocks() -> None:
+    src = """
+from unittest.mock import patch
+
+def test_skips_presign():
+    with patch("app.storage.get_presigned_url", return_value="https://signed") as presign:
+        with patch("app.storage.head_object", return_value={"ContentLength": 99_000_000}):
+            attach_image("img-1")
+            presign.assert_not_called()
+"""
+    assert len(_check(src)) == 1
+
+
+def test_flags_with_patch_body_assignment_asserted_after_with() -> None:
+    src = """
+from unittest.mock import patch
+
+def test_skips_presign():
+    with patch("app.storage.get_presigned_url") as presign:
+        presign.return_value = "https://signed"
+        attach_image("img-1")
+    presign.assert_not_called()
+"""
+    assert len(_check(src)) == 1
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        pytest.param(
+            'from unittest.mock import patch\ndef test_x():\n    with patch.object(Storage, "presign", return_value="u") as presign:',
+            id="patch-object",
+        ),
+        pytest.param(
+            'from unittest import mock\ndef test_x():\n    with mock.patch.object(Storage, "presign", return_value="u") as presign:',
+            id="module-patch-object",
+        ),
+        pytest.param(
+            'def test_x(mocker):\n    with mocker.patch("app.presign", return_value="u") as presign:',
+            id="mocker-patch",
+        ),
+    ],
+)
+def test_flags_with_patch_object_and_mocker_patch_variants(header: str) -> None:
+    src = f"{header}\n        attach_image('img-1')\n    presign.assert_not_called()\n"
+    assert len(_check(src)) == 1
+
+
+def test_flags_with_patch_keyword_immediately_overwritten_in_body() -> None:
+    src = """
+from unittest.mock import patch
+
+def test_skips_presign():
+    with patch("app.storage.get_presigned_url", return_value="first") as presign:
+        presign.return_value = "second"
+        attach_image("img-1")
+"""
+    [diag] = _check(src)
+    assert "overwritten on line 6" in diag.message
+    assert "Remove the overwritten constructor keyword" in diag.message
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        pytest.param(
+            """
+from unittest.mock import patch
+
+def test_wraps_spy():
+    with patch("app.storage.presign", wraps=real_presign, return_value="x") as presign:
+        attach_image("img-1")
+    presign.assert_not_called()
+""",
+            id="wraps",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+def test_new_replacement():
+    with patch("app.storage.presign", new=custom_presign, return_value="x") as presign:
+        attach_image("img-1")
+    presign.assert_not_called()
+""",
+            id="new-keyword",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+def test_new_positional():
+    with patch("app.storage.presign", custom_presign) as presign:
+        presign.return_value = "x"
+        attach_image("img-1")
+    presign.assert_not_called()
+""",
+            id="new-positional",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+def test_patch_object_new_positional():
+    with patch.object(Storage, "presign", custom_presign) as presign:
+        presign.return_value = "x"
+        attach_image("img-1")
+    presign.assert_not_called()
+""",
+            id="patch-object-new-positional",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+def test_call_after_assert_in_with():
+    with patch("app.storage.presign", return_value="x") as presign:
+        attach_image("img-1")
+        presign.assert_not_called()
+    run_more()
+""",
+            id="effect-after-with",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+def test_conditional_assert_in_with(flag):
+    with patch("app.storage.presign", return_value="x") as presign:
+        attach_image("img-1")
+        if flag:
+            presign.assert_not_called()
+""",
+            id="conditional-assert",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+import pytest
+
+def test_assert_inside_pytest_raises():
+    with patch("app.storage.presign", return_value="x") as presign:
+        with pytest.raises(ValueError):
+            attach_image("img-1")
+            presign.assert_not_called()
+""",
+            id="assert-inside-non-patch-cm",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+def test_reset_mock_before_assert():
+    with patch("app.storage.presign", return_value="x") as presign:
+        attach_image("img-1")
+        presign.reset_mock()
+    presign.assert_not_called()
+""",
+            id="reset-mock",
+        ),
+    ],
+)
+def test_with_patch_negative_controls(src: str) -> None:
+    assert _check(src) == []
+
+
+def test_with_patch_assert_after_pytest_raises_still_flags() -> None:
+    src = """
+from unittest.mock import patch
+import pytest
+
+def test_raises_before_presign():
+    with patch("app.storage.presign", return_value="x") as presign:
+        with pytest.raises(ValueError):
+            attach_image("img-1")
+        presign.assert_not_called()
+"""
+    assert len(_check(src)) == 1
+
+
+def test_flags_patch_decorator_parameter_setup_asserted_not_called() -> None:
+    src = textwrap.dedent(
+        """
+        from unittest.mock import patch
+
+        @patch("app.source.rest_api_resources")
+        def test_missing_start_param_skips_resources(mock_resources):
+            mock_resources.return_value = ["users"]
+            result = validate_manifest({"start_param": None})
+            assert result == "invalid"
+            mock_resources.assert_not_called()
+        """
+    )
+    [diag] = _check(src)
+    assert diag.code == "SARJ067"
+    assert "`mock_resources.return_value`" in diag.message
+    assert "no fix" in diag.format()
+    assert fix_source(Path(TEST_PATH), src, rule_ids=[UnusedMockSetup.id]) == src
+
+
+def test_flags_patch_object_decorator_on_method_and_pytest_mark_asyncio() -> None:
+    src = """
+import pytest
+from unittest.mock import patch
+
+class TestSync:
+    @pytest.mark.asyncio
+    @patch.object(Client, "fetch")
+    async def test_skips_fetch(self, mock_fetch, db_fixture):
+        mock_fetch.return_value = None
+        await run_sync(db_fixture)
+        mock_fetch.assert_not_awaited()
+"""
+    assert len(_check(src)) == 1
+
+
+def test_flags_patch_decorator_keyword_config_asserted_not_called() -> None:
+    src = """
+from unittest.mock import patch
+
+@patch("app.source.rest_api_resources", return_value=["users"])
+def test_skips_resources(mock_resources):
+    validate_manifest({"start_param": None})
+    mock_resources.assert_not_called()
+"""
+    [diag] = _check(src)
+    assert "`mock_resources.return_value`" in diag.message
+    assert fix_source(Path(TEST_PATH), textwrap.dedent(src), rule_ids=[UnusedMockSetup.id]) == textwrap.dedent(src)
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        pytest.param(
+            """
+from unittest.mock import patch
+
+@parameterized.expand([("a",), ("b",)])
+@patch("app.source.rest_api_resources")
+def test_param_expand(case, mock_resources):
+    case.return_value = 1
+    validate_manifest(case)
+    case.assert_not_called()
+""",
+            id="parameterized-expand",
+        ),
+        pytest.param(
+            """
+import pytest
+from unittest.mock import patch
+
+@pytest.mark.parametrize("case", ["a", "b"])
+@patch("app.source.rest_api_resources")
+def test_pytest_parametrize(mock_resources, case):
+    mock_resources.return_value = ["users"]
+    validate_manifest(case)
+    mock_resources.assert_not_called()
+""",
+            id="pytest-parametrize",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+@patch("app.source.rest_api_resources", wraps=real_fn)
+def test_patch_wraps(mock_resources):
+    mock_resources.return_value = ["users"]
+    validate_manifest()
+    mock_resources.assert_not_called()
+""",
+            id="patch-wraps",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+@patch("app.source.rest_api_resources", new=fake_resources)
+def test_patch_new(fixture_arg):
+    fixture_arg.return_value = ["users"]
+    validate_manifest()
+    fixture_arg.assert_not_called()
+""",
+            id="patch-new",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+@patch("app.source.rest_api_resources")
+def test_trailing_fixture_not_treated_as_mock(mock_resources, other_fixture):
+    other_fixture.return_value = ["users"]
+    validate_manifest()
+    other_fixture.assert_not_called()
+""",
+            id="trailing-fixture",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+@patch("app.cls_dep")
+class TestDecoratedClass:
+    @patch("app.source.rest_api_resources")
+    def test_method(self, mock_resources, mock_cls):
+        mock_resources.return_value = ["users"]
+        validate_manifest()
+        mock_resources.assert_not_called()
+""",
+            id="decorated-class",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+class TestStatic:
+    @staticmethod
+    @patch("app.source.rest_api_resources")
+    def test_method(mock_resources):
+        mock_resources.return_value = ["users"]
+        validate_manifest()
+        mock_resources.assert_not_called()
+""",
+            id="staticmethod",
+        ),
+    ],
+)
+def test_patch_decorator_negative_controls(src: str) -> None:
+    assert _check(src) == []
+
+
+def test_flags_dotted_child_mock_with_frozenset_asserted_not_awaited() -> None:
+    src = textwrap.dedent(
+        """
+        from unittest.mock import AsyncMock, patch
+
+        @patch("app.pilots.feature_pilots")
+        async def test_rejected_token_skips_pilot_lookup(feature_pilots):
+            feature_pilots.for_user.return_value = frozenset({"quick_transfers"})
+
+            status = await handle_request(token="invalid")
+
+            assert status == 401
+            feature_pilots.for_user.assert_not_awaited()
+        """
+    )
+    [diag] = _check(src)
+    assert diag.code == "SARJ067"
+    assert "`feature_pilots.for_user.return_value`" in diag.message
+    assert "no fix" in diag.format()
+    assert fix_source(Path(TEST_PATH), src, rule_ids=[UnusedMockSetup.id]) == src
+
+
+def test_call_arg_passed_dotted_child_mock_is_treated_as_escaped() -> None:
+    src = """
+from unittest.mock import AsyncMock
+
+async def test_rejected_token_skips_pilot_lookup():
+    feature_pilots = AsyncMock()
+    feature_pilots.for_user.return_value = frozenset({"quick_transfers"})
+
+    status = await handle_request(token="invalid", feature_pilots=feature_pilots)
+
+    assert status == 401
+    feature_pilots.for_user.assert_not_awaited()
+"""
+    assert _check(src) == []
+
+
+def test_flags_dotted_child_mock_overwrite() -> None:
+    src = """
+from unittest.mock import MagicMock
+
+def test_overwrite_child():
+    client = MagicMock()
+    client.api.fetch.return_value = 1
+    client.api.fetch.return_value = 2
+    assert client.api.fetch() == 2
+"""
+    [diag] = _check(src)
+    assert "`client.api.fetch.return_value`" in diag.message
+
+
+def test_mocker_patch_dotted_child_withholds_autofix() -> None:
+    src = textwrap.dedent(
+        """
+        def test_skips_child(mocker):
+            client = mocker.patch("app.client")
+            client.for_user.return_value = frozenset({"a"})
+            handle_request()
+            client.for_user.assert_not_called()
+        """
+    )
+    assert len(_check(src)) == 1
+    assert fix_source(Path(TEST_PATH), src, rule_ids=[UnusedMockSetup.id]) == src
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_parent_assert_does_not_match_child_config():
+    client = Mock()
+    client.for_user.return_value = 1
+    handle_request(client)
+    client.assert_not_called()
+""",
+            id="child-config-parent-assert",
+        ),
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_child_assert_does_not_match_parent_config():
+    client = Mock()
+    client.return_value = 1
+    handle_request(client)
+    client.for_user.assert_not_called()
+""",
+            id="parent-config-child-assert",
+        ),
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_child_return_value_read_before_assert():
+    client = Mock()
+    client.for_user.return_value = 1
+    assert client.for_user.return_value == 1
+    client.for_user.assert_not_called()
+""",
+            id="child-config-read",
+        ),
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_parent_reset_mock_exempts_child():
+    client = Mock()
+    client.for_user.return_value = 1
+    handle_request(client)
+    client.reset_mock()
+    client.for_user.assert_not_called()
+""",
+            id="parent-reset-mock",
+        ),
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_child_reset_mock_exempts_child():
+    client = Mock()
+    client.for_user.return_value = 1
+    handle_request(client)
+    client.for_user.reset_mock()
+    client.for_user.assert_not_called()
+""",
+            id="child-reset-mock",
+        ),
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_explicit_constructor_child_excluded():
+    client = Mock(for_user=custom_child)
+    client.for_user.return_value = 1
+    handle_request(client)
+    client.for_user.assert_not_called()
+""",
+            id="explicit-constructor-child",
+        ),
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_unhashable_frozenset_element_excluded():
+    client = Mock()
+    client.for_user.return_value = frozenset([[1]])
+    handle_request(client)
+    client.for_user.assert_not_called()
+""",
+            id="unhashable-frozenset",
+        ),
+    ],
+)
+def test_dotted_child_negative_controls(src: str) -> None:
+    assert _check(src) == []
+
+
+@pytest.mark.parametrize("literal", ["-1", "+1", "-3.5", "~1"])
+def test_flags_unary_literal_overwritten_mock_setup(literal: str) -> None:
+    src = textwrap.dedent(
+        f"""
+        from unittest.mock import Mock
+
+        def test_charge():
+            charge = Mock()
+            charge.return_value = {literal}
+            charge.return_value = 2
+            assert charge() == 2
+        """
+    )
+    [diag] = _check(src)
+    assert "`charge.return_value`" in diag.message
+    fixed = fix_source(Path(TEST_PATH), src, rule_ids=[UnusedMockSetup.id])
+    assert f"charge.return_value = {literal}" not in fixed
+    assert _check(fixed) == []
+
+
+def test_invalid_invert_float_unary_op_is_not_treated_as_safe_literal() -> None:
+    src = """
+from unittest.mock import Mock
+
+def test_charge():
+    charge = Mock()
+    charge.return_value = ~1.5
+    charge.return_value = 2
+"""
+    assert _check(src) == []
+
+
+def test_helper_reset_mock_exempts_call_arg_passed_mock() -> None:
+    src = """
+from unittest.mock import Mock
+
+def _run_phase_one_and_reset(client):
+    assert client.fetch() == "data"
+    client.reset_mock()
+
+def test_second_phase_skips_fetch():
+    client = Mock()
+    client.fetch.return_value = "data"
+    _run_phase_one_and_reset(client)
+    assert _run_phase_two(client) == "skipped"
+    client.fetch.assert_not_called()
+"""
+    assert _check(src) == []
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        pytest.param('assert cache["k"] == "cached"', id="subscript"),
+        pytest.param('assert cache.value == "cached"', id="property-attribute"),
+        pytest.param('assert "k" in cache', id="contains-operator"),
+        pytest.param('assert cache == "cached"', id="equality-operator"),
+        pytest.param("assert cache", id="bool-protocol"),
+    ],
+)
+def test_trailing_dunder_effect_after_assert_not_called_exempts_passed_mock(tail: str) -> None:
+    src = f"""
+from unittest.mock import Mock
+
+def test_cache_loads_lazily():
+    loader = Mock()
+    loader.return_value = "cached"
+    cache = LazyCache(loader)
+    cache.warm_if_needed()
+    loader.assert_not_called()
+    {tail}
+"""
+    assert _check(src) == []
+
+
+def test_trailing_subscript_inside_with_patch_exempts_patch_setup() -> None:
+    src = """
+from unittest.mock import patch
+
+def test_cache_loads_lazily():
+    with patch("app.load", return_value="cached") as loader:
+        cache = LazyCache()
+        cache.warm_if_needed()
+        loader.assert_not_called()
+        assert cache["k"] == "cached"
+"""
+    assert _check(src) == []
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_cleanup_runs_only_on_exit():
+    cleanup = Mock()
+    with Resource(on_exit=cleanup) as res:
+        cleanup.return_value = "cleaned"
+        cleanup.assert_not_called()
+    assert res.exit_result == "cleaned"
+""",
+            id="sync-with-exit",
+        ),
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_cleanup_runs_on_exit_without_trailing_assert():
+    cleanup = Mock()
+    with Resource(on_exit=cleanup):
+        cleanup.return_value = "cleaned"
+        cleanup.assert_not_called()
+""",
+            id="sync-with-exit-no-trailing-assert",
+        ),
+        pytest.param(
+            """
+from unittest.mock import AsyncMock
+
+async def test_async_cleanup_runs_on_aexit():
+    cleanup = AsyncMock()
+    async with AsyncResource(on_exit=cleanup):
+        cleanup.return_value = "cleaned"
+        cleanup.assert_not_awaited()
+""",
+            id="async-with-aexit",
+        ),
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_cleanup_runs_in_finally():
+    cleanup = Mock()
+    try:
+        cleanup.return_value = "cleaned"
+        cleanup.assert_not_called()
+    finally:
+        cleanup()
+""",
+            id="try-finally",
+        ),
+    ],
+)
+def test_assert_not_called_inside_post_exit_block_is_exempt(src: str) -> None:
+    assert _check(src) == []
+
+
+@pytest.mark.parametrize(
+    "guard",
+    [
+        pytest.param("[AssertionError]", id="list-type"),
+        pytest.param('[AssertionError("boom")]', id="list-instance"),
+        pytest.param('(RuntimeError("boom"), ValueError)', id="tuple-mixed"),
+    ],
+)
+def test_exempts_fail_fast_exception_sequence_side_effect_guard(guard: str) -> None:
+    src = f"""
+def test_completed_run_never_loads_gpu(mocker):
+    load_gpu = mocker.patch("app.runner.load_gpu")
+    load_gpu.side_effect = {guard}
+    result = resume_completed_run()
+    assert result == "cached"
+    load_gpu.assert_not_called()
+"""
+    assert _check(src) == []
+
+
+@pytest.mark.parametrize(
+    "non_guard",
+    [
+        pytest.param("[]", id="empty-list"),
+        pytest.param("[1, AssertionError]", id="mixed-value-and-exception"),
+    ],
+)
+def test_non_fail_fast_sequence_side_effect_is_still_flagged(non_guard: str) -> None:
+    src = f"""
+from unittest.mock import Mock
+
+def test_skips_lookup():
+    lookup = Mock()
+    lookup.side_effect = {non_guard}
+    handle(request)
+    lookup.assert_not_called()
+"""
+    assert len(_check(src)) == 1
+
+
+def test_flags_patch_decorator_keyword_overwritten_on_first_statement() -> None:
+    src = textwrap.dedent(
+        """
+        from unittest.mock import patch
+
+        @patch("app.send", return_value=1)
+        def test_send_overwrites_decorator_return_value(send):
+            send.return_value = 2
+            assert call_send() == 2
+        """
+    )
+    [diag] = _check(src)
+    assert "`send.return_value`" in diag.message
+    assert "overwritten on line 6" in diag.message
+    assert "Remove the overwritten constructor keyword" in diag.message
+    assert fix_source(Path(TEST_PATH), src, rule_ids=[UnusedMockSetup.id]) == src
+
+
+def test_patch_decorator_keyword_used_before_reassignment_is_exempt() -> None:
+    src = """
+from unittest.mock import patch
+
+@patch("app.send", return_value=1)
+def test_send_uses_first_value(send):
+    assert call_send() == 1
+    send.return_value = 2
+    assert call_send() == 2
+"""
+    assert _check(src) == []
+
+
+def test_flags_configure_mock_overwritten_before_use_as_review_only() -> None:
+    src = textwrap.dedent(
+        """
+        from unittest.mock import Mock
+
+        def test_configure_mock_overwritten():
+            refund = Mock()
+            refund.configure_mock(return_value=10)
+            refund.return_value = 20
+            assert refund() == 20
+        """
+    )
+    [diag] = _check(src)
+    assert "`refund.return_value`" in diag.message
+    assert "overwritten on line 7" in diag.message
+    assert fix_source(Path(TEST_PATH), src, rule_ids=[UnusedMockSetup.id]) == src
+
+
+def test_configure_mock_used_before_overwrite_is_exempt() -> None:
+    src = """
+from unittest.mock import Mock
+
+def test_configure_mock_used():
+    refund = Mock()
+    refund.configure_mock(return_value=10)
+    assert refund() == 10
+    refund.return_value = 20
+    assert refund() == 20
+"""
+    assert _check(src) == []
+
+
+def test_flags_with_patch_overwrite_across_sibling_unnamed_patch() -> None:
+    src = """
+from unittest.mock import patch
+
+def test_second_unnamed_patch_does_not_wipe_pending_overwrite():
+    with (
+        patch("app.a", return_value=1) as a,
+        patch("app.b"),
+    ):
+        a.return_value = 2
+        assert call_a() == 2
+"""
+    [diag] = _check(src)
+    assert "`a.return_value`" in diag.message
+    assert "overwritten on line 9" in diag.message
+
+
+def test_non_patch_sibling_context_manager_clears_pending_overwrite() -> None:
+    src = """
+from unittest.mock import patch
+
+def test_custom_cm_can_observe_first_patch():
+    with (
+        patch("app.a", return_value=1) as a,
+        custom_cm(),
+    ):
+        a.return_value = 2
+        assert call_a() == 2
+"""
+    assert _check(src) == []
+
+
+def test_cross_module_helper_passed_mock_is_exempt() -> None:
+    src = """
+from unittest.mock import Mock
+from helpers import run_phase_one_and_reset
+
+def test_second_phase_skips_fetch():
+    client = Mock()
+    client.fetch.return_value = "data"
+    run_phase_one_and_reset(client)
+    client.fetch.assert_not_called()
+"""
+    assert _check(src) == []
+
+
+def test_mocker_patch_with_trailing_property_read_is_exempt() -> None:
+    src = """
+def test_lazy_property_with_mocker_patch(mocker):
+    fetch = mocker.patch("app._fetch")
+    fetch.return_value = "fresh"
+    box = Box()
+    fetch.assert_not_called()
+    assert box.value == "fresh"
+"""
+    assert _check(src) == []
+
+
+def test_add_cleanup_teardown_callback_passed_mock_is_exempt() -> None:
+    src = """
+import unittest
+from unittest.mock import Mock
+
+class TestTeardownCleanup(unittest.TestCase):
+    def test_cleanup_runs_only_during_teardown(self):
+        cleanup = Mock()
+        cleanup.return_value = "cleaned"
+        self.addCleanup(verify_cleanup, cleanup)
+        cleanup.assert_not_called()
+"""
+    assert _check(src) == []
+
+
+def test_flags_configure_mock_asserted_never_called_as_review_only() -> None:
+    src = textwrap.dedent(
+        """
+        from unittest.mock import Mock
+
+        def test_configure_mock_unused_before_assert_not_called():
+            lookup = Mock()
+            lookup.configure_mock(return_value="unused")
+            lookup.assert_not_called()
+        """
+    )
+    [diag] = _check(src)
+    assert "`lookup.return_value`" in diag.message
+    assert fix_source(Path(TEST_PATH), src, rule_ids=[UnusedMockSetup.id]) == src
+
+
+def test_configure_mock_fail_fast_side_effect_guard_is_exempt() -> None:
+    src = """
+from unittest.mock import Mock
+
+def test_configure_mock_guard():
+    lookup = Mock()
+    lookup.configure_mock(side_effect=AssertionError("must not call"))
+    handle(request)
+    lookup.assert_not_called()
+"""
+    assert _check(src) == []
+
+
+def test_flags_configure_mock_with_extra_benign_kwargs_overwritten() -> None:
+    src = textwrap.dedent(
+        """
+        from unittest.mock import Mock
+
+        def test_configure_mock_extra_kwarg_overwritten():
+            refund = Mock()
+            refund.configure_mock(name="refund", return_value=10)
+            refund.return_value = 20
+            assert refund() == 20
+        """
+    )
+    [diag] = _check(src)
+    assert "`refund.return_value`" in diag.message
+    assert "overwritten on line 7" in diag.message
+    assert fix_source(Path(TEST_PATH), src, rule_ids=[UnusedMockSetup.id]) == src
+
+
+def test_configure_mock_assigned_child_excludes_auto_child_assumption() -> None:
+    src = """
+from unittest.mock import Mock
+
+def test_configure_mock_child_target():
+    client = Mock()
+    client.configure_mock(for_user=Target())
+    client.for_user.return_value = 1
+    client.for_user.assert_not_called()
+"""
+    assert _check(src) == []
+
+
+@pytest.mark.parametrize(
+    ("src", "expected_diags"),
+    [
+        pytest.param(
+            """
+from unittest.mock import patch
+
+def test_sole_statement_in_with():
+    with patch("app.fetch") as mock_fetch:
+        mock_fetch.return_value = 1
+    mock_fetch.assert_not_called()
+""",
+            1,
+            id="sole-statement-in-with",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+def test_all_statements_in_with_flagged():
+    with patch("app.fetch") as mock_fetch:
+        mock_fetch.return_value = 1
+        mock_fetch.side_effect = [2]
+    mock_fetch.assert_not_called()
+""",
+            2,
+            id="all-statements-in-with",
+        ),
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_multiline_assign_with_interior_comment():
+    m = Mock()
+    m.return_value = [
+        1,  # keep this note
+        2,
+    ]
+    m.return_value = [3]
+    assert m() == [3]
+""",
+            1,
+            id="multiline-interior-comment",
+        ),
+    ],
+)
+def test_autofix_withholds_edits_that_would_empty_block_or_drop_comments(src: str, expected_diags: int) -> None:
+    dedented = textwrap.dedent(src)
+    assert len(_check(dedented)) == expected_diags
+    fixed = fix_source(Path(TEST_PATH), dedented, rule_ids=[UnusedMockSetup.id])
+    assert fixed == dedented
+    assert len(_check(fixed)) == expected_diags
+
+
+@pytest.mark.parametrize(
+    ("src", "expected_diags"),
+    [
+        pytest.param(
+            """
+from unittest.mock import Mock, patch
+
+def test_sole_local_mock_statement_in_with():
+    m = Mock()
+    with patch("app.other"):
+        m.return_value = 1
+    m.assert_not_called()
+""",
+            1,
+            id="sole-local-mock-in-with",
+        ),
+        pytest.param(
+            """
+from unittest.mock import Mock, patch
+
+def test_all_local_mock_statements_in_with():
+    m = Mock()
+    with patch("app.other"):
+        m.return_value = 1
+        m.side_effect = [2]
+    m.assert_not_called()
+""",
+            2,
+            id="all-local-mock-in-with",
+        ),
+    ],
+)
+def test_autofix_withholds_local_mock_edits_that_would_empty_block(src: str, expected_diags: int) -> None:
+    dedented = textwrap.dedent(src)
+    diags = _check(dedented)
+    assert len(diags) == expected_diags
+    assert all("no fix" not in diag.format() for diag in diags)
+    fixed = fix_source(Path(TEST_PATH), dedented, rule_ids=[UnusedMockSetup.id])
+    assert fixed == dedented
+    assert len(_check(fixed)) == expected_diags
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        pytest.param(
+            """
+from unittest.mock import patch
+
+@patch("app.gateway.charge")
+def _run_checkout(recorder, mock_charge):
+    recorder.return_value = 1
+    recorder.return_value = 2
+    return recorder, mock_charge()
+""",
+            id="non-test-helper",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+def test_nested():
+    @patch("app.b", return_value=1)
+    def test_inner(obj, mock_b):
+        obj.return_value = 2
+        return mock_b()
+    assert test_inner(object()) == 1
+""",
+            id="nested-function",
+        ),
+        pytest.param(
+            """
+from unittest.mock import patch
+
+class TestSuite:
+    @patch("app.b", return_value=1)
+    def _helper(self, obj, mock_b):
+        obj.return_value = 2
+        return mock_b()
+""",
+            id="class-helper-method",
+        ),
+    ],
+)
+def test_patch_decorator_ignores_non_test_or_nested_functions(src: str) -> None:
+    assert _check(src) == []
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_attach_mock_child():
+    m = Mock()
+    m.attach_mock(CustomPropObj(), "child")
+    m.child.return_value = 1
+    m.child.return_value = 2
+""",
+            id="attach-mock",
+        ),
+        pytest.param(
+            """
+from unittest.mock import Mock
+
+def test_configure_mock_starred_kwargs():
+    m = Mock()
+    m.configure_mock(**{"child": CustomPropObj()})
+    m.child.return_value = 1
+    m.child.return_value = 2
+""",
+            id="configure-mock-starred",
+        ),
+    ],
+)
+def test_attach_mock_and_unpacked_configure_mock_exclude_auto_children(src: str) -> None:
+    assert _check(src) == []
+
+
+@pytest.mark.parametrize("method", ["resetall", "stopall"])
+def test_mocker_bulk_reset_or_stopall_exempts_mocker_origins(method: str) -> None:
+    src = f"""
+def test_mocker_bulk_reset(mocker):
+    mock_fetch = mocker.patch("app.fetch", return_value=1)
+    assert run_phase_one() == 1
+    mocker.{method}()
+    run_phase_two()
+    mock_fetch.assert_not_called()
+"""
+    assert _check(src) == []
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        pytest.param(
+            """
+from unittest.mock import patch
+
+def test_short_circuit(mode):
+    with patch("app.fn", return_value=1) as mock_fn:
+        if mode == "fast":
+            assert run() == 1
+        assert mode == "fast" or mock_fn.assert_not_called() is None
+""",
+            id="short-circuit-or",
+        ),
+        pytest.param(
+            """
+def test_augassign(mocker):
+    mock_fn = mocker.patch("app.fn", return_value=1)
+    obj = make_obj()
+    mock_fn.assert_not_called()
+    obj += 1
+""",
+            id="augassign-after-assert",
+        ),
+        pytest.param(
+            """
+def test_unpack(mocker):
+    mock_fn = mocker.patch("app.fn", return_value=1)
+    gen = make_gen()
+    mock_fn.assert_not_called()
+    a, b = gen
+""",
+            id="unpack-after-assert",
+        ),
+    ],
+)
+def test_short_circuit_and_post_assert_protocol_operations_are_exempt(src: str) -> None:
+    assert _check(src) == []

@@ -86,6 +86,19 @@ def test_a_new_finding_is_fixed_and_the_accepted_one_stays(old_file: Path, capsy
     assert old_file.read_text(encoding="utf-8") == _IMPORT + _ACCEPTED + _FIXED
 
 
+@pytest.mark.parametrize("setting", ["fix", "fix-only"])
+def test_a_project_that_lets_ruff_fix_still_gets_the_fix(old_file: Path, setting: str) -> None:
+    pyproject = old_file.parent / "pyproject.toml"
+    adopted = pyproject.read_text(encoding="utf-8")
+    assert "\n[tool.ruff]\n" in adopted
+    pyproject.write_text(adopted.replace("\n[tool.ruff]\n", f"\n[tool.ruff]\n{setting} = true\n"), encoding="utf-8")
+    _accept(old_file, _ACCEPTED.lstrip())
+    unused = "import os\n" + _IMPORT + _ACCEPTED
+
+    assert _check_commit(old_file, unused + _NEW) == 1
+    assert old_file.read_text(encoding="utf-8") == unused + _FIXED
+
+
 def test_ruff_still_leaves_the_file_alone(old_file: Path) -> None:
     _accept(old_file, _ACCEPTED.lstrip())
     unused = "import os\n" + _IMPORT + _ACCEPTED
@@ -136,6 +149,24 @@ def test_a_rule_with_older_findings_in_the_file_is_not_fixed(
     assert f"old.py: {_SLOTS} also has findings on lines this commit does not change" in capsys.readouterr().err
 
 
+def test_skipping_one_rule_does_not_report_the_changed_file_as_unfixed(
+    old_file: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    accepted = _IMPORT + _ACCEPTED + _UNREPORTED
+    _accept(old_file, accepted, unlisted=_SLOTS)
+    staged = accepted + _NEW + "\n\ndef limit() -> int:\n    return 1000000\n"
+
+    assert _check_commit(old_file, staged) == 1
+    expected = staged.replace("1000000", "1_000_000")
+    assert old_file.read_text(encoding="utf-8") == expected
+    output = capsys.readouterr()
+    assert f"skipped fix: old.py: {_SLOTS} also has findings" in output.err
+    assert "not fixed: old.py" not in output.err
+
+    assert _check_commit(old_file, expected) == 1
+    assert old_file.read_text(encoding="utf-8") == expected
+
+
 @pytest.mark.parametrize("options", [(), ("--rule", f"python:{_SLOTS}")], ids=["every-rule", "one-rule"])
 def test_an_edit_on_the_line_of_an_accepted_finding_is_refused(
     old_file: Path, capsys: pytest.CaptureFixture[str], options: tuple[str, ...]
@@ -148,7 +179,7 @@ def test_an_edit_on_the_line_of_an_accepted_finding_is_refused(
     assert _check_commit(old_file, renamed, *options) == 1
 
     assert old_file.read_text(encoding="utf-8") == renamed
-    assert "not fixed: old.py: the fix would edit the lines of another" in capsys.readouterr().err
+    assert "skipped fix: old.py: the fix would edit the lines of another" in capsys.readouterr().err
 
 
 def test_a_fix_that_breaks_a_ruff_rule_is_refused(old_file: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -162,7 +193,20 @@ def test_a_fix_that_breaks_a_ruff_rule_is_refused(old_file: Path, capsys: pytest
     assert _check_commit(old_file, _IMPORT + _ACCEPTED + commented) == 1
 
     assert old_file.read_text(encoding="utf-8") == _IMPORT + _ACCEPTED + commented
-    assert "not fixed: old.py: the fix would leave a new Ruff finding" in capsys.readouterr().err
+    assert "skipped fix: old.py: the fix would introduce Ruff E501" in capsys.readouterr().err
+
+
+def test_a_failed_ruff_check_does_not_claim_a_new_finding(old_file: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _accept(old_file, _ACCEPTED.lstrip())
+    root = old_file.parent
+    (root / "ruff.toml").write_text("unknown-option = true\n", encoding="utf-8")
+    staged = _IMPORT + _ACCEPTED + _NEW
+    old_file.write_text(staged, encoding="utf-8")
+    _git(root, "add", old_file.name)
+
+    assert cli.main(["--root", str(root), "check", "--staged", "--fix", "--rule", f"python:{_SLOTS}"]) == 1
+    assert old_file.read_text(encoding="utf-8") == staged
+    assert "skipped fix: old.py: Ruff could not compare findings" in capsys.readouterr().err
 
 
 def _refusal(old_file: Path, fix: Callable[[Path, str, Sequence[str]], str]) -> str:
@@ -186,6 +230,7 @@ def _refusal(old_file: Path, fix: Callable[[Path, str, Sequence[str]], str]) -> 
 @pytest.mark.parametrize(
     ("before", "after", "reason"),
     [
+        pytest.param(_NEW, "def (", "Ruff could not format the proposed edit", id="invalid-edit"),
         pytest.param(
             _NEW,
             _NEW + _NEW.replace("_New", "_Other"),

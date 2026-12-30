@@ -40,6 +40,7 @@ function integer(node: Node | undefined): number | null {
 function rawArrayUse(input: Node, source: SourceCode, depth: number): boolean {
   const value = outerExpression(input);
   const parent = parentOf(value);
+  if (isArrayDestructuring(parent, value)) return true;
   if (parent?.type === "VariableDeclarator" && parent.init === value && parent.id.type === "Identifier") {
     const binding = findVariable(source.getScope(parent.id), parent.id.name);
     return binding !== null && parentOf(parent)?.type === "VariableDeclaration" &&
@@ -56,6 +57,12 @@ function rawArrayUse(input: Node, source: SourceCode, depth: number): boolean {
   if (method === "slice") return call.arguments.length <= 2 && call.arguments.every(argument => integer(argument) !== null);
   if (method === "at") return call.arguments.length === 1 && integer(call.arguments[0]) !== null;
   return ["includes", "indexOf"].includes(method ?? "") && call.arguments.length === 1 && staticString(call.arguments[0]) !== null;
+}
+
+function isArrayDestructuring(parent: Node | null, value: Node): boolean {
+  return parent?.type === "VariableDeclarator" && parent.init === value && parent.id.type === "ArrayPattern" ||
+    parent?.type === "AssignmentExpression" && parent.operator === "=" && parent.right === value &&
+    parent.left.type === "ArrayPattern" && parentOf(outerExpression(parent))?.type === "ExpressionStatement";
 }
 
 function arrayReads(binding: TsVariable, source: SourceCode, depth = 0): boolean {
@@ -136,6 +143,13 @@ function parsingArgument(input: Node): boolean {
   return PARSING_METHODS.has(method ?? "");
 }
 
+function destructuredArgvSource(node: ESTree.ArrayPattern): Node | null {
+  const parent = parentOf(node);
+  if (parent?.type === "VariableDeclarator" && parent.id === node && parent.init !== null) return parent.init;
+  if (parent?.type === "AssignmentExpression" && parent.operator === "=" && parent.left === node) return parent.right;
+  return null;
+}
+
 export default defineRule({
   meta: {
     type: "problem",
@@ -151,6 +165,16 @@ export default defineRule({
             statement.type === "ImportDeclaration" && ["node:process", "process"].includes(statement.source.value))) ||
           !namespaceStable(context.sourceCode)) return false;
         return undefined;
+      },
+      ArrayPattern(node) {
+        const rhs = destructuredArgvSource(node);
+        if (rhs === null) return;
+        const offset = argvOffset(rhs, context.sourceCode);
+        if (offset === null) return;
+        const extractsUserArgument = node.elements.some(
+          (element, index) => element !== null && element.type !== "RestElement" && offset + index >= 2,
+        );
+        if (extractsUserArgument) context.report({ node, messageId: "preferTypedCli" });
       },
       MemberExpression(node) {
         if (node.optional || !node.computed || writtenMember(node)) return;

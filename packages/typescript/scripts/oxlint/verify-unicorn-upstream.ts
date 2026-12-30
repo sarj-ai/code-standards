@@ -23,7 +23,7 @@ const extras = ["no-async-promise-finally", "prefer-https", "prefer-switch"];
 const managed = Object.keys(bundled.default.rules)
   .filter((id) => !extras.includes(id))
   .sort();
-assert.equal(managed.length, 99);
+assert.equal(managed.length, 94);
 const root = await mkdtemp(join(tmpdir(), "sarj-unicorn-parity-"));
 const fixture = join(root, "fixture.ts");
 const originalSource = `
@@ -69,8 +69,9 @@ function lint(config: string, fix: boolean): Finding[] {
   return output.diagnostics.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 }
 try {
+  // eslint-disable-next-line @sarj/no-independent-await-in-loop -- Every run lints and fixes the same fixture file, so two runs at once would overwrite each other.
   for (const [label, ids, options] of [
-    ["managed99", managed, {}],
+    ["managed94", managed, {}],
     ["extras-defaults", extras, {}],
     [
       "extras-options",

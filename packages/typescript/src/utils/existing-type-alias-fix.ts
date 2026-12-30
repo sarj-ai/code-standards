@@ -43,7 +43,7 @@ export function existingTypeAliasFix(
   if (!closedType(annotation) || sourceCode.getCommentsInside(annotation).length > 0) return null;
   const candidates = equivalentAliases === undefined
     ? aliasIndex(sourceCode).get(tokenSignature(sourceCode, annotation)) ?? []
-    : equivalentAliases.map((alias) => aliasCandidate(sourceCode, alias, true));
+    : equivalentAliases.map((alias) => aliasCandidate(sourceCode, alias, "type"));
   if (candidates.length === 0) return null;
   const scope = sourceCode.getScope(annotation);
   const resolve = equivalentAliases === undefined ? findVariable : findTypeBinding;
@@ -59,13 +59,13 @@ export function existingTypeAliasFix(
 function aliasCandidate(
   sourceCode: Readonly<SourceCode>,
   alias: ESTree.TSTypeAliasDeclaration,
-  typeNamespaceOnly = false,
+  namespace: "all" | "type" = "all",
 ): AliasCandidate | null {
   if (alias.typeParameters != null) return null;
   const declared = sourceCode.getDeclaredVariables(alias).find((variable) => variable.name === alias.id.name);
   if (declared === undefined) return null;
   const binding = tsVariable(declared);
-  const definitions = typeNamespaceOnly ? binding.defs.filter((definition) => definition.isTypeDefinition) : binding.defs;
+  const definitions = namespace === "type" ? binding.defs.filter((definition) => definition.isTypeDefinition) : binding.defs;
   if (definitions.length !== 1 || definitions[0]?.node !== alias) return null;
   return { identifier: alias.id, binding };
 }

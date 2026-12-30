@@ -48,21 +48,23 @@ def safe_tokens(value: str) -> tuple[str, ...]:
 type Expression = tuple[str, Attribute, tuple[str, ...]]
 
 
-def reader_expressions(blocks: Iterable[Block]) -> Iterator[Expression]:
+def reader_expressions(blocks: Iterable[Block], text: str = "") -> Iterator[Expression]:
     for block in blocks:
         if block.type not in {"variable", "check"}:
-            yield from _expressions(block.type, block)
+            yield from _expressions(block.type, block, text)
 
 
-def _expressions(kind: str, block: Block) -> Iterator[Expression]:
+def _expressions(kind: str, block: Block, text: str) -> Iterator[Expression]:
     for attribute in block.attributes:
+        if text not in attribute.value:
+            continue
         try:
             yield kind, attribute, tokens(attribute.value)
         except ValueError:
             continue
     for child in block.blocks:
         if child.type not in _GUARDS:
-            yield from _expressions(kind, child)
+            yield from _expressions(kind, child, text)
 
 
 def compared_literals(parts: tuple[str, ...], subject: str) -> Iterator[str]:

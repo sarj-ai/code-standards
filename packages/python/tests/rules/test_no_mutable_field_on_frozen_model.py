@@ -1,19 +1,13 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_mutable_field_on_frozen_model import NoMutableFieldOnFrozenModel
 
 
 def _check(source: str, path: str = "app/models.py"):
     return NoMutableFieldOnFrozenModel().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoMutableFieldOnFrozenModel, analyze)
 
 
 @pytest.mark.parametrize(
@@ -72,6 +66,191 @@ class Snapshot:
 
 
 @pytest.mark.parametrize(
+    ("annotation", "factory", "kind"),
+    [
+        ("Properties", "dict[str, int]", "dict"),
+        ("Mapping[str, int]", "dict", "dict"),
+        ("models.Items[str]", "list[str]", "list"),
+        ('"Names | None"', "set", "set"),
+        ("Properties", "bi.dict", "dict"),
+        ("aliases.Items", "list", "list"),
+        ("RelativeItems", "list", "list"),
+        ("GenericItems[str]", "list", "list"),
+    ],
+)
+def test_warns_without_suggesting_a_replacement_for_imported_types(annotation: str, factory: str, kind: str) -> None:
+    source = f"""\
+import builtins as bi
+import app.models as models
+from dataclasses import dataclass as record, field as entry
+from app.types import Mapping, Properties, Tags as Names
+from app import aliases
+from .types import RelativeItems
+
+type GenericItems[T] = models.Items[T]
+
+@record(frozen=True, slots=True)
+class Snapshot:
+    data: {annotation} = entry(default_factory={factory})
+"""
+    (finding,) = _check(source)
+    assert (finding.line, finding.code, finding.severity) == (12, "SARJ728", Severity.WARNING)
+    assert f"field `data` a mutable `{kind}` default" in finding.message
+    assert "Mapping" not in finding.message
+    assert finding.fixes == ()
+
+
+def test_skips_private_non_init_and_unproven_factories_for_imported_types() -> None:
+    source = """\
+from dataclasses import dataclass, field as entry
+from app.types import Items
+from app.factories import set
+from typing import Final
+
+INCLUDE: Final = False
+OPTIONS = {"init": False}
+
+@dataclass(frozen=True)
+class Snapshot:
+    _cache: Items = entry(default_factory=dict, init=False)
+    _hidden: Items = entry(default_factory=dict, init=INCLUDE)
+    _options: Items = entry(default_factory=dict, **OPTIONS)
+    frozen: Items = entry(default_factory=tuple)
+    custom: Items = entry(default_factory=set)
+    list = tuple
+    shadowed: Items = entry(default_factory=list)
+    ignored: Items = entry(default_factory=dict)  # sarj-noqa: SARJ728 -- fixture suppression
+"""
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "rebind",
+    [
+        "from builtins import tuple as empty",
+        "from app.builders import field as entry",
+        "from app.builders import dataclass as record",
+    ],
+)
+def test_skips_factory_fallback_for_conditionally_rebound_imports(rebind: str) -> None:
+    source = f"""\
+from builtins import list as empty
+from dataclasses import dataclass as record, field as entry
+from app.types import Items
+import sys
+
+if sys.version_info >= (3, 12):
+    {rebind}
+
+@record(frozen=True)
+class Snapshot:
+    items: Items = entry(default_factory=empty[str])
+"""
+    assert _check(source) == []
+
+
+def test_skips_factory_fallback_when_the_class_rebinds_the_field() -> None:
+    source = """\
+from dataclasses import dataclass, field
+import sys
+from app.types import Items
+
+@dataclass(frozen=True)
+class Snapshot:
+    items: Items = field(default_factory=list[str])
+    if sys.version_info >= (3, 12):
+        items = field(default_factory=tuple[str, ...])
+"""
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("setup", "declaration", "override"),
+    [
+        ("", "items: Values[str] = field(default_factory=list)", "items.default_factory = tuple"),
+        (
+            "from builtins import list as __default\n_Snapshot__default = tuple",
+            "items: Values[str] = field(default_factory=__default)",
+            "",
+        ),
+        (
+            "from builtins import list as _Snapshot__default",
+            "__default = tuple",
+            "items: Values[str] = field(default_factory=_Snapshot__default)",
+        ),
+        ("", "__items: Values[str] = field(default_factory=list)", "_Snapshot__items = field(default_factory=tuple)"),
+        ("", "_Snapshot__items: Values[str] = field(default_factory=list)", "__items = field(default_factory=tuple)"),
+    ],
+)
+def test_skips_mutated_or_mangled_factory_bindings(setup: str, declaration: str, override: str) -> None:
+    source = f"""\
+from collections.abc import Reversible as Values
+from dataclasses import dataclass, field
+{setup}
+
+@dataclass(frozen=True)
+class Snapshot:
+    {declaration}
+    {override}
+"""
+    assert _check(source) == []
+
+
+def test_known_read_only_types_keep_their_warnings_and_suggestions_for_indirect_init() -> None:
+    source = """\
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Final
+
+INCLUDE: Final = True
+
+@dataclass(frozen=True)
+class Snapshot:
+    _names: Sequence[str] = field(default_factory=list[str], init=INCLUDE)
+    _tags: Sequence[str] = field(default_factory=list[str], **{"repr": False})
+"""
+    findings = _check(source)
+    assert len(findings) == 2
+    assert all(finding.severity is Severity.WARNING and finding.fixes for finding in findings)
+    assert all("Use an empty tuple default" in finding.message for finding in findings)
+
+
+def test_keeps_annotation_diagnostics_ahead_of_the_factory_fallback() -> None:
+    source = """\
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from app.types import Items
+
+@dataclass(frozen=True)
+class Snapshot:
+    public: Items = field(default_factory=dict, init=False)
+    _input: Items = field(default_factory=list, init=True)
+    mutable: list[str] = field(default_factory=list)
+    nested: Iterable[list[str]] = field(default_factory=dict)
+"""
+    public, private, mutable, nested = _check(source)
+    assert "field `public` a mutable `dict` default" in public.message
+    assert "field `_input` a mutable `list` default" in private.message
+    assert mutable.severity is Severity.ERROR
+    assert "nested mutable sequence" in nested.message
+
+
+def test_skips_imported_type_when_initializer_freezes_the_default() -> None:
+    source = """\
+from dataclasses import dataclass, field
+from app.types import Items
+
+@dataclass(frozen=True)
+class Snapshot:
+    items: Items = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "items", tuple(self.items))
+"""
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
     "source",
     [
         """\
@@ -107,10 +286,11 @@ def build_type(dict):
         """\
 from dataclasses import dataclass, field
 from app.types import Mapping
+from types import MappingProxyType
 
 @dataclass(frozen=True)
 class Snapshot:
-    entries: Mapping[str, int] = field(default_factory=dict)
+    entries: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
 """,
         """\
 from collections.abc import Mapping
@@ -710,6 +890,256 @@ def fill(bundle: Bundle) -> None:
     bundle.labels["a"] = "b"
 """
     assert [f.line for f in _check(source)] == [8]
+
+
+def test_warns_when_only_an_unrelated_instance_mutates_the_same_field_name() -> None:
+    source = """\
+from dataclasses import dataclass, field
+from typing import NamedTuple, final
+
+
+class Snapshot(NamedTuple):
+    messages: list[str]
+    counts: dict[str, int]
+    tags: set[str]
+    names: tuple[str, ...]
+    pending: list[str]
+    ignored: list[str]  # sarj-noqa: SARJ728 -- external contract
+"""
+    findings = _check(
+        source
+        + """
+
+@final
+@dataclass(slots=True)
+class Builder:
+    key: int
+    messages: list[str] = field(default_factory=list[str])
+    counts: dict[str, int] = field(default_factory=dict)
+    tags: set[str] = field(default_factory=set)
+    names: list[str] = field(default_factory=list)
+    ignored: list[str] = field(default_factory=list)
+
+    async def record(self, /, value: str) -> None:
+        self.key = 2
+        self.messages = [old for old in self.messages if old != value]
+        self.messages.append(value)
+        self.messages.clear()
+        self.counts[value] = 1
+        self.tags |= {value}
+        self.names.append(value)
+        self.ignored.append(value)
+
+
+builder = Builder(1)
+"""
+    )
+    assert [(f.line, f.severity) for f in findings] == [
+        (6, Severity.WARNING),
+        (7, Severity.WARNING),
+        (8, Severity.WARNING),
+        (10, Severity.ERROR),
+    ]
+    assert [f.message for f in findings] == [f.message for f in _check(source)]
+    assert all(not f.fixes for f in findings)
+
+
+def test_warns_on_directly_returned_snapshots_with_read_only_uses() -> None:
+    source = """\
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import NamedTuple
+
+
+class Snapshot(NamedTuple):
+    items: list[int]
+    counts: dict[int, int]
+
+
+@dataclass
+class Builder:
+    items: list[int] = field(default_factory=list)
+    counts: dict[int, int] = field(default_factory=dict)
+
+    def record(self, batch):
+        self.items.extend(batch.items)
+        self.counts.setdefault(1, 0)
+
+    def build(self) -> Snapshot:
+        return Snapshot(self.items, dict(self.counts.items()))
+
+
+def total(items: Sequence[int]) -> int:
+    return sum(items)
+
+
+def render(row: Snapshot):
+    if row.items:
+        return total(row.items), len(row.items)
+    return None
+"""
+    assert [f.severity for f in _check(source)] == [Severity.WARNING, Severity.WARNING]
+
+
+def test_preserves_possible_accumulators_alongside_unrelated_mutations(subtests: pytest.Subtests) -> None:
+    for other_use in [
+        "row = Snapshot([])",
+        "alias = Snapshot",
+        "def record(row: Snapshot): return len(row.items)",
+        "def record(self): self.items.clear()",
+        "def record(row): row.items.clear()",
+        "def record(row): row.items[0] = 1",
+        "def record(row): row.items += [1]",
+        "def record(row): alias = row.items; alias.clear()",
+        "def record(row): alias: list[int] = row.items; alias.clear()",
+        "def record(row): (alias := row.items).clear()",
+        "def clear(values): values.clear()\ndef record(row): clear(row.items)",
+        "class Child(Snapshot):\n    def record(self): self.items.clear()",
+        "class Child(Builder, Snapshot): pass",
+        "Builder.record(Snapshot([]))",
+        "register(Builder)",
+        "Builder('key', snapshot.items)",
+        "Builder('key', items=snapshot.items)",
+        "Builder(key='key')",
+        "Builder(*args)",
+        "Builder(**options)",
+        "replace(Builder('key'), items=snapshot.items)",
+        "replace(Builder('key'), **snapshot._asdict())",
+        "setattr(builder, 'items', snapshot.items)",
+        "object.__setattr__(builder, 'items', snapshot.items)",
+        "builder.items = snapshot[0]",
+        "builder.items = shared = []",
+        "builder.items, = snapshot",
+        "del builder.items",
+    ]:
+        with subtests.test(other_use=other_use):
+            source = f"""\
+from dataclasses import dataclass, field
+from typing import NamedTuple
+
+
+class Snapshot(NamedTuple):
+    items: list[int]
+
+
+@dataclass
+class Builder:
+    key: str
+    items: list[int] = field(default_factory=list)
+
+    def record(self):
+        self.items.append(1)
+
+
+{other_use}
+"""
+            assert _check(source) == []
+
+
+def test_preserves_possible_mutations_of_directly_returned_records(subtests: pytest.Subtests) -> None:
+    for use in [
+        "items, = row; items.clear()",
+        "row[0].clear()",
+        "write = row.items.add; write(1)",
+        "row.items.difference_update({1})",
+        "set.add(row.items, 1)",
+        "store(row.items)",
+        "writer.store(row.items)",
+        "Writer(row.items).record(1)",
+        "Writer(shared).record(1)",
+        "row = Snapshot(set())",
+    ]:
+        with subtests.test(use=use):
+            source = f"""\
+from dataclasses import dataclass, field
+from typing import ClassVar as Shared, NamedTuple
+
+
+class Snapshot(NamedTuple):
+    items: set[int]
+
+
+@dataclass
+class Writer:
+    label: Shared[str]
+    items: set[int] = field(default_factory=set)
+
+    def record(self, value):
+        self.items.add(value)
+
+    def build(self) -> Snapshot:
+        return Snapshot(self.items)
+
+
+def store(items: set[int]) -> None:
+    items |= {{1}}
+
+
+def update(row: Snapshot):
+    {use}
+"""
+            assert _check(source) == []
+
+
+def test_preserves_ambiguous_self_mutations(subtests: pytest.Subtests) -> None:
+    for member in [
+        "@staticmethod\n    def record(self): self.items.clear()",
+        "def record(self: Snapshot): self.items.clear()",
+        "def record(obj, self): self.items.clear()",
+        "def record(self, row): self = row; self.items.clear()",
+        "def record(self): self.child.items.clear()",
+        "def record(*, self): self.items.clear()",
+        "def record(self):\n        def reset(row):\n            nonlocal self\n            self = row\n        reset(Snapshot([]))\n        self.items.clear()",
+        "def __post_init__(self): self.items.clear()",
+        "items = property(lambda self: row.items)\n    def record(self): self.items.clear()",
+        "@dataclass\n    class Inner:\n        items: list[int] = field(default_factory=list)\n        def fill(self): self.items.append(1)",
+    ]:
+        with subtests.test(member=member):
+            source = f"""\
+from dataclasses import dataclass, field
+from typing import NamedTuple
+
+
+class Snapshot(NamedTuple):
+    items: list[int]
+
+
+@dataclass
+class Builder:
+    items: list[int] = field(default_factory=list)
+    {member}
+"""
+            assert _check(source) == []
+
+
+def test_requires_an_independent_dataclass_factory(subtests: pytest.Subtests) -> None:
+    for owner in [
+        "@dataclass\nclass Builder:\n    items: list[int]",
+        "@dataclass\nclass Builder:\n    @property\n    def items(self): return row.items",
+        "class Builder:\n    def __init__(self, row): self.items, = row",
+        "class Builder:\n    items: list[int] = field(default_factory=list)",
+        "@wrap\n@dataclass\nclass Builder:\n    items: list[int] = field(default_factory=list)",
+        "@dataclass\nclass Builder(Base):\n    items: list[int] = field(default_factory=list)",
+        "@dataclass\nclass Builder(metaclass=Meta):\n    items: list[int] = field(default_factory=list)",
+        "@dataclass(kw_only=True)\nclass Builder:\n    key: str\n    items: list[int] = field(default_factory=list, kw_only=False)",
+        "@dataclass\nclass Builder:\n    _: KW_ONLY\n    key: str\n    items: list[int] = field(default_factory=list, kw_only=False)",
+    ]:
+        with subtests.test(owner=owner):
+            source = f"""\
+from dataclasses import KW_ONLY, dataclass, field
+from typing import NamedTuple
+
+
+class Snapshot(NamedTuple):
+    items: list[int]
+
+
+{owner}
+
+    def record(self):
+        self.items.append(1)
+"""
+            assert _check(source) == []
 
 
 def test_accumulator_skip_does_not_change_frozen_dataclasses() -> None:

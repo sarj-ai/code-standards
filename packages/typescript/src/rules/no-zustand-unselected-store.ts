@@ -53,7 +53,7 @@ function isLocalSpecifier(source: string): boolean {
 }
 
 function isZustandStoreInit(sourceCode: SourceCode, init: Node | null | undefined): boolean {
-  if (init === null || init === undefined) return false;
+  if (init == null) return false;
   const value = unwrapExpression(init);
   if (value.type !== "CallExpression") return false;
   if (isImportedCall(sourceCode, value, ZUSTAND_CREATORS, ZUSTAND_MODULES)) return true;
@@ -101,7 +101,7 @@ function blockReturnsFreshContainer(block: Node): boolean {
 }
 
 function isFreshContainerExpression(node: Node | null | undefined): boolean {
-  if (node === null || node === undefined) return false;
+  if (node == null) return false;
   const unwrapped = unwrapExpression(node);
   if (unwrapped.type === "ObjectExpression" || unwrapped.type === "ArrayExpression") return true;
   if (unwrapped.type === "ConditionalExpression") {

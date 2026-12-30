@@ -2,9 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.require_constrained_api_integer import RequireConstrainedApiInteger
 
@@ -19,10 +17,6 @@ if TYPE_CHECKING:
 @pytest.fixture
 def rule() -> Rule:
     return RequireConstrainedApiInteger()
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireConstrainedApiInteger, analyze)
 
 
 @pytest.mark.parametrize(

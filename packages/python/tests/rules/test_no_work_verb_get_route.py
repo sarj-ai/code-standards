@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_work_verb_get_route import NoWorkVerbGetRoute
 
 
@@ -13,10 +11,6 @@ _HEADER = "from fastapi import APIRouter\n\nrouter = APIRouter()\n\n"
 def _lines(decorator: str, path: str = "api.py") -> list[int]:
     source = f"{_HEADER}{decorator}\nasync def handler() -> None:\n    return None\n"
     return [finding.line for finding in NoWorkVerbGetRoute().check(Path(path), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoWorkVerbGetRoute, analyze)
 
 
 @pytest.mark.parametrize("verb", ["run", "trigger", "send", "dispatch", "execute", "launch", "enqueue", "retry"])

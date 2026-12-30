@@ -4,9 +4,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import Severity
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.prefer_outcome_variants import PreferOutcomeVariants
 
 
@@ -27,10 +25,6 @@ _UPGRADE_READER = (
     "        return Entry(\n            covered=self.status == 'passed',\n"
     "            failure=OperationError(detail=self.error) if self.error is not None else None,\n        )\n"
 )
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferOutcomeVariants, analyze)
 
 
 @pytest.mark.parametrize(

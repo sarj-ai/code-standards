@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._autofix import fix_source
@@ -11,10 +10,6 @@ from sarj_python_lint.rules.require_bounded_while_loop import RequireBoundedWhil
 
 def _check(source: str, path: str = "app/worker.py"):
     return RequireBoundedWhileLoop().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireBoundedWhileLoop, analyze)
 
 
 @pytest.mark.parametrize(

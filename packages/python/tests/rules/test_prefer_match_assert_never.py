@@ -35,20 +35,39 @@ class Status(StrEnum):
 """
 
 
+def _enum_match(
+    fallthrough: str = "pass",
+    *,
+    signature: str = "status: Status",
+    catch_all: str = "_",
+    before: str = "",
+) -> str:
+    prefix = f"{indent(before, '    ')}\n" if before else ""
+    return (
+        f"{_ENUM_PREAMBLE}\ndef handle({signature}) -> None:\n{prefix}"
+        "    match status:\n        case Status.OPEN:\n            open_it()\n"
+        f"        case Status.CLOSED:\n            close_it()\n        case {catch_all}:\n"
+        f"            {fallthrough}\n"
+    )
+
+
+def _enum_if(
+    fallthrough: str = "pass",
+    *,
+    first: str = "status == Status.OPEN",
+    second: str = "status == Status.CLOSED",
+) -> str:
+    return (
+        f"{_ENUM_PREAMBLE}\ndef handle(status: Status) -> None:\n"
+        f"    if {first}:\n        open_it()\n"
+        f"    elif {second}:\n        close_it()\n"
+        f"    else:\n        {fallthrough}\n"
+    )
+
+
 @pytest.mark.parametrize("fallthrough", ["pass", "return", "return None", "...", "'ignored'", "0"])
 def test_flags_noop_match_catch_all(fallthrough: str) -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            {fallthrough}
-"""
-
-    diagnostics = _check(source)
+    diagnostics = _check(_enum_match(fallthrough))
 
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ032"
@@ -58,18 +77,7 @@ def handle(status: Status) -> None:
 
 
 def test_flags_named_capture_catch_all() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case unknown:
-            pass
-"""
-
-    assert len(_check(source)) == 1
+    assert len(_check(_enum_match(catch_all="unknown"))) == 1
 
 
 def test_flags_or_pattern_members() -> None:
@@ -111,27 +119,9 @@ def handle(status: Status):
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    "fallthrough",
-    [
-        "return False",
-        "handled = False",
-        "assert_never(status)",
-    ],
-)
+@pytest.mark.parametrize("fallthrough", ["return False", "handled = False", "assert_never(status)"])
 def test_names_single_member_in_a_defaulting_match(fallthrough: str) -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status):
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            {fallthrough}
-"""
-
-    [finding] = _check(source)
+    [finding] = _check(_enum_match(fallthrough))
 
     assert finding.severity.value == "error"
     assert "`Status.FAILED`" in finding.message
@@ -417,97 +407,27 @@ def label(status: Status) -> str:
 
 
 def test_allows_untyped_local_enum_subject() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert _check(source) == []
+    assert _check(_enum_match(signature="status")) == []
 
 
 def test_allows_rebound_typed_subject() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status, raw: str) -> None:
-    status = raw
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert _check(source) == []
+    assert _check(_enum_match(signature="status: Status, raw: str", before="status = raw")) == []
 
 
 def test_subject_store_in_nested_function_does_not_hide_outer_dispatch() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    def nested() -> None:
-        status = Status.FAILED
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert len(_check(source)) == 1
+    assert len(_check(_enum_match(before="def nested() -> None:\n    status = Status.FAILED"))) == 1
 
 
 def test_subject_store_after_dispatch_does_not_hide_finding() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-    status = Status.FAILED
-"""
-
-    assert len(_check(source)) == 1
+    assert len(_check(_enum_match() + "    status = Status.FAILED\n")) == 1
 
 
 def test_flags_quoted_enum_annotation() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: "Status") -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert len(_check(source)) == 1
+    assert len(_check(_enum_match(signature='status: "Status"'))) == 1
 
 
 def test_allows_unknown_enum_member_spelling() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.MISSPELLED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert _check(source) == []
+    assert _check(_enum_match().replace("Status.CLOSED", "Status.MISSPELLED")) == []
 
 
 def test_annotation_only_enum_attribute_is_not_a_member() -> None:
@@ -586,19 +506,7 @@ def handle(event: object) -> None:
 
 
 def test_allows_generated_source() -> None:
-    source = f"""# Generated by schema compiler. Do not edit.
-{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert _check(source) == []
+    assert _check("# Generated by schema compiler. Do not edit.\n" + _enum_match()) == []
 
 
 @pytest.mark.parametrize("base", ["Enum", "IntEnum", "StrEnum", "ReprEnum", "enum.Enum"])
@@ -685,50 +593,17 @@ def handle(status: Status) -> None:
 
 
 def test_allows_rebound_enum_owner_at_module_scope() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-Status = load_constants()
-
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
+    source = _enum_match().replace("def handle(", "Status = load_constants()\n\ndef handle(")
     assert _check(source) == []
 
 
 def test_allows_enum_owner_shadowed_by_function_parameter() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status, Status: object) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert _check(source) == []
+    assert _check(_enum_match(signature="status: Status, Status: object")) == []
 
 
 @pytest.mark.parametrize("fallthrough", ["pass", "return", "return None", "...", "'ignored'", "0"])
 def test_flags_noop_if_else(fallthrough: str) -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    if status == Status.OPEN:
-        open_it()
-    elif status == Status.CLOSED:
-        close_it()
-    else:
-        {fallthrough}
-"""
-
-    diagnostics = _check(source)
+    diagnostics = _check(_enum_if(fallthrough))
 
     assert len(diagnostics) == 1
     assert "typed `Status` if/elif" in diagnostics[0].message
@@ -744,17 +619,7 @@ def handle(status: Status) -> None:
     ],
 )
 def test_flags_supported_enum_comparisons(first: str, second: str) -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    if {first}:
-        first_case()
-    elif {second}:
-        second_case()
-    else:
-        pass
-"""
-
-    assert len(_check(source)) == 1
+    assert len(_check(_enum_if(first=first, second=second))) == 1
 
 
 def test_allows_if_chain_without_else() -> None:
@@ -795,25 +660,9 @@ def dispatch(status: Status) -> None:
 
 
 def test_reports_match_and_if_diagnostics_in_source_order() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def by_match(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-
-def by_if(status: Status) -> None:
-    if status == Status.OPEN:
-        open_it()
-    elif status == Status.CLOSED:
-        close_it()
-    else:
-        pass
-"""
-
+    source = _enum_match().replace("def handle(", "def by_match(") + _enum_if().removeprefix(_ENUM_PREAMBLE).replace(
+        "def handle(", "def by_if("
+    )
     diagnostics = _check(source)
 
     assert len(diagnostics) == 2
@@ -898,19 +747,10 @@ def test_preserves_unrelated_ignores_and_unproven_exhaustiveness_calls(subtests:
 
 
 def test_warning_extension_does_not_weaken_existing_errors() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-from typing import assert_never
-
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-assert_never(value)  # type: ignore[reportArgumentType]
-"""
+    source = (
+        _enum_match().replace("def handle(", "from typing import assert_never\n\ndef handle(")
+        + "assert_never(value)  # type: ignore[reportArgumentType]\n"
+    )
     findings = _check(source)
 
     assert [finding.severity.value for finding in findings] == ["error", "warning"]
@@ -1285,3 +1125,236 @@ class Binary(StrEnum):
 {body}
 """
     assert _check(source) == []
+
+
+@pytest.mark.parametrize("fallback", ["9", "default"])
+def test_return_guards_name_the_missing_member_at_the_terminal_return(fallback: str) -> None:
+    source = f"""{_ENUM_PREAMBLE}
+def delay(status: Status, default: int) -> int:
+    if status is Status.OPEN:
+        return 1
+    if status is Status.CLOSED:
+        return 3
+    return {fallback}
+"""
+    [finding] = _check(source)
+
+    assert finding.severity.value == "error"
+    assert finding.line == len(source.splitlines())
+    assert finding.message == "Enum dispatch routes `Status.FAILED` through the catch-all. Add an explicit arm for it."
+
+
+def test_return_guards_accept_docstrings_and_resolve_imported_enums(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "dispatch"\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "states.py").write_text(_ENUM_PREAMBLE + '    CANCELLED = "cancelled"\n', encoding="utf-8")
+    path = tmp_path / "dispatch.py"
+    path.write_text(
+        '''from states import Status
+
+async def delay(*, status: Status) -> int | None:
+    """How long to wait."""
+    if Status.OPEN == status:
+        return 1
+    if status == Status.CLOSED:
+        return 3
+    return None
+''',
+        encoding="utf-8",
+    )
+
+    [finding] = analyze([PreferMatchAssertNever.id], [path], jobs=1)
+
+    assert "`Status.CANCELLED`, `Status.FAILED`" in finding.message
+    assert "Group them" in finding.message
+
+
+_RETURN_GUARDS = "if status is Status.OPEN: return 1\nif status is Status.CLOSED: return 3\n"
+
+
+def test_allows_unproven_or_exhaustive_return_guards(subtests: pytest.Subtests) -> None:
+    for signature, body in [
+        ("status: Status", "if status is Status.OPEN: return 1\nreturn 3"),
+        ("status: Status", _RETURN_GUARDS + "if status is Status.FAILED: return 9\nreturn 0"),
+        ("status: Status", _RETURN_GUARDS + "if status is Status.OPEN: return 9\nreturn 0"),
+        ("status: Status", _RETURN_GUARDS + "return status"),
+        ("status: Status", _RETURN_GUARDS + "return status.value"),
+        ("status: Status", _RETURN_GUARDS + "return delays[status]"),
+        ("status: Status", _RETURN_GUARDS + "return failed_delay(status)"),
+        ("status: Status", _RETURN_GUARDS + "return reject(status)"),
+        ("status: Status", _RETURN_GUARDS + "raise ValueError(status)"),
+        ("status: Status", _RETURN_GUARDS + "return"),
+        ("status: Status", "log(status)\n" + _RETURN_GUARDS + "return 9"),
+        ("status: Status", "if status is Status.OPEN: log(status)\nif status is Status.CLOSED: return 3\nreturn 9"),
+        (
+            "status: Status",
+            "if status is Status.OPEN: return True\nif status is Status.CLOSED: return True\nreturn False",
+        ),
+        ("status: Status", "if status is Status.OPEN: return 1\nif status is Other.CLOSED: return 3\nreturn 9"),
+        ("status: Status, s: Status", "if status is Status.OPEN: return 1\nif s is Status.CLOSED: return 3\nreturn 9"),
+        ("status: Other", _RETURN_GUARDS + "return 9"),
+        ("status: Optional[Status]", _RETURN_GUARDS + "return 9"),
+        ("status: MaybeStatus", _RETURN_GUARDS + "return 9"),
+        ("status: Status | None", _RETURN_GUARDS + "return 9"),
+        ("status", _RETURN_GUARDS + "return 9"),
+        ("*status: Status", _RETURN_GUARDS + "return 9"),
+    ]:
+        source = f"""{_ENUM_PREAMBLE}
+from typing import Literal, Never, Optional
+
+type MaybeStatus = Optional[Status]
+
+def failed_delay(status: Literal[Status.FAILED]) -> int:
+    return 10
+
+def reject(status: Status) -> Never:
+    raise ValueError(status)
+
+class Other(StrEnum):
+    CLOSED = "closed"
+
+def delay({signature}):
+{indent(body, "    ")}
+"""
+        with subtests.test(signature=signature, body=body):
+            assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "class Router:\n    type State = Maybe\n    def route(status: State):",
+        "def build():\n    type State = Maybe\n    def route(status: State):",
+        "def route[State: Maybe](status: State):",
+    ],
+)
+def test_return_guards_skip_shadowed_enum_aliases(declaration: str) -> None:
+    source = f"""{_ENUM_PREAMBLE}
+from typing import Literal
+
+type State = Status
+type Maybe = Literal[Status.OPEN, Status.CLOSED] | None
+
+{declaration}
+{indent(_RETURN_GUARDS + "return 9", "        ")}
+"""
+    assert _check(source) == []
+
+
+_REFUSAL_PREAMBLE = """
+from dataclasses import dataclass
+from enum import StrEnum
+
+class Refusal(StrEnum):
+    TAKEN = "taken"
+    CHANGED = "changed"
+    MISSING = "missing"
+
+@dataclass(frozen=True)
+class Saved:
+    value: str
+
+@dataclass(frozen=True)
+class Failure:
+    error: Refusal
+    attempt: int = 0
+"""
+
+
+def _answer(arms: str, *, preamble: str = _REFUSAL_PREAMBLE) -> str:
+    return f"""{preamble}
+def answer(outcome: Saved | Failure) -> str | bool:
+    match outcome:
+        case Saved(value=value):
+            return value
+{indent(arms, "        ")}
+"""
+
+
+def test_warns_when_a_bare_class_arm_answers_for_unnamed_enum_members(subtests: pytest.Subtests) -> None:
+    for arms, members in [
+        (
+            'case Failure(error=Refusal.TAKEN):\n    return "taken"\ncase Failure():\n    return "missing"',
+            "`Refusal.CHANGED`, `Refusal.MISSING`",
+        ),
+        (
+            'case Failure(error=Refusal.TAKEN | Refusal.CHANGED):\n    return "retry"\ncase Failure():\n    return "missing"',
+            "`Refusal.MISSING`",
+        ),
+        (
+            """case Failure(error=Refusal.TAKEN):
+    return "taken"
+case Failure(error=Refusal.CHANGED):
+    return "changed"
+case Failure() as failure:
+    return "missing"
+""",
+            "`Refusal.MISSING`",
+        ),
+        (
+            'case Failure(error=Refusal.TAKEN):\n    return True\ncase Failure():\n    return "missing"',
+            "`Refusal.CHANGED`, `Refusal.MISSING`",
+        ),
+    ]:
+        with subtests.test(members=members, arms=arms):
+            [finding] = _check(_answer(arms))
+
+            assert finding.severity.value == "warning"
+            assert finding.message == (
+                f"`Failure()` arm also covers {members}, which no arm names. Bind `error` and match its members."
+            )
+
+
+def test_class_arm_default_lists_four_members_of_an_imported_enum(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "answers"\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "refusals.py").write_text(
+        _REFUSAL_PREAMBLE.replace(
+            '"missing"\n', '"missing"\n    CLOSED = "closed"\n    EXPIRED = "expired"\n    LOCKED = "locked"\n'
+        ),
+        encoding="utf-8",
+    )
+    path = tmp_path / "answers.py"
+    path.write_text(
+        _answer(
+            'case Failure(error=Refusal.TAKEN):\n    return "taken"\ncase Failure():\n    return "missing"',
+            preamble="from refusals import Failure, Refusal, Saved\n",
+        ),
+        encoding="utf-8",
+    )
+
+    [finding] = analyze([PreferMatchAssertNever.id], [path], jobs=1)
+
+    assert finding.line == 9
+    assert finding.message == (
+        "`Failure()` arm also covers `Refusal.CHANGED`, `Refusal.CLOSED`, `Refusal.EXPIRED`, `Refusal.LOCKED` and 1 more, "
+        "which no arm names. Bind `error` and match its members."
+    )
+
+
+_TAKEN_ARM = 'case Failure(error=Refusal.TAKEN):\n    return "taken"\n'
+
+
+def test_allows_class_arms_that_keep_the_enum_members_apart(subtests: pytest.Subtests) -> None:
+    for arms in [
+        _TAKEN_ARM
+        + 'case Failure(error=Refusal.CHANGED | Refusal.MISSING):\n    return "gone"\ncase Failure():\n    return "?"',
+        _TAKEN_ARM + "case Failure(error=error):\n    return describe(error)",
+        _TAKEN_ARM + "case Failure() as failure:\n    return describe(failure.error)",
+        _TAKEN_ARM + "case Failure():\n    return describe(outcome)",
+        _TAKEN_ARM + "case Failure():\n    raise ValueError",
+        _TAKEN_ARM + 'case Failure() if retrying():\n    return "retry"',
+        _TAKEN_ARM + 'case Failure(attempt=1):\n    return "first"',
+        "case Failure(error=Refusal.TAKEN):\n    return True\ncase Failure():\n    return False",
+        'case Failure(error=Refusal.TAKEN) if retrying():\n    return "retry"\ncase Failure():\n    return "missing"',
+        'case Failure(error=Refusal.TAKEN, attempt=1):\n    return "first"\ncase Failure():\n    return "missing"',
+        'case Failure(error=Unknown.TAKEN):\n    return "taken"\ncase Failure():\n    return "missing"',
+        'case Failure(Refusal.TAKEN):\n    return "taken"\ncase Failure():\n    return "missing"',
+        'case Failure():\n    return "missing"',
+    ]:
+        with subtests.test(arms=arms):
+            assert _check(_answer(arms)) == []
+
+
+def test_class_arm_default_skips_an_open_enum() -> None:
+    preamble = _REFUSAL_PREAMBLE.replace('"missing"', "missing_code()")
+
+    assert _check(_answer(_TAKEN_ARM + 'case Failure():\n    return "missing"', preamble=preamble)) == []

@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_repeated_string_literal import NoRepeatedStringLiteral
 
@@ -18,7 +19,9 @@ def _check(source: str, filename: str = "module.py") -> list[Diagnostic]:
     return NoRepeatedStringLiteral().check(Path(filename), source)
 
 
-_PUBLIC_EXAMPLES = NoRepeatedStringLiteral.public_examples()
+_PUBLIC_EXAMPLES = {
+    name: example for name, example in NoRepeatedStringLiteral.public_examples().items() if len(example.files) == 1
+}
 
 
 @pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
@@ -763,3 +766,276 @@ def load():
     return emit("{value}")
 """
     assert _check(src) == []
+
+
+_RULE = "no-repeated-structured-string-literal"
+_LOCK = "SELECT state, total FROM orders WHERE id = %s AND shop_id = %s FOR UPDATE"
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    root = tmp_path / "shop"
+    _write(root, "pyproject.toml", "[project]\nname = 'shop'\nversion = '0.1.0'\n")
+    _write(root, "app/__init__.py", "")
+    return root
+
+
+def _write(root: Path, name: str, source: str) -> Path:
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+    return path
+
+
+def _query(literal: str) -> str:
+    return f"def run(cursor, order, shop):\n    cursor.execute({literal})\n"
+
+
+def test_warns_on_each_module_that_writes_the_same_statement(project: Path) -> None:
+    first = _write(project, "app/orders.py", _query(repr(_LOCK)))
+    second = _write(project, "app/refunds.py", "import json\n\n\n" + _query(repr(_LOCK)))
+    findings = analyze([_RULE], [first, second])
+    assert [(found.path.name, found.line, found.col, found.severity) for found in findings] == [
+        ("orders.py", 2, 20, Severity.WARNING),
+        ("refunds.py", 5, 20, Severity.WARNING),
+    ]
+    assert "is also written at refunds.py:5" in findings[0].message
+
+
+def test_finds_the_copy_in_an_unselected_module(project: Path) -> None:
+    _write(project, "app/orders.py", _query(repr(_LOCK)))
+    second = _write(project, "app/refunds.py", _query(repr(_LOCK)))
+    [found] = analyze([_RULE], [second])
+    assert "is also written at orders.py:2" in found.message
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        pytest.param(
+            '"""\n    SELECT state, total\n    FROM orders\n    WHERE id = %s AND shop_id = %s\n    FOR UPDATE;\n"""',
+            id="other-line-breaks",
+        ),
+        pytest.param(
+            repr("SELECT state, total FROM orders WHERE id = %(order)s AND shop_id = %(shop)s FOR UPDATE"),
+            id="named-values",
+        ),
+        pytest.param(
+            't"SELECT state, total FROM orders WHERE id = {order} AND shop_id = {shop} FOR UPDATE"', id="t-string"
+        ),
+        pytest.param(
+            '"""\n-- one refund at a time\nSELECT state, total FROM orders /* row */ WHERE id = %s AND shop_id = %s FOR UPDATE"""',
+            id="comments",
+        ),
+        pytest.param(
+            '"SELECT state, total FROM orders "\n        "WHERE id = %s AND shop_id = %s FOR UPDATE"',
+            id="split-literal",
+        ),
+    ],
+)
+def test_ignores_how_the_same_statement_is_written(project: Path, copy: str) -> None:
+    _write(project, "app/orders.py", _query(repr(_LOCK)))
+    assert len(analyze([_RULE], [_write(project, "app/refunds.py", _query(copy))])) == 1
+
+
+def test_a_module_constant_is_a_copy_too(project: Path) -> None:
+    _write(project, "app/orders.py", f"LOCK_ORDER = {_LOCK!r}\n")
+    [found] = analyze([_RULE], [_write(project, "app/refunds.py", _query(repr(_LOCK)))])
+    assert "is also written at orders.py:1" in found.message
+
+
+@pytest.mark.parametrize(
+    ("source", "copy"),
+    [
+        pytest.param(repr(_LOCK), repr(_LOCK.replace("FOR UPDATE", "FOR SHARE")), id="other-lock"),
+        pytest.param(repr(_LOCK), repr(_LOCK.replace("state, total", "total, state")), id="other-column-order"),
+        pytest.param(
+            repr("SELECT id, total FROM orders WHERE state = 'open' AND shop_id = %s"),
+            repr("SELECT id, total FROM orders WHERE state = 'Open' AND shop_id = %s"),
+            id="other-quoted-value",
+        ),
+        pytest.param(
+            repr("SELECT id, total FROM orders WHERE note = 'a  b' AND shop_id = %s"),
+            repr("SELECT id, total FROM orders WHERE note = 'a b' AND shop_id = %s"),
+            id="spaces-inside-a-quoted-value",
+        ),
+        pytest.param(
+            repr("SELECT total FROM orders WHERE id = %s"),
+            repr("SELECT total FROM orders WHERE id = %s"),
+            id="one-column-by-one-key",
+        ),
+        pytest.param(f"f{_LOCK!r}", f"f{_LOCK!r}", id="f-string"),
+        pytest.param(
+            't"SELECT {columns:q} FROM orders WHERE id = {order} AND shop_id = {shop} FOR UPDATE"',
+            't"SELECT {columns:q} FROM orders WHERE id = {order} AND shop_id = {shop} FOR UPDATE"',
+            id="t-string-that-inserts-sql",
+        ),
+        pytest.param(
+            'SQL("SELECT id, total FROM {} WHERE id = %s AND shop_id = %s").format(table)',
+            'SQL("SELECT id, total FROM {} WHERE id = %s AND shop_id = %s").format(table)',
+            id="format-template",
+        ),
+        pytest.param(f"{_LOCK!r} + tail", f"{_LOCK!r} + tail", id="joined-string"),
+        pytest.param(
+            repr("Select one of the open orders from the list and set its state"),
+            repr("Select one of the open orders from the list and set its state"),
+            id="prose",
+        ),
+    ],
+)
+def test_ignores_statements_that_are_not_the_same_or_not_whole(project: Path, source: str, copy: str) -> None:
+    _write(project, "app/orders.py", _query(source))
+    assert analyze([_RULE], [_write(project, "app/refunds.py", _query(copy))]) == []
+
+
+@pytest.mark.parametrize(
+    "name", ["tests/test_orders.py", "app/migrations/orders.py", "scripts/seed_orders.py", "app/generated/orders.py"]
+)
+def test_ignores_copies_outside_production_modules(project: Path, name: str) -> None:
+    other = _write(project, name, _query(repr(_LOCK)))
+    assert analyze([_RULE], [_write(project, "app/refunds.py", _query(repr(_LOCK))), other]) == []
+
+
+def test_ignores_a_docstring(project: Path) -> None:
+    _write(project, "app/orders.py", f'def lock(cursor):\n    """{_LOCK}"""\n')
+    assert analyze([_RULE], [_write(project, "app/refunds.py", _query(repr(_LOCK)))]) == []
+
+
+def test_calling_the_module_that_owns_the_statement_is_silent(project: Path) -> None:
+    first = _write(project, "app/orders.py", _query(repr(_LOCK)))
+    second = _write(
+        project, "app/refunds.py", "from app.orders import run\n\n\ndef refund(cursor):\n    run(cursor, 1, 2)\n"
+    )
+    assert analyze([_RULE], [first, second]) == []
+
+
+def test_packages_that_nothing_links_may_repeat_a_statement(tmp_path: Path) -> None:
+    root = tmp_path / "repository"
+    (root / ".git").mkdir(parents=True)
+    copies: list[Path] = []
+    for package in ("shop", "warehouse"):
+        _write(
+            root, f"{package}/pyproject.toml", f"[project]\nname = '{package}'\nversion = '0.1.0'\ndependencies = []\n"
+        )
+        _write(root, f"{package}/{package}/__init__.py", "")
+        copies.append(_write(root, f"{package}/{package}/orders.py", _query(repr(_LOCK))))
+    assert analyze([_RULE], copies) == []
+    _write(
+        root,
+        "warehouse/pyproject.toml",
+        "[project]\nname = 'warehouse'\nversion = '0.1.0'\ndependencies = ['shop']\n",
+    )
+    assert len(analyze([_RULE], copies)) == 2
+
+
+def test_a_suppressed_copy_is_silent(project: Path) -> None:
+    _write(project, "app/orders.py", _query(repr(_LOCK)))
+    second = _write(
+        project,
+        "app/refunds.py",
+        f"def run(cursor):\n    cursor.execute({_LOCK!r})  # sarj-noqa: SARJ024 -- Refunds change this lock on their own.\n",
+    )
+    assert analyze([_RULE], [second]) == []
+
+
+def test_repeats_within_a_module_keep_their_own_finding(project: Path) -> None:
+    _write(project, "app/orders.py", _query(repr(_LOCK)))
+    second = _write(
+        project, "app/refunds.py", _query(repr(_LOCK)) + "\n\n" + _query(repr(_LOCK)).replace("run", "again")
+    )
+    assert [(found.line, found.severity) for found in analyze([_RULE], [second])] == [
+        (2, Severity.WARNING),
+        (6, Severity.ERROR),
+    ]
+
+
+def _two_queries(first: str, second: str) -> str:
+    return _query(first) + "\n\n" + _query(second).replace("run", "again")
+
+
+_COLUMNS_TEMPLATE = "SELECT {columns} FROM orders WHERE id = %s AND shop_id = %s"
+_SPACED_TEMPLATE = _COLUMNS_TEMPLATE.replace(" FROM", "\n    FROM")
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(
+            repr(_LOCK), f'"""\n    {_LOCK.replace(" FROM", chr(10) + "    FROM")};\n    """', id="line-breaks"
+        ),
+        pytest.param(repr(_LOCK), repr(_LOCK.replace("id = %s", "id = %(order)s", 1)), id="named-value"),
+        pytest.param(repr(_LOCK), repr(_LOCK.replace(" FROM", " /* the order */ FROM")), id="comment"),
+        pytest.param(
+            repr(_LOCK),
+            't"SELECT state, total FROM orders WHERE id = {order} AND shop_id = {shop} FOR UPDATE"',
+            id="t-string",
+        ),
+        pytest.param(
+            f"SQL({_COLUMNS_TEMPLATE!r}).format(columns=_COLUMNS)",
+            f"SQL({_SPACED_TEMPLATE!r}).format(columns=_COLUMNS)",
+            id="format-template-with-equal-arguments",
+        ),
+    ],
+)
+def test_warns_when_a_second_function_writes_the_statement_another_way(first: str, second: str) -> None:
+    [found] = _check(_two_queries(first, second))
+    assert (found.line, found.severity) == (6, Severity.WARNING)
+    assert "is already written at line 2" in found.message
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(repr(_LOCK), repr(_LOCK.replace(" FOR UPDATE", "  FOR SHARE")), id="other-lock"),
+        pytest.param(repr(_LOCK), repr(_LOCK.replace(" FOR UPDATE", " ")), id="one-reads-without-the-lock"),
+        pytest.param(repr(_LOCK), repr(_LOCK.replace("shop_id = %s", "shop_id  = 7")), id="fixed-value"),
+        pytest.param(
+            f"SQL({_COLUMNS_TEMPLATE!r}).format(columns=_COLUMNS)",
+            f"SQL({_SPACED_TEMPLATE!r}).format(columns=_SUMMARY_COLUMNS)",
+            id="format-template-with-other-arguments",
+        ),
+        pytest.param(repr(_COLUMNS_TEMPLATE), repr(_SPACED_TEMPLATE), id="template-filled-elsewhere"),
+        pytest.param(
+            't"SELECT {columns:q} FROM orders WHERE id = {order} AND shop_id = {shop} FOR UPDATE"',
+            't"SELECT {columns:q}  FROM orders WHERE id = {order} AND shop_id = {shop} FOR UPDATE"',
+            id="t-string-that-inserts-sql",
+        ),
+        pytest.param(f"f{_LOCK!r}", f"f{_LOCK.replace(' FROM', '  FROM')!r}", id="f-string"),
+        pytest.param(
+            repr("SELECT total FROM orders WHERE id = %s"),
+            repr("SELECT total  FROM orders WHERE id = %s"),
+            id="one-column-by-one-key",
+        ),
+    ],
+)
+def test_ignores_statements_in_one_module_that_differ_or_are_not_whole(first: str, second: str) -> None:
+    assert _check(_two_queries(first, second)) == []
+
+
+def test_a_quoted_format_field_needs_equal_arguments() -> None:
+    template = 'SELECT state, total FROM "{shop}"."orders" WHERE id = %s AND region = %s'
+    first, spaced = repr(template), repr(template.replace(" FROM", "  FROM"))
+    assert _check(_two_queries(f"{first}.format(shop=_SHOP)", f"{spaced}.format(shop=_OTHER_SHOP)")) == []
+    [found] = _check(_two_queries(f"{first}.format(shop=_SHOP)", f"{spaced}.format(shop=_SHOP)"))
+    assert found.severity is Severity.WARNING
+
+
+def test_warns_when_a_function_writes_a_constant_again() -> None:
+    [found] = _check(f"LOCK_ORDER = {_LOCK!r}\n\n\n" + _query(repr(_LOCK.replace(" FROM", "  FROM"))))
+    assert (found.line, found.severity) == (5, Severity.WARNING)
+
+
+def test_one_function_and_the_constants_may_repeat_a_statement() -> None:
+    spaced = _LOCK.replace(" FROM", "  FROM")
+    assert _check(f"def run(cursor):\n    cursor.execute({_LOCK!r})\n    cursor.execute({spaced!r})\n") == []
+    assert _check(f"LOCK_ORDER = {_LOCK!r}\nLOCK_REFUND = {spaced!r}\n") == []
+
+
+def test_an_exact_copy_is_reported_once_beside_one_with_other_spacing() -> None:
+    source = _two_queries(repr(_LOCK), repr(_LOCK)) + "\n\n" + _query(repr(_LOCK.replace(" FROM", "  FROM")))
+    assert [(found.line, found.severity) for found in _check(source)] == [(6, Severity.ERROR), (10, Severity.WARNING)]
+
+
+def test_a_scripts_directory_may_write_a_statement_another_way() -> None:
+    source = _two_queries(repr(_LOCK), repr(_LOCK.replace(" FROM", "  FROM")))
+    assert _check(source, "scripts/seed_orders.py") == []

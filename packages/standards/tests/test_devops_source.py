@@ -112,6 +112,19 @@ def test_actionlint_preserves_declared_runners_without_importing_ignores(tmp_pat
     assert configurations == [{"self-hosted-runner": {"labels": ["blacksmith-2vcpu-ubuntu-2404"]}}]
 
 
+@pytest.mark.parametrize(("key", "findings"), [("queue", 0), ("queues", 1)])
+def test_actionlint_accepts_the_concurrency_queue_github_documents(tmp_path: Path, key: str, findings: int) -> None:
+    _file(
+        tmp_path,
+        ".github/workflows/test.yml",
+        f"on: push\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    concurrency:\n      group: deploy\n"
+        f"      {key}: max\n    steps:\n      - run: 'true'\n",
+    )
+    [report] = analyze_sources(root=tmp_path, paths=(".github/workflows/test.yml",), selected=frozenset({"actionlint"}))
+    assert report.completion is Completion.COMPLETE
+    assert len(report.diagnostics) == findings
+
+
 @pytest.mark.parametrize("declaration", ["labels: [1]", 'labels: [""]', "labels: blacksmith"])
 def test_actionlint_invalid_runner_labels_fail_closed(tmp_path: Path, declaration: str) -> None:
     _file(tmp_path, ".github/workflows/test.yml")
@@ -221,15 +234,181 @@ def test_tflint_scope_is_relative_to_project(tmp_path: Path) -> None:
         parse_tflint('{"errors":[{"message":"plugin failure"}],"issues":[]}', tmp_path)
 
 
+def _tflint_payload(*starts: dict[str, int]) -> str:
+    issues = [
+        {
+            "rule": {"name": "terraform_required_version", "severity": "warning"},
+            "message": 'terraform "required_version" attribute is required',
+            "range": {"filename": "terraform.tf" if start["line"] < 1 else "main.tf", "start": start},
+        }
+        for start in starts
+    ]
+    return json.dumps({"errors": [], "issues": issues})
+
+
+def test_a_tflint_finding_about_the_whole_module_keeps_every_finding(tmp_path: Path) -> None:
+    _file(tmp_path, "iac/main.tf")
+
+    findings = parse_tflint(
+        _tflint_payload({"line": 0, "column": 0}, {"line": 1, "column": 1}), tmp_path, cwd=tmp_path / "iac"
+    )
+
+    assert [(item.location.path, item.location.position is None) for item in findings] == [
+        ("iac", True),
+        ("iac/main.tf", False),
+    ]
+    assert {(item.rule_id, item.severity) for item in findings} == {("terraform_required_version", Severity.ERROR)}
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        pytest.param({"line": 0, "column": 1}, id="line-only"),
+        pytest.param({"line": -1, "column": 0}, id="negative"),
+        pytest.param({"line": 99, "column": 1}, id="past-the-end"),
+    ],
+)
+def test_a_broken_tflint_position_is_still_no_result(tmp_path: Path, start: dict[str, int]) -> None:
+    _file(tmp_path, "main.tf")
+
+    with pytest.raises(ValueError, match=r"requires integer|outside its source"):
+        parse_tflint(_tflint_payload(start), tmp_path)
+
+
 def test_terraform_validate_counts_and_missing_providers(tmp_path: Path) -> None:
     assert parse_terraform('{"format_version":"1.0","valid":true,"error_count":0,"diagnostics":[]}', tmp_path) == ()
     with pytest.raises(ValueError, match="validity and error count"):
         parse_terraform('{"format_version":"1.0","valid":false,"error_count":0,"diagnostics":[]}', tmp_path)
-    with pytest.raises(ValueError, match="Missing required provider"):
+    with pytest.raises(ValueError, match=r"Missing required provider; run `terraform init -backend=false`"):
         parse_terraform(
-            '{"format_version":"1.0","valid":false,"error_count":1,"diagnostics":[{"severity":"error","summary":"Missing required provider"}]}',
+            '{"format_version":"1.0","valid":false,"error_count":1,'
+            '"diagnostics":[{"severity":"error","summary":"Missing required provider"}]}',
             tmp_path,
         )
+
+
+@pytest.mark.parametrize(
+    ("summary", "subpath", "expected"),
+    [
+        pytest.param("Missing required provider", None, "run `terraform init -backend=false`", id="no-cwd"),
+        pytest.param("Missing required provider", ".", "run `terraform init -backend=false`", id="repo-root"),
+        pytest.param(
+            "Module not installed", "iac/prod", "run `terraform -chdir=iac/prod init -backend=false`", id="subdir"
+        ),
+        pytest.param(
+            "Module not installed",
+            "iac/my prod",
+            "run `terraform -chdir='iac/my prod' init -backend=false`",
+            id="spaced-subdir",
+        ),
+        pytest.param(
+            "Required plugins are not installed",
+            "../external-tf",
+            r"run `terraform -chdir=.*external-tf init -backend=false`",
+            id="outside-root",
+        ),
+    ],
+)
+def test_terraform_missing_inputs_include_init_hint(
+    tmp_path: Path, summary: str, subpath: str | None, expected: str
+) -> None:
+    payload = json.dumps(
+        {
+            "format_version": "1.0",
+            "valid": False,
+            "error_count": 1,
+            "diagnostics": [{"severity": "error", "summary": summary}],
+        }
+    )
+    cwd = None if subpath is None else tmp_path / subpath
+    with pytest.raises(ValueError, match=rf"{summary}; {expected}"):
+        parse_terraform(payload, tmp_path, cwd=cwd)
+
+
+_NO_PACKAGE = (
+    "registry.terraform.io/hashicorp/{0}: there is no package for registry.terraform.io/hashicorp/{0} 3.3.2 "
+    "cached in .terraform/providers"
+)
+_WRONG_CHECKSUM = (
+    "registry.terraform.io/hashicorp/{0}: the cached package for registry.terraform.io/hashicorp/{0} 3.3.2 "
+    "(in .terraform/providers) does not match any of the checksums recorded in the dependency lock file"
+)
+
+
+def _several(*problems: str) -> str:
+    return "missing or corrupted provider plugins:" + "".join(f"\n  - {problem}" for problem in problems)
+
+
+def _rejected(summary: str, place: dict[str, object] | None = None) -> str:
+    diagnostic = {"severity": "error", "summary": summary, "detail": "", "range": place}
+    return json.dumps({"format_version": "1.0", "valid": False, "error_count": 1, "diagnostics": [diagnostic]})
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        pytest.param(_NO_PACKAGE.format("null"), id="one"),
+        pytest.param(_several(_NO_PACKAGE.format("null"), _NO_PACKAGE.format("random")), id="several"),
+    ],
+)
+def test_providers_that_are_not_installed_are_no_error_in_the_code(tmp_path: Path, summary: str) -> None:
+    with pytest.raises(ValueError, match=r"lock file are not installed; run `terraform -chdir=iac init -backend=fal"):
+        parse_terraform(_rejected(summary), tmp_path, cwd=tmp_path / "iac")
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        pytest.param(_WRONG_CHECKSUM.format("null"), id="checksum"),
+        pytest.param(_several(_NO_PACKAGE.format("null"), _WRONG_CHECKSUM.format("random")), id="absent-and-checksum"),
+        pytest.param("Inconsistent dependency lock file", id="outdated-lock"),
+    ],
+)
+def test_a_lock_file_that_cannot_match_stays_an_error(tmp_path: Path, summary: str) -> None:
+    [finding] = parse_terraform(_rejected(summary), tmp_path, cwd=tmp_path / "iac")
+
+    assert finding.message == summary
+    assert finding.severity is Severity.ERROR
+
+
+def test_a_finding_inside_a_file_is_never_taken_for_an_absent_provider(tmp_path: Path) -> None:
+    _file(tmp_path, "main.tf")
+    place: dict[str, object] = {"filename": "main.tf", "start": {"line": 1, "column": 1}}
+
+    [finding] = parse_terraform(_rejected(_NO_PACKAGE.format("null"), place), tmp_path)
+
+    assert finding.location.path == "main.tf"
+
+
+def test_terraform_validate_report_includes_chdir_init_hint(tmp_path: Path) -> None:
+    _file(tmp_path, "iac/prod/main.tf", 'module "app" {\n  source = "./app"\n}\n')
+    payload = json.dumps(
+        {
+            "format_version": "1.0",
+            "valid": False,
+            "error_count": 1,
+            "diagnostics": [{"severity": "error", "summary": "Module not installed"}],
+        }
+    )
+
+    def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        if "version" in argv:
+            return ProcessOutput(0, "Terraform v1.17.3", "")
+        if "fmt" in argv:
+            return ProcessOutput(0, "", "")
+        assert cwd == tmp_path / "iac/prod"
+        return ProcessOutput(1, payload, "")
+
+    reports = analyze_sources(
+        root=tmp_path,
+        paths=("iac/prod/main.tf",),
+        selected=frozenset({"terraform"}),
+        trust_repository_code=True,
+        runner=FakeProcessExecutor(runner),
+    )
+    validate = next(report for report in reports if report.name == "terraform")
+    assert validate.completion is Completion.FAILED
+    assert validate.issues[0].message == "Module not installed; run `terraform -chdir=iac/prod init -backend=false`"
 
 
 def test_untrusted_terraform_only_formats_and_never_initializes(tmp_path: Path) -> None:

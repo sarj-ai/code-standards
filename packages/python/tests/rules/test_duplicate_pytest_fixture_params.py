@@ -2,9 +2,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.duplicate_pytest_fixture_params import DuplicatePytestFixtureParams
 
@@ -154,7 +152,3 @@ def test_large_hexadecimal_integer_parameters(repeated: bool) -> None:
     source = _BASE.replace('"empty", "empty"', f"{first}, {second}")
     findings = DuplicatePytestFixtureParams().check(Path("tests/conftest.py"), source)
     assert len(findings) == int(repeated)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(DuplicatePytestFixtureParams, analyze)

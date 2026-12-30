@@ -24,7 +24,7 @@ from sarj_python_lint.rules.no_hidden_constructor_fallback import LocalBindingCo
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -66,7 +66,8 @@ class NoBroadKeywordCapture(Rule):
             "Safe fixes remove only an unused keyword capture with no annotation or proven builtin object on a private unescaped nested synchronous nongenerator helper when every direct call already satisfies the remaining declared signature. They preserve every caller argument and bare-star keyword-only contract. Module/public/callback contracts, other annotations, extra keywords, expanded calls, captures, decorators, type parameters and namespace/frame access remain review-only. Known frame and metadata capabilities, their import aliases and metadata field access prevent fixes.",
             "Containing callables must also be ordinary synchronous nongenerators with proven inert execution; unknown callouts, properties, overloads, reachable frame-exporting exceptions, and helper references crossing additional function, class, lambda, or comprehension scopes prevent fixes.",
             "This strict interface policy is not proof of incorrect behavior or a universal ban on the object type; genuinely open boundaries use a reasoned exact-code exception.",
-            "Reports missing, Any- or object-valued keyword captures whether discarded, read or forwarded.",
+            "Reports missing, Any- or object-valued keyword captures whether discarded, read or forwarded, apart from two undecorated local callables that fail on a wrong call as the original does: one that only ends in `raise AssertionError`, and one that passes all its arguments, unchanged and unconditionally, to `getattr(owner, name)` where `name` is a parameter of the enclosing function, so no annotation can state the signature.",
+            "A local callable that raises another exception stays reported, because the code under test may handle that failure and so hide a wrong keyword.",
             "Precise or unresolved decorated signature-declaration families and functions with unresolved decorator effects are excluded; known classmethod/staticmethod/abstractmethod/final/override declarations remain eligible.",
             "Homogeneous keyword types constrain values but allow arbitrary names; ParamSpec preserves only its target's existing contract.",
             "Generated/vendor source and stubs are excluded. Unresolved imports, wildcard imports, conflicting imports, actual global or definition-time writes and shadowed annotation provenance are conservative. Identical imports and read-only global declarations remain eligible.",
@@ -130,6 +131,28 @@ class NoBroadKeywordCapture(Rule):
                 public=True,
                 scenario="forwarding",
             ),
+            "local-double-that-rejects-every-call": RuleExample(
+                title="A double that fails the test on any call hides no wrong keyword",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "tests/test_order.py": "def test_no_order_is_sent(bank):\n    def forbidden(**_kwargs: object) -> None:\n        raise AssertionError\n\n    bank.send = forbidden\n    assert bank.preview()\n"
+                },
+                focus_path="tests/test_order.py",
+                expected_count=0,
+                public=True,
+                scenario="rejecting-double",
+            ),
+            "local-double-that-simulates-an-outage": RuleExample(
+                title="An outage the caller handles hides a wrong keyword",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "tests/test_order.py": "def test_outage_is_reported(bank):\n    def unavailable(**_kwargs: object) -> None:\n        raise TimeoutError\n\n    bank.send = unavailable\n    assert bank.order() is None\n"
+                },
+                focus_path="tests/test_order.py",
+                expected_count=1,
+                public=True,
+                scenario="rejecting-double",
+            ),
             "open-template-fields": RuleExample(
                 title="A deliberately open formatting interface still requests policy review",
                 outcome=ExampleOutcome.MATCH,
@@ -177,7 +200,7 @@ class NoBroadKeywordCapture(Rule):
                 continue
             if overloads is None:
                 overloads = _overload_implementations(context, semantics, mutated_members)
-            if function in overloads:
+            if function in overloads or _rejects_wrong_calls(function, context, semantics):
                 continue
             if (
                 context.suppressions.is_suppressed(argument.lineno, self.code)
@@ -199,6 +222,88 @@ class NoBroadKeywordCapture(Rule):
                 )
             )
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
+
+
+def _rejects_wrong_calls(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+    semantics: AnnotationSemantics,
+) -> bool:
+    owner = _lexical_scope(function, context)
+    if function.decorator_list or not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return False
+    *setup, last = function.body
+    if not all(isinstance(statement, (ast.Expr, ast.Assign, ast.AugAssign)) for statement in setup):
+        return False
+    captures = {argument.arg for argument in (function.args.vararg, function.args.kwarg) if argument is not None}
+    if any(
+        isinstance(node, (ast.Yield, ast.YieldFrom)) or (isinstance(node, ast.Name) and node.id in captures)
+        for statement in setup
+        for node in walk(statement)
+    ):
+        return False
+    match last:
+        case ast.Raise(exc=ast.Name(id="AssertionError") | ast.Call(func=ast.Name(id="AssertionError"))):
+            return semantics.imports.builtin_is_unshadowed("AssertionError") and not captures & {
+                node.id for node in walk(last) if isinstance(node, ast.Name)
+            }
+        case ast.Return(value=ast.expr() as value):
+            return _forwards_every_argument(value, function, owner, semantics)
+        case _:
+            return False
+
+
+def _forwards_every_argument(
+    value: ast.expr,
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    owner: ast.FunctionDef | ast.AsyncFunctionDef,
+    semantics: AnnotationSemantics,
+) -> bool:
+    call = value.args[0] if isinstance(value, ast.Call) and not value.keywords and len(value.args) == 1 else value
+    call = call.value if isinstance(call, ast.Await) else call
+    forwarded = ast.arguments(
+        posonlyargs=[],
+        args=[],
+        vararg=function.args.vararg,
+        kwonlyargs=[],
+        kw_defaults=[],
+        kwarg=function.args.kwarg,
+        defaults=[],
+    )
+    if (
+        not isinstance(call, ast.Call)
+        or not isinstance(call.func, ast.Name)
+        or ast.unparse(function.args) != ast.unparse(forwarded)
+        or [ast.unparse(argument) for argument in (*call.args, *call.keywords)]
+        != [f"{stars}{name.arg}" for stars, name in (("*", function.args.vararg), ("**", function.args.kwarg)) if name]
+    ):
+        return False
+    return semantics.imports.builtin_is_unshadowed("getattr") and _bound_once_to_computed_attribute(
+        call.func.id, function, owner
+    )
+
+
+def _bound_once_to_computed_attribute(
+    target: str, function: ast.FunctionDef | ast.AsyncFunctionDef, owner: ast.FunctionDef | ast.AsyncFunctionDef
+) -> bool:
+    parameters = {node.arg for node in walk(owner.args) if isinstance(node, ast.arg)}
+    if target in parameters or target in scope_bindings(function) or "getattr" in scope_bindings(owner):
+        return False
+    writes = [node.id for node in walk(owner) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)]
+    return writes.count(target) == 1 and any(
+        isinstance(statement, ast.Assign)
+        and ast.unparse(statement.targets[0]) == target
+        and _reads_attribute_named_by(statement.value, parameters - set(writes))
+        for statement in owner.body
+    )
+
+
+def _reads_attribute_named_by(value: ast.expr, parameters: Collection[str]) -> bool:
+    match value:
+        case ast.Call(func=ast.Name(id="getattr"), args=[_, ast.Name(id=name)], keywords=[]):
+            return name in parameters
+        case _:
+            return False
 
 
 def _signature_end_suppressed(

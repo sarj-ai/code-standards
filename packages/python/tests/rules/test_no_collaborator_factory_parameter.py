@@ -1,15 +1,9 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_collaborator_factory_parameter import NoCollaboratorFactoryParameter
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoCollaboratorFactoryParameter, analyze)
 
 
 _CLASS = "from collections.abc import Callable\nfrom datetime import datetime\nimport typing\n\n\nclass Service:\n"

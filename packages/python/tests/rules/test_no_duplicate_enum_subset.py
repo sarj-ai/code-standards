@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_duplicate_enum_subset import NoDuplicateEnumSubset
@@ -15,10 +14,6 @@ _IMPORT = "from app.calls import CallStatus\n"
 _FAILED = "frozenset({CallStatus.FAILED, CallStatus.TIMEOUT})\n"
 _RETRYABLE = _IMPORT + "_RETRYABLE = " + _FAILED
 _ADVICE = "the same `CallStatus` members. "
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDuplicateEnumSubset, analyze)
 
 
 def _project(root: Path, files: dict[str, str]) -> list[tuple[str, int, str]]:

@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_redundant_sql_alias import NoRedundantSqlAlias
 
 
@@ -14,10 +12,6 @@ P = Path("app/call_store.py")
 
 def _source(query: str) -> str:
     return f"from psycopg.sql import SQL\nQUERY = SQL({query!r})\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoRedundantSqlAlias, analyze)
 
 
 @pytest.mark.parametrize(

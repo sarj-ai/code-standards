@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 _INSTANCE = "google_sql_database_instance"
 _PERMISSIVE_SSL_MODE = "ALLOW_UNENCRYPTED_AND_ENCRYPTED"
-_ENCRYPT = 'set ssl_mode = "ENCRYPTED_ONLY"'
+_ENCRYPT = 'set ssl_mode = "ENCRYPTED_ONLY". First make sure that every client connects with TLS'
 
 
 class _Finding(NamedTuple):
@@ -50,12 +50,15 @@ class RequireCloudSqlEncryptedConnections(Rule):
         ),
         remediation=(
             'Set ssl_mode = "ENCRYPTED_ONLY" (or TRUSTED_CLIENT_CERTIFICATE_REQUIRED) in settings.ip_configuration '
-            "and drive ipv4_enabled from a variable that defaults to false."
+            "and drive ipv4_enabled from a variable that defaults to false. Set ipv4_enabled in every ip_configuration block: "
+            "the provider turns the public address on when it is missing. Check the clients first: the instance refuses "
+            "new connections without TLS, and turning public IPv4 off releases the address."
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only literal values are judged; ssl_mode or ipv4_enabled set from an expression is not reported.",
+            "An ip_configuration without ipv4_enabled is not reported, although the provider then uses true.",
             "Variable defaults, tfvars, connector_enforcement, authorized networks and backups are not checked.",
             "A clone or replica that inherits its settings and declares no ip_configuration is still reported.",
         ),
@@ -117,7 +120,11 @@ def _findings(instance: Block) -> Iterator[_Finding]:
     name = f'{_INSTANCE} "{instance.labels[-1]}"'
     configurations = [ip for settings in _bodies(instance, "settings") for ip in _bodies(settings, "ip_configuration")]
     if not configurations:
-        yield _Finding(instance.line, instance.col, f"{name} has no settings.ip_configuration ssl_mode; {_ENCRYPT}")
+        yield _Finding(
+            instance.line,
+            instance.col,
+            f"{name} has no settings.ip_configuration ssl_mode; {_ENCRYPT}, and set ipv4_enabled in the new block, because it defaults to true",
+        )
     for configuration in configurations:
         ssl_mode = configuration.attribute("ssl_mode")
         if ssl_mode is None:
@@ -129,7 +136,7 @@ def _findings(instance: Block) -> Iterator[_Finding]:
             yield _Finding(
                 public.line,
                 public.col,
-                f"{name} hard-codes a public IPv4 address; drive ipv4_enabled from a variable that defaults to false",
+                f"{name} hard-codes a public IPv4 address; drive ipv4_enabled from a variable that defaults to false. First move the clients that use the address, or keep it true for them",
             )
 
 

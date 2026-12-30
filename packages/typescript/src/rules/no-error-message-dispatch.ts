@@ -356,7 +356,7 @@ function isStaticStringMapEntriesNode(node: Node, source: SourceCode, seen: Set<
     const tuple = unwrapExpression(entry);
     if (tuple.type !== "ArrayExpression" || tuple.elements.length !== 2) return false;
     const [key] = tuple.elements;
-    return key !== null && key !== undefined && key.type !== "SpreadElement" && isNonEmptyStaticString(key);
+    return key != null && key.type !== "SpreadElement" && isNonEmptyStaticString(key);
   });
 }
 
@@ -537,7 +537,7 @@ function hasBuiltinErrorAnnotation(variable: TsVariable, source: SourceCode): bo
   if (def === undefined || extra !== undefined) return false;
   const nameNode = def.name as (Identifier & { typeAnnotation?: ESTree.TSTypeAnnotation | null }) | null | undefined;
   const annotation = nameNode?.typeAnnotation;
-  if (annotation === undefined || annotation === null) return false;
+  if (annotation == null) return false;
   return isBuiltinErrorTypeNode(annotation.typeAnnotation, shadowedBuiltinErrors(source));
 }
 
@@ -635,10 +635,7 @@ function guardsChildAsError(
 ): boolean {
   switch (parent.type) {
     case "LogicalExpression":
-      if (parent.right !== child) return false;
-      if (parent.operator === "&&") return isPositiveInstanceofError(parent.left, name, variable, source);
-      if (parent.operator === "||") return isNegatedInstanceofError(parent.left, name, variable, source);
-      return false;
+      return parent.right === child && logicalParentGuardsError(parent, name, variable, source);
     case "IfStatement":
     case "ConditionalExpression":
       if (parent.consequent === child) return isPositiveInstanceofError(parent.test, name, variable, source);
@@ -647,6 +644,22 @@ function guardsChildAsError(
     case "BlockStatement":
       return hasPrecedingEarlyReturnGuard(parent.body, child, name, variable, source);
     default:
+      return false;
+  }
+}
+
+function logicalParentGuardsError(
+  parent: ESTree.LogicalExpression,
+  name: string,
+  variable: TsVariable | null,
+  source: SourceCode,
+): boolean {
+  switch (parent.operator) {
+    case "&&":
+      return isPositiveInstanceofError(parent.left, name, variable, source);
+    case "||":
+      return isNegatedInstanceofError(parent.left, name, variable, source);
+    case "??":
       return false;
   }
 }

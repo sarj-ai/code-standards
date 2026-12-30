@@ -6,6 +6,10 @@ import rule from "../../src/rules/no-outline-none-without-focus-visible.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
 
+function missingFocusVisible(utility: string) {
+  return { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility } };
+}
+
 ruleTester({ lang: "tsx" }).run("no-outline-none-without-focus-visible", rule, {
   valid: [
     '<button className="outline-none focus-visible:ring-2 focus-visible:ring-ring" />',
@@ -51,275 +55,186 @@ ruleTester({ lang: "tsx" }).run("no-outline-none-without-focus-visible", rule, {
   invalid: [
     {
       code: '<button className="outline-none rounded-md" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button style={{ transform: x, outline: "none" }} />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline: none" } },
-      ],
+      errors: [missingFocusVisible("outline: none")],
     },
     {
       code: '<input style={{ outline: 0, outlineStyle: "none", outlineWidth: "0px" }} className="px-2" />',
       errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline: 0" } },
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outlineStyle: none" } },
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outlineWidth: 0px" } },
+        missingFocusVisible("outline: 0"),
+        missingFocusVisible("outlineStyle: none"),
+        missingFocusVisible("outlineWidth: 0px"),
       ],
     },
     {
       code: '<input className="focus:outline-0 border" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "focus:outline-0" } },
-      ],
+      errors: [missingFocusVisible("focus:outline-0")],
     },
     {
       code: '<button className="outline-none focus-visible:ring-0" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className={cn("rounded-md", active && "outline-none")} />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: 'const field = cva("outline-none px-2");',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className="outline-none" {...props} />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className={cn("rounded-md outline-none", className)} {...props} />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<DialogPrimitive.Close className="outline-none" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<div><ContentEditable className={cn("focus-visible:outline-none")} /></div>',
-      errors: [
-        {
-          messageId: "noOutlineNoneWithoutFocusVisible",
-          data: { utility: "focus-visible:outline-none" },
-        },
-      ],
+      errors: [missingFocusVisible("focus-visible:outline-none")],
     },
     {
       code: '<button className="outline-hidden data-selected:bg-muted" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-hidden" } },
-      ],
+      errors: [missingFocusVisible("outline-hidden")],
     },
     {
       code: '<button className="!outline-none" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "!outline-none" } },
-      ],
+      errors: [missingFocusVisible("!outline-none")],
     },
     {
       code: '<button className="outline-none!" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none!" } },
-      ],
+      errors: [missingFocusVisible("outline-none!")],
     },
     {
       code: '<button className="focus:!outline-0" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "focus:!outline-0" } },
-      ],
+      errors: [missingFocusVisible("focus:!outline-0")],
     },
     {
       code: '<button className="outline-[0]" />',
-      errors: [{ messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-[0]" } }],
+      errors: [missingFocusVisible("outline-[0]")],
     },
     {
       code: '<button className="outline-[0px]" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-[0px]" } },
-      ],
+      errors: [missingFocusVisible("outline-[0px]")],
     },
     {
       code: '<button className="outline-[none]" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-[none]" } },
-      ],
+      errors: [missingFocusVisible("outline-[none]")],
     },
     {
       code: '<button className="[outline:none]" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "[outline:none]" } },
-      ],
+      errors: [missingFocusVisible("[outline:none]")],
     },
     {
       code: '<button className="[outline:0]" />',
-      errors: [{ messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "[outline:0]" } }],
+      errors: [missingFocusVisible("[outline:0]")],
     },
     {
       code: '<button className="[outline-style:none]" />',
-      errors: [
-        {
-          messageId: "noOutlineNoneWithoutFocusVisible",
-          data: { utility: "[outline-style:none]" },
-        },
-      ],
+      errors: [missingFocusVisible("[outline-style:none]")],
     },
     {
       code: '<button className="[outline-width:0]" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "[outline-width:0]" } },
-      ],
+      errors: [missingFocusVisible("[outline-width:0]")],
     },
     {
       code: '<button className="outline-none focus-visible:outline-offset-2" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className="outline-none focus-visible:ring-offset-2" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className="outline-none focus-visible:ring-inset" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className="outline-none focus-visible:ring-transparent" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className="outline-none focus-visible:border-transparent" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className="outline-none focus-visible:ring-ring/0" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className="outline-none focus-visible:border-ring/[0%]" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<div className="has-[input:focus-visible]:bg-accent/0"><input className="outline-hidden" /></div>',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-hidden" } },
-      ],
+      errors: [missingFocusVisible("outline-hidden")],
     },
     {
       code: '<button className="outline-none focus-visible:bg-transparent" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className="outline-none focus-visible:outline-[0]" />',
       errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-        {
-          messageId: "noOutlineNoneWithoutFocusVisible",
-          data: { utility: "focus-visible:outline-[0]" },
-        },
+        missingFocusVisible("outline-none"),
+        missingFocusVisible("focus-visible:outline-[0]"),
       ],
     },
     {
       code: '<button className="outline-none focus-visible:ring-[0px]" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: "<button className={`rounded-md outline-none ${extra}`} />",
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className={`rounded-md ${active ? "outline-none" : ""}`} />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className={customClass || "outline-none"} />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className={clsx({ "outline-none": active })} />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: 'const field = tv({ base: "outline-none" });',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className="outline-none outline-none" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className={"\\x6futline-none"} />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className={"\\u006futline-none"} />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
-      ],
+      errors: [missingFocusVisible("outline-none")],
     },
     {
       code: '<button className="[outline:0_none]" />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "[outline:0_none]" } },
-      ],
+      errors: [missingFocusVisible("[outline:0_none]")],
     },
     {
       code: '<button style={{ outline: focused ? "0 none" : undefined }} />',
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline: 0 none" } },
-      ],
+      errors: [missingFocusVisible("outline: 0 none")],
     },
     {
       code: "<button style={{ outlineWidth: hidden && 0 }} />",
-      errors: [
-        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outlineWidth: 0" } },
-      ],
+      errors: [missingFocusVisible("outlineWidth: 0")],
     },
   ],
 });

@@ -151,7 +151,7 @@ _CASES = (
         "prefer-match-type-dispatch",
         "app/service.py",
         "def label():\n    def _label(value):\n        if isinstance(value, str):\n            return 'text'\n        elif isinstance(value, bytes):\n            return 'bytes'\n        elif isinstance(value, int):\n            return 'number'\n        return 'other'\n    return _label('sample')\n",
-        "def label():\n    def _label(value):\n        match value:\n            case str():\n                return 'text'\n            case bytes():\n                return 'bytes'\n            case int():\n                return 'number'\n        return 'other'\n    return _label('sample')\n",
+        "def label():\n    def _label(value):\n        match value:\n            case str():\n                return 'text'\n            case bytes():\n                return 'bytes'\n            case int():\n                return 'number'\n            case _:\n                return 'other'\n    return _label('sample')\n",
     ),
     _Case(
         "prefer-match-value-dispatch",
@@ -166,22 +166,10 @@ _CASES = (
         "import pytest\n@pytest.mark.xfail(reason='BUG: wrong output', strict=True)\ndef test_output():\n    assert result() == 1\n",
     ),
     _Case(
-        "no-restated-closed-domain-description",
-        "app/service.py",
-        "from typing import Literal\nfrom pydantic import BaseModel, Field\nclass Request(BaseModel):\n    mode: Literal['one', 'two'] = Field(description=\"Must be 'one' or 'two'.\")\n",
-        "from typing import Literal\nfrom pydantic import BaseModel, Field\nclass Request(BaseModel):\n    mode: Literal['one', 'two'] = Field()\n",
-    ),
-    _Case(
         "prefer-self-type-annotation",
         "app/service.py",
         'from typing import Self, final\nclass Builder:\n    @final\n    def configure(self) -> "Builder":\n        return self\n',
         "from typing import Self, final\nclass Builder:\n    @final\n    def configure(self) -> Self:\n        return self\n",
-    ),
-    _Case(
-        "require-exp-on-jwt-decode",
-        "app/service.py",
-        "import jwt\ndef claims(token, key):\n    return jwt.decode(token, key, algorithms=['HS256'])\n",
-        "import jwt\ndef claims(token, key):\n    return jwt.decode(token, key, algorithms=['HS256'], options={'require': ['exp']})\n",
     ),
     _Case(
         "no-loguru-exc-info",
@@ -398,9 +386,8 @@ def test_self_alias_shadowed_by_type_parameters_stays_unchanged(declaration: str
     assert fix_source(Path("app/service.py"), source, rule_ids=["prefer-self-type-annotation"]) == source
 
 
-@pytest.mark.parametrize(
-    ("rule_id", "source"),
-    [
+def test_generic_type_parameters_do_not_borrow_builtin_or_import_provenance(subtests: pytest.Subtests) -> None:
+    for rule_id, source in [
         (
             "prefer-fstring-over-concat",
             "def render[str]():\n    return 'value: ' + str(3)\n",
@@ -422,10 +409,6 @@ def test_self_alias_shadowed_by_type_parameters_stays_unchanged(declaration: str
             "def values[set](rows):\n    result = set()\n    for row in rows:\n        result.add(row.value)\n    return result\n",
         ),
         (
-            "require-exp-on-jwt-decode",
-            "import jwt\ndef decode[jwt](token, key):\n    return jwt.decode(token, key, algorithms=['HS256'])\n",
-        ),
-        (
             "no-loguru-exc-info",
             "from loguru import logger\ndef report[logger]():\n    logger.warning('failed', exc_info=True)\n",
         ),
@@ -442,27 +425,21 @@ def test_self_alias_shadowed_by_type_parameters_stays_unchanged(declaration: str
             "from unittest.mock import Mock\ndef test_value[Mock]():\n    value = Mock(return_value=1)\n    value.return_value = 2\n    assert value() == 2\n",
         ),
         (
-            "no-restated-closed-domain-description",
-            "from typing import Literal\nfrom pydantic import BaseModel, Field\nclass Request[Field](BaseModel):\n    mode: Literal['one', 'two'] = Field(description=\"Must be 'one' or 'two'.\")\n",
-        ),
-        (
             "defect-xfail-requires-explicit-strict",
             "import pytest\nclass TestOutput[pytest]:\n    @pytest.mark.xfail(reason='BUG: wrong output')\n    def test_output(self):\n        assert result() == 1\n",
         ),
-    ],
-)
-def test_generic_type_parameters_do_not_borrow_builtin_or_import_provenance(rule_id: RuleId, source: str) -> None:
-    path = Path(
-        "tests/test_service.py"
-        if rule_id in {"no-provably-dead-mock-configuration", "defect-xfail-requires-explicit-strict"}
-        else "app/service.py"
-    )
-    assert fix_source(path, source, rule_ids=[rule_id]) == source
+    ]:
+        path = Path(
+            "tests/test_service.py"
+            if rule_id in {"no-provably-dead-mock-configuration", "defect-xfail-requires-explicit-strict"}
+            else "app/service.py"
+        )
+        with subtests.test(rule_id=rule_id, source=source):
+            assert fix_source(path, source, rule_ids=[rule_id]) == source
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_signature_contracts_effects_reflection_and_comments_remain_for_review(subtests: pytest.Subtests) -> None:
+    for source in [
         "def _emit(*, _unused=True):\n    return 'ready'\n_emit(_unused=False)\n",
         "def emit():\n    def _emit(*, _unused=True):\n        return 'ready'\n    return _emit\n",
         "def emit():\n    def _emit(*, _unused=make_default()):\n        return 'ready'\n    return _emit(_unused=False)\n",
@@ -475,10 +452,12 @@ def test_generic_type_parameters_do_not_borrow_builtin_or_import_provenance(rule
         "def emit():\n    def _emit(*, _unused=True):\n        return 'ready'\n    from external import emit as _emit\n    return _emit(_unused=False)\n",
         "def emit():\n    def _emit(\n        *,\n        _unused=True,  # Caller contract\n    ):\n        return 'ready'\n    return _emit(_unused=False)\n",
         "def emit():\n    def _emit(*, _unused=True):\n        return 'ready'\n    return _emit(\n        _unused=False,  # Caller contract\n    )\n",
-    ],
-)
-def test_signature_contracts_effects_reflection_and_comments_remain_for_review(source: str) -> None:
-    assert fix_source(Path("app/service.py"), source, rule_ids=["no-unused-underscored-keyword-parameter"]) == source
+    ]:
+        with subtests.test(source=source):
+            assert (
+                fix_source(Path("app/service.py"), source, rule_ids=["no-unused-underscored-keyword-parameter"])
+                == source
+            )
 
 
 @pytest.mark.parametrize(
@@ -518,9 +497,8 @@ def test_invariant_factory_uses_effective_supplied_value_instead_of_original_def
     assert fix_source(Path("tests/test_widget.py"), fixed, rule_ids=["unused-test-factory-option"]) == fixed
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_keyword_capture_contracts_captures_and_invalid_calls_remain_for_review(subtests: pytest.Subtests) -> None:
+    for source in [
         "def _adapt(value, **kwargs):\n    return value\n_adapt(3)\n",
         "def adapt(value):\n    def _adapt(value, **kwargs):\n        return value\n    return _adapt(value, extra=False)\n",
         "def adapt(value):\n    def _adapt(value, **kwargs: 'object'):\n        return value\n    return _adapt(value)\n",
@@ -533,10 +511,9 @@ def test_invariant_factory_uses_effective_supplied_value_instead_of_original_def
         "def adapt(value):\n    def _adapt(value, *, strict, **kwargs):\n        return value\n    return _adapt(value)\n",
         "def adapt(value):\n    def _adapt(value, **kwargs):\n        return value\n    print(sys._getframe().f_locals)\n    return _adapt(value)\n",
         "def adapt(value):\n    def _adapt(value, **kwargs):  # sarj-noqa: SARJ477 -- compatibility boundary\n        return value\n    return _adapt(value)\n",
-    ],
-)
-def test_keyword_capture_contracts_captures_and_invalid_calls_remain_for_review(source: str) -> None:
-    assert fix_source(Path("app/service.py"), source, rule_ids=["no-broad-keyword-capture"]) == source
+    ]:
+        with subtests.test(source=source):
+            assert fix_source(Path("app/service.py"), source, rule_ids=["no-broad-keyword-capture"]) == source
 
 
 def test_unused_nested_keyword_capture_without_keyword_only_parameters_is_removed() -> None:
@@ -707,77 +684,75 @@ def test_stepdown_preserves_postponed_signatures_and_converges(prefix: str, endi
     )
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        pytest.param(
-            "def _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="without-future",
+def test_stepdown_postponed_annotation_extension_retains_review_boundaries(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        (
+            "conditional-annotation",
+            "def _helper(value: str if ready else bytes) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
         ),
-        pytest.param(
+        (
+            "positional-computed-default",
             "from __future__ import annotations\ndef _helper(value: str = build()) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="positional-computed-default",
         ),
-        pytest.param(
+        (
+            "keyword-computed-default",
             "from __future__ import annotations\ndef _helper(*, value: str = build()) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value=value)\n",
-            id="keyword-computed-default",
         ),
-        pytest.param(
+        (
+            "caller-computed-default",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str = build()) -> bool:\n    return _helper(value)\n",
-            id="caller-computed-default",
         ),
-        pytest.param(
+        (
+            "crossed-computed-default",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef unrelated(value=build()):\n    return value\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="crossed-computed-default",
         ),
-        pytest.param(
+        (
+            "helper-type-parameter",
             "from __future__ import annotations\ndef _helper[T](value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="helper-type-parameter",
         ),
-        pytest.param(
+        (
+            "caller-type-parameter",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller[T](value: str) -> bool:\n    return _helper(value)\n",
-            id="caller-type-parameter",
         ),
-        pytest.param(
+        (
+            "crossed-type-parameter",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef unrelated[T](value: T) -> T:\n    return value\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="crossed-type-parameter",
         ),
-        pytest.param(
+        (
+            "decorator",
             "from __future__ import annotations\ndef identity(function):\n    return function\n@identity\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="decorator",
         ),
-        pytest.param(
+        (
+            "comment",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)  # retained ownership\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="comment",
         ),
-        pytest.param(
+        (
+            "statement-barrier",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\nstate = 2\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="statement-barrier",
         ),
-        pytest.param(
+        (
+            "annotation-call",
             "from __future__ import annotations\nevents = []\ndef mark():\n    events.append('annotation')\n    return str\ndef _helper(value: mark()) -> bool:\n    return bool(value)\n\ndef caller(value: mark()) -> bool:\n    return _helper(value)\n",
-            id="annotation-call",
         ),
-        pytest.param(
+        (
+            "header-reference",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: _helper) -> bool:\n    return _helper(value)\n",
-            id="header-reference",
         ),
-        pytest.param(
+        (
+            "multiple-callers",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n\ndef another(value: str) -> bool:\n    return _helper(value)\n",
-            id="multiple-callers",
         ),
-        pytest.param(
+        (
+            "escaped-helper",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper\n",
-            id="escaped-helper",
         ),
-        pytest.param(
-            '"""from __future__ import annotations"""\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n',
-            id="future-text-only",
+        (
+            "future-text-only",
+            '"""from __future__ import annotations"""\ndef _helper(value: str if ready else bytes) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n',
         ),
-    ],
-)
-def test_stepdown_postponed_annotation_extension_retains_review_boundaries(source: str) -> None:
-    assert fix_source(Path("app/service.py"), source, rule_ids=["stepdown"]) == source
+    ]:
+        with subtests.test(case):
+            assert fix_source(Path("app/service.py"), source, rule_ids=["stepdown"]) == source
 
 
 def _assert_stepdown_runtime_equivalence(source: str, *, ending: str, tmp_path: Path, observation: str) -> None:
@@ -881,34 +856,32 @@ def test_stepdown_literal_defaults_preserve_positional_keyword_and_crossed_shari
     )
 
 
-@pytest.mark.parametrize(
-    "default",
-    [
-        pytest.param("([1],)", id="nested-list"),
-        pytest.param("({'key': 1},)", id="nested-dictionary"),
-        pytest.param("({1},)", id="nested-set"),
-        pytest.param("(build(),)", id="nested-call"),
-        pytest.param("(value,)", id="nested-name"),
-        pytest.param("(state.value,)", id="nested-attribute"),
-        pytest.param("(*values,)", id="tuple-unpacking"),
-        pytest.param("((item for item in values),)", id="nested-comprehension"),
-        pytest.param("(1 + 2,)", id="nested-binary-expression"),
-        pytest.param("(f'{value}',)", id="nested-fstring"),
-        pytest.param("(lambda: 1,)", id="nested-lambda"),
-        pytest.param("((value := 1),)", id="nested-assignment-expression"),
-        pytest.param("-(1, 2)", id="signed-tuple"),
-        pytest.param("-'text'", id="signed-string"),
-        pytest.param("+b'data'", id="signed-bytes"),
-        pytest.param("-None", id="signed-None"),
-        pytest.param("-...", id="signed-ellipsis"),
-        pytest.param("-True", id="signed-boolean"),
-        pytest.param("~1", id="unsupported-unary-operator"),
-        pytest.param("not 0", id="boolean-operator"),
-    ],
-)
-def test_stepdown_literal_defaults_refuse_nonliteral_or_effectful_members(default: str) -> None:
-    source = f"def _helper(value={default}):\n    return value\n\ndef caller():\n    return _helper()\n"
-    assert fix_source(Path("app/service.py"), source, rule_ids=["stepdown"]) == source
+def test_stepdown_literal_defaults_refuse_nonliteral_or_effectful_members(subtests: pytest.Subtests) -> None:
+    for case, default in [
+        ("nested-list", "([1],)"),
+        ("nested-dictionary", "({'key': 1},)"),
+        ("nested-set", "({1},)"),
+        ("nested-call", "(build(),)"),
+        ("nested-name", "(value,)"),
+        ("nested-attribute", "(state.value,)"),
+        ("tuple-unpacking", "(*values,)"),
+        ("nested-comprehension", "((item for item in values),)"),
+        ("nested-binary-expression", "(1 + 2,)"),
+        ("nested-fstring", "(f'{value}',)"),
+        ("nested-lambda", "(lambda: 1,)"),
+        ("nested-assignment-expression", "((value := 1),)"),
+        ("signed-tuple", "-(1, 2)"),
+        ("signed-string", "-'text'"),
+        ("signed-bytes", "+b'data'"),
+        ("signed-None", "-None"),
+        ("signed-ellipsis", "-..."),
+        ("signed-boolean", "-True"),
+        ("unsupported-unary-operator", "~1"),
+        ("boolean-operator", "not 0"),
+    ]:
+        with subtests.test(case):
+            source = f"def _helper(value={default}):\n    return value\n\ndef caller():\n    return _helper()\n"
+            assert fix_source(Path("app/service.py"), source, rule_ids=["stepdown"]) == source
 
 
 @pytest.mark.parametrize(
@@ -1024,12 +997,12 @@ def test_stepdown_template_syntax_proves_deferred_annotation_evaluation(
             id="template-proof-keeps-computed-default-barrier",
         ),
         pytest.param(
-            "def template():\n    return 't\"value\"'\n\ndef _helper(value: str) -> str:\n    return value\n\n"
+            "def template():\n    return 't\"value\"'\n\ndef _helper(value: str if ready else bytes) -> str:\n    return value\n\n"
             "def caller(value: str) -> str:\n    return _helper(value)\n",
             id="template-text-does-not-prove-language-semantics",
         ),
         pytest.param(
-            'def template():\n    return f"value"\n\ndef _helper(value: str) -> str:\n    return value\n\n'
+            'def template():\n    return f"value"\n\ndef _helper(value: str if ready else bytes) -> str:\n    return value\n\n'
             "def caller(value: str) -> str:\n    return _helper(value)\n",
             id="fstring-does-not-prove-deferred-annotations",
         ),
