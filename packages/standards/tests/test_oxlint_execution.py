@@ -15,7 +15,7 @@ import pytest
 from sarj_standards.libs.adoption.configs import OXLINT_SUPPRESSIONS
 from sarj_standards.libs.adoption.lifecycle import Command
 from sarj_standards.libs.adoption.manifest import ALL_CAPABILITIES
-from sarj_standards.libs.diagnostics import Completion, Severity
+from sarj_standards.libs.diagnostics import Completion, Severity, diagnostic_fingerprint
 from sarj_standards.libs.linting import oxlint
 from sarj_standards.libs.linting.external import DEFAULT_EXECUTOR
 from sarj_standards.libs.linting.process import ProcessOutput, ProcessRequest
@@ -100,6 +100,27 @@ def test_recorded_lint_maps_codes_byte_spans_and_codeless_records(tmp_path: Path
     assert [(issue.kind, issue.message) for issue in result.issues] == [
         ("tool-failure", "Oxlint could not parse src/broken.ts: Unexpected token")
     ]
+
+
+def test_write_refusal_stays_visible_without_changing_the_props_fingerprint(tmp_path: Path) -> None:
+    message = (
+        "Mark React component prop `label` as `readonly` (or wrap the props type in `Readonly<...>`) "
+        "so props remain immutable."
+    )
+    reason = "Skipped fix because a property write in this file may change props."
+    record = {
+        "message": f"{message} {reason}",
+        "code": "@sarj(prefer-readonly-component-props)",
+        "filename": "tag.tsx",
+        "severity": "error",
+    }
+    output = ProcessOutput(1, json.dumps({"diagnostics": [record], "number_of_files": 1}), "")
+    result = oxlint.read_oxlint(output, root=tmp_path, cwd=tmp_path, selected=False)
+
+    (item,) = result.diagnostics
+    assert item.message == f"{message} {reason}"
+    assert item.help is None
+    assert item.fingerprint == diagnostic_fingerprint(item, anchor=message)
 
 
 def test_js_plugin_crash_is_a_tool_failure_not_a_clean_file(tmp_path: Path) -> None:

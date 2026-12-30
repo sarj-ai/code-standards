@@ -7,14 +7,21 @@ import type { Fixer, Suggestion } from "@oxlint/plugins";
 import type { Node as TsNode, SourceFile, TypeNode } from "tsrs/ast";
 import type { Symbol as TsSymbol, Type } from "tsrs/sync";
 
-import { type Context, defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, isWrittenOrDeleted, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
+import { type Context, defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { forEachAstChild, isWrittenOrDeleted, outerExpression, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
 import { declarationNode, nativeTypes, type NativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { enclosingFunction, stableConstInitializer } from "../utils/stable-value-binding.js";
+import {
+  enclosingFunction,
+  isConstDeclaration,
+  stableConstInitializer,
+  stableValueBinding,
+  typeOnlyReference,
+} from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
+import { typeBinding } from "../utils/type-binding.js";
 import { isImportedCall } from "./_import-binding.js";
 
 const BASE_UI_RENDER = "@base-ui/react/use-render";
@@ -40,6 +47,17 @@ const FC_TYPE_NAMES: ReadonlySet<string> = new Set([
   "SFC",
   "StatelessComponent",
 ]);
+const MUTABLE_CONTAINER_TYPES: ReadonlySet<string> = new Set(["Array", "Record"]);
+
+interface FileWriteContext {
+  readonly propsParams: Set<TsVariable>;
+  readonly propsRestCopies: Set<TsVariable>;
+  readonly safeDirectProps: Map<TsVariable, ReadonlySet<string>>;
+  readonly safeNamedDecls: ReadonlySet<PropsDeclaration>;
+}
+
+const MUTABLE_PROP =
+  "Mark React component prop `{{name}}` as `readonly` (or wrap the props type in `Readonly<...>`) so props remain immutable.";
 
 type PropsDeclaration = ESTree.TSInterfaceDeclaration | ESTree.TSTypeAliasDeclaration;
 type ComponentFunction = ESTree.Function | ESTree.ArrowFunctionExpression;
@@ -54,6 +72,12 @@ interface UnwrappedComponent {
   readonly forwardRefPropsType: ESTree.TSType | undefined;
 }
 
+interface RecordedComponent {
+  readonly fn: ComponentFunction;
+  readonly paramType: ESTree.TSType | undefined;
+  readonly extraPropType: ESTree.TSType | undefined;
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -66,19 +90,20 @@ export default defineRule({
       additionalProperties: false,
     }],
     messages: {
-      mutableComponentProp:
-        "Mark React component prop `{{name}}` as `readonly` (or wrap the props type in `Readonly<...>`) so props remain immutable.",
+      mutableComponentProp: MUTABLE_PROP,
+      propWrite: `${MUTABLE_PROP} Skipped fix because a property write in this file may change props.`,
       wrapProps: "Wrap the whole props literal in `Readonly<...>`.",
     },
   },
   createOnce(context) {
     const declarations = new Map<string, TopLevelPropsDecl[]>();
     const exportedPropsNames = new Set<string>();
-    // A shared prop type needs manual review if any renderer may write through a dynamic key.
     const componentParamTypes = new Map<string, boolean>();
+    const inlineProps: { literal: ESTree.TSTypeLiteral; keepMutable: boolean }[] = [];
+    const components: RecordedComponent[] = [];
     const reported = new Set<ESTree.TSPropertySignature>();
     let allowJsx = false;
-    let writtenNames: ReadonlySet<string> | null = null;
+    let writes: { readonly names: ReadonlySet<string>; readonly blockFile: boolean } | undefined;
 
     function inspectStatement(statement: ESTree.Statement): void {
       if (statement.type === "ExportNamedDeclaration") {
@@ -136,7 +161,7 @@ export default defineRule({
       ) {
         const unwrapped = unwrapComponentInit(declaration);
         if (unwrapped !== null) {
-          inspectComponent(firstParamType(unwrapped.fn.params), unwrapped.forwardRefPropsType, unwrapped.fn.body);
+          inspectComponent(unwrapped.fn, unwrapped.forwardRefPropsType);
         }
       }
     }
@@ -170,7 +195,7 @@ export default defineRule({
     function inspectFunctionDeclaration(node: ESTree.Function, isDefaultExport: boolean): void {
       const isComponentName = node.id === null ? isDefaultExport : PASCAL_CASE_PATTERN.test(node.id.name);
       if (!isComponentName) return;
-      inspectComponent(firstParamType(node.params), undefined, node.body);
+      inspectComponent(node, undefined);
     }
 
     function inspectVariableDeclaration(declaration: ESTree.VariableDeclaration): void {
@@ -179,23 +204,22 @@ export default defineRule({
         const unwrapped = unwrapComponentInit(declarator.init);
         if (unwrapped === null) continue;
         const extraPropType = unwrapped.forwardRefPropsType ?? fcPropsType(declarator.id);
-        inspectComponent(firstParamType(unwrapped.fn.params), extraPropType, unwrapped.fn.body);
+        inspectComponent(unwrapped.fn, extraPropType);
       }
     }
 
-    function inspectComponent(
-      paramType: ESTree.TSType | undefined,
-      extraPropType: ESTree.TSType | undefined,
-      body: Node | null | undefined,
-    ): void {
-      if (body == null || (!hasInspectableType(paramType) && !hasInspectableType(extraPropType))) return;
+    function inspectComponent(fn: ComponentFunction, extraPropType: ESTree.TSType | undefined): void {
+      const paramType = firstParamType(fn.params);
+      if (fn.body == null || (!hasInspectableType(paramType) && !hasInspectableType(extraPropType))) return;
       const source = context.sourceCode;
-      const hasJsx = containsJsx(body, source.visitorKeys);
-      if (!hasJsx && !returnsBaseUiElement(source, body)) return;
-      // A computed write in a JSX-free renderer may target any of its prop fields.
-      const keepMutable = !hasJsx && writesPropsByKey(source, body);
-      if (paramType !== undefined) inspectTypeNode({ typeNode: paramType, collectRefs: true, keepMutable });
-      if (extraPropType !== undefined) inspectTypeNode({ typeNode: extraPropType, collectRefs: true, keepMutable });
+      const hasJsx = containsJsx(fn.body, source.visitorKeys);
+      if (!hasJsx && !returnsBaseUiElement(source, fn.body)) return;
+      // Keep the existing renderer guard. A safe counter alone cannot prove that all
+      // other uses of a shared contract (e.g. multiple inheritance) permit readonly.
+      const keepMutable = !hasJsx && rendererWritesByKey(fn.body, source);
+      if (paramType !== undefined) inspectTypeNode(paramType, "component", keepMutable);
+      if (extraPropType !== undefined) inspectTypeNode(extraPropType, "component", keepMutable);
+      components.push({ fn, paramType, extraPropType });
     }
 
     function isPropsContract(name: string, exported: boolean): boolean {
@@ -203,49 +227,51 @@ export default defineRule({
     }
 
     function inspectRecordedDeclarations(): void {
-      const contracts = new Set([...declarations].flatMap(([name, entries]) => entries.some(({ exported }) => isPropsContract(name, exported)) ? [name] : []));
-      const writtenByKey = contracts.size > 0 && writesPropsByKey(context.sourceCode, context.sourceCode.ast, contracts);
       for (const [name, entries] of declarations) {
         for (const { decl, exported } of entries) {
           if (!isPropsContract(name, exported)) continue;
-          const keepMutable = writtenByKey || componentParamTypes.get(name) === true;
           if (decl.type === "TSInterfaceDeclaration") {
-            reportMutableMembers(decl.body.body, undefined, keepMutable);
+            reportMutableMembers(decl.body.body, undefined, componentParamTypes.get(name) === true);
           } else {
-            inspectTypeNode({ typeNode: decl.typeAnnotation, collectRefs: false, keepMutable });
+            inspectTypeNode(decl.typeAnnotation, "declaration", componentParamTypes.get(name) === true);
           }
         }
       }
     }
 
-    function inspectTypeNode({ typeNode, collectRefs, keepMutable = false }: { typeNode: ESTree.TSType; collectRefs: boolean; keepMutable?: boolean | undefined }): void {
+    function inspectTypeNode(typeNode: ESTree.TSType, origin: "component" | "declaration", keepMutable: boolean): void {
       if (isReadonlyWrapped(typeNode)) return;
       if (typeNode.type === "TSTypeLiteral") {
-        reportMutableMembers(typeNode.members, typeNode, keepMutable);
+        if (origin === "component") inlineProps.push({ literal: typeNode, keepMutable });
+        else reportMutableMembers(typeNode.members, typeNode, keepMutable);
         return;
       }
       if (typeNode.type === "TSParenthesizedType") {
-        inspectTypeNode({ typeNode: typeNode.typeAnnotation, collectRefs, keepMutable });
+        inspectTypeNode(typeNode.typeAnnotation, origin, keepMutable);
         return;
       }
       if (typeNode.type === "TSIntersectionType" || typeNode.type === "TSUnionType") {
-        for (const branch of typeNode.types) inspectTypeNode({ typeNode: branch, collectRefs, keepMutable });
+        for (const branch of typeNode.types) inspectTypeNode(branch, origin, keepMutable);
         return;
       }
       if (typeNode.type !== "TSTypeReference") return;
       if (isPropsWithChildren(typeNode.typeName)) {
         const wrapped = typeNode.typeArguments?.params[0];
-        if (wrapped !== undefined) inspectTypeNode({ typeNode: wrapped, collectRefs, keepMutable });
+        if (wrapped !== undefined) inspectTypeNode(wrapped, origin, keepMutable);
         return;
       }
-      if (collectRefs && typeNode.typeName.type === "Identifier") {
+      if (origin === "component" && typeNode.typeName.type === "Identifier") {
         const { name } = typeNode.typeName;
         if (enclosingFunction(typeNode)?.typeParameters?.params.some((parameter) => parameter.name.name === name)) return;
         componentParamTypes.set(name, keepMutable || componentParamTypes.get(name) === true);
       }
     }
 
-    function reportMutableMembers(members: readonly ESTree.TSSignature[], literal?: ESTree.TSTypeLiteral, keepMutable = false): void {
+    function reportMutableMembers(
+      members: readonly ESTree.TSSignature[],
+      literal: ESTree.TSTypeLiteral | undefined,
+      keepMutable: boolean,
+    ): void {
       const source = context.sourceCode;
       const fixOptions = context.options[0] as { readonly fixStyle?: string } | undefined;
       const preferWrapper = fixOptions?.fixStyle === "private-wrapper";
@@ -256,11 +282,15 @@ export default defineRule({
         }
         reported.add(member);
         const name = member.key.type === "Identifier" ? member.key.name : source.getText(member.key);
+        writes ??= inspectWrites(source);
         const writtenName = member.key.type === "Literal" ? String(member.key.value) : name;
-        writtenNames ??= writtenMemberNames(source);
+        if (keepMutable || writes.blockFile || writes.names.has(writtenName)) {
+          context.report({ node: member, messageId: "propWrite", data: { name } });
+          continue;
+        }
         const firstFinding = wrapper === undefined;
-        if (firstFinding) wrapper = literal === undefined ? null : readonlyWrapperSuggestion(literal, context) ?? null;
-        const fixable = !(preferWrapper && wrapper) && !writtenNames.has(writtenName) && !keepMutable;
+        if (firstFinding) wrapper = readonlyWrapperSuggestion(literal, context, writes.names) ?? null;
+        const fixable = !(preferWrapper && wrapper);
         context.report({
           node: member,
           messageId: "mutableComponentProp",
@@ -271,13 +301,62 @@ export default defineRule({
       }
     }
 
+    function inspectWrites(source: SourceCode): NonNullable<typeof writes> {
+      const names = new Set<string>();
+      const targets: Node[] = [];
+      let coupledKeys = false;
+      let indexed = false;
+      // Helpers and derived types can expose the same props outside the component body.
+      const visit = (node: Node): void => {
+        if (node.type === "TSMappedType" && node.nameType !== null) coupledKeys = true;
+        if (node.type === "TSInterfaceDeclaration" && node.extends.length > 1) coupledKeys = true;
+        if (node.type === "MemberExpression" && isWrittenOrDeleted(node)) {
+          if (node.computed) {
+            indexed = true;
+            if (!isExactStaticKey(node, source)) targets.push(node.object);
+          }
+          if (!isDomValue(node.object, source)) {
+            names.add(staticPropertyName(node, source) ?? source.getText(node.property));
+          }
+        }
+        forEachAstChild(node, source.visitorKeys, visit);
+      };
+      visit(source.ast);
+      // A global or module augmentation can make even an array inherit a props contract.
+      // Remapping and multiple inheritance can require matching modifiers across different keys.
+      const blockFile = (coupledKeys && names.size > 0) ||
+        (indexed && source.ast.body.some(mayAugmentContainers)) ||
+        (targets.length > 0 && mayWriteProps(targets, source));
+      return { names, blockFile };
+    }
+
+    function mayWriteProps(targets: readonly Node[], source: SourceCode): boolean {
+      const safeNamedDecls = new Set<PropsDeclaration>();
+      for (const [name, entries] of declarations) {
+        if (entries.some(({ exported }) => isPropsContract(name, exported))) continue;
+        for (const { decl } of entries) {
+          if (isPlainUnextendedDecl(decl)) safeNamedDecls.add(decl);
+        }
+      }
+      const bindings: FileWriteContext = {
+        propsParams: new Set(),
+        propsRestCopies: new Set(),
+        safeDirectProps: new Map(),
+        safeNamedDecls,
+      };
+      for (const component of components) collectComponentWriteContext(source, component, bindings);
+      return targets.some((target) => !isSafeComputedWriteTarget(target, source, bindings));
+    }
+
     return {
       before() {
         declarations.clear();
         exportedPropsNames.clear();
         componentParamTypes.clear();
+        components.length = 0;
+        inlineProps.length = 0;
         reported.clear();
-        writtenNames = null;
+        writes = undefined;
         const text = context.sourceCode.text;
         if (isTestFile(context) || isGeneratedFile(context, text) || NON_TS_JS_EXT.test(context.filename)) {
           return false;
@@ -288,64 +367,262 @@ export default defineRule({
       },
       Program(program) {
         for (const statement of program.body) inspectStatement(statement);
+        // Resolve the file's contracts before classifying any write target as unrelated.
+        for (const { literal, keepMutable } of inlineProps) reportMutableMembers(literal.members, literal, keepMutable);
         inspectRecordedDeclarations();
       },
     };
   },
 });
 
-/** Every property name this file assigns, updates or deletes on some object: a `readonly` there may no longer compile. */
-function writtenMemberNames(source: SourceCode): ReadonlySet<string> {
+function rendererWritesByKey(node: Node, source: SourceCode): boolean {
+  if (node.type === "MemberExpression" && node.computed && isWrittenOrDeleted(node) && staticPropertyName(node, source) === null) {
+    return true;
+  }
+  return forEachAstChild(node, source.visitorKeys, (child) => rendererWritesByKey(child, source));
+}
+
+function mayAugmentContainers(statement: ESTree.Statement): boolean {
+  if (statement.type === "TSModuleDeclaration") return true;
+  return statement.type === "TSInterfaceDeclaration" && (statement.id.name === "Array" || statement.id.name === "Object");
+}
+
+/** Only trust literal keys without a type annotation or assertion that could widen their type. */
+function isExactStaticKey(node: ESTree.MemberExpression, source: SourceCode): boolean {
+  const key = node.property;
+  if (isPlainStringOrNumberLiteral(key)) return true;
+  if (key.type !== "Identifier") return false;
+  const local = stableConstInitializer(source, key);
+  return local !== null && local.declaration.id.typeAnnotation == null && isPlainStringLiteral(local.value);
+}
+
+function isPlainStringLiteral(node: Node): boolean {
+  if (node.type === "Literal") return typeof node.value === "string";
+  return node.type === "TemplateLiteral" && node.expressions.length === 0;
+}
+
+function isPlainStringOrNumberLiteral(node: Node): boolean {
+  return (node.type === "Literal" && typeof node.value === "number") || isPlainStringLiteral(node);
+}
+
+function collectComponentWriteContext(source: SourceCode, component: RecordedComponent, writes: FileWriteContext): void {
+  const { fn, paramType, extraPropType } = component;
+  const first = fn.params[0];
+  const hasThisParam = first?.type === "Identifier" && first.name === "this";
+  const param = hasThisParam ? fn.params[1] : first;
+  if (param === undefined) return;
+  const binding = param.type === "AssignmentPattern" ? param.left : param;
+  const inline = !hasThisParam && fn.typeParameters == null && extraPropType === undefined && paramType?.type === "TSTypeLiteral";
+  if (binding.type === "Identifier") {
+    const variable = findDeclaredVariable(source, fn, binding);
+    if (variable === undefined) return;
+    writes.propsParams.add(variable);
+    if (inline) writes.safeDirectProps.set(variable, mutableContainerPropNames(paramType, source));
+  } else if (binding.type === "ObjectPattern" && inline) {
+    const rest = binding.properties.find((property) => property.type === "RestElement");
+    if (rest?.argument.type !== "Identifier") return;
+    const copy = findDeclaredVariable(source, fn, rest.argument);
+    if (copy !== undefined) writes.propsRestCopies.add(copy);
+  }
+}
+
+function mutableContainerPropNames(literal: ESTree.TSTypeLiteral, source: SourceCode): ReadonlySet<string> {
   const names = new Set<string>();
-  const visit = (node: Node): void => {
-    if (node.type === "MemberExpression" && isWrittenOrDeleted(node) && !isDomValue(node.object, source)) names.add(staticPropertyName(node, source) ?? source.getText(node.property));
-    forEachAstChild(node, source.visitorKeys, visit);
-  };
-  visit(source.ast);
+  for (const member of literal.members) {
+    if (
+      member.type === "TSPropertySignature" &&
+      !member.computed &&
+      member.key.type === "Identifier" &&
+      member.typeAnnotation != null &&
+      isMutableContainerType(member.typeAnnotation.typeAnnotation, source)
+    ) {
+      names.add(member.key.name);
+    }
+  }
   return names;
 }
 
-/** Detect dynamic writes in a renderer, or restrict a file-wide search to annotated prop types. */
-function writesPropsByKey(source: SourceCode, root: Node, typeNames?: ReadonlySet<string>): boolean {
-  const visit = (node: Node): boolean => {
-    if (node.type === "MemberExpression" && node.computed && isWrittenOrDeleted(node) && staticPropertyName(node, source) === null) {
-      if (!typeNames) return true;
-      const object = unwrapExpression(node.object);
-      const binding = object.type === "Identifier" ? findVariable(source.getScope(object), object.name)?.identifiers[0] : undefined;
-      const annotation = binding?.type === "Identifier" ? binding.typeAnnotation : undefined;
-      if (annotation != null && namesType(annotation.typeAnnotation, typeNames)) return true;
-    }
-    return forEachAstChild(node, source.visitorKeys, visit);
-  };
-  return visit(root);
+function findDeclaredVariable(source: SourceCode, owner: Node, id: ESTree.BindingIdentifier): TsVariable | undefined {
+  return (source.getDeclaredVariables(owner) as TsVariable[]).find((variable) =>
+    variable.identifiers.some((identifier) => identifier === id),
+  );
 }
 
-/** `BoxProps` or `Partial<BoxProps>`, but not a list or lookup of them. */
-function namesType(type: ESTree.TSType, typeNames: ReadonlySet<string>): boolean {
-  if (type.type !== "TSTypeReference" || type.typeName.type !== "Identifier") return false;
-  if (typeNames.has(type.typeName.name)) return true;
-  const [wrapped] = type.typeArguments?.params ?? [];
-  return type.typeName.name === "Partial" && wrapped !== undefined && namesType(wrapped, typeNames);
+function isPlainUnextendedDecl(decl: PropsDeclaration): boolean {
+  if (decl.typeParameters != null) return false;
+  if (decl.type === "TSInterfaceDeclaration") return decl.extends.length === 0;
+  return decl.typeAnnotation.type === "TSTypeLiteral";
 }
 
-/** `document.title`, or a const made with `document.createElement(…)` or `new URL(…)`: a platform type, not a props contract. */
-function isDomValue(object: Node, source: SourceCode): boolean {
-  let value = unwrapExpression(object);
-  while (value.type === "MemberExpression") value = unwrapExpression(value.object);
-  if (value.type !== "Identifier") return false;
-  if (DOM_GLOBALS.has(value.name)) return (findVariable(source.getScope(value), value.name)?.defs.length ?? 0) === 0;
-  const declared = stableConstInitializer(source, value)?.declaration;
-  if (declared === undefined || declared.id.typeAnnotation != null) return false;
-  if (declared.init?.type === "NewExpression") {
-    const { callee } = declared.init;
-    return callee.type === "Identifier" && (findVariable(source.getScope(callee), callee.name)?.defs.length ?? 0) === 0;
+/** Prove that a dynamic write target cannot inherit `readonly` from the props contract. */
+function isSafeComputedWriteTarget(node: Node, source: SourceCode, writeContext: FileWriteContext): boolean {
+  if (
+    node.type === "MemberExpression" &&
+    !node.computed &&
+    node.object.type === "Identifier" &&
+    node.property.type === "Identifier"
+  ) {
+    const owner = findVariable(source.getScope(node.object), node.object.name);
+    const safeProps = owner === null ? undefined : writeContext.safeDirectProps.get(owner);
+    return (
+      owner !== null &&
+      safeProps?.has(node.property.name) === true &&
+      directPropNeverNarrowed(owner, node.property.name)
+    );
   }
-  return declared.init?.type === "CallExpression" && source.getText(declared.init.callee).startsWith("document.createElement");
+  if (node.type !== "Identifier") return false;
+  const variable = findVariable(source.getScope(node), node.name);
+  if (variable === null || writeContext.propsParams.has(variable) || !variableNeverNarrowed(variable)) return false;
+  if (writeContext.propsRestCopies.has(variable) && stableValueBinding(variable)) return true;
+  return (
+    hasSafeTypeAnnotation(variable, source, writeContext.safeNamedDecls) ||
+    isFreshMutableLiteralConst(variable, source)
+  );
 }
 
-function readonlyWrapperSuggestion(literal: ESTree.TSTypeLiteral, context: Context): Suggestion | undefined {
+/** True when no read of `variable` can act as a type guard, assertion function, `instanceof`, `in`, or equality check. */
+function variableNeverNarrowed(variable: TsVariable): boolean {
+  return variable.references.every((reference) => {
+    if (!reference.isRead() || typeOnlyReference(reference)) return true;
+    return isNonNarrowingUse(outerExpression(reference.identifier));
+  });
+}
+
+function directPropNeverNarrowed(propsParam: TsVariable, propName: string): boolean {
+  return (
+    stableValueBinding(propsParam) &&
+    propsParam.references.every((reference) => {
+      if (!reference.isRead() || typeOnlyReference(reference)) return true;
+      const expr = outerExpression(reference.identifier);
+      if (!isNonNarrowingUse(expr)) return false;
+      const parent = parentOf(expr);
+      if (
+        parent?.type === "MemberExpression" &&
+        parent.object === expr &&
+        (parent.computed || (parent.property.type === "Identifier" && parent.property.name === propName))
+      ) {
+        return isNonNarrowingUse(outerExpression(parent));
+      }
+      return true;
+    })
+  );
+}
+
+function isNonNarrowingUse(expr: Node): boolean {
+  const parent = parentOf(expr);
+  if (parent === null) return false;
+  if (parent.type === "MemberExpression") {
+    if (parent.object !== expr) return false;
+    const member = outerExpression(parent);
+    const memberChain = parentOf(member);
+    const container = memberChain?.type === "ChainExpression" ? outerExpression(memberChain) : member;
+    const memberParent = parentOf(container);
+    return !(
+      (memberParent?.type === "CallExpression" && memberParent.callee === container) ||
+      (memberParent?.type === "TaggedTemplateExpression" && memberParent.tag === container)
+    );
+  }
+  return (
+    (parent.type === "VariableDeclarator" && parent.init === expr) ||
+    (parent.type === "AssignmentExpression" && parent.right === expr) ||
+    (parent.type === "ReturnStatement" && parent.argument === expr) ||
+    (parent.type === "JSXExpressionContainer" && parent.expression === expr) ||
+    (parent.type === "Property" && parent.value === expr)
+  );
+}
+
+function hasSafeTypeAnnotation(
+  variable: TsVariable,
+  source: SourceCode,
+  safeNamedDecls: ReadonlySet<PropsDeclaration>,
+): boolean {
+  return variable.identifiers.some((identifier) => {
+    if (identifier.type !== "Identifier" || identifier.typeAnnotation == null) return false;
+    const typeNode = identifier.typeAnnotation.typeAnnotation;
+    return isMutableContainerType(typeNode, source) || isUnrelatedNamedType(typeNode, source, safeNamedDecls);
+  });
+}
+
+function isMutableContainerType(typeNode: ESTree.TSType, source: SourceCode): boolean {
+  let current = typeNode;
+  while (current.type === "TSParenthesizedType") current = current.typeAnnotation;
+  if (current.type === "TSArrayType") return true;
+  if (current.type === "TSTypeLiteral") {
+    return (
+      current.members.length > 0 &&
+      current.members.every((member) => member.type === "TSIndexSignature" && !member.readonly)
+    );
+  }
+  return (
+    current.type === "TSTypeReference" &&
+    current.typeName.type === "Identifier" &&
+    MUTABLE_CONTAINER_TYPES.has(current.typeName.name) &&
+    typeBinding(source, current.typeName) === null
+  );
+}
+
+function isUnrelatedNamedType(
+  typeNode: ESTree.TSType,
+  source: SourceCode,
+  safeNamedDecls: ReadonlySet<PropsDeclaration>,
+): boolean {
+  let current = typeNode;
+  while (current.type === "TSParenthesizedType") current = current.typeAnnotation;
+  if (
+    current.type !== "TSTypeReference" ||
+    current.typeName.type !== "Identifier" ||
+    current.typeArguments != null
+  ) {
+    return false;
+  }
+  const resolved = typeBinding(source, current.typeName);
+  return (
+    resolved !== null &&
+    resolved.defs.length > 0 &&
+    resolved.defs.every((def) => safeNamedDecls.has(def.node as PropsDeclaration))
+  );
+}
+
+function isFreshMutableLiteralConst(variable: TsVariable, source: SourceCode): boolean {
+  const [def, extra] = variable.defs;
+  if (
+    def === undefined ||
+    extra !== undefined ||
+    !stableValueBinding(variable) ||
+    def.node.type !== "VariableDeclarator" ||
+    def.node.id !== def.name ||
+    def.name.typeAnnotation != null ||
+    !isConstDeclaration(parentOf(def.node)) ||
+    def.node.init === null
+  ) {
+    return false;
+  }
+  const init = def.node.init;
+  if (init.type === "ArrayExpression") return true;
+  if (init.type === "ObjectExpression") {
+    return init.properties.every((property) => property.type !== "SpreadElement");
+  }
+  return init.type === "TSAsExpression" && isMutableContainerType(init.typeAnnotation, source);
+}
+
+/** A cast, constructor or member chain can expose a props value even when rooted at a global. */
+function isDomValue(object: Node, source: SourceCode): boolean {
+  return object.type === "Identifier" && DOM_GLOBALS.has(object.name) &&
+    (findVariable(source.getScope(object), object.name)?.defs.length ?? 0) === 0;
+}
+
+function readonlyWrapperSuggestion(
+  literal: ESTree.TSTypeLiteral | undefined,
+  context: Context,
+  writtenNames: ReadonlySet<string>,
+): Suggestion | undefined {
   const source = context.sourceCode;
-  if (!canWrapLiteral(literal, source)) return undefined;
+  if (literal === undefined || !canWrapLiteral(literal, source)) return undefined;
+  for (const member of literal.members) {
+    if (member.type !== "TSPropertySignature") continue;
+    const key = member.key.type === "Identifier" ? member.key.name : member.key.type === "Literal" ? String(member.key.value) : null;
+    if (key === null || writtenNames.has(key)) return undefined;
+  }
   const tags = privateJsxTags(literal, source);
   if (tags === undefined) return undefined;
   const builtin = tsrsServices(context)?.run((file) => {

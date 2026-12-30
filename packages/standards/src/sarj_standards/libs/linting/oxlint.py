@@ -32,6 +32,7 @@ from sarj_standards.libs.diagnostics import (
     Severity,
     SourceDocument,
     ToolReport,
+    diagnostic_fingerprint,
 )
 from sarj_standards.libs.filesystem import is_link_like
 
@@ -40,6 +41,7 @@ from .process import ProcessRequest
 
 
 _ERROR_PREVIEW_LINES = 3
+_PROPS_FIX_SUFFIX = " Skipped fix because a property write in this file may change props."
 
 
 if TYPE_CHECKING:
@@ -742,7 +744,7 @@ def type_check_diagnostic(code: str, message: str, location: Location, *, help_t
 
 def _diagnostic(record: _Record, rule: str, *, path: Path, root: Path, documents: _Documents) -> Diagnostic:
     relative = _relative(path, root)
-    return Diagnostic(
+    diagnostic = Diagnostic(
         rule,
         _redact(record.message, root),
         Severity.ERROR if record.severity == "error" else Severity.WARNING,
@@ -759,6 +761,10 @@ def _diagnostic(record: _Record, rule: str, *, path: Path, root: Path, documents
         notes=(_redact(record.note, root),) if record.note else (),
         tags=REQUIRED_TAGS if rule in _REQUIRED_IDS else (),
     )
+    if rule == "@sarj/prefer-readonly-component-props" and diagnostic.message.endswith(_PROPS_FIX_SUFFIX):
+        anchor = diagnostic.message.removesuffix(_PROPS_FIX_SUFFIX)
+        return replace(diagnostic, fingerprint=diagnostic_fingerprint(diagnostic, anchor=anchor))
+    return diagnostic
 
 
 def _primary_location(record: _Record, path: Path, root: Path, documents: _Documents) -> Location:

@@ -18723,7 +18723,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-readonly-component-props": {
-      "sourceSha256": "e28a3264aa12b91b771b2a193b0c539b1584b16ec4fbdba2e8da153d3b369b92",
+      "sourceSha256": "743e0cc594003a6c26a0907b9be33496fc8d40b568df5fb55336866094b0687d",
       "examples": [
         {
           "expectedCount": 0,
