@@ -50650,6 +50650,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:docker-uv-sync-cache": {
+      "sourceSha256": "b121e5a0e449824086b6234a3d672ba0276f518754c3e0058d16a18502c9250d",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "cache-mount",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A BuildKit mount keeps the cache outside the layer"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRUN uv sync --frozen\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "persistent-cache",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A direct sync can leave its download cache in the image"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:ephemeral-execution-artifact": {
       "sourceSha256": "c46c32d8e1d2d29f5d2af2436cfc0a696635ca5f73b91f0d1ef26e11ec1545b0",
       "examples": [

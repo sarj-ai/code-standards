@@ -942,6 +942,7 @@
       "config-comment-wall",
       "curl-without-fail",
       "declarative-deployment-boundary",
+      "docker-uv-sync-cache",
       "ephemeral-execution-artifact",
       "exact-config-comment-restatement",
       "gh-list-filter-without-limit",
@@ -1583,7 +1584,8 @@
       "SARJ337",
       "SARJ338",
       "SARJ339",
-      "SARJ340"
+      "SARJ340",
+      "SARJ342"
     ]
   },
   "retired": [

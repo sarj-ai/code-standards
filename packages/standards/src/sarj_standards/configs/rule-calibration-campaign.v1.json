@@ -4603,6 +4603,14 @@
       "outcome": "Do not infer an invalid deployment guard from allowlist key spelling. Keep real control-plane mutation and provider-ownership checks. Rule-quality 2026-12-13: Secret Manager version uploads and Cloud Deploy release creation publish data and artifacts like an image-only Cloud Run deploy, and all four such consumer findings were labelled false blind; they are no longer reported, while secret creation, deletion and version state changes stay at warning."
     },
     {
+      "task": "rule-audit/text/docker-uv-sync-cache",
+      "family": "text",
+      "ruleId": "docker-uv-sync-cache",
+      "state": "pending",
+      "evidence": "In 57 Dockerfiles from three adopters and 100 distinct public Dockerfiles selected for uv sync, the checker found nine and 59 direct installs respectively. All 68 matched manual review of the command and stage. A locked dependency install in copy mode retained 24.1 MB of cache files. With --no-cache the same 23 packages installed without that directory.",
+      "outcome": "Ship SARJ342 at warning. Limit it to simple final-stage commands. Base image settings and project configuration are outside this check. Review build compatibility before enabling a cache mount or disabling the cache."
+    },
+    {
       "task": "rule-audit/text/ephemeral-execution-artifact",
       "family": "text",
       "ruleId": "ephemeral-execution-artifact",
