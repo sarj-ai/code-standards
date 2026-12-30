@@ -127,6 +127,85 @@ def test_exists_stays_silent_when_it_is_small_different_or_not_certain(subtests:
         assert _check(_module(_exists(first, active), _exists(second, active))) == []
 
 
+_LOOKUP = "FROM job JOIN team ON team.id = job.team_id WHERE job.id = %(id)s AND team.owner_id = %(owner)s AND job.live"
+_ONE_TABLE = "FROM job WHERE team_id = %(team)s AND kind = %(kind)s AND number = %(number)s AND done_at IS NULL"
+
+
+def _rows(text: str, rows: str = _LOOKUP) -> str:
+    return _sql(text.replace("ROWS", rows))
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(
+            _rows("SELECT 1 ROWS FOR UPDATE OF job"), _rows("SELECT job.name, team.name ROWS"), id="lock-and-read"
+        ),
+        pytest.param(
+            _rows("SELECT job.id ROWS"),
+            _sql(
+                "SELECT j.name FROM job AS j JOIN team AS t ON t.id = j.team_id WHERE j.id = %(id)s AND t.owner_id = %(owner)s AND j.live"
+            ),
+            id="other-aliases",
+        ),
+        pytest.param(
+            _rows("SELECT id ROWS", _ONE_TABLE),
+            _rows(
+                "WITH picked AS (SELECT name ROWS ORDER BY name LIMIT 1) UPDATE team SET name = picked.name FROM picked",
+                _ONE_TABLE,
+            ),
+            id="inside-a-cte",
+        ),
+        pytest.param(
+            _rows("SELECT id ROWS", _ONE_TABLE),
+            _rows("INSERT INTO task (name) SELECT 'x' WHERE NOT EXISTS (SELECT 1 ROWS)", _ONE_TABLE),
+            id="inside-a-query-without-tables",
+        ),
+    ],
+)
+def test_reports_a_row_lookup_repeated_in_another_query(first: str, second: str) -> None:
+    diagnostics = _check(_module(first, second))
+
+    assert [(item.line, item.code) for item in diagnostics] == [(3, "SARJ830")]
+    assert "a lookup of rows in `job`" in diagnostics[0].message
+
+
+def test_row_lookup_stays_silent_when_it_is_small_different_or_not_certain(subtests: pytest.Subtests) -> None:
+    lookups = {
+        "three-conditions": ("FROM job WHERE id = %(id)s AND team_id = %(team)s AND done_at IS NULL",) * 2,
+        "one-more-condition": (_LOOKUP, _LOOKUP.replace("job.live", "job.live AND team.live")),
+        "another-parameter": (_LOOKUP, _LOOKUP.replace("%(owner)s", "%(member)s")),
+        "another-join": (_LOOKUP, _LOOKUP.replace("JOIN", "LEFT JOIN")),
+        "another-table": (_ONE_TABLE, _ONE_TABLE.replace("job", "task")),
+        "positional-value": (_LOOKUP.replace("%(owner)s", "%s"),) * 2,
+        "format-field": (_LOOKUP.replace("%(owner)s", "{owner}"),) * 2,
+        "one-group-of-alternatives": ("FROM job WHERE a = 1 OR b = 2 OR (c = 3 AND d = 4 AND e = 5)",) * 2,
+        "column-without-a-table-in-a-join": (_LOOKUP.replace("job.live", "live"),) * 2,
+        "same-table-twice": (
+            "FROM job AS a JOIN job AS b ON b.id = a.parent_id WHERE a.id = %(id)s AND a.live AND b.live",
+        )
+        * 2,
+    }
+    queries = {
+        "guarded-writes": (
+            "UPDATE job SET done_at = %(now)s WHERE id = %(id)s AND team_id = %(team)s AND live AND done_at IS NULL",
+            "UPDATE job SET failed = TRUE WHERE id = %(id)s AND team_id = %(team)s AND live AND done_at IS NULL",
+        ),
+        "column-an-outer-query-can-own": ("SELECT id ROWS", "SELECT (SELECT name ROWS) FROM team"),
+        "table-is-a-cte": (
+            "WITH job AS (SELECT * FROM a) SELECT id ROWS",
+            "WITH job AS (SELECT * FROM b) SELECT name ROWS",
+        ),
+        "same-query-with-other-spacing": ("SELECT id ROWS", "SELECT id\nROWS"),
+    }
+    for name, (first, second) in lookups.items():
+        with subtests.test(name):
+            assert _check(_module(_rows("SELECT 1 ROWS", first), _rows("SELECT 2 ROWS", second))) == []
+    for name, (first, second) in queries.items():
+        with subtests.test(name):
+            assert _check(_module(_rows(first, _ONE_TABLE), _rows(second, _ONE_TABLE))) == []
+
+
 def test_reports_each_later_query_once() -> None:
     query = _sql("SELECT id FROM job WHERE DUE")
 
