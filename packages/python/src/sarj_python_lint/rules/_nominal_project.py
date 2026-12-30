@@ -745,12 +745,7 @@ class NominalProjectFacts:
 
     def _package_root(self, path: Path, root: Path, first_party: FirstPartyFacts) -> Path | None:
         found = distribution_root(path, facts=first_party)
-        while (
-            found is not None
-            and found != root
-            and _is_unnamed(self._manifest(found))
-            and not _has_setuptools_manifest(found)
-        ):
+        while found is not None and found != root and not _declares_project(found):
             found = distribution_root(found, facts=first_party)
         return found
 
@@ -841,8 +836,8 @@ def _is_unnamed(distribution: _Distribution | None) -> bool:
     return distribution is None or distribution.name is None
 
 
-def _has_setuptools_manifest(directory: Path) -> bool:
-    return any(
+def _declares_project(directory: Path) -> bool:
+    return (directory / "pyproject.toml").exists() or any(
         manifest.exists() and _is_setuptools_manifest(manifest)
         for manifest in (directory / "setup.py", directory / "setup.cfg")
     )

@@ -129,18 +129,26 @@ def test_follows_a_local_validator_when_another_distribution_reuses_the_module_n
 
 
 @pytest.mark.parametrize(
-    ("setup", "expected"),
+    ("manifest", "source", "expected"),
     [
-        pytest.param("def setup() -> None: ...\n", [("shop/web/copy.py", 3, Severity.ERROR)], id="module-named-setup"),
-        pytest.param("from setuptools import setup\nsetup(name='web')\n", [], id="separate-project"),
+        pytest.param(
+            "setup.py",
+            "def setup() -> None: ...\n",
+            [("shop/web/copy.py", 3, Severity.ERROR)],
+            id="module-named-setup",
+        ),
+        pytest.param("setup.py", "from setuptools import setup\nsetup(name='web')\n", [], id="setuptools-project"),
+        pytest.param("pyproject.toml", "[tool.poetry]\nname = 'web'\n", [], id="poetry-project"),
     ],
 )
 def test_tells_a_module_named_setup_from_a_project(
-    tmp_path: Path, setup: str, expected: list[tuple[str, int, Severity]]
+    tmp_path: Path, manifest: str, source: str, expected: list[tuple[str, int, Severity]]
 ) -> None:
-    files = {"library/a_types.py": _NON_EMPTY, "shop/web/setup.py": setup, "shop/web/copy.py": _NON_EMPTY}
+    files = {"library/a_types.py": _NON_EMPTY, "shop/web/copy.py": _NON_EMPTY}
+    (tmp_path / "shop/web").mkdir(parents=True)
+    (tmp_path / "shop/web" / manifest).write_text(source, encoding="utf-8")
     for name, dependencies in (("library", "[]"), ("shop", '["library"]')):
-        (tmp_path / name).mkdir()
+        (tmp_path / name).mkdir(exist_ok=True)
         (tmp_path / name / "pyproject.toml").write_text(
             f'[project]\nname = "{name}"\ndependencies = {dependencies}\n', encoding="utf-8"
         )
