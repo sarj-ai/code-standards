@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 import pytest
 from sarj_rule_contracts.examples import verify_examples
@@ -22,6 +23,22 @@ def _script(body: str) -> str:
 def test_documented_examples() -> None:
     rule = selected(RuleSelector.parse("text:require-download-checksum"))
     verify_examples(rule.spec.examples, rule.analyze)
+
+
+def test_checked_release_verifies_the_pinned_digest_before_installing_the_download() -> None:
+    examples = RequireDownloadChecksum.documentation.public_examples
+    *setup, download, pin, check, install = examples["checked-release"].focus_source.splitlines()
+    assert setup == [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        "tool=$(mktemp)",
+        """trap 'rm -f -- "$tool"' EXIT""",
+    ]
+    assert re.fullmatch(r'curl -fsSL https://[\w./-]+/releases/download/v\d+\.\d+\.\d+/[\w.-]+ -o "\$tool"', download)
+    assert re.fullmatch(r"TOOL_SHA256=[0-9a-f]{64}", pin)
+    assert check == r"""printf '%s  %s\n' "$TOOL_SHA256" "$tool" | sha256sum --check"""
+    assert install == 'install -m 0755 "$tool" /usr/local/bin/tool'
+    assert examples["unchecked-release"].focus_source.splitlines() == [*setup, download, install]
 
 
 def test_reports_programs_used_as_they_arrive(subtests: pytest.Subtests) -> None:

@@ -59,11 +59,16 @@ _HEREDOC_SCRIPT: Final[re.Pattern[str]] = re.compile(r"\s*#!\s*\S*/(?:env\s+)?(?
 _SHELL_OPTION: Final[re.Pattern[str]] = re.compile(r"-[a-z]+")
 _TAR_LIST: Final[re.Pattern[str]] = re.compile(r"--list|-[vzjJfP]*t[vzjJfP]*")
 _EXAMPLE_PATH = "install-tool.sh"
-_EXAMPLE = """#!/usr/bin/env bash
+_DOWNLOAD = """#!/usr/bin/env bash
 set -euo pipefail
-curl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o /tmp/tool
-install -m 0755 /tmp/tool /usr/local/bin/tool
+tool=$(mktemp)
+trap 'rm -f -- "$tool"' EXIT
+curl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o "$tool"
 """
+_VERIFY = r"""TOOL_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+printf '%s  %s\n' "$TOOL_SHA256" "$tool" | sha256sum --check
+"""
+_INSTALL = 'install -m 0755 "$tool" /usr/local/bin/tool\n'
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,9 +90,9 @@ class RequireDownloadChecksum(Rule):
             "notice, so a taken-over release or a cut-off download runs with the rights of the build or the host."
         ),
         remediation=(
-            "Download one fixed version to a file, and compare it with a checksum written in the script before using it: "
-            'echo "<sha256>  tool.tar.gz" | sha256sum --check. Where the publisher has a package repository, install the '
-            "package from there with its signing key instead."
+            "Download a fixed version and check the file against a SHA-256 digest pinned in the script before using it. "
+            "Replace the example digest with the one for that file from the publisher's signed release manifest. "
+            "If the publisher has a package repository, install the package from there with its signing key instead."
         ),
         category=RuleCategory.SECURITY,
         languages=frozenset({Language.SHELL}),
@@ -115,7 +120,7 @@ class RequireDownloadChecksum(Rule):
             "unchecked-release": RuleExample(
                 title="The release file is installed as it arrives",
                 outcome=ExpectedOutcome.MATCH,
-                files={_EXAMPLE_PATH: _EXAMPLE},
+                files={_EXAMPLE_PATH: _DOWNLOAD + _INSTALL},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=1,
                 public=True,
@@ -123,11 +128,7 @@ class RequireDownloadChecksum(Rule):
             "checked-release": RuleExample(
                 title="The script stops when the file is not the expected one",
                 outcome=ExpectedOutcome.NO_MATCH,
-                files={
-                    _EXAMPLE_PATH: _EXAMPLE.replace(
-                        "install -m", 'echo "$TOOL_SHA256  /tmp/tool" | sha256sum --check\ninstall -m'
-                    )
-                },
+                files={_EXAMPLE_PATH: _DOWNLOAD + _VERIFY + _INSTALL},
                 focus_path=_EXAMPLE_PATH,
                 expected_count=0,
                 public=True,

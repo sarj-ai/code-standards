@@ -51033,14 +51033,14 @@
       "optionsSchemaSource": null
     },
     "text:require-download-checksum": {
-      "sourceSha256": "d1a4e3d378796c7c08765e45a78ec61fb571af27738ce3c8cbced5994062687c",
+      "sourceSha256": "6e132e8730fb7cf741e66ff2c57cea64357269caa4e955702d2e24cf22c81284",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "install-tool.sh",
-              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o /tmp/tool\necho \"$TOOL_SHA256  /tmp/tool\" | sha256sum --check\ninstall -m 0755 /tmp/tool /usr/local/bin/tool\n"
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\nTOOL_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nprintf '%s  %s\\n' \"$TOOL_SHA256\" \"$tool\" | sha256sum --check\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
             }
           ],
           "fixedFiles": [],
@@ -51055,7 +51055,7 @@
           "files": [
             {
               "path": "install-tool.sh",
-              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o /tmp/tool\ninstall -m 0755 /tmp/tool /usr/local/bin/tool\n"
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
             }
           ],
           "fixedFiles": [],
