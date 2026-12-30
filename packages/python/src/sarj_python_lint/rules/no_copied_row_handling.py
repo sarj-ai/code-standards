@@ -296,7 +296,8 @@ class NoCopiedRowHandling(Rule):
                 "statement must be named: a module constant, an attribute of `self` or `cls`, or `SQL(...)` and "
                 "`.format(...)` around such names. An attribute of `self` or `cls` is compared in one class only. A "
                 "statement that uses a local name or a text written in the call, fewer parameters, and a repeat in "
-                "the same method stay silent."
+                "the same method stay silent. So does a tuple or list of different plain names, such as "
+                "`(branch, shelf, day)`: a function with the values bound would be called with that same list."
             ),
         ),
         examples={
@@ -406,7 +407,12 @@ def _repeated_calls(context: PythonFileContext) -> Iterator[_RepeatedCall]:
                     ast.Dict(values=values) | ast.Tuple(elts=values) | ast.List(elts=values) as parameters,
                 ],
                 keywords=[],
-            ) if name in _EXECUTIONS and len(values) >= _MIN_PARAMETERS and _is_shared_statement(statement, context):
+            ) if (
+                name in _EXECUTIONS
+                and len(values) >= _MIN_PARAMETERS
+                and not _only_different_names(parameters)
+                and _is_shared_statement(statement, context)
+            ):
                 scope = query_owner(call, context)
             case _:
                 continue
@@ -420,6 +426,14 @@ def _repeated_calls(context: PythonFileContext) -> Iterator[_RepeatedCall]:
         earlier = first.setdefault(_SharedRun(receiver, ast.dump(statement), ast.dump(parameters)), scope.method)
         if earlier is not scope.method:
             yield _RepeatedCall(call, len(values), earlier.name)
+
+
+def _only_different_names(parameters: ast.expr) -> bool:
+    match parameters:
+        case ast.Tuple(elts=values) | ast.List(elts=values):
+            return len({value.id for value in values if isinstance(value, ast.Name)}) == len(values)
+        case _:
+            return False
 
 
 def _is_shared_statement(statement: ast.expr, context: PythonFileContext) -> bool:

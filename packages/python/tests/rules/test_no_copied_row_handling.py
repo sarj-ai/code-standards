@@ -147,6 +147,8 @@ def _loans(*calls: str, statement: str = '_LOANS = "SELECT 1"') -> str:
         pytest.param("self.LOANS", "(shelf_id, days, days)", id="class-constant"),
         pytest.param("SQL(_LOANS).format(fields=SQL(_LOANS))", "[shelf_id, days, days]", id="composed-constant"),
         pytest.param("_LOANS", '{"shelf": shelf_id, "days": days, **_LOANS}', id="shared-mapping"),
+        pytest.param("_LOANS", "(shelf_id, days, self.branch)", id="attribute"),
+        pytest.param("_LOANS", "[shelf_id, days, *cur]", id="unpacked-list"),
     ],
 )
 def test_reports_the_same_parameters_for_one_shared_statement(statement: str, parameters: str) -> None:
@@ -175,6 +177,8 @@ def test_stays_silent_when_the_statement_or_its_parameters_are_not_one_copy(subt
         "other-statement": (call, call.replace("_LOANS", "_RETURNS")),
         "two-parameters": ("await cur.execute(_LOANS, (shelf_id, days))",) * 2,
         "named-parameters": ("await cur.execute(_LOANS, days)",) * 2,
+        "different-names": ("await cur.execute(_LOANS, (shelf_id, days, cur))",) * 2,
+        "different-names-in-a-list": ("await cur.execute(_LOANS, [shelf_id, days, cur])",) * 2,
         "same-method": (f"{call}\n        {call}",),
         "text-in-the-call": (call.replace("_LOANS", '"SELECT 1"'),) * 2,
         "local-statement": (f"query = days.sql()\n        {call.replace('_LOANS', 'query')}",) * 2,
