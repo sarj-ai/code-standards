@@ -4,6 +4,8 @@ from enum import StrEnum
 import re
 from typing import TYPE_CHECKING, final, override
 
+import yaml
+
 from sarj_standards.libs.linting.devops_programs import ProgramProjectionError, execution_blocks
 from sarj_standards.libs.linting.shell_ast import (
     SHELL_SCRIPT_SUFFIXES,
@@ -14,6 +16,7 @@ from sarj_standards.libs.linting.shell_ast import (
 )
 from sarj_standards.libs.linting.shell_code_lines import shell_code_lines
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
+from sarj_standards.libs.linting.text_rules._workflow_steps import WorkflowTargetKind, target_kind
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
 
@@ -27,8 +30,8 @@ if TYPE_CHECKING:
 _STATUS_OPTIONS = frozenset({"--fail", "--fail-with-body", "--write-out", "--head", "--config", "--help", "--version"})
 _STATUS_SHORT = frozenset("fwIKhV")
 _ARGUMENT_SHORT = frozenset("AbcCdDeEFHKmoPQrTtuUwxXyYz")
-_DOCKER_VALUE_OPTIONS = frozenset({"--header", "--output", "--proxy", "--referer", "--user-agent"})
-_DOCKER_BEFORE_URL = frozenset(
+_VALUE_OPTIONS = frozenset({"--header", "--output", "--proxy", "--referer", "--user-agent"})
+_BEFORE_URL = frozenset(
     {"--compressed", "--insecure", "--location", "--remote-name", "--show-error", "--silent", "--url", "--verbose"}
 )
 _CONTENT_TESTS = frozenset({"==", "!=", "=~", "="})
@@ -37,6 +40,9 @@ _BODY_PRINTERS = frozenset({"echo", "printf"})
 _SHELL_SHEBANG = re.compile(r"\t*#!\s*\S*/(?:env\s+)?(?:ba|da)?sh\b")
 _RUN = re.compile(r"\s*RUN\s", re.IGNORECASE)
 _HTTP_SCHEME = re.compile(r"https?://", re.IGNORECASE)
+_WORKFLOW_SHELL = re.compile(
+    r"(?:(?:/usr)?/bin/)?(?:bash|sh|dash)(?:\s+(?:(?:--noprofile|--norc|-[elux]+|-[elux]*o\s+pipefail)\s+)*\{0\})?"
+)
 _AMBIGUOUS_CONTINUATION = re.compile(r"(?:[^\s;&|][\\`]|[\\`][ \t]+)$")
 _EXAMPLE_PATH = "setup-rtpengine.sh"
 _EXAMPLE = """#!/usr/bin/env bash
@@ -50,6 +56,7 @@ sed -i "s|PRIVATE_IP|${private_ip}|" /etc/rtpengine/rtpengine.conf
 class _Context(StrEnum):
     SCRIPT = "script"
     DOCKER = "docker"
+    WORKFLOW = "workflow"
 
 
 @final
@@ -70,7 +77,14 @@ class CurlWithoutFail(Rule):
         ),
         category=RuleCategory.CORRECTNESS,
         languages=frozenset({Language.SHELL}),
-        file_patterns=("**/*.sh", "**/*.bash", "**/Dockerfile*", "**/*.Dockerfile"),
+        file_patterns=(
+            "**/*.sh",
+            "**/*.bash",
+            "**/Dockerfile*",
+            "**/*.Dockerfile",
+            ".github/workflows/*.yml",
+            ".github/workflows/*.yaml",
+        ),
         limitations=(
             (
                 "Reads only literal curl options. An option array, an unquoted expansion or --config can supply "
@@ -91,6 +105,12 @@ class CurlWithoutFail(Rule):
                 "function and other directives are skipped. A URL directly after an unknown long option may be its "
                 "value and is ignored. Dynamic flags and continuations that split words or have trailing spaces "
                 "can hide --fail, so the rule skips those cases."
+            ),
+            (
+                "GitHub Actions workflow run steps use the same literal HTTP URL and option checks as Dockerfiles. "
+                "Only known bash, sh and dash steps are read. The rule skips steps containing Actions expressions "
+                "or defining a curl function or alias. Dynamic alias arguments also skip the step. Literal blocks "
+                "report on each affected line. Other scalars report once at the start of the value."
             ),
         ),
         references=("https://curl.se/docs/manpage.html#-f",),
@@ -134,9 +154,15 @@ def _lines(path: Path, source: str) -> Iterator[int]:
     if path.suffix.casefold() in SHELL_SCRIPT_SUFFIXES:
         yield from _unchecked_lines(source)
         return
-    name = path.name.casefold()
-    if not (name == "dockerfile" or name.startswith("dockerfile.") or name.endswith(".dockerfile")):
+    if target_kind(path) is WorkflowTargetKind.WORKFLOW:
+        yield from _workflow_lines(source)
         return
+    name = path.name.casefold()
+    if name == "dockerfile" or name.startswith("dockerfile.") or name.endswith(".dockerfile"):
+        yield from _docker_lines(name, source)
+
+
+def _docker_lines(name: str, source: str) -> Iterator[int]:
     try:
         blocks = execution_blocks(name, source)
     except ProgramProjectionError:
@@ -162,16 +188,36 @@ def _lines(path: Path, source: str) -> Iterator[int]:
             continue
 
 
+def _workflow_lines(source: str) -> Iterator[int]:
+    try:
+        blocks = execution_blocks(".github/workflows/workflow.yml", source)
+    except ProgramProjectionError, yaml.YAMLError:
+        return
+    for block in blocks:
+        if (
+            "curl" not in block.source
+            or not _HTTP_SCHEME.search(block.source)
+            or "${{" in block.source
+            or not _WORKFLOW_SHELL.fullmatch(block.runtime_shell or "")
+        ):
+            continue
+        try:
+            lines = _unchecked_lines(block.source, _Context.WORKFLOW)
+            if block.literal is not None:
+                yield from (block.literal.line + line - 1 for line in sorted(set(lines)))
+            elif any(lines):
+                yield block.line
+        except ShellSyntaxError:
+            continue
+
+
 def _ambiguous_continuation(lines: Sequence[str]) -> bool:
     return any(_AMBIGUOUS_CONTINUATION.search(line) for line in lines if not line.lstrip().startswith("#"))
 
 
 def _unchecked_lines(source: str, context: _Context = _Context.SCRIPT) -> Iterator[int]:
     nodes = list(shell_nodes(dict(parse_shell(source))))
-    if context is _Context.DOCKER and any(
-        node.get("Type") == "FuncDecl" and isinstance(name := node.get("Name"), dict) and name.get("Value") == "curl"
-        for node in nodes
-    ):
+    if context is not _Context.SCRIPT and any(_shadows_curl(node, context) for node in nodes):
         return
     inspected = _inspected_names(nodes)
     handled = {id(call) for node in nodes if _assigned_name(node) in inspected for call in shell_nodes(node)}
@@ -180,6 +226,24 @@ def _unchecked_lines(source: str, context: _Context = _Context.SCRIPT) -> Iterat
             yield line
         if context is _Context.SCRIPT:
             yield from _heredoc_script_lines(node)
+
+
+def _shadows_curl(node: Mapping[str, JsonValue], context: _Context) -> bool:
+    match node:
+        case {"Type": "FuncDecl", "Name": {"Value": "curl"}}:
+            return True
+        case {"Type": "CallExpr", "Args": list() as arguments} if context is _Context.WORKFLOW:
+            words = map(_literal, arguments)
+            command = next(words, None)
+            while command in {"builtin", "command"}:
+                command = next(words, None)
+                if command == "-p":
+                    command = next(words, None)
+                if command == "--":
+                    command = next(words, None)
+            return command == "alias" and any(word is None or word.startswith("curl=") for word in words)
+        case _:
+            return False
 
 
 def _heredoc_script_lines(node: Mapping[str, JsonValue]) -> Iterator[int]:
@@ -258,16 +322,15 @@ def _unknown_options(argument: JsonValue, context: _Context) -> bool:
     if may_carry_options(argument):
         return True
     prefix = _literal_prefix(argument)
-    return context is _Context.DOCKER and (not prefix or prefix.startswith("-")) and not prefix.startswith("--url=")
+    return context is not _Context.SCRIPT and (not prefix or prefix.startswith("-")) and not prefix.startswith("--url=")
 
 
 def _option_takes_value(text: str, following: JsonValue, context: _Context) -> bool | None:
     if text.split("=", 1)[0] in _STATUS_OPTIONS:
         return None
     if text.startswith("--"):
-        return context is _Context.DOCKER and (
-            text in _DOCKER_VALUE_OPTIONS
-            or ("=" not in text and text not in _DOCKER_BEFORE_URL and _http_url(following))
+        return context is not _Context.SCRIPT and (
+            text in _VALUE_OPTIONS or ("=" not in text and text not in _BEFORE_URL and _http_url(following))
         )
     return _short_options(text[1:]) if text.startswith("-") else False
 

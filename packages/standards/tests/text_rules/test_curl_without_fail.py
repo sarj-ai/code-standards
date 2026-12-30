@@ -81,6 +81,174 @@ def rule() -> CurlWithoutFail:
     return CurlWithoutFail()
 
 
+@pytest.mark.parametrize(
+    "name", [".github/workflows/get.yml", "repo/.github/workflows/get.yaml", ".github/workflows/Dockerfile.yml"]
+)
+def test_workflow_download_locations(rule: CurlWithoutFail, name: str) -> None:
+    source = """on: push
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          set -euo pipefail
+          curl -sL https://example.test/config.json -o config.json
+          curl -fsSL https://example.test/checked
+          curl --url="http://example.test/$lang/data" && curl https://example.test/next
+      - run: >-
+          curl -s
+          https://example.test/data
+      - run: >
+          curl -s https://example.test/data
+          --fail-with-body
+      - run: curl -s 'https://example.test/unterminated
+      - run: curl https://example.test/data
+"""
+    assert [finding.line for finding in rule.check(Path(name), source)] == [8, 10, 11, 18]
+
+
+def test_workflow_container_and_login_shell(rule: CurlWithoutFail) -> None:
+    source = """jobs:
+  fetch:
+    runs-on: ${{ matrix.os }}
+    container: example.test/tools
+    steps:
+      - run: |-
+
+          curl -sS https://example.test/data.json -o data.json
+          curl -sS https://example.test/metadata.json -o metadata.json
+      - shell: bash -l -e {0}
+        run: curl -sS https://example.test/config
+"""
+    path = Path(".github/workflows/get.yml")
+    assert [finding.line for finding in rule.check(path, source)] == [8, 9, 11]
+    assert rule.check(path, source.replace("-sS", "-fsS")) == []
+
+
+def test_workflow_alias_is_local_to_the_step(rule: CurlWithoutFail, subtests: pytest.Subtests) -> None:
+    path = Path(".github/workflows/get.yml")
+    for definition in ("alias", "builtin alias", "command alias", "command -- alias", "command -p alias"):
+        with subtests.test(definition=definition):
+            source = f"""jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          shopt -s expand_aliases
+          {definition} curl='curl --fail'
+          curl -sS https://example.test/data
+      - run: |
+          {definition} fetch='curl --fail'
+          echo {definition} curl='curl --fail'
+          curl -sS https://example.test/data
+"""
+            assert [finding.line for finding in rule.check(path, source)] == [12]
+
+
+def test_skips_workflow_aliases_with_dynamic_arguments(rule: CurlWithoutFail) -> None:
+    source = """jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          shopt -s expand_aliases
+          flags=--fail
+          alias 'curl'="curl $flags"
+          curl -sS https://example.test/data
+      - run: |
+          shopt -s expand_aliases
+          tool=curl
+          alias "$tool=curl --fail"
+          curl -sS https://example.test/data
+"""
+    assert rule.check(Path(".github/workflows/get.yml"), source) == []
+
+
+@pytest.mark.parametrize("invalid", ["run: [invalid", "run: [curl]", "run: one\n        run: two"])
+def test_skips_malformed_workflows(rule: CurlWithoutFail, invalid: str) -> None:
+    source = f"""jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl https://example.test/data
+      - {invalid}
+"""
+    assert rule.check(Path(".github/workflows/get.yml"), source) == []
+
+
+def test_workflow_shell_selection(rule: CurlWithoutFail) -> None:
+    source = """defaults:
+  run:
+    shell: pwsh
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - run: curl https://example.test/data
+      - shell: bash --noprofile --norc -eo pipefail {0}
+        run: curl https://example.test/data
+  mac:
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: sh
+    steps:
+      - run: curl https://example.test/data
+      - shell: python
+        run: curl https://example.test/data
+      - shell: ${{ inputs.shell }}
+        run: curl https://example.test/data
+      - shell: bash -c 'echo {0}'
+        run: curl https://example.test/data
+"""
+    assert [finding.line for finding in rule.check(Path(".github/workflows/get.yml"), source)] == [10, 17]
+
+
+@pytest.mark.parametrize("runner", ["windows-latest", "self-hosted", "${{ matrix.os }}"])
+def test_skips_unknown_or_non_shell_workflow_defaults(rule: CurlWithoutFail, runner: str) -> None:
+    source = f"""jobs:
+  fetch:
+    runs-on: {runner}
+    steps:
+      - run: curl https://example.test/data
+      - shell: bash
+        run: curl https://example.test/data
+"""
+    assert [finding.line for finding in rule.check(Path(".github/workflows/get.yml"), source)] == [7]
+
+
+def test_skips_workflow_data_and_checked_or_uncertain_calls(rule: CurlWithoutFail) -> None:
+    source = """jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: example/action@v1
+        with:
+          run: curl https://example.test/data
+      - run: |
+          # curl https://example.test/data
+          echo 'curl https://example.test/data'
+          cat <<'EOF'
+          curl https://example.test/data
+          EOF
+          curl --write-out '%{http_code}' https://example.test/data
+          curl --proxy http://example.test/proxy file:///tmp/data
+          curl "$FLAGS" https://example.test/data
+          curl -s "$url"
+      - run: curl '${{ inputs.flags }}' https://example.test/data
+      - run: |
+          curl() { echo "$1"; }
+          curl https://example.test/data
+"""
+    assert rule.check(Path(".github/workflows/get.yml"), source) == []
+
+
+@pytest.mark.parametrize("name", ["ci.yml", ".github/workflows/sub/get.yml", ".github/workflows/get.json"])
+def test_skips_workflows_outside_scope(rule: CurlWithoutFail, name: str) -> None:
+    source = "jobs:\n  fetch:\n    runs-on: ubuntu-latest\n    steps:\n      - run: curl https://example.test/data\n"
+    assert rule.check(Path(name), source) == []
+
+
 @pytest.mark.parametrize("name", ["Dockerfile", "build/Dockerfile.dev", "tools.Dockerfile"])
 def test_reports_once_per_unchecked_docker_run(rule: CurlWithoutFail, name: str) -> None:
     source = """FROM example.test/tools
