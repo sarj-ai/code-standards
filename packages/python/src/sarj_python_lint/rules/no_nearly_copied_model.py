@@ -195,7 +195,7 @@ def _comparable_models(context: PythonFileContext) -> list[_Model]:
     return [
         _Model(
             node,
-            tuple(_written(base) for base in node.bases),
+            tuple(_shape_without_recursion(base) for base in node.bases),
             {field.target.id: _written_field(field) for field in fields if isinstance(field.target, ast.Name)},
         )
         for node, fields in candidates
@@ -204,11 +204,10 @@ def _comparable_models(context: PythonFileContext) -> list[_Model]:
 
 def _written_field(field: ast.AnnAssign) -> _Field:
     annotation = parse_annotation(field.annotation) or field.annotation
-    return _Field(_written(annotation), _written(field.value))
+    return _Field(_shape_without_recursion(annotation), _shape_without_recursion(field.value))
 
 
-def _written(node: ast.expr | None) -> str:
-    # ast.dump recurses, so a union of a few thousand members would exceed the recursion limit.
+def _shape_without_recursion(node: ast.expr | None) -> str:
     parts: list[str] = []
     pending: list[object] = [node]
     while pending:
