@@ -25602,6 +25602,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-copied-row-handling": {
+      "sourceSha256": "2e687e6b337bbc890f774258df0b71357758ef7752025607bd07aaec961ac7ad",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/shelf_store.py",
+              "source": "from psycopg.rows import class_row\nfrom psycopg_pool import AsyncConnectionPool\n\nfrom app.shelves import Shelf, ShelfRow, UnknownShelfError\n\n\nclass ShelfStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def rename(self, shelf_id: str, name: str) -> Shelf:\n        async with (\n            self._pool.connection() as conn,\n            conn.cursor(row_factory=class_row(ShelfRow)) as cur,\n        ):\n            await cur.execute(\n                t\"UPDATE shelf SET name = {name} WHERE id = {shelf_id} RETURNING id, name, status\"\n            )\n            if (row := await cur.fetchone()) is None:\n                raise UnknownShelfError(shelf_id)\n            return row.to_shelf()\n\n    async def set_status(self, shelf_id: str, status: str) -> Shelf:\n        async with (\n            self._pool.connection() as conn,\n            conn.cursor(row_factory=class_row(ShelfRow)) as cur,\n        ):\n            await cur.execute(\n                t\"UPDATE shelf SET status = {status} WHERE id = {shelf_id} RETURNING id, name, status\"\n            )\n            if (row := await cur.fetchone()) is None:\n                raise UnknownShelfError(shelf_id)\n            return row.to_shelf()\n\n    async def set_capacity(self, shelf_id: str, units: int) -> Shelf:\n        async with (\n            self._pool.connection() as conn,\n            conn.cursor(row_factory=class_row(ShelfRow)) as cur,\n        ):\n            await cur.execute(\n                t\"UPDATE shelf SET capacity = {units} WHERE id = {shelf_id} RETURNING id, name, status\"\n            )\n            if (row := await cur.fetchone()) is None:\n                raise UnknownShelfError(shelf_id)\n            return row.to_shelf()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shelf_store.py",
+          "id": "copied-update",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three updates each repeat the missing-row check and the conversion"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/shelf_store.py",
+              "source": "from string.templatelib import Template\n\nfrom psycopg.rows import class_row\nfrom psycopg_pool import AsyncConnectionPool\n\nfrom app.shelves import Shelf, ShelfRow, UnknownShelfError\n\n\nclass ShelfStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def rename(self, shelf_id: str, name: str) -> Shelf:\n        return await self._update(shelf_id, t\"name = {name}\")\n\n    async def set_status(self, shelf_id: str, status: str) -> Shelf:\n        return await self._update(shelf_id, t\"status = {status}\")\n\n    async def set_capacity(self, shelf_id: str, units: int) -> Shelf:\n        return await self._update(shelf_id, t\"capacity = {units}\")\n\n    async def _update(self, shelf_id: str, change: Template) -> Shelf:\n        async with (\n            self._pool.connection() as conn,\n            conn.cursor(row_factory=class_row(ShelfRow)) as cur,\n        ):\n            await cur.execute(\n                t\"UPDATE shelf SET {change:q} WHERE id = {shelf_id} RETURNING id, name, status\"\n            )\n            if (row := await cur.fetchone()) is None:\n                raise UnknownShelfError(shelf_id)\n            return row.to_shelf()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shelf_store.py",
+          "id": "shared-update",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One method runs the update and the others pass what changes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-copied-time-condition": {
       "sourceSha256": "e10fed509af754359c39cd9a505e1ba478f48bfb9a0d7cfa1266d8bee984cddf",
       "examples": [

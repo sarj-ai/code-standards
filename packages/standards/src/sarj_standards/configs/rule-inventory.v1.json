@@ -155,6 +155,7 @@
 {"code":"SARJ629","family":"python","id":"no-copied-enum-members","source":"packages/python/src/sarj_python_lint/rules/no_copied_enum_members.py","test":"packages/python/tests/rules/test_no_copied_enum_members.py"},
 {"code":"SARJ084","family":"python","id":"no-copied-inherited-docstring","source":"packages/python/src/sarj_python_lint/rules/no_copied_inherited_docstring.py","test":"packages/python/tests/rules/test_no_copied_inherited_docstring.py"},
 {"code":"SARJ836","family":"python","id":"no-copied-route-guard","source":"packages/python/src/sarj_python_lint/rules/no_copied_route_guard.py","test":"packages/python/tests/rules/test_no_copied_route_guard.py"},
+{"code":"SARJ839","family":"python","id":"no-copied-row-handling","source":"packages/python/src/sarj_python_lint/rules/no_copied_row_handling.py","test":"packages/python/tests/rules/test_no_copied_row_handling.py"},
 {"code":"SARJ830","family":"python","id":"no-copied-time-condition","source":"packages/python/src/sarj_python_lint/rules/no_copied_time_condition.py","test":"packages/python/tests/rules/test_no_copied_time_condition.py"},
 {"code":"SARJ838","family":"python","id":"no-copied-validator","source":"packages/python/src/sarj_python_lint/rules/no_copied_validator.py","test":"packages/python/tests/rules/test_no_copied_validator.py"},
 {"code":"SARJ778","family":"python","id":"no-correlated-conditional-arguments","source":"packages/python/src/sarj_python_lint/rules/no_correlated_conditional_arguments.py","test":"packages/python/tests/rules/test_no_correlated_conditional_arguments.py"},
