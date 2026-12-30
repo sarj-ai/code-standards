@@ -727,6 +727,7 @@
       "no-per-call-client",
       "no-placeholder-analytics-id",
       "no-positional-boolean-option",
+      "no-positional-regex-capture",
       "no-positional-tuple-return",
       "no-production-browser-source-maps",
       "no-quadratic-lookup-in-loop",

@@ -51,13 +51,13 @@ export async function ruleIntroductions(
         if (!result.has(source.id)) result.set(source.id, null);
         continue;
       }
-      const match = /^([a-f0-9]{40}) (\d+)$/u.exec(first);
-      const commit = match?.at(1);
-      const timestamp = match?.at(2);
-      if (commit === undefined || timestamp === undefined) throw new Error(`Invalid introduction history for ${source.id}.`);
+      const match = /^(?<commit>[a-f0-9]{40}) (?<timestamp>\d+)$/u.exec(first);
+      const { commit, timestamp } = match?.groups ?? {};
+      const epochSeconds = Number(timestamp);
+      if (!commit || Number.isNaN(epochSeconds)) throw new Error(`Invalid introduction history for ${source.id}.`);
       const candidate = {
         commit,
-        introducedAt: new Date(Number(timestamp) * 1000).toISOString(),
+        introducedAt: new Date(epochSeconds * 1000).toISOString(),
       };
       const previous = result.get(source.id);
       if (!previous || candidate.introducedAt < previous.introducedAt ||

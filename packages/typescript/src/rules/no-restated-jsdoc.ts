@@ -112,7 +112,8 @@ function parseJsDoc(value: string): { description: string; tags: JsDocTag[] } {
   for (const line of lines) {
     const match = /^\s*@(\w[\w-]*)\s*(.*)$/.exec(line);
     if (match) {
-      current = { name: (match[1] ?? "").toLowerCase(), text: match[2] ?? "" };
+      const [, rawName = "", rawText = ""] = match;
+      current = { name: rawName.toLowerCase(), text: rawText };
       tags.push(current);
     } else if (current !== null) {
       current.text += ` ${line.trim()}`;
@@ -262,10 +263,10 @@ function repeatsDeclaration({ describedText, paramTags, returnTags }: JsDocClaim
   for (const tag of paramTags) {
     const match = PARAM_TAG_RE.exec(tag.text.replace(TYPE_PREFIX_RE, ""));
     if (match === null) return false;
-    const path = match[1] ?? "";
+    const [, path = "", description = ""] = match;
     if (!paramSet.has(path.split(".")[0] ?? "")) return false;
     const leaf = splitIdentifier(path.split(".").pop() ?? "");
-    if (!covered(match[2] ?? "", new Set([...leaf, ...nameTokens]))) return false;
+    if (!covered(description, new Set([...leaf, ...nameTokens]))) return false;
     for (const part of leaf) known.add(part);
   }
   return returnTags.every((tag) => covered(tag.text.replace(TYPE_PREFIX_RE, ""), known));

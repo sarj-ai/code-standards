@@ -282,9 +282,7 @@ function indexFileDeclarations(
 ): boolean {
   let recorded = false;
   if (file.text.includes("interface") || file.text.includes("type")) {
-    for (const match of file.text.matchAll(TYPE_OR_INTERFACE_NAME)) {
-      const kind = match[1];
-      const name = match[2];
+    for (const [, kind, name] of file.text.matchAll(TYPE_OR_INTERFACE_NAME)) {
       if (kind !== undefined && name !== undefined) {
         recordNamedPath(pathsByKindName, { key: `${kind}:${name}`, path: file.path });
         recorded = true;

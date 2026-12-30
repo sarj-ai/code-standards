@@ -5782,6 +5782,14 @@
       "outcome": "Start at warning. Suggest naming a defaulted flag at its direct call site. Fix only a private helper with an explicit return, simple arguments and no other defaults. A setter that also branches on the assigned value can warn. Required flags, methods and indirect calls remain outside the check."
     },
     {
+      "task": "rule-audit/typescript/no-positional-regex-capture",
+      "family": "typescript",
+      "ruleId": "no-positional-regex-capture",
+      "state": "pending",
+      "evidence": "Across four internal repositories and six open source projects, 45 authored findings read multiple capture groups by number. Consumers had 15, this repository had 10 and open source had 20. A random sample of 30 had no false positives. Six bundled JavaScript findings and three unparseable fixtures were counted separately.",
+      "outcome": "Start at warning. Report once per match binding with multiple distinct positive capture indices. Require local evidence of a string receiver for match and matchAll. Leave group naming to the caller because it depends on what the pattern parses."
+    },
+    {
       "task": "rule-audit/typescript/no-positional-tuple-return",
       "family": "typescript",
       "ruleId": "no-positional-tuple-return",

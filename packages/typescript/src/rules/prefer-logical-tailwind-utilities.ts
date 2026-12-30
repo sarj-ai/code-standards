@@ -178,9 +178,10 @@ function comparesToSide(test: Node): boolean {
 
 function arbitraryPropReplacement(base: string, checkInsets: boolean): string | undefined {
   const match = ARBITRARY_PHYSICAL_PROP_RE.exec(base);
-  if (match === null || match[1] === undefined || match[2] === undefined) return undefined;
-  const prop = match[1].toLowerCase();
-  const value = match[2];
+  if (match === null) return undefined;
+  const [, rawProp, value] = match;
+  if (rawProp === undefined || value === undefined) return undefined;
+  const prop = rawProp.toLowerCase();
   if (Object.hasOwn(ARBITRARY_PROP_LOGICAL, prop)) {
     const logicalProp = ARBITRARY_PROP_LOGICAL[prop];
     return logicalProp === undefined ? undefined : `[${logicalProp}:${value}]`;

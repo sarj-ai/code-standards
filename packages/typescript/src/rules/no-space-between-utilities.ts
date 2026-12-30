@@ -23,8 +23,7 @@ function replacementForSpace(tokens: readonly string[], token: string): string |
   const base = tailwindBase(token);
   const match = SPACE_UTILITY_RE.exec(base);
   if (match === null) return null;
-  const axis = match[1];
-  const scale = match[2];
+  const [, axis, scale] = match;
   if (axis === undefined || scale === undefined) return null;
   const hasLayout = tokens.some((entry) => FLEX_OR_GRID_RE.test(tailwindBase(entry)));
   if (hasLayout) return `${variant}gap-${axis}-${scale}`;
