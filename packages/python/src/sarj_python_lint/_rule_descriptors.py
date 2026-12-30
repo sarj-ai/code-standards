@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-copied-record-expression"),
+        module="sarj_python_lint.rules.no_copied_record_expression",
+        class_name="NoCopiedRecordExpression",
+        code="SARJ844",
+        description="Work out a value from two fields of a class once, on that class.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-repeated-call-arguments"),
         module="sarj_python_lint.rules.no_repeated_call_arguments",
         class_name="NoRepeatedCallArguments",

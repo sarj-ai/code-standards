@@ -92,6 +92,7 @@
       "no-copied-enum-members",
       "no-copied-guarded-try",
       "no-copied-inherited-docstring",
+      "no-copied-record-expression",
       "no-copied-route-guard",
       "no-copied-row-handling",
       "no-copied-time-condition",
@@ -1411,7 +1412,8 @@
       "SARJ840",
       "SARJ841",
       "SARJ842",
-      "SARJ843"
+      "SARJ843",
+      "SARJ844"
     ],
     "sql": [
       "SARJ101",

@@ -1963,7 +1963,7 @@ def _selector_for_diagnostic(item: Diagnostic) -> RuleSelector | None:
     engine = _engine_for_diagnostic(item)
     if engine is None:
         return None
-    identity = item.rule_id or item.code
+    identity = item.rule_name
     if engine is RuleEngine.OXLINT and identity.startswith("@sarj/"):
         identity = identity.removeprefix("@sarj/")
     try:

@@ -295,7 +295,7 @@ def _edits_unreported_finding(
 
 
 def _rule(finding: Diagnostic) -> str:
-    return finding.rule_id or finding.code
+    return finding.rule_name
 
 
 def _by_fingerprint(findings: Sequence[Diagnostic]) -> Mapping[str | None, list[Diagnostic]]:

@@ -573,7 +573,7 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
 def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
     if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:
         yield from _legacy_line_reference_fingerprints(diagnostic)
-    rule = f"{diagnostic.source}:{diagnostic.rule_id or diagnostic.code}"
+    rule = f"{diagnostic.source}:{diagnostic.rule_name}"
     if rule in _PEER_LISTS:
         yield diagnostic_fingerprint(diagnostic, anchor=diagnostic.message)
     if (former := _FORMER_MESSAGES.get(rule)) is not None:

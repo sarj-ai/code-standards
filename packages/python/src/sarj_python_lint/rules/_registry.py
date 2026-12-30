@@ -321,6 +321,7 @@ from sarj_python_lint.rules.no_constant_route_dependency import NoConstantRouteD
 from sarj_python_lint.rules.no_contradictory_type_guard import NoContradictoryTypeGuard
 from sarj_python_lint.rules.no_copied_column_list import NoCopiedColumnList
 from sarj_python_lint.rules.no_copied_guarded_try import NoCopiedGuardedTry
+from sarj_python_lint.rules.no_copied_record_expression import NoCopiedRecordExpression
 from sarj_python_lint.rules.no_copied_route_guard import NoCopiedRouteGuard
 from sarj_python_lint.rules.no_copied_row_handling import NoCopiedRowHandling
 from sarj_python_lint.rules.no_copied_time_condition import NoCopiedTimeCondition
@@ -516,6 +517,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoCopiedRecordExpression.id: NoCopiedRecordExpression,
         NoRepeatedCallArguments.id: NoRepeatedCallArguments,
         NoConstantRouteDependency.id: NoConstantRouteDependency,
         NoCopiedGuardedTry.id: NoCopiedGuardedTry,
