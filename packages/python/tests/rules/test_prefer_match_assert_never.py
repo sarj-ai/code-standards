@@ -1270,9 +1270,8 @@ def answer(outcome: Saved | Failure) -> str | bool:
 """
 
 
-@pytest.mark.parametrize(
-    ("arms", "members"),
-    [
+def test_warns_when_a_bare_class_arm_answers_for_unnamed_enum_members(subtests: pytest.Subtests) -> None:
+    for arms, members in [
         (
             'case Failure(error=Refusal.TAKEN):\n    return "taken"\ncase Failure():\n    return "missing"',
             "`Refusal.CHANGED`, `Refusal.MISSING`",
@@ -1295,15 +1294,14 @@ case Failure() as failure:
             'case Failure(error=Refusal.TAKEN):\n    return True\ncase Failure():\n    return "missing"',
             "`Refusal.CHANGED`, `Refusal.MISSING`",
         ),
-    ],
-)
-def test_warns_when_a_bare_class_arm_answers_for_unnamed_enum_members(arms: str, members: str) -> None:
-    [finding] = _check(_answer(arms))
+    ]:
+        with subtests.test(members=members, arms=arms):
+            [finding] = _check(_answer(arms))
 
-    assert finding.severity.value == "warning"
-    assert finding.message == (
-        f"`Failure()` arm also covers {members}, which no arm names. Bind `error` and match its members."
-    )
+            assert finding.severity.value == "warning"
+            assert finding.message == (
+                f"`Failure()` arm also covers {members}, which no arm names. Bind `error` and match its members."
+            )
 
 
 def test_class_arm_default_lists_four_members_of_an_imported_enum(tmp_path: Path) -> None:
@@ -1335,9 +1333,8 @@ def test_class_arm_default_lists_four_members_of_an_imported_enum(tmp_path: Path
 _TAKEN_ARM = 'case Failure(error=Refusal.TAKEN):\n    return "taken"\n'
 
 
-@pytest.mark.parametrize(
-    "arms",
-    [
+def test_allows_class_arms_that_keep_the_enum_members_apart(subtests: pytest.Subtests) -> None:
+    for arms in [
         _TAKEN_ARM
         + 'case Failure(error=Refusal.CHANGED | Refusal.MISSING):\n    return "gone"\ncase Failure():\n    return "?"',
         _TAKEN_ARM + "case Failure(error=error):\n    return describe(error)",
@@ -1352,10 +1349,9 @@ _TAKEN_ARM = 'case Failure(error=Refusal.TAKEN):\n    return "taken"\n'
         'case Failure(error=Unknown.TAKEN):\n    return "taken"\ncase Failure():\n    return "missing"',
         'case Failure(Refusal.TAKEN):\n    return "taken"\ncase Failure():\n    return "missing"',
         'case Failure():\n    return "missing"',
-    ],
-)
-def test_allows_class_arms_that_keep_the_enum_members_apart(arms: str) -> None:
-    assert _check(_answer(arms)) == []
+    ]:
+        with subtests.test(arms=arms):
+            assert _check(_answer(arms)) == []
 
 
 def test_class_arm_default_skips_an_open_enum() -> None:

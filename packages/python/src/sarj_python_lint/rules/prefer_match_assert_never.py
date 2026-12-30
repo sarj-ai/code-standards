@@ -69,18 +69,15 @@ class _EnumChain:
     branches: tuple[ast.If, ...]
 
 
+class _ClassArm(NamedTuple):
+    pattern: ast.MatchClass
+    case: ast.match_case
+
+
 class _ClassArmEnum(NamedTuple):
     attribute: str
     coverage: _EnumCoverage
-    bodies: tuple[Sequence[ast.stmt], ...]
-
-    def joined(self, other: _ClassArmEnum) -> _ClassArmEnum:
-        if (self.attribute, self.coverage.domain) != (other.attribute, other.coverage.domain):
-            return self
-        covered = self.coverage.covered | other.coverage.covered
-        return _ClassArmEnum(
-            self.attribute, _EnumCoverage(self.coverage.domain, covered), (*self.bodies, *other.bodies)
-        )
+    returns_bool: bool
 
 
 class _Binding(NamedTuple):
@@ -835,27 +832,48 @@ def _union_defaulting_error(
 def _class_arm_default_warnings(
     node: ast.Match, context: PythonFileContext, lookup: _EnumLookup, code: str
 ) -> Iterator[Diagnostic]:
-    named: dict[str, _ClassArmEnum] = {}
-    for case in node.cases:
-        if case.guard is not None:
+    arms = [
+        _ClassArm(pattern, case)
+        for case in node.cases
+        if case.guard is None
+        for pattern in _pattern_alternatives(case.pattern)
+        if isinstance(pattern, ast.MatchClass)
+    ]
+    for index, (pattern, case) in enumerate(arms):
+        if pattern.patterns or pattern.kwd_patterns:
             continue
-        for pattern in _pattern_alternatives(case.pattern):
-            if not isinstance(pattern, ast.MatchClass) or pattern.patterns:
-                continue
-            owner = ast.unparse(pattern.cls)
-            if (arm := named.get(owner)) is not None and not pattern.kwd_patterns:
-                missing = arm.coverage.domain.members - arm.coverage.covered
-                predicate = _is_bool_return_body(case.body) and all(_is_bool_return_body(body) for body in arm.bodies)
-                if (
-                    missing
-                    and not predicate
-                    and not _reads_match_value(case, node.subject)
-                    and rejecting_body(case.body, node, context) is False
-                ):
-                    yield _class_arm_default_diagnostic(pattern, context, arm, missing, code)
-                del named[owner]
-            elif (found := _class_arm_enum(pattern, case.body, lookup)) is not None:
-                named[owner] = found if arm is None else arm.joined(found)
+        named = _enum_named_by_arms(pattern.cls, arms[:index], lookup)
+        if named is not None and _answers_for_unnamed_members(case, named, node, context):
+            yield _class_arm_default_diagnostic(pattern, context, named, code)
+
+
+def _enum_named_by_arms(owner: ast.expr, arms: Sequence[_ClassArm], lookup: _EnumLookup) -> _ClassArmEnum | None:
+    found = [
+        named
+        for pattern, case in arms
+        if ast.dump(pattern.cls) == ast.dump(owner)
+        and (named := _class_arm_enum(pattern, case.body, lookup)) is not None
+    ]
+    if not found:
+        return None
+    attribute, (domain, _), _ = found[0]
+    covered = [arm.coverage.covered for arm in found if arm.attribute == attribute and arm.coverage.domain == domain]
+    return _ClassArmEnum(
+        attribute,
+        _EnumCoverage(domain, frozenset().union(*covered)),
+        returns_bool=all(arm.returns_bool for arm in found),
+    )
+
+
+def _answers_for_unnamed_members(
+    case: ast.match_case, named: _ClassArmEnum, node: ast.Match, context: PythonFileContext
+) -> bool:
+    return (
+        named.coverage.covered < named.coverage.domain.members
+        and not (named.returns_bool and _is_bool_return_body(case.body))
+        and not _reads_match_value(case, node.subject)
+        and rejecting_body(case.body, node, context) is False
+    )
 
 
 def _pattern_alternatives(pattern: ast.pattern) -> Iterator[ast.pattern]:
@@ -871,9 +889,11 @@ def _pattern_alternatives(pattern: ast.pattern) -> Iterator[ast.pattern]:
 
 def _class_arm_enum(pattern: ast.MatchClass, body: Sequence[ast.stmt], lookup: _EnumLookup) -> _ClassArmEnum | None:
     match pattern:
-        case ast.MatchClass(kwd_attrs=[attribute], kwd_patterns=[value]):
+        case ast.MatchClass(patterns=[], kwd_attrs=[attribute], kwd_patterns=[value]):
             coverage = _enum_member_set(_pattern_values(value), lookup)
-            return _ClassArmEnum(attribute, coverage, (body,)) if coverage is not None else None
+            if coverage is None:
+                return None
+            return _ClassArmEnum(attribute, coverage, returns_bool=_is_bool_return_body(body))
         case _:
             return None
 
@@ -892,10 +912,10 @@ def _reads_match_value(case: ast.match_case, subject: ast.expr) -> bool:
 
 
 def _class_arm_default_diagnostic(
-    pattern: ast.MatchClass, context: PythonFileContext, arm: _ClassArmEnum, missing: frozenset[str], code: str
+    pattern: ast.MatchClass, context: PythonFileContext, arm: _ClassArmEnum, code: str
 ) -> Diagnostic:
     enum_name = arm.coverage.domain.declaration.name
-    listed = sorted(missing)
+    listed = sorted(arm.coverage.domain.members - arm.coverage.covered)
     members = ", ".join(f"`{enum_name}.{member}`" for member in listed[:_MAX_LISTED_MEMBERS])
     if len(listed) > _MAX_LISTED_MEMBERS:
         members += f" and {len(listed) - _MAX_LISTED_MEMBERS} more"
