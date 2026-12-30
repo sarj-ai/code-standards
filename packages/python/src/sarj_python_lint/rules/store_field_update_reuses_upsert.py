@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, scope_bound_names
-from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._ast_names import root_name, terminal_name
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 from sarj_python_lint.rules._sql import is_store_module, template_parameters
 from sarj_python_lint.rules._store_sql import (
@@ -62,7 +62,7 @@ _BRANCH_STATEMENTS = (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Collection, Iterator, Mapping, Set as AbstractSet
 
     from sqlglot import exp
 
@@ -337,25 +337,25 @@ def _insert_only_upserts(
 
 
 def _only_inserted_table(
-    reached: set[Function], by_method: Mapping[Function, list[StoreQuery]], context: PythonFileContext
+    reached: Collection[Function], by_method: Mapping[Function, list[StoreQuery]], context: PythonFileContext
 ) -> str | None:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
 
     queries = sorted(
         (query for method in reached for query in by_method.get(method, ())), key=lambda query: query.execution.lineno
     )
-    executions = {query.execution for query in queries}
-    if any(_may_write_elsewhere(method, executions, reached, context) for method in reached):
+    accounted = _AccountedCalls(
+        frozenset(query.execution for query in queries), frozenset(method.name for method in reached), context
+    )
+    if any(_may_write_elsewhere(method, accounted) for method in reached):
         return None
     tables: list[str] = []
-    for query in queries:
-        statement = query.statement
+    for statement in (query.statement for query in queries):
         if not isinstance(statement, exp.Query | exp.Insert) or statement.find(
             exp.Update, exp.Delete, exp.Merge, exp.OnConflict
         ):
             return None
-        insert = statement.find(exp.Insert)
-        if insert is None:
+        if (insert := statement.find(exp.Insert)) is None:
             continue
         relation = sql_child(insert, "this")
         key = relation_key(sql_child(relation, "this") if isinstance(relation, exp.Schema) else relation)
@@ -365,48 +365,41 @@ def _only_inserted_table(
     return tables[0] if tables else None
 
 
-def _may_write_elsewhere(
-    method: Function, executions: set[ast.Call], reached: set[Function], context: PythonFileContext
-) -> bool:
-    helpers = {helper.name for helper in reached}
-    handles = {
-        argument.arg
-        for argument in (*method.args.posonlyargs, *method.args.args, *method.args.kwonlyargs)
-        if argument.annotation is not None and _names_handle(argument.annotation)
-    }
-    for node in own_nodes(method):
-        match node:
-            case ast.Try(handlers=[_, *_]) | ast.TryStar(handlers=[_, *_]):
-                return True
-            case ast.withitem(optional_vars=ast.Name(id=name)):
-                handles.add(name)
-            case _:
-                continue
-    for call in (node for node in own_nodes(method) if isinstance(node, ast.Call)):
+@dataclass(frozen=True, slots=True)
+class _AccountedCalls:
+    executions: frozenset[ast.Call]
+    helpers: frozenset[str]
+    context: PythonFileContext
+
+    def includes(self, call: ast.Call, handles: AbstractSet[str]) -> bool:
         match call.func:
             case ast.Attribute(value=ast.Name(id="self"), attr=name):
-                if name not in helpers:
-                    return True
-                continue
-            case ast.Attribute(attr=name) if name in _EXECUTIONS and call not in executions:
-                return True
+                return name in self.helpers
+            case ast.Attribute(attr=name) if name in _EXECUTIONS:
+                return call in self.executions
             case _:
-                pass
-        if context.imports.resolved_qualified_name(call.func) == "contextlib.suppress" or any(
-            _root_name(argument) in handles for argument in (*call.args, *(item.value for item in call.keywords))
-        ):
-            return True
-    return False
+                arguments = (*call.args, *(item.value for item in call.keywords))
+                return self.context.imports.resolved_qualified_name(
+                    call.func
+                ) != "contextlib.suppress" and handles.isdisjoint(map(root_name, arguments))
+
+
+def _may_write_elsewhere(method: Function, accounted: _AccountedCalls) -> bool:
+    nodes = tuple(own_nodes(method))
+    if any(isinstance(node, ast.Try | ast.TryStar) and node.handlers for node in nodes):
+        return True
+    arguments = (*method.args.posonlyargs, *method.args.args, *method.args.kwonlyargs)
+    handles = {argument.arg for argument in arguments if argument.annotation and _names_handle(argument.annotation)}
+    handles.update(
+        node.optional_vars.id
+        for node in nodes
+        if isinstance(node, ast.withitem) and isinstance(node.optional_vars, ast.Name)
+    )
+    return any(isinstance(node, ast.Call) and not accounted.includes(node, handles) for node in nodes)
 
 
 def _names_handle(annotation: ast.expr) -> bool:
     return any(terminal_name(node) in _HANDLE_TYPES for node in own_nodes(annotation) if isinstance(node, ast.expr))
-
-
-def _root_name(expression: ast.expr) -> str | None:
-    while isinstance(expression, ast.Attribute):
-        expression = expression.value
-    return expression.id if isinstance(expression, ast.Name) else None
 
 
 def _field_setter_fanouts(
