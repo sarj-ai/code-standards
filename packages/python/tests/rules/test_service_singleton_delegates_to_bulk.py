@@ -644,6 +644,63 @@ def test_renamed_context_cannot_drop_the_original_value() -> None:
     assert len(_check(source)) == 1
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "return self.get_many([key], scope=TenantScope(tenant, actor))[0]",
+        "return self.get_many([key], scope=scopes.TenantScope(tenant=tenant, actor=actor))[0]",
+        "return self.get_many([key], scope=(tenant, actor))[0]",
+        "return self.get_many([key], scope=TenantScope(tenant), actor=actor)[0]",
+        "scope = TenantScope(tenant)\nreturn self.get_many([key], scope=scope, actor=actor)[0]",
+        "return self.get_many([UserKey(key)], scope=TenantScope(tenant), actor=actor)[0]",
+        "return self.get_many([key], scope=TenantScope(tenant), actor=Actor(actor))[0]",
+        "return self._read(key, TenantScope(tenant), actor)",
+    ],
+    ids=["record", "qualified-record", "tuple", "one-input", "alias", "wrapped-item", "same-name", "helper"],
+)
+def test_accepts_context_wrapped_in_a_record(body: str) -> None:
+    assert _check(_scoped_service(body)) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "return self.get_many([key], scope=TenantScope(tenant))[0]",
+        "return self.get_many([key], scope=TenantScope('other'), actor=actor)[0]",
+        "return self.get_many([key], scope=TenantScope(actor), actor=tenant)[0]",
+        "return self.get_many([key], scope=tenant_scope(tenant), actor=actor)[0]",
+        "return self.get_many([key], scope=self.build(tenant), actor=actor)[0]",
+        "return self.get_many([key], scope=TenantScope(Tenant(tenant)), actor=actor)[0]",
+        "scope = TenantScope(tenant)\nscope.tenant = 'other'\nreturn self.get_many([key], scope=scope, actor=actor)[0]",
+        "tenant = 'other'\nreturn self.get_many([key], scope=TenantScope(tenant), actor=actor)[0]",
+        "return self.get_many(TenantScope(key), scope=TenantScope(tenant), actor=actor)[0]",
+    ],
+    ids=[
+        "dropped-actor",
+        "literal",
+        "swapped",
+        "function",
+        "method",
+        "nested-record",
+        "changed-record",
+        "rebound-input",
+        "item-without-collection",
+    ],
+)
+def test_rejects_wrapped_context_that_does_not_carry_every_input(body: str) -> None:
+    assert len(_check(_scoped_service(body))) == 1
+
+
+def _scoped_service(body: str) -> str:
+    return (
+        f"class UserService:\n    def get(self, key: str, *, tenant: str, actor: str):\n{indent(body, '        ')}\n"
+        "    def get_many(self, keys: list[str], *, scope: object, actor: str = 'system'):\n"
+        "        return self.backend.fetch_many(keys, scope, actor)\n"
+        "    def _read(self, key, scope, actor):\n"
+        "        return self.get_many([key], scope=scope, actor=actor)[0]\n"
+    )
+
+
 @pytest.mark.parametrize("inherited", [False, True])
 @pytest.mark.parametrize(
     "bulk",
