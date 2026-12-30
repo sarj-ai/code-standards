@@ -317,6 +317,7 @@ from sarj_python_lint.rules.no_check_then_subscript import NoCheckThenSubscript
 from sarj_python_lint.rules.no_collaborator_factory_parameter import NoCollaboratorFactoryParameter
 from sarj_python_lint.rules.no_conflicting_pydantic_alias_validation import NoConflictingPydanticAliasValidation
 from sarj_python_lint.rules.no_contradictory_type_guard import NoContradictoryTypeGuard
+from sarj_python_lint.rules.no_copied_column_list import NoCopiedColumnList
 from sarj_python_lint.rules.no_copied_time_condition import NoCopiedTimeCondition
 from sarj_python_lint.rules.no_create_verb_in_post_path import NoCreateVerbInPostPath
 from sarj_python_lint.rules.no_custom_control_flow_exception import NoCustomControlFlowException
@@ -505,6 +506,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         PreferExistingFactory.id: PreferExistingFactory,
+        NoCopiedColumnList.id: NoCopiedColumnList,
         NoCopiedTimeCondition.id: NoCopiedTimeCondition,
         NoRaiseInResultFunction.id: NoRaiseInResultFunction,
         NoEmptyUpdateModel.id: NoEmptyUpdateModel,

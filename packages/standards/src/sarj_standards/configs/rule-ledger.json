@@ -87,6 +87,7 @@
       "no-conflicting-pydantic-alias-validation",
       "no-conftest-test-module-import",
       "no-contradictory-type-guard",
+      "no-copied-column-list",
       "no-copied-enum-members",
       "no-copied-inherited-docstring",
       "no-copied-time-condition",
@@ -1382,7 +1383,8 @@
       "SARJ828",
       "SARJ829",
       "SARJ830",
-      "SARJ832"
+      "SARJ832",
+      "SARJ833"
     ],
     "sql": [
       "SARJ101",
