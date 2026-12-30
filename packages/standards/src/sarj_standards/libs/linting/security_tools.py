@@ -28,18 +28,21 @@ YAML_ONLY_CHECKS: Final = frozenset({"CKV_K8S_19", "CKV_K8S_25", "CKV_K8S_26", "
 CHECKOV_ERROR_CHECKS: Final = YAML_ONLY_CHECKS | frozenset(
     {"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_27", "CKV_K8S_39", "CKV_K8S_42", "CKV_K8S_49"}
 )
+LINUX_CONTAINER_CHECKS: Final = frozenset({"CKV_K8S_20", "CKV_K8S_37"})
 _CHECKOV_HELP: Final = MappingProxyType(
     {
         "CKV_K8S_155": "Remove create, update, and patch access on admission webhook configurations, or restrict it to a dedicated cluster operator with a documented skip.",
         "CKV_K8S_156": "Remove certificatesigningrequests/approval or signers approve access so workloads cannot mint arbitrary client certificates.",
         "CKV_K8S_158": "Remove the escalate verb on roles and clusterroles and grant only the specific permissions the workload needs.",
         "CKV_K8S_19": "Remove hostNetwork or set it to false and route traffic through pod networking and a Service.",
+        "CKV_K8S_20": "Set securityContext.allowPrivilegeEscalation to false on every Linux container, including init containers.",
         "CKV_K8S_25": "Drop ALL capabilities and add back only NET_BIND_SERVICE if the container needs a low port.",
         "CKV_K8S_26": "Remove hostPort and route traffic to the pod through a Service.",
+        "CKV_K8S_37": "Set securityContext.capabilities.drop to [ALL] on every Linux container, including init containers.",
         "CKV_K8S_42": "Bind the role to a dedicated ServiceAccount and assign it to the pods that need it.",
     }
 )
-_POD_HARDENING_CHECKS: Final = frozenset({"CKV_K8S_20", "CKV_K8S_30", "CKV_K8S_31", "CKV_K8S_37"})
+_POD_HARDENING_CHECKS: Final = LINUX_CONTAINER_CHECKS | {"CKV_K8S_30", "CKV_K8S_31"}
 _COMPLETE_POD_CHECKS: Final = _POD_HARDENING_CHECKS | {"CKV_K8S_10", "CKV_K8S_12", "CKV_K8S_13", "CKV_K8S_43"}
 KUBERNETES_CHECKS: Final = tuple(sorted(CHECKOV_ERROR_CHECKS | _COMPLETE_POD_CHECKS))
 CHECKOV_CHECKS: Final = frozenset((*TERRAFORM_CHECKS, *KUBERNETES_CHECKS))
@@ -434,10 +437,59 @@ def parse_checkov(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
                     deferred_digest=report.check_type == "kubernetes"
                     and finding.check_id == "CKV_K8S_43"
                     and _has_image_placeholder(path, finding.resource),
-                    error=finding.check_id in CHECKOV_ERROR_CHECKS,
+                    error=finding.check_id in CHECKOV_ERROR_CHECKS
+                    or (report.check_type == "kubernetes" and _linux_container_error(finding, path)),
                 )
             )
     return tuple(diagnostics)
+
+
+def _linux_container_error(finding: _CheckovFinding, path: Path) -> bool:
+    if finding.check_id not in LINUX_CONTAINER_CHECKS:
+        return False
+    documents = tuple(_named_resources(path, finding.resource))
+    if len(documents) != 1:
+        return False
+    (document,) = documents
+    api, kind = document.get("apiVersion"), document.get("kind")
+    if not isinstance(api, str) or not isinstance(kind, str) or (api, kind) not in POD_SPEC_PATHS:
+        return False
+    spec = _container_spec(document)
+    return _linux_workload(api, document.get("spec"), spec) and any(
+        _missing_container_protection(container, finding.check_id) for container in _containers(spec)
+    )
+
+
+def _linux_workload(api: str, workload: object, spec: Mapping[object, object]) -> bool:
+    pod_os = spec.get("os")
+    if pod_os is not None and (not is_object_mapping(pod_os) or pod_os.get("name") != "linux"):
+        return False
+    if api == "apps/v1":
+        selector = workload.get("selector") if is_object_mapping(workload) else None
+        return is_object_mapping(selector)
+    if api == "batch/v1":
+        policy = spec.get("restartPolicy")
+        return isinstance(policy, str) and policy in {"Never", "OnFailure"}
+    return True
+
+
+def _missing_container_protection(container: Mapping[object, object], check: str) -> bool:
+    if not isinstance(container.get("image"), str):
+        return False
+    context = container.get("securityContext")
+    if not is_object_mapping(context):
+        return context is None
+    if check == "CKV_K8S_20":
+        value = context.get("allowPrivilegeEscalation")
+        return value is None or value is True
+    capabilities = context.get("capabilities")
+    if not is_object_mapping(capabilities):
+        return capabilities is None
+    dropped = capabilities.get("drop")
+    return dropped is None or (
+        is_object_list(dropped)
+        and all(isinstance(name, str) and name != "ALL" and not _PLACEHOLDER.search(name) for name in dropped)
+    )
 
 
 def _checkov_path(finding: _CheckovFinding, root: Path) -> Path:

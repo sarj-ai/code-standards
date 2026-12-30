@@ -199,6 +199,19 @@ def test_promoted_upstream_catalog_levels_match_every_managed_context(key: str) 
     } == {"error"}
 
 
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_37"])
+def test_linux_container_catalog_distinguishes_terraform_warnings(code: str) -> None:
+    payload = _object(parse_json(ARTIFACT.read_text(encoding="utf-8")))
+    rules = [_object(value) for value in _array(payload["rules"])]
+    selected = next(rule for rule in rules if rule["key"] == f"checkov:{code}")
+
+    assert {
+        (_text(_object(context)["id"]), _text(_object(context)["level"]))
+        for profile in _array(selected["profiles"])
+        for context in _array(_object(profile)["contexts"])
+    } == {("kubernetes", "error"), ("terraform", "warning")}
+
+
 def test_next_barrel_catalog_preserves_both_contexts_and_warning_severity() -> None:
     payload = _object(parse_json(ARTIFACT.read_text(encoding="utf-8")))
     rules = [_object(value) for value in _array(payload["rules"])]

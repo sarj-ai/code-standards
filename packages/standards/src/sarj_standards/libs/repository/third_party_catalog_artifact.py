@@ -592,6 +592,11 @@ def _security_projections() -> _ToolProjection:
         level = "error" if code in security_tools.CHECKOV_ERROR_CHECKS else "warning"
         frameworks = (framework, "terraform") if code in {"CKV_K8S_42", "CKV_K8S_49"} else (framework,)
         contexts = tuple(_Context(id=ContextId(item), label=item.title(), level=level) for item in frameworks)
+        if code in security_tools.LINUX_CONTAINER_CHECKS:
+            contexts = (
+                _Context(id=ContextId("kubernetes"), label="Kubernetes", level="error"),
+                _Context(id=ContextId("terraform"), label="Terraform", level="warning"),
+            )
         rules.append(
             _Rule(
                 key=f"checkov:{code}",
