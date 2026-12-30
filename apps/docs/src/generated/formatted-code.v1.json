@@ -4275,7 +4275,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-kubernetes-image-digest": {
-      "sourceSha256": "229b8f6ce3ae95df6c23e796e368035ed304319c1aa6fdc9fc927c59d609750a",
+      "sourceSha256": "9de955b13122c4eb383295010657aaffda1c93813ae2d51f2e271b3a7e532ae1",
       "examples": [
         {
           "expectedCount": 0,
