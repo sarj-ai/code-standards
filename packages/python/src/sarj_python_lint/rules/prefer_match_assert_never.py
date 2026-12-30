@@ -116,7 +116,7 @@ class PreferMatchAssertNever(ProjectRule):
             "The class-union defaulting check requires an unguarded match whose arms are only class patterns or `case None`, ending in a catch-all, on a parameter, single-binding annotated or attribute-initialized local, or attribute chain rooted in `self` or an annotated parameter. The declared annotation must resolve through unions, Optional, Annotated, and single-binding module aliases, including first-party imported ones, to first-party class or dataclass declarations only.",
             "The class-union defaulting check skips unresolved, third-party, builtin, or parameterised union members, pattern classes outside the union, dispatch naming fewer than two members, variants whose base class has an arm, dispatch nested in a match on the same subject, and variants named by an earlier isinstance check on the subject in the same function.",
             "For a stable parameter, an earlier match in the same function body can rule out variants covered by an unguarded bare class pattern in a leading arm that returns or raises. An earlier arm that can fall through to the later match ends this proof.",
-            "The class-pattern check warns when unguarded arms such as `Failure(error=Refusal.TAKEN)` name some members of a resolved closed enum and a later unguarded `Failure()` arm answers for the rest. It skips an arm that raises, reads the matched value, or completes a boolean predicate, and arms with positional patterns or more than one attribute.",
+            "The class-pattern check warns when unguarded arms such as `Failure(error=Refusal.TAKEN)` name some members of a resolved closed enum and a later unguarded `Failure()` arm answers for the rest. It skips an arm that raises, reads the matched value, completes a boolean predicate, or follows an arm that already matches every instance, and arms with positional patterns or more than one attribute. Members named by any earlier arm count as named, and a field declared as a `Literal` of enum members can hold only those; members listed through a type parameter are not read.",
             "Independently warns on import-proven assert_never calls with a trailing blanket or argument-type ignore; module-wide disables are not analyzed.",
         ),
         examples={
@@ -258,7 +258,7 @@ class PreferMatchAssertNever(ProjectRule):
             if finding is not None:
                 diags.append(finding)
             if isinstance(node, ast.Match):
-                diags.extend(_class_arm_default_warnings(node, context, closed_enum, self.code))
+                diags.extend(_class_arm_default_warnings(node, context, closed_enum, contracts, self.code))
         diags.sort(key=lambda d: (d.line, d.col))
         return diags
 
@@ -830,50 +830,124 @@ def _union_defaulting_error(
 
 
 def _class_arm_default_warnings(
-    node: ast.Match, context: PythonFileContext, lookup: _EnumLookup, code: str
+    node: ast.Match,
+    context: PythonFileContext,
+    lookup: _EnumLookup,
+    contracts: Callable[[], DeclaredContracts],
+    code: str,
 ) -> Iterator[Diagnostic]:
     arms = [
         _ClassArm(pattern, case)
         for case in node.cases
-        if case.guard is None
         for pattern in _pattern_alternatives(case.pattern)
         if isinstance(pattern, ast.MatchClass)
     ]
     for index, (pattern, case) in enumerate(arms):
-        if pattern.patterns or pattern.kwd_patterns:
+        if case.guard is not None or pattern.patterns or pattern.kwd_patterns:
             continue
-        named = _enum_named_by_arms(pattern.cls, arms[:index], lookup)
-        if named is not None and _answers_for_unnamed_members(case, named, node, context):
-            yield _class_arm_default_diagnostic(pattern, context, named, code)
+        earlier = [arm for arm in arms[:index] if ast.dump(arm.pattern.cls) == ast.dump(pattern.cls)]
+        named = _enum_named_by_arms(earlier, lookup)
+        if named is None or not _answers_by_default(case, named, node, context):
+            continue
+        possible = _field_enum_members(pattern.cls, named, contracts())
+        if unnamed := possible - named.coverage.covered:
+            yield _class_arm_default_diagnostic(pattern, context, named, unnamed, code)
 
 
-def _enum_named_by_arms(owner: ast.expr, arms: Sequence[_ClassArm], lookup: _EnumLookup) -> _ClassArmEnum | None:
-    found = [
-        named
-        for pattern, case in arms
-        if ast.dump(pattern.cls) == ast.dump(owner)
-        and (named := _class_arm_enum(pattern, case.body, lookup)) is not None
-    ]
+def _enum_named_by_arms(arms: Sequence[_ClassArm], lookup: _EnumLookup) -> _ClassArmEnum | None:
+    unguarded = [arm for arm in arms if arm.case.guard is None]
+    if any(_matches_every_instance(arm.pattern) for arm in unguarded):
+        return None
+    found = [named for pattern, case in unguarded if (named := _class_arm_enum(pattern, case.body, lookup)) is not None]
     if not found:
         return None
     attribute, (domain, _), _ = found[0]
-    covered = [arm.coverage.covered for arm in found if arm.attribute == attribute and arm.coverage.domain == domain]
     return _ClassArmEnum(
         attribute,
-        _EnumCoverage(domain, frozenset().union(*covered)),
+        _EnumCoverage(domain, frozenset(_members_named_by_arms(arms, attribute, domain, lookup))),
         returns_bool=all(arm.returns_bool for arm in found),
     )
 
 
-def _answers_for_unnamed_members(
+def _members_named_by_arms(
+    arms: Sequence[_ClassArm], attribute: str, domain: _EnumDomain, lookup: _EnumLookup
+) -> Iterator[str]:
+    for arm in arms:
+        for name, pattern in zip(arm.pattern.kwd_attrs, arm.pattern.kwd_patterns, strict=True):
+            if name != attribute:
+                continue
+            for value in _pattern_values(pattern):
+                coverage = _enum_member_set((value,), lookup)
+                if coverage is not None and coverage.domain == domain:
+                    yield from coverage.covered
+
+
+def _matches_every_instance(pattern: ast.MatchClass) -> bool:
+    return not pattern.patterns and all(
+        isinstance(value, ast.MatchAs) and value.pattern is None for value in pattern.kwd_patterns
+    )
+
+
+def _answers_by_default(
     case: ast.match_case, named: _ClassArmEnum, node: ast.Match, context: PythonFileContext
 ) -> bool:
     return (
-        named.coverage.covered < named.coverage.domain.members
-        and not (named.returns_bool and _is_bool_return_body(case.body))
+        not (named.returns_bool and _is_bool_return_body(case.body))
         and not _reads_match_value(case, node.subject)
         and rejecting_body(case.body, node, context) is False
     )
+
+
+def _field_enum_members(owner: ast.expr, named: _ClassArmEnum, contracts: DeclaredContracts) -> frozenset[str]:
+    domain = named.coverage.domain
+    if contracts.unit is None:
+        return domain.members
+    declared = _resolve_field_chain([DeclaredAnnotation(contracts.unit, owner)], [named.attribute], contracts)
+    if len(declared) != 1 or (listed := _literal_enum_members(declared[0], domain, contracts)) is None:
+        return domain.members
+    return listed
+
+
+def _literal_enum_members(
+    declared: DeclaredAnnotation, domain: _EnumDomain, contracts: DeclaredContracts, depth: int = 0
+) -> frozenset[str] | None:
+    unit = declared.unit
+    semantics = contracts.semantics_for(unit)
+    members: set[str] = set()
+    for member in semantics.transparent_members(declared.expression):
+        match member, contracts.alias_value(member, unit):
+            case ast.Constant(value=None), _:
+                continue
+            case ast.Subscript(value=wrapper, slice=item), None if semantics.imports.resolves(
+                wrapper, sources=_TYPING_SOURCES, symbol="Literal"
+            ):
+                listed = _listed_enum_members(item, declared, domain, contracts)
+            case _, DeclaredAnnotation() as alias if depth < _MAX_ALIAS_DEPTH:
+                listed = _literal_enum_members(alias, domain, contracts, depth + 1)
+            case _:
+                return None
+        if listed is None:
+            return None
+        members |= listed
+    return frozenset(members) or None
+
+
+def _listed_enum_members(
+    item: ast.expr, declared: DeclaredAnnotation, domain: _EnumDomain, contracts: DeclaredContracts
+) -> frozenset[str] | None:
+    members: set[str] = set()
+    for element in item.elts if isinstance(item, ast.Tuple) else (item,):
+        match element:
+            case ast.Constant(value=None):
+                pass
+            case ast.Attribute(value=owner, attr=name) if name in domain.members:
+                found = contracts.class_type(owner, declared.unit)
+                if found is None or found.declaration is not domain.declaration:
+                    return None
+                members.add(name)
+            case _:
+                return None
+    return frozenset(members)
 
 
 def _pattern_alternatives(pattern: ast.pattern) -> Iterator[ast.pattern]:
@@ -912,10 +986,10 @@ def _reads_match_value(case: ast.match_case, subject: ast.expr) -> bool:
 
 
 def _class_arm_default_diagnostic(
-    pattern: ast.MatchClass, context: PythonFileContext, arm: _ClassArmEnum, code: str
+    pattern: ast.MatchClass, context: PythonFileContext, arm: _ClassArmEnum, unnamed: frozenset[str], code: str
 ) -> Diagnostic:
     enum_name = arm.coverage.domain.declaration.name
-    listed = sorted(arm.coverage.domain.members - arm.coverage.covered)
+    listed = sorted(unnamed)
     members = ", ".join(f"`{enum_name}.{member}`" for member in listed[:_MAX_LISTED_MEMBERS])
     if len(listed) > _MAX_LISTED_MEMBERS:
         members += f" and {len(listed) - _MAX_LISTED_MEMBERS} more"

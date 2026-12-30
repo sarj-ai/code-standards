@@ -1354,6 +1354,107 @@ def test_allows_class_arms_that_keep_the_enum_members_apart(subtests: pytest.Sub
             assert _check(_answer(arms)) == []
 
 
+_MISSING_ARM = 'case Failure():\n    return "missing"'
+
+
+@pytest.mark.parametrize(
+    "arms",
+    [
+        ('case Failure(error=Refusal.CHANGED) if retrying():\n    return "retry"\n', _TAKEN_ARM),
+        ('case Failure(error=Refusal.CHANGED, attempt=1):\n    return "first"\n', _TAKEN_ARM),
+        (_TAKEN_ARM, 'case Failure(error=Refusal.CHANGED as error) if retrying(error):\n    return "retry"\n'),
+        (
+            'case Failure(error=error) if retrying(error):\n    return "retry"\n',
+            _TAKEN_ARM,
+            'case Failure(error=Refusal.CHANGED):\n    return "changed"\n',
+        ),
+    ],
+    ids=["guard", "second-attribute", "guard-after", "guarded-capture"],
+)
+def test_class_arm_default_lists_only_members_that_no_arm_names(arms: tuple[str, ...]) -> None:
+    [finding] = _check(_answer("".join((*arms, _MISSING_ARM))))
+
+    assert finding.message == (
+        "`Failure()` arm also covers `Refusal.MISSING`, which no arm names. Bind `error` and match its members."
+    )
+
+
+@pytest.mark.parametrize(
+    "arms",
+    [
+        (_TAKEN_ARM, "case Failure(error=error):\n    return describe(error)\n"),
+        (_TAKEN_ARM, "case Failure(error=_):\n    return describe(outcome)\n"),
+        (_TAKEN_ARM, "case Failure() as failure:\n    return describe(failure.error)\n"),
+        (
+            'case Failure(error=Refusal.CHANGED | Refusal.MISSING) if retrying():\n    return "retry"\n',
+            _TAKEN_ARM,
+        ),
+    ],
+    ids=["capture", "wildcard", "whole-instance", "guard-names-the-rest"],
+)
+def test_class_arm_default_skips_an_arm_that_hides_no_unnamed_member(arms: tuple[str, ...]) -> None:
+    assert _check(_answer("".join((*arms, _MISSING_ARM)))) == []
+
+
+def _typed_field(annotation: str, *, before: str = "") -> str:
+    return (
+        _REFUSAL_PREAMBLE.replace(
+            "from enum import StrEnum", "from enum import StrEnum\nfrom typing import Annotated, Literal"
+        )
+        .replace("@dataclass(frozen=True)\nclass Saved", f"{before}\n\n@dataclass(frozen=True)\nclass Saved")
+        .replace("error: Refusal", f"error: {annotation}")
+    )
+
+
+def test_class_arm_default_reads_the_members_a_field_can_hold(subtests: pytest.Subtests) -> None:
+    pair = "Literal[Refusal.TAKEN, Refusal.CHANGED]"
+    arms = _TAKEN_ARM + 'case Failure():\n    return "missing"'
+    for annotation, before in [
+        (pair, ""),
+        (f"{pair} | None", ""),
+        (f'Annotated[{pair}, "why"]', ""),
+        ("Literal[Refusal.TAKEN] | Literal[Refusal.CHANGED]", ""),
+        ("Known", f"type Known = {pair}"),
+        ("Known", f"Known = {pair}"),
+    ]:
+        with subtests.test(annotation=annotation, before=before):
+            [finding] = _check(_answer(arms, preamble=_typed_field(annotation, before=before)))
+
+            assert "also covers `Refusal.CHANGED`, which no arm names" in finding.message
+
+
+def test_class_arm_default_skips_a_field_whose_members_are_all_named(subtests: pytest.Subtests) -> None:
+    arms = (
+        _TAKEN_ARM + 'case Failure(error=Refusal.CHANGED):\n    return "changed"\ncase Failure():\n    return "missing"'
+    )
+    for annotation, count in [
+        ("Literal[Refusal.TAKEN, Refusal.CHANGED]", 0),
+        ("Refusal", 1),
+        ('Literal[Refusal.TAKEN, Refusal.CHANGED, "other"]', 1),
+        ("Literal[Refusal.TAKEN, Refusal.CHANGED] | Refusal", 1),
+        ("Literal[Refusal.TAKEN, Refusal.CHANGED, Refusal.MISSING]", 1),
+    ]:
+        with subtests.test(annotation=annotation):
+            assert len(_check(_answer(arms, preamble=_typed_field(annotation)))) == count
+
+
+def test_class_arm_default_reads_an_imported_field_type(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "answers"\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "refusals.py").write_text(_typed_field("Literal[Refusal.TAKEN, Refusal.CHANGED]"), encoding="utf-8")
+    path = tmp_path / "answers.py"
+    path.write_text(
+        _answer(
+            _TAKEN_ARM + 'case Failure():\n    return "missing"',
+            preamble="from refusals import Failure, Refusal, Saved\n",
+        ),
+        encoding="utf-8",
+    )
+
+    [finding] = analyze([PreferMatchAssertNever.id], [path], jobs=1)
+
+    assert "also covers `Refusal.CHANGED`, which no arm names" in finding.message
+
+
 def test_class_arm_default_skips_an_open_enum() -> None:
     preamble = _REFUSAL_PREAMBLE.replace('"missing"', "missing_code()")
 
