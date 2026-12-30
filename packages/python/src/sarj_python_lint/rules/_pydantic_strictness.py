@@ -428,6 +428,10 @@ def _wire_form_field(call: ast.Call, context: PythonFileContext) -> bool:
             pass
         case _:
             return False
+    return reads_lax_text(annotation, context)
+
+
+def reads_lax_text(annotation: ast.expr, context: PythonFileContext) -> bool:
     return _wire_form(annotation, context, remaining=_MAX_MODEL_DEPTH) is True
 
 
