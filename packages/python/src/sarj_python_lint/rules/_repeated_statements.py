@@ -162,9 +162,9 @@ def _statements(tree: ast.Module) -> Iterator[_Statement]:
 def _statement(node: ast.expr, visit: _Visit) -> _Statement | None:
     if (text := _normalized(node)) is None:
         return None
-    if "{" not in _QUOTED.sub("", text):
-        return _Statement(node, text, visit.scope, inserted="")
-    return _Statement(node, text, visit.scope, visit.inserted) if visit.inserted else None
+    if not visit.inserted and "{" in _QUOTED.sub("", text):
+        return None
+    return _Statement(node, text, visit.scope, visit.inserted if "{" in text else "")
 
 
 def _inside(visit: _Visit) -> Sequence[_Visit]:

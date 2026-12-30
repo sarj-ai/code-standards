@@ -955,6 +955,7 @@ def _two_queries(first: str, second: str) -> str:
 
 _COLUMNS_TEMPLATE = "SELECT {columns} FROM orders WHERE id = %s AND shop_id = %s"
 _SPACED_TEMPLATE = _COLUMNS_TEMPLATE.replace(" FROM", "\n    FROM")
+_QUOTED_TEMPLATE = 'SELECT state, total FROM "{shop}"."orders" WHERE id = %s AND region = %s'
 
 
 @pytest.mark.parametrize(
@@ -993,6 +994,11 @@ def test_warns_when_a_second_function_writes_the_statement_another_way(first: st
             f"SQL({_COLUMNS_TEMPLATE!r}).format(columns=_COLUMNS)",
             f"SQL({_SPACED_TEMPLATE!r}).format(columns=_SUMMARY_COLUMNS)",
             id="format-template-with-other-arguments",
+        ),
+        pytest.param(
+            f"{_QUOTED_TEMPLATE!r}.format(shop=_SHOP)",
+            f"{_QUOTED_TEMPLATE.replace(' FROM', '  FROM')!r}.format(shop=_OTHER_SHOP)",
+            id="quoted-format-field-with-other-arguments",
         ),
         pytest.param(repr(_COLUMNS_TEMPLATE), repr(_SPACED_TEMPLATE), id="template-filled-elsewhere"),
         pytest.param(
