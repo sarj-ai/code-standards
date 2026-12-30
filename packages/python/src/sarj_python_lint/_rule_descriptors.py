@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-copied-validator"),
+        module="sarj_python_lint.rules.no_copied_validator",
+        class_name="NoCopiedValidator",
+        code="SARJ838",
+        description="Import one validator function instead of copying it into another module.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-nearly-copied-model"),
         module="sarj_python_lint.rules.no_nearly_copied_model",
         class_name="NoNearlyCopiedModel",

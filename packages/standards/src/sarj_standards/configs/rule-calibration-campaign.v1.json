@@ -1245,6 +1245,14 @@
       "outcome": "Ship SARJ836 at WARNING without autofix. Compare only checks that are passed to Depends or Security, raise and use an imported name. Stay silent when a name or an attribute of self cannot be traced to an import or a type."
     },
     {
+      "task": "rule-audit/python/no-copied-validator",
+      "family": "python",
+      "ruleId": "no-copied-validator",
+      "state": "pending",
+      "evidence": "On 4,424 Python files of one consumer the rule reports 15 copies of 6 different validators in 13 modules. Five older revisions, the first with 2,583 files, give 1, 2, 5, 11 and 26. That is 30 different places in all; every body was read and each repeats a function of another module. About 21,400 installed third-party files yield none. No crash.",
+      "outcome": "Ship SARJ838 at WARNING without autofix, for validators of at most two statements that use an imported name or a type check. A single builtin or method call is too short to share, and SARJ760 reports longer copies."
+    },
+    {
       "task": "rule-audit/python/no-copied-time-condition",
       "family": "python",
       "ruleId": "no-copied-time-condition",

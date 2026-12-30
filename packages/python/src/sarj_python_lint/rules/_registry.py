@@ -505,10 +505,12 @@ from sarj_python_lint.rules.store_insert_requires_explicit_conflict_policy impor
 from sarj_python_lint.rules.store_method_repeats_entity import StoreMethodRepeatsEntity
 from sarj_python_lint.rules.test_without_explicit_oracle import NoExplicitTestOracle
 from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWitness
+from sarj_python_lint.rules.no_copied_validator import NoCopiedValidator
 
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoCopiedValidator.id: NoCopiedValidator,
         NoNearlyCopiedModel.id: NoNearlyCopiedModel,
         NoCopiedRouteGuard.id: NoCopiedRouteGuard,
         PreferExistingRouter.id: PreferExistingRouter,
