@@ -1354,37 +1354,46 @@ def test_allows_class_arms_that_keep_the_enum_members_apart(subtests: pytest.Sub
             assert _check(_answer(arms)) == []
 
 
-def test_class_arm_default_lists_only_members_that_no_arm_names(subtests: pytest.Subtests) -> None:
-    default = 'case Failure():\n    return "missing"'
-    for arms in [
-        'case Failure(error=Refusal.CHANGED) if retrying():\n    return "retry"\n' + _TAKEN_ARM + default,
-        'case Failure(error=Refusal.CHANGED, attempt=1):\n    return "first"\n' + _TAKEN_ARM + default,
-        _TAKEN_ARM + 'case Failure(error=Refusal.CHANGED as error) if retrying(error):\n    return "retry"\n' + default,
-        'case Failure(error=error) if retrying(error):\n    return "retry"\n'
-        + _TAKEN_ARM
-        + 'case Failure(error=Refusal.CHANGED):\n    return "changed"\n'
-        + default,
-    ]:
-        with subtests.test(arms=arms):
-            [finding] = _check(_answer(arms))
-
-            assert finding.message == (
-                "`Failure()` arm also covers `Refusal.MISSING`, which no arm names. Bind `error` and match its members."
-            )
+_MISSING_ARM = 'case Failure():\n    return "missing"'
 
 
-def test_class_arm_default_skips_an_arm_that_hides_nothing(subtests: pytest.Subtests) -> None:
-    default = 'case Failure():\n    return "missing"'
-    for arms in [
-        _TAKEN_ARM + "case Failure(error=error):\n    return describe(error)\n" + default,
-        _TAKEN_ARM + "case Failure(error=_):\n    return describe(outcome)\n" + default,
-        _TAKEN_ARM + "case Failure() as failure:\n    return describe(failure.error)\n" + default,
-        'case Failure(error=Refusal.CHANGED | Refusal.MISSING) if retrying():\n    return "retry"\n'
-        + _TAKEN_ARM
-        + default,
-    ]:
-        with subtests.test(arms=arms):
-            assert _check(_answer(arms)) == []
+@pytest.mark.parametrize(
+    "arms",
+    [
+        ('case Failure(error=Refusal.CHANGED) if retrying():\n    return "retry"\n', _TAKEN_ARM),
+        ('case Failure(error=Refusal.CHANGED, attempt=1):\n    return "first"\n', _TAKEN_ARM),
+        (_TAKEN_ARM, 'case Failure(error=Refusal.CHANGED as error) if retrying(error):\n    return "retry"\n'),
+        (
+            'case Failure(error=error) if retrying(error):\n    return "retry"\n',
+            _TAKEN_ARM,
+            'case Failure(error=Refusal.CHANGED):\n    return "changed"\n',
+        ),
+    ],
+    ids=["guard", "second-attribute", "guard-after", "guarded-capture"],
+)
+def test_class_arm_default_lists_only_members_that_no_arm_names(arms: tuple[str, ...]) -> None:
+    [finding] = _check(_answer("".join((*arms, _MISSING_ARM))))
+
+    assert finding.message == (
+        "`Failure()` arm also covers `Refusal.MISSING`, which no arm names. Bind `error` and match its members."
+    )
+
+
+@pytest.mark.parametrize(
+    "arms",
+    [
+        (_TAKEN_ARM, "case Failure(error=error):\n    return describe(error)\n"),
+        (_TAKEN_ARM, "case Failure(error=_):\n    return describe(outcome)\n"),
+        (_TAKEN_ARM, "case Failure() as failure:\n    return describe(failure.error)\n"),
+        (
+            'case Failure(error=Refusal.CHANGED | Refusal.MISSING) if retrying():\n    return "retry"\n',
+            _TAKEN_ARM,
+        ),
+    ],
+    ids=["capture", "wildcard", "whole-instance", "guard-names-the-rest"],
+)
+def test_class_arm_default_skips_an_arm_that_hides_no_unnamed_member(arms: tuple[str, ...]) -> None:
+    assert _check(_answer("".join((*arms, _MISSING_ARM)))) == []
 
 
 def _typed_field(annotation: str, *, before: str = "") -> str:

@@ -862,23 +862,24 @@ def _enum_named_by_arms(arms: Sequence[_ClassArm], lookup: _EnumLookup) -> _Clas
     if not found:
         return None
     attribute, (domain, _), _ = found[0]
-    values = [
-        value
-        for arm in arms
-        for name, pattern in zip(arm.pattern.kwd_attrs, arm.pattern.kwd_patterns, strict=True)
-        if name == attribute
-        for value in _pattern_values(pattern)
-    ]
-    covered = [
-        coverage.covered
-        for value in values
-        if (coverage := _enum_member_set((value,), lookup)) is not None and coverage.domain == domain
-    ]
     return _ClassArmEnum(
         attribute,
-        _EnumCoverage(domain, frozenset().union(*covered)),
+        _EnumCoverage(domain, frozenset(_members_named_by_arms(arms, attribute, domain, lookup))),
         returns_bool=all(arm.returns_bool for arm in found),
     )
+
+
+def _members_named_by_arms(
+    arms: Sequence[_ClassArm], attribute: str, domain: _EnumDomain, lookup: _EnumLookup
+) -> Iterator[str]:
+    for arm in arms:
+        for name, pattern in zip(arm.pattern.kwd_attrs, arm.pattern.kwd_patterns, strict=True):
+            if name != attribute:
+                continue
+            for value in _pattern_values(pattern):
+                coverage = _enum_member_set((value,), lookup)
+                if coverage is not None and coverage.domain == domain:
+                    yield from coverage.covered
 
 
 def _matches_every_instance(pattern: ast.MatchClass) -> bool:
