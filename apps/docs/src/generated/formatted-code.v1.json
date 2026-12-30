@@ -13949,7 +13949,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-server-data-in-handler": {
-      "sourceSha256": "f3da9967d10a76802083aa01dc5ff5496b628170f0e7681e78ab48b478f74b2a",
+      "sourceSha256": "af9557417051f70583b7cc6f659224aa22ebb922005cbfc558739714daad3907",
       "examples": [
         {
           "expectedCount": 1,
@@ -13979,7 +13979,7 @@
             },
             {
               "path": "src/use-review.ts",
-              "source": "\"use client\";\nimport { QueryClient, queryOptions, useQuery } from \"@tanstack/react-query\";\nimport { useState } from \"react\";\n\nimport { getApproval } from \"./approval-actions\";\n\nexport function useReview(required: boolean) {\n  const [client] = useState(() => new QueryClient());\n  const [selection, select] = useState({ id: \"\", opening: 0 });\n  const open = (id: string) => select((last) => ({ id, opening: last.opening + 1 }));\n  const { id, opening } = selection;\n  const check = useQuery(\n    queryOptions({\n      queryKey: [\"approval\", id, opening],\n      queryFn: async () => {\n        const approved = await getApproval(id);\n        if (approved !== true && approved !== false)\n          throw new TypeError(\"Check unavailable\");\n        return approved;\n      },\n      enabled: opening > 0,\n      gcTime: 0,\n      networkMode: \"always\",\n      refetchOnReconnect: false,\n      refetchOnWindowFocus: false,\n      retry: false,\n      staleTime: Infinity,\n    }),\n    client,\n  );\n  return {\n    open,\n    disabled:\n      check.isPending ||\n      check.isFetching ||\n      (required && !(check.isSuccess && check.data)),\n    warning: check.isError ? \"Check unavailable\" : null,\n  };\n}\n"
+              "source": "\"use client\";\nimport { QueryClient, queryOptions, useQuery } from \"@tanstack/react-query\";\nimport { useState } from \"react\";\n\nimport { getApproval } from \"./approval-actions\";\n\nexport function useReview(\n  required: boolean,\n  rethrowNavigation?: (error: unknown) => void,\n) {\n  const [client] = useState(() => new QueryClient());\n  const [selection, select] = useState({ id: \"\", opening: 0 });\n  const open = (id: string) => select((last) => ({ id, opening: last.opening + 1 }));\n  const { id, opening } = selection;\n  const check = useQuery(\n    queryOptions({\n      queryKey: [\"approval\", id, opening],\n      queryFn: async () => {\n        const approved = await getApproval(id);\n        if (approved !== true && approved !== false)\n          throw new TypeError(\"Check unavailable\");\n        return approved;\n      },\n      enabled: opening > 0,\n      gcTime: 0,\n      networkMode: \"always\",\n      refetchOnReconnect: false,\n      refetchOnWindowFocus: false,\n      retry: false,\n      staleTime: Infinity,\n    }),\n    client,\n  );\n  if (check.isError) rethrowNavigation?.(check.error);\n  return {\n    open,\n    disabled:\n      check.isPending ||\n      check.isFetching ||\n      (required && !(check.isSuccess && check.data)),\n    warning: check.isError ? \"Check unavailable\" : null,\n  };\n}\n"
             }
           ],
           "fixedFiles": [],
