@@ -2002,6 +2002,14 @@
       "outcome": "Promote the released warning to error without autofix. All 6 consumer-head findings are recorded positives and independent blind labels scored 6/6."
     },
     {
+      "task": "rule-audit/python/no-nearly-copied-model",
+      "family": "python",
+      "ruleId": "no-nearly-copied-model",
+      "state": "pending",
+      "evidence": "On 4,423 Python files of one consumer the rule reports 4 findings in 3 modules, all read: each repeats six to eleven fields and two are stored rows. Sixteen sampled revisions, the current one included, give 17 different places: 14 are true and 3 are arguable (two versions of a stored format, and one pair that was split on purpose). About 21,400 installed third-party files yield 2 findings, both field copies: one event type and one access token. No crash.",
+      "outcome": "Ship SARJ837 at WARNING without autofix, for at least six equal fields and at most three that differ, between models of one module with the same bases. Fields that every stored record has do not count."
+    },
+    {
       "task": "rule-audit/python/no-nested-pool-acquisition",
       "family": "python",
       "ruleId": "no-nested-pool-acquisition",
