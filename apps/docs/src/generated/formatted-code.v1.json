@@ -38434,7 +38434,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-existing-router": {
-      "sourceSha256": "65179f3a998503441ef36cc87cdbcc37b202ec39cbc4b5466bc97f6653b844fd",
+      "sourceSha256": "86421804d15140a0983f6a5027ee41ac928af5c862f12c34942039272a09c54b",
       "examples": [
         {
           "expectedCount": 0,
