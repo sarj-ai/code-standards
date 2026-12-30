@@ -472,3 +472,20 @@ def test_warns_when_a_setting_is_written_twice(module: Path, source: str, messag
 def test_accepts_a_setting_written_once(module: Path, source: str) -> None:
     module.write_text(_DOUBLED + source, encoding="utf-8")
     assert analyze([_RULE], [module]) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "class Order(BaseModel):\n    order_id: str\n\n\nclass Order(Order):\n    cents: int\n",
+        (
+            "class Order(BaseModel):\n    order_id: str\n\n\n"
+            "class Paid(Order):\n    cents: int\n\n\n"
+            "class Order(Paid):\n    refunded: bool\n"
+        ),
+    ],
+    ids=["own-name", "through-a-subclass"],
+)
+def test_accepts_a_model_that_extends_an_earlier_class_of_its_name(module: Path, source: str) -> None:
+    module.write_text(_DOUBLED + source, encoding="utf-8")
+    assert analyze([_RULE], [module]) == []
