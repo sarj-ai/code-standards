@@ -44,6 +44,7 @@ from sarj_python_lint.rules._store_writes import (
 _MAX_UPSERT_CALL_DEPTH = 3
 _MIN_FIELD_SETTERS = 2
 _EXECUTIONS = frozenset({"copy", "execute", "executemany"})
+_HANDLE_METHODS = frozenset({"connection", "cursor", "fetchall", "fetchmany", "fetchone", "pipeline", "transaction"})
 _HANDLE_TYPES = frozenset({"AsyncConnection", "AsyncCursor", "Connection", "Cursor"})
 _CONCURRENCY_COLUMNS = frozenset({"revision", "updated_at", "version"})
 _LIFECYCLE_COLUMNS = frozenset({"state", "status"})
@@ -62,7 +63,7 @@ _BRANCH_STATEMENTS = (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator, Mapping, Set as AbstractSet
+    from collections.abc import Callable, Collection, Iterator, Mapping, Set as AbstractSet
 
     from sqlglot import exp
 
@@ -147,7 +148,7 @@ class StoreFieldUpdateReusesUpsert(Rule):
             "This is API consolidation advice, not proof that writes are equivalent. Checks non-test store modules with an upsert-named command reaching an INSERT and a set_-named direct UPDATE of the same exactly qualified relation. A bounded direct same-class helper call can establish that INSERT target; the command name does not prove conflict handling. Dynamic relation names, inherited upserts, unknown decorators or receivers, unknown owners and unrelated relations abstain. Duplicate or overwritten declarations and direct method attribute assignments are excluded; indirect runtime monkey-patching remains unsupported.",
             "Without an upsert, one finding per class and table reports two or more set_ or update_ methods that each run a single unconditional UPDATE, assign only bound values, and match the same key columns by equality. Status and state columns, revision predicates, computed assignments, extra predicates, branches or discarded calls around the write, helper-built SQL and unknown decorators are treated as separate operations. A lone setter and per-field getters are not reported: one method is not a fan-out, and a narrow read can be a deliberate projection. A class that already has a per-method finding gets no class finding.",
             "Also reviews source-visible abstract set_ methods declared beside an abstract upsert in a store interface. The explicit setter API spelling triggers this interface policy; it does not prove the method is redundant or identify its implementation.",
-            "Also reports an `upsert` or `upsert_*` method whose recovered SQL, including that of direct same-class instance helpers, inserts rows without any conflict clause and never updates, deletes or merges a row. Callers read the name as safe to repeat, and other checks on this rule treat the method as the place for field writes. An ON CONFLICT clause of either kind, a NOT EXISTS guard, an exception handler, SQL that cannot be recovered, class-method helpers and a connection or cursor handed to other code are excluded, because the row may be kept or changed there. When one upsert method calls another, only the inner one is reported.",
+            "Also reports an `upsert` or `upsert_*` method whose recovered SQL, including that of direct same-class instance helpers, inserts rows without any conflict clause and never updates, deletes or merges a row. Callers read the name as safe to repeat, and other checks on this rule treat the method as the place for field writes. An ON CONFLICT clause of either kind, a NOT EXISTS guard, an exception handler, SQL that cannot be recovered, class-method helpers, a call on another object the store holds, and a store, connection or cursor handed to other code are excluded, because the row may be kept or changed there. When one upsert method calls another, only the inner one is reported.",
             "The duplicate-field finding takes precedence at the same method; guarded and multi-statement setters can still be reported for review, one diagnostic per method, with no automatic edit.",
         ),
         examples={
@@ -371,12 +372,16 @@ class _AccountedCalls:
     helpers: frozenset[str]
     context: PythonFileContext
 
-    def includes(self, call: ast.Call, handles: AbstractSet[str]) -> bool:
+    def includes(self, call: ast.Call, owned: AbstractSet[str], handles: AbstractSet[str]) -> bool:
         match call.func:
             case ast.Attribute(value=ast.Name(id="self"), attr=name):
                 return name in self.helpers
             case ast.Attribute(attr=name) if name in _EXECUTIONS:
                 return call in self.executions
+            case ast.Attribute(value=receiver, attr=name) if (
+                root_name(receiver) in owned and name not in _HANDLE_METHODS
+            ):
+                return False
             case _:
                 arguments = (*call.args, *(item.value for item in call.keywords))
                 return self.context.imports.resolved_qualified_name(
@@ -395,7 +400,21 @@ def _may_write_elsewhere(method: Function, accounted: _AccountedCalls) -> bool:
         for node in nodes
         if isinstance(node, ast.withitem) and isinstance(node.optional_vars, ast.Name)
     )
-    return any(isinstance(node, ast.Call) and not accounted.includes(node, handles) for node in nodes)
+    owned = {"self", *_assigned_names(nodes, lambda value: root_name(value) == "self")}
+    handles.update(owned, _assigned_names(nodes, _opens_handle))
+    return any(isinstance(node, ast.Call) and not accounted.includes(node, owned, handles) for node in nodes)
+
+
+def _assigned_names(nodes: tuple[ast.AST, ...], accepts: Callable[[ast.expr], bool]) -> set[str]:
+    return {
+        node.targets[0].id
+        for node in nodes
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and accepts(node.value)
+    }
+
+
+def _opens_handle(value: ast.expr) -> bool:
+    return isinstance(value, ast.Call) and terminal_name(value.func) in {"connection", "cursor"}
 
 
 def _names_handle(annotation: ast.expr) -> bool:

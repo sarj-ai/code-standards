@@ -829,6 +829,19 @@ _UPSERTS_THAT_MAY_KEEP_OR_CHANGE_A_ROW = (
         _INSERT_CALL + "            await save_name(connection=cursor.connection)\n",
         "connection-handed-over",
     ),
+    (_INSERT_CALL, _INSERT_CALL + "            await self.items.update(item)\n", "other-store-writes"),
+    (
+        _INSERT_CALL,
+        _INSERT_CALL + "            items = self.items\n            await items.update(item)\n",
+        "aliased-store-writes",
+    ),
+    (_INSERT_CALL, _INSERT_CALL + "            await save_name(self.connection, item)\n", "own-connection-handed-over"),
+    (
+        _INSERT_CALL,
+        "            other = self.connection.cursor()\n" + _INSERT_CALL + "            await save_name(other, item)\n",
+        "assigned-cursor-handed-over",
+    ),
+    (_INSERT_CALL, _INSERT_CALL + "            await save_name(self, item)\n", "store-handed-over"),
     (_INSERT_CALL, _INSERT_CALL + "            await self._inherited(item)\n", "inherited-helper"),
     (
         _INSERT_CALL,
