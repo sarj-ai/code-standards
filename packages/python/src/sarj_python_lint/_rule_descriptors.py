@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-existing-factory"),
+        module="sarj_python_lint.rules.prefer_existing_factory",
+        class_name="PreferExistingFactory",
+        code="SARJ832",
+        description="Call the factory that already builds this object.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-copied-time-condition"),
         module="sarj_python_lint.rules.no_copied_time_condition",
         class_name="NoCopiedTimeCondition",
