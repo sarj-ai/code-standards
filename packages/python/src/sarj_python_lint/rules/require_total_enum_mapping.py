@@ -241,16 +241,12 @@ def _untyped_key_findings(
     ):
         return []
     reads = list(_table_reads(target, facts))
-    if any(_table_use(read, entries, facts) == "opaque" for read in reads):
+    uses = {_table_use(read, entries, facts) for read in reads}
+    if "indexed" not in uses or not uses <= {"indexed", "sparse"}:
         return []
-    lookups = [
-        lookup
-        for read in reads
-        if _table_use(read, entries, facts) == "indexed"
-        and isinstance(lookup := facts.context.parents.get(read), ast.Subscript)
-    ]
-    domains = [_declared_strings(lookup.slice, facts) for lookup in lookups]
-    if not lookups or not all(keys <= domain for domain in domains):
+    parents = facts.context.parents
+    lookups = [lookup for read in reads if isinstance(lookup := parents.get(read), ast.Subscript)]
+    if not all(keys <= _declared_strings(lookup.slice, facts) for lookup in lookups):
         return []
     return [
         Diagnostic(

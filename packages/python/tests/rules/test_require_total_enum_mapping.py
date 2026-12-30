@@ -434,6 +434,16 @@ _ALLOWED_STR_TABLES = (
         "def text(visit: Visit) -> str:\n    return _TEXTS[visit.reason] if visit.reason in _TEXTS else 'Unknown'\n",
     ),
     (
+        "another-read-gets-any-string",
+        _STR_TABLE,
+        "def text(visit: Visit, other: str) -> str:\n    return _TEXTS[visit.reason] + _TEXTS.get(other, '')\n",
+    ),
+    (
+        "another-read-guards-any-string",
+        _STR_TABLE,
+        "def text(visit: Visit, other: str) -> str:\n    return _TEXTS[visit.reason] + (_TEXTS[other] if other in _TEXTS else '')\n",
+    ),
+    (
         "class-of-another-module",
         _STR_TABLE,
         "from elsewhere import Guest\ndef text(guest: Guest) -> str:\n    return _TEXTS[guest.reason]\n",
