@@ -183,6 +183,27 @@ def test_ignores_an_access_check_hidden_in_an_imported_annotation(tmp_path: Path
 
 
 @pytest.mark.parametrize(
+    ("existing", "new"),
+    [
+        pytest.param(
+            _router(
+                *[f"get('{path}', dependencies=[Security(staff_only, scopes=['read'])])" for path in ("/", "/all")]
+            ),
+            _router("get('/totals', dependencies=[Security(staff_only, scopes=['write'])])"),
+            id="other-scopes",
+        ),
+        pytest.param(
+            _router(*[f"get('{path}') -> user: Annotated[Staff, Depends()]" for path in ("/", "/all")]),
+            _router("get('/totals') -> user: Annotated[Customer, Depends()]"),
+            id="class-from-the-annotation",
+        ),
+    ],
+)
+def test_ignores_checks_that_differ_beyond_the_function(tmp_path: Path, existing: str, new: str) -> None:
+    assert _findings(tmp_path, {"app/routers/invoices.py": existing, "app/routers/totals.py": new}) == []
+
+
+@pytest.mark.parametrize(
     ("path", "expected"),
     [("/{invoice_id}/totals", []), ("/{invoice_id}/lines/totals", ["app/routers/totals.py"])],
 )

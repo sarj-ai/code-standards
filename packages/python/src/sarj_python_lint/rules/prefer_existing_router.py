@@ -122,7 +122,8 @@ class PreferExistingRouter(ProjectRule):
             (
                 "Access checks are the dependencies passed to Depends and Security. All of them must be imported "
                 "names, and the route's set must equal that of a route in the other router. A dependency that is "
-                "local, read from self or hidden in an imported annotation cannot be compared, so nothing is reported."
+                "local, read from self or hidden in an imported annotation cannot be compared, so nothing is reported. "
+                "The same holds for Depends() without a function and for Security with scopes."
             ),
             (
                 "The other router must have at least two routes. When all of them lie below one named part of the "
@@ -372,15 +373,13 @@ class _ModuleReader:
 
     def _dependency(self, node: ast.expr) -> ast.expr | None:
         match node:
-            case ast.Call(func=function, args=[dependency]) if unqualified_name(function) in _MARKERS:
+            case ast.Call(args=[dependency], keywords=[]) if _is_marker(node):
                 return dependency
-            case ast.Call(func=function) if unqualified_name(function) in _MARKERS:
-                return node
             case _:
-                return None
+                return node if _is_marker(node) else None
 
     def _all_named(self, nodes: Sequence[ast.expr]) -> frozenset[str] | None:
-        names = [self._named(node) for node in nodes]
+        names = [None if _is_marker(node) else self._named(node) for node in nodes]
         return None if None in names else frozenset(name for name in names if name is not None)
 
     def _imported(self, node: ast.expr) -> str | None:
@@ -413,6 +412,10 @@ class _ModuleReader:
                 return f"{parts[0]}({', '.join([*(str(part) for part in parts[1:]), *options])})"
             case _:
                 return None
+
+
+def _is_marker(node: ast.expr) -> bool:
+    return isinstance(node, ast.Call) and unqualified_name(node.func) in _MARKERS
 
 
 def _assigned_names(nodes: Iterable[ast.AST]) -> Iterator[str]:
