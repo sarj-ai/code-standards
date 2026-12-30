@@ -463,3 +463,129 @@ def test_ignores_searches_of_a_small_module_constant() -> None:
 def test_a_proven_list_keeps_its_error() -> None:
     [finding] = _check("names = list(rows)\nreturn {name for name in names if names.count(name) > 1}")
     assert finding.severity is Severity.ERROR
+
+
+_SORT_KEYS = {
+    "deduplicate": (
+        (
+            "def scan(rows):\n    names = [r.name for r in rows]\n"
+            "    return sorted(set(names), key=lambda n: names.index(n))"
+        ),
+        "names",
+    ),
+    "grown-list": (
+        (
+            "def scan(rows):\n    names = []\n    for r in rows:\n        names.append(r.name)\n"
+            "    return sorted(set(names), key=names.index)"
+        ),
+        "names",
+    ),
+    "bound-method": ("def scan(tags: tuple[str, ...]):\n    return sorted(set(tags), key=tags.index)", "tags"),
+    "projected-key": (
+        (
+            "from collections.abc import Sequence\ndef scan(rows, *, order: Sequence[str]):\n"
+            "    return sorted(rows, key=lambda r: order.index(r.group))"
+        ),
+        "order",
+    ),
+    "string-key": (
+        (
+            "from collections.abc import Sequence\ndef scan(rows, codes: Sequence[str]):\n"
+            "    return sorted(rows, key=lambda r: codes.index(str(r.code)))"
+        ),
+        "codes",
+    ),
+    "tuple-key": (
+        (
+            "from collections.abc import Sequence\ndef scan(rows, sections: Sequence[str]):\n"
+            "    return sorted(rows, key=lambda r: (sections.index(r.section), r.title))"
+        ),
+        "sections",
+    ),
+    "conditional-key": (
+        (
+            "from typing import Sequence as Seq\ndef scan(rows, order: Seq[str]):\n"
+            "    known = frozenset(order)\n    pending = list(rows)\n"
+            "    pending.sort(key=lambda r: order.index(r.group) if r.group in known else len(order))"
+        ),
+        "order",
+    ),
+    "bound-layout": (
+        (
+            "from collections.abc import Sequence\ndef scan(rows, layout: Sequence[str]):\n"
+            "    return sorted(rows, key=layout.index)"
+        ),
+        "layout",
+    ),
+    "list-parameter": ("def scan(rows: list[str], order: list[str]):\n    rows.sort(key=order.index)", "order"),
+    "input-copy": (
+        "def scan(rows, names):\n    order = list(names)\n    return sorted(rows, key=lambda r: order.index(r[0]))",
+        "order",
+    ),
+}
+
+
+def test_warns_on_linear_sort_keys(subtests: pytest.Subtests) -> None:
+    for name, (source, order) in _SORT_KEYS.items():
+        with subtests.test(name):
+            [finding] = NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source)
+            assert (finding.line, finding.severity) == (len(source.splitlines()), Severity.WARNING)
+            assert f"`{order}.index()`" in finding.message
+            assert "first position" in finding.message
+
+
+_OTHER_SORT_KEYS = {
+    "local-projection": "stages = (a, b)\nranks = [s.code for s in stages]\nreturn sorted(rows, key=ranks.index)",
+    "fixed-ranking": "ranks = ('x', 'y')\nreturn sorted(rows, key=ranks.index)",
+    "enum": "ranks = list(Group)\nreturn sorted(rows, key=lambda r: ranks.index(r.group))",
+    "untyped-order": "return sorted(rows, key=items.index)",
+    "shadowed-sorted": "sorted = more\nreturn sorted(rows, key=order.index)",
+    "shadowed-str": "str = more\nreturn sorted(rows, key=lambda r: order.index(str(r.code)))",
+    "other-string": "return sorted(rows, key=lambda r: order.index(str(more.code)))",
+    "tuple-per-item": "return sorted(rows, key=lambda r: (r.tags.index(r.name), r.title))",
+    "tuple-rank-map": "return sorted(rows, key=lambda r: (items[r.group], r.title))",
+    "unproven-method": "rows.sort(key=order.index)",
+    "in-place-self-search": "order.sort(key=order.index)",
+    "rebound-order": "order = more\nreturn sorted(rows, key=order.index)",
+    "shadowed-order": "return sorted(rows, key=lambda order: order.index(order.id))",
+    "per-item-search": "return sorted(rows, key=lambda r: r.tags.index(order))",
+    "bounded-search": "return sorted(rows, key=lambda r: order.index(r, 0, 2))",
+    "tiny-input": "return sorted(('x', 'y'), key=order.index)",
+    "tiny-local": "keys = ['x', 'y']\nreturn sorted(keys, key=order.index)",
+    "rank-map": "return sorted(rows, key=lambda r: items[r.group])",
+}
+
+
+def test_skips_unproven_or_bounded_sort_keys(subtests: pytest.Subtests) -> None:
+    for name, body in _OTHER_SORT_KEYS.items():
+        with subtests.test(name):
+            source = "def scan(rows, items, more, order: list[str]):\n    " + body.replace("\n", "\n    ")
+            assert NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source) == []
+
+
+def test_sort_key_requires_a_standard_sequence_type() -> None:
+    source = "from app import Sequence\ndef scan(rows, order: Sequence[str]):\n    return sorted(rows, key=order.index)"
+    assert NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source) == []
+
+
+def test_ignores_a_ranking_projected_from_a_small_module_constant() -> None:
+    source = """\
+STAGES = (Stage("new"), Stage("done"))
+
+def display(rows):
+    order = [stage.name for stage in STAGES]
+    return sorted(rows, key=lambda row: (order.index(row.stage), row.time))
+"""
+    assert NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source) == []
+
+
+def test_a_bound_sort_key_does_not_enable_unrelated_loop_errors() -> None:
+    source = """\
+def scan(rows: list[str], order: list[str]):
+    ordered = sorted(rows, key=order.index)
+    while rows:
+        del(rows[0])
+    return ordered
+"""
+    [finding] = NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source)
+    assert (finding.line, finding.severity) == (2, Severity.WARNING)
