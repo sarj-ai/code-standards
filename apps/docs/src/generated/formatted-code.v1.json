@@ -7482,7 +7482,7 @@
           "files": [
             {
               "path": "src/format.test.ts",
-              "source": "import { test } from \"vitest\";\ntest.for([\n  { input: 0, expected: \"0ms\" },\n  { input: 1, expected: \"1ms\" },\n])(\"$input\", ({ input, expected }) => {\n  expect(format(input)).toBe(expected);\n});\n"
+              "source": "import { test } from \"vitest\";\ntest.for([\n  { input: 0, expected: \"0ms\" },\n  { \"input\": 1, expected: \"1ms\" },\n])(\"$input\", ({ input, expected }) => {\n  expect(format(input)).toBe(expected);\n});\n"
             }
           ],
           "fixedFiles": [],
@@ -7497,7 +7497,7 @@
           "files": [
             {
               "path": "src/format.test.ts",
-              "source": "import { test } from \"vitest\";\ntest.for([\n  { input: 0, expected: \"0ms\" },\n  { input: 0, expected: \"0ms\" },\n])(\"$input\", ({ input, expected }) => {\n  expect(format(input)).toBe(expected);\n});\n"
+              "source": "import { test } from \"vitest\";\ntest.for([\n  { input: 0, expected: \"0ms\" },\n  { \"input\": 0, expected: \"0ms\" },\n])(\"$input\", ({ input, expected }) => {\n  expect(format(input)).toBe(expected);\n});\n"
             }
           ],
           "fixedFiles": [],
@@ -21161,7 +21161,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"components\": {\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    },\n    \"iconModules\": {\n      \"description\": \"Module names whose imported components count as icons.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-camelcase-properties": {
-      "sourceSha256": "8c62914e8a09aba001b02d8905a4b4d2114529bce08baf8a45ed156e06a55a68",
+      "sourceSha256": "6daf4751dded4605944cbb8b318453feacf35bb16eacde246bb66aa6bef3c39a",
       "examples": [
         {
           "expectedCount": 0,
@@ -21182,16 +21182,16 @@
           "expectedCount": 0,
           "files": [
             {
-              "path": "src/filters.ts",
-              "source": "export function userIds(filters: Record<string, string>) {\n  return filters[\"user_ids\"];\n}\n"
+              "path": "src/user.ts",
+              "source": "interface UserRow {\n  \"user_id\": string;\n}\nexport function userId(row: UserRow) {\n  return row.user_id;\n}\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "src/filters.ts",
-          "id": "quoted-query-key",
+          "focusPath": "src/user.ts",
+          "id": "quoted-wire-type",
           "outcome": "accept",
-          "scenarioId": "query-key",
-          "title": "Quote a URL query key"
+          "scenarioId": "wire-type",
+          "title": "Quote the name once in the type, then read it with a dot"
         },
         {
           "expectedCount": 2,
@@ -21212,16 +21212,16 @@
           "expectedCount": 1,
           "files": [
             {
-              "path": "src/filters.ts",
-              "source": "export function userIds(filters: Record<string, string>) {\n  return filters.user_ids;\n}\n"
+              "path": "src/user.ts",
+              "source": "interface UserRow {\n  user_id: string;\n}\nexport function userId(row: UserRow) {\n  return row.user_id;\n}\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "src/filters.ts",
-          "id": "unquoted-query-key",
+          "focusPath": "src/user.ts",
+          "id": "unquoted-wire-type",
           "outcome": "reject",
-          "scenarioId": "query-key",
-          "title": "Read a URL query key with a dot"
+          "scenarioId": "wire-type",
+          "title": "Leave the name unquoted in the type"
         }
       ],
       "optionsSchemaSource": null
