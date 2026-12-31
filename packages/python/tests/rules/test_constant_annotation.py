@@ -135,7 +135,7 @@ _ENUM = (
         ("{'a': ('x', 'y'), 'b': ('z', 'w')}", None),
         ("{'a': ('x',), 'b': ('y',)}", None),
         ("{'a': ('x',), 'b': ()}", None),
-        ("{'a': ('x',), 'b': (), 'c': ('y', 'z')}", "str, tuple[str, ...]"),
+        ("{'a': ('x',), 'b': (), 'c': ('y', 'z')}", None),
         ("{('x',): 1, ('y', 'z'): 2}", None),
         ("{'a': [('x',), ('y', 'z')]}", None),
         ("{'a': {'b': ('x',), 'c': ('y', 'z')}}", None),
@@ -143,7 +143,7 @@ _ENUM = (
         ("{'a': (), 'b': 1}", None),
         ("{'a': -True}", None),
         ("{'a': f'{x}'}", "str, str"),
-        ("{'a': ('x',), 'b': ('y', 'z')}", "str, tuple[str, ...]"),
+        ("{'a': ('x',), 'b': ('y', 'z')}", None),
         ("{'a': [('x', 'y')], 'b': [('z',)]}", None),
         ("{('a', 1): f'{x}'}", None),
         ("{'a': {'x': 0.5}, 'b': {'y': 1.5}}", "str, dict[str, float]"),
@@ -282,6 +282,30 @@ _USES_TYPE = "\n\ndef shown(language: Language) -> str:\n    return _RATES[langu
         ),
         pytest.param(
             _CATALOG,
+            f"from shop.catalog import AR, EN\nfrom vendor import Language\n\n\n_RATES: Final = {{AR: 'x'}}\n{_TITLES}\nNAMES = [key.label for key in _RATES]\n",
+            None,
+            id="keys-that-may-have-a-narrower-type",
+        ),
+        pytest.param(
+            _CATALOG,
+            f"from shop.catalog import AR, EN\nfrom vendor import Language\n\n\n_RATES: Final = {{'a': AR}}\n{_TITLES}",
+            None,
+            id="installed-type-as-a-value",
+        ),
+        pytest.param(
+            _CATALOG.replace("HIGH = 'high'", "HIGH = -1"),
+            "from shop.catalog import Tier\n\n\n_RATES: Final = {Tier.LOW: 'x'}\n",
+            None,
+            id="missing-member-with-a-computed-value",
+        ),
+        pytest.param(
+            _CATALOG.replace("HIGH = 'high'", "HIGH: str = 'high'"),
+            "from shop.catalog import Tier\n\n\n_RATES: Final = {Tier.LOW: 'x'}\n",
+            None,
+            id="missing-member-with-an-annotation",
+        ),
+        pytest.param(
+            _CATALOG,
             f"from shop.catalog import AR, EN\nfrom vendor import Language\n\n\n_RATES: Final = {{AR: 'x'}}\n{_USES_TYPE}",
             None,
             id="installed-type-that-may-be-generic",
@@ -311,7 +335,9 @@ _USES_TYPE = "\n\ndef shown(language: Language) -> str:\n    return _RATES[langu
             id="complete-table-read-with-get",
         ),
         pytest.param(
-            _CATALOG.replace("HIGH = 'high'\n", "HIGH = 'high'\n    TOP = 'high'\n    LIMIT = nonmember(3)\n"),
+            _CATALOG.replace("import StrEnum", "import StrEnum, nonmember").replace(
+                "HIGH = 'high'\n", "HIGH = 'high'\n    TOP = 'high'\n    LIMIT = nonmember(3)\n"
+            ),
             "from shop.catalog import Tier\n\n\n_RATES: Final = {Tier.LOW: 'Low tier', Tier.HIGH: 'High tier'}\n",
             "Tier, str",
             id="enum-with-an-alias-and-a-nonmember",
@@ -323,14 +349,6 @@ def test_keys_declared_in_another_module(tmp_path: Path, catalog: str, table: st
     path = _project(tmp_path, {"__init__.py": "", "catalog.py": catalog, "table.py": source})
     expected = source if items is None else source.replace("_RATES: Final =", f"_RATES: Final[Mapping[{items}]] =")
     assert fix_source(path, source, rule_ids=[_MAPPING]) == expected
-
-
-def test_public_table_of_tuples_keeps_their_lengths() -> None:
-    source = (
-        "from collections.abc import Mapping\nfrom typing import Final\n\n"
-        "NAMES: Final = {'a': ('x',), 'b': ('y', 'z')}\n_SIZES: Final = {'a': 1}\n"
-    )
-    assert _fixed(source, _MAPPING) == source.replace("_SIZES: Final =", "_SIZES: Final[Mapping[str, int]] =")
 
 
 @pytest.mark.parametrize(("python", "fixes"), [(">=3.14", True), (">=3.13", False)])
