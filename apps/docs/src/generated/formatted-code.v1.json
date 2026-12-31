@@ -31701,7 +31701,7 @@
       "optionsSchemaSource": null
     },
     "python:no-numbered-row-columns": {
-      "sourceSha256": "0e2b9de77785979446cf1bf5eb2f582f9ae64350927e0472ebbe6c295d791ff9",
+      "sourceSha256": "0b13530a21b3c34de205eabc8dec7f9c88f213d1322b6be1477058f186347000",
       "examples": [
         {
           "expectedCount": 0,
