@@ -21702,6 +21702,72 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowIn\": {\n      \"description\": \"Glob patterns for wrapper modules exempt from the rule. Matched against the ABSOLUTE file path, so anchor with a `**/` prefix (e.g. `**/http-client.ts`).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:require-field-accessible-name": {
+      "sourceSha256": "c2897402b559409ee18bef0db73fc64b3faae146a59af646a47d0660c412b478",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/years.tsx",
+              "source": "export function Years({ value, onChange }) {\n  return (\n    <label>\n      Years\n      <input type=\"range\" value={value} onChange={onChange} />\n    </label>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/years.tsx",
+          "id": "label-around-slider",
+          "outcome": "accept",
+          "scenarioId": "slider",
+          "title": "The label holds the text and the slider"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/phone.tsx",
+              "source": "import { useId } from \"react\";\n\nexport function Phone({ value, onChange }) {\n  const id = useId();\n  return (\n    <div>\n      <label htmlFor={id}>Phone</label>\n      <input id={id} value={value} onChange={onChange} />\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/phone.tsx",
+          "id": "linked-label",
+          "outcome": "accept",
+          "scenarioId": "label",
+          "title": "The label and the field share an id"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/years.tsx",
+              "source": "export function Years({ value, onChange }) {\n  return (\n    <div>\n      <span>Years</span>\n      <input type=\"range\" value={value} onChange={onChange} />\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/years.tsx",
+          "id": "text-beside-slider",
+          "outcome": "reject",
+          "scenarioId": "slider",
+          "title": "A slider beside plain text"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/phone.tsx",
+              "source": "export function Phone({ value, onChange }) {\n  return (\n    <div>\n      <label>Phone</label>\n      <input value={value} onChange={onChange} />\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/phone.tsx",
+          "id": "unlinked-label",
+          "outcome": "reject",
+          "scenarioId": "label",
+          "title": "A label beside the field that nothing links to it"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-hook-memo-justification": {
       "sourceSha256": "ccaeae5d2a2dd2f6070d3865f65df3f8019f0790d273a4604c428b5ce540721f",
       "examples": [

@@ -315,6 +315,7 @@ import { REQUIRE_EACH_TITLE_PLACEHOLDER_DOCUMENTATION } from "./require-each-tit
 import { REQUIRE_EXPLICIT_CONTRACT_IMPLEMENTATION_DOCUMENTATION } from "./require-explicit-contract-implementation.js";
 import { REQUIRE_EXPLICIT_SERVICE_CONTRACT_DOCUMENTATION } from "./require-explicit-service-contract.js";
 import { REQUIRE_FETCH_TIMEOUT_DOCUMENTATION } from "./require-fetch-timeout.js";
+import { REQUIRE_FIELD_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-field-accessible-name.js";
 import { REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION } from "./require-hook-memo-justification.js";
 import { REQUIRE_IME_SAFE_ENTER_HANDLER_DOCUMENTATION } from "./require-ime-safe-enter-handler.js";
 import { REQUIRE_JWT_LIFETIME_DOCUMENTATION } from "./require-jwt-lifetime.js";
@@ -649,6 +650,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-explicit-contract-implementation": REQUIRE_EXPLICIT_CONTRACT_IMPLEMENTATION_DOCUMENTATION,
   "require-explicit-service-contract": REQUIRE_EXPLICIT_SERVICE_CONTRACT_DOCUMENTATION,
   "require-fetch-timeout": REQUIRE_FETCH_TIMEOUT_DOCUMENTATION,
+  "require-field-accessible-name": REQUIRE_FIELD_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-hook-memo-justification": REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION,
   "require-ime-safe-enter-handler": REQUIRE_IME_SAFE_ENTER_HANDLER_DOCUMENTATION,
   "require-jwt-lifetime": REQUIRE_JWT_LIFETIME_DOCUMENTATION,
