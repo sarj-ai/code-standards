@@ -112,7 +112,6 @@ async def remember(scope: str):
 @pytest.mark.parametrize(
     ("parameter", "first", "second"),
     [
-        ("source", "channel.opened", "channel.closed"),
         ("kind", "input.csv", "output.csv"),
         ("kind", "https://app.one", "https://app.two"),
         ("kind", "channel.opened", "opened"),
@@ -185,6 +184,65 @@ def test_skips_inherited_or_unrelated_kind_calls(tmp_path: Path, owner: str, cal
         self._emit("channel.opened")
         self._emit("channel.closed")
 """
+    assert _check(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("parameter", "first", "second"),
+    [
+        ("frame_type", "tool-output", "tool-request"),
+        ("scenario", "new-user", "returning"),
+        ("source", "channel.opened", "channel.closed"),
+        ("setting", "models.speech.speed", "preset.speech"),
+        ("code", "invalid_grant", "expired"),
+        ("error_code", "max_age", "max_attempts"),
+        ("sync_error_code", "max_age", "timed_out"),
+    ],
+)
+def test_warns_for_closed_codes_and_segmented_words(tmp_path: Path, parameter: str, first: str, second: str) -> None:
+    source = f"def _emit({parameter}: str):\n    emit({parameter})\n\n_emit('{first}')\n_emit('{second}')\n"
+    [finding] = _diagnostics(tmp_path, source, "app/events.py")
+    assert finding.severity == Severity.WARNING
+    assert f"`{parameter}` to `_emit` as one of 2 fixed values" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("parameter", "first", "second"),
+    [
+        ("code", "en", "ar"),
+        ("code", "en", "zh_hans"),
+        ("code", "sale", "gift"),
+        ("code", "not-found", "bad-input"),
+        ("language_code", "modern_standard", "gulf_arabic"),
+        ("promo_code", "summer_sale", "winter_sale"),
+        ("host", "api.internal", "db.internal"),
+        ("asset", "input.csv", "output.csv"),
+        ("asset", "input.csv", "output-table"),
+        ("ticket", "OPS-12", "OPS-13"),
+        ("engine", "speech-1", "speech-2"),
+        ("setting", "models.speech", "preset"),
+        ("model", "primary-voice", "backup-voice"),
+        ("block_id", "text-body", "text-code"),
+        ("stage", "worker--slot", "worker-lease"),
+    ],
+)
+def test_skips_open_codes_and_identifiers(tmp_path: Path, parameter: str, first: str, second: str) -> None:
+    source = f"def _emit({parameter}: str):\n    emit({parameter})\n\n_emit('{first}')\n_emit('{second}')\n"
+    assert _check(tmp_path, source) == []
+
+
+def test_skips_a_code_reassigned_in_the_helper(tmp_path: Path) -> None:
+    source = (
+        "def _fail(code: str):\n    code = code.upper()\n    emit(code)\n\n_fail('not_found')\n_fail('too_large')\n"
+    )
+    assert _check(tmp_path, source) == []
+
+
+def test_does_not_forward_locale_codes(tmp_path: Path) -> None:
+    source = (
+        "def _speak(tongue: str):\n    speak(tongue)\n\n"
+        "def _start(code: str):\n    _speak(code)\n\n_start('en')\n_start('ar')\n"
+    )
     assert _check(tmp_path, source) == []
 
 

@@ -96,6 +96,97 @@ def test_ignores_open_slots_and_foreign_sinks(tmp_path: Path, body: str) -> None
     assert _check(tmp_path, f"{_HEADER}{_MODES}{body}") == []
 
 
+_LEVELS = '_LEVELS: Final[dict[int, str]] = {1: "INFO", 2: "ERROR"}\n\n\n'
+
+
+@pytest.mark.parametrize(
+    ("body", "target"),
+    [
+        ("def record(code: int) -> dict[str, str]:\n    return {'mode': _MODES[code]}\n", 'the "mode" value of a dict'),
+        (
+            (
+                "def record(code: int) -> dict[str, str] | None:\n    mode = _MODES.get(code)\n"
+                "    if mode is None:\n        return None\n    return {'mode': mode}\n"
+            ),
+            'the "mode" value of a dict',
+        ),
+        (
+            (
+                "def record(code: int) -> str | None:\n    if (mode := _MODES.get(code)) is None:\n"
+                "        return None\n    return dumps({'mode': mode})\n"
+            ),
+            'the "mode" value of a dict',
+        ),
+        ("def record(code: int) -> None:\n    logger.log(_LEVELS[code], 'Finished')\n", "a `log` call's level"),
+        (
+            "def record(code: int) -> None:\n    logger.opt(lazy=True).log(_LEVELS.get(code, 'WARNING'), 'Finished')\n",
+            "a `log` call's level",
+        ),
+        (
+            "def record(code: int) -> None:\n    level = _LEVELS[code]\n    self.logger.log(level, 'Finished')\n",
+            "a `log` call's level",
+        ),
+    ],
+)
+def test_warns_for_sinks_that_accept_any_string(tmp_path: Path, body: str, target: str) -> None:
+    path = tmp_path / "routes.py"
+    path.write_text(f"{_HEADER}{_MODES}{_LEVELS}{body}", encoding="utf-8")
+    [finding] = analyze([_RULE], [path])
+    assert finding.severity == "warning"
+    assert f"feeds {target}, which accepts any string" in finding.message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def record(code: int) -> dict[str, str]:\n    return {'label': _MODES[code]}\n",
+        "def record(code: int) -> dict[str, str]:\n    return {'voice_id': _MODES[code]}\n",
+        "def record(code: int) -> dict[str, str]:\n    return {'currency': _MODES[code]}\n",
+        "def record(code: int) -> dict[str, str]:\n    return {'Content-Type': _MODES[code]}\n",
+        "def record(code: int) -> dict[str, str]:\n    publish(_MODES)\n    return {'mode': _MODES[code]}\n",
+        "def record(code: int, key: str) -> dict[str, str]:\n    return {key: _MODES[code]}\n",
+        "def record(code: int) -> dict[str, int]:\n    return {_MODES[code]: 1}\n",
+        "def record(code: int) -> dict[str, str]:\n    return {**_MODES, 'mode': str(code)}\n",
+        "def record(code: int) -> dict[str, str]:\n    return {'mode': _MODES.get(code, str(code))}\n",
+        "def record(code: int) -> dict[str, str]:\n    return {'mode': _MODES[code].upper()}\n",
+        (
+            "def record(code: int, raw: str) -> dict[str, str]:\n    mode = _MODES[code]\n"
+            "    if raw:\n        mode = raw\n    return {'mode': mode}\n"
+        ),
+        (
+            "def record(code: int) -> None:\n    mode = _MODES[code]\n    emit(mode)\n\n\n"
+            "def other(mode: str) -> dict[str, str]:\n    return {'mode': mode}\n"
+        ),
+        "def record(code: int) -> None:\n    logger.log(_MODES[code], 'Finished')\n",
+        "def record(code: int) -> None:\n    logger.log(_LEVELS.get(code, 'loud'), 'Finished')\n",
+        "def record(code: int) -> None:\n    logger.log('INFO', _LEVELS[code])\n",
+        "def record(code: int) -> None:\n    logger.info(_LEVELS[code])\n",
+    ],
+)
+def test_ignores_open_keys_changed_locals_and_other_calls(tmp_path: Path, body: str) -> None:
+    assert _check(tmp_path, f"{_HEADER}{_MODES}{_LEVELS}{body}") == []
+
+
+@pytest.mark.parametrize(("size", "reports"), [(20, True), (21, False)])
+def test_leaves_large_tables_open(tmp_path: Path, size: int, *, reports: bool) -> None:
+    entries = ", ".join(f'{index}: "mode{index}"' for index in range(size))
+    body = "def record(code: int) -> dict[str, str]:\n    return {'mode': _MODES[code]}\n"
+    source = f"{_HEADER}_MODES: Final[dict[int, str]] = {{{entries}}}\n\n\n{body}"
+    assert bool(_check(tmp_path, source)) is reports
+
+
+def test_typed_slot_outranks_an_earlier_record(tmp_path: Path) -> None:
+    body = (
+        "def record(code: int) -> dict[str, str]:\n    return {'mode': _MODES[code]}\n\n\n"
+        "def mode_of(code: int) -> str:\n    return _MODES[code]\n"
+    )
+    path = tmp_path / "routes.py"
+    path.write_text(f"{_HEADER}{_MODES}{body}", encoding="utf-8")
+    [finding] = analyze([_RULE], [path])
+    assert finding.severity == "error"
+    assert "feeds the return of `mode_of`" in finding.message
+
+
 def test_skips_tests(tmp_path: Path) -> None:
     source = (
         f"{_HEADER}{_MODES}{_RECORD}def route(code: int) -> Route:\n    return Route(address='a', mode=_MODES[code])\n"
