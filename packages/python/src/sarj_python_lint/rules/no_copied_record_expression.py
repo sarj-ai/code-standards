@@ -229,7 +229,9 @@ def _module_places(project: ProjectIndexSet, unit: SourceUnit, tree: ast.Module)
             if (
                 (name := _only_parameter(node, parameters)) is not None
                 and len(fields := _fields(node, name)) >= _FEWEST_FIELDS
-                and _rebound_names(function).isdisjoint(_names(node))
+                and _rebound_names(function).isdisjoint(
+                    part.id for part in walk_ast(node) if isinstance(part, ast.Name)
+                )
                 and (symbol := _project_class(project, unit, parameters[name])) is not None
                 and (shape := _shape(node, name, unit)) is not None
             ):
@@ -308,10 +310,6 @@ def _fields(node: ast.expr, parameter: str) -> tuple[str, ...]:
     )
 
 
-def _names(node: ast.expr) -> frozenset[str]:
-    return frozenset(part.id for part in walk_ast(node) if isinstance(part, ast.Name))
-
-
 def _rebound_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
     names: set[str] = set()
     for statement in function.body:
@@ -335,12 +333,12 @@ def _rebound_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozense
 
 def _project_class(project: ProjectIndexSet, unit: SourceUnit, annotation: ast.expr | None) -> SymbolRef | None:
     match annotation:
-        case None:
-            return None
         case ast.BinOp(left=named, op=ast.BitOr(), right=ast.Constant(value=None)):
             pass
         case ast.BinOp(left=ast.Constant(value=None), op=ast.BitOr(), right=named):
             pass
+        case None:
+            return None
         case _:
             named = annotation
     symbol = project.resolve(unit, named)
