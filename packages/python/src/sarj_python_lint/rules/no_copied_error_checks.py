@@ -1,5 +1,4 @@
 import ast
-import builtins
 from collections import defaultdict
 import re
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
@@ -15,7 +14,8 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._error_handlers import BUILTINS, Function, handled_errors, imported_name, own_nodes
 from sarj_python_lint.rules._repeated_statements import is_reusable_module
 
 
@@ -27,12 +27,8 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
-type _Function = ast.FunctionDef | ast.AsyncFunctionDef
-
 _FEWEST_SHARED: Final = 2
 _FEWEST_WORDS: Final = 4
-_SCOPES: Final = (ast.AsyncFunctionDef, ast.ClassDef, ast.FunctionDef, ast.Lambda)
-_BUILTINS: Final = frozenset(dir(builtins))
 _WORD: Final = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?")
 _NAMED_VALUE: Final = re.compile(r"`[^`]*`|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 _RAISES: Final = re.compile(r"\braise\s+[\w.]+\(.*?\braise\s+[\w.]+\(", re.DOTALL)
@@ -52,6 +48,26 @@ _CALLS: Final = (
     "def renew_loan(settings, loan):\n    check_loan(settings)\n    loan.extend(settings.days)\n"
 )
 _FOCUS: Final = "app/renewals.py"
+_ROUTES: Final = "app/routes.py"
+_ANSWERS: Final = (
+    "    except LoanEndedError as error:\n"
+    "        raise HTTPException(HTTPStatus.CONFLICT, error.reason) from error\n"
+    "    except DeskClosedError as error:\n"
+    "        raise HTTPException(HTTPStatus.LOCKED, error.reason) from error\n"
+)
+_ROUTE_IMPORTS: Final = (
+    "from http import HTTPStatus\n\n"
+    "from fastapi import HTTPException\n\n"
+    "from app.errors import DeskClosedError, LoanEndedError\n\n\n"
+)
+_BORROW: Final = f"async def borrow(book, loans):\n    try:\n        return await loans.start(book)\n{_ANSWERS}"
+_EXTEND: Final = f"async def extend(loan, loans):\n    try:\n        return await loans.extend(loan)\n{_ANSWERS}"
+_MANAGER: Final = f"@contextmanager\ndef loan_errors():\n    try:\n        yield\n{_ANSWERS}"
+_USES_MANAGER: Final = (
+    "async def borrow(book, loans):\n    with loan_errors():\n        return await loans.start(book)\n\n\n"
+    "async def extend(loan, loans):\n    with loan_errors():\n        return await loans.extend(loan)\n"
+)
+_ERRORS: Final = "class LoanEndedError(Exception): ...\n\n\nclass DeskClosedError(Exception): ...\n"
 
 
 class _Error(NamedTuple):
@@ -59,18 +75,31 @@ class _Error(NamedTuple):
     arguments: tuple[str, ...]
 
 
-class _Checks(NamedTuple):
+class _Place(NamedTuple):
     path: Path
     module: str
     name: str
     line: int
     column: int
+    is_async: bool
+
+
+class _Checks(NamedTuple):
+    place: _Place
     errors: frozenset[_Error]
 
 
+class _Handlers(NamedTuple):
+    place: _Place
+    handlers: frozenset[str]
+    is_context_manager: bool
+
+
 class _Index(NamedTuple):
-    by_path: Mapping[Path, Sequence[_Checks]]
+    checks: Mapping[Path, Sequence[_Checks]]
     by_error: Mapping[_Error, Sequence[_Checks]]
+    handlers: Mapping[Path, Sequence[_Handlers]]
+    by_handler: Mapping[str, Sequence[_Handlers]]
 
 
 _INDEXES: Final[WeakKeyDictionary[ProjectIndexSet, _Index]] = WeakKeyDictionary()
@@ -82,15 +111,18 @@ class NoCopiedErrorChecks(ProjectRule):
     code = "SARJ845"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Write checks that raise the same errors once, not in two modules.",
+        summary="Write checks and `except` blocks that raise the same errors once.",
         rationale=(
             "Two functions that raise the same two errors with the same words hold one set of rules twice. When the "
             "rules change, for example when a setting gets a second allowed value, the copy in the other module keeps "
-            "the old ones, and one program refuses what the other accepts."
+            "the old ones, and one program refuses what the other accepts. The same happens to `except` blocks that "
+            "turn known errors into answers: a new error, or a better answer, reaches one copy, and the others keep "
+            "failing in the old way."
         ),
         remediation=(
             "Move the checks to one function that both modules import. Let it return the value that the checks lead "
-            "to, and pass in what differs. When the two sets of rules only happen to agree today, suppress the finding "
+            "to, and pass in what differs. Move repeated `except` blocks to a function with `@contextmanager` and run "
+            "each caller's work inside it. When the two sets of rules only happen to agree today, suppress the finding "
             "and say why."
         ),
         category=RuleCategory.MAINTAINABILITY,
@@ -108,10 +140,24 @@ class NoCopiedErrorChecks(ProjectRule):
             ),
             "Errors that differ only in a name, such as `loan_id`, count as one: they check arguments, not rules.",
             (
-                "Functions of one module are not compared, and neither are packages with no first-party package in "
+                "Two functions, in one module or two, are also reported when a `try` in each has at least two equal "
+                "`except` blocks that end by raising a new error. Everything in the block is compared except the name of "
+                "the caught error, and other blocks of the same `try` may differ."
+            ),
+            (
+                "An `except` block that reads `self` or a local variable from outside the block is ignored, because a "
+                "shared one could not read it."
+            ),
+            (
+                "When one copy is a module-level context manager, only the other copies are reported. Otherwise, "
+                "asynchronous and ordinary functions are not compared, because such pairs are often two versions of one "
+                "client."
+            ),
+            (
+                "Checks inside one module are not compared, and neither are packages with no first-party package in "
                 "common. Two packages that share only a small one are compared, and the checks may not belong there."
             ),
-            "One shared error stays silent, because a missing record is often reported with the same words.",
+            "One shared error or `except` block stays silent, because a missing record is often reported with the same words.",
             "Tests, scripts, migrations and generated files are not checked.",
         ),
         examples={
@@ -127,6 +173,7 @@ class NoCopiedErrorChecks(ProjectRule):
                 focus_path=_FOCUS,
                 expected_count=1,
                 public=True,
+                scenario="checks",
             ),
             "one-check": RuleExample(
                 title="Both modules call one function",
@@ -140,6 +187,35 @@ class NoCopiedErrorChecks(ProjectRule):
                 focus_path=_FOCUS,
                 expected_count=0,
                 public=True,
+                scenario="checks",
+            ),
+            "copied-except-blocks": RuleExample(
+                title="Two routes turn the same errors into the same answers",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "pyproject.toml": _PROJECT,
+                    "app/__init__.py": '"""Library."""\n',
+                    "app/errors.py": _ERRORS,
+                    _ROUTES: f"{_ROUTE_IMPORTS}{_BORROW}\n\n{_EXTEND}",
+                },
+                focus_path=_ROUTES,
+                expected_count=2,
+                public=True,
+                scenario="except-blocks",
+            ),
+            "one-context-manager": RuleExample(
+                title="Both routes run inside one context manager",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "pyproject.toml": _PROJECT,
+                    "app/__init__.py": '"""Library."""\n',
+                    "app/errors.py": _ERRORS,
+                    _ROUTES: f"from contextlib import contextmanager\n{_ROUTE_IMPORTS}{_MANAGER}\n\n{_USES_MANAGER}",
+                },
+                focus_path=_ROUTES,
+                expected_count=0,
+                public=True,
+                scenario="except-blocks",
             ),
         },
     )
@@ -157,31 +233,70 @@ class NoCopiedErrorChecks(ProjectRule):
         ):
             return []
         index = _project_index(project)
+        advice: dict[_Place, str] = {}
+        for checks in index.checks.get(unit.path, ()):
+            if (copy := _first_copy(checks, index, context, project)) is not None:
+                advice[checks.place] = (
+                    f"`{checks.place.name}` raises the same errors as `{copy.name}` in `{copy.module}`; "
+                    "move the checks to one function that both call."
+                )
+        for handlers in index.handlers.get(unit.path, ()):
+            if (same := _first_same_handlers(handlers, index, context, project)) is not None:
+                advice.setdefault(handlers.place, _handlers_advice(handlers.place, same))
         return [
-            Diagnostic(
-                context.path,
-                checks.line,
-                checks.column + 1,
-                self.code,
-                f"`{checks.name}` raises the same errors as `{copy.name}` in `{copy.module}`; "
-                "move the checks to one function that both call.",
-                severity=Severity.WARNING,
-            )
-            for checks in index.by_path.get(unit.path, ())
-            if not context.suppressions.is_suppressed(checks.line, self.code)
-            and (copy := _first_copy(checks, index, context, project)) is not None
+            Diagnostic(context.path, place.line, place.column + 1, self.code, message, severity=Severity.WARNING)
+            for place, message in sorted(advice.items())
+            if not context.suppressions.is_suppressed(place.line, self.code)
         ]
 
 
-def _first_copy(checks: _Checks, index: _Index, context: PythonFileContext, project: ProjectIndexSet) -> _Checks | None:
+def _handlers_advice(place: _Place, same: _Handlers) -> str:
+    copy = same.place
+    if same.is_context_manager:
+        return (
+            f"`{place.name}` repeats the `except` blocks of `{copy.name}` in `{copy.module}`; "
+            "run its work inside that context manager instead."
+        )
+    return (
+        f"`{place.name}` and `{copy.name}` in `{copy.module}` have the same `except` blocks; "
+        "write them once, in a context manager that both use."
+    )
+
+
+def _first_copy(checks: _Checks, index: _Index, context: PythonFileContext, project: ProjectIndexSet) -> _Place | None:
+    others = {
+        other.place
+        for error in checks.errors
+        for other in index.by_error[error]
+        if other.place.path != checks.place.path
+        and _count_without_names(checks.errors & other.errors) >= _FEWEST_SHARED
+    }
+    return next((other for other in _in_order(others) if _may_share(other, context, project)), None)
+
+
+def _first_same_handlers(
+    handlers: _Handlers, index: _Index, context: PythonFileContext, project: ProjectIndexSet
+) -> _Handlers | None:
+    others = {
+        other
+        for handler in handlers.handlers
+        for other in index.by_handler[handler]
+        if other.place != handlers.place
+        and len(handlers.handlers & other.handlers) >= _FEWEST_SHARED
+        and (other.is_context_manager or not handlers.is_context_manager)
+        and (other.place.is_async == handlers.place.is_async or (other.is_context_manager and not other.place.is_async))
+    }
+    ordered = sorted(others, key=lambda item: (not item.is_context_manager, item.place.module, item.place.line))
+    return next((other for other in ordered if _may_share(other.place, context, project)), None)
+
+
+def _in_order(places: Collection[_Place]) -> Sequence[_Place]:
+    return sorted(places, key=lambda place: (place.module, place.line))
+
+
+def _may_share(other: _Place, context: PythonFileContext, project: ProjectIndexSet) -> bool:
     session = context.session
-    others = {other for error in checks.errors for other in index.by_error[error] if other.path != checks.path}
-    for other in sorted(others, key=lambda item: (item.module, item.line)):
-        if _count_without_names(checks.errors & other.errors) < _FEWEST_SHARED:
-            continue
-        if not session.nominal_project.proves_unlinked(context.path, other.path, session.first_party, project):
-            return other
-    return None
+    return not session.nominal_project.proves_unlinked(context.path, other.path, session.first_party, project)
 
 
 def _count_without_names(errors: Collection[_Error]) -> int:
@@ -191,34 +306,59 @@ def _count_without_names(errors: Collection[_Error]) -> int:
 def _project_index(project: ProjectIndexSet) -> _Index:
     if (cached := _INDEXES.get(project)) is not None:
         return cached
-    by_path: dict[Path, list[_Checks]] = defaultdict(list)
+    checks: dict[Path, list[_Checks]] = defaultdict(list)
     by_error: dict[_Error, list[_Checks]] = defaultdict(list)
+    handlers: dict[Path, list[_Handlers]] = defaultdict(list)
+    by_handler: dict[str, list[_Handlers]] = defaultdict(list)
     for unit in project.source_units:
         if (
-            unit.module is None
+            (module := unit.module) is None
             or not is_reusable_module(unit.path)
             or not project.unit_may_match_regex(unit, _RAISES_BYTES, _RAISES)
             or project.is_generated_unit(unit)
             or (tree := unit.tree_without_keeping_it()) is None
         ):
             continue
-        for function in walk_ast(tree):
-            if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
-                continue
-            errors = frozenset(_errors(function, unit))
-            if _count_without_names(errors) < _FEWEST_SHARED:
-                continue
-            checks = _Checks(unit.path, unit.module, function.name, function.lineno, function.col_offset, errors)
-            by_path[unit.path].append(checks)
-            for error in errors:
-                by_error[error].append(checks)
-    index = _Index(by_path, by_error)
+        for found in _checks(tree, unit, module):
+            checks[unit.path].append(found)
+            for error in found.errors:
+                by_error[error].append(found)
+        for tried in _handlers(tree, unit, module):
+            handlers[unit.path].append(tried)
+            for handler in tried.handlers:
+                by_handler[handler].append(tried)
+    index = _Index(checks, by_error, handlers, by_handler)
     _INDEXES[project] = index
     return index
 
 
-def _errors(function: _Function, unit: SourceUnit) -> Iterator[_Error]:
-    nodes = list(_own_nodes(function))
+def _checks(tree: ast.Module, unit: SourceUnit, module: str) -> Iterator[_Checks]:
+    for function in walk_ast(tree):
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            errors = frozenset(_errors(function, unit))
+            if _count_without_names(errors) >= _FEWEST_SHARED:
+                yield _Checks(_place(function, unit, module), errors)
+
+
+def _handlers(tree: ast.Module, unit: SourceUnit, module: str) -> Iterator[_Handlers]:
+    for found in handled_errors(tree, unit):
+        if len(found.handlers) >= _FEWEST_SHARED:
+            yield _Handlers(_place(found.function, unit, module), found.handlers, found.is_context_manager)
+
+
+def _place(function: Function, unit: SourceUnit, module: str) -> _Place:
+    return _Place(
+        unit.path,
+        module,
+        function.name,
+        function.lineno,
+        function.col_offset,
+        is_async=isinstance(function, ast.AsyncFunctionDef),
+    )
+
+
+def _errors(function: Function, unit: SourceUnit) -> Iterator[_Error]:
+    nodes = list(own_nodes(function.body))
     assigned = _assigned_values(nodes)
     for node in nodes:
         match node:
@@ -251,15 +391,6 @@ def _assigned_values(nodes: Sequence[ast.AST]) -> Mapping[str, Sequence[ast.expr
     return assigned
 
 
-def _own_nodes(function: _Function) -> Iterator[ast.AST]:
-    pending: list[ast.AST] = [*function.body]
-    while pending:
-        node = pending.pop()
-        yield node
-        if not isinstance(node, _SCOPES):
-            pending.extend(child_nodes(node))
-
-
 def _latest(value: ast.expr, assigned: Mapping[str, Sequence[ast.expr]], line: int) -> ast.expr:
     if not isinstance(value, ast.Name):
         return value
@@ -286,23 +417,12 @@ def _described(value: ast.expr, unit: SourceUnit) -> str:
         return repr(text)
     if isinstance(value, ast.Constant):
         return repr(value.value)
-    return _imported(value, unit) or "variable"
+    return imported_name(value, unit) or "variable"
 
 
 def _origin(raised: ast.expr, unit: SourceUnit) -> str | None:
-    if (imported := _imported(raised, unit)) is not None:
+    if (imported := imported_name(raised, unit)) is not None:
         return imported
     if not isinstance(raised, ast.Name):
         return None
-    return raised.id if raised.id in _BUILTINS else f"{unit.module}.{raised.id}"
-
-
-def _imported(value: ast.expr, unit: SourceUnit) -> str | None:
-    match value:
-        case ast.Name(id=name):
-            symbol = unit.imports.get(name)
-            return f"{symbol.module}.{symbol.name}".rstrip(".") if symbol is not None else None
-        case ast.Attribute(value=owner, attr=name):
-            return f"{prefix}.{name}" if (prefix := _imported(owner, unit)) is not None else None
-        case _:
-            return None
+    return raised.id if raised.id in BUILTINS else f"{unit.module}.{raised.id}"
