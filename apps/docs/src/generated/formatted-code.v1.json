@@ -39926,6 +39926,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-literal-record-field": {
+      "sourceSha256": "45c412b0bb5270af74a37f102f4256077f48407a84f5373ca95470d30c0bbeab",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/calls.py",
+              "source": "from dataclasses import dataclass\nfrom typing import Literal\n\ntype FailureReason = Literal[\"unreachable\", \"rejected\"]\n\n\n@dataclass(frozen=True)\nclass CallFailure:\n    reason: FailureReason\n    message: str\n\n\ndef refuse(*, reachable: bool, detail: str) -> CallFailure:\n    if not reachable:\n        return CallFailure(reason=\"unreachable\", message=detail)\n    return CallFailure(reason=\"rejected\", message=detail)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/calls.py",
+          "id": "failure-reason-closed",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The record declares the two reasons; the message stays text"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/calls.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass CallFailure:\n    reason: str\n    message: str\n\n\ndef refuse(*, reachable: bool, detail: str) -> CallFailure:\n    if not reachable:\n        return CallFailure(reason=\"unreachable\", message=detail)\n    return CallFailure(reason=\"rejected\", message=detail)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/calls.py",
+          "id": "failure-reason-open",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A failure reason is always one of two words"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-match-assert-never": {
       "sourceSha256": "dae20928d3cf6b5f0c6debec99342777d1f319a117bd3d63d45ee00bc4a5dec9",
       "examples": [

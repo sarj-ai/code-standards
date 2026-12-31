@@ -7,7 +7,7 @@ from io import StringIO
 import json
 import re
 from types import MappingProxyType
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from sarj_iac_lint.json_boundary import parse_json
 
@@ -72,9 +72,12 @@ def analysis_session(sources: Iterable[str]) -> Generator[None]:
         yield
 
 
+type _FrameKind = Literal["expression", "heredoc", "string"]
+
+
 @dataclass(slots=True)
 class _TemplateFrame:
-    kind: str
+    kind: _FrameKind
     start: int
     marker: str = ""
     body_start: int = 0
