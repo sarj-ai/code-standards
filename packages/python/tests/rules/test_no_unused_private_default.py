@@ -581,6 +581,7 @@ _TUPLE = _BUILT.replace("@dataclass(frozen=True)\n", "").replace("_Turn:", "_Tur
             id="annotations",
         ),
         pytest.param(_BUILT + "turns = list[_Turn]()\n", id="type-argument"),
+        pytest.param(_BUILT + "import asyncio\nturns = asyncio.Queue[_Turn]()\n", id="type-argument-of-a-queue"),
         pytest.param(
             _BUILT + "@dataclass\nclass Call:\n    turns: list[_Turn] = field(default_factory=list[_Turn])\n",
             id="field-of-another-record",
@@ -679,6 +680,7 @@ def test_reports_a_record_field_that_every_construction_passes(tmp_path: Path, s
             _BUILT + "[item.default for item in dataclasses.fields(turn)]\n", id="default-read-from-the-fields"
         ),
         pytest.param(_BUILT.replace("str | None =", "InitVar[str | None] ="), id="init-variable"),
+        pytest.param(_BUILT + "Page[_Turn](item={'speaker': 'Omar'})\n", id="generic-model"),
         pytest.param(_BUILT.replace("str | None =", "'InitVar[str | None]' ="), id="quoted-annotation"),
         pytest.param(_BUILT + "talk._Turn('Omar')\n", id="attribute-of-its-own-module"),
         *(

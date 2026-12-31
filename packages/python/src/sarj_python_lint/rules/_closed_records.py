@@ -16,6 +16,19 @@ _DATACLASS: Final = "dataclasses.dataclass"
 _FIELD: Final = "dataclasses.field"
 _NAMED_TUPLES: Final = frozenset({"typing.NamedTuple", "typing_extensions.NamedTuple"})
 _CLASS_VARIABLES: Final = frozenset({"typing.ClassVar", "typing_extensions.ClassVar"})
+_CONTAINERS: Final = frozenset(
+    {
+        "asyncio.Queue",
+        "collections.defaultdict",
+        "collections.deque",
+        "contextvars.ContextVar",
+        "dict",
+        "frozenset",
+        "list",
+        "set",
+        "tuple",
+    }
+)
 _KEYWORDS_FOLLOW: Final = "dataclasses.KW_ONLY"
 _QUOTED: Final = "a quoted annotation"
 _UNREADABLE_KINDS: Final = frozenset({_QUOTED, "dataclasses.InitVar"})
@@ -278,9 +291,9 @@ def _only_names_the_type(reference: ast.Name, context: PythonFileContext) -> boo
         case ast.Call(func=ast.Name(id=check)) if check in _CLASS_CHECKS:
             return True
         case ast.Call(func=function) if function is whole:
-            return whole is not reference
+            return _is_container(whole, context)
         case ast.keyword(arg="default_factory"):
-            return isinstance(whole, ast.Subscript)
+            return _is_container(whole, context)
         case ast.AnnAssign(annotation=annotation) if annotation is whole:
             owner = context.parents.get(parent)
             return not isinstance(owner, ast.ClassDef) or _is_plain(owner, context)
@@ -290,6 +303,15 @@ def _only_names_the_type(reference: ast.Name, context: PythonFileContext) -> boo
             return _is_plain(parent, context)
         case _:
             return False
+
+
+def _is_container(whole: ast.expr, context: PythonFileContext) -> bool:
+    if not isinstance(whole, ast.Subscript):
+        return False
+    head = whole.value
+    return (
+        head.id if isinstance(head, ast.Name) and head.id in _CONTAINERS else _qualified(head, context)
+    ) in _CONTAINERS
 
 
 def _is_plain(owner: ast.AST | None, context: PythonFileContext) -> bool:
