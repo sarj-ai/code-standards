@@ -985,6 +985,52 @@ def test_kubernetes_artifact_publication_keeps_infrastructure_mutations_reportab
     assert bool(findings) is expected
 
 
+@pytest.mark.parametrize("context", ["terraform", "workflow", "shell"])
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("kubectl apply --dry-run=server -f x.yaml", False),
+        ("kubectl apply -f x.yaml --dry-run", False),
+        ("kubectl apply -f x.yaml --dry-run=true", False),
+        ("kubectl create --dry-run=client -o json -f x.yaml | render >x.json", False),
+        ("kubectl apply -f x.yaml --dry-run=none --dry-run=client >x.log 2>&1", False),
+        ("kubectl apply -f x.yaml >x.log 2>&1 --dry-run=client", False),
+        ("kubectl create configmap n --from-literal=at=$(date +%s) --dry-run=client -o yaml", False),
+        ("kubectl create configmap n --from-literal=at=$(warm & date) --dry-run=client -o yaml", False),
+        ("(kubectl apply -f x.yaml --dry-run=client)", False),
+        ("kubectl apply -f x.yaml --dry-run=none", True),
+        ("kubectl apply -f x.yaml --dry-run=false", True),
+        ("kubectl apply -f x.yaml --dry-run=$MODE", True),
+        ("kubectl apply -f x.yaml --dry-run=client --dry-run=none", True),
+        ("kubectl annotate pod/x a=b -- --dry-run=client", True),
+        ("kubectl create configmap n --from-file=f --dry-run=client -o yaml | kubectl apply -f -", True),
+        ("kubectl apply -f <(kubectl create configmap n --dry-run=client -o yaml)", True),
+        ("kubectl label pod/x a=`kubectl create configmap n --dry-run=client -o name`", True),
+        ("(kubectl apply -f x.yaml) --dry-run=client", True),
+        ("(kubectl apply -f x.yaml) & (kubectl apply -f y.yaml --dry-run=client)", True),
+        ("(kubectl apply -f x.yaml); kubectl apply -f x.yaml --dry-run=client", True),
+        ("kubectl apply -f x.yaml & kubectl apply -f y.yaml --dry-run=client", True),
+        ("kubectl apply -f <(render)& kubectl apply -f y.yaml --dry-run=client", True),
+        ("kubectl apply -f x.yaml # --dry-run=client", True),
+    ],
+)
+def test_kubernetes_dry_run_is_not_an_infrastructure_mutation(
+    tmp_path: Path, context: str, command: str, expected: bool
+) -> None:
+    path = _deployment_script_fixture(tmp_path, context, command + "\n")
+    findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"declarative-deployment-boundary"}))
+    assert bool(findings) is expected
+
+
+def test_kubernetes_dry_run_does_not_hide_a_later_apply(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "scripts" / "deploy.sh",
+        "kubectl apply --dry-run=server -f x.yaml\nkubectl apply -f x.yaml\n",
+    )
+    findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"declarative-deployment-boundary"}))
+    assert [(finding.code, finding.line) for finding in findings] == [("SARJ309", 2)]
+
+
 @pytest.mark.parametrize(
     ("command", "expected_line"),
     [

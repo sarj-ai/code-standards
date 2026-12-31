@@ -291,6 +291,8 @@ _KUBECTL_MUTATION_PREFIXES: Final = frozenset(
         ("certificate", "deny"),
     }
 )
+_KUBECTL_DRY_RUNS: Final = frozenset({"--dry-run", "--dry-run=client", "--dry-run=server", "--dry-run=true"})
+_SHELL_COMMAND_END_RE: Final = re.compile(r"\)*[;|&]+")
 _TERRAFORM_STATE_MUTATIONS: Final = frozenset({"mv", "push", "replace-provider", "rm"})
 _TERRAFORM_DIRECT_MUTATIONS: Final = frozenset({"import", "taint", "untaint"})
 _WRANGLER_MUTATIONS: Final = frozenset({("d1", "create")})
@@ -1914,12 +1916,30 @@ def _collapse_github_expressions(arguments: Sequence[str]) -> list[str]:
 
 
 def _kubectl_mutates(arguments: Sequence[str]) -> bool:
+    if _kubectl_dry_runs(arguments):
+        return False
     command = _drop_cli_options(arguments, _KUBECTL_GLOBAL_VALUE_OPTIONS)
     if not command or command[:2] == ["set", "image"]:
         return False
     if command[0] in _KUBECTL_MUTATIONS:
         return True
     return _matches_prefix(command, _KUBECTL_MUTATION_PREFIXES)
+
+
+def _kubectl_dry_runs(arguments: Sequence[str]) -> bool:
+    dry_run = False
+    depth = 0
+    for argument in arguments:
+        if _HEREDOC_WORD_BREAKS.issuperset(argument):
+            depth += argument.count("(") - argument.count(")")
+            if depth < 0 or (depth == 0 and _SHELL_COMMAND_END_RE.fullmatch(argument)):
+                break
+        elif depth == 0:
+            if argument == "--" or argument.count("`") % 2:
+                break
+            if argument.partition("=")[0] == "--dry-run":
+                dry_run = argument in _KUBECTL_DRY_RUNS
+    return dry_run
 
 
 def _terraform_mutates(arguments: Sequence[str]) -> bool:
