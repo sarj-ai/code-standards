@@ -588,6 +588,7 @@
 {"code":"SARJ342","family":"text","id":"docker-uv-sync-cache","source":"packages/standards/src/sarj_standards/libs/linting/text_rules/docker_uv_sync_cache.py","test":"packages/standards/tests/text_rules/test_docker_uv_sync_cache.py"},
 {"code":"SARJ302","family":"text","id":"ephemeral-execution-artifact","source":"packages/standards/src/sarj_standards/libs/linting/textlint.py","test":"packages/standards/tests/test_textlint.py"},
 {"code":"SARJ306","family":"text","id":"exact-config-comment-restatement","source":"packages/standards/src/sarj_standards/libs/linting/textlint.py","test":"packages/standards/tests/test_textlint.py"},
+{"code":"SARJ345","family":"text","id":"gcloud-secret-out-file","source":"packages/standards/src/sarj_standards/libs/linting/text_rules/gcloud_secret_out_file.py","test":"packages/standards/tests/text_rules/test_gcloud_secret_out_file.py"},
 {"code":"SARJ333","family":"text","id":"gh-list-filter-without-limit","source":"packages/standards/src/sarj_standards/libs/linting/text_rules/gh_list_filter_without_limit.py","test":"packages/standards/tests/text_rules/test_gh_list_filter_without_limit.py"},
 {"code":"SARJ305","family":"text","id":"hidden-markdown-heading","source":"packages/standards/src/sarj_standards/libs/linting/textlint.py","test":"packages/standards/tests/test_textlint.py"},
 {"code":"SARJ304","family":"text","id":"iac-source-coupled-test","source":"packages/standards/src/sarj_standards/libs/linting/textlint.py","test":"packages/standards/tests/test_textlint.py"},

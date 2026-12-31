@@ -51106,6 +51106,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:gcloud-secret-out-file": {
+      "sourceSha256": "f94d2651cd0c881137e45d4bd6640df2a66e85d19f067e27e12e91d0eb0160f6",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pull-secrets.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ngcloud secrets versions access latest --secret=api-env --project=example --out-file=.env\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "pull-secrets.sh",
+          "id": "out-file",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "gcloud writes a private file after it has read the secret"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pull-secrets.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ngcloud secrets versions access latest --secret=api-env --project=example > .env\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "pull-secrets.sh",
+          "id": "redirect",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A failed read leaves an empty file"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:gh-list-filter-without-limit": {
       "sourceSha256": "23ec49d21af920da652bcf88f0238c8bc7da9d6ef0abd048449680e71bda4dd1",
       "examples": [
