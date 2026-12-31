@@ -1063,7 +1063,13 @@
     "@sarj/no-positional-boolean-option": {
       "level": "warn"
     },
+    "@sarj/no-positional-regex-capture": {
+      "level": "warn"
+    },
     "@sarj/no-restated-extended-schema-type": {
+      "level": "warn"
+    },
+    "@sarj/no-unchecked-error-status-in-response": {
       "level": "warn"
     },
     "@sarj/require-time-unit-in-name": {

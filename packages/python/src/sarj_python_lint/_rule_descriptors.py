@@ -6,6 +6,33 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-copied-record-expression"),
+        module="sarj_python_lint.rules.no_copied_record_expression",
+        class_name="NoCopiedRecordExpression",
+        code="SARJ844",
+        description="Work out a value from two fields of a class once, on that class.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-copied-error-checks"),
+        module="sarj_python_lint.rules.no_copied_error_checks",
+        class_name="NoCopiedErrorChecks",
+        code="SARJ845",
+        description="Write checks that raise the same errors once, not in two modules.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-repeated-call-arguments"),
+        module="sarj_python_lint.rules.no_repeated_call_arguments",
+        class_name="NoRepeatedCallArguments",
+        code="SARJ843",
+        description="Two functions of a file make the same call with the same four values they read, or three long ones.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-constant-route-dependency"),
         module="sarj_python_lint.rules.no_constant_route_dependency",
         class_name="NoConstantRouteDependency",

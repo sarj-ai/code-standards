@@ -109,12 +109,14 @@ class PreferContextlibClosing(Rule):
         summary="Close an object with `with closing(...)` or `async with aclosing(...)`, not with try/finally.",
         rationale=(
             "`x = open_it()`, `try:` and `finally: x.close()` spread one lifetime over three places. A statement added "
-            "between the assignment and the `try` can fail and leak the object. `with closing(open_it()) as x:` does "
-            "exactly the same, ties the close to the opening, and is three lines shorter."
+            "between the assignment and the `try` can fail and leak the object. `with closing(open_it()) as x:` "
+            "ties the close to the opening. If the `try` handles errors, the handlers still run before cleanup."
         ),
         remediation=(
             "Write `with contextlib.closing(open_it()) as x:`, or `async with contextlib.aclosing(open_it()) as x:` "
-            "when the `finally` awaits `x.aclose()`. If the object is itself a context manager that closes on exit, "
+            "when the `finally` awaits `x.aclose()`. Keep the `try` with its `except` and optional `else` inside "
+            "the `with` so the handlers cannot catch failures opening or closing the object. "
+            "If the object is itself a context manager that closes on exit, "
             "such as `httpx.Client`, use its own `with httpx.Client() as x:`. Check what its exit does first: a "
             "`sqlite3` connection ends a transaction there and stays open."
         ),
@@ -122,15 +124,15 @@ class PreferContextlibClosing(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             (
-                "Reports an assignment to one local name directly before a `try` without `except` or `else` whose "
+                "Reports an assignment to one local name directly before a `try` whose "
                 "`finally` is only `name.close()` or `await name.aclose()`, without arguments. Production and test "
                 "files are read. `return`, or `yield` in a plain generator, changes nothing."
             ),
             (
                 "Stays silent when the block binds or deletes the name again, when any scope of the file declares it "
-                "`global` or `nonlocal`, when other statements stand between or in the `finally`, for a `try` with "
-                "`except` or `else`, where the place of the `with` is a choice, and for `aclose` in projects that "
-                "support Python older than 3.10."
+                "`global` or `nonlocal`, when other statements stand between or in the `finally`, for `except*`, "
+                "and for `aclose` in projects that support Python older than 3.10. With handlers, it skips files "
+                "where code can rebind names dynamically and resource names subject to class name mangling."
             ),
             (
                 "Stays silent in an async generator that yields inside the block, unless it is a pytest fixture or an "
@@ -146,7 +148,12 @@ class PreferContextlibClosing(Rule):
                 "manager can do more. It keeps the block's text and adds the import. Of two such blocks nested directly in "
                 "each other, the inner one is rewritten first. A `with` of the same kind that would be left as the only statement around or inside the new one is joined with it. The fix is "
                 "withheld for a class known to close itself in its own `with` (files, HTTPX clients, exit stacks, "
-                "`LiveKitAPI`, sockets, ZIP and tar files), where the message names that `with`. It is also withheld "
+                "`LiveKitAPI`, sockets, ZIP and tar files). With handlers, the fix skips an inline `try` suite, "
+                "a join with an enclosing `with`, a wildcard import, an aliased helper or module, a helper name "
+                "used as a type parameter, or a resource with no visible read outside `finally`. It also skips "
+                "files that modify or pass around `contextlib`, use the helper outside a direct call, "
+                "or name the helper or its attributes as a string patch target. "
+                "The fix is also withheld "
                 "for an annotated assignment, for a comment that would lose its place, for two such joins "
                 "at once, and when the import cannot be added safely."
             ),
@@ -225,6 +232,12 @@ class _Closed(NamedTuple):
 
     @property
     def message(self) -> str:
+        if self.guarded.handlers:
+            return (
+                f"Only `{self.name}` is closed in `finally`. Write "
+                f"`{self.keyword} contextlib.{self.helper}(...) as {self.name}:` and keep the "
+                "`try` with its handlers and any `else` inside it."
+            )
         if self.own is not None:
             return (
                 f"`{self.own}` closes itself at the end of a `with`. Write "
@@ -242,7 +255,7 @@ def _closed_by_hand(assignment: ast.stmt, guarded: ast.stmt, context: PythonFile
         case (
             ast.Assign(targets=[ast.Name(id=name)], value=value)
             | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value),
-            ast.Try(body=body, handlers=[], finalbody=[ast.Expr(value=closer)]),
+            ast.Try(finalbody=[ast.Expr(value=closer)]),
         ) if not isinstance(value, ast.Yield | ast.YieldFrom | ast.Tuple):
             pass
         case _:
@@ -256,14 +269,20 @@ def _closed_by_hand(assignment: ast.stmt, guarded: ast.stmt, context: PythonFile
             is_async = True
         case _:
             return None
+    uncertain_binding = bool(guarded.handlers) and (_possibly_mangled(name) or context.rebinds_names)
     if (
         closed != name
+        or uncertain_binding
         or name in context.binding_inventory.external_bindings
-        or _binds(body, name)
+        or any(name in binding_names(node) for node in walk_ast(guarded))
         or _yields_from_async_generator(guarded, context)
     ):
         return None
     return _Closed(name, is_async, assignment, value, guarded, _own_context_manager(value, context))
+
+
+def _possibly_mangled(name: str) -> bool:
+    return name.startswith("_") and "__" in name and not name.endswith("__")
 
 
 def _own_context_manager(value: ast.expr, context: PythonFileContext) -> str | None:
@@ -286,10 +305,6 @@ def _yields_from_async_generator(guarded: ast.stmt, context: PythonFileContext) 
 
 def _decorator_name(decorator: ast.expr) -> str | None:
     return terminal_name(decorator.func if isinstance(decorator, ast.Call) else decorator)
-
-
-def _binds(body: Sequence[ast.stmt], name: str) -> bool:
-    return any(name in binding_names(node) for statement in body for node in walk_ast(statement))
 
 
 class _Helper(NamedTuple):
@@ -317,6 +332,8 @@ def _build_fix(closed: _Closed, context: PythonFileContext) -> tuple[Fix, ...]:
     joins_outer = isinstance(outer, kind) and len(outer.body) == _ASSIGNMENT_AND_TRY
     joins_inner = isinstance(inner, kind) and len(closed.guarded.body) == 1
     match joins_outer, joins_inner:
+        case _ if closed.guarded.handlers:
+            header = None if joins_outer else _around_handlers(closed, opening, ending, context)
         case True, False if isinstance(outer, kind):
             header = _joined_to_outer(closed, opening, outer, context)
         case False, True if isinstance(inner, kind):
@@ -382,7 +399,8 @@ def _hides_another_binding(
 
 
 def _moves_a_tool_comment(closed: _Closed, context: PythonFileContext) -> bool:
-    lines = [*range(closed.assignment.lineno, closed.guarded.lineno + 1)]
+    last = _end_line(closed.guarded) if closed.guarded.handlers else closed.guarded.lineno
+    lines = [*range(closed.assignment.lineno, last + 1)]
     outer, inner = context.parents.get(closed.guarded), closed.guarded.body[0]
     if isinstance(outer, _WITHS) and len(outer.body) == _ASSIGNMENT_AND_TRY:
         lines += range(outer.lineno, closed.assignment.lineno)
@@ -421,7 +439,7 @@ def _ends_without_a_value(
     closed: _Closed, scope: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
 ) -> bool:
     return (
-        _reaches_its_end(closed.guarded.body)
+        _reaches_its_end([closed.guarded])
         and _ends_the_function(closed.guarded, scope, context)
         and any(
             isinstance(node, ast.Return) and node.value is not None and context.binding_inventory.scope(node) is scope
@@ -547,6 +565,27 @@ def _replaced_opening(closed: _Closed, line: int, column: int, text: str) -> Tex
     return TextEdit(closed.assignment.lineno, closed.assignment.col_offset + 1, line, column + 1, text)
 
 
+def _around_handlers(
+    closed: _Closed, opening: _Opening, ending: TextEdit, context: PythonFileContext
+) -> tuple[TextEdit, ...] | None:
+    guarded = closed.guarded
+    first = guarded.body[0]
+    if first.lineno == guarded.lineno or first.col_offset <= guarded.col_offset:
+        return None
+    indent = _line(first.lineno, context)[guarded.col_offset : first.col_offset].decode()
+    last = _end_line(closed.assignment)
+    header = f"{closed.keyword} {opening.item}:{opening.comment}"
+    strings = lines_inside_strings(context.source)
+    return (
+        _replaced_opening(closed, last, len(_line(last, context)), header),
+        *(
+            TextEdit(line, 1, line, 1, indent)
+            for line in range(guarded.lineno, ending.start_line + 1)
+            if line not in strings and _line(line, context).strip()
+        ),
+    )
+
+
 def _joined_to_outer(
     closed: _Closed, opening: _Opening, outer: _With, context: PythonFileContext
 ) -> tuple[TextEdit, ...] | None:
@@ -630,8 +669,45 @@ def _opening(closed: _Closed, helper: str, context: PythonFileContext) -> _Openi
     elif not text.startswith("("):
         return None
     target = f" as {closed.name}" if _is_read(closed, context) else ""
+    if closed.guarded.handlers:
+        local = helper.partition(".")[0]
+        if (
+            not target
+            or context.has_wildcard_import
+            or _contextlib_may_change(closed.helper, context)
+            or helper not in {closed.helper, f"contextlib.{closed.helper}"}
+            or local in context.type_parameter_names
+        ):
+            return None
     note = "" if comment is None else f"  {comment.decode()}"
     return _Opening(f"{helper}{text}{target}", note, opened.end(), alone)
+
+
+def _contextlib_may_change(helper: str, context: PythonFileContext) -> bool:
+    inventory = context.binding_inventory
+
+    def aliases(name: str) -> set[str]:
+        return {name} | {alias.asname for alias in context.nodes(ast.alias) if alias.name == name and alias.asname}
+
+    def called(read: ast.expr) -> bool:
+        parent = context.parents.get(read)
+        return isinstance(parent, ast.Call) and parent.func is read
+
+    modules = aliases(_CONTEXTLIB)
+    if not modules.isdisjoint(inventory.mutated):
+        return True
+    for module in modules:
+        for read in inventory.reads.get(module, ()):
+            member = context.parents.get(read)
+            if not isinstance(member, ast.Attribute) or (member.attr == helper and not called(member)):
+                return True
+    if any(not called(read) for name in aliases(helper) for read in inventory.reads.get(name, ())):
+        return True
+    target = f"contextlib.{helper}"
+    return any(
+        isinstance(node.value, str) and (node.value == target or node.value.startswith(f"{target}."))
+        for node in context.nodes(ast.Constant)
+    )
 
 
 def _text(assignment: ast.Assign, start: int, context: PythonFileContext) -> str:
@@ -680,7 +756,8 @@ def _is_imported_before(name: str, closed: _Closed, context: PythonFileContext) 
 
 def _ending_edit(guarded: ast.Try, context: PythonFileContext) -> TextEdit | None:
     closer = guarded.finalbody[0]
-    body_end, closer_end = _end_line(guarded.body[-1]), _end_line(closer)
+    body = guarded.orelse or (guarded.handlers[-1].body if guarded.handlers else guarded.body)
+    body_end, closer_end = _end_line(body[-1]), _end_line(closer)
     following = next(
         (line for line in range(closer_end + 1, len(context.source_lines) + 1) if _line(line, context).strip()), 0
     )

@@ -1,5 +1,5 @@
 import ast
-from collections import defaultdict
+from collections import Counter, defaultdict
 from itertools import takewhile
 import re
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
@@ -16,14 +16,19 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._ast_names import assigned_names, parameters_with_defaults, unqualified_name
-from sarj_python_lint.rules._fastapi import HTTP_METHODS, route_path
+from sarj_python_lint.rules._ast_names import (
+    assigned_names,
+    assigned_values,
+    parameters_with_defaults,
+    unqualified_name,
+)
+from sarj_python_lint.rules._fastapi import HTTP_METHODS, FastapiIndex, route_path
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._router_registrations import literal_tags, router_registrations
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -64,6 +69,9 @@ _SEPARATE: Final = (
     "        return router\n"
 )
 _SWITCHED: Final = _SEPARATE.replace("(staff_only)", "(self.staff_when_enabled)")
+_FOR_CUSTOMERS: Final = _SEPARATE.replace("staff_only\n", "customer\n\n_account_holder = customer\n").replace(
+    "(staff_only)", "(_account_holder)"
+)
 _MAIN: Final = (
     "from fastapi import FastAPI\n\nfrom app.routers.invoice_totals import InvoiceTotalsRouter\n"
     "from app.routers.invoices import InvoiceRouter\n\n\n"
@@ -80,12 +88,14 @@ class _Route(NamedTuple):
     path: str
     guards: frozenset[str] | None
     listed: frozenset[str]
+    functions: frozenset[str] | None
 
 
 class _Router(NamedTuple):
     construction: ast.Call
     prefix: str
     guards: frozenset[str] | None
+    functions: frozenset[str] | None
     listed: frozenset[str] = frozenset()
     tags: frozenset[str] | None = None
     in_schema: str = "True"
@@ -146,8 +156,9 @@ class PreferExistingRouter(ProjectRule):
                 "When the access checks cannot be compared, the module is reported only if the application lists both "
                 "routers together: the same literal prefix and tags, one include_router call each on the same application "
                 "in the same function, equal other options there and the same include_in_schema. The existing router must not carry a "
-                "dependency of its own that the new route does not name. The access checks may still differ, so keep "
-                "them on the route when it moves."
+                "dependency of its own that the new route does not name. Nothing is reported when both modules show which "
+                "imported functions make their checks and the new route uses one that no route of the existing router "
+                "uses. A check built from a parameter, such as require_flag(self.enabled), counts as unknown there. The access checks may still differ, so keep them on the route when it moves."
             ),
             (
                 "The other router must have at least two routes. When the access checks are compared and all of those "
@@ -191,6 +202,14 @@ class PreferExistingRouter(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "different-named-access": RuleExample(
+                title="The access check has a local name, and no route of the existing router uses it",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={**_BASE, "app/main.py": _MAIN, _FOCUS: _FOR_CUSTOMERS},
+                focus_path=_FOCUS,
+                expected_count=0,
+                public=False,
+            ),
             "different-resource": RuleExample(
                 title="The route belongs to another resource",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -221,7 +240,7 @@ class PreferExistingRouter(ProjectRule):
         others = [
             other for other in modules.values() if len(other.routes) > 1 and other.router.prefix == module.router.prefix
         ]
-        if module.routes[0].guards is None or _has_imported_dependency(context):
+        if module.routes[0].guards is None or _has_imported_dependency(context.fastapi, context.nodes(ast.arg)):
             message = "under the same tag; add this route there, with its own access check,"
             served = _listed_together(others, module, project)
         else:
@@ -268,9 +287,8 @@ def _router_modules(project: ProjectIndexSet) -> Mapping[Path, Sequence[_RouterM
     return found
 
 
-def _has_imported_dependency(context: PythonFileContext) -> bool:
-    index = context.fastapi
-    return any(index.is_imported_dependency_alias(node.annotation) for node in context.nodes(ast.arg))
+def _has_imported_dependency(index: FastapiIndex, nodes: Iterable[ast.AST]) -> bool:
+    return any(index.is_imported_dependency_alias(node.annotation) for node in nodes if isinstance(node, ast.arg))
 
 
 def _has_same_access(existing: _RouterModule, module: _RouterModule) -> bool:
@@ -299,7 +317,18 @@ def _listed_together(
         for other in others
         if _listing(other, registrations.get(other.path)) == own
         and other.router.listed <= module.router.listed | module.routes[0].listed
+        and not _uses_another_check(module, other, project)
     ]
+
+
+def _uses_another_check(module: _RouterModule, existing: _RouterModule, project: ProjectIndexSet) -> bool:
+    known = _union(*(route.functions for route in existing.routes))
+    used = module.routes[0].functions
+    if used is None or known is None or used <= known:
+        return False
+    unit = project.unit(existing.path)
+    tree = None if unit is None else unit.tree_without_keeping_it()
+    return tree is not None and not _has_imported_dependency(FastapiIndex(tree, path=existing.path), walk_ast(tree))
 
 
 def _listing(module: _RouterModule, registration: RouterRegistration | None) -> RouterRegistration | None:
@@ -344,11 +373,12 @@ class _ModuleReader:
             if isinstance(node, (ast.Assign, ast.AnnAssign, ast.TypeAlias))
             for name in assigned_names(walk_ast(node))
         )
-        self._rebound = (
-            frozenset(assigned_names(nodes))
-            | {node.arg for node in nodes if isinstance(node, ast.arg)}
-            | {node.name for node in nodes if isinstance(node, (*_FUNCTIONS, ast.ClassDef))}
-        )
+        assigned = Counter(assigned_names(nodes))
+        self._parameter_names = frozenset(node.arg for node in nodes if isinstance(node, ast.arg))
+        defined = self._parameter_names | {node.name for node in nodes if isinstance(node, (*_FUNCTIONS, ast.ClassDef))}
+        self._rebound = frozenset(assigned) | defined
+        once = {name for name, count in assigned.items() if count == 1} - defined
+        self._assigned_once: Mapping[str, ast.expr] = _values_of(once, tree)
 
     def read(self) -> _RouterModule | None:
         decorated = [
@@ -366,8 +396,10 @@ class _ModuleReader:
         for function, decorator, _ in decorated:
             if (path := route_path(decorator)) is None:
                 return None
-            guards = _union(router.guards, self._listed(decorator), self._parameters(function))
-            routes.append(_Route(path, guards, _written_dependencies(decorator)))
+            dependencies = (self._listed(decorator), self._parameters(function))
+            guards = _union(router.guards, *map(self._all_named, dependencies))
+            functions = _union(router.functions, *map(self._all_functions, dependencies))
+            routes.append(_Route(path, guards, _written_dependencies(decorator), functions))
         return _RouterModule(self._unit.path, router, tuple(routes), self._registers_elsewhere)
 
     def _router(self, receiver: str) -> _Router | None:
@@ -383,14 +415,23 @@ class _ModuleReader:
         [call] = constructions
         if self._imported(call.func) not in {"fastapi.APIRouter", "fastapi.routing.APIRouter"}:
             built = self._built_by_factory(call)
-            return None if built is None else _Router(call, "", frozenset({built}))
+            return None if built is None else _Router(call, "", frozenset({built}), None)
         prefix = next((_literal(keyword.value) for keyword in call.keywords if keyword.arg == "prefix"), "")
         if prefix is None:
             return None
         in_schema = next(
             (ast.unparse(keyword.value) for keyword in call.keywords if keyword.arg == "include_in_schema"), "True"
         )
-        return _Router(call, prefix, self._listed(call), _written_dependencies(call), literal_tags(call), in_schema)
+        dependencies = self._listed(call)
+        return _Router(
+            call,
+            prefix,
+            self._all_named(dependencies),
+            self._all_functions(dependencies),
+            _written_dependencies(call),
+            literal_tags(call),
+            in_schema,
+        )
 
     def _built_by_factory(self, call: ast.Call) -> str | None:
         if (name := self._imported(call.func)) is None:
@@ -416,19 +457,19 @@ class _ModuleReader:
         }
         return self._named(call, annotations)
 
-    def _listed(self, call: ast.Call) -> frozenset[str] | None:
+    def _listed(self, call: ast.Call) -> list[ast.expr] | None:
         if any(keyword.arg is None for keyword in call.keywords):
             return None
         value = next((keyword.value for keyword in call.keywords if keyword.arg == "dependencies"), None)
         match value:
             case ast.List(elts=items) | ast.Tuple(elts=items):
-                return self._all_named([self._dependency(item) or item for item in items])
+                return [self._dependency(item) or item for item in items]
             case None:
-                return frozenset()
+                return []
             case _:
                 return None
 
-    def _parameters(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str] | None:
+    def _parameters(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.expr] | None:
         dependencies: list[ast.expr] = []
         for parameter, default in parameters_with_defaults(function.args):
             annotation = parameter.annotation
@@ -445,7 +486,7 @@ class _ModuleReader:
                 for value in (*metadata, *([] if default is None else [default]))
                 if (dependency := self._dependency(value)) is not None
             )
-        return self._all_named(dependencies)
+        return dependencies
 
     def _dependency(self, node: ast.expr) -> ast.expr | None:
         match node:
@@ -454,9 +495,21 @@ class _ModuleReader:
             case _:
                 return node if _is_marker(node) else None
 
-    def _all_named(self, nodes: Sequence[ast.expr]) -> frozenset[str] | None:
-        names = [None if _is_marker(node) else self._named(node) for node in nodes]
-        return None if None in names else frozenset(name for name in names if name is not None)
+    def _all_named(self, nodes: Sequence[ast.expr] | None) -> frozenset[str] | None:
+        return None if nodes is None else _all_known(None if _is_marker(node) else self._named(node) for node in nodes)
+
+    def _all_functions(self, nodes: Sequence[ast.expr] | None) -> frozenset[str] | None:
+        return None if nodes is None else _all_known(map(self._function, nodes))
+
+    def _function(self, node: ast.expr, followed: frozenset[str] = frozenset()) -> str | None:
+        match node:
+            case ast.Call(func=function) if not _is_marker(node):
+                built_from = {part.id for part in walk_ast(node) if isinstance(part, ast.Name)}
+                return self._function(function, followed) if built_from.isdisjoint(self._parameter_names) else None
+            case ast.Name(id=name) if name in self._assigned_once.keys() - followed:
+                return self._function(self._assigned_once[name], followed | {name})
+            case _:
+                return self._imported(node)
 
     def _imported(self, node: ast.expr) -> str | None:
         match node:
@@ -490,6 +543,14 @@ class _ModuleReader:
                 return None
 
 
+def _values_of(names: Collection[str], tree: ast.Module) -> Mapping[str, ast.expr]:
+    return {
+        target.id: value
+        for target, value in assigned_values(tree.body)
+        if isinstance(target, ast.Name) and target.id in names
+    }
+
+
 def _written_dependencies(call: ast.Call) -> frozenset[str]:
     value = next((keyword.value for keyword in call.keywords if keyword.arg == "dependencies"), None)
     match value:
@@ -507,6 +568,11 @@ def _is_marker(node: ast.expr) -> bool:
 
 def _literal(node: ast.expr) -> str | None:
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _all_known(names: Iterable[str | None]) -> frozenset[str] | None:
+    found = list(names)
+    return None if None in found else frozenset(name for name in found if name is not None)
 
 
 def _union(*sets: frozenset[str] | None) -> frozenset[str] | None:

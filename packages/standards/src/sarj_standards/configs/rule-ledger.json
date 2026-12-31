@@ -90,8 +90,10 @@
       "no-contradictory-type-guard",
       "no-copied-column-list",
       "no-copied-enum-members",
+      "no-copied-error-checks",
       "no-copied-guarded-try",
       "no-copied-inherited-docstring",
+      "no-copied-record-expression",
       "no-copied-route-guard",
       "no-copied-row-handling",
       "no-copied-time-condition",
@@ -239,6 +241,7 @@
       "no-redundant-local-alias",
       "no-redundant-module-alias-exports",
       "no-redundant-sql-alias",
+      "no-repeated-call-arguments",
       "no-repeated-isinstance-unwrap",
       "no-repeated-structured-string-literal",
       "no-repeated-test-body",
@@ -727,6 +730,7 @@
       "no-per-call-client",
       "no-placeholder-analytics-id",
       "no-positional-boolean-option",
+      "no-positional-regex-capture",
       "no-positional-tuple-return",
       "no-production-browser-source-maps",
       "no-quadratic-lookup-in-loop",
@@ -790,6 +794,7 @@
       "no-trivial-reexport-module",
       "no-typed-doc-sections",
       "no-unbounded-promise-all-fanout",
+      "no-unchecked-error-status-in-response",
       "no-unchecked-numeric-parse",
       "no-unchecked-user-media-ref",
       "no-unguarded-async-transition",
@@ -939,6 +944,7 @@
       "config-comment-wall",
       "curl-without-fail",
       "declarative-deployment-boundary",
+      "docker-uv-sync-cache",
       "ephemeral-execution-artifact",
       "exact-config-comment-restatement",
       "gh-list-filter-without-limit",
@@ -1407,7 +1413,10 @@
       "SARJ839",
       "SARJ840",
       "SARJ841",
-      "SARJ842"
+      "SARJ842",
+      "SARJ843",
+      "SARJ844",
+      "SARJ845"
     ],
     "sql": [
       "SARJ101",
@@ -1581,7 +1590,8 @@
       "SARJ338",
       "SARJ339",
       "SARJ340",
-      "SARJ341"
+      "SARJ341",
+      "SARJ342"
     ]
   },
   "retired": [

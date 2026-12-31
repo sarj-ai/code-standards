@@ -308,23 +308,8 @@ class RestatedTestDocstring(Rule):
             for child in node.body
             if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef)
         )
-        if not any(restates(docstring, known) for known in candidates):
-            return
-        expr = docstring_expression(node)
-        if expr is None:
-            return
-        if _is_docstring_suppressed(context.source_lines, expr, self.code):
-            return
-        context.diagnostics.append(
-            Diagnostic(
-                path=context.path,
-                line=expr.lineno,
-                col=expr.col_offset + 1,
-                code=self.code,
-                message=_MESSAGE,
-                severity=Severity.ERROR,
-            )
-        )
+        if any(restates(docstring, known) for known in candidates):
+            self._report(node, context)
 
     @staticmethod
     def _is_plain_summary(docstring: str) -> bool:
@@ -344,12 +329,12 @@ class RestatedTestDocstring(Rule):
         if not docstring or not self._is_plain_summary(docstring):
             return
         known = signature_stems(node, class_name) | _body_stems(node) | _CEREMONY_STEMS
-        if not restates(docstring, known):
-            return
+        if restates(docstring, known):
+            self._report(node, context)
+
+    def _report(self, node: ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef, context: _ScanContext) -> None:
         expr = docstring_expression(node)
-        if expr is None:
-            return
-        if _is_docstring_suppressed(context.source_lines, expr, self.code):
+        if expr is None or _is_docstring_suppressed(context.source_lines, expr, self.code):
             return
         context.diagnostics.append(
             Diagnostic(

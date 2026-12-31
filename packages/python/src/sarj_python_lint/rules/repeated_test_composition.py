@@ -149,10 +149,10 @@ def _candidate(
 ) -> tuple[str, str | None] | None:
     aliases = {name: value for name, value in available.aliases.items() if value.lineno < node.lineno}
     callee = unalias(node.func, aliases)
-    if shadowed(callee, available.parameters | available.blocked):
+    if shadowed(callee, available.shadowing):
         return None
     if context.imports.resolves(callee, sources=_HTTPX, symbol="AsyncClient"):
-        blocked = available.parameters | available.blocked
+        blocked = available.shadowing
         changed = changed_before(function, node, aliases)
         stable = {name: value for name, value in aliases.items() if name not in changed}
         key = _client_key(context, node, stable, blocked) if _unconditional(context, node, function) else None

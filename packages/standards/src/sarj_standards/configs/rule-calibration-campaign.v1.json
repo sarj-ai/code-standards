@@ -1237,6 +1237,14 @@
       "outcome": "Promoted SARJ629 (no-copied-enum-members) from warning to error."
     },
     {
+      "task": "rule-audit/python/no-copied-error-checks",
+      "family": "python",
+      "ruleId": "no-copied-error-checks",
+      "state": "pending",
+      "evidence": "On 4,834 Python files of one consumer the rule reports 6 findings in 3 groups, all read; eleven older revisions add 6 groups, all read. Every group writes the same rules twice, but two of the nine are arguable: one pair sits in packages that share only a small settings package, and one checks a request and a stored state that may differ on purpose. This repository has 9 findings in 4 groups, all read and true, left as warnings. A first draft gave 129 findings on 21,417 installed third-party files, nearly all from a generated client that checks each argument with one sentence; errors that differ only in a name now count as one, which leaves 13, judged from the finding line only.",
+      "outcome": "Ship SARJ845 at WARNING without autofix. Report two functions in different modules that raise at least two equal errors with texts of at least four words. The conditions are not compared. Stay silent on one shared error, short texts, functions of one module and packages with no first-party package in common."
+    },
+    {
       "task": "rule-audit/python/no-copied-guarded-try",
       "family": "python",
       "ruleId": "no-copied-guarded-try",
@@ -1251,6 +1259,14 @@
       "state": "complete",
       "evidence": "Three independent re-reviews found 48 to 54 local findings, all genuine cleaned-content copies on proven same-file bases, plus 14 representative dependency findings. Seven dependency findings were decorated methods whose direct runtime __doc__ could change. Reviewers reproduced a C3 diamond false positive, stale local bindings after imports or assignments, and meaningful formatting collapsed as equivalent. Thirty-two focused cases pass after repair.",
       "outcome": "Kept SARJ084, no-copied-inherited-docstring, and its alias; staged it as warning; limited resolution to one fully resolved local base; invalidated local base and alias bindings on imports and reassignment; abstained on multiple inheritance instead of guessing C3; excluded decorated methods; compared exact cleaned content without erasing internal formatting or punctuation; and rewrote UI guidance to disclose direct __doc__ behavior and preserve override-specific public documentation."
+    },
+    {
+      "task": "rule-audit/python/no-copied-record-expression",
+      "family": "python",
+      "ruleId": "no-copied-record-expression",
+      "state": "pending",
+      "evidence": "On about 4,400 Python files of one consumer the rule reports 16 places in four groups, all read and all true: the first attempt of a repeated job, when a record took place (two groups) and whether a run is its own target. Nine older revisions add two more groups; no place in them reads as a chance match. This repository had 18 findings, all true; eight are fixed with the rule and ten, one repeated set union, remain. A first draft also reported 38 guard conditions here, most of them false: a property cannot tell a type checker that a field is set. Those are now silent.",
+      "outcome": "Ship SARJ844 at WARNING without autofix. Report only an expression that reads at least two fields of one annotated parameter and nothing but constants and imported names, written in at least three places and two modules. Stay silent on conditions that prove a field is set, on calls and on classes of other projects."
     },
     {
       "task": "rule-audit/python/no-copied-route-guard",
@@ -2414,6 +2430,14 @@
       "state": "pending",
       "evidence": "2026-10-28 bounded SQL/model review. Focused examples and regressions cover direct same-name SQL aliases, quoted identifiers, recoverable Psycopg SQL, namespace mutations, and exact suppressions. The shared immutable 35-file comparison against published 8.147.0 reports 71 reviewed additions, zero removals or duplicates, and six repaired false-positive controls clear across the affected owners. These aggregate observations are not per-rule precision or recall estimates. Broader field calibration remains pending. Integrated detector and fixer share the exact closed literal/Connection ownership proof; ordinary proven SQL diagnostics and deduplication remain intact. Ordered typed SQL children preserve projection, row and literal order without casts or Any propagation. Final native qualification passed 435 cases across five affected Python whole modules with zero failures, errors or skips, including the complete alias detector, projection/021 regression, general autofix, cache and context modules. Ten unchanged Python modules retained 670 earlier passing cases under the recorded input closure; the 1,105-case fifteen-module coverage is composed from separate actual runs. External observers, renamed aliases, suppression and unknown ownership remain refusals. These regression results do not establish per-rule corpus precision/recall or complete field calibration. Fresh-context ten-pass follow-up 2026-10-29: paired probes cover unresolved SQL identifiers without borrowing literal alias identity from recovered dynamic fragments. Existing severity/autofix and calibration state are retained; bounded synthetic and fixture evidence does not establish field precision, recall or fleet performance. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce an existing bounded source convention: identical validator bodies, a proven single-use alias, an identifier self-alias, or a slash root under a literal router prefix. Manual remediation preserves validation and public route contracts. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/python/no-repeated-call-arguments",
+      "family": "python",
+      "ruleId": "no-repeated-call-arguments",
+      "state": "pending",
+      "evidence": "On about 4,400 Python files of one consumer the rule reports 2 findings, both read: one step started twice with the same five arguments, and one arguable pair where a branch and the helper beside it pass on the same four fields. Eight older revisions add 9 distinct findings, all read and all true: tool wiring, settings and event records, and test-call checks built twice. This repository had 9 findings, all read and true; 8 are fixed with the rule. 21,417 installed third-party files give 77 findings and no crash. 16 of those are a synchronous and an asynchronous version of one function, which such libraries keep on purpose.",
+      "outcome": "Ship SARJ843 at WARNING without autofix. Report only a call written the same way in two functions of one file with at least four different arguments read from the function's own names. Stay silent on plain names, constants, star arguments, self of different classes and differently annotated parameters."
     },
     {
       "task": "rule-audit/python/no-repeated-isinstance-unwrap",
@@ -4595,6 +4619,14 @@
       "outcome": "Do not infer an invalid deployment guard from allowlist key spelling. Keep real control-plane mutation and provider-ownership checks. Rule-quality 2026-12-13: Secret Manager version uploads and Cloud Deploy release creation publish data and artifacts like an image-only Cloud Run deploy, and all four such consumer findings were labelled false blind; they are no longer reported, while secret creation, deletion and version state changes stay at warning."
     },
     {
+      "task": "rule-audit/text/docker-uv-sync-cache",
+      "family": "text",
+      "ruleId": "docker-uv-sync-cache",
+      "state": "pending",
+      "evidence": "In 57 Dockerfiles from three adopters and 100 distinct public Dockerfiles selected for uv sync, the checker found nine and 59 direct installs respectively. All 68 matched manual review of the command and stage. A locked dependency install in copy mode retained 24.1 MB of cache files. With --no-cache the same 23 packages installed without that directory.",
+      "outcome": "Ship SARJ342 at warning. Limit it to simple final-stage commands. Base image settings and project configuration are outside this check. Review build compatibility before enabling a cache mount or disabling the cache."
+    },
+    {
       "task": "rule-audit/text/ephemeral-execution-artifact",
       "family": "text",
       "ruleId": "ephemeral-execution-artifact",
@@ -4741,7 +4773,7 @@
       "family": "text",
       "ruleId": "worker-logpush-enabled",
       "state": "pending",
-      "evidence": "Across 166 wrangler.jsonc and wrangler.toml files from public repositories, found by code search and deliberately including files that mention logpush, the rule reports 89 in 76 repositories. A separate line-based check agreed on 163; the three differences were read and all are true: two configs enable logpush in only one of their environments and one sets it inside another TOML table. Thirty reported files chosen at random (seed 341) were read and every one runs code without logpush: true. Many public configs set logpush: false on purpose, so the rule states an organization policy rather than a universal defect.",
+      "evidence": "Across 166 wrangler.jsonc and wrangler.toml files from public repositories, found by code search and deliberately including files that mention logpush, the rule reports 89 in 76 repositories. A separate line-based check agreed on 163; the three differences were read and all are true: two configs enable logpush in only one of their environments and one sets it inside another TOML table. Thirty reported files chosen at random (seed 341) were read and every one runs code without logpush: true. The rule was then extended to check a top-level Worker even when every environment sets logpush. On a second sample of 217 public files that raised reports from 112 to 122; the ten added files are in two repositories and all have a top-level main that sets no logpush. Many public configs set logpush: false on purpose, so the rule states an organization policy rather than a universal defect.",
       "outcome": "Ship SARJ341 at WARNING without autofix, because turning on the export also sends console output when the account's Logpush job includes it. Promote to ERROR after consumer configs set the value."
     },
     {
@@ -5790,6 +5822,14 @@
       "outcome": "Start at warning. Suggest naming a defaulted flag at its direct call site. Fix only a private helper with an explicit return, simple arguments and no other defaults. A setter that also branches on the assigned value can warn. Required flags, methods and indirect calls remain outside the check."
     },
     {
+      "task": "rule-audit/typescript/no-positional-regex-capture",
+      "family": "typescript",
+      "ruleId": "no-positional-regex-capture",
+      "state": "pending",
+      "evidence": "Across four internal repositories and six open source projects, 45 authored findings read multiple capture groups by number. Consumers had 15, this repository had 10 and open source had 20. A random sample of 30 had no false positives. Six bundled JavaScript findings and three unparseable fixtures were counted separately.",
+      "outcome": "Start at warning. Report once per match binding with multiple distinct positive capture indices. Require local evidence of a string receiver for match and matchAll. Leave group naming to the caller because it depends on what the pattern parses."
+    },
+    {
       "task": "rule-audit/typescript/no-positional-tuple-return",
       "family": "typescript",
       "ruleId": "no-positional-tuple-return",
@@ -6283,6 +6323,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (inspected slice drained cleanly with bounded concurrency, 0 false positives across inspected findings) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-unbounded-promise-all-fanout from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-unchecked-error-status-in-response",
+      "family": "typescript",
+      "ruleId": "no-unchecked-error-status-in-response",
+      "state": "pending",
+      "evidence": "One product repository's current source holds one finding. Nine older revisions of it add three more handlers. All four were read and are right: each answered 200 with an error body when the client could not read a 200 reply, and tests in that repository reproduced it. Four other repositories have no findings. Focused cases cover checked ranges, helpers that check, other uses of the described error, guards, instanceof branches, spreads, a local Response and the constructor.",
+      "outcome": "Introduce at WARNING without a fixer. A helper whose client throws only for failure replies would be a false positive; none was seen. A status read from the error itself, a helper that returns the status, and a handler that also compares the status for another reason remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-unchecked-numeric-parse",

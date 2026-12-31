@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
+from sarj_python_lint.rules.no_numbered_row_columns import NoNumberedRowColumns
 from sarj_python_lint.rules.no_permissive_pydantic_input_config import NoPermissivePydanticInputConfig
 from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedTestDouble
 from sarj_python_lint.rules.no_wide_interface import NoWideInterface
@@ -582,3 +583,34 @@ def test_reworded_permissive_config_rule_keeps_rows_written_with_its_former_mess
     visible = api._without_baselined_diagnostics(report, written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
 
     assert [item.location.path for item in visible] == ["other/routes.py"] * 3
+
+
+def test_reworded_row_column_rule_keeps_rows_written_with_its_former_message() -> None:
+    source = (
+        "def load(client):\n"
+        "    row = client.query(QUERY).first_row\n"
+        "    return Job(name=row[0], attempts=row[1], failures=row[2])\n"
+    )
+    [found] = NoNumberedRowColumns().check(Path("app/job_store.py"), source)
+    former = (
+        "3 values here are named after column numbers of a fetched row, so they are right only while the query keeps "
+        "its column order; let the driver match columns by name, for example with `class_row(Model)`."
+    )
+
+    def finding(message: str, path: str = "app/job_store.py") -> Diagnostic:
+        return Diagnostic(
+            found.code,
+            message,
+            Severity.WARNING,
+            "sarj-python-lint",
+            Location(path),
+            rule_id="no-numbered-row-columns",
+        )
+
+    kept, added = finding(found.message), finding(found.message, "app/other_store.py")
+    written = {diagnostic_fingerprint(finding(former), anchor=former): 1}
+
+    visible = api._without_baselined_diagnostics(_report(kept, added), written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert found.message != former
+    assert [item.location.path for item in visible] == ["app/other_store.py"]

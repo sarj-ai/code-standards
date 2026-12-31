@@ -22,6 +22,19 @@ def _container(image: str, block: str = "container") -> str:
     return f'{block} {{\n          name  = "app"\n          image = {image}\n        }}'
 
 
+def _dynamic(image: str, block: str = "container", *, entries: str = "[1]", iterator: str = "") -> str:
+    binding = f"          iterator = {iterator}\n" if iterator else ""
+    return (
+        f'dynamic "{block}" {{\n'
+        f"          for_each = {entries}\n"
+        f"{binding}"
+        "          content {\n"
+        '            name  = "worker"\n'
+        f"            image = {image}\n"
+        "          }\n        }"
+    )
+
+
 def _lines(source: str, path: str = "main.tf") -> list[int]:
     return [finding.line for finding in RequireKubernetesImageDigest().check(Path(path), source)]
 
@@ -53,19 +66,17 @@ _CRON_SPEC = """{
     }"""
 
 
-@pytest.mark.parametrize(
-    "image",
-    [
-        pytest.param('"postgres:18-alpine"', id="tag"),
-        pytest.param('"busybox"', id="implicit-latest"),
-        pytest.param('"localhost:5000/app"', id="registry-port"),
-        pytest.param('"registry.example.com:5000/team/app:1.2.3"', id="registry-port-tag"),
-        pytest.param('"app:$${TAG}"', id="escaped-interpolation"),
-        pytest.param('("postgres:18-alpine") # moved tag', id="parenthesized-commented"),
-    ],
-)
-def test_reports_image_without_digest(image: str) -> None:
-    assert _lines(_deployment(_container(image))) == [7]
+def test_reports_image_without_digest(subtests: pytest.Subtests) -> None:
+    for case, image in [
+        ("tag", '"postgres:18-alpine"'),
+        ("implicit-latest", '"busybox"'),
+        ("registry-port", '"localhost:5000/app"'),
+        ("registry-port-tag", '"registry.example.com:5000/team/app:1.2.3"'),
+        ("escaped-interpolation", '"app:$${TAG}"'),
+        ("parenthesized-commented", '("postgres:18-alpine") # moved tag'),
+    ]:
+        with subtests.test(case):
+            assert _lines(_deployment(_container(image))) == [7]
 
 
 @pytest.mark.parametrize(
@@ -96,6 +107,72 @@ def test_reports_each_container_and_init_container() -> None:
 def test_skips_externally_managed_images(ignore: str) -> None:
     lifecycle = f"  lifecycle {{\n    ignore_changes = {ignore}\n  }}\n"
     assert _lines(_deployment(_container('"app:1"'), extra=lifecycle)) == []
+    assert _lines(_deployment(_dynamic('"app:1"'), extra=lifecycle)) == []
+
+
+def test_checks_dynamic_containers_once_at_each_image(tmp_path: Path) -> None:
+    target = tmp_path / "main.tf"
+    containers = _dynamic("local.worker", entries="var.enabled ? [1] : []") + "\n        "
+    containers += _dynamic('"setup:${var.tag}"', "init_container", entries="var.steps")
+    target.write_text(_deployment(containers), encoding="utf-8")
+    (tmp_path / "locals.tf").write_text(
+        'locals { worker = "worker:1" }\nvariable "tag" { default = "2" }\n', encoding="utf-8"
+    )
+    findings = analyze([RequireKubernetesImageDigest.id], [target])
+    assert [(item.line, item.col) for item in findings] == [(9, 13), (16, 13)]
+
+
+@pytest.mark.parametrize(
+    ("container", "line"),
+    [
+        pytest.param(_container('"worker:1"'), 7, id="static"),
+        pytest.param(_dynamic('"worker:1"', entries="toset([1])"), 9, id="dynamic"),
+        pytest.param(_dynamic('"worker:1"', entries="toset([]) == var.empty ? [1] : []"), 9, id="conditional"),
+    ],
+)
+def test_checks_containers_under_dynamic_spec(container: str, line: int) -> None:
+    source = (
+        'resource "kubernetes_pod_v1" "app" {\n'
+        '  dynamic "spec" {\n'
+        "    for_each = [1]\n"
+        "    content {\n"
+        f"        {container}\n"
+        "    }\n  }\n}\n"
+    )
+    assert _lines(source) == [line]
+
+
+@pytest.mark.parametrize("iterator", ["local", "var"])
+def test_dynamic_container_iterator_only_shadows_its_own_body(iterator: str) -> None:
+    declarations = 'locals { value = "worker:1" }\nvariable "value" { default = "app:1" }\n'
+    image = f'"${{{iterator}.value}}"'
+    shadowed = _dynamic(image, entries=f'["worker:1{_DIGEST}"]', iterator=iterator)
+    assert _lines(declarations + _deployment(shadowed + "\n        " + _container(image))) == [17]
+    other = "var.value" if iterator == "local" else "local.value"
+    assert _lines(declarations + _deployment(_dynamic(other, iterator=iterator))) == [12]
+
+
+def test_only_checks_dynamic_container_images_under_spec(subtests: pytest.Subtests) -> None:
+    for block in (
+        _dynamic(f'"worker:1{_DIGEST}"'),
+        _dynamic("container.value"),
+        _dynamic("var.unknown"),
+        _dynamic('"worker:1"', "env"),
+        _dynamic('"worker:1"', entries="([])"),
+        _dynamic('"worker:1"', entries="{}"),
+        _dynamic('"worker:1"', entries="toset([])"),
+        _dynamic('"worker:1"', entries="tolist(([]))"),
+        _dynamic('"worker:1"', entries="tomap({})"),
+        'dynamic "container" { for_each = [1] }',
+        _dynamic('"worker:1"').replace('dynamic "container"', 'dynamic "container" "extra"'),
+    ):
+        with subtests.test(block=block):
+            assert _lines(_deployment(block)) == []
+    assert _lines(_deployment(_dynamic('"worker:1"')).replace("spec {", "settings {")) == []
+
+
+def test_ignores_dynamic_container_without_for_each() -> None:
+    assert _lines(_deployment('dynamic "container" {\n  content {\n    image = "app:1"\n  }\n}')) == []
 
 
 def test_ignores_other_resources_files_and_shapes() -> None:
@@ -103,7 +180,6 @@ def test_ignores_other_resources_files_and_shapes() -> None:
     assert _lines(tagged, "main.tfvars") == []
     assert _lines(tagged.replace("kubernetes_deployment_v1", "google_cloud_run_v2_service")) == []
     assert _lines(tagged.replace('resource "', 'data "')) == []
-    assert _lines(_deployment('dynamic "container" {\n  content {\n    image = "app:1"\n  }\n}')) == []
     assert _lines(tagged.replace("        container {", "        sidecar {")) == []
     assert _lines(tagged[:-3]) == []
 
@@ -141,19 +217,15 @@ def test_reports_same_file_local_once_at_its_definition() -> None:
     assert _lines(_manifest("local.job_spec")) == []
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [
-        pytest.param(
-            '  computed_fields = ["spec.jobTemplate.spec.template.spec.containers[0].image"]\n', id="computed"
-        ),
-        pytest.param('  computed_fields = ["spec.jobTemplate"]\n', id="computed-parent"),
-        pytest.param("  computed_fields = var.computed\n", id="computed-unresolved"),
-        pytest.param("  lifecycle {\n    ignore_changes = all\n  }\n", id="ignore-all"),
-    ],
-)
-def test_skips_externally_managed_manifest_images(extra: str) -> None:
-    assert _lines(_manifest(_CRON_SPEC.replace("IMAGE", '"curl:8"'), extra=extra)) == []
+def test_skips_externally_managed_manifest_images(subtests: pytest.Subtests) -> None:
+    for case, extra in [
+        ("computed", '  computed_fields = ["spec.jobTemplate.spec.template.spec.containers[0].image"]\n'),
+        ("computed-parent", '  computed_fields = ["spec.jobTemplate"]\n'),
+        ("computed-unresolved", "  computed_fields = var.computed\n"),
+        ("ignore-all", "  lifecycle {\n    ignore_changes = all\n  }\n"),
+    ]:
+        with subtests.test(case):
+            assert _lines(_manifest(_CRON_SPEC.replace("IMAGE", '"curl:8"'), extra=extra)) == []
 
 
 def test_reports_manifest_image_outside_computed_fields() -> None:
@@ -161,18 +233,16 @@ def test_reports_manifest_image_outside_computed_fields() -> None:
     assert _lines(_manifest(_CRON_SPEC.replace("IMAGE", '"curl:8"'), extra=extra)) == [12]
 
 
-@pytest.mark.parametrize(
-    "spec",
-    [
-        pytest.param('{ template = { containers = [{ image = "app:1" }] } }', id="containers-not-under-spec"),
-        pytest.param('{ spec = { containers = ["app:1", local.container] } }', id="non-object-elements"),
-        pytest.param('{ spec = { containers = concat([{ image = "app:1" }], var.extra) } }', id="call"),
-        pytest.param('{ spec = { containers = [{ name = "app", args = ["image=app:1"] }] } }', id="image-in-args"),
-        pytest.param('{ metadata = { labels = { image = "app:1" } } }', id="image-in-labels"),
-    ],
-)
-def test_ignores_other_manifest_shapes(spec: str) -> None:
-    assert _lines(_manifest(spec)) == []
+def test_ignores_other_manifest_shapes(subtests: pytest.Subtests) -> None:
+    for case, spec in [
+        ("containers-not-under-spec", '{ template = { containers = [{ image = "app:1" }] } }'),
+        ("non-object-elements", '{ spec = { containers = ["app:1", local.container] } }'),
+        ("call", '{ spec = { containers = concat([{ image = "app:1" }], var.extra) } }'),
+        ("image-in-args", '{ spec = { containers = [{ name = "app", args = ["image=app:1"] }] } }'),
+        ("image-in-labels", '{ metadata = { labels = { image = "app:1" } } }'),
+    ]:
+        with subtests.test(case):
+            assert _lines(_manifest(spec)) == []
 
 
 def test_cloud_run_containers_blocks_are_ignored() -> None:
@@ -277,6 +347,7 @@ def test_dynamic_iterator_only_shadows_its_own_references(subtests: pytest.Subte
             )
             other = "var.value" if reference == "local.value" else "local.value"
             assert _lines(declarations + nested) == []
+            assert _lines(declarations + nested.replace(_container(reference), _dynamic(reference))) == []
             assert _lines(declarations + nested.replace(reference, '"app:1"')) == [12]
             assert _lines(declarations + nested.replace(reference, other)) == [12]
             assert _lines(declarations + _deployment(_container(reference))) == [9]

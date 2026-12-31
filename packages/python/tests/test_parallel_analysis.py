@@ -21,7 +21,7 @@ from sarj_rule_contracts import SourceCatalog
 
 from sarj_python_lint import __main__ as engine
 from sarj_python_lint.__main__ import analyze, main
-from sarj_python_lint._collector import start_worker
+from sarj_python_lint._collector import analysis, start_worker
 import sarj_python_lint._parallel as parallel_engine
 from sarj_python_lint.rule_base import Diagnostic, ProjectRule, Rule
 from sarj_python_lint.rules import REGISTRY
@@ -643,6 +643,30 @@ def _class_index_leaves_the_collector() -> bool:
 def test_a_worker_never_collects_the_trees_behind_its_class_index() -> None:
     with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as pool:
         assert pool.submit(_class_index_leaves_the_collector).result()
+
+
+def test_lazy_field_indexes_leave_the_collector_until_analysis_finishes() -> None:
+    path = Path("app/models.py")
+    source = (
+        "from typing import NewType\n"
+        "from dataclasses import dataclass\n"
+        "FileId = NewType('FileId', str)\n"
+        "@dataclass\n"
+        "class Record:\n"
+        "    file_id: FileId\n"
+    )
+    project = ProjectIndexSet({path: SourceUnit.lazy(path, "app.models", source)}, sealed=True)
+    with analysis():
+        assert project.nominal_for_field("file_id") is not None
+        assert gc.get_freeze_count() > 0
+        assert gc.isenabled()
+    assert gc.get_freeze_count() == 0
+
+    with analysis():
+        assert project.consensus_for_field("file_id", "str") is None
+        assert gc.get_freeze_count() > 0
+        assert gc.isenabled()
+    assert gc.get_freeze_count() == 0
 
 
 @pytest.mark.parametrize("jobs", [1, 2])

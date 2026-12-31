@@ -133,6 +133,7 @@ import { NO_PASSWORD_GET_FORM_DOCUMENTATION } from "./no-password-get-form.js";
 import { NO_PER_CALL_CLIENT_DOCUMENTATION } from "./no-per-call-client.js";
 import { NO_PLACEHOLDER_ANALYTICS_ID_DOCUMENTATION } from "./no-placeholder-analytics-id.js";
 import { NO_POSITIONAL_BOOLEAN_OPTION_DOCUMENTATION } from "./no-positional-boolean-option.js";
+import { NO_POSITIONAL_REGEX_CAPTURE_DOCUMENTATION } from "./no-positional-regex-capture.js";
 import { NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION } from "./no-positional-tuple-return.js";
 import { NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION } from "./no-production-browser-source-maps.js";
 import { NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION } from "./no-quadratic-lookup-in-loop.js";
@@ -196,6 +197,7 @@ import { NO_TRANSITION_ALL_DOCUMENTATION } from "./no-transition-all.js";
 import { NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION } from "./no-trivial-reexport-module.js";
 import { NO_TYPED_DOC_SECTIONS_DOCUMENTATION } from "./no-typed-doc-sections.js";
 import { NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION } from "./no-unbounded-promise-all-fanout.js";
+import { NO_UNCHECKED_ERROR_STATUS_IN_RESPONSE_DOCUMENTATION } from "./no-unchecked-error-status-in-response.js";
 import { NO_UNCHECKED_NUMERIC_PARSE_DOCUMENTATION } from "./no-unchecked-numeric-parse.js";
 import { NO_UNCHECKED_USER_MEDIA_REF_DOCUMENTATION } from "./no-unchecked-user-media-ref.js";
 import { NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION } from "./no-unguarded-async-transition.js";
@@ -461,6 +463,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-per-call-client": NO_PER_CALL_CLIENT_DOCUMENTATION,
   "no-placeholder-analytics-id": NO_PLACEHOLDER_ANALYTICS_ID_DOCUMENTATION,
   "no-positional-boolean-option": NO_POSITIONAL_BOOLEAN_OPTION_DOCUMENTATION,
+  "no-positional-regex-capture": NO_POSITIONAL_REGEX_CAPTURE_DOCUMENTATION,
   "no-positional-tuple-return": NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION,
   "no-production-browser-source-maps": NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION,
   "no-quadratic-lookup-in-loop": NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION,
@@ -524,6 +527,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-trivial-reexport-module": NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION,
   "no-typed-doc-sections": NO_TYPED_DOC_SECTIONS_DOCUMENTATION,
   "no-unbounded-promise-all-fanout": NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION,
+  "no-unchecked-error-status-in-response": NO_UNCHECKED_ERROR_STATUS_IN_RESPONSE_DOCUMENTATION,
   "no-unchecked-numeric-parse": NO_UNCHECKED_NUMERIC_PARSE_DOCUMENTATION,
   "no-unchecked-user-media-ref": NO_UNCHECKED_USER_MEDIA_REF_DOCUMENTATION,
   "no-unguarded-async-transition": NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION,

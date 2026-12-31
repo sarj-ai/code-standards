@@ -6,6 +6,7 @@ import { defineRule, type Context, type ESTree, type Identifier, type Node, type
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { type NativeTypes, nativeTypes, type TsNode } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { hasSideEffect } from "../utils/has-side-effect.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
@@ -13,9 +14,13 @@ import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { type TsrsRequest, tsrsServices } from "../utils/tsrs-services.js";
 import { identifierRole } from "./_nominal-id-roles.js";
 import { type ModuleImport, type RelativeModule, relativeModule, relativeModulePath } from "./_relative-module.js";
-import { zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape } from "./_zod-schema.js";
+import { zodExtensionShape, zodFactory, zodImportName, zodObjectFields, zodObjectShape } from "./_zod-schema.js";
 import {
+  cachedIsAssignable,
+  cachedPropertyMap,
   cachedUnionMembers,
+  ensureProperties,
+  ensureSymbolTypes,
   ensureUnions,
   ensureZodContracts,
   getTypesAtLocations,
@@ -89,7 +94,7 @@ interface BrandedField {
 
 type ShapeField =
   | { readonly kind: "raw"; readonly field: RawField }
-  | { readonly kind: "branded"; readonly field: BrandedField }
+  | { readonly kind: "branded"; readonly name: string; readonly field: BrandedField }
   | { readonly kind: "pending-transform"; readonly key: Node; readonly node: Node; readonly role: string; readonly branded: boolean };
 
 interface PendingDeclarator {
@@ -726,9 +731,9 @@ function evaluateShape(
   return undefined;
 }
 
-function collectShapeFields(shape: ESTree.ObjectExpression, context: Context): readonly ShapeField[] {
+function collectShapeFields(properties: ReadonlyMap<string, ObjectPropertyNode>, context: Context): readonly ShapeField[] {
   const fields: ShapeField[] = [];
-  for (const [name, property] of directFields(shape)) {
+  for (const [name, property] of properties) {
     const role = identifierRole(name);
     if (role === undefined || PLURAL_ID_NAME.test(name)) continue;
     const { key, value } = property;
@@ -737,7 +742,7 @@ function collectShapeFields(shape: ESTree.ObjectExpression, context: Context): r
     switch (schema.kind) {
       case "branded":
         if (schema.carrier !== "non-scalar") {
-          fields.push({ kind: "branded", field: { role, carrier: schema.carrier, node: value } });
+          fields.push({ kind: "branded", name, field: { role, carrier: schema.carrier, node: value } });
         }
         break;
       case "raw":
@@ -782,26 +787,113 @@ function shapeNeedsTypeResolution(fields: readonly ShapeField[]): boolean {
   return raw.some((rawField) => unknownBranded.some((brandedField) => brandedField.role !== rawField.role));
 }
 
+interface PrimaryId {
+  readonly key: Node;
+  readonly schemas: readonly Node[];
+  readonly peers: readonly { readonly name: string; readonly role: string }[];
+}
+
+interface PendingShape {
+  readonly fields: readonly ShapeField[];
+  readonly call: ESTree.CallExpression;
+  readonly shape: ESTree.ObjectExpression;
+  readonly primary: PrimaryId | undefined;
+}
+
+/** A bare id has no role of its own. Require two independent named domains in the parsed record. */
+function primaryIdCandidate(
+  call: ESTree.CallExpression,
+  property: ObjectPropertyNode | undefined,
+  fields: readonly ShapeField[],
+  context: Context,
+): PrimaryId | undefined {
+  if (property === undefined || call.typeArguments != null || fields.length < 2) return undefined;
+  const declaration = parentOf(call);
+  if (declaration?.type !== "VariableDeclarator" || declaration.id.type !== "Identifier" || !moduleConst(declaration)) return undefined;
+  const peers = fields.flatMap((entry) => entry.kind === "branded" ? [{ name: entry.name, role: entry.field.role }] : []);
+  if (new Set(peers.map(({ role }) => role)).size < 2 || scalarSchema(property.value, context)?.kind !== "raw") return undefined;
+  const binding = findVariable(context.sourceCode.getScope(declaration), declaration.id.name);
+  const schemas = [exportedSchema(call)];
+  for (const ref of binding?.references ?? []) schemas.push(publicRecord(ref.identifier, context.sourceCode));
+  const exposed = schemas.filter((schema) => schema !== undefined);
+  return exposed.length === 0 ? undefined : { key: property.key, schemas: exposed, peers };
+}
+
+/** An export inside a namespace can be private to this module. */
+function moduleNamedExport(node: Node): ESTree.ExportNamedDeclaration | undefined {
+  const owner = parentOf(node);
+  return owner?.type === "ExportNamedDeclaration" && parentOf(owner)?.type === "Program" ? owner : undefined;
+}
+
+/** Resolve the declared type, which may hide fields present in the initializer. */
+function exportedSchema(node: Node): Node | undefined {
+  const declaration = parentOf(node);
+  if (declaration?.type === "ExportDefaultDeclaration") return node;
+  if (declaration?.type !== "VariableDeclarator" || declaration.init !== node || declaration.id.type !== "Identifier") return undefined;
+  const variable = parentOf(declaration);
+  if (variable?.type !== "VariableDeclaration" || variable.kind !== "const" || moduleNamedExport(variable) === undefined) return undefined;
+  return declaration.id.typeAnnotation?.typeAnnotation ?? node;
+}
+
+/** Parsing a private wire schema alone does not expose its id. Require an exported output. */
+function publicRecord(node: Node, source: SourceCode): Node | undefined {
+  const parent = parentOf(node);
+  if (parent?.type === "ExportSpecifier") {
+    const owner = moduleNamedExport(parent);
+    return owner !== undefined && owner.exportKind !== "type" && parent.exportKind !== "type" ? node : undefined;
+  }
+  if (parent?.type === "TSTypeQuery") {
+    const args = parentOf(parent);
+    const type = args === null ? null : parentOf(args);
+    if (type?.type !== "TSTypeReference" || type.typeName.type !== "TSQualifiedName" ||
+      zodImportName(type.typeName.left, source) !== "z" || !["infer", "output"].includes(type.typeName.right.name)) return undefined;
+    const alias = parentOf(type);
+    return alias?.type === "TSTypeAliasDeclaration" && moduleNamedExport(alias) !== undefined ? node : undefined;
+  }
+  if (parent?.type === "CallExpression" && parent.arguments[0] === node && zodFactory(parent.callee, source) === "array") {
+    return exportedSchema(parent);
+  }
+  if (parent?.type !== "MemberExpression" || parent.object !== node || getPropertyName(parent) !== "transform") return exportedSchema(node);
+  const call = parentOf(parent);
+  return call?.type === "CallExpression" && call.callee === parent && spreadsRecord(call, source) ? exportedSchema(call) : undefined;
+}
+
+function spreadsRecord(call: ESTree.CallExpression, source: SourceCode): boolean {
+  const [callback] = call.arguments;
+  if (callback?.type !== "ArrowFunctionExpression" || callback.params[0]?.type !== "Identifier") return false;
+  const result = transformReturnExpression(callback.body);
+  if (result?.type !== "ObjectExpression" || hasSideEffect(result, source)) return false;
+  const [spread, ...rest] = result.properties;
+  return spread?.type === "SpreadElement" && spread.argument.type === "Identifier" &&
+    spread.argument.name === callback.params[0].name && rest.every((field) => {
+      if (field.type !== "Property" || field.computed) return false;
+      const name = getPropertyName(field);
+      return name !== null && name !== "id" && identifierRole(name) === undefined;
+    });
+}
+
 interface ResolvedCarriers {
+  readonly primaryKeys: ReadonlySet<Node>;
   readonly brandedCarriers: ReadonlyMap<Node, BrandedCarrier>;
   readonly transformCarriers: ReadonlyMap<Node, Carrier | undefined>;
 }
 
 function resolveWithTypes(
   native: NativeTypes,
-  pendingShapes: readonly (readonly ShapeField[])[],
+  pendingShapes: readonly PendingShape[],
   pendingDeclarators: readonly PendingDeclarator[],
 ): ResolvedCarriers {
   const { brandedNodes, transformNodes } = collectPendingNodes(pendingShapes, pendingDeclarators);
-  const located = locateAstNodes(native, [...brandedNodes, ...transformNodes]);
+  const schemas = pendingShapes.flatMap(({ primary }) => primary?.schemas ?? []);
+  const located = locateAstNodes(native, [...brandedNodes, ...transformNodes, ...schemas]);
   if (located.length === 0) {
-    return { brandedCarriers: new Map(), transformCarriers: new Map() };
+    return { brandedCarriers: new Map(), transformCarriers: new Map(), primaryKeys: new Set() };
   }
 
   const cache = zodTypeCache(native.file);
   const nodeOutputs = resolveSchemaOutputs(native, cache, located);
   const flags = native.sync.TypeFlags;
-  const intersectionParts = resolveBrandedIntersections(native, cache, brandedNodes, nodeOutputs, flags);
+  const intersectionParts = resolveBrandedIntersections(native, cache, brandedNodes.map((node) => nodeOutputs.get(node)), flags);
 
   const brandedCarriers = new Map<Node, BrandedCarrier>();
   for (const node of brandedNodes) {
@@ -811,16 +903,60 @@ function resolveWithTypes(
   for (const node of transformNodes) {
     transformCarriers.set(node, classifyPlainOutput(nodeOutputs.get(node), cache, flags));
   }
-  return { brandedCarriers, transformCarriers };
+  const primaryKeys = new Set<Node>();
+  for (const { primary } of pendingShapes) {
+    if (primary?.schemas.some((node) => exposesRawId(native, cache, primary, nodeOutputs.get(node)))) primaryKeys.add(primary.key);
+  }
+  return { brandedCarriers, transformCarriers, primaryKeys };
+}
+
+function exposesRawId(
+  native: NativeTypes,
+  cache: ReturnType<typeof zodTypeCache>,
+  primary: PrimaryId,
+  output: Type | undefined,
+): boolean {
+  if (output === undefined) return false;
+  const record = native.checker.isArrayType(output) ? output.getNumberIndexType() : output;
+  if (record === undefined) return false;
+  ensureProperties(native, cache, [record]);
+  const properties = cachedPropertyMap(cache, record);
+  const id = properties.get("id");
+  if (id === undefined) return false;
+  const peers = primary.peers.flatMap(({ name, role }) => {
+    const symbol = properties.get(name);
+    return symbol === undefined ? [] : [{ symbol, role }];
+  });
+  ensureSymbolTypes(native, cache, [id, ...peers.map(({ symbol }) => symbol)].map((symbol) => ({ symbol, location: native.source })));
+  const raw = cache.symbolTypes.get(id.id);
+  const types = peers.map(({ symbol }) => cache.symbolTypes.get(symbol.id));
+  ensureUnions(native, cache, [raw, ...types]);
+  const flags = native.sync.TypeFlags;
+  const carrier = classifyPlainOutput(raw, cache, flags);
+  if (carrier === undefined) return false;
+  const intersections = resolveBrandedIntersections(native, cache, types, flags);
+  const primitive = carrier === "string" ? flags.String : flags.Number;
+  const brands = peers.flatMap(({ role }, index) => {
+    const peer = types[index];
+    if (peer === undefined) return [];
+    const [type, extra] = cachedUnionMembers(cache, peer).filter((member) => (member.flags & (flags.Null | flags.Undefined)) === 0);
+    if (type === undefined || extra !== undefined) return [];
+    const parts = intersections.get(type.id);
+    return parts?.length === 2 && parts.some((part) => (part.flags & primitive) !== 0) &&
+      parts.some((part) => (part.flags & flags.Object) !== 0) ? [{ role, type }] : [];
+  });
+  // Aliases and stronger versions of the same brand need not be independent domains.
+  return brands.some((left, index) => brands.slice(index + 1).some((right) => left.role !== right.role &&
+    !cachedIsAssignable(native, cache, left.type, right.type) && !cachedIsAssignable(native, cache, right.type, left.type)));
 }
 
 function collectPendingNodes(
-  pendingShapes: readonly (readonly ShapeField[])[],
+  pendingShapes: readonly PendingShape[],
   pendingDeclarators: readonly PendingDeclarator[],
 ): { readonly brandedNodes: readonly Node[]; readonly transformNodes: readonly Node[] } {
   const brandedNodes: Node[] = [];
   const transformNodes: Node[] = pendingDeclarators.map((declarator) => declarator.init);
-  for (const fields of pendingShapes) {
+  for (const { fields } of pendingShapes) {
     for (const entry of fields) {
       if (entry.kind === "branded" && entry.field.carrier === "unknown") {
         brandedNodes.push(entry.field.node);
@@ -874,16 +1010,14 @@ function resolveSchemaOutputs(
 function resolveBrandedIntersections(
   native: NativeTypes,
   cache: ReturnType<typeof zodTypeCache>,
-  brandedNodes: readonly Node[],
-  nodeOutputs: ReadonlyMap<Node, Type>,
+  outputs: readonly (Type | undefined)[],
   flags: NativeTypes["sync"]["TypeFlags"],
 ): ReadonlyMap<number, readonly Type[]> {
   const nullishFlags = flags.Null | flags.Undefined | flags.Void;
   const opaqueFlags = flags.Any | flags.Unknown | flags.Never;
   const intersections: IntersectionType[] = [];
   const seen = new Set<number>();
-  for (const node of brandedNodes) {
-    const output = nodeOutputs.get(node);
+  for (const output of outputs) {
     if (output === undefined || (output.flags & opaqueFlags) !== 0) continue;
     for (const member of cachedUnionMembers(cache, output)) {
       if ((member.flags & nullishFlags) === 0 && member.isIntersectionType() && !seen.has(member.id)) {
@@ -1005,7 +1139,7 @@ function applyPendingTransform(
 }
 
 /** A spread or unknown computed key can replace fields declared before it. */
-function directFields(shape: ESTree.ObjectExpression): Iterable<readonly [string, ObjectPropertyNode]> {
+function directFields(shape: ESTree.ObjectExpression): ReadonlyMap<string, ObjectPropertyNode> {
   const fields = new Map<string, ObjectPropertyNode>();
   for (const property of shape.properties) {
     const key = property.type === "Property" ? getPropertyName(property) : null;
@@ -1014,7 +1148,7 @@ function directFields(shape: ESTree.ObjectExpression): Iterable<readonly [string
       continue;
     }
     fields.delete(key);
-    if (!property.computed && property.kind === "init" && !property.method && identifierRole(key) !== undefined) {
+    if (!property.computed && property.kind === "init" && !property.method && (key === "id" || identifierRole(key) !== undefined)) {
       fields.set(key, property);
     }
   }
@@ -1194,11 +1328,7 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    let pendingShapes: {
-      readonly fields: readonly ShapeField[];
-      readonly call: ESTree.CallExpression;
-      readonly shape: ESTree.ObjectExpression;
-    }[] = [];
+    let pendingShapes: PendingShape[] = [];
     let pendingDeclarators: PendingDeclarator[] = [];
 
     return {
@@ -1221,11 +1351,14 @@ export default defineRule({
         checkAlias(node, context);
       },
       CallExpression(node: ESTree.CallExpression) {
-        const shape = zodObjectShape(node, context.sourceCode) ?? zodExtensionShape(node);
+        const direct = zodObjectShape(node, context.sourceCode);
+        const shape = direct ?? zodExtensionShape(node);
         if (shape === null) return;
-        const fields = collectShapeFields(shape, context);
-        if (shapeNeedsTypeResolution(fields)) {
-          pendingShapes.push({ fields, call: node, shape });
+        const properties = directFields(shape);
+        const fields = collectShapeFields(properties, context);
+        const primary = direct === null ? undefined : primaryIdCandidate(node, properties.get("id"), fields, context);
+        if (primary !== undefined || shapeNeedsTypeResolution(fields)) {
+          pendingShapes.push({ fields, call: node, shape, primary });
           return;
         }
         const raw: RawField[] = [];
@@ -1244,15 +1377,18 @@ export default defineRule({
         pendingShapes = [];
         pendingDeclarators = [];
         const tsrs = tsrsServices(context);
-        const resolved = tsrs?.run((file) => resolveWithTypes(nativeTypes(file), shapes.map(({ fields }) => fields), declarators)) ?? null;
+        const resolved = tsrs?.run((file) => resolveWithTypes(nativeTypes(file), shapes, declarators)) ?? null;
         for (const declarator of declarators) {
           if (resolved?.transformCarriers.get(declarator.init) !== undefined) {
             context.report({ node: declarator.id, messageId: "unbrandedIdSchema" });
           }
         }
-        for (const { fields, call, shape } of shapes) {
+        for (const { fields, call, shape, primary } of shapes) {
           const finding = evaluatePendingShape(fields, resolved) ?? extensionFinding(call, shape, context);
           if (finding !== undefined) context.report(finding);
+          else if (primary !== undefined && resolved?.primaryKeys.has(primary.key)) {
+            context.report({ node: primary.key, messageId: "mixedBrandedIds" });
+          }
         }
       },
     };

@@ -492,3 +492,110 @@ def test_non_ascii_field_name_routes_unchanged_peer(adopted_git_repo: Path, monk
     calls = _record_checks_and_fixes(monkeypatch, adopted_git_repo)
     assert cli.main(["--root", str(adopted_git_repo), "check"]) == 0
     assert calls.routed == [(str(committed.paths.owner), str(committed.paths.peer))]
+
+
+@pytest.mark.parametrize(
+    ("rule", "code", "model", "before", "after"),
+    [
+        pytest.param(
+            "no-presence-mirror-flag",
+            "SARJ744",
+            "from dataclasses import dataclass\n@dataclass\nclass Route:\n    active: bool\n    value: str | None\n",
+            "from pkg.models import Route\ndef build(value: str | None):\n    return Route(active=True, value=value)\n",
+            "from pkg.models import Route\ndef build(value: str | None):\n    return Route(active=value is not None, value=value)\n",
+            id="changed-argument",
+        ),
+        pytest.param(
+            "prefer-discriminated-model-union",
+            "SARJ510",
+            "from typing import Literal\nfrom pydantic import BaseModel\n"
+            "class Batch(BaseModel):\n    phase: Literal['stopped', 'completed']\n    items: list[int] | None = None\n",
+            "from pkg.models import Batch as Result\nResult(phase='stopped')\nResult(phase='completed')\n",
+            "from pkg.models import Batch as Result\nResult(phase='stopped')\nResult(phase='completed', items=[1])\n",
+            id="aliased-constructor",
+        ),
+    ],
+)
+def test_constructor_edit_reports_finding_on_unchanged_model(
+    adopted_git_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    rule: str,
+    code: str,
+    model: str,
+    before: str,
+    after: str,
+) -> None:
+    committed = _commit_python_owner(
+        adopted_git_repo,
+        base_files={"pkg/__init__.py": "", "pkg/models.py": model, "pkg/build.py": before},
+        head_files={"pkg/build.py": after},
+        peer_rel="pkg/models.py",
+        owner_rel="pkg/build.py",
+    )
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", committed.base_sha)
+    capsys.readouterr()
+    status = cli.main(["--root", str(adopted_git_repo), "check", "--skip-typescript", "--rule", f"python:{rule}"])
+    output = capsys.readouterr().out
+    assert status == 1
+    assert "pkg/models.py" in output
+    assert code in output
+
+
+def test_removed_constructor_checks_only_matching_models_without_fixing_them(
+    adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    committed = _commit_python_owner(
+        adopted_git_repo,
+        base_files={
+            "pkg/models.py": "class Route:\n    active: bool\n    value: str | None\n",
+            "pkg/build.py": "from pkg import models\nmodels.Route(**values)\nOther(active=True)\n",
+            "pkg/nominal.py": "class Account:\n    user_agent: str\n",
+            "pkg/other.py": "class Other:\n    active: bool\n    value: str | None\n",
+            "pkg/mention.py": "class RoutePlan:\n    active: bool\n    value: str | None\n",
+            "tests/test_route.py": "class Route:\n    active: bool\n    value: str | None\n",
+        },
+        head_files={
+            "pkg/build.py": (
+                "from typing import NewType\nfrom pkg import models\nOther( active=True )\n"
+                'UserAgent = NewType("UserAgent", str)\n'
+            ),
+        },
+        peer_rel="pkg/models.py",
+        owner_rel="pkg/build.py",
+    )
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", committed.base_sha)
+    calls = _record_checks_and_fixes(monkeypatch, adopted_git_repo)
+    assert cli.main(["--root", str(adopted_git_repo), "check", "--fix"]) == 0
+    assert calls.fixed == [(str(committed.paths.owner),)]
+    assert calls.routed == [
+        (str(committed.paths.owner), str(committed.paths.peer), str(adopted_git_repo / "pkg/nominal.py"))
+    ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param("Route(" + "value + " * 400 + "last)\n", id="deep-expression"),
+        pytest.param(
+            "def first():\n    from pkg.models import Route as build\n    return build(active=last)\n"
+            "def second():\n    from pkg.other import Delivery as build\n    return build(active=True)\n",
+            id="reused-alias",
+        ),
+    ],
+)
+def test_constructor_comparison_keeps_possible_owner(
+    adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    committed = _commit_python_owner(
+        adopted_git_repo,
+        base_files={"pkg/models.py": "class Route:\n    active: bool\n    value: str | None\n", "pkg/build.py": source},
+        head_files={"pkg/build.py": source.replace("last", "updated")},
+        peer_rel="pkg/models.py",
+        owner_rel="pkg/build.py",
+    )
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", committed.base_sha)
+    calls = _record_checks_and_fixes(monkeypatch, adopted_git_repo)
+    assert cli.main(["--root", str(adopted_git_repo), "check"]) == 0
+    assert calls.routed == [(str(committed.paths.owner), str(committed.paths.peer))]

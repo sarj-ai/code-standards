@@ -61,6 +61,23 @@ def _fixed(tmp_path: Path, body: str) -> str | None:
             id="single-assertion-on-six-literal-pairs",
         ),
         pytest.param(
+            "@pytest.mark.parametrize('value', [0, 1, 2], ids=['zero', 'one', 'two'])\n" + _CHECK,
+            "def test_value(subtests: pytest.Subtests):\n"
+            "    for case, value in [\n        ('zero', 0),\n        ('one', 1),\n        ('two', 2),\n    ]:\n"
+            "        with subtests.test(case):\n            assert check(value)\n",
+            id="three-labeled-values",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize(('n', 'ok'), [pytest.param(-1, False, id='negative'), "
+            "pytest.param(0, True, id='zero'), pytest.param(1, True, id='positive')])\n"
+            "def test_value(n: int, ok: bool):\n    assert check(n) is ok\n",
+            "def test_value(subtests: pytest.Subtests):\n"
+            "    for case, n, ok in [\n        ('negative', -1, False),\n        ('zero', 0, True),\n"
+            "        ('positive', 1, True),\n    ]:\n"
+            "        with subtests.test(case):\n            assert check(n) is ok\n",
+            id="three-labeled-pairs",
+        ),
+        pytest.param(
             "@pytest.mark.parametrize('value', [0, 1, 2, 3])\n" + _CHECK,
             "def test_value(subtests: pytest.Subtests):\n    for value in [0, 1, 2, 3]:\n"
             "        with subtests.test(value=value):\n            assert check(value)\n",
@@ -351,10 +368,35 @@ def test_reports_without_a_fix_when_the_rewrite_could_change_the_test(tmp_path: 
     assert _fixed(tmp_path, body) is None
 
 
+def test_a_class_fixture_only_exempts_its_own_table(tmp_path: Path) -> None:
+    source = (
+        "import pytest\n\n"
+        "class TestClock:\n"
+        "    @pytest.fixture(autouse=True)\n"
+        "    def reset(self): reset_clock()\n\n"
+        f"    {_TABLE}    def test_time(self, value):\n        assert check(value)\n\n"
+        "class TestPrice:\n"
+        f"    {_TABLE}    def test_price(self, value):\n        assert check(value)\n\n"
+        f"{_TABLE}{_CHECK}"
+    )
+    findings = _diagnostics(tmp_path, source)
+    assert [item.line for item in findings] == [13, 17]
+    assert not any(item.fixes for item in findings)
+
+
 @pytest.mark.parametrize(
     "body",
     [
         pytest.param(f"@pytest.mark.parametrize('value', [0, 1, 2])\n{_CHECK}", id="three-rows"),
+        pytest.param("@pytest.mark.parametrize('value', [0, 1], ids=['a', 'b'])\n" + _CHECK, id="two-labeled"),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [0, 1, 2], ids=['a', 'a', 'b'])\n" + _CHECK,
+            id="three-repeated-labels",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [0, 1, build()], ids=['a', 'b', 'c'])\n" + _CHECK,
+            id="three-labeled-with-call",
+        ),
         pytest.param(f"@pytest.mark.parametrize('value', [0, 1, 2, -limit])\n{_CHECK}", id="negated-name"),
         pytest.param(
             "@pytest.mark.parametrize('value', [0, 1, 2, 3])\n"

@@ -49,9 +49,9 @@ function generatedEnums(file: string): ReadonlyMap<string, string> {
     if (statSync(file).size <= MAX_GENERATED_BYTES) {
       const text = readFileSync(file, "utf8");
       if (mayContainGeneratedEnum(text)) {
-        for (const match of text.matchAll(GENERATED_ENUM)) {
-          const members = [...(match[3] ?? "").matchAll(/['"]([^'"]+)['"]/gu)].map((member) => member[1] ?? "");
-          const name = match[1] ?? match[2] ?? "";
+        for (const [, exportedName, schemaName, memberList] of text.matchAll(GENERATED_ENUM)) {
+          const members = [...(memberList ?? "").matchAll(/['"]([^'"]+)['"]/gu)].map((member) => member[1] ?? "");
+          const name = exportedName ?? schemaName ?? "";
           if (!enums.has(memberKey(members))) enums.set(memberKey(members), name);
         }
       }

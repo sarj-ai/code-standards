@@ -41,6 +41,7 @@ _AUTHORED_EXAMPLES = tuple(
 
 _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("no-vague-suppression-description", "edit-story-reason"): Severity.WARNING,
+    ("no-nullable-collaborator", "function-always-passed"): Severity.WARNING,
     ("no-unobserved-task-exception", "shielded-inline-coroutine"): Severity.WARNING,
     ("no-invalid-pydantic-bypass", "unchecked-mapping-payloads"): Severity.WARNING,
     ("no-discarded-validation-result", "discarded-flag"): Severity.WARNING,

@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules.no_quadratic_lookup_in_loop import NoQuadraticLookupInLoop
@@ -17,12 +18,12 @@ def _check(body: str, path: str = "app/lookups.py") -> list[Diagnostic]:
     return NoQuadraticLookupInLoop().check(Path(path), f"def scan(rows, items, more):\n{indented}")
 
 
-def test_warning_without_autofix_is_enabled_by_default() -> None:
+def test_error_with_safe_autofix_is_enabled_by_default() -> None:
     rule = DEFAULT_REGISTRY["no-quadratic-lookup-in-loop"]
     assert rule is NoQuadraticLookupInLoop
     assert rule.documentation is not None
     assert rule.documentation.default_level is Severity.ERROR
-    assert rule.documentation.autofix is AutofixPolicy.NONE
+    assert rule.documentation.autofix is AutofixPolicy.SAFE
 
 
 @pytest.mark.parametrize(
@@ -463,3 +464,326 @@ def test_ignores_searches_of_a_small_module_constant() -> None:
 def test_a_proven_list_keeps_its_error() -> None:
     [finding] = _check("names = list(rows)\nreturn {name for name in names if names.count(name) > 1}")
     assert finding.severity is Severity.ERROR
+
+
+_SORT_KEYS = {
+    "deduplicate": (
+        (
+            "def scan(rows):\n    names = [r.name for r in rows]\n"
+            "    return sorted(set(names), key=lambda n: names.index(n))"
+        ),
+        "names",
+    ),
+    "grown-list": (
+        (
+            "def scan(rows):\n    names = []\n    for r in rows:\n        names.append(r.name)\n"
+            "    return sorted(set(names), key=names.index)"
+        ),
+        "names",
+    ),
+    "bound-method": ("def scan(tags: tuple[str, ...]):\n    return sorted(set(tags), key=tags.index)", "tags"),
+    "projected-key": (
+        (
+            "from collections.abc import Sequence\ndef scan(rows, *, order: Sequence[str]):\n"
+            "    return sorted(rows, key=lambda r: order.index(r.group))"
+        ),
+        "order",
+    ),
+    "string-key": (
+        (
+            "from collections.abc import Sequence\ndef scan(rows, codes: Sequence[str]):\n"
+            "    return sorted(rows, key=lambda r: codes.index(str(r.code)))"
+        ),
+        "codes",
+    ),
+    "tuple-key": (
+        (
+            "from collections.abc import Sequence\ndef scan(rows, sections: Sequence[str]):\n"
+            "    return sorted(rows, key=lambda r: (sections.index(r.section), r.title))"
+        ),
+        "sections",
+    ),
+    "conditional-key": (
+        (
+            "from typing import Sequence as Seq\ndef scan(rows, order: Seq[str]):\n"
+            "    known = frozenset(order)\n    pending = list(rows)\n"
+            "    pending.sort(key=lambda r: order.index(r.group) if r.group in known else len(order))"
+        ),
+        "order",
+    ),
+    "bound-layout": (
+        (
+            "from collections.abc import Sequence\ndef scan(rows, layout: Sequence[str]):\n"
+            "    return sorted(rows, key=layout.index)"
+        ),
+        "layout",
+    ),
+    "list-parameter": ("def scan(rows: list[str], order: list[str]):\n    rows.sort(key=order.index)", "order"),
+    "input-copy": (
+        "def scan(rows, names):\n    order = list(names)\n    return sorted(rows, key=lambda r: order.index(r[0]))",
+        "order",
+    ),
+}
+
+
+def test_warns_on_linear_sort_keys(subtests: pytest.Subtests) -> None:
+    for name, (source, order) in _SORT_KEYS.items():
+        with subtests.test(name):
+            [finding] = NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source)
+            assert (finding.line, finding.severity) == (len(source.splitlines()), Severity.WARNING)
+            assert f"`{order}.index()`" in finding.message
+            assert "first position" in finding.message
+
+
+_OTHER_SORT_KEYS = {
+    "local-projection": "stages = (a, b)\nranks = [s.code for s in stages]\nreturn sorted(rows, key=ranks.index)",
+    "fixed-ranking": "ranks = ('x', 'y')\nreturn sorted(rows, key=ranks.index)",
+    "enum": "ranks = list(Group)\nreturn sorted(rows, key=lambda r: ranks.index(r.group))",
+    "untyped-order": "return sorted(rows, key=items.index)",
+    "shadowed-sorted": "sorted = more\nreturn sorted(rows, key=order.index)",
+    "shadowed-str": "str = more\nreturn sorted(rows, key=lambda r: order.index(str(r.code)))",
+    "other-string": "return sorted(rows, key=lambda r: order.index(str(more.code)))",
+    "tuple-per-item": "return sorted(rows, key=lambda r: (r.tags.index(r.name), r.title))",
+    "tuple-rank-map": "return sorted(rows, key=lambda r: (items[r.group], r.title))",
+    "unproven-method": "rows.sort(key=order.index)",
+    "in-place-self-search": "order.sort(key=order.index)",
+    "rebound-order": "order = more\nreturn sorted(rows, key=order.index)",
+    "shadowed-order": "return sorted(rows, key=lambda order: order.index(order.id))",
+    "per-item-search": "return sorted(rows, key=lambda r: r.tags.index(order))",
+    "bounded-search": "return sorted(rows, key=lambda r: order.index(r, 0, 2))",
+    "tiny-input": "return sorted(('x', 'y'), key=order.index)",
+    "tiny-local": "keys = ['x', 'y']\nreturn sorted(keys, key=order.index)",
+    "rank-map": "return sorted(rows, key=lambda r: items[r.group])",
+}
+
+
+def test_skips_unproven_or_bounded_sort_keys(subtests: pytest.Subtests) -> None:
+    for name, body in _OTHER_SORT_KEYS.items():
+        with subtests.test(name):
+            source = "def scan(rows, items, more, order: list[str]):\n    " + body.replace("\n", "\n    ")
+            assert NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source) == []
+
+
+def test_sort_key_requires_a_standard_sequence_type() -> None:
+    source = "from app import Sequence\ndef scan(rows, order: Sequence[str]):\n    return sorted(rows, key=order.index)"
+    assert NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source) == []
+
+
+def test_ignores_a_ranking_projected_from_a_small_module_constant() -> None:
+    source = """\
+STAGES = (Stage("new"), Stage("done"))
+
+def display(rows):
+    order = [stage.name for stage in STAGES]
+    return sorted(rows, key=lambda row: (order.index(row.stage), row.time))
+"""
+    assert NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source) == []
+
+
+def test_a_bound_sort_key_does_not_enable_unrelated_loop_errors() -> None:
+    source = """\
+def scan(rows: list[str], order: list[str]):
+    ordered = sorted(rows, key=order.index)
+    while rows:
+        del(rows[0])
+    return ordered
+"""
+    [finding] = NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source)
+    assert (finding.line, finding.severity) == (2, Severity.WARNING)
+
+
+@pytest.mark.parametrize("copy", ["rows.copy()", "rows[:]"])
+def test_full_list_copies_keep_the_cost_of_front_removal(copy: str) -> None:
+    source = f"def drain(rows: list[str]):\n    queue = {copy}\n    while queue:\n        use(queue.pop(0))\n"
+    [finding] = NoQuadraticLookupInLoop().check(Path("app/drain.py"), source)
+    assert (finding.line, finding.severity) == (4, Severity.ERROR)
+    assert "popleft" in finding.message
+
+
+def test_next_consumes_one_result_but_can_repeat_the_filter_and_run_in_an_outer_loop() -> None:
+    source = """\
+def scan(rows: list[str], keys, groups):
+    lookup = rows.copy()
+    first = next((key in lookup for key in keys), False)
+    match = next((key for key in keys if key in lookup), None)
+    flags = [next((key in lookup for key in group), False) for group in groups]
+    return first, match, flags
+"""
+    findings = NoQuadraticLookupInLoop().check(Path("app/scan.py"), source)
+    assert sorted(finding.line for finding in findings) == [4, 5]
+
+
+def test_a_shadowed_next_can_consume_the_whole_generator() -> None:
+    source = """\
+def scan(rows: list[str], keys, next):
+    lookup = rows[:]
+    return next(key in lookup for key in keys)
+"""
+    [finding] = NoQuadraticLookupInLoop().check(Path("app/scan.py"), source)
+    assert finding.severity is Severity.ERROR
+
+
+@pytest.mark.parametrize(
+    "setup",
+    ["queue = rows[:2]", "queue = rows.copy(2)", "rows = factory()\n    queue = rows.copy()"],
+)
+def test_a_bounded_or_unknown_copy_is_not_a_proven_list(setup: str) -> None:
+    source = f"def scan(rows: list[str]):\n    {setup}\n    while queue:\n        use(queue.pop(0))\n"
+    assert NoQuadraticLookupInLoop().check(Path("app/scan.py"), source) == []
+
+
+_PATH = Path("app/drain.py")
+_RULES = (NoQuadraticLookupInLoop.id,)
+_DRAIN = """\
+def send(rows):
+    queue = list(rows)
+    while queue:
+        row = queue.pop(0)
+        deliver(row)
+"""
+
+
+def test_safe_fix_preserves_order_and_releases_items_as_it_goes() -> None:
+    fixed = fix_source(_PATH, _DRAIN, rule_ids=_RULES)
+    assert fixed == (
+        "def send(rows):\n    queue = list(rows)\n    queue.reverse()\n"
+        "    while queue:\n        row = queue.pop()\n        deliver(row)\n"
+    )
+    assert fix_source(_PATH, fixed, rule_ids=_RULES) == fixed
+    assert NoQuadraticLookupInLoop().check(_PATH, fixed) == []
+
+
+def test_no_fix_when_the_mangled_name_can_observe_the_queue() -> None:
+    source = """\
+class Sender:
+    def send(self, rows):
+        __queue = list(rows)
+        while __queue:
+            row = __queue.pop(0)
+            self.deliver(row, _Sender__queue)
+"""
+    [finding] = NoQuadraticLookupInLoop().check(_PATH, source)
+    assert not finding.fixes
+
+
+def test_a_mapping_pattern_can_replace_a_list_parameter_with_a_dict() -> None:
+    source = """\
+def select(rows: list[str], data, keys):
+    match data:
+        case {**rows}:
+            lookup = rows.copy()
+            return [key for key in keys if key in lookup]
+"""
+    assert NoQuadraticLookupInLoop().check(_PATH, source) == []
+
+
+@pytest.mark.parametrize("target", ["rows", "lookup"])
+def test_a_nested_function_can_replace_a_list_with_a_dict(target: str) -> None:
+    source = f"""\
+def select(rows: list[str], keys):
+    lookup = rows.copy()
+    def replace():
+        nonlocal {target}
+        {target} = {{}}
+    replace()
+    after = rows.copy()
+    return [key for key in keys if key in {"after" if target == "rows" else "lookup"}]
+"""
+    assert NoQuadraticLookupInLoop().check(_PATH, source) == []
+
+
+@pytest.mark.parametrize(
+    ("definition", "expected"),
+    [
+        ("def helper(cache=(rows := {})): pass", 0),
+        ("def helper(): return (rows := {})", 1),
+    ],
+)
+def test_only_a_binding_in_the_enclosing_function_replaces_the_list(definition: str, expected: int) -> None:
+    source = f"""\
+def select(rows: list[str], keys):
+    {definition}
+    lookup = rows.copy()
+    return [key for key in keys if key in lookup]
+"""
+    assert len(NoQuadraticLookupInLoop().check(_PATH, source)) == expected
+
+
+def test_a_nonlocal_in_a_helper_can_refer_to_an_intermediate_scope() -> None:
+    source = """\
+def select(rows, keys):
+    lookup = list(rows)
+    def helper():
+        lookup = {}
+        def reset():
+            nonlocal lookup
+            lookup = {}
+        return reset
+    return [key for key in keys if key in lookup]
+"""
+    [finding] = NoQuadraticLookupInLoop().check(_PATH, source)
+    assert finding.severity is Severity.ERROR
+
+
+def test_a_nonlocal_cannot_replace_a_small_module_constant() -> None:
+    source = """\
+keys = (1, 2)
+
+def outer():
+    keys = {}
+    def reset():
+        nonlocal keys
+        keys = {}
+    return reset
+
+def select(rows):
+    lookup = list(rows)
+    return [key for key in keys if key in lookup]
+"""
+    assert NoQuadraticLookupInLoop().check(_PATH, source) == []
+
+
+def test_a_mangled_name_can_replace_a_parameter_or_its_copy() -> None:
+    source = """\
+class Reader:
+    def select(self, __rows: list[str], items: list[str], keys):
+        _Reader__rows = {}
+        lookup = __rows.copy()
+        __other = items[:]
+        _Reader__other = {}
+        return [key for key in keys if key in lookup and key in __other]
+"""
+    assert NoQuadraticLookupInLoop().check(_PATH, source) == []
+
+
+def test_a_class_can_shadow_the_annotated_argument() -> None:
+    source = """\
+def select(rows: list[str], keys):
+    class rows:
+        copy = dict
+    lookup = rows.copy()
+    return [key for key in keys if key in lookup]
+"""
+    assert NoQuadraticLookupInLoop().check(_PATH, source) == []
+
+
+_OTHER_DRAINS = {
+    "partial": _DRAIN.replace("deliver(row)", "if row.done:\n            break"),
+    "generator": _DRAIN.replace("deliver(row)", "yield row"),
+    "grows": _DRAIN.replace("deliver(row)", "queue.append(row)"),
+    "passes-list": _DRAIN.replace("deliver(row)", "deliver(row, queue)"),
+    "reads-locals": _DRAIN.replace("deliver(row)", "deliver(row, locals())"),
+    "closure": _DRAIN.replace("deliver(row)", "deliver(lambda: queue)"),
+    "alias": _DRAIN.replace("while queue:", "saved = queue\n    while queue:"),
+    "parameter": _DRAIN.replace("list(rows)", "rows"),
+    "comment": _DRAIN.replace("pop(0)", "pop(0)  # keep this"),
+    "extra-condition": _DRAIN.replace("while queue:", "while queue and ready():"),
+    "global": _DRAIN.replace("    queue =", "    global queue\n    queue ="),
+    "returned": _DRAIN + "    return queue\n",
+}
+
+
+def test_no_fix_if_the_queue_escapes_changes_or_has_comments(subtests: pytest.Subtests) -> None:
+    for name, source in _OTHER_DRAINS.items():
+        with subtests.test(name):
+            assert fix_source(_PATH, source, rule_ids=_RULES) == source

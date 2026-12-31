@@ -50,6 +50,12 @@ def test_documented_examples() -> None:
             5,
             id="environment-entrypoint",
         ),
+        pytest.param(
+            _JSONC,
+            '{\n  "main": "src/index.ts",\n  "env": { "dev": { "logpush": true }, "prod": { "logpush": true } }\n}\n',
+            2,
+            id="only-environments-enabled",
+        ),
         pytest.param(_TOML, 'name = "api"\nmain = "src/index.ts"\n', 2, id="toml-omitted"),
         pytest.param(
             _TOML,
@@ -80,8 +86,8 @@ def test_reports_worker_without_logpush(rule: WorkerLogpushEnabled, path: Path, 
         ),
         pytest.param(
             _JSONC,
-            '{"main": "src/index.ts", "env": {"dev": {"logpush": true}, "prod": {"logpush": true}}}\n',
-            id="every-environment-enabled",
+            '{"env": {"dev": {"main": "src/index.ts", "logpush": true}}}\n',
+            id="environment-only-entrypoint-enabled",
         ),
         pytest.param(_JSONC, '{"name": "site", "assets": {"directory": "main"}}\n', id="assets-only"),
         pytest.param(_JSONC, '{"main": "src/index.ts", "pages_build_output_dir": "dist"}\n', id="pages"),

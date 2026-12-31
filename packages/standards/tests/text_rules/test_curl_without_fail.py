@@ -24,6 +24,7 @@ def test_reports_unchecked_responses(subtests: pytest.Subtests) -> None:
         'name=$(curl -s -H "Metadata-Flavor: Google" "$url" 2>/dev/null || echo "")\n[ -n "$name" ]',
         'curl -sS -m 30 "${webserver}/v1/tasks/start-batch-calls" >/dev/null',
         "curl -so-f https://example.test/data",
+        'curl -s "$url" -o data',
         'ip=$(curl -s https://example.test/ip)\ngrep -q "$ip" /etc/hosts',
         'ip=$(curl -s https://example.test/ip)\necho "$ip" | tee address',
         'ip=$(curl -s https://example.test/ip)\nssh "$ip" uptime | grep up',
@@ -75,5 +76,301 @@ def test_reads_scripts_written_through_a_heredoc(source: str, expected: list[int
     assert _lines(source) == expected
 
 
-def test_skips_other_files() -> None:
-    assert CurlWithoutFail().check(Path("Makefile"), "fetch:\n\tcurl -s https://example.test\n") == []
+@pytest.fixture
+def rule() -> CurlWithoutFail:
+    return CurlWithoutFail()
+
+
+@pytest.mark.parametrize(
+    "name", [".github/workflows/get.yml", "repo/.github/workflows/get.yaml", ".github/workflows/Dockerfile.yml"]
+)
+def test_workflow_download_locations(rule: CurlWithoutFail, name: str) -> None:
+    source = """on: push
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          set -euo pipefail
+          curl -sL https://example.test/config.json -o config.json
+          curl -fsSL https://example.test/checked
+          curl --url="http://example.test/$lang/data" && curl https://example.test/next
+      - run: >-
+          curl -s
+          https://example.test/data
+      - run: >
+          curl -s https://example.test/data
+          --fail-with-body
+      - run: curl -s 'https://example.test/unterminated
+      - run: curl https://example.test/data
+"""
+    assert [finding.line for finding in rule.check(Path(name), source)] == [8, 10, 11, 18]
+
+
+def test_workflow_container_and_login_shell(rule: CurlWithoutFail) -> None:
+    source = """jobs:
+  fetch:
+    runs-on: ${{ matrix.os }}
+    container: example.test/tools
+    steps:
+      - run: |-
+
+          curl -sS https://example.test/data.json -o data.json
+          curl -sS https://example.test/metadata.json -o metadata.json
+      - shell: bash -l -e {0}
+        run: curl -sS https://example.test/config
+"""
+    path = Path(".github/workflows/get.yml")
+    assert [finding.line for finding in rule.check(path, source)] == [8, 9, 11]
+    assert rule.check(path, source.replace("-sS", "-fsS")) == []
+
+
+def test_workflow_alias_is_local_to_the_step(rule: CurlWithoutFail, subtests: pytest.Subtests) -> None:
+    path = Path(".github/workflows/get.yml")
+    for definition in ("alias", "builtin alias", "command alias", "command -- alias", "command -p alias"):
+        with subtests.test(definition=definition):
+            source = f"""jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          shopt -s expand_aliases
+          {definition} curl='curl --fail'
+          curl -sS https://example.test/data
+      - run: |
+          {definition} fetch='curl --fail'
+          echo {definition} curl='curl --fail'
+          curl -sS https://example.test/data
+"""
+            assert [finding.line for finding in rule.check(path, source)] == [12]
+
+
+def test_skips_workflow_aliases_with_dynamic_arguments(rule: CurlWithoutFail) -> None:
+    source = """jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          shopt -s expand_aliases
+          flags=--fail
+          alias 'curl'="curl $flags"
+          curl -sS https://example.test/data
+      - run: |
+          shopt -s expand_aliases
+          tool=curl
+          alias "$tool=curl --fail"
+          curl -sS https://example.test/data
+"""
+    assert rule.check(Path(".github/workflows/get.yml"), source) == []
+
+
+@pytest.mark.parametrize("invalid", ["run: [invalid", "run: [curl]", "run: one\n        run: two"])
+def test_skips_malformed_workflows(rule: CurlWithoutFail, invalid: str) -> None:
+    source = f"""jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl https://example.test/data
+      - {invalid}
+"""
+    assert rule.check(Path(".github/workflows/get.yml"), source) == []
+
+
+def test_workflow_shell_selection(rule: CurlWithoutFail) -> None:
+    source = """defaults:
+  run:
+    shell: pwsh
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - run: curl https://example.test/data
+      - shell: bash --noprofile --norc -eo pipefail {0}
+        run: curl https://example.test/data
+  mac:
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: sh
+    steps:
+      - run: curl https://example.test/data
+      - shell: python
+        run: curl https://example.test/data
+      - shell: ${{ inputs.shell }}
+        run: curl https://example.test/data
+      - shell: bash -c 'echo {0}'
+        run: curl https://example.test/data
+"""
+    assert [finding.line for finding in rule.check(Path(".github/workflows/get.yml"), source)] == [10, 17]
+
+
+@pytest.mark.parametrize("runner", ["windows-latest", "self-hosted", "${{ matrix.os }}"])
+def test_skips_unknown_or_non_shell_workflow_defaults(rule: CurlWithoutFail, runner: str) -> None:
+    source = f"""jobs:
+  fetch:
+    runs-on: {runner}
+    steps:
+      - run: curl https://example.test/data
+      - shell: bash
+        run: curl https://example.test/data
+"""
+    assert [finding.line for finding in rule.check(Path(".github/workflows/get.yml"), source)] == [7]
+
+
+def test_skips_workflow_data_and_checked_or_uncertain_calls(rule: CurlWithoutFail) -> None:
+    source = """jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: example/action@v1
+        with:
+          run: curl https://example.test/data
+      - run: |
+          # curl https://example.test/data
+          echo 'curl https://example.test/data'
+          cat <<'EOF'
+          curl https://example.test/data
+          EOF
+          curl --write-out '%{http_code}' https://example.test/data
+          curl --proxy http://example.test/proxy file:///tmp/data
+          curl "$FLAGS" https://example.test/data
+          curl -s "$url"
+      - run: curl '${{ inputs.flags }}' https://example.test/data
+      - run: |
+          curl() { echo "$1"; }
+          curl https://example.test/data
+"""
+    assert rule.check(Path(".github/workflows/get.yml"), source) == []
+
+
+@pytest.mark.parametrize("name", ["ci.yml", ".github/workflows/sub/get.yml", ".github/workflows/get.json"])
+def test_skips_workflows_outside_scope(rule: CurlWithoutFail, name: str) -> None:
+    source = "jobs:\n  fetch:\n    runs-on: ubuntu-latest\n    steps:\n      - run: curl https://example.test/data\n"
+    assert rule.check(Path(name), source) == []
+
+
+@pytest.mark.parametrize("name", ["Dockerfile", "build/Dockerfile.dev", "tools.Dockerfile"])
+def test_reports_once_per_unchecked_docker_run(rule: CurlWithoutFail, name: str) -> None:
+    source = """FROM example.test/tools
+RUN curl -sL https://example.test/config.json -o /tmp/config.json
+  run --mount=type=cache,target=/tmp set -e && \\
+    curl -sO https://example.test/first && \\
+    curl -sO https://example.test/second
+RUN body=$(curl -s https://example.test/data)
+RUN echo "$body" | jq .id
+"""
+    assert [finding.line for finding in rule.check(Path(name), source)] == [2, 3, 6]
+
+
+def test_recognizes_docker_http_downloads(rule: CurlWithoutFail, subtests: pytest.Subtests) -> None:
+    for command in [
+        'curl -sL "https://example.test/$archive" -o /tmp/config',
+        "curl -sL http://$host/config",
+        "curl --url=https://example.test/config",
+        'curl --url="https://example.test/config"',
+        'curl --url="https://example.test/$lang/config"',
+        "curl --user-agent -f --location https://example.test/data",
+        "curl --output --fail --url https://example.test/data",
+        "curl --doh-url https://example.test/dns-query https://example.test/data",
+        "curl -- 'https://example.test/config'",
+        "printf '%s' '<<defaults>>' && curl -sL https://example.test/data",
+        "set -eu && \\\n    # Used <<EOF here\n    curl -sL https://example.test/data",
+    ]:
+        with subtests.test(command=command):
+            source = f"FROM scratch\nRUN {command}\n"
+            assert [finding.line for finding in rule.check(Path("Dockerfile"), source)] == [2]
+
+
+def test_skips_checked_or_unsupported_docker_instructions(rule: CurlWithoutFail, subtests: pytest.Subtests) -> None:
+    for instruction in [
+        "RUN curl -fsSL https://example.test/config.json -o /tmp/config.json",
+        "RUN curl -sL https://example.test/data \\\n    --fail-with-body",
+        "RUN curl -sL --write-out '%{http_code}' https://example.test/data",
+        "RUN curl $FLAGS https://example.test/data",
+        'ARG OPT=--fail\nRUN curl "$OPT" https://example.test/data',
+        'RUN curl -fsSLo"$DEST" https://example.test/data',
+        'RUN curl -sSfA"${SOURCE}" https://example.test/info -o /tmp/info',
+        'RUN curl "-fsSLo$DEST" https://example.test/data',
+        "RUN curl -sS file:///usr/share/config -o /etc/config",
+        "RUN curl file:///local && curl -fsSL https://example.test/data",
+        "RUN curl -e https://example.test/ ftp://example.test/data",
+        "RUN curl --referer https://example.test/ file:///local",
+        "RUN curl --proxy http://example.test/ file:///local",
+        "RUN curl --doh-url https://example.test/dns-query ftp://example.test/data",
+        'RUN curl --fail --url="https://example.test/$lang/config"',
+        'RUN curl -s "$url" -o data',
+        'RUN curl() { echo "$1"; }; curl https://example.test/data',
+        'RUN body=$(curl -s https://example.test/data) && echo "$body" | jq .id',
+        "RUN echo 'curl -s https://example.test/data'",
+        'RUN ["curl", "-s", "https://example.test/data"]',
+        'SHELL ["python3", "-c"]\nRUN curl -s https://example.test/data',
+        "HEALTHCHECK CMD curl -s https://example.test/data",
+        "ENTRYPOINT curl -s https://example.test/data",
+        "CMD curl -s https://example.test/data",
+        "ONBUILD RUN curl -s https://example.test/data",
+        "RUN <<'EOF' cat\ncurl -s https://example.test/data\nEOF",
+        "RUN <<'EOF'\n#!/usr/bin/env python3\ncurl = 1\nEOF",
+        "RUN [invalid\nRUN curl -s https://example.test/data",
+        "RUN curl -s 'https://example.test/unterminated",
+    ]:
+        with subtests.test(instruction=instruction):
+            assert rule.check(Path("Dockerfile"), f"FROM scratch\n{instruction}\n") == []
+
+
+def test_docker_continuation_boundaries(rule: CurlWithoutFail, subtests: pytest.Subtests) -> None:
+    for escape in ("\\", "`"):
+        for before, after, expected in [
+            ("curl https://example.test/data --fa", "\nil -o /tmp/data", [6]),
+            ("curl https://example.test/data ", "   \n    --fail-with-body -o /tmp/data", [6]),
+            ("set -e &&", "\n    curl https://example.test/data", [3, 6]),
+        ]:
+            with subtests.test(escape=escape, before=before):
+                source = f"""# escape={escape}
+FROM scratch
+RUN {before}{escape}{after}
+RUN apt-get install curl
+RUN curl https://example.test/config
+"""
+                assert [finding.line for finding in rule.check(Path("Dockerfile"), source)] == expected
+
+
+def test_docker_heredoc_data_does_not_hide_the_next_run(rule: CurlWithoutFail, subtests: pytest.Subtests) -> None:
+    for directive, delimiter in [
+        ("COPY", "EOF"),
+        ("ADD", "EOF"),
+        ("COPY", "END-DOC"),
+        ("ADD", "recipe.txt"),
+        ("RUN cat", "123"),
+    ]:
+        with subtests.test(directive=directive, delimiter=delimiter):
+            source = f"""FROM scratch
+{directive} <<'{delimiter}' /instructions
+RUN curl -s https://example.test/data
+{delimiter}
+RUN curl -s https://example.test/config
+"""
+            assert [finding.line for finding in rule.check(Path("Dockerfile"), source)] == [5]
+
+
+def test_resumes_after_invalid_shell_and_in_a_new_docker_stage(rule: CurlWithoutFail) -> None:
+    source = """FROM scratch AS base
+SHELL ["python3", "-c"]
+FROM base
+RUN curl = 1
+FROM scratch
+RUN curl -s 'https://example.test/unterminated
+RUN curl -s https://example.test/data
+"""
+    assert [finding.line for finding in rule.check(Path("Dockerfile"), source)] == [7]
+
+
+@pytest.mark.parametrize(
+    ("path", "source"),
+    [
+        ("Makefile", "fetch:\n\tcurl -s https://example.test\n"),
+        ("Dockerfile.build.dockerignore", "RUN curl -s https://example.test/data\n"),
+        ("notes.md", "RUN curl -s https://example.test/data\n"),
+    ],
+)
+def test_skips_other_files(rule: CurlWithoutFail, path: str, source: str) -> None:
+    assert rule.check(Path(path), source) == []

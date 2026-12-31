@@ -592,5 +592,8 @@
   "SARJ839": "no-copied-row-handling",
   "SARJ840": "no-unread-constructor-dependency",
   "SARJ841": "no-copied-guarded-try",
-  "SARJ842": "no-constant-route-dependency"
+  "SARJ842": "no-constant-route-dependency",
+  "SARJ843": "no-repeated-call-arguments",
+  "SARJ844": "no-copied-record-expression",
+  "SARJ845": "no-copied-error-checks"
 }

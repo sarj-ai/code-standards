@@ -1484,3 +1484,52 @@ def test_rejects_invalid_composite_item_adapters(subtests: pytest.Subtests) -> N
                 "        return (data, role_id)\n"
             )
             assert len(_check(source)) == 1
+
+
+def test_accepts_context_wrapped_in_a_record(subtests: pytest.Subtests) -> None:
+    cases = (
+        ("record", "return self.get_many([key], scope=TenantScope(tenant, actor))[0]"),
+        ("qualified-record", "return self.get_many([key], scope=scopes.TenantScope(tenant=tenant, actor=actor))[0]"),
+        ("tuple", "return self.get_many([key], scope=(tenant, actor))[0]"),
+        ("one-input", "return self.get_many([key], scope=TenantScope(tenant), actor=actor)[0]"),
+        ("alias", "scope = TenantScope(tenant)\nreturn self.get_many([key], scope=scope, actor=actor)[0]"),
+        ("wrapped-item", "return self.get_many([UserKey(key)], scope=TenantScope(tenant), actor=actor)[0]"),
+        ("same-name", "return self.get_many([key], scope=TenantScope(tenant), actor=Actor(actor))[0]"),
+        ("helper", "return self._read(key, TenantScope(tenant), actor)"),
+    )
+    for case_id, body in cases:
+        with subtests.test(case_id):
+            assert _check(_scoped_service(body)) == []
+
+
+def test_rejects_wrapped_context_that_does_not_carry_every_input(subtests: pytest.Subtests) -> None:
+    cases = (
+        ("dropped-actor", "return self.get_many([key], scope=TenantScope(tenant))[0]"),
+        ("literal", "return self.get_many([key], scope=TenantScope('other'), actor=actor)[0]"),
+        ("swapped", "return self.get_many([key], scope=TenantScope(actor), actor=tenant)[0]"),
+        ("function", "return self.get_many([key], scope=tenant_scope(tenant), actor=actor)[0]"),
+        ("method", "return self.get_many([key], scope=self.build(tenant), actor=actor)[0]"),
+        ("nested-record", "return self.get_many([key], scope=TenantScope(Tenant(tenant)), actor=actor)[0]"),
+        (
+            "changed-record",
+            "scope = TenantScope(tenant)\nscope.tenant = 'other'\nreturn self.get_many([key], scope=scope, actor=actor)[0]",
+        ),
+        ("rebound-input", "tenant = 'other'\nreturn self.get_many([key], scope=TenantScope(tenant), actor=actor)[0]"),
+        (
+            "item-without-collection",
+            "return self.get_many(TenantScope(key), scope=TenantScope(tenant), actor=actor)[0]",
+        ),
+    )
+    for case_id, body in cases:
+        with subtests.test(case_id):
+            assert len(_check(_scoped_service(body))) == 1
+
+
+def _scoped_service(body: str) -> str:
+    return (
+        f"class UserService:\n    def get(self, key: str, *, tenant: str, actor: str):\n{indent(body, '        ')}\n"
+        "    def get_many(self, keys: list[str], *, scope: object, actor: str = 'system'):\n"
+        "        return self.backend.fetch_many(keys, scope, actor)\n"
+        "    def _read(self, key, scope, actor):\n"
+        "        return self.get_many([key], scope=scope, actor=actor)[0]\n"
+    )

@@ -94,7 +94,8 @@ function typedTags(text: string): TypedTag[] {
     const last = tags.at(-1);
     const line = raw.trim();
     if (match !== null) {
-      tags.push({ kind: (match[1] ?? "").toLowerCase(), payload: (match[2] ?? "").trim() });
+      const [, rawKind = "", rawPayload = ""] = match;
+      tags.push({ kind: rawKind.toLowerCase(), payload: rawPayload.trim() });
     } else if (last !== undefined && line.length > 0 && !line.startsWith("@")) {
       last.payload = `${last.payload} ${line}`.trim();
     }
@@ -107,9 +108,10 @@ function typedTags(text: string): TypedTag[] {
       return { kind, name: null, description: rest.replace(/^-\s+/u, "").trim(), explicitType };
     }
     const match = /^(\[[^\]]+\]|[A-Za-z_$][\w$.[\]-]*)(?:\s+-\s+|\s+)?(.*)$/u.exec(rest);
-    const rawName = match?.[1] ?? "";
-    if (match === null || !/^[A-Za-z_$][\w$]*$/u.test(rawName)) return { kind, name: null, description: rest, explicitType };
-    rest = (match[2] ?? "").trim();
+    if (match === null) return { kind, name: null, description: rest, explicitType };
+    const [, rawName = "", rawDescription = ""] = match;
+    if (!/^[A-Za-z_$][\w$]*$/u.test(rawName)) return { kind, name: null, description: rest, explicitType };
+    rest = rawDescription.trim();
     return { kind, name: rawName, description: rest, explicitType };
   });
 }

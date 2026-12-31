@@ -57,11 +57,12 @@ _CHECKOV_POLICIES: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
         "CKV_K8S_18": ("Do not share the host's IPC namespace", "k8s/ShareHostIPC"),
         "CKV_K8S_19": ("Do not share the host network namespace in YAML", "k8s/SharedHostNetworkNamespace"),
         "CKV_K8S_20": ("Set allowPrivilegeEscalation to false on containers", "k8s/AllowPrivilegeEscalation"),
+        "CKV_K8S_23": ("Require a non-root user for regular Linux containers in YAML", "k8s/RootContainers"),
         "CKV_K8S_25": ("Limit added Linux capabilities to NET_BIND_SERVICE in YAML", "k8s/AllowedCapabilities"),
         "CKV_K8S_26": ("Expose pods through a Service without reserving a host port", "k8s/HostPort"),
         "CKV_K8S_27": ("Do not mount the Docker socket", "k8s/DockerSocketVolume"),
         "CKV_K8S_30": ("Give containers a security context", "k8s/ContainerSecurityContext"),
-        "CKV_K8S_31": ("Use the RuntimeDefault seccomp profile", "k8s/Seccomp"),
+        "CKV_K8S_31": ("Require a seccomp profile on Linux containers in YAML", "k8s/Seccomp"),
         "CKV_K8S_37": ("Drop all Linux capabilities", "k8s/MinimizeCapabilities"),
         "CKV_K8S_39": ("Do not add the SYS_ADMIN capability", "k8s/AllowedCapabilitiesSysAdmin"),
         "CKV_K8S_42": (
@@ -589,10 +590,14 @@ def _security_projections() -> _ToolProjection:
     for code in sorted(security_tools.CHECKOV_CHECKS):
         summary, source = _CHECKOV_POLICIES[code]
         framework = "kubernetes" if code.startswith("CKV_K8S_") else "terraform"
-        level = "error" if code in security_tools.CHECKOV_ERROR_CHECKS else "warning"
+        level = (
+            "error"
+            if code in security_tools.CHECKOV_ERROR_CHECKS | security_tools.LINUX_CONTAINER_CHECKS
+            else "warning"
+        )
         frameworks = (framework, "terraform") if code in {"CKV_K8S_42", "CKV_K8S_49"} else (framework,)
         contexts = tuple(_Context(id=ContextId(item), label=item.title(), level=level) for item in frameworks)
-        if code in security_tools.LINUX_CONTAINER_CHECKS:
+        if code in {"CKV_K8S_20", "CKV_K8S_37"}:
             contexts = (
                 _Context(id=ContextId("kubernetes"), label="Kubernetes", level="error"),
                 _Context(id=ContextId("terraform"), label="Terraform", level="warning"),

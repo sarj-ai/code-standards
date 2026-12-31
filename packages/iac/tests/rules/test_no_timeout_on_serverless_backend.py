@@ -1,11 +1,18 @@
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint._hcl import document, literal_string, tokens
 from sarj_iac_lint.rule_base import DefaultLevel, Rule
+from sarj_iac_lint.rules import REGISTRY
 from sarj_iac_lint.rules.no_timeout_on_serverless_backend import NoTimeoutOnServerlessBackend
+
+
+if TYPE_CHECKING:
+    from sarj_iac_lint._hcl import Block
 
 
 _MAIN = Path("main.tf")
@@ -24,6 +31,58 @@ def _service(timeout: str = "600", group: str = f"{_ADDRESS}.id", kind: str = "g
 
 def test_documented_examples() -> None:
     verify_native_rule(NoTimeoutOnServerlessBackend, analyze)
+
+
+def test_public_examples_only_differ_by_the_reported_timeout(tmp_path: Path) -> None:
+    examples = NoTimeoutOnServerlessBackend.public_examples()
+    assert set(examples) == {"custom-timeout", "serverless-timeout"}
+    assert all(set(example.files) == {"main.tf"} for example in examples.values())
+    rejected = examples["custom-timeout"].focus_source
+    accepted = examples["serverless-timeout"].focus_source
+    main = tmp_path / "main.tf"
+    main.write_text(rejected)
+    (finding,) = analyze(list(REGISTRY), [main])
+    assert (finding.code, finding.severity) == ("SARJ290", DefaultLevel.ERROR)
+    lines = rejected.splitlines()
+    timeout = lines.pop(finding.line - 1)
+    assert timeout.split() == ["timeout_sec", "=", "600"]
+    assert lines == accepted.splitlines()
+
+    main.write_text(accepted)
+    assert analyze(list(REGISTRY), [main]) == []
+
+
+def _assert_named_resource(block: Block, kind: str, **settings: str) -> None:
+    assert (block.type, block.labels[0]) == ("resource", kind)
+    attributes = {a.name: a.value for a in block.attributes}
+    assert len(attributes) == len(block.attributes)
+    name = attributes.pop("name", "")
+    assert (literal_string(name) or "").strip()
+    assert {k: tokens(v) for k, v in attributes.items()} == {k: tokens(v) for k, v in settings.items()}
+
+
+def _child_value(block: Block, kind: str, field: str) -> str:
+    [child] = block.blocks
+    assert (child.type, child.labels, child.blocks) == (kind, (), ())
+    [attribute] = child.attributes
+    assert attribute.name == field
+    return attribute.value
+
+
+def test_public_example_connects_the_backend_to_one_cloud_run_group() -> None:
+    example = NoTimeoutOnServerlessBackend.public_examples()["serverless-timeout"]
+    root = document(example.focus_source)
+    assert not root.attributes
+    group, service = root.blocks
+    _assert_named_resource(
+        group, "google_compute_region_network_endpoint_group", network_endpoint_type='"SERVERLESS"', region="var.region"
+    )
+    _assert_named_resource(
+        service, "google_compute_backend_service", protocol='"HTTP"', load_balancing_scheme='"EXTERNAL_MANAGED"'
+    )
+    assert (literal_string(_child_value(group, "cloud_run", "service")) or "").strip()
+    reference = _child_value(service, "backend", "group")
+    assert tokens(reference) == tokens(".".join((*group.labels, "id")))
 
 
 @pytest.mark.parametrize(

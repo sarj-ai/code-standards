@@ -182,6 +182,8 @@ def test_committed_third_party_catalog_has_a_closed_effective_inventory() -> Non
 @pytest.mark.parametrize(
     "key",
     [
+        "checkov:CKV_K8S_23",
+        "checkov:CKV_K8S_31",
         "eslint-js:preserve-caught-error",
         "unicorn:no-lonely-if",
         "unicorn-js:prefer-single-object-destructuring",

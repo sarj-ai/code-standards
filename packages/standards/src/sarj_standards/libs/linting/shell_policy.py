@@ -46,6 +46,7 @@ ERROR_RULES: Final = frozenset(
         "SC1111",
         "SC1112",
         "SC1132",
+        "SC2154",
     }
 )
 _FOREIGN_PROGRAM_OPTION_RE: Final = re.compile(rb"(?<=[ \t])--(?:command|jq)[= ]\Z")
@@ -53,7 +54,14 @@ _SCRIPT_LINES_RE: Final = re.compile(
     rb"(?<![^\s;&|({])printf[ \t]+'[^'\n]*'[ \t]+'#!/[^'\n]*'(?:[ \t]|\\\n|'[^']*')*\Z"
 )
 _TERRAFORM_INTERPOLATION_RE: Final = re.compile(rb"(?<!\$)\$\{[^{}']*\}")
+_TERRAFORM_INPUT_RE: Final = re.compile(r"(?<!\$)\$\{[a-zA-Z_][a-zA-Z_0-9]*\}")
+_TERRAFORM_ESCAPE_RE: Final = re.compile(r"(?<![\\$])(\\*)\$\$\{")
 _SHELL_EXPANSION_RE: Final = re.compile(rb"\$[{(0-9A-Za-z_]|`")
+
+
+def terraform_shell_variables(text: str) -> str:
+    masked_inputs = _TERRAFORM_INPUT_RE.sub(lambda match: "." * len(match[0]), text)
+    return _TERRAFORM_ESCAPE_RE.sub(r".\1${", masked_inputs)
 
 
 def quotes_foreign_program(quote: Location, document: SourceDocument) -> bool:

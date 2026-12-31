@@ -35,6 +35,10 @@ class WiringScope:
     aliases: Mapping[str, ast.expr]
     blocked: frozenset[str]
 
+    @property
+    def shadowing(self) -> frozenset[str]:
+        return self.parameters | self.blocked
+
 
 def direct_nodes(node: ast.AST) -> Iterator[ast.AST]:
     pending = children(node)
@@ -311,7 +315,7 @@ def _value_key(
     if not isinstance(value, ast.Call):
         return None
     callee = unalias(value.func, scope.aliases)
-    if shadowed(callee, scope.parameters | scope.blocked):
+    if shadowed(callee, scope.shadowing):
         return None
     owner = _class_owner(context, callee, project)
     if owner is None or any(keyword.arg is None for keyword in value.keywords):

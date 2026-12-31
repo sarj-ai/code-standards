@@ -626,11 +626,7 @@ class Standards:
 
     def doctor(self) -> Result:
         diagnosed = diagnose(self.root)
-        findings = tuple(
-            Finding(item.id, item.level.value, item.detail, item.where, item.remediation) for item in diagnosed
-        )
-        status = _doctor_status(diagnosed)
-        return _operation_result(status, findings=findings)
+        return _operation_result(_doctor_status(diagnosed), findings=_doctor_findings(diagnosed))
 
     def update(
         self,
@@ -1967,7 +1963,7 @@ def _selector_for_diagnostic(item: Diagnostic) -> RuleSelector | None:
     engine = _engine_for_diagnostic(item)
     if engine is None:
         return None
-    identity = item.rule_id or item.code
+    identity = item.rule_name
     if engine is RuleEngine.OXLINT and identity.startswith("@sarj/"):
         identity = identity.removeprefix("@sarj/")
     try:

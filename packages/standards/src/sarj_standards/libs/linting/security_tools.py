@@ -24,11 +24,13 @@ SecurityTool = Literal["zizmor", "checkov"]
 VERSIONS: Final[Mapping[SecurityTool, str]] = MappingProxyType({"zizmor": "1.33.1", "checkov": "3.4.16"})
 TOOLS: Final[tuple[SecurityTool, ...]] = ("zizmor", "checkov")
 TERRAFORM_CHECKS: Final = ("CKV_GCP_114", "CKV_GCP_41", "CKV_GCP_95", "CKV_GCP_97")
-YAML_ONLY_CHECKS: Final = frozenset({"CKV_K8S_19", "CKV_K8S_25", "CKV_K8S_26", "CKV_K8S_155", "CKV_K8S_156", "CKV_K8S_158"})
+YAML_ONLY_CHECKS: Final = frozenset(
+    {"CKV_K8S_19", "CKV_K8S_23", "CKV_K8S_25", "CKV_K8S_26", "CKV_K8S_155", "CKV_K8S_156", "CKV_K8S_158"}
+)
 CHECKOV_ERROR_CHECKS: Final = YAML_ONLY_CHECKS | frozenset(
     {"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_27", "CKV_K8S_39", "CKV_K8S_42", "CKV_K8S_49"}
 )
-LINUX_CONTAINER_CHECKS: Final = frozenset({"CKV_K8S_20", "CKV_K8S_37"})
+LINUX_CONTAINER_CHECKS: Final = frozenset({"CKV_K8S_20", "CKV_K8S_31", "CKV_K8S_37"})
 _CHECKOV_HELP: Final = MappingProxyType(
     {
         "CKV_K8S_155": "Remove create, update, and patch access on admission webhook configurations, or restrict it to a dedicated cluster operator with a documented skip.",
@@ -36,13 +38,15 @@ _CHECKOV_HELP: Final = MappingProxyType(
         "CKV_K8S_158": "Remove the escalate verb on roles and clusterroles and grant only the specific permissions the workload needs.",
         "CKV_K8S_19": "Remove hostNetwork or set it to false and route traffic through pod networking and a Service.",
         "CKV_K8S_20": "Set securityContext.allowPrivilegeEscalation to false on every Linux container, including init containers.",
+        "CKV_K8S_23": "Set securityContext.runAsNonRoot to true on the pod or each container and remove root overrides.",
         "CKV_K8S_25": "Drop ALL capabilities and add back only NET_BIND_SERVICE if the container needs a low port.",
         "CKV_K8S_26": "Remove hostPort and route traffic to the pod through a Service.",
+        "CKV_K8S_31": "Set securityContext.seccompProfile.type to RuntimeDefault on the pod or every Linux container and remove Unconfined overrides.",
         "CKV_K8S_37": "Set securityContext.capabilities.drop to [ALL] on every Linux container, including init containers.",
         "CKV_K8S_42": "Bind the role to a dedicated ServiceAccount and assign it to the pods that need it.",
     }
 )
-_POD_HARDENING_CHECKS: Final = LINUX_CONTAINER_CHECKS | {"CKV_K8S_30", "CKV_K8S_31"}
+_POD_HARDENING_CHECKS: Final = LINUX_CONTAINER_CHECKS | {"CKV_K8S_30"}
 _COMPLETE_POD_CHECKS: Final = _POD_HARDENING_CHECKS | {"CKV_K8S_10", "CKV_K8S_12", "CKV_K8S_13", "CKV_K8S_43"}
 KUBERNETES_CHECKS: Final = tuple(sorted(CHECKOV_ERROR_CHECKS | _COMPLETE_POD_CHECKS))
 CHECKOV_CHECKS: Final = frozenset((*TERRAFORM_CHECKS, *KUBERNETES_CHECKS))
@@ -447,17 +451,36 @@ def parse_checkov(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
 def _linux_container_error(finding: _CheckovFinding, path: Path) -> bool:
     if finding.check_id not in LINUX_CONTAINER_CHECKS:
         return False
-    documents = tuple(_named_resources(path, finding.resource))
-    if len(documents) != 1:
+    spec = _linux_spec(path, finding.resource)
+    if finding.check_id == "CKV_K8S_31":
+        return _has_seccomp_gap(spec)
+    return any(_missing_container_protection(container, finding.check_id) for container in _containers(spec))
+
+
+def _has_seccomp_gap(spec: Mapping[object, object]) -> bool:
+    selector = spec.get("nodeSelector")
+    if is_object_mapping(selector) and selector.get("kubernetes.io/os", "linux") != "linux":
         return False
+    for container in _containers(spec):
+        settings = _effective_security_context(spec.get("securityContext"), container)
+        if settings is None:
+            continue
+        profile = settings.get("seccompProfile")
+        if profile is None or (is_object_mapping(profile) and profile.get("type") == "Unconfined"):
+            return True
+    return False
+
+
+def _linux_spec(path: Path, resource: str) -> Mapping[object, object]:
+    documents = tuple(_named_resources(path, resource))
+    if len(documents) != 1:
+        return {}
     (document,) = documents
     api, kind = document.get("apiVersion"), document.get("kind")
     if not isinstance(api, str) or not isinstance(kind, str) or (api, kind) not in POD_SPEC_PATHS:
-        return False
+        return {}
     spec = _container_spec(document)
-    return _linux_workload(api, document.get("spec"), spec) and any(
-        _missing_container_protection(container, finding.check_id) for container in _containers(spec)
-    )
+    return spec if _linux_workload(api, document.get("spec"), spec) else {}
 
 
 def _linux_workload(api: str, workload: object, spec: Mapping[object, object]) -> bool:
@@ -685,6 +708,8 @@ def _has_image_placeholder(path: Path, resource: str) -> bool:
 def _skip_kubernetes_finding(check: str, path: Path, resource: str) -> bool:
     if check == "CKV_K8S_19":
         return not any(spec.get("hostNetwork") is True for spec in _pod_specs(path, resource))
+    if check == "CKV_K8S_23":
+        return not _allows_root(path, resource)
     if check == "CKV_K8S_25":
         return not any(_adds_capability(container) for container in _linux_containers(path, resource))
     if check == "CKV_K8S_26":
@@ -693,14 +718,50 @@ def _skip_kubernetes_finding(check: str, path: Path, resource: str) -> bool:
         )
     if (rbac_spec := _RBAC_ESCALATION_CHECKS.get(check)) is not None:
         return not _grants_rbac_escalation(rbac_spec, path, resource)
-    if check not in _COMPLETE_POD_CHECKS:
-        return False
+    return check in _COMPLETE_POD_CHECKS and _skip_complete_pod_check(check, path, resource)
+
+
+def _skip_complete_pod_check(check: str, path: Path, resource: str) -> bool:
     documents = tuple(_named_resources(path, resource))
     return bool(documents) and all(
         all(image is None for image in _container_images(document))
         or (check in _POD_HARDENING_CHECKS and str(document.get("apiVersion")).startswith("run.googleapis.com/"))
         for document in documents
     )
+
+
+def _allows_root(path: Path, resource: str) -> bool:
+    spec = _linux_spec(path, resource)
+    selector = spec.get("nodeSelector")
+    if is_object_mapping(selector) and selector.get("kubernetes.io/os", "linux") != "linux":
+        return False
+    containers = spec.get("containers")
+    return is_object_list(containers) and any(
+        is_object_mapping(container) and _container_allows_root(spec.get("securityContext"), container)
+        for container in containers
+    )
+
+
+def _container_allows_root(pod: object, container: Mapping[object, object]) -> bool:
+    if (settings := _effective_security_context(pod, container)) is None:
+        return False
+    uid = settings.get("runAsUser")
+    return settings.get("runAsNonRoot", False) is False and (uid is None or (type(uid) is int and uid == 0))
+
+
+def _effective_security_context(pod: object, container: Mapping[object, object]) -> dict[object, object] | None:
+    image = container.get("image")
+    context = container.get("securityContext")
+    if not isinstance(image, str) or not image.strip():
+        return None
+    settings: dict[object, object] = {}
+    for layer in (pod, context):
+        if layer is None:
+            continue
+        if not is_object_mapping(layer):
+            return None
+        settings.update({key: value for key, value in layer.items() if value is not None})
+    return settings
 
 
 def _named_resources(path: Path, resource: str) -> Iterable[dict[object, object]]:
@@ -767,7 +828,11 @@ def _reserves_port(container: Mapping[object, object]) -> bool:
 def _grants_rbac_escalation(spec: _RbacEscalationSpec, path: Path, resource: str) -> bool:
     for document in _named_resources(path, resource):
         kind = document.get("kind")
-        if document.get("apiVersion") != "rbac.authorization.k8s.io/v1" or not isinstance(kind, str) or kind not in spec.kinds:
+        if (
+            document.get("apiVersion") != "rbac.authorization.k8s.io/v1"
+            or not isinstance(kind, str)
+            or kind not in spec.kinds
+        ):
             continue
         rules = document.get("rules")
         if not is_object_list(rules):

@@ -831,7 +831,41 @@ def test_linux_container_errors_include_the_remedy(
     assert remedy in finding.help
 
 
-@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_37"])
+@pytest.mark.parametrize(
+    ("pod", "helper", "severity"),
+    [
+        ("null", "null", Severity.ERROR),
+        ("{type: RuntimeDefault}", "{type: Unconfined}", Severity.ERROR),
+        ("{type: Unconfined}", "null", Severity.ERROR),
+        ("null", "{type: RuntimeDefault}", Severity.WARNING),
+        ("{type: RuntimeDefault}", "null", Severity.WARNING),
+        ("{type: Localhost, localhostProfile: profiles/app.json}", "null", Severity.WARNING),
+        ("null", '{type: "${PROFILE}"}', Severity.WARNING),
+        ('"${PROFILE}"', "null", Severity.WARNING),
+    ],
+)
+def test_cronjob_seccomp_errors_require_an_unprotected_container(
+    tmp_path: Path, pod: str, helper: str, severity: Severity
+) -> None:
+    path = _write(
+        tmp_path / "cron.yaml",
+        "apiVersion: batch/v1\nkind: CronJob\nmetadata: {name: app}\nspec:\n"
+        "  schedule: '@daily'\n  jobTemplate:\n    spec:\n      template:\n        spec:\n"
+        "          restartPolicy: Never\n"
+        f"          securityContext: {{seccompProfile: {pod}}}\n"
+        "          containers:\n            - name: app\n              image: app:1\n"
+        "              securityContext: {seccompProfile: {type: RuntimeDefault}}\n"
+        "          initContainers:\n            - name: helper\n              image: helper:1\n"
+        f"              securityContext: {{seccompProfile: {helper}}}\n",
+    )
+    report = _checkov(path, code="CKV_K8S_31", resource="CronJob.default.app")
+    (finding,) = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
+    assert finding.severity is severity
+    assert finding.help is not None
+    assert "RuntimeDefault" in finding.help
+
+
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_31", "CKV_K8S_37"])
 @pytest.mark.parametrize(
     ("api", "os_name", "restart", "container", "severity"),
     [
@@ -856,7 +890,7 @@ def test_container_errors_require_an_applicable_linux_workload(
     assert finding.severity is severity
 
 
-@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_37"])
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_31", "CKV_K8S_37"])
 def test_ambiguous_job_name_across_api_groups_stays_advisory(tmp_path: Path, code: str) -> None:
     job = _workload().replace("      containers:", "      restartPolicy: Never\n      containers:")
     path = _write(tmp_path / "jobs.yaml", job + "---\n" + _workload("run.googleapis.com/v1"))
@@ -865,7 +899,7 @@ def test_ambiguous_job_name_across_api_groups_stays_advisory(tmp_path: Path, cod
     assert finding.severity is Severity.WARNING
 
 
-@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_37"])
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_31", "CKV_K8S_37"])
 def test_deployment_image_patch_stays_advisory_beside_full_workload(tmp_path: Path, code: str) -> None:
     patch = (
         "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: patch}\nspec:\n"
@@ -876,7 +910,9 @@ def test_deployment_image_patch_stays_advisory_beside_full_workload(tmp_path: Pa
     )
     cleared = patch.replace("name: patch", "name: cleared").replace("  template:", "  selector: null\n  template:")
     path = _write(tmp_path / "deploy.yaml", f"{patch}---\n{cleared}---\n{full}")
-    reports = [_checkov(path, code=code, resource=f"Deployment.default.{name}") for name in ("patch", "cleared", "full")]
+    reports = [
+        _checkov(path, code=code, resource=f"Deployment.default.{name}") for name in ("patch", "cleared", "full")
+    ]
     findings = security_tools.parse_checkov(json.dumps(reports), root=tmp_path)
     assert [d.severity for d in findings] == [Severity.WARNING, Severity.WARNING, Severity.ERROR]
 
@@ -890,6 +926,89 @@ def test_resources_and_digest_ignore_merge_patches_but_not_cloud_run(
 ) -> None:
     path = _write(tmp_path / "job.yml", _workload(api=api, container=container))
     report = _checkov(path, code=code, resource="Job.default.app")
+    assert len(security_tools.parse_checkov(json.dumps(report), root=tmp_path)) == reported
+
+
+@pytest.mark.parametrize(
+    ("pod", "container"),
+    [
+        ("{}", "{}"),
+        ("{runAsNonRoot: true}", "{runAsNonRoot: false}"),
+        ("{runAsUser: 1000}", "{runAsUser: 0}"),
+        ("{runAsNonRoot: true, runAsUser: 1000}", "{runAsNonRoot: false, runAsUser: 0}"),
+    ],
+)
+def test_root_check_blocks_unprotected_regular_containers(tmp_path: Path, pod: str, container: str) -> None:
+    path = _write(
+        tmp_path / "pod.yaml",
+        "apiVersion: v1\nkind: Pod\nmetadata: {name: app}\nspec:\n"
+        f"  securityContext: {pod}\n  containers:\n"
+        "    - {name: web, image: web:1, securityContext: {runAsNonRoot: true}}\n"
+        f"    - name: helper\n      image: helper:1\n      securityContext: {container}\n",
+    )
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "CKV_K8S_23" in argv[argv.index("--check") + 1].split(",")
+        return ProcessOutput(1, json.dumps(_checkov(path, code="CKV_K8S_23", resource="Pod.default.app")), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    (finding,) = result.diagnostics
+    assert finding.code == "CKV_K8S_23"
+    assert finding.severity is Severity.ERROR
+    assert finding.help is not None
+    assert "runAsNonRoot" in finding.help
+
+
+@pytest.mark.parametrize(
+    ("pod", "container"),
+    [
+        ("{runAsNonRoot: true}", "{runAsNonRoot: null}"),
+        ("{runAsNonRoot: true, runAsUser: 1000}", "{runAsNonRoot: false}"),
+        ("{runAsUser: 1000}", "{runAsUser: null}"),
+        ("{runAsUser: 0}", "{runAsUser: 1000}"),
+        ("{}", "{runAsNonRoot: true}"),
+        ("{}", '{runAsUser: "${UID}"}'),
+        ('"${CONTEXT}"', "{}"),
+        ("{}", '"${CONTEXT}"'),
+    ],
+)
+def test_root_check_resolves_pod_defaults_per_field(tmp_path: Path, pod: str, container: str) -> None:
+    path = _write(
+        tmp_path / "pod.yaml",
+        "apiVersion: v1\nkind: Pod\nmetadata: {name: app}\nspec:\n"
+        f"  securityContext: {pod}\n  containers:\n"
+        f"    - name: web\n      image: web:1\n      securityContext: {container}\n",
+    )
+    result = _patch_scan(tmp_path, path, _checkov(path, code="CKV_K8S_23", resource="Pod.default.app"))
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
+@pytest.mark.parametrize(
+    ("api", "fields", "container", "reported"),
+    [
+        ("batch/v1", "restartPolicy: Never", "image: web:1", 1),
+        ("batch/v1", "restartPolicy: Never", "name: web", 0),
+        ("batch/v1", "restartPolicy: Never, os: {name: windows}", "image: web:1", 0),
+        ("batch/v1", "restartPolicy: Never, nodeSelector: {kubernetes.io/os: windows}", "image: web:1", 0),
+        (
+            "batch/v1",
+            "restartPolicy: Never, initContainers: [{image: init:1}]",
+            "securityContext: {runAsUser: 1}, image: web:1",
+            0,
+        ),
+        ("batch/v1", "restartPolicy: null", "image: web:1", 0),
+        ("run.googleapis.com/v1", "restartPolicy: Never", "image: web:1", 0),
+    ],
+)
+def test_root_check_scope(tmp_path: Path, api: str, fields: str, container: str, reported: int) -> None:
+    path = _write(
+        tmp_path / "job.yaml",
+        f"apiVersion: {api}\nkind: Job\nmetadata: {{name: app}}\nspec:\n  template:\n"
+        f"    spec: {{{fields}, containers: [{{{container}}}]}}\n",
+    )
+    report = _checkov(path, code="CKV_K8S_23", resource="Job.default.app")
     assert len(security_tools.parse_checkov(json.dumps(report), root=tmp_path)) == reported
 
 
@@ -1064,9 +1183,15 @@ def test_security_routing_uses_actual_selected_source_and_offline_managed_config
             assert "--no-ignores" in argv
             return ProcessOutput(0, json.dumps(_zizmor(workflow)), "")
         assert argv[argv.index("--framework") + 1] == "terraform"
-        assert {"CKV_K8S_19", "CKV_K8S_25", "CKV_K8S_26", "CKV_K8S_155", "CKV_K8S_156", "CKV_K8S_158"}.isdisjoint(
-            argv[argv.index("--check") + 1].split(",")
-        )
+        assert {
+            "CKV_K8S_19",
+            "CKV_K8S_23",
+            "CKV_K8S_25",
+            "CKV_K8S_26",
+            "CKV_K8S_155",
+            "CKV_K8S_156",
+            "CKV_K8S_158",
+        }.isdisjoint(argv[argv.index("--check") + 1].split(","))
         assert "--skip-download" in argv
         return ProcessOutput(1, json.dumps(_checkov(terraform)), "")
 

@@ -41,21 +41,18 @@ def _record(body: str, *, prefix: str = "", suffix: str = "") -> str:
 
 def _eq_pair(
     subject: str,
-    values: tuple[str, ...],
+    values: tuple[str, str],
     *,
     sig: str = "status: str",
     prefix: str = "",
     local: str = "",
-    ret: str = "int",
-    results: tuple[str, ...] = ("1", "2"),
-    fallback: str = "return 0",
 ) -> str:
     setup = f"    {local}\n" if local else ""
     return (
-        f"{prefix}def handle({sig}) -> {ret}:\n{setup}"
-        f"    if {subject} == {values[0]}:\n        return {results[0]}\n"
-        f"    if {subject} == {values[1]}:\n        return {results[1]}\n"
-        f"    {fallback}\n"
+        f"{prefix}def handle({sig}) -> int:\n{setup}"
+        f"    if {subject} == {values[0]}:\n        return 1\n"
+        f"    elif {subject} == {values[1]}:\n        return 2\n"
+        "    else:\n        raise ValueError\n"
     )
 
 
@@ -780,7 +777,7 @@ def handle(status: str) -> bool:
 
 
 def test_allows_uppercase_literal_cluster():
-    assert _check(_eq_pair("code", ('"ACTIVE"', '"INACTIVE"'), sig="code: str")) == []
+    assert _check(_eq_pair("status", ('"ACTIVE"', '"INACTIVE"'))) == []
 
 
 def test_allows_long_literal_cluster():
@@ -804,11 +801,12 @@ def test_one_bad_literal_disqualifies_the_cluster():
 def handle(status: str) -> int:
     if status == "active":
         return 1
-    if status == "Not A Token!":
+    elif status == "Not A Token!":
         return 2
-    if status == "inactive":
+    elif status == "inactive":
         return 3
-    return 0
+    else:
+        raise ValueError
 """
     assert _check(src) == []
 
@@ -858,7 +856,9 @@ elif sys.platform == "darwin":
 
 @pytest.mark.parametrize("path", ["test_handlers.py", "pkg/tests/handlers.py"])
 def test_comparison_cluster_skipped_in_test_files(path: str):
-    assert _check(_eq_pair("status", ('"active"', '"inactive"')), path=path) == []
+    source = _eq_pair("status", ('"active"', '"inactive"'))
+    assert len(_check(source, "app/handlers.py")) == 1
+    assert _check(source, path=path) == []
 
 
 def test_sibling_choices_still_applies_in_test_files():
@@ -875,6 +875,7 @@ def test_mid_uppercase_literal_disqualifies_cluster():
 def test_thirtytwo_char_token_disqualifies_cluster():
     long = "a" + "b" * 31
     assert len(long) == 32
+    assert len(_check(_eq_pair("s", ('"active"', f'"{long[:-1]}"'), sig="s: str"))) == 1
     assert _check(_eq_pair("s", ('"active"', f'"{long}"'), sig="s: str")) == []
 
 
@@ -1093,17 +1094,20 @@ def test_typealias_statement_literal_not_flagged():
     assert _check(source) == []
 
 
-@pytest.mark.parametrize("name", ["language", "lang", "country", "currency", "timezone", "locale", "region", "code"])
+@pytest.mark.parametrize(
+    "name", ["language", "lang", "country", "country_code", "currency", "timezone", "tz", "locale", "region", "code"]
+)
 def test_open_domain_code_cluster_not_flagged(name: str):
     src = f"""
 def regions({name}: str) -> int:
     if {name} == "en":
         return 1
-    if {name} == "zh":
+    elif {name} == "zh":
         return 2
-    if {name} == "es":
+    elif {name} == "es":
         return 3
-    return 0
+    else:
+        raise ValueError
 """
     assert _check(src) == []
 
@@ -1329,13 +1333,15 @@ def test_syntax_error_returns_empty():
 
 @pytest.mark.parametrize("path", ["app/generated/client.py", "app/vendor/client.py"])
 def test_generated_or_vendored_files_are_exempt(path: str):
-    src = 'def route(kind: str):\n    return 1 if kind == "a" else 2 if kind == "b" else 0\n'
-    assert _check(src, path=path) == []
+    source = _eq_pair("status", ('"active"', '"inactive"'))
+    assert len(_check(source, "app/client.py")) == 1
+    assert _check(source, path=path) == []
 
 
 def test_generated_banner_is_exempt():
-    src = '# This file is auto-generated. Do not edit.\ndef route(kind: str):\n    return kind == "a" or kind == "b"\n'
-    assert _check(src) == []
+    source = _eq_pair("status", ('"active"', '"inactive"'))
+    assert len(_check(source)) == 1
+    assert _check("# This file is auto-generated. Do not edit.\n" + source) == []
 
 
 def test_destructured_wire_values_remain_open_vocabulary():
@@ -1506,40 +1512,31 @@ def test_flattened_pep604_literal_union_is_already_closed():
 def test_subscript_bound_variable_is_exempt():
     # Minimized from pydantic's _schema_gather.py: `schema['type']` is another
     # system's wire format — a StrEnum cannot be imposed on it.
-    src = """
-def traverse(schema):
-    schema_type = schema['type']
-    if schema_type == 'definition-ref':
-        return 1
-    elif schema_type == 'definitions':
-        return 2
-"""
-    assert _check(src) == []
+    source = _eq_pair(
+        "schema_type", ('"definition-ref"', '"definitions"'), sig="schema", local='schema_type = schema["type"]'
+    )
+    assert _check(source) == []
 
 
 def test_get_bound_variable_is_exempt():
     # Minimized from pydantic's json_schema.py `extra_fields_behavior` read.
-    src = """
-def handle(schema):
-    extra = schema.get('config', {}).get('extra_fields_behavior')
-    if extra == 'forbid':
-        return False
-    elif extra == 'allow':
-        return True
-"""
-    assert _check(src) == []
+    source = _eq_pair(
+        "extra",
+        ('"forbid"', '"allow"'),
+        sig="schema",
+        local='extra = schema.get("config", {}).get("extra_fields_behavior")',
+    )
+    assert _check(source) == []
 
 
 def test_wire_compatibility_helper_bound_variable_is_exempt():
-    src = """
-def handle(message):
-    item_type = get_mapping_or_attr(message, "type")
-    if item_type == "program":
-        return 1
-    elif item_type == "program_output":
-        return 2
-"""
-    assert _check(src) == []
+    source = _eq_pair(
+        "item_type",
+        ('"program"', '"program_output"'),
+        sig="message",
+        local='item_type = get_mapping_or_attr(message, "type")',
+    )
+    assert _check(source) == []
 
 
 def test_walrus_subscript_bound_variable_is_exempt():
@@ -1560,15 +1557,8 @@ def walk(inner_schema):
 def test_separately_typed_parameter_is_exempt(annotation: str):
     # Minimized from rich/rich/containers.py:129 — `JustifyMethod` is a Literal alias declared in rich/console.py and
     # imported here, so the closed set already exists at a definition site this module does not own.
-    src = f"""
-def justify(text, justify: {annotation}) -> int:
-    if justify == "left":
-        return 1
-    elif justify == "center":
-        return 2
-    return 0
-"""
-    assert _check(src) == []
+    source = _eq_pair("justify", ('"left"', '"center"'), sig=f"text, justify: {annotation}")
+    assert _check(source) == []
 
 
 @pytest.mark.parametrize(
@@ -1591,6 +1581,8 @@ def convert(tool_choice: {annotation}) -> str:
     return tool_choice
 """
     assert _check(src) == []
+    rejecting = _eq_pair("tool_choice", ('"auto"', '"required"'), sig=f"tool_choice: {annotation}")
+    assert _check(rejecting) == []
 
 
 @pytest.mark.parametrize(
@@ -1598,14 +1590,7 @@ def convert(tool_choice: {annotation}) -> str:
     ["name", "attr", "attribute", "action_name", "event_name", "extension", "key", "tool_name", "user_input"],
 )
 def test_generic_open_domain_names_are_not_inferred_as_enums(name: str):
-    source = _eq_pair(
-        name,
-        ('"source_agent"', '"target_agent"'),
-        sig=f"{name}: str",
-        ret="str",
-        results=('"source"', '"target"'),
-        fallback=f"return {name}",
-    )
+    source = _eq_pair(name, ('"source_agent"', '"target_agent"'), sig=f"{name}: str")
     assert _check(source) == []
 
 
@@ -1634,9 +1619,10 @@ def finalize(ref) -> int:
     behavior = _inlining_behavior(ref)
     if behavior == 'inline':
         return 1
-    if behavior == 'preserve_metadata':
+    elif behavior == 'preserve_metadata':
         return 2
-    return 0
+    else:
+        raise ValueError
 """
     assert _check(src) == []
 
@@ -1734,21 +1720,16 @@ def get_item(item_id: str) -> int:
         "encoding",
         "fs_encoding",
         "protocol",
+        "transport_protocol",
         "username",
+        "account_username",
         "date_str",
         "default_search",
         "format_key",
     ],
 )
 def test_standard_open_vocabulary_names_are_not_inferred_as_enums(name: str):
-    source = _eq_pair(
-        name,
-        ('"first"', '"second"'),
-        sig=f"{name}: str",
-        ret="str",
-        results=('"one"', '"two"'),
-        fallback=f"return {name}",
-    )
+    source = _eq_pair(name, ('"first"', '"second"'), sig=f"{name}: str")
     assert _check(source) == []
 
 
@@ -2356,6 +2337,8 @@ def test_closed_guard_suppression_is_local_and_exact(suppression: str) -> None:
         ("kind", ("TEXT", "IMAGE"), 0),
         ("kind", ("text", "image"), 1),
         ("service_version", ("dev", "prod"), 1),
+        ("protocol_state", ("first", "second"), 1),
+        ("username_policy", ("first", "second"), 1),
     ],
 )
 def test_closed_dispatch_preserves_external_vocabulary_boundaries(

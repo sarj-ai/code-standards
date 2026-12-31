@@ -96,8 +96,8 @@ class WorkerLogpushEnabled(Rule):
                 "command line is not seen."
             ),
             (
-                "Named environments inherit the top-level value. When a config has environments, only their effective "
-                "values are checked, not the unnamed top-level Worker."
+                "Named environments inherit the top-level value. A top-level main is checked even when every environment "
+                "sets logpush, because a deploy without --env uses it."
             ),
             (
                 "Reports at most once per file. It does not check that a Logpush job exists or that the deployed "
@@ -135,7 +135,7 @@ def _parse(path: Path, source: str) -> _WranglerConfig | None:
 
 def _has_unexported_worker(config: _WranglerConfig) -> bool:
     environments = [config.model_copy(update=item.model_dump(exclude_unset=True)) for item in config.env.values()]
-    return any(isinstance(worker.main, str) and worker.logpush is not True for worker in environments or [config])
+    return any(isinstance(worker.main, str) and worker.logpush is not True for worker in [config, *environments])
 
 
 def _finding_line(source: str) -> int:

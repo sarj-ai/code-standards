@@ -3,19 +3,25 @@ from collections.abc import Iterator
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
+from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     DiagnosticSeverity,
     ExampleOutcome,
+    Fix,
     Rule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
 from sarj_python_lint.rules._ast_index import children, walk
-from sarj_python_lint.rules._own_item_search import own_item_searches
+from sarj_python_lint.rules._ast_names import expression_root
+from sarj_python_lint.rules._binding_inventory import binding_names
+from sarj_python_lint.rules._closed_helpers import dynamic_namespace
+from sarj_python_lint.rules._own_item_search import first_answer, own_item_searches
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 
@@ -78,6 +84,21 @@ def drain(items: list[str]) -> list[str]:
         out.append(queue.popleft())
     return out
 """
+_DRAIN = """\
+def send(items: list[str]) -> None:
+    queue = list(items)
+    while queue:
+        item = queue.pop(0)
+        print(item)
+"""
+_POP_LAST = """\
+def send(items: list[str]) -> None:
+    queue = list(items)
+    queue.reverse()
+    while queue:
+        item = queue.pop()
+        print(item)
+"""
 _OWN_COUNT_EXAMPLE = """\
 def duplicates(names: tuple[str, ...]) -> set[str]:
     return {name for name in names if names.count(name) > 1}
@@ -118,21 +139,24 @@ class NoQuadraticLookupInLoop(Rule):
             "`x in items`, `items.index(x)`, `items.count(x)`, `items.remove(x)`, `items.pop(0)` and `del items[0]` "
             "scan or shift a list or tuple linearly. Inside a loop or comprehension over another collection that work "
             "runs on every iteration, turning a join, filter, worklist drain or duplicate check into O(n*m) or O(n^2) work. "
-            "`x in set(items)` inside the loop is no better: it copies the whole collection before each test."
+            "`x in set(items)` inside the loop is no better: it copies the whole collection before each test. "
+            "A sort also evaluates its key once per item, so a linear search in the key can dominate the sort."
         ),
         remediation=(
             "Build a `set`/`frozenset` once for membership, a `dict` index for positions or keyed lookups, a "
             "`collections.Counter` for counts, `collections.deque.popleft()` for FIFO draining (instead of `.pop(0)` or "
             "`del items[0]`), or a single-pass comprehension/filter instead of repeated `.remove()`; `dict.fromkeys()` "
-            "keeps first-seen order."
+            "keeps first-seen order. For a sort key, use `setdefault` to record the first position of each "
+            "hashable value and preserve any fallback for missing values."
         ),
         category=RuleCategory.PERFORMANCE,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             (
                 "For a direct `in` / `not in`, the container must be a local name whose every binding in the enclosing function "
                 "is a list comprehension, a `list()`/`tuple()`/`sorted()` call, a display with a starred element, or a "
-                "list literal grown with `append`/`extend`/`insert`/`+=`. For O(n) list operations (`.pop(0)`, "
+                "list literal grown with `append`/`extend`/`insert`/`+=`. A full slice or `.copy()` of an un-rebound "
+                "parameter annotated `list` or `list[...]` also counts as a list. For O(n) list operations (`.pop(0)`, "
                 "`del items[0]`, `.remove()`, `.index()`, `.count()`), un-rebound parameters explicitly annotated "
                 "`list` or `list[...]` are also checked."
             ),
@@ -155,6 +179,19 @@ class NoQuadraticLookupInLoop(Rule):
                 "`frozenset()`, `list()`, `tuple()` or `sorted()` call copies a named parameter that is never rebound, "
                 "or a local list or tuple that qualifies for a direct test. Any other use of that name inside the "
                 "loop, such as a mutation or a call that receives it, keeps the lookup unreported."
+            ),
+            (
+                "Sort warnings cover builtin `sorted()` and `.sort()` on a known list. The key must be a bound "
+                "`.index` method or a lambda searching for its item, an attribute or a subscript, optionally "
+                "converted with builtin `str()`. The search can also be a tuple element or a conditional branch. "
+                "The ranking must be a list comprehension, a grown or unpacked list, an unpacked tuple, a builtin "
+                "sequence copy of a parameter, or a parameter annotated as a list, variable-length tuple or standard "
+                "`Sequence`. Skip rebound rankings and single-loop comprehensions over known small displays or ranges. "
+                "Custom sequences may implement a faster `index()`."
+            ),
+            (
+                "The safe fix reverses a private list copy once and pops from the end. Each item is removed in the "
+                "original order, at the same point in the loop. Queues that grow, escape or have other uses need review."
             ),
             "Tests, test-support modules, and generated files are excluded.",
         ),
@@ -239,6 +276,23 @@ class NoQuadraticLookupInLoop(Rule):
                 expected_count=0,
                 scenario="pop-zero",
             ),
+            "drain-private-copy": RuleExample(
+                title="Draining a private copy shifts all remaining items",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/send.py": _DRAIN},
+                fixed_files={"app/send.py": _POP_LAST},
+                focus_path="app/send.py",
+                expected_count=1,
+                scenario="drain",
+            ),
+            "pop-from-reversed-copy": RuleExample(
+                title="Removing the last item of the reversed copy preserves the original order",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/send.py": _POP_LAST},
+                focus_path="app/send.py",
+                expected_count=0,
+                scenario="drain",
+            ),
             "remove-in-loop": RuleExample(
                 title="Calling list.remove inside a loop scans and shifts the list on every iteration",
                 outcome=ExampleOutcome.MATCH,
@@ -262,38 +316,106 @@ class NoQuadraticLookupInLoop(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         tree = context.tree
-        if (
-            tree is None
-            or context.generated
-            or is_test_path(context.path)
-            or is_test_support_path(context.path)
-            or not any(token in context.source for token in (" in ", ".index(", ".count(", ".pop(", ".remove(", "del "))
-        ):
+        if tree is None or context.generated or is_test_path(context.path) or is_test_support_path(context.path):
+            return []
+        sorts = ".index" in context.source and "sort" in context.source and "key" in context.source
+        loops = any(token in context.source for token in (" in ", ".index(", ".count(", ".pop(", ".remove(", "del "))
+        if not sorts and not loops:
             return []
         names = RuntimeNames(context)
         constants = _small_module_constants(tree)
         rebuilds = _REBUILT_TEST.search(context.source) is not None
-        searches = _ITEM_SEARCH.search(context.source) is not None
+        searches = loops and _ITEM_SEARCH.search(context.source) is not None
         findings: list[Diagnostic] = []
         for function in walk(tree):
             if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            errors = dict(_FunctionScan(function, names, constants, rebuilds=rebuilds).findings())
+            scan = _FunctionScan(function, names, constants, rebuilds=rebuilds)
+            errors: dict[ast.expr, str] = dict(scan.findings()) if loops else {}
             findings.extend(self._finding(context, node, message, Severity.ERROR) for node, message in errors.items())
-            if searches:
-                findings.extend(
-                    self._finding(context, node, message, Severity.WARNING)
-                    for node, message in own_item_searches(
-                        function, names, lambda iterable: _small_iterable(iterable, constants)
-                    )
-                    if node not in errors
-                )
+            findings.extend(
+                self._finding(context, node, message, Severity.WARNING)
+                for node, message in scan.warnings(searches=searches, sorts=sorts).items()
+                if node not in errors
+            )
         return findings
 
     def _finding(
         self, context: PythonFileContext, node: ast.expr, message: str, severity: DiagnosticSeverity
     ) -> Diagnostic:
-        return Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, message, severity=severity)
+        return Diagnostic(
+            context.path,
+            node.lineno,
+            node.col_offset + 1,
+            self.code,
+            message,
+            severity=severity,
+            fixes=_drain_fix(context, node),
+        )
+
+
+def _drain_fix(context: PythonFileContext, node: ast.expr) -> tuple[Fix, ...]:
+    match node:
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=name) as receiver, attr="pop")) if "__" not in name:
+            pass
+        case _:
+            return ()
+    take = context.parents[node]
+    loop = context.parents[take]
+    function = context.parents.get(loop)
+    if not (
+        isinstance(take, ast.Assign)
+        and len(take.targets) == 1
+        and isinstance(item := take.targets[0], ast.Name)
+        and isinstance(loop, ast.While)
+        and isinstance(loop.test, ast.Name)
+        and loop.test.id == name
+        and loop.body[0] is take
+        and len(loop.body) > 1
+        and isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and (index := function.body.index(loop)) > 0
+    ):
+        return ()
+    match function.body[index - 1]:
+        case ast.Assign(
+            targets=[ast.Name(id=target) as store],
+            value=ast.Call(func=ast.Name(id="list") as builder, args=[ast.Name()], keywords=[]),
+        ) if target == name and RuntimeNames(context).builtin(builder):
+            pass
+        case _:
+            return ()
+    uses = {store, loop.test, receiver}
+    if (
+        dynamic_namespace(context)
+        or any(isinstance(part, (*_EXITS, ast.Yield, ast.YieldFrom)) for part in walk(loop))
+        or any(
+            part not in uses and (name in binding_names(part) or (isinstance(part, ast.Name) and part.id == name))
+            for part in walk(function)
+        )
+    ):
+        return ()
+    lines = context.source_lines
+    if (
+        take.lineno != loop.lineno + 1
+        or lines[loop.lineno - 1].strip() != f"while {name}:"
+        or lines[take.lineno - 1].strip() != f"{item.id} = {name}.pop(0)"
+        or node.end_col_offset is None
+    ):
+        return ()
+    indent = lines[loop.lineno - 1][: loop.col_offset]
+    newline = "\r\n" if "\r\n" in context.source else "\n"
+    edits = (
+        TextEdit(loop.lineno, 1, loop.lineno, 1, f"{indent}{name}.reverse(){newline}"),
+        TextEdit(node.lineno, node.col_offset + 1, node.lineno, node.end_col_offset + 1, f"{name}.pop()"),
+    )
+    return (
+        Fix(
+            "Reverse the private copy and pop from the end",
+            AutofixPolicy.SAFE,
+            python_source_hash(context.source),
+            edits,
+        ),
+    )
 
 
 @final
@@ -302,10 +424,10 @@ class _FunctionScan:
         self._function = function
         self._names = names
         self._constants = constants
-        self._sequences = _proven_sequences(function, names)
         list_params = _list_parameters(function, names)
         self._params = _stable_parameters(function) if rebuilds or list_params else frozenset[str]()
         self._list_params = list_params & self._params
+        self._sequences = _proven_sequences(function, names, self._list_params)
         self._rebound: dict[ast.AST, frozenset[str]] = {}
 
     def findings(self) -> Iterator[tuple[ast.expr, str]]:
@@ -319,6 +441,78 @@ class _FunctionScan:
             if loops and (finding := self._lookup(node, loops)) is not None:
                 yield finding
             pending.extend(self._scoped_children(node, loops))
+
+    def warnings(self, *, searches: bool, sorts: bool) -> dict[ast.expr, str]:
+        warnings: dict[ast.expr, str] = {}
+        if searches:
+            warnings.update(
+                own_item_searches(self._function, self._names, lambda item: _small_iterable(item, self._constants))
+            )
+        if sorts:
+            for order in self._sort_orders():
+                warnings[order] = (
+                    f"`{order.id}.index()` can scan the sequence for each sort key. "
+                    "Store each hashable value's first position in a dict before sorting."
+                )
+        return warnings
+
+    def _sort_orders(self) -> Iterator[ast.Name]:
+        for node in _scope_nodes(self._function):
+            if not isinstance(node, ast.Call) or not node.keywords:
+                continue
+            key = next((kw.value for kw in node.keywords if kw.arg == "key"), None)
+            if key is None or (order := _index_key(key, self._names)) is None:
+                continue
+            if self._ranking(order) and self._repeated_sort(node, order):
+                yield order
+
+    def _repeated_sort(self, node: ast.Call, order: ast.Name) -> bool:
+        match node:
+            case ast.Call(func=ast.Name(id="sorted") as function, args=[source]) if self._names.builtin(function):
+                return not self._small_sort_input(source)
+            case ast.Call(func=ast.Attribute(value=ast.Name() as target, attr="sort"), args=[]):
+                return target.id != order.id and self._sortable_list(target)
+            case _:
+                return False
+
+    def _small_sort_input(self, source: ast.expr) -> bool:
+        if isinstance(source, ast.Name):
+            source = self._names.assigned_value(source) or source
+        return _small_iterable(source, self._constants)
+
+    def _sortable_list(self, target: ast.Name) -> bool:
+        if target.id in self._list_params:
+            return True
+        if target.id not in self._sequences:
+            return False
+        match self._names.assigned_value(target):
+            case ast.List() | ast.ListComp() | ast.Call(func=ast.Name(id="list" | "sorted")):
+                return True
+            case _:
+                return False
+
+    def _ranking(self, order: ast.Name) -> bool:
+        match self._names.declarations(order):
+            case [ast.arg(annotation=ast.expr() as annotation)]:
+                base = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+                kind = self._names.imported_qualified(base)
+                match annotation:
+                    case ast.Subscript(slice=ast.Tuple(elts=[_, ast.Constant(value=value)])) if value is Ellipsis:
+                        return kind in {"builtins.tuple", "typing.Tuple"}
+                    case _:
+                        return kind in {"builtins.list", "typing.List", "typing.Sequence", "collections.abc.Sequence"}
+            case [ast.Name()] if order.id in self._sequences:
+                match self._names.assigned_value(order):
+                    case ast.Call(args=[ast.Name() as source]):
+                        return any(isinstance(item, ast.arg) for item in self._names.declarations(source))
+                    case ast.ListComp(generators=[generator]):
+                        return not self._small_sort_input(generator.iter)
+                    case ast.List() | ast.ListComp() | ast.Tuple():
+                        return True
+                    case _:
+                        return False
+            case _:
+                return False
 
     def _scoped_children(
         self, node: ast.AST, loops: tuple[ast.AST, ...]
@@ -353,6 +547,9 @@ class _FunctionScan:
         yield (first.iter, loops)
         yield from ((generator.iter, inner) for generator in rest)
         yield from ((condition, inner) for generator in node.generators for condition in generator.ifs)
+        if isinstance(node, ast.GeneratorExp) and first_answer(self._names.context.parents[node], self._names) is node:
+            yield node.elt, loops
+            return
         yield from ((element, inner) for element in elements)
 
     def _lookup(self, node: ast.AST, loops: tuple[ast.AST, ...]) -> tuple[ast.expr, str] | None:
@@ -457,7 +654,41 @@ class _FunctionScan:
         return rebound
 
 
-def _proven_sequences(function: _Function, names: RuntimeNames) -> frozenset[str]:
+def _index_key(key: ast.expr, names: RuntimeNames) -> ast.Name | None:
+    match key:
+        case ast.Attribute(value=ast.Name() as order, attr="index"):
+            return order
+        case ast.Lambda(args=ast.arguments(args=[item], posonlyargs=[], kwonlyargs=[], vararg=None, kwarg=None)):
+            body = key.body
+        case _:
+            return None
+    match body:
+        case ast.IfExp():
+            parts = [body.body, body.orelse]
+        case ast.Tuple():
+            parts = body.elts
+        case _:
+            parts = [body]
+    for part in parts:
+        match part:
+            case ast.Call(func=ast.Attribute(value=ast.Name() as order, attr="index"), args=[arg], keywords=[]) if (
+                order.id != item.arg and _search_root(arg, names) == item.arg
+            ):
+                return order
+            case _:
+                pass
+    return None
+
+
+def _search_root(arg: ast.expr, names: RuntimeNames) -> str | None:
+    match arg:
+        case ast.Call(func=ast.Name(id="str") as function, args=[value], keywords=[]) if names.builtin(function):
+            return expression_root(value)
+        case _:
+            return expression_root(arg)
+
+
+def _proven_sequences(function: _Function, names: RuntimeNames, list_params: frozenset[str]) -> frozenset[str]:
     parameters = function.args
     proven: set[str] = set()
     grown: set[str] = set()
@@ -476,10 +707,10 @@ def _proven_sequences(function: _Function, names: RuntimeNames) -> frozenset[str
     for node in _scope_nodes(function):
         match node:
             case (
-                ast.Assign(targets=[ast.Name(id=name)], value=value)
-                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+                ast.Assign(targets=[ast.Name(id=name) as target], value=value)
+                | ast.AnnAssign(target=ast.Name(id=name) as target, value=ast.expr() as value)
             ):
-                unbounded = _unbounded_sequence(value, names)
+                unbounded = _unbounded_sequence(value, names) or _copies_list(target, value, list_params, names)
                 literal_list = isinstance(value, ast.List) and not unbounded
                 (proven if unbounded or literal_list else disproven).add(name)
                 if literal_list:
@@ -560,7 +791,10 @@ def _other_bindings(node: ast.AST) -> Iterator[str]:
                 if item.optional_vars is not None:
                     yield from _target_names(item.optional_vars)
         case (
-            ast.ExceptHandler(name=str() as name) | ast.MatchAs(name=str() as name) | ast.MatchStar(name=str() as name)
+            ast.ExceptHandler(name=str() as name)
+            | ast.MatchAs(name=str() as name)
+            | ast.MatchStar(name=str() as name)
+            | ast.MatchMapping(rest=str() as name)
         ):
             yield name
         case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) | ast.ClassDef(name=name):
@@ -580,6 +814,24 @@ def _target_names(target: ast.expr) -> Iterator[str]:
     for node in walk(target):
         if isinstance(node, ast.Name):
             yield node.id
+
+
+def _copies_list(target: ast.Name, value: ast.expr, list_params: frozenset[str], names: RuntimeNames) -> bool:
+    if not list_params or "__" in target.id:
+        return False
+    match value:
+        case (
+            ast.Call(func=ast.Attribute(value=ast.Name() as source, attr="copy"), args=[], keywords=[])
+            | ast.Subscript(value=ast.Name() as source, slice=ast.Slice(lower=None, upper=None, step=None))
+        ):
+            return (
+                source.id in list_params
+                and "__" not in source.id
+                and len(names.declarations(source)) == 1
+                and names.declarations(target) == (target,)
+            )
+        case _:
+            return False
 
 
 def _unbounded_sequence(value: ast.expr, names: RuntimeNames) -> bool:

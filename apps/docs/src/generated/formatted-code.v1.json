@@ -3074,14 +3074,14 @@
       "optionsSchemaSource": null
     },
     "iac:no-timeout-on-serverless-backend": {
-      "sourceSha256": "9522407d4cca53bc79d00edbd7ab827ff253f746b2d853f67332d0b98eacb0d7",
+      "sourceSha256": "101b7981ee71ad235a5083d57e53e39d9985fe691ad74af4209a9f7b9d093d6e",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_compute_region_network_endpoint_group\" \"api\" {\n  name                  = \"api-neg\"\n  network_endpoint_type = \"SERVERLESS\"\n  region                = \"us-central1\"\n\n  cloud_run {\n    service = \"api\"\n  }\n}\n\nresource \"google_compute_backend_service\" \"api\" {\n  name        = \"api-backend\"\n  protocol    = \"HTTP\"\n  timeout_sec = 600\n\n  backend {\n    group = google_compute_region_network_endpoint_group.api.id\n  }\n}\n"
+              "source": "resource \"google_compute_region_network_endpoint_group\" \"api\" {\n  name                  = \"api-neg\"\n  network_endpoint_type = \"SERVERLESS\"\n  region                = var.region\n\n  cloud_run {\n    service = \"api\"\n  }\n}\n\nresource \"google_compute_backend_service\" \"api\" {\n  name                  = \"api-backend\"\n  protocol              = \"HTTP\"\n  load_balancing_scheme = \"EXTERNAL_MANAGED\"\n  timeout_sec           = 600\n\n  backend {\n    group = google_compute_region_network_endpoint_group.api.id\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -3096,7 +3096,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_compute_region_network_endpoint_group\" \"api\" {\n  name                  = \"api-neg\"\n  network_endpoint_type = \"SERVERLESS\"\n  region                = \"us-central1\"\n\n  cloud_run {\n    service = \"api\"\n  }\n}\n\nresource \"google_compute_backend_service\" \"api\" {\n  name     = \"api-backend\"\n  protocol = \"HTTP\"\n\n  backend {\n    group = google_compute_region_network_endpoint_group.api.id\n  }\n}\n"
+              "source": "resource \"google_compute_region_network_endpoint_group\" \"api\" {\n  name                  = \"api-neg\"\n  network_endpoint_type = \"SERVERLESS\"\n  region                = var.region\n\n  cloud_run {\n    service = \"api\"\n  }\n}\n\nresource \"google_compute_backend_service\" \"api\" {\n  name                  = \"api-backend\"\n  protocol              = \"HTTP\"\n  load_balancing_scheme = \"EXTERNAL_MANAGED\"\n\n  backend {\n    group = google_compute_region_network_endpoint_group.api.id\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -3999,7 +3999,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-cloud-sql-encrypted-connections": {
-      "sourceSha256": "42cc6340df75d99a43c6aba3601655dbea6c7bb755a73f54adcf9ccf3910dd9d",
+      "sourceSha256": "cc45bb3f884adccfebb4c2308111b6974dd5619874c32a004ad467cb68abc385",
       "examples": [
         {
           "expectedCount": 0,
@@ -4275,7 +4275,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-kubernetes-image-digest": {
-      "sourceSha256": "229b8f6ce3ae95df6c23e796e368035ed304319c1aa6fdc9fc927c59d609750a",
+      "sourceSha256": "9de955b13122c4eb383295010657aaffda1c93813ae2d51f2e271b3a7e532ae1",
       "examples": [
         {
           "expectedCount": 0,
@@ -4377,7 +4377,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-kubernetes-object-reference": {
-      "sourceSha256": "c5a92a5b36f405a401453b46875daa45c7176fb10295aa79964a5ffeaa905b01",
+      "sourceSha256": "1fb0f23876afb8ea34d2208853d0f72b9136eb0ea2d9e3afd11a2443c2edd38c",
       "examples": [
         {
           "expectedCount": 0,
@@ -11627,6 +11627,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-positional-regex-capture": {
+      "sourceSha256": "95c39fb16ac6e9ec1daa7e5e9884506c0c016dd4af399089f5767da66f63e74f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "endpoint.ts",
+              "source": "const ENDPOINT_RE = /^(?<host>[^:]+):(?<port>\\d+)$/;\n\nexport function parseEndpoint(input: string): { host: string; port: number } | null {\n  const match = ENDPOINT_RE.exec(input);\n  if (match?.groups === undefined) return null;\n  const { host, port } = match.groups;\n  if (host === undefined || port === undefined) return null;\n  return { host, port: Number(port) };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "endpoint.ts",
+          "id": "named-endpoint-captures",
+          "outcome": "accept",
+          "scenarioId": "parse-endpoint",
+          "title": "Destructure named capture groups from match.groups"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "endpoint.ts",
+              "source": "const ENDPOINT_RE = /^([^:]+):(\\d+)$/;\n\nexport function parseEndpoint(input: string): { host: string; port: number } | null {\n  const match = ENDPOINT_RE.exec(input);\n  if (match === null) return null;\n  return { host: match[1] ?? \"\", port: Number(match[2]) };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "endpoint.ts",
+          "id": "positional-endpoint-captures",
+          "outcome": "reject",
+          "scenarioId": "parse-endpoint",
+          "title": "Read host and port by capture group number"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-positional-tuple-return": {
       "sourceSha256": "1bfa4bcc97f39f17d369346ebe517401806c196a80b495bba2ab5e1dbeb9f01c",
       "examples": [
@@ -15316,6 +15352,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unchecked-error-status-in-response": {
+      "sourceSha256": "bc652a8d87d65f824e8f9405cf316a7abf2cf2d0c3bf5867f07049bb55780de7",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders/route.ts",
+              "source": "function failureStatus(error: unknown): number {\n  const status = errorDetails(error)?.status ?? 500;\n  return status >= 400 && status < 600 ? status : 500;\n}\nexport async function GET() {\n  try {\n    return Response.json(await loadOrders());\n  } catch (error) {\n    return Response.json(\n      { error: \"Could not load orders\" },\n      { status: failureStatus(error) },\n    );\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders/route.ts",
+          "id": "checked-status",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Answer 500 when the error does not carry a failure status"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders/route.ts",
+              "source": "export async function GET() {\n  try {\n    return Response.json(await loadOrders());\n  } catch (error) {\n    return Response.json(\n      { error: \"Could not load orders\" },\n      { status: errorDetails(error)?.status ?? 500 },\n    );\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders/route.ts",
+          "id": "unchecked-status",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A fallback for a missing status does not stop a success status"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unchecked-numeric-parse": {
       "sourceSha256": "25fc2562f817c0f3fec9fb7f6bd6cb5f2681e1b24879b406f15d5451bb4d6de1",
       "examples": [
@@ -18418,7 +18490,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-nominal-id-types": {
-      "sourceSha256": "83f195dc3a0339900d70c5c98d2f11d65419c462d66cda24b379ad4cf18789b1",
+      "sourceSha256": "40f9121eee60a58814097d718cd8d8aba31c335e3dc0ffe13b18dc51934113b4",
       "examples": [
         {
           "expectedCount": 0,
@@ -20841,7 +20913,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-branded-id-schema": {
-      "sourceSha256": "95020b3ce9ed5a263f4fc300c85fd4ac621ecbf216411a44c761634bcc869207",
+      "sourceSha256": "a8d8d24666fa6fcb14fc20866d3846d8ea7f884841002efa2fdb6549d891dd80",
       "examples": [
         {
           "expectedCount": 0,
@@ -24334,7 +24406,7 @@
       "optionsSchemaSource": null
     },
     "python:no-assert-all-of-possibly-empty": {
-      "sourceSha256": "9867c6bd01dde36b05e6d0f3b78c4f59e0902e04d1e3b9c97e73d5f407b02b55",
+      "sourceSha256": "edc2ee55b0386ea9f8adeae2dcb6f454874ee7fa6c5dec44bb199eacd5d8be6c",
       "examples": [
         {
           "expectedCount": 1,
@@ -25590,8 +25662,68 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-copied-error-checks": {
+      "sourceSha256": "2b77452d12582e1add3301feac0f7fca12f22e35ddfb7f3cca35632c47319479",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Library.\"\"\"\n"
+            },
+            {
+              "path": "app/loans.py",
+              "source": "def start_loan(settings, book):\n    if not settings.desk:\n        raise ValueError(\"A loan needs a desk to start from\")\n    if settings.days < 1:\n        raise ValueError(f\"A loan of {settings.days} days is too short\")\n    return book.lend(settings.desk, settings.days)\n"
+            },
+            {
+              "path": "app/renewals.py",
+              "source": "def renew_loan(settings, loan):\n    if not settings.desk:\n        raise ValueError(\"A loan needs a desk to start from\")\n    if settings.days < 1:\n        raise ValueError(f\"A loan of {settings.days} days is too short\")\n    loan.extend(settings.days)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"library\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/renewals.py",
+          "id": "copied-checks",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two modules refuse the same settings"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Library.\"\"\"\n"
+            },
+            {
+              "path": "app/renewals.py",
+              "source": "from app.rules import check_loan\n\n\ndef renew_loan(settings, loan):\n    check_loan(settings)\n    loan.extend(settings.days)\n"
+            },
+            {
+              "path": "app/rules.py",
+              "source": "def check_loan(settings):\n    if not settings.desk:\n        raise ValueError(\"A loan needs a desk to start from\")\n    if settings.days < 1:\n        raise ValueError(f\"A loan of {settings.days} days is too short\")\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"library\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/renewals.py",
+          "id": "one-check",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Both modules call one function"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-copied-guarded-try": {
-      "sourceSha256": "5aba7c93492071aaa38c8fae320c1ca3b00696d0670ddeaaba38d37c9298fd41",
+      "sourceSha256": "8ba6b7e9f3ab86cb8d16312c547bd2abb71c4a3a49f280354d256dd5861cdfc9",
       "examples": [
         {
           "expectedCount": 1,
@@ -25678,8 +25810,76 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-copied-record-expression": {
+      "sourceSha256": "3102953c6b79085526bd65ef030dce22b86ffade6965621b171512f905d18d34",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Library.\"\"\"\n"
+            },
+            {
+              "path": "app/fines.py",
+              "source": "from datetime import date\n\nfrom app.loans import Loan\n\n\ndef is_late(item: Loan, today: date) -> bool:\n    return today > item.ends_on\n\n\ndef days_late(item: Loan, today: date) -> int:\n    return (today - item.ends_on).days\n"
+            },
+            {
+              "path": "app/loans.py",
+              "source": "from dataclasses import dataclass\nfrom datetime import date\n\n\n@dataclass(frozen=True)\nclass Loan:\n    due_on: date\n    extended_to: date | None = None\n\n    @property\n    def ends_on(self) -> date:\n        return self.extended_to or self.due_on\n"
+            },
+            {
+              "path": "app/notices.py",
+              "source": "from app.loans import Loan\n\n\ndef remind(loan: Loan) -> str:\n    return f\"Return it by {loan.ends_on}\"\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"library\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/fines.py",
+          "id": "one-property",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The loan says when it ends"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Library.\"\"\"\n"
+            },
+            {
+              "path": "app/fines.py",
+              "source": "from datetime import date\n\nfrom app.loans import Loan\n\n\ndef is_late(item: Loan, today: date) -> bool:\n    return today > (item.extended_to or item.due_on)\n\n\ndef days_late(item: Loan, today: date) -> int:\n    return (today - (item.extended_to or item.due_on)).days\n"
+            },
+            {
+              "path": "app/loans.py",
+              "source": "from dataclasses import dataclass\nfrom datetime import date\n\n\n@dataclass(frozen=True)\nclass Loan:\n    due_on: date\n    extended_to: date | None = None\n"
+            },
+            {
+              "path": "app/notices.py",
+              "source": "from app.loans import Loan\n\n\ndef remind(loan: Loan) -> str:\n    return f\"Return it by {loan.extended_to or loan.due_on}\"\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"library\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/fines.py",
+          "id": "three-places",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two modules work out when a loan ends"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-copied-route-guard": {
-      "sourceSha256": "f3cb9c9d56d7b3ddcd0a3fd01e1e4a9984aa903361bf2e924f55da28b0340740",
+      "sourceSha256": "a26a1f110f22ce4ab62ff04cf4e55fbf4f3b745af0af176fc4fa72ee4f07e3fb",
       "examples": [
         {
           "expectedCount": 1,
@@ -25755,8 +25955,38 @@
       "optionsSchemaSource": null
     },
     "python:no-copied-row-handling": {
-      "sourceSha256": "2e687e6b337bbc890f774258df0b71357758ef7752025607bd07aaec961ac7ad",
+      "sourceSha256": "4fd66df7f651650d2d7c030e1101d69cafb67a9452471e681db4b5d63c816852",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/loan_store.py",
+              "source": "from string.templatelib import Template\n\nfrom psycopg_pool import AsyncConnectionPool\n\n\ndef _loans(branch: str, shelf: str, days: int) -> Template:\n    return t\"SELECT count(*) FROM loan WHERE branch = {branch} AND shelf = {shelf} AND days > {days}\"\n\n\nclass LoanStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def overdue(self, branch: str, shelf: str, days: int):\n        async with self._pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(_loans(branch, shelf, days))\n            return await cur.fetchone()\n\n    async def close_shelf(self, branch: str, shelf: str, days: int) -> None:\n        async with self._pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(_loans(branch, shelf, days))\n            if await cur.fetchone() == (0,):\n                await cur.execute(t\"UPDATE shelf SET open = FALSE WHERE name = {shelf}\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/loan_store.py",
+          "id": "bound-values",
+          "outcome": "accept",
+          "scenarioId": "repeated-values",
+          "title": "One function binds the parameters and both methods execute its result"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/shelf_store.py",
+              "source": "from psycopg.rows import class_row\nfrom psycopg.sql import SQL\nfrom psycopg_pool import AsyncConnectionPool\n\nfrom app.shelves import Shelf\n\n_FIELDS = SQL(\"id::text, name, status, capacity\")\n\n\nclass ShelfStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def get(self, shelf_id: str) -> Shelf | None:\n        async with (\n            self._pool.connection() as conn,\n            conn.cursor(row_factory=class_row(Shelf)) as cur,\n        ):\n            await cur.execute(t\"SELECT {_FIELDS:q} FROM shelf WHERE id = {shelf_id}\")\n            return await cur.fetchone()\n\n    async def list_all(self) -> list[Shelf]:\n        async with (\n            self._pool.connection() as conn,\n            conn.cursor(row_factory=class_row(Shelf)) as cur,\n        ):\n            await cur.execute(t\"SELECT {_FIELDS:q} FROM shelf ORDER BY name\")\n            return await cur.fetchall()\n\n    async def list_by_status(self, status: str) -> list[Shelf]:\n        async with (\n            self._pool.connection() as conn,\n            conn.cursor(row_factory=class_row(Shelf)) as cur,\n        ):\n            await cur.execute(\n                t\"SELECT {_FIELDS:q} FROM shelf WHERE status = {status} ORDER BY name\"\n            )\n            return await cur.fetchall()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shelf_store.py",
+          "id": "copied-read",
+          "outcome": "reject",
+          "scenarioId": "copied-read",
+          "title": "Three reads differ only in their conditions"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -25771,6 +26001,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Three updates each repeat the missing-row check and the conversion"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/loan_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n_LOANS = \"SELECT count(*) FROM loan WHERE branch = %(branch)s AND shelf = %(shelf)s AND days > %(days)s\"\n\n\nclass LoanStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def overdue(self, branch: str, shelf: str, days: int):\n        async with self._pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(_LOANS, {\"branch\": branch, \"shelf\": shelf, \"days\": days})\n            return await cur.fetchone()\n\n    async def close_shelf(self, branch: str, shelf: str, days: int) -> None:\n        async with self._pool.connection() as conn, conn.cursor() as cur:\n            await cur.execute(_LOANS, {\"branch\": branch, \"shelf\": shelf, \"days\": days})\n            if await cur.fetchone() == (0,):\n                await cur.execute(\n                    \"UPDATE shelf SET open = FALSE WHERE name = %s\", (shelf,)\n                )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/loan_store.py",
+          "id": "repeated-values",
+          "outcome": "reject",
+          "scenarioId": "repeated-values",
+          "title": "Two methods write out the parameters of one shared statement"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/shelf_store.py",
+              "source": "from string.templatelib import Template\n\nfrom psycopg.rows import class_row\nfrom psycopg.sql import SQL\nfrom psycopg_pool import AsyncConnectionPool\n\nfrom app.shelves import Shelf\n\n_FIELDS = SQL(\"id::text, name, status, capacity\")\n\n\nclass ShelfStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def get(self, shelf_id: str) -> Shelf | None:\n        shelves = await self._read(t\"WHERE id = {shelf_id}\")\n        return shelves[0] if shelves else None\n\n    async def list_all(self) -> list[Shelf]:\n        return await self._read(t\"ORDER BY name\")\n\n    async def list_by_status(self, status: str) -> list[Shelf]:\n        return await self._read(t\"WHERE status = {status} ORDER BY name\")\n\n    async def _read(self, matching: Template) -> list[Shelf]:\n        async with (\n            self._pool.connection() as conn,\n            conn.cursor(row_factory=class_row(Shelf)) as cur,\n        ):\n            await cur.execute(t\"SELECT {_FIELDS:q} FROM shelf {matching:q}\")\n            return await cur.fetchall()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shelf_store.py",
+          "id": "shared-read",
+          "outcome": "accept",
+          "scenarioId": "copied-read",
+          "title": "One method runs the read and the others pass their conditions"
         },
         {
           "expectedCount": 0,
@@ -30137,7 +30397,7 @@
       "optionsSchemaSource": null
     },
     "python:no-length-assert-before-unpacking": {
-      "sourceSha256": "234391719cb786d2c0282feffbf434fbcaf527577add51f47eef02779a5f8b92",
+      "sourceSha256": "e76421ed89ec810206a310f8ca8e3cee9c7c0695ad3c0ebb36c4e34ecc5dccd6",
       "examples": [
         {
           "expectedCount": 0,
@@ -31335,8 +31595,58 @@
       "optionsSchemaSource": null
     },
     "python:no-nullable-collaborator": {
-      "sourceSha256": "a09c3aeccc529a2a2975594924e731594e011e067b7f5d52bb85ba844e966c24",
+      "sourceSha256": "979e08be02a9ffe1ab253d58286eeaf29dafb64d1d3de1081ba3171bc6c71e0c",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/create_app.py",
+              "source": "from app.sweeper import Sweeper\n\n\ndef create_app(queue: Queue) -> Sweeper:\n    async def start_next() -> None:\n        await queue.start_next()\n\n    return Sweeper(on_finished=start_next)\n"
+            },
+            {
+              "path": "app/sweeper.py",
+              "source": "from collections.abc import Awaitable, Callable\n\n\nclass Sweeper:\n    def __init__(self, *, on_finished: Callable[[], Awaitable[None]] | None) -> None:\n        self._on_finished = on_finished\n\n    async def sweep(self) -> None:\n        if self._on_finished is not None:\n            await self._on_finished()\n"
+            },
+            {
+              "path": "tests/test_sweeper.py",
+              "source": "from app.sweeper import Sweeper\n\n\nasync def test_sweep() -> None:\n    await Sweeper(on_finished=None).sweep()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sweeper.py",
+          "id": "function-always-passed",
+          "outcome": "reject",
+          "scenarioId": "function",
+          "title": "The application always passes the function; only a test passes None"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/create_app.py",
+              "source": "from app.sweeper import Sweeper\n\n\ndef create_app(queue: Queue) -> Sweeper:\n    async def start_next() -> None:\n        await queue.start_next()\n\n    return Sweeper(on_finished=start_next)\n"
+            },
+            {
+              "path": "app/sweeper.py",
+              "source": "from collections.abc import Awaitable, Callable\n\n\nclass Sweeper:\n    def __init__(self, *, on_finished: Callable[[], Awaitable[None]]) -> None:\n        self._on_finished = on_finished\n\n    async def sweep(self) -> None:\n        await self._on_finished()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/sweeper.py",
+          "id": "function-required",
+          "outcome": "accept",
+          "scenarioId": "function",
+          "title": "The class requires the function; a test passes one that does nothing"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -32392,7 +32702,7 @@
       "optionsSchemaSource": null
     },
     "python:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "13e769623d854fa378391851a2a206ae2de26c9073e3806ad6bffd53dc20ede3",
+      "sourceSha256": "cf904f85cd096521be7088954426294d82cd7b44a84e5e792eeef4e89aa1de69",
       "examples": [
         {
           "expectedCount": 1,
@@ -33584,6 +33894,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Aliases repeat the existing names"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-repeated-call-arguments": {
+      "sourceSha256": "79ae48a1f1ee6a6fa2df01b90d40f056d1a53ad2fd27ca4ea67ca80a53eaf67f",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/loans.py",
+              "source": "class LoanDesk:\n    def renew(self, loan, reader):\n        return Receipt(loan.id, reader.email, loan.due_on, self.branch.name)\n\n    def close(self, loan, reader):\n        loan.close()\n        return Receipt(loan.id, reader.email, loan.due_on, self.branch.name)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/loans.py",
+          "id": "repeats-the-call",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two methods build the same receipt"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/loans.py",
+              "source": "class LoanDesk:\n    def renew(self, loan, reader):\n        return self._receipt(loan, reader)\n\n    def close(self, loan, reader):\n        loan.close()\n        return self._receipt(loan, reader)\n\n    def _receipt(self, loan, reader):\n        return Receipt(loan.id, reader.email, loan.due_on, self.branch.name)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/loans.py",
+          "id": "shares-the-call",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One method builds the receipt for both"
         }
       ],
       "optionsSchemaSource": null
@@ -35445,7 +35791,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unguarded-split-index": {
-      "sourceSha256": "9f1f89bb4dffe90dfb9ec2c5b268da3328ee98e59ae6780e3c6203368486f24a",
+      "sourceSha256": "5cdd70f713b6b48ee3a5476753a0d5a089587be036ed4fa497930ae4992004e2",
       "examples": [
         {
           "expectedCount": 0,
@@ -37564,7 +37910,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-contextlib-closing": {
-      "sourceSha256": "4ed45824a9338465a5723d980a9e57942d715c13230757bbd1b3d001f13e96fa",
+      "sourceSha256": "eb2dea53f1dfcb3adccd078ae291d8c85a2c4a5b3abf84f3262422748e7d65ec",
       "examples": [
         {
           "expectedCount": 1,
@@ -38368,7 +38714,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-existing-router": {
-      "sourceSha256": "4334927b383038f6373674ac0e76b2205b9593b814b3fb576f3ad4a050c57a69",
+      "sourceSha256": "86421804d15140a0983f6a5027ee41ac928af5c862f12c34942039272a09c54b",
       "examples": [
         {
           "expectedCount": 0,
@@ -44187,7 +44533,7 @@
       "optionsSchemaSource": null
     },
     "python:pytest-large-table-as-cases": {
-      "sourceSha256": "1f5ecc5c89641b61cd6c6fed5ed1a32d96a5065664a5b57a9f62b422f3fc8ecf",
+      "sourceSha256": "182ed7d2c3dea80962767f78583a90c0f6dc697fd15f0cfcd82482e386d5e421",
       "examples": [
         {
           "expectedCount": 1,
@@ -46501,7 +46847,7 @@
       "optionsSchemaSource": null
     },
     "python:service-singleton-delegates-to-bulk": {
-      "sourceSha256": "a093257c98f673c2e99ab6ae770a4b3ddac9424583b0df6cd1fbbf372aae258c",
+      "sourceSha256": "0da337acc1b82a417e3b1309f35a36a99a656d7c96f62f9f647c36da06ba36b4",
       "examples": [
         {
           "expectedCount": 0,
@@ -50271,7 +50617,7 @@
       "optionsSchemaSource": null
     },
     "text:curl-without-fail": {
-      "sourceSha256": "12cb780fe96f675d7392f608c744d26447a11491d78bb907a646afa06c6fd7b1",
+      "sourceSha256": "62aac1635539c9357d57ad257d68902533b8be5399c201e2dc71f765c0944da0",
       "examples": [
         {
           "expectedCount": 0,
@@ -50428,6 +50774,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Keep Cloud Run infrastructure in Terraform"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:docker-uv-sync-cache": {
+      "sourceSha256": "b121e5a0e449824086b6234a3d672ba0276f518754c3e0058d16a18502c9250d",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "cache-mount",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A BuildKit mount keeps the cache outside the layer"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRUN uv sync --frozen\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "persistent-cache",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A direct sync can leave its download cache in the image"
         }
       ],
       "optionsSchemaSource": null
@@ -51201,7 +51583,7 @@
       "optionsSchemaSource": null
     },
     "text:worker-logpush-enabled": {
-      "sourceSha256": "0ce074d93d859dcd01eec76f9715b69eb7a57529d4f3a2d6ef5ef9fa9a5e62b7",
+      "sourceSha256": "24ab48ab90ac6f79149e0d25dbd52e2a508c0632c5c92b2bf482852d30f18859",
       "examples": [
         {
           "expectedCount": 0,

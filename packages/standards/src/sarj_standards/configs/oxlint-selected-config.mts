@@ -103,8 +103,12 @@ async function chain(config: Config, directory: string): Promise<Config[]> {
 
 function pluginName(plugin: JsPlugin): string {
   if (typeof plugin !== "string") return plugin.name;
-  const scoped = /^(@[^/]+)\/(?:eslint-plugin(?:-(.+))?)$/u.exec(plugin);
-  if (scoped !== null) return scoped[2] === undefined ? (scoped[1] ?? plugin) : `${scoped[1]}/${scoped[2]}`;
+  const scoped = /^(?<scope>@[^/]+)\/(?:eslint-plugin(?:-(?<name>.+))?)$/u.exec(plugin);
+  if (scoped !== null) {
+    const { scope, name } = scoped.groups ?? {};
+    if (scope !== undefined) return name === undefined ? scope : `${scope}/${name}`;
+    return plugin;
+  }
   return plugin.replace(/^eslint-plugin-/u, "");
 }
 

@@ -1,6 +1,11 @@
-// vitest: shared-module-graph
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll } from "vitest";
+
 import rule from "../../src/rules/prefer-nominal-id-types.js";
-import { ruleTester } from "./_tester.js";
+import { FIXTURES, ruleTester, typed } from "./_tester.js";
 
 const RULE_TESTER = ruleTester();
 const OVERLOAD_SOURCE =
@@ -473,4 +478,113 @@ ruleTester().run("established-identifier-contract", rule, {
     code: "type UserId = string & { readonly user: unique symbol }; interface Users { load: (userId: string) => void; update: (input: { userId: UserId }) => void }",
     errors: [{ messageId: "useEstablishedId" }],
   }],
+});
+
+const TEAM = "type TeamId = string & { readonly team: unique symbol };";
+const ROUTE = "function route(teamId: string) { return '/teams/' + teamId; }";
+const SHOW = "export function show(teamId: TeamId) { return route(teamId); }";
+const PRIMARY = [TEAM, ROUTE, SHOW].join("\n");
+const REUSE = [{ messageId: "useEstablishedId", data: { brand: "TeamId" } }];
+const DOMAIN = mkdtempSync(join(tmpdir(), "nominal-ids-"));
+afterAll(() => rmSync(DOMAIN, { recursive: true, force: true }));
+writeFileSync(join(DOMAIN, "identity.ts"), "export " + TEAM);
+writeFileSync(join(DOMAIN, "services.ts"), "export type { TeamId } from './identity';");
+
+ruleTester({ cwd: FIXTURES }).run("private identifier consumers", rule, typed({
+  valid: [
+    PRIMARY.replace("teamId: string", "teamId: TeamId"),
+    PRIMARY.replace("type TeamId =", "type TeamId<T> =").replace("teamId: TeamId", "teamId: TeamId<number>"),
+    [TEAM.replace("TeamId", "Shared"), "type TeamId<T> = Shared;", ROUTE, SHOW.replace("TeamId", "Shared")].join("\n"),
+    PRIMARY.replace("team:", "team?:"),
+    PRIMARY.replace("team: unique symbol", "[Symbol.iterator]: unknown"),
+    PRIMARY.replace(ROUTE, 'function route(teamId: string) { return `/teams/${teamId}` as const; }'),
+    PRIMARY.replace(ROUTE, 'function route(teamId: string) { return teamId === "new"; }'),
+    PRIMARY.replace(ROUTE, 'function route(teamId: string): boolean { return valid(teamId); }') + " declare function valid(key: string): key is TeamId;",
+    PRIMARY.replace("team: unique symbol", "length: 8"),
+    PRIMARY.replace("team: unique symbol", "team: unique symbol; region: string"),
+    PRIMARY.replace("teamId: string", "teamId: string, label?: typeof teamId"),
+    PRIMARY.replace(ROUTE, 'function route(teamId: string): teamId is "new" { return teamId === "new"; }'),
+    PRIMARY.replace(ROUTE, 'function route(teamId: string) { return { label: teamId }; }'),
+    PRIMARY.replace(ROUTE, 'function route(teamId: string) { if (teamId === "end") return null; return { label: teamId }; }'),
+    PRIMARY.replace(ROUTE, 'function route(teamId: string) { return () => "Team: " + teamId; }'),
+    PRIMARY.replace(ROUTE, 'function route(teamId: string) { return tag`route/${teamId}`; }') + " declare function tag<T>(s: TemplateStringsArray, id: T): T;",
+    PRIMARY.replace(ROUTE, 'function route(teamId: string) { return label(teamId); }') + " declare function label<T>(key: T): T;",
+    PRIMARY.replace(ROUTE, 'function route(teamId: string) { return label(teamId); }') + " declare function label<T>(key: string): T;",
+    PRIMARY.replace(ROUTE, 'function route(teamId: string) { return label(teamId); }') + " declare function label(key: string): string; declare function label(key: TeamId): boolean;",
+    PRIMARY.replace(ROUTE, 'function route(teamId: string) { return label(teamId); }') + " declare function label(key: unknown): string;",
+    PRIMARY.replace(ROUTE, 'function route(teamId: string) { return teamId === key; }') + " declare const key: string;",
+    PRIMARY.replace(TEAM, TEAM.replace("TeamId", "Other")).replace("teamId: TeamId", "teamId: Other").replace("return '/teams/'", "type TeamId = Other; return '/teams/'"),
+    PRIMARY.replace(TEAM, "type TeamId = string & `team-${string}`;"),
+    PRIMARY.replace(TEAM, "type TeamId = string;"),
+    PRIMARY.replace(TEAM, "type TeamId = string; type Other = string & { readonly other: unique symbol };").replace("teamId: TeamId", "teamId: Other"),
+    PRIMARY.replace(TEAM, "type TeamId = string & { readonly id: unique symbol }; " + TEAM.replace("TeamId", "Other")).replace("teamId: TeamId", "teamId: Other"),
+    PRIMARY.replace("function route", "export function route"),
+    PRIMARY.replace("function route", "function route<T>"),
+    PRIMARY.replace("teamId: string", "teamId?: string"),
+    PRIMARY.replace("teamId: string", "teamId: string | null"),
+    PRIMARY.replace("teamId: string", "teamId: string, prefix = ''"),
+    PRIMARY.replace("teamId: string", "teamId: string, prefix?: string").replace("route(teamId)", "route(teamId, ...['new'] as const)"),
+    PRIMARY.replace("return route(teamId)", "const key = () => teamId; return route(key())"),
+    PRIMARY.replace("teamId: string", "teamId: string = 'new'"),
+    PRIMARY.replace("return '/teams/'", "teamId = teamId.trim(); return '/teams/'"),
+    PRIMARY.replace("return route(teamId)", "return route(...[teamId] as const)"),
+    PRIMARY.replace("return route(teamId)", "return route(teamId.trim())"),
+    PRIMARY.replace(ROUTE, "function route(teamId: string): string; " + ROUTE),
+    PRIMARY + " export { route as format };",
+    PRIMARY + " export const raw: (value: string) => string = route;",
+    PRIMARY + " export type Input = Parameters<typeof route>[0];",
+    PRIMARY + " export function preview(raw: string) { return route(raw); }",
+    PRIMARY + " export function inspect(raw: TeamId | 'new') { return route(raw); }",
+    PRIMARY + " export function draft(raw: unknown) { return route(String(raw)); }",
+    PRIMARY + " type Other = string & { readonly other: unique symbol }; export function share(id: Other) { return route(id); }",
+    PRIMARY + " export function inspect() { type TeamId = string; const raw: TeamId = 'new'; return route(raw); }",
+    [TEAM, ROUTE, "declare const key: TeamId; route(key);"].join("\n"),
+    [TEAM, SHOW.replace("return", ROUTE + " return")].join("\n"),
+  ],
+  invalid: [
+    {
+      name: "forwards only the private input to a raw string boundary",
+      code: PRIMARY.replace(ROUTE, "function route(teamId: string): void { refresh(teamId); }") +
+        " declare function refresh(value: string): void; export function preview(raw: string) { refresh(raw); }",
+      errors: REUSE,
+      output: null,
+    },
+    {
+      name: "uses the exact imported type through a re-export in the second slot",
+      filename: join(DOMAIN, "policy.ts"),
+      code: `import type { TeamId } from './services';
+        function allowed(role: string, teamId: string) { return role === 'admin' && teamId === 'hq'; }
+        export function scope(role: string, teamId: TeamId) { return allowed(role, teamId) ? null : teamId; }`,
+      errors: REUSE,
+      output: null,
+    },
+    {
+      name: "both callers pass the same branded parse output",
+      code: `import { z } from 'zod';
+        const key: z.core.$ZodBranded<z.ZodString, 'TeamId'> = z.string().brand<'TeamId'>();
+        type TeamId = z.infer<typeof key>;
+        const join = z.object({ teamId: key, email: z.string() });
+        const leave = z.object({ teamId: key, reason: z.string() });
+        ${ROUTE}
+        export function add(data: unknown) { const { teamId } = join.parse(data); return route(teamId); }
+        export function remove(data: unknown) { const { teamId } = leave.parse(data); return route(teamId); }`,
+      errors: REUSE,
+      output: null,
+    },
+    {
+      name: "tracks async calls inside a group and ignores an unrelated shadow",
+      code: `${TEAM}
+        interface Store { get(id: string): Promise<string> }
+        async function load(store: Store, teamId: string) { return store.get(teamId); }
+        export function read(store: Store, id: TeamId) { return Promise.all([load(store, id)]); }
+        export function external(load: (name: string) => void) { load("preview"); }`,
+      errors: REUSE,
+      output: null,
+    },
+  ],
+}));
+
+ruleTester().run("private identifier consumers without type information", rule, {
+  valid: [{ code: PRIMARY, settings: { sarj: { typeAware: false } } }],
+  invalid: [],
 });
