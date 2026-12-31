@@ -22,6 +22,7 @@ ruleTester().run("no-stale-search-params-in-timer", rule, {
     { name: "shadowed setTimeout", code: `${HEAD}function F(setTimeout) { const sp = useSearchParams(); setTimeout(() => save(sp.get('q')), 300); }` },
     { name: "unrelated callee", code: `${HEAD}function F() { const sp = useSearchParams(); schedule(() => save(sp.get('q')), 300); }` },
     { name: "shadowed binding inside callback", code: `${HEAD}function F() { const sp = useSearchParams(); setTimeout((sp) => save(sp.get('q')), 300); }` },
+    { name: "parameter as the callback", code: `${HEAD}function F() { const sp = useSearchParams(); function later(run) { setTimeout(run, 300); save(sp.get('q')); } later(flush); }` },
     { name: "test file", filename: "filters.test.tsx", code: `${HEAD}function F() { const sp = useSearchParams(); setTimeout(() => save(sp.get('q')), 300); }` },
   ],
   invalid: [

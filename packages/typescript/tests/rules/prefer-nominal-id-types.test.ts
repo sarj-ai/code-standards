@@ -403,6 +403,7 @@ ruleTester().run("forwarded-identifier-roles", rule, {
     "import { query as toTeamQuery } from './query'; function load(id: string, teamId: string) { send({ userId: id, ...toTeamQuery(teamId) }); }",
     "declare function query(value: string): { teamIds: string }; function load(id: string, teamId: string) { send({ userId: id, ...query(teamId) }); }",
     "function load(id: string, teamId: string) { send({ userId: id, ...extra }); }",
+    "function save(id: string, teamId: string, extra: (value: string) => object): { teamId: string } { return send({ userId: id, ...extra(teamId) }); }",
     "function load(id: string, teamId: string) { return { userId: id, teamId }; }",
     "function load(id: string, teamId: string) { return () => send({ userId: id, teamId }); }",
     "function load(id: string, teamId: string) { if (teamId) { const id = 'fixed'; send({ userId: id, teamId }); } }",
@@ -444,6 +445,12 @@ ruleTester().run("forwarded-identifier-roles", rule, {
     {
       name: "recognizes numeric roles in either order and quoted keys",
       code: "export function load(team_id: number, id: number) { send({ team_id, 'user_id': id }); }",
+      errors: [{ messageId: "preferNominalIds" }],
+      output: null,
+    },
+    {
+      name: "keeps a function whose parameter has its name",
+      code: "export function teamId(id: string, teamId: string) { send({ userId: id, teamId }); }",
       errors: [{ messageId: "preferNominalIds" }],
       output: null,
     },

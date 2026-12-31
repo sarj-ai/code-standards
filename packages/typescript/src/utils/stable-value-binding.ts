@@ -2,7 +2,7 @@
  * @fileoverview stable-value-binding — prove one value initializer site and no later assignments.
  */
 
-import type { ESTree, Identifier, Node, SourceCode, TsReference, TsVariable } from "../types.js";
+import { type ESTree, type Identifier, type Node, type SourceCode, type TsReference, type TsVariable, tsVariable } from "../types.js";
 import { outerExpression, parentOf } from "./ast.js";
 import { findVariable } from "./static-string.js";
 
@@ -56,7 +56,7 @@ const CONST_INITIALIZERS = new WeakMap<ESTree.Program, WeakMap<TsVariable, Stabl
 const FUNCTION_DECLARATIONS = new WeakMap<ESTree.Program, WeakMap<TsVariable, ESTree.Function | null>>();
 
 export function stableFunctionDeclaration(source: Readonly<SourceCode>, identifier: Identifier): ESTree.Function | null {
-  const variable = findVariable(source.getScope(identifier), identifier.name);
+  const variable = namedVariable(source, identifier);
   if (variable === null) return null;
   let declarations = FUNCTION_DECLARATIONS.get(source.ast);
   if (declarations === undefined) {
@@ -70,6 +70,14 @@ export function stableFunctionDeclaration(source: Readonly<SourceCode>, identifi
   const result = variable.defs.length === 1 && definition?.type === "FunctionDeclaration" && stableValueBinding(variable) ? definition : null;
   declarations.set(variable, result);
   return result;
+}
+
+/** The scope of a declaration's own name is its body, where a parameter can hide the function. */
+function namedVariable(source: Readonly<SourceCode>, identifier: Identifier): TsVariable | null {
+  const owner = parentOf(identifier);
+  if (owner?.type !== "FunctionDeclaration" || owner.id !== identifier) return findVariable(source.getScope(identifier), identifier.name);
+  const declared = source.getDeclaredVariables(owner).find(({ defs }) => defs.some(({ type }) => type === "FunctionName"));
+  return declared === undefined ? null : tsVariable(declared);
 }
 
 /** Resolve an earlier local const initializer without treating property writes as binding writes. */

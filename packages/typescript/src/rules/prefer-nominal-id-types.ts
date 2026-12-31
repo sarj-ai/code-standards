@@ -232,7 +232,8 @@ function spreadsRole(callee: Identifier, role: string, source: SourceCode): bool
   const declaration = binding.defs[0]?.node;
   if (declaration?.type === "ImportSpecifier" && declaration.imported.type === "Identifier")
     return declaration.imported.name.split(/_|(?=[A-Z])/u).some((word) => word.toLowerCase() === role);
-  if (declaration?.type !== "FunctionDeclaration" && declaration?.type !== "TSDeclareFunction") return false;
+  if (binding.defs[0]?.type !== "FunctionName" ||
+    (declaration?.type !== "FunctionDeclaration" && declaration?.type !== "TSDeclareFunction")) return false;
   const result = declaration.returnType?.typeAnnotation;
   return result?.type === "TSTypeLiteral" && result.members.some((member) =>
     member.type === "TSPropertySignature" && !member.computed && member.key.type === "Identifier" &&

@@ -83,7 +83,7 @@ export default defineRule({
       if (value.type !== "Identifier") return null;
       const variable = findVariable(sourceCode.getScope(value), value.name);
       const definition = variable?.defs.length === 1 ? variable.defs[0] : undefined;
-      if (definition?.node.type === "FunctionDeclaration") return definition.node;
+      if (definition?.type === "FunctionName" && definition.node.type === "FunctionDeclaration") return definition.node;
       if (definition?.node.type !== "VariableDeclarator" || definition.node.init === null) return null;
       return asCallback(unwrapExpression(definition.node.init));
     }
