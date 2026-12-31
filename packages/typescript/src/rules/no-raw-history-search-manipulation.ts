@@ -2,12 +2,12 @@
  * @fileoverview no-raw-history-search-manipulation — update the URL through a router that does not observe native history instead of history.pushState / replaceState.
  */
 
-import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { declaresPackage } from "../utils/is-frontend-source.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { getPropertyName, isUnshadowedGlobal } from "../utils/static-string.js";
 
 const NAME = "no-raw-history-search-manipulation";
 const HISTORY_METHODS: ReadonlySet<string> = new Set(["pushState", "replaceState"]);
@@ -31,11 +31,6 @@ function isGlobalHistoryReceiver(node: Node, sourceCode: SourceCode): boolean {
     return root.type === "Identifier" && GLOBAL_ROOTS.has(root.name) && isUnshadowedGlobal(sourceCode, root);
   }
   return false;
-}
-
-function isUnshadowedGlobal(sourceCode: SourceCode, identifier: Identifier): boolean {
-  const variable = findVariable(sourceCode.getScope(identifier), identifier.name);
-  return variable === null || variable.defs.length === 0;
 }
 
 function hasNonEmptyUrlArgument(call: ESTree.CallExpression): boolean {

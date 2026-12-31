@@ -11,7 +11,7 @@
 
 import { defineRule, type Context, type ESTree, type Node, type Scope, type SourceCode, type TsVariable } from "../types.js";
 import { tsVariable } from "../types.js";
-import { forEachAstChild, forEachOwnAstChild, isErasedExpression, outerExpression, parentOf } from "../utils/ast.js";
+import { forEachAstChild, forEachOwnAstChild, isErasedExpression, isFunction, outerExpression, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { nativeFetchReference } from "../utils/native-fetch-reference.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
@@ -160,7 +160,7 @@ function isLocalResponseWrapper(callee: Node, context: Context): boolean {
   if (result?.type !== "ReturnStatement" || result.argument === null || !isResponseSource(result.argument, context, "wrapper")) return false;
   const { visitorKeys } = context.sourceCode;
   const hasOtherReturn = (node: Node): boolean =>
-    node !== result && !isFunctionNode(node) &&
+    node !== result && !isFunction(node) &&
     (node.type === "ReturnStatement" || forEachAstChild(node, visitorKeys, hasOtherReturn));
   return !forEachAstChild(wrapper.body, visitorKeys, hasOtherReturn);
 }
@@ -481,9 +481,6 @@ const isSamePlainMember = (node: Node, access: PlainMemberAccess): boolean => {
 const nodeWithin = (node: Node, container: Node): boolean =>
   node.range[0] >= container.range[0] && node.range[1] <= container.range[1];
 
-const isFunctionNode = (node: Node): boolean =>
-  node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression";
-
 /** Walk enclosing branches up to the function boundary, asking `polarityOf` for each test. */
 const withinValidatedBranch = (
   node: Node,
@@ -498,7 +495,7 @@ const withinValidatedBranch = (
       (current.type === "BlockStatement" || current.type === "Program") &&
       hasPrecedingRejectingGuard(node, current, polarityOf, variable);
     if (validatedByBranch || validatedByGuard) return true;
-    if (isFunctionNode(current)) return false;
+    if (isFunction(current)) return false;
   }
   return false;
 };
@@ -638,7 +635,7 @@ function followsInSameContainer(use: Node, preceding: Node): boolean {
   const container = parentOf(preceding);
   let statement = use;
   for (let parent = parentOf(statement); parent !== null && parent !== container && parent.type !== "Program"; parent = parentOf(statement)) {
-    if (isFunctionNode(statement)) return false;
+    if (isFunction(statement)) return false;
     statement = parent;
   }
   return parentOf(statement) === container && statement.range[0] > preceding.range[1];

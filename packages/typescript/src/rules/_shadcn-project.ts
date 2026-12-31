@@ -1,6 +1,6 @@
 /** @fileoverview _shadcn-project — Resolve package-local shadcn projects and inspect their runtime modules. */
 
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, parse as parsePath, relative, resolve, sep } from "node:path";
 // Use the ESM build so esbuild can bundle it without dynamic requires.
@@ -235,4 +235,12 @@ function matchingAliasTargets(paths: Record<string, unknown>, alias: string): st
     matches.push(target.replaceAll("*", () => substitution));
   }
   return matches;
+}
+
+export function readSmallFile(path: string): string | null {
+  try {
+    return statSync(path).size > MAX_PROJECT_FILE_BYTES ? null : readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
 }

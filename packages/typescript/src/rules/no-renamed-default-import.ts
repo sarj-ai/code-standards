@@ -16,8 +16,8 @@ import { forEachOwnAstChild, outerExpression, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
-import { findTypeBinding } from "../utils/type-binding.js";
-import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
+import { findTypeBinding, leftmostEntityIdentifier } from "../utils/type-binding.js";
+import { hasIdentifierNamed, hasWithStatement } from "../utils/unused-private-binding.js";
 import { isFrameworkEntrypoint } from "./_is-framework-entrypoint.js";
 import { relativeModuleDefaultName, relativeModulePath } from "./_relative-module.js";
 
@@ -418,12 +418,6 @@ function typePositionRootIdentifier(node: Node): (Node & { readonly name: string
   }
 }
 
-function leftmostEntityIdentifier(node: Node): (Node & { readonly name: string }) | null {
-  let current: Node = node;
-  while (current.type === "TSQualifiedName") current = current.left;
-  return current.type === "Identifier" ? current : null;
-}
-
 function leftmostExpressionIdentifier(node: Node): (Node & { readonly name: string }) | null {
   let current: Node = node;
   while (current.type === "MemberExpression") current = current.object;
@@ -470,20 +464,6 @@ function hasOverlappingRanges(nodes: readonly Node[]): boolean {
     if (previous !== undefined && current !== undefined && current.range[0] < previous.range[1]) {
       return true;
     }
-  }
-  return false;
-}
-
-function hasWithStatement(sourceCode: Readonly<SourceCode>): boolean {
-  if (!sourceCode.text.includes("with")) return false;
-  const pending: Node[] = [sourceCode.ast];
-  const seen = new WeakSet<Node>();
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (current === undefined || seen.has(current)) continue;
-    seen.add(current);
-    if (current.type === "WithStatement") return true;
-    forEachOwnAstChild(current, (child) => { pending.push(child); }, (key) => key !== "tokens" && key !== "comments");
   }
   return false;
 }

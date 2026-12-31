@@ -8,7 +8,7 @@
 import type { FixFn } from "@oxlint/plugins";
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachAstChild, isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
@@ -184,10 +184,6 @@ function callsUnknown(source: SourceCode, node: Node): boolean {
 
 function isPackageImport(source: SourceCode, identifier: Identifier): boolean {
   return PACKAGE.test(runtimeImportModule(source, identifier) ?? "");
-}
-
-function isFunction(node: Node) {
-  return node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression" || node.type === "FunctionDeclaration";
 }
 
 function isClear(source: SourceCode, statement: Node): boolean {

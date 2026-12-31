@@ -272,3 +272,8 @@ function binary(operator: ESTree.BinaryExpression["operator"], left: unknown, ri
     default: return null;
   }
 }
+
+export function isUnshadowedGlobal(sourceCode: SourceCode, node: Node & { readonly name: string }): boolean {
+  const variable = findVariable(sourceCode.getScope(node), node.name);
+  return variable === null || variable.defs.length === 0;
+}

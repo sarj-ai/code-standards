@@ -7,7 +7,7 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, isFunction, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
@@ -23,10 +23,6 @@ const DEFAULT_ACTION_MODULES = [
 ] as const;
 
 type Options = readonly [{ actionModules?: readonly string[] }];
-
-function isFunction(node: Node): boolean {
-  return node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression";
-}
 
 function compilePatterns(patterns: readonly string[]): readonly RegExp[] {
   return patterns.flatMap((pattern) => {

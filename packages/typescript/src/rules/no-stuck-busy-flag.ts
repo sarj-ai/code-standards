@@ -2,17 +2,13 @@
 
 import type { Context, ESTree, Node } from "../types.js";
 import { defineRule } from "../types.js";
-import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
 
 const NAME = "no-stuck-busy-flag";
 const SETTER = /^set[A-Z]/;
-
-function isFunction(node: Node): boolean {
-  return node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression" || node.type === "FunctionDeclaration";
-}
 
 function flagWrite(statement: Node, setter: string): boolean | null {
   if (statement.type !== "ExpressionStatement") return null;

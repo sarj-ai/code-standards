@@ -14,13 +14,13 @@ import type { Expression as TsExpression, TypeNode as TsTypeNode } from "tsrs/as
 import type { Type } from "tsrs/sync";
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { type NativeTypes, nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
-import type { TsrsFile, TsrsServices, TsrsType, TsrsTypeFlags } from "../utils/tsrs-services.js";
-import { tsrsServices } from "../utils/tsrs-services.js";
+import type { TsrsFile, TsrsServices, TsrsType } from "../utils/tsrs-services.js";
+import { finiteCaseFlags, tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "no-non-exhaustive-union-branch";
 const MIN_UNION_MEMBERS = 3;
@@ -313,7 +313,7 @@ function independentFallback(fallback: Node, head: GuardIfMatch, source: SourceC
   const definition = findVariable(source.getScope(subject), subject.name)?.defs[0];
   if (definition === undefined) return false;
   const parent = parentOf(definition.name);
-  if (definition.type === "Parameter") return parent !== null && isFunctionNode(parent);
+  if (definition.type === "Parameter") return parent !== null && isFunction(parent);
   if (parent?.type !== "VariableDeclarator" || parent.init === null) return false;
   const init = unwrapExpression(parent.init);
   return init.type === "CallExpression" || init.type === "AwaitExpression";
@@ -451,7 +451,7 @@ function unconditionallyThrows(statement: ESTree.Statement): boolean {
 }
 
 function mutatesSubject(node: Node, subjectKey: string): boolean {
-  if (isFunctionNode(node)) return false;
+  if (isFunction(node)) return false;
   if (node.type === "AssignmentExpression") {
     if (patternWritesSubject(node.left, subjectKey)) return true;
   } else if (node.type === "UpdateExpression") {
@@ -486,10 +486,6 @@ function exprWritesSubject(node: Node, subjectKey: string): boolean {
   return key !== null && (subjectKey === key || subjectKey.startsWith(`${key}.`));
 }
 
-function isFunctionNode(node: Node): boolean {
-  return node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression";
-}
-
 function isSparseFallbackLiteral(raw: Node): boolean {
   const node = unwrapExpression(raw);
   return (node.type === "Literal" && (node.value === null || node.value === false)) ||
@@ -506,7 +502,7 @@ function isThrowingOrNeverBranch(statement: ESTree.Statement, subjectKey: string
 }
 
 function containsNeverWitness(node: Node, subjectKey: string, ownerKey: string | null): boolean {
-  if (isFunctionNode(node)) return false;
+  if (isFunction(node)) return false;
   if (node.type === "TSSatisfiesExpression" && node.typeAnnotation.type === "TSNeverKeyword") {
     const key = pureSubjectKey(node.expression);
     if (key === subjectKey || (ownerKey !== null && key === ownerKey)) return true;
@@ -737,7 +733,7 @@ function inspectFallback(
   collectDirectOwnerProps: boolean,
   out: FallbackInspect,
 ): void {
-  if (isFunctionNode(node)) return;
+  if (isFunction(node)) return;
   if (node.type === "SwitchStatement" && pureSubjectKey(node.discriminant) === subjectKey) {
     out.switches.push(node);
     return;
@@ -903,7 +899,7 @@ function recordMemberFallback(
 }
 
 function collectOwnerProps(node: Node, ownerInfo: OwnerInfo, out: PropertyAccess[]): void {
-  if (isFunctionNode(node)) return;
+  if (isFunction(node)) return;
   if (node.type === "MemberExpression" && pureSubjectKey(node.object) === ownerInfo.ownerKey) {
     const prop = getPropertyName(node);
     if (prop !== null && prop !== ownerInfo.subjectProp) out.push({ prop, accessNode: node });
@@ -972,7 +968,7 @@ function defaultIsThrowingOrNever(
 }
 
 function collectCallsInNode(node: Node, out: (ESTree.CallExpression | ESTree.NewExpression)[]): void {
-  if (isFunctionNode(node)) return;
+  if (isFunction(node)) return;
   if (node.type === "CallExpression" || node.type === "NewExpression") out.push(node);
   forEachOwnAstChild(node, (child) => {
     collectCallsInNode(child, out);
@@ -1280,10 +1276,6 @@ function collectHandledKeys(
     }
   }
   return { symbols, names };
-}
-
-function finiteCaseFlags(flags: TsrsTypeFlags): number {
-  return flags.StringLiteral | flags.NumberLiteral | flags.EnumLiteral | flags.BigIntLiteral | flags.UniqueESSymbol;
 }
 
 function formatMissing(names: readonly string[]): string {

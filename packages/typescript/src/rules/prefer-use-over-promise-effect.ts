@@ -5,6 +5,7 @@
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { calleeName } from "../utils/logging.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 
@@ -77,7 +78,7 @@ function extractStateSetter(declarator: ESTree.VariableDeclarator): string | nul
   if (declarator.init === null || declarator.id.type !== "ArrayPattern") return null;
   const init = unwrapExpression(declarator.init);
   const setter = declarator.id.elements[1];
-  const hookName = init.type === "CallExpression" ? callName(init) : null;
+  const hookName = init.type === "CallExpression" ? calleeName(init.callee) : null;
   if (hookName === null || !STATE_HOOK_NAMES.has(hookName) || setter?.type !== "Identifier") return null;
   return setter.name;
 }
@@ -193,15 +194,8 @@ function collectIdentifiers(pattern: Node, out: Set<string>): void {
 }
 
 function isEffectHookCall(call: ESTree.CallExpression): boolean {
-  const name = callName(call);
+  const name = calleeName(call.callee);
   return name !== null && EFFECT_HOOK_NAMES.has(name);
-}
-
-function callName(call: ESTree.CallExpression): string | null {
-  const callee = unwrapExpression(call.callee);
-  if (callee.type === "Identifier") return callee.name;
-  if (callee.type === "MemberExpression") return getPropertyName(callee);
-  return null;
 }
 
 export default defineRule({

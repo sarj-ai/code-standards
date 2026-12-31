@@ -1,9 +1,10 @@
 /** @fileoverview no-independent-await-in-loop — report loops that wait for each item although no turn needs an earlier one. */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { forEachAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachAstChild, isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { isFunction, isLoop, type Loop, type LoopFlow, runsEveryTurn, traceLoop, writtenPlaces } from "../utils/loop-flow.js";
+import { calleeName } from "../utils/logging.js";
+import { isLoop, type Loop, type LoopFlow, runsEveryTurn, traceLoop, writtenPlaces } from "../utils/loop-flow.js";
 import { isGeneratedFile, isStoryFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, staticString, staticValue } from "../utils/static-string.js";
 
@@ -105,7 +106,7 @@ function independentAwait(loop: Loop, awaits: readonly Awaiting[], source: Sourc
 function walkOf(loop: Loop, source: SourceCode): Walk | null {
   if (loop.type === "ForOfStatement" || loop.type === "ForInStatement") {
     if (CHUNK.test(source.getText(loop.left)) || CHUNK_LIST.test(source.getText(loop.right)) ||
-      loop.right.type === "CallExpression" && CHUNKING_CALL.test(calleeName(loop.right) ?? "") || isReversed(loop.right, source)) return null;
+      loop.right.type === "CallExpression" && CHUNKING_CALL.test(calleeName(loop.right.callee) ?? "") || isReversed(loop.right, source)) return null;
     return { heads: writtenPlaces(loop.left, source), source: variableOf(loop.right, source), takesFrom: "list" };
   }
   for (const test of testsOf(loop)) {
@@ -120,7 +121,7 @@ function walkOf(loop: Loop, source: SourceCode): Walk | null {
 /** A list walked backwards undoes earlier steps, newest first. */
 function isReversed(list: Node, source: SourceCode): boolean {
   const value = unwrapExpression(list);
-  if (value.type === "CallExpression") return REVERSAL.test(calleeName(value) ?? "");
+  if (value.type === "CallExpression") return REVERSAL.test(calleeName(value.callee) ?? "");
   const definition = variableOf(value, source)?.defs[0]?.node;
   return definition?.type === "VariableDeclarator" && definition.init?.type === "CallExpression" && isReversed(definition.init, source);
 }
@@ -170,7 +171,7 @@ function isSharedByWorkers({ source: variable, takesFrom }: Walk, loop: Loop, so
   if (ITERATOR_TYPE.test(source.getText(definition.name))) return true;
   const made = definition.node.type === "VariableDeclarator" && definition.node.init !== null ? unwrapExpression(definition.node.init) : null;
   return isOutside && made?.type === "CallExpression" &&
-    (ITERATOR_METHODS.has(calleeName(made) ?? "") || source.getText(made.callee).endsWith("[Symbol.iterator]"));
+    (ITERATOR_METHODS.has(calleeName(made.callee) ?? "") || source.getText(made.callee).endsWith("[Symbol.iterator]"));
 }
 
 /** Whether the `await` holds the loop back on purpose, runs a step of an ordered list, or already runs several calls together. */
@@ -179,7 +180,7 @@ function setsThePace(node: Awaiting, flow: LoopFlow, source: SourceCode): boolea
   if (parentOf(node)?.type === "ExpressionStatement" && !flow.readsTurn(operand)) return true;
   if (operand.type === "NewExpression") return operand.arguments.some((argument) => isFunction(argument) && /\bsetTimeout\b/u.test(source.getText(argument)));
   if (operand.type !== "CallExpression") return false;
-  const name = calleeName(operand) ?? "";
+  const name = calleeName(operand.callee) ?? "";
   return PAUSE.test(name) || FAN_OUT.test(name) ||
     operand.callee.type === "MemberExpression" && ORDERED_WRITE.test(name) ||
     isStep(operand, flow) ||
@@ -191,7 +192,7 @@ function setsThePace(node: Awaiting, flow: LoopFlow, source: SourceCode): boolea
 function pacesEveryLoop(node: Awaiting, flow: LoopFlow): boolean {
   const operand = operandOf(node);
   if (operand.type !== "CallExpression") return false;
-  const name = calleeName(operand) ?? "";
+  const name = calleeName(operand.callee) ?? "";
   const [target] = operand.arguments;
   if (name === "appendFile") return target !== undefined && !flow.readsTurn(target);
   return operand.callee.type === "MemberExpression" && !flow.readsTurn(operand.callee.object) &&
@@ -263,7 +264,7 @@ function isTransaction(node: Node, loop: Loop, source: SourceCode, seen = new Se
 
 /** `db.transaction(callback)` and `db.transaction().execute(callback)`. */
 function opensTransaction(call: ESTree.CallExpression): boolean {
-  if (/transaction$/iu.test(calleeName(call) ?? "")) return true;
+  if (/transaction$/iu.test(calleeName(call.callee) ?? "")) return true;
   return call.callee.type === "MemberExpression" && call.callee.object.type === "CallExpression" && opensTransaction(call.callee.object);
 }
 
@@ -272,7 +273,7 @@ function beginsTransaction(receiver: Node): boolean {
   const member = parentOf(receiver);
   const call = member?.type === "MemberExpression" && member.object === receiver ? parentOf(member) : null;
   return call?.type === "CallExpression" && call.callee === member &&
-    (calleeName(call) === "startTransaction" || /^\s*(?:begin|start transaction)\b/iu.test(staticString(call.arguments[0]) ?? ""));
+    (calleeName(call.callee) === "startTransaction" || /^\s*(?:begin|start transaction)\b/iu.test(staticString(call.arguments[0]) ?? ""));
 }
 
 /** Whether `this.save()` calls a method of this class that uses a field with the transaction. */
@@ -323,12 +324,6 @@ function typeTextOf(node: Node, source: SourceCode): string {
 
 function isPromiseGroup({ callee }: ESTree.CallExpression): boolean {
   return callee.type === "MemberExpression" && callee.object.type === "Identifier" && callee.object.name === "Promise";
-}
-
-function calleeName(call: ESTree.CallExpression): string | null {
-  const callee = unwrapExpression(call.callee);
-  if (callee.type === "Identifier") return callee.name;
-  return callee.type === "MemberExpression" ? getPropertyName(callee) : null;
 }
 
 function operandOf(node: Awaiting): Node {
