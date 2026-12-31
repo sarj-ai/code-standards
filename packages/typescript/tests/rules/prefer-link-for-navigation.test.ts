@@ -61,6 +61,7 @@ ruleTester({ lang: "tsx" }).run("prefer-link-for-navigation", rule, {
     { name: "a native button and a block", code: next("<button type='button' onClick={() => { router.push(`/orders/${id}`); }}>Order</button>"), errors: navigates },
     { name: "a named handler", code: next("<Button onClick={openOrders}>Orders</Button>", "const openOrders = () => { void router.push('/orders'); };"), errors: navigates },
     { name: "a function declaration", code: next("<Button onClick={openOrders}>Orders</Button>", "function openOrders() { router.push(ordersHref(id)); }"), errors: navigates },
+    { name: "a button in another prop", code: next("<EmptyState action={<Button onClick={() => router.push('/orders')}>Orders</Button>} />"), errors: navigates },
     { name: "a joined path", code: next("<Button onClick={() => router.push('/orders/' + id)}>Order</Button>"), errors: navigates },
     { name: "a path in a constant", code: next("<Button onClick={() => router.push(href)}>Order</Button>", "const href = `/orders/${id}`;"), errors: navigates },
     { name: "either page", code: next("<Button onClick={() => router.push(open ? '/orders' : `/orders/${id}`)}>Order</Button>"), errors: navigates },

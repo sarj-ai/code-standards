@@ -72,7 +72,8 @@ function isComposedByParent(node: ESTree.JSXOpeningElement): boolean {
   const element = parentOf(node);
   const parent = element === null ? null : parentOf(element);
   if (parent?.type === "JSXElement") return attributeOf(parent.openingElement, "asChild") !== undefined;
-  return parent?.type === "JSXExpressionContainer" && parentOf(parent)?.type === "JSXAttribute";
+  const attribute = parent?.type === "JSXExpressionContainer" ? parentOf(parent) : null;
+  return attribute?.type === "JSXAttribute" && attribute.name.type === "JSXIdentifier" && attribute.name.name === "render";
 }
 
 function attributeOf(node: ESTree.JSXOpeningElement, name: string): ESTree.JSXAttribute | undefined {

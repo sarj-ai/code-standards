@@ -17693,7 +17693,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-link-for-navigation": {
-      "sourceSha256": "d77845a6f6eada6c7615e17ac0b60b5d949f8824fd0c96a6cd6eeae225a98c38",
+      "sourceSha256": "282d261fe69dace6da5f36abc38e488077b594b473bedc03fde7425d9779e82a",
       "examples": [
         {
           "expectedCount": 1,

@@ -14,7 +14,7 @@ export const PREFER_LINK_FOR_NAVIGATION_DOCUMENTATION = {
   limitations: [
     "A link in `render` is reported on a `Button` imported from a module named `button`, when the element is an `<a>` or its name ends in `Link` and it has `href` or `to`. An explicit `role` on either is accepted.",
     "A handler is reported on `<button>` or `<Button>` when its only statement calls `push` of `useRouter()` from `next/navigation`, or `useNavigate()` from `@tanstack/react-router` with a static `to`. Routers received as props or parameters are not followed.",
-    "Handlers that do anything else, addresses that depend on the click, and changes to the query of the same page are accepted. An address built by a function or passed in is taken to be another page.",
+    "Handlers that do anything else, addresses that depend on the click, and addresses that start with the current pathname or a query are accepted. An address built by a function or passed in is taken to be another page.",
     "A button with `disabled`, a loading state, `aria-pressed`, `aria-expanded`, `role`, a submit type, another event handler or spread props is accepted, because a link has no counterpart. So is a button passed to another component's `render` or `asChild`, which can add its own handler.",
   ],
   examples: [
