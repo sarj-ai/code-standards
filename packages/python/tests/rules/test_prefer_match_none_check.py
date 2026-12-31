@@ -71,6 +71,19 @@ def test_binary_match_prefers_an_identity_check(fallback: str, captured: bool) -
     assert fix_source(Path("app/service.py"), source, rule_ids=["prefer-match-none-check"]) == source
 
 
+@pytest.mark.parametrize("guard", ["", " if selected is not None"])
+def test_a_second_name_for_a_plain_subject_is_advised_against(guard: str) -> None:
+    source = (
+        "def render(value):\n    match value:\n        case None: return 'missing'\n"
+        f"        case selected{guard}: return selected\n"
+    )
+    [finding] = _check(source)
+    assert "`if value is None:`" in finding.message
+    assert "Read `value` instead of `selected`" in finding.message
+    [same_name] = _check(source.replace("selected", "value"))
+    assert "instead of" not in same_name.message
+
+
 @pytest.mark.parametrize(
     ("absent", "present", "advice"),
     [
@@ -83,9 +96,12 @@ def test_binary_match_prefers_an_identity_check(fallback: str, captured: bool) -
     ids=("returning-absence", "raising-absence", "pass-present", "pass-absence", "two-way"),
 )
 def test_binary_match_advice_follows_the_arm_shapes(absent: str, present: str, advice: str) -> None:
-    source = f"def render(value):\n    match value:\n        case None: {absent}\n        case _: {present}\n"
+    source = f"def render(find):\n    match find():\n        case None: {absent}\n        case _: {present}\n"
     [finding] = _check(source)
     assert advice in finding.message
+    [named] = _check(source.replace("find()", "found").replace("(find)", "(found)"))
+    assert advice.replace("(value := ...)", "found").replace("`if value ", "`if found ") in named.message
+    assert ":=" not in named.message
 
 
 @pytest.mark.parametrize(
@@ -133,7 +149,7 @@ def test_guarded_wildcard_can_check_the_existing_plain_subject() -> None:
     )
     [finding] = _check(source)
     assert finding.severity is Severity.ERROR
-    assert "`if (value := ...) is None:`" in finding.message
+    assert "`if value is None:`" in finding.message
     assert _check(source.replace("match value:", "match value.property:")) == []
 
 
