@@ -30,6 +30,9 @@ export const ARBITRARY_COLOR_RE = new RegExp(
   "i",
 );
 
+/** `var(--x)` or `env(..)` in a class, where Tailwind writes a space as `_`. */
+export const CSS_CUSTOM_PROP_RE = /(?<![a-z\d-])(?:var\(\s*--|env\()/u;
+
 export const tailwindVariantPrefix = (token: string): string => {
   let bracketDepth = 0;
   let parenthesisDepth = 0;

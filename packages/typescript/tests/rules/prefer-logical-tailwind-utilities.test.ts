@@ -61,6 +61,20 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
       options: [{ checkInsets: true }],
     })),
     ...[
+      '<div className="left-1/2" style={{ transform: `translateX(-50%) scale(${scale})` }} />',
+      '<div className={cn("sm:left-[50%]", size)} style={{ transform: "translate(-50%, -50%)" }} />',
+      '<div className="left-1/2" style={{ transform: "translate3d( -50%, 0, 0)" }} />',
+      '<div className="left-1/2" style={{ translate: "-50% 0" }} />',
+      '<div className="right-1/2" style={{ transform: "translateX(50%)" }} />',
+      '<div className="right-1/2" style={{ translate: "50%" }} />',
+      '<div className="sm:left-1/2 sm:[transform:translateX(-50%)_scale(2)]" />',
+      '<div className="left-1/2 [translate:-50%_0]" />',
+    ].map((code) => ({
+      name: `keeps a half offset that a transform centers: ${code}`,
+      code,
+      options: [{ checkInsets: true }],
+    })),
+    ...[
       "left-(--dock-x)",
       "-right-[var(--dock-x)]",
       "sm:left-[--dock-x]!",
@@ -218,6 +232,19 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
         }),
       };
     }),
+    ...[
+      ['<div className="left-1/2" style={{ transform: "translateX(50%)" }} />', "left-1/2", "start-1/2"],
+      ['<div className="right-1/2" style={{ transform: "translateX(-50%)" }} />', "right-1/2", "end-1/2"],
+      ['<div className="left-1/2" style={{ transform: "translateY(-50%)" }} />', "left-1/2", "start-1/2"],
+      ['<div className="left-1/2" title="translateX(-50%)" />', "left-1/2", "start-1/2"],
+      ['<div style={{ transform: "translateX(-50%)" }}><p className="left-1/2" /></div>', "left-1/2", "start-1/2"],
+      ['<div className="left-1/3" style={{ transform: "translateX(-50%)" }} />', "left-1/3", "start-1/3"],
+    ].map(([code = "", physical = "", logical = ""]) => ({
+      name: `reports an inset that no transform centers: ${code}`,
+      code,
+      options: [{ checkInsets: true }],
+      errors: [physicalUtility(physical, logical, code.replace(physical, logical))],
+    })),
     {
       name: "reports conflicting alignment, which is not a symmetric pair",
       code: '<div className="text-left text-right" />',
@@ -266,6 +293,7 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
         "left-0 translate-x-(--tab-left) rtl:translate-x-0",
         "start-0 translate-x-(--tab-left) rtl:translate-x-0",
       ],
+      ["left-1/2 sm:[transform:translateX(-50%)]", "start-1/2 sm:[transform:translateX(-50%)]"],
       ["left-1/2 translate-x-1/2", "start-1/2 translate-x-1/2"],
       ["right-1/2 -translate-x-1/2", "end-1/2 -translate-x-1/2"],
       ["left-1/2 sm:-translate-x-1/2", "start-1/2 sm:-translate-x-1/2"],
