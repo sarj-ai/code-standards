@@ -18,6 +18,7 @@ import { stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import { type TsrsFile, tsrsServices, type TsrsType } from "../utils/tsrs-services.js";
 
+import { closedCallerTypes, comparedParameters, type ComparedParameter, literalMembership } from "./_type-shapes-closed-callers.js";
 import { closedStringGuards, closedStringMembership, closedStringSwitch } from "./_type-shapes-closed-string.js";
 
 const NAME = "no-open-status-comparison";
@@ -377,10 +378,12 @@ export default defineRule({
     messages: {
       noOpenStatusComparison: SUMMARY,
       closedStringDispatch: "Use a named literal union for the closed string domain of {{binding}}.",
+      closedCallerUnion: "Declare {{parameter}} as {{type}} instead of string. Every caller passes this closed union.",
     },
   },
   createOnce(context) {
     let candidates: Candidate[] = [];
+    let parameters: ComparedParameter[] = [];
     const reportedBindings = new Set<TsVariable>();
 
     function reportBinding(binding: TsVariable | null, node: Node): void {
@@ -396,13 +399,21 @@ export default defineRule({
       if (name !== null && STATUS_NAME.test(name)) candidates.push({ comparison, operand, name });
     }
 
+    const collectParameters = (node: ESTree.Function | ESTree.ArrowFunctionExpression): void => {
+      parameters.push(...comparedParameters(node, context.sourceCode));
+    };
+
     return {
       before() {
         candidates = [];
+        parameters = [];
         reportedBindings.clear();
         const file = { filename: context.filename, cwd: context.cwd };
         return !isTestFile(file) && !isGeneratedFile(file, context.sourceCode.text);
       },
+      ArrowFunctionExpression: collectParameters,
+      FunctionDeclaration: collectParameters,
+      FunctionExpression: collectParameters,
       BinaryExpression(node) {
         if (node.operator !== "===" && node.operator !== "!==") return;
         if (staticString(node.left) !== null) collect(node.right, node);
@@ -423,30 +434,20 @@ export default defineRule({
           collect(statement.discriminant, node);
       },
       CallExpression(node) {
-        const callee = comparisonOperand(node.callee);
-        const argument = node.arguments[0];
-        if (
-          callee.type !== "MemberExpression" ||
-          getPropertyName(callee) !== "includes" ||
-          node.arguments.length !== 1 ||
-          argument === undefined
-        )
-          return;
-        const list = unwrapExpression(callee.object);
-        if (
-          list.type === "ArrayExpression" &&
-          list.elements.length > 0 &&
-          list.elements.every((element) => staticString(element) !== null)
-        )
-          collect(argument, node);
+        const membership = literalMembership(node);
+        if (membership !== null) collect(membership.argument, node);
       },
       "Program:exit"() {
-        if (candidates.length === 0) return;
-        const reports =
-          tsrsServices(context)?.run((file) =>
-            comparisonsToReport(file, candidates, context.cwd, context.sourceCode),
-          ) ?? [];
-        for (const node of reports) context.report({ node, messageId: "noOpenStatusComparison" });
+        const open = parameters.filter(({ binding }) => !reportedBindings.has(binding));
+        if (candidates.length === 0 && open.length === 0) return;
+        const found = tsrsServices(context)?.run((file) => ({
+          comparisons: comparisonsToReport(file, candidates, context.cwd, context.sourceCode),
+          // Another file can call a script's functions.
+          unions: file.ast.isExternalModule(nativeTypes(file).source) ? closedCallerTypes(file, open) : new Map<Identifier, string>(),
+        }));
+        for (const node of found?.comparisons ?? []) context.report({ node, messageId: "noOpenStatusComparison" });
+        for (const [node, type] of found?.unions ?? [])
+          context.report({ node, messageId: "closedCallerUnion", data: { parameter: node.name, type } });
       },
     };
   },

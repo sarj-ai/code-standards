@@ -205,10 +205,12 @@ function logicalValue(node: LogicalNode): Static {
 }
 
 /** Whether a logical expression's left operand alone decides its value. */
-function shortCircuits(operator: string, left: unknown): boolean {
-  if (operator === "||") return Boolean(left);
-  if (operator === "&&") return !left;
-  return left != null;
+function shortCircuits(operator: ESTree.LogicalExpression["operator"], left: unknown): boolean {
+  switch (operator) {
+    case "||": return Boolean(left);
+    case "&&": return !left;
+    case "??": return left != null;
+  }
 }
 
 function unaryValue(node: UnaryNode): Static {
@@ -243,7 +245,7 @@ function arrayValue(node: ArrayNode): Static {
   return { value: values };
 }
 
-function binary(operator: string, left: unknown, right: unknown): Static {
+function binary(operator: ESTree.BinaryExpression["operator"], left: unknown, right: unknown): Static {
   const l = left as never;
   const r = right as never;
   switch (operator) {
