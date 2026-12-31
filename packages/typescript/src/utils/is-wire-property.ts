@@ -1,7 +1,7 @@
 /** @fileoverview Recognize property contracts visible in the file without a TypeScript program. */
 
 import type { ESTree, Node, SourceCode, TsVariable } from "../types.js";
-import { isErasedExpression, outerExpression, parentOf } from "./ast.js";
+import { isErasedExpression, parentOf } from "./ast.js";
 import { importSpecifierName } from "./import-specifier-name.js";
 import { nativeFetchReference } from "./native-fetch-reference.js";
 import { isGeneratedFile } from "./paths.js";
@@ -26,19 +26,88 @@ export function isWireProperty(source: SourceCode, key: Node): boolean {
   return binding?.type === "AssignmentExpression" && binding.left === container && contractValue(source, binding.right);
 }
 
+/** Whether a written type or a native API already names the keys of a literal. */
 function contractObject(source: SourceCode, object: ESTree.ObjectExpression): boolean {
-  const outer = outerExpression(object);
-  for (let node: Node = object; node !== outer;) {
-    const parent = parentOf(node);
-    if (parent === null || !isErasedExpression(parent)) break;
-    if (contractType(source, annotation(parent))) return true;
-    node = parent;
+  let value: Node = object;
+  let owner = parentOf(value);
+  for (; owner !== null && passesValue(owner, value); owner = parentOf(value)) {
+    if (namesKeys(source, annotation(owner))) return true;
+    value = owner;
   }
-  const parent = parentOf(outer);
-  if (parent?.type === "VariableDeclarator" && parent.init === outer) return contractType(source, annotation(parent.id));
-  if (parent?.type === "NewExpression" && parent.arguments[0] === outer && unshadowed(source, parent.callee, "URLSearchParams") ||
-    parent?.type === "JSXExpressionContainer" && dayPickerClassNames(source, parent)) return true;
-  return typedReturn(source, outer) || inFetchBody(source, object);
+  switch (owner?.type) {
+    case "VariableDeclarator":
+      return namesKeys(source, annotation(owner.id));
+    case "AccessorProperty":
+    case "PropertyDefinition":
+      return namesKeys(source, annotation(owner));
+    case "AssignmentPattern":
+      return namesKeys(source, annotation(owner.left));
+    case "ArrowFunctionExpression":
+    case "ReturnStatement":
+    case "YieldExpression":
+      return namesKeys(source, resultType(owner));
+    case "NewExpression":
+      return owner.arguments[0] === value && unshadowed(source, owner.callee, "URLSearchParams");
+    case "JSXExpressionContainer":
+      return dayPickerClassNames(source, owner);
+    case "CallExpression":
+      return inFetchBody(source, owner, value);
+    default:
+      return false;
+  }
+}
+
+/** Whether a literal in this position of `parent` becomes part of the value of `parent`. */
+function passesValue(parent: Node, node: Node): boolean {
+  if (parent.type === "ConditionalExpression") return parent.test !== node;
+  return parent.type === "ArrayExpression" || parent.type === "LogicalExpression" || parent.type === "ObjectExpression" ||
+    parent.type === "Property" || parent.type === "SpreadElement" || isErasedExpression(parent);
+}
+
+function resultType(exit: ESTree.ArrowFunctionExpression | ESTree.ReturnStatement | ESTree.YieldExpression): Node | null | undefined {
+  const fn = exit.type === "ArrowFunctionExpression" ? exit : enclosingFunction(exit);
+  const type = fn?.returnType?.typeAnnotation;
+  // `Generator<Yielded, Returned>`; the other iterator types say nothing about the returned value.
+  return fn?.generator && exit.type === "ReturnStatement" && type?.type === "TSTypeReference" && type.typeArguments
+    ? type.typeArguments.params[1] : type;
+}
+
+/** Whether a type says more about its keys than `any`, `unknown`, `object` or `{}`. */
+function namesKeys(source: SourceCode, type: Node | null | undefined, depth = MAX_PROVENANCE_DEPTH): boolean {
+  if (depth === 0 || type == null) return false;
+  switch (type.type) {
+    case "TSAnyKeyword":
+    case "TSNullKeyword":
+    case "TSObjectKeyword":
+    case "TSUndefinedKeyword":
+    case "TSUnknownKeyword":
+      return false;
+    case "TSTypeLiteral":
+      return type.members.length > 0;
+    case "TSTypeAnnotation":
+    case "TSTypeOperator":
+      return namesKeys(source, type.typeAnnotation, depth - 1);
+    case "TSArrayType":
+      return namesKeys(source, type.elementType, depth - 1);
+    case "TSUnionType":
+      return type.types.some((member) => namesKeys(source, member, depth - 1));
+    case "TSTypeReference":
+      return referenceNamesKeys(source, type, depth);
+    default:
+      return true;
+  }
+}
+
+function referenceNamesKeys(source: SourceCode, { typeArguments, typeName }: ESTree.TSTypeReference, depth: number): boolean {
+  if (typeName.type !== "Identifier") return true;
+  const [definition] = typeBinding(source, typeName)?.defs ?? [];
+  if (definition === undefined) {
+    if (typeName.name === "const") return false;
+    // `Promise`, `Array`, `Partial` and the like say as much as their first argument.
+    return !typeArguments || namesKeys(source, typeArguments.params[0], depth - 1);
+  }
+  const declared = definition.node;
+  return declared.type !== "TSTypeAliasDeclaration" || namesKeys(source, declared.typeAnnotation, depth - 1);
 }
 
 function contractValue(source: SourceCode, input: Node, depth = MAX_PROVENANCE_DEPTH): boolean {
@@ -61,27 +130,8 @@ function contractValue(source: SourceCode, input: Node, depth = MAX_PROVENANCE_D
   return initializer !== null && contractValue(source, initializer.value, depth - 1);
 }
 
-function typedReturn(source: SourceCode, literal: Node): boolean {
-  const parent = parentOf(literal);
-  const array = parent?.type === "ArrayExpression" ? outerExpression(parent) : null;
-  const returned = array ?? literal;
-  const owner = parentOf(returned);
-  const fn = owner?.type === "ReturnStatement" && owner.argument === returned ? enclosingFunction(owner) :
-    owner?.type === "ArrowFunctionExpression" && owner.body === returned ? owner : null;
-  const type = fn?.returnType?.typeAnnotation;
-  return contractType(source, array === null ? type : type?.type === "TSArrayType" ? type.elementType : null);
-}
-
-function inFetchBody(source: SourceCode, object: ESTree.ObjectExpression): boolean {
-  let payload: Node = outerExpression(object);
-  for (let container = parentOf(payload); container !== null; container = parentOf(payload)) {
-    const record = container.type === "Property" && container.value === payload ? parentOf(container) : null;
-    if (record?.type === "ObjectExpression") payload = outerExpression(record);
-    else if (container.type === "ArrayExpression") payload = outerExpression(container);
-    else break;
-  }
-  const stringify = parentOf(payload);
-  if (stringify?.type !== "CallExpression" || stringify.arguments[0] !== payload || stringify.callee.type !== "MemberExpression" ||
+function inFetchBody(source: SourceCode, stringify: ESTree.CallExpression, payload: Node): boolean {
+  if (stringify.arguments[0] !== payload || stringify.callee.type !== "MemberExpression" ||
     getPropertyName(stringify.callee) !== "stringify" || !unshadowed(source, stringify.callee.object, "JSON")) return false;
   const body = parentOf(stringify);
   if (body?.type !== "Property" || body.value !== stringify || getPropertyName(body) !== "body") return false;
