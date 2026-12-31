@@ -25,7 +25,6 @@ def _reported_lines(source: str, path: str = "app/logs.py") -> list[int]:
         'logger.add(Path("app.log"))',
         "logger.add(str(logfile))",
         "logger.add(write_line, serialize=True)",
-        "logger.add(write_line, format=make_format, serialize=True)",
     ],
 )
 def test_a_sink_that_prints_exceptions_needs_an_explicit_diagnose(call: str) -> None:
@@ -45,6 +44,7 @@ def test_a_sink_that_prints_exceptions_needs_an_explicit_diagnose(call: str) -> 
         "logger.add(lines.append)",
         'logger.add(sys.stdout, format=lambda _: "{message}")',
         "logger.add(sys.stdout, format=make_format)",
+        "logger.add(write_line, format=make_format, serialize=True)",
         "names.add(sys.stdout)",
         "logger.bind(sink=sys.stdout)",
         "logger.add(sys.stdout)  # sarj-noqa: SARJ847 -- local tool",
@@ -78,6 +78,20 @@ def test_a_format_kept_in_a_text_constant_prints_the_exception() -> None:
     source = f'{_IMPORTS}LINE = "{{message}}"\nlogger.add(sys.stdout, format=LINE)\n'
 
     assert _reported_lines(source) == [5]
+
+
+def test_a_format_name_that_may_hold_a_function_is_accepted(subtests: pytest.Subtests) -> None:
+    for other_binding in (
+        "def start(LINE): ...",
+        "def LINE(record): ...",
+        "from app.formats import LINE",
+        "LINE, width = formats()",
+        "LINE = make_format",
+        "LINE = None",
+    ):
+        with subtests.test(other_binding):
+            source = f'{_IMPORTS}LINE = "{{message}}"\n{other_binding}\nlogger.add(sys.stdout, format=LINE)\n'
+            assert _reported_lines(source) == []
 
 
 @pytest.mark.parametrize("path", ["tests/test_logs.py", "app/tests/conftest.py"])

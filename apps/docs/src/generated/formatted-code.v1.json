@@ -30622,7 +30622,7 @@
       "optionsSchemaSource": null
     },
     "python:no-loguru-diagnose-default": {
-      "sourceSha256": "0dd33a49e217b303b91db390eb73b1dd1c8cbf439ea4dd793b3bde3fde3192be",
+      "sourceSha256": "16b17cd447a2f100f151fa4d1545cf2cfb7257a4d34cac5fc4043942861c50b4",
       "examples": [
         {
           "expectedCount": 1,

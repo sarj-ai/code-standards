@@ -43,7 +43,7 @@ class NoLoguruDiagnoseDefault(Rule):
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Only sinks that certainly print the exception are reported: a standard stream, a file path, or any sink with a literal serialize=True.",
+            "Reported sinks are a standard stream, a file path, or any sink with a literal serialize=True. A filter that drops exceptions, or a function sink that ignores the text, is reported too.",
             "A sink held in a variable, `logger.configure(handlers=...)` and stored logger aliases are not traced.",
             "Calls with `**options` or a format that may be a function are not reported, because either can leave the exception out.",
             "An environment that sets LOGURU_DIAGNOSE=NO already has the safe default, which this rule cannot see.",
@@ -121,15 +121,13 @@ def _adds_loguru_sink(call: ast.Call, context: PythonFileContext, shadowed: froz
 
 def _prints_exceptions(call: ast.Call, context: PythonFileContext) -> bool:
     options = {keyword.arg: keyword.value for keyword in call.keywords}
-    if None in options or "diagnose" in options:
+    if None in options or "diagnose" in options or ("format" in options and not _is_text(options["format"], context)):
         return False
     match options.get("serialize"):
         case ast.Constant(value=True):
             return True
         case _:
             pass
-    if "format" in options and not _is_text(options["format"], context):
-        return False
     sink = call.args[0] if call.args else options.get("sink")
     return sink is not None and _is_stream_or_file(sink, context)
 
@@ -141,17 +139,32 @@ def _is_text(value: ast.expr, context: PythonFileContext) -> bool:
         case ast.BinOp(op=ast.Add(), left=left, right=right):
             return _is_text(left, context) and _is_text(right, context)
         case ast.Name(id=name):
-            assigned = [
-                node.value
-                for node in context.nodes(ast.Assign, ast.AnnAssign)
-                if any(
-                    isinstance(target, ast.Name) and target.id == name
-                    for target in (node.targets if isinstance(node, ast.Assign) else (node.target,))
-                )
-            ]
-            return bool(assigned) and all(isinstance(text, ast.Constant | ast.JoinedStr) for text in assigned)
+            return _holds_only_text(name, context)
         case _:
             return False
+
+
+def _holds_only_text(name: str, context: PythonFileContext) -> bool:
+    text_targets = {
+        target
+        for node in context.nodes(ast.Assign, ast.AnnAssign)
+        if isinstance(node.value, ast.JoinedStr)
+        or (isinstance(node.value, ast.Constant) and isinstance(node.value.value, str))
+        for target in (node.targets if isinstance(node, ast.Assign) else (node.target,))
+    }
+    stored = {node for node in context.nodes(ast.Name) if node.id == name and isinstance(node.ctx, ast.Store)}
+    return (
+        bool(stored)
+        and stored <= text_targets
+        and all(node.arg != name for node in context.nodes(ast.arg))
+        and all((node.asname or node.name) != name for node in context.nodes(ast.alias))
+        and all(
+            node.name != name
+            for node in context.nodes(
+                ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler, ast.MatchAs, ast.MatchStar
+            )
+        )
+    )
 
 
 def _is_stream_or_file(sink: ast.expr, context: PythonFileContext) -> bool:
