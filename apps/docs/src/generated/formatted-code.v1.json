@@ -36777,6 +36777,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-upsert-conflict-key-assignment": {
+      "sourceSha256": "1cbf642bf6df4a2391fc7690b16137c1e7c033801f629fec409ef14aea7767eb",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/tag_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass TagStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def upsert(self, name: str) -> None:\n        async with self._pool.connection() as conn:\n            await conn.execute(\n                \"\"\"\n                INSERT INTO tag (name) VALUES (%s)\n                ON CONFLICT (name) DO UPDATE SET created_at = tag.created_at\n                RETURNING id\n                \"\"\",\n                (name,),\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tag_store.py",
+          "id": "sets-another-column",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A column outside every unique index keeps the weaker lock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/tag_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass TagStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def upsert(self, name: str) -> None:\n        async with self._pool.connection() as conn:\n            await conn.execute(\n                \"\"\"\n                INSERT INTO tag (name) VALUES (%s)\n                ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name\n                RETURNING id\n                \"\"\",\n                (name,),\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tag_store.py",
+          "id": "sets-the-key",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The no-op assignment locks the row against referencing inserts"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-vague-suppression-description": {
       "sourceSha256": "bc9f2e9255f6dd6d75b8af7d0befde14e62763e78bdd1526fb9549950dfc7e51",
       "examples": [

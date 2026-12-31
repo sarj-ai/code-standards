@@ -595,5 +595,6 @@
   "SARJ842": "no-constant-route-dependency",
   "SARJ843": "no-repeated-call-arguments",
   "SARJ844": "no-copied-record-expression",
-  "SARJ845": "no-copied-error-checks"
+  "SARJ845": "no-copied-error-checks",
+  "SARJ846": "no-upsert-conflict-key-assignment"
 }
