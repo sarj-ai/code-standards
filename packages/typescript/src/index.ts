@@ -181,6 +181,7 @@ import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
 import noSpaceBetweenUtilities from "./rules/no-space-between-utilities.js";
 import noSplitSqlWrites from "./rules/no-split-sql-writes.js";
 import noSpyOutlivingTest from "./rules/no-spy-outliving-test.js";
+import noStaleEffectAnswer from "./rules/no-stale-effect-answer.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
 import noStateUpdateBeforeTransitionAwait from "./rules/no-state-update-before-transition-await.js";
 import noStaticFileParserImport from "./rules/no-static-file-parser-import.js";
@@ -517,6 +518,7 @@ const RULES = {
   "no-space-between-utilities": noSpaceBetweenUtilities,
   "no-split-sql-writes": noSplitSqlWrites,
   "no-spy-outliving-test": noSpyOutlivingTest,
+  "no-stale-effect-answer": noStaleEffectAnswer,
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
   "no-state-update-before-transition-await": noStateUpdateBeforeTransitionAwait,
   "no-static-file-parser-import": noStaticFileParserImport,

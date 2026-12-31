@@ -14666,6 +14666,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-stale-effect-answer": {
+      "sourceSha256": "974c98237c461f2c8a9dcdf73880f4a9a8fb2d35fdab103e7951b67334360380",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/search.tsx",
+              "source": "\"use client\";\nimport { useEffect, useState } from \"react\";\n\nimport { searchOrders } from \"./orders\";\n\nexport function Search() {\n  const [query, setQuery] = useState(\"\");\n  const [rows, setRows] = useState<readonly string[]>([]);\n  useEffect(() => {\n    let current = true;\n    const timer = setTimeout(async () => {\n      const found = await searchOrders(query);\n      if (current) setRows(found);\n    }, 200);\n    return () => {\n      current = false;\n      clearTimeout(timer);\n    };\n  }, [query]);\n  return (\n    <>\n      <input\n        onChange={(event) => {\n          setQuery(event.target.value);\n        }}\n        value={query}\n      />\n      <p>{rows.join(\", \")}</p>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/search.tsx",
+          "id": "guarded-search",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The cleanup marks the older run, and its answer is dropped"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tickets.tsx",
+              "source": "\"use client\";\nimport { useCallback, useEffect, useRef, useState } from \"react\";\n\nimport { fetchTickets } from \"./tickets-client\";\n\nexport function Tickets() {\n  const [team, setTeam] = useState(\"sales\");\n  const [tickets, setTickets] = useState<readonly string[]>([]);\n  const request = useRef(0);\n  const load = useCallback(async () => {\n    request.current += 1;\n    const mine = request.current;\n    const found = await fetchTickets(team);\n    if (mine === request.current) setTickets(found);\n  }, [team]);\n  useEffect(() => {\n    load().catch(console.error);\n  }, [load]);\n  return (\n    <>\n      <input\n        onChange={(event) => {\n          setTeam(event.target.value);\n        }}\n        value={team}\n      />\n      <button\n        onClick={() => {\n          load().catch(console.error);\n        }}\n        type=\"button\"\n      >\n        {tickets.length}\n      </button>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tickets.tsx",
+          "id": "numbered-loader",
+          "outcome": "accept",
+          "scenarioId": "shared-loader",
+          "title": "A loader that a button also starts counts its requests"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tickets.tsx",
+              "source": "\"use client\";\nimport { useCallback, useEffect, useState } from \"react\";\n\nimport { fetchTickets } from \"./tickets-client\";\n\nexport function Tickets() {\n  const [team, setTeam] = useState(\"sales\");\n  const [tickets, setTickets] = useState<readonly string[]>([]);\n  const load = useCallback(async () => {\n    setTickets(await fetchTickets(team));\n  }, [team]);\n  useEffect(() => {\n    load().catch(console.error);\n  }, [load]);\n  return (\n    <>\n      <input\n        onChange={(event) => {\n          setTeam(event.target.value);\n        }}\n        value={team}\n      />\n      <button\n        onClick={() => {\n          load().catch(console.error);\n        }}\n        type=\"button\"\n      >\n        {tickets.length}\n      </button>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tickets.tsx",
+          "id": "shared-loader",
+          "outcome": "reject",
+          "scenarioId": "shared-loader",
+          "title": "A loader that a button also starts stores every answer"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/search.tsx",
+              "source": "\"use client\";\nimport { useEffect, useState } from \"react\";\n\nimport { searchOrders } from \"./orders\";\n\nexport function Search() {\n  const [query, setQuery] = useState(\"\");\n  const [rows, setRows] = useState<readonly string[]>([]);\n  useEffect(() => {\n    const timer = setTimeout(async () => {\n      setRows(await searchOrders(query));\n    }, 200);\n    return () => {\n      clearTimeout(timer);\n    };\n  }, [query]);\n  return (\n    <>\n      <input\n        onChange={(event) => {\n          setQuery(event.target.value);\n        }}\n        value={query}\n      />\n      <p>{rows.join(\", \")}</p>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/search.tsx",
+          "id": "unguarded-search",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The rows of an older query can replace the newer ones"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-stale-search-params-in-timer": {
       "sourceSha256": "55f33b517017edced950005db3847c447f6bbaa5e4a9a7adbb330aa9ab6c498f",
       "examples": [
