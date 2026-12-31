@@ -263,12 +263,53 @@ def test_reports_hash_like_values_that_are_not_triggers(subtests: pytest.Subtest
             assert len(_messages(_owner() + _workload(pod))) == 1
 
 
+def test_accepts_one_hash_for_each_item(subtests: pytest.Subtests) -> None:
+    owner = _owner(body="data = { for k, v in local.files : k => v.body }")
+    files = "locals {\n files = { a = { body = var.text } }\n}\n"
+    for annotations, count in (
+        ('{ for k, v in local.files : "checksum/${k}" => sha256(v.body) }', 0),
+        ('{ c = join("-", [for k, v in local.files : md5(v.body)]) }', 0),
+        ('{ c = "${join("-", [for v in local.files : md5(v.body)])}" }', 0),
+        ('{ for k, v in local.files : "checksum/${k}" => sha256(k) }', 1),
+        ('{ for k, v in local.others : "checksum/${k}" => sha256(v.body) }', 1),
+    ):
+        with subtests.test(annotations=annotations):
+            assert len(_messages(owner + files + _workload(annotations=f"annotations = {annotations}"))) == count
+
+
+def test_accepts_a_hash_of_the_keys_when_the_content_is_the_keys() -> None:
+    names = 'join(",", keys(var.tenants))'
+    owner = _owner(body=f"data = {{ a = {names} }}")
+    assert _messages(owner + _workload(annotations=f"annotations = {{ c = sha256({names}) }}")) == []
+    assert _messages(owner + _workload(annotations="annotations = { c = sha256(jsonencode(var.tenants)) }")) == []
+    values = _owner(body="data = var.tenants")
+    assert len(_messages(values + _workload(annotations=f"annotations = {{ c = sha256({names}) }}"))) == 1
+
+
+def test_suggests_a_different_key_for_each_object() -> None:
+    first, second = (_VOLUME.replace("proxy", f"proxy[var.{name}]") for name in ("first", "second"))
+    messages = _messages(_owner(body="for_each = var.apps\n data = { a = each.value }") + _workload(first + second))
+    long = "kubernetes_config_map_v1." + "long_" * 15
+    pod = _VOLUME.replace("kubernetes_config_map_v1.proxy", f"{long}a")
+    pod += _VOLUME.replace("kubernetes_config_map_v1.proxy", f"{long}b")
+    owners = "".join(
+        _owner(name=f'"{end}"').replace('_v1" "proxy"', f'_v1" "{"long_" * 15}{end}"') for end in ("a", "b")
+    )
+    messages += _messages(owners + _workload(pod))
+    keys = {message.split('"checksum/', 1)[1].split('"', 1)[0] for message in messages}
+    assert len(keys) == len(messages) == 4
+
+
 def test_accepts_a_version_of_the_source() -> None:
     owner = _owner(body="data = { a = data.vault_secret.proxy.secret_data }")
     version = "annotations = { v = data.vault_secret.proxy.version }"
-    other = version.replace("proxy", "other")
     assert _messages(owner + _workload(annotations=version)) == []
-    assert len(_messages(owner + _workload(annotations=other))) == 1
+    assert len(_messages(owner + _workload(annotations=version.replace("proxy", "other")))) == 1
+    pod = "container {\n env {\n value = data.vault_secret.proxy.version\n }\n }\n" + _VOLUME
+    assert len(_messages(owner + _workload(pod))) == 1
+    keyed = owner.replace("proxy.secret_data", 'proxy["db"].secret_data')
+    assert _messages(keyed + _workload(annotations=version.replace("proxy", 'proxy["db"]'))) == []
+    assert len(_messages(keyed + _workload(annotations=version.replace("proxy", 'proxy["redis"]')))) == 1
 
 
 def test_suggests_code_that_works_when_the_instance_is_optional() -> None:

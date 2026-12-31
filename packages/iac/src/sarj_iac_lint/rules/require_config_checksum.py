@@ -1,5 +1,6 @@
 from dataclasses import dataclass, replace
 from functools import cached_property
+import hashlib
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -29,7 +30,7 @@ from sarj_iac_lint.terraform import TerraformSession
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Collection, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Attribute, Block
@@ -88,7 +89,7 @@ _CALLER_TRIGGER = re.compile(
     r"(?:annotation|checksum|digest|hash|md5|restart|(?<![A-Za-z])sha\d*(?![A-Za-z])|config\w*(?:revision|version))[\w.-]*"
 )
 _CALLER_CHECKSUM = re.compile(
-    r"(?<![\w.-])(?:var|each|module)\.[\w.-]*(?:checksum|config\w*(?:digest|hash|revision|sha|version))[\w.-]*"
+    r"(?<![\w.-])(?:var|each|module)\.[\w.-]*(?:checksum|config\w*(?:digest|hash|revision|version|_sha\d*(?![A-Za-z])))[\w.-]*"
 )
 _TRIGGERS = frozenset({"annotations", "labels", "replace_triggered_by"})
 _RELOADER = re.compile(r'reloader\.stakater\.com/[\w./-]+"?\s*[=:](?!\s*"?false)')
@@ -105,6 +106,8 @@ _LOOP_INDEX = re.compile(r"\[(?!(?:null|true|false)\])[A-Za-z_][\w-]*(?:\.(?:key
 _LOOP_SCOPES = ("[each.", "[var.", "[local.", "[module.", "[data.")
 _ANNOTATIONS_FIELD = "spec.template.metadata.annotations"
 _MAX_KEY = 63
+_KEY_DIGEST = 8
+_KEPT_KEY = _MAX_KEY - _KEY_DIGEST - 1
 _OLD_INDEX = re.compile(r"(?<=[\w\]-])\.(\d+)\b")
 
 
@@ -133,9 +136,16 @@ class _Workload:
     reads: tuple[_Read, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class _Loop:
+    value: str
+    collection: str
+
+
 @dataclass(frozen=True)
 class _Module:
     blocks: tuple[Block, ...]
+    keeps_keys: bool = False
 
     @cached_property
     def local_values(self) -> dict[str, str]:
@@ -156,11 +166,19 @@ class _Module:
         )
 
     @cached_property
+    def with_keys(self) -> _Module:
+        return replace(self, keeps_keys=True)
+
+    @cached_property
     def _texts(self) -> dict[str, str]:
         return {}
 
     @cached_property
     def _codes(self) -> dict[str, str]:
+        return {}
+
+    @cached_property
+    def _hashed(self) -> dict[int, dict[str, frozenset[str]]]:
         return {}
 
     def text(self, expression: str) -> str:
@@ -174,15 +192,18 @@ class _Module:
         return self._codes[expression]
 
     def parts(self, expression: str) -> tuple[str, ...]:
-        found = {"": _values_only(expression)}
+        found = {"": self._kept(expression)}
         waiting = [found[""]]
         while waiting:
             names: list[str] = _LOCAL.findall(_without_text(waiting.pop()))
             for name in names:
                 if name not in found:
-                    found[name] = _values_only(self.local_values.get(name, ""))
+                    found[name] = self._kept(self.local_values.get(name, ""))
                     waiting.append(found[name])
         return tuple(found.values())
+
+    def _kept(self, expression: str) -> str:
+        return expression if self.keeps_keys else _values_only(expression)
 
     def sources(self, block: Block, expression: str) -> frozenset[str]:
         code = self.code(expression)
@@ -193,15 +214,18 @@ class _Module:
             found = {f"{iterated}:{source}" if source.startswith("each.") else source for source in found}
             found |= {*_TRAVERSAL.findall(self.code(instances.value))}
         bound = {match[group] for match in _BOUND.finditer(code) for group in (1, 2)}
-        return frozenset(source for source in found if source.split(".", 1)[0] not in bound)
+        return _unbound(found, bound)
 
     def hashed(self, block: Block, expression: str) -> frozenset[str]:
-        return frozenset(
-            source
-            for part in self.parts(expression)
-            for call in _hash_calls(part)
-            for source in self.sources(block, call)
-        )
+        known = self._hashed.setdefault(id(block), {})
+        if expression not in known:
+            found: set[str] = set()
+            for part in self.parts(expression):
+                loops = tuple(_loops(part))
+                sources = {source for value in _hashed_values(part, loops) for source in self.sources(block, value)}
+                found |= _unbound(sources, {loop.value for loop in loops})
+            known[expression] = frozenset(found)
+        return known[expression]
 
 
 def _example(annotations: str) -> str:
@@ -248,12 +272,12 @@ class RequireConfigChecksum(Rule):
                 "an object literal down to its Pod template. The ConfigMap or Secret must be a typed resource with content in "
                 "the same module, named through its metadata[0].name or by a string that one object of that kind and namespace "
                 "declares. ExternalSecrets, YAML files, jsonencode() manifests, Helm values and a name that is itself a local, "
-                "variable or for_each value are not compared."
+                "variable or for_each value are not compared, and neither is an index that contains another index."
             ),
             (
                 "Every content field needs a trigger in the Pod template: the field itself, a hash of a value or file that "
                 "the content also uses, a version or hash attribute of the resource or data source it comes from, or all of its values "
-                "unchanged. A hash that covers only part of the content is accepted. replace_triggered_by and "
+                "unchanged. A hash or version that covers only part of the content is accepted. replace_triggered_by and "
                 "kubernetes_annotations, terraform_data or null_resource blocks count in the same way, wherever they apply."
             ),
             (
@@ -318,9 +342,10 @@ class RequireConfigChecksum(Rule):
 
 def _message(workload: _Workload, read: _Owned) -> str:
     label = "secret" if read.owner.labels[0] in _SECRETS else "config-map"
-    literal = _SINGLE_KEY.fullmatch(read.index) is not None and read.index != "[0]"
-    suffix = "-" + re.sub(r"[^\w.-]+", "", read.index) if literal else ""
-    key = f"{label}-{read.owner.labels[1]}{suffix}"[:_MAX_KEY].rstrip("_.-")
+    suffix = re.sub(r"[^\w.-]+", "", read.index) if read.index != "[0]" else ""
+    key = f"{label}-{read.owner.labels[1]}-{suffix}".rstrip("_.-")
+    if len(key) > _MAX_KEY:
+        key = f"{key[:_KEPT_KEY]}-{hashlib.sha256(key.encode()).hexdigest()[:_KEY_DIGEST]}"
     contents = _contents(read.owner)
     advice = [
         f"; also set {content.name}_revision on it and raise it with each edit"
@@ -534,7 +559,7 @@ def _restarts_anyway(workload: _Workload, module: _Module) -> bool:
     return any(
         _ALWAYS_NEW.search(code := module.code(attribute.value)) is not None
         or _CALLER_CHECKSUM.search(code) is not None
-        or (attribute.name in _TRIGGERS and _follows_helper(code))
+        or (attribute.name in {*_TRIGGERS, "metadata"} and _follows_helper(code))
         or (attribute.name in {"annotations", "metadata"} and "{" not in code and code != "null")
         for attribute in (*workload.template, *_replacements(workload.block))
     )
@@ -553,22 +578,52 @@ def _replacements(block: Block) -> tuple[Attribute, ...]:
 
 def _follows(workload: _Workload, read: _Owned, content: Attribute, module: _Module) -> bool:
     revision = _revision(read.owner, content)
-    sources = module.sources(read.owner, content.value)
-    if revision is not None:
-        sources |= module.sources(read.owner, revision.value)
-    origins = {re.escape(match[0]) for source in sources if (match := _ORIGIN.match(source)) is not None}
-    plain = [_plain_values(content), () if revision in {None, content} else _plain_values(revision)]
+    written = (content,) if revision is None or revision is content else (content, revision)
     attributes = (*workload.template, *_replacements(workload.block), *module.restarters)
-    return any(
-        _reads_content(text := module.text(attribute.value), read, content, versioned=revision is not None)
-        or _overlap(sources, module.hashed(workload.block, attribute.value))
-        or any(re.search(rf"(?<![\w.-]){origin}(?:\[[^\[\]]*\])?\.{_VERSION_FIELD}", text) for origin in origins)
-        for attribute in attributes
-    ) or any(
-        values
-        and all(any(_contains(module.text(attribute.value), value) for attribute in attributes) for value in values)
-        for values in plain
+    return (
+        any(
+            _reads_content(module.text(attribute.value), read, content, versioned=revision is not None)
+            for attribute in attributes
+        )
+        or _hashes_a_source(workload, read, written, module)
+        or any(_repeats(attributes, _plain_values(attribute), module) for attribute in written)
     )
+
+
+def _hashes_a_source(workload: _Workload, read: _Owned, written: Sequence[Attribute], module: _Module) -> bool:
+    values = _sources(read.owner, written, module)
+    everything = _sources(read.owner, written, module.with_keys)
+    pod = (*workload.template, *_replacements(workload.block))
+    versions = _versions(everything)
+    return any(
+        _overlap(everything, module.hashed(workload.block, attribute.value))
+        or _overlap(everything - values, module.with_keys.hashed(workload.block, attribute.value))
+        for attribute in (*pod, *module.restarters)
+    ) or any(
+        versions.search(module.code(attribute.value)) is not None
+        for attribute in (*(attribute for attribute in pod if attribute.name in _TRIGGERS), *module.restarters)
+    )
+
+
+def _sources(owner: Block, written: Sequence[Attribute], module: _Module) -> frozenset[str]:
+    return frozenset(source for attribute in written for source in module.sources(owner, attribute.value))
+
+
+def _repeats(attributes: Sequence[Attribute], values: Sequence[str], module: _Module) -> bool:
+    return bool(values) and all(
+        any(_contains(module.text(attribute.value), value) for attribute in attributes) for value in values
+    )
+
+
+def _versions(sources: frozenset[str]) -> re.Pattern[str]:
+    origins: set[str] = set()
+    for source in sources:
+        if (match := _ORIGIN.match(source)) is None:
+            continue
+        origins.add(re.escape(match[0]) + (r"(?:\.[\w-]+|\[[^\[\]]*\])?" if source == match[0] else ""))
+        fields = source[match.end() :].split(".")[1:]
+        origins |= {re.escape(".".join((match[0], *fields[:count]))) for count in range(1, len(fields))}
+    return re.compile(rf"(?<![\w.-])(?:{'|'.join(sorted(origins)) or '(?!)'})\.{_VERSION_FIELD}")
 
 
 def _reads_content(text: str, read: _Owned, content: Attribute, *, versioned: bool) -> bool:
@@ -586,9 +641,7 @@ def _reads_content(text: str, read: _Owned, content: Attribute, *, versioned: bo
     return False
 
 
-def _plain_values(attribute: Attribute | None) -> tuple[str, ...]:
-    if attribute is None:
-        return ()
+def _plain_values(attribute: Attribute) -> tuple[str, ...]:
     parts = tokens(attribute.value)
     members = object_members(parts) if parts[:1] == ("{",) else None
     values = [_closing_heredocs(value) for value in members.values()] if members else [attribute.value]
@@ -602,6 +655,29 @@ def _contains(text: str, value: str) -> bool:
 
 def _overlap(left: frozenset[str], right: frozenset[str]) -> bool:
     return any(a == b or a.startswith(f"{b}.") or b.startswith(f"{a}.") for a in left for b in right)
+
+
+def _unbound(sources: Collection[str], names: Collection[str]) -> frozenset[str]:
+    return frozenset(source for source in sources if source.split(".", 1)[0] not in names)
+
+
+def _loops(expression: str) -> Iterator[_Loop]:
+    for part in (expression, *template_expressions(expression)):
+        parts = tokens(part)
+        for index, word in enumerate(parts):
+            if word != "for" or "in" not in parts[index : index + 5]:
+                continue
+            start = parts.index("in", index) + 1
+            yield _Loop(parts[start - 2], _closing_heredocs(parts[start : _end(parts, start, ":")]))
+
+
+def _hashed_values(expression: str, loops: Sequence[_Loop]) -> Iterator[str]:
+    for call in _hash_calls(expression):
+        yield call
+        code = _without_text(call)
+        for loop in loops:
+            if re.search(rf"(?<![\w.-]){re.escape(loop.value)}(?![\w-])", code) is not None:
+                yield loop.collection
 
 
 def _hash_calls(expression: str) -> Iterator[str]:
@@ -672,7 +748,7 @@ def _code_tokens(expression: str) -> str:
 
 
 def _compact(parts: Sequence[str]) -> str:
-    return _OLD_INDEX.sub(r"[\1]", re.sub(r"\s*([.\[\](])\s*", r"\1", " ".join(parts)))
+    return _OLD_INDEX.sub(r"[\1]", re.sub(r"(?:(?<!\s)\s+)?([.\[\](])\s*", r"\1", " ".join(parts)))
 
 
 def _is_resource(block: Block) -> bool:
