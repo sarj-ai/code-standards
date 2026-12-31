@@ -25879,7 +25879,7 @@
       "optionsSchemaSource": null
     },
     "python:no-copied-route-guard": {
-      "sourceSha256": "a26a1f110f22ce4ab62ff04cf4e55fbf4f3b745af0af176fc4fa72ee4f07e3fb",
+      "sourceSha256": "032e4048176ebf505f53e43525c024222a8c905797f43cb5996193ad445715a3",
       "examples": [
         {
           "expectedCount": 1,
@@ -25950,6 +25950,60 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One function makes the check for each router"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/access.py",
+              "source": "from collections.abc import Callable\n\nfrom fastapi import HTTPException, Request\n\n\nclass Staff: ...\n\n\nclass Customer: ...\n\n\ndef caller_of(request: Request) -> Staff | Customer: ...\n\n\ndef require_staff(*, detail: str) -> Callable[[Request], Staff]:\n    def dependency(request: Request) -> Staff:\n        caller = caller_of(request)\n        if not isinstance(caller, Staff):\n            raise HTTPException(403, detail)\n        return caller\n\n    return dependency\n"
+            },
+            {
+              "path": "app/routers/__init__.py",
+              "source": "\"\"\"Routers.\"\"\"\n"
+            },
+            {
+              "path": "app/routers/refunds.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends\n\nfrom app.access import Staff, require_staff\n\n\nrouter = APIRouter()\nrefunding_staff = require_staff(detail=\"Only staff can refund\")\n\n\n@router.post(\"/refunds\")\ndef refund(caller: Annotated[Staff, Depends(refunding_staff)]) -> None:\n    pay_back(caller)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routers/refunds.py",
+          "id": "used-dependency",
+          "outcome": "accept",
+          "scenarioId": "existing-dependency",
+          "title": "The route uses the dependency that the shared function builds"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/access.py",
+              "source": "from collections.abc import Callable\n\nfrom fastapi import HTTPException, Request\n\n\nclass Staff: ...\n\n\nclass Customer: ...\n\n\ndef caller_of(request: Request) -> Staff | Customer: ...\n\n\ndef require_staff(*, detail: str) -> Callable[[Request], Staff]:\n    def dependency(request: Request) -> Staff:\n        caller = caller_of(request)\n        if not isinstance(caller, Staff):\n            raise HTTPException(403, detail)\n        return caller\n\n    return dependency\n"
+            },
+            {
+              "path": "app/routers/__init__.py",
+              "source": "\"\"\"Routers.\"\"\"\n"
+            },
+            {
+              "path": "app/routers/refunds.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends, HTTPException\n\nfrom app.access import Customer, Staff, caller_of\n\n\nrouter = APIRouter()\n\n\n@router.post(\"/refunds\")\ndef refund(caller: Annotated[Staff | Customer, Depends(caller_of)]) -> None:\n    if not isinstance(caller, Staff):\n        raise HTTPException(403, \"Only staff can refund\")\n    pay_back(caller)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routers/refunds.py",
+          "id": "written-out-dependency",
+          "outcome": "reject",
+          "scenarioId": "existing-dependency",
+          "title": "The route writes out the check that a shared function builds"
         }
       ],
       "optionsSchemaSource": null
