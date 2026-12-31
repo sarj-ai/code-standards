@@ -36778,7 +36778,7 @@
       "optionsSchemaSource": null
     },
     "python:no-upsert-conflict-key-assignment": {
-      "sourceSha256": "1cbf642bf6df4a2391fc7690b16137c1e7c033801f629fec409ef14aea7767eb",
+      "sourceSha256": "7a875d13266ab76c6504c9b7ecb3bfd18a6aec2ea462731682e1a73497aea54d",
       "examples": [
         {
           "expectedCount": 0,

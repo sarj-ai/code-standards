@@ -60,6 +60,11 @@ _KEPT = {
         "INSERT INTO tag (name) SELECT name FROM draft ON CONFLICT (name) DO UPDATE "
         "SET name = (SELECT draft.name FROM draft LIMIT 1)"
     ),
+    "key filled in at run time": "INSERT INTO tag (a) VALUES (%s) ON CONFLICT ({key}) DO UPDATE SET {column} = EXCLUDED.{column}",
+    "part of the key filled in at run time": (
+        "INSERT INTO tag (a) VALUES (%s) ON CONFLICT (a_{x}) DO UPDATE SET a_{y} = EXCLUDED.a_{y}"
+    ),
+    "value from a table filled in at run time": _INSERT + "ON CONFLICT (name) DO UPDATE SET name = {other}.name",
     "not SQL": "On conflict (name) do update the page, set name = excluded.name",
 }
 
@@ -74,6 +79,7 @@ def test_keeps_assignments_that_change_a_value_or_not_the_lock(subtests: pytest.
     for name, query in _KEPT.items():
         with subtests.test(name):
             assert _columns(query) == []
+            assert _columns(query, prefix="t") == []
 
 
 def test_reads_template_strings_with_composed_columns() -> None:
@@ -87,3 +93,11 @@ def test_checks_only_production_modules_with_a_postgres_driver() -> None:
 
     assert _columns(query, driver="sqlite3") == []
     assert _columns(query, path=Path("tests/test_tag_store.py")) == []
+
+
+def test_accepts_a_suppression_after_a_multi_line_query() -> None:
+    query, _ = _REPORTED["excluded value"]
+    source = f"import psycopg\n\nQUERY = '''\n{query}\n'''"
+
+    assert len(NoUpsertConflictKeyAssignment().check(_STORE, source)) == 1
+    assert NoUpsertConflictKeyAssignment().check(_STORE, f"{source}  # sarj-noqa: SARJ846 -- citext spelling") == []

@@ -79,12 +79,13 @@ class NoUpsertConflictKeyAssignment(Rule):
             (
                 "Checks each string literal, f-string and template string that parses as PostgreSQL in modules that "
                 "import psycopg, psycopg2, psycopg_pool or asyncpg, outside tests. SQL built from parts stays silent "
-                "unless one part is a complete statement."
+                "unless one part is a complete statement, and so does a key, column or table name filled in at run time."
             ),
             (
                 "Reports only a listed conflict column that is set to the same column of `EXCLUDED` or of the target. "
                 "`ON CONSTRAINT`, a partial index (`ON CONFLICT (...) WHERE`) and an expression such as "
-                "`LOWER(email)` stay silent: the last two do not raise the lock."
+                "`LOWER(email)` stay silent: the last two raise the lock only when another unique index has the column. "
+                "Foreign keys are not known: where no table references the row, the assignment is only redundant."
             ),
             (
                 "A type or collation where different values are equal, such as `citext`, makes the assignment store "
@@ -128,13 +129,16 @@ class NoUpsertConflictKeyAssignment(Rule):
                 node.col_offset + 1,
                 self.code,
                 f"`SET {column}` assigns the conflict key the value it already has, which makes this upsert block "
-                "inserts of rows that reference the row; drop it, or assign a column outside every unique index to "
+                "inserts of any rows that reference the row; drop it, or assign a column outside every unique index to "
                 "itself.",
                 severity=Severity.WARNING,
             )
             for node in string_expressions(context)
             for column in _reassigned_keys(node)
-            if not context.suppressions.is_suppressed(node.lineno, self.code)
+            if not any(
+                context.suppressions.is_suppressed(line, self.code)
+                for line in {node.lineno, node.end_lineno or node.lineno}
+            )
         ]
 
 
@@ -163,6 +167,8 @@ def _reassigned(insert: exp.Expr) -> Iterator[str]:
     keys = frozenset(_plain_column(key) for key in sql_children(conflict, "conflict_keys"))
     if None in keys:
         return
+    keys = frozenset(key for key in keys if key is not None and SQL_HOLE not in key)
+    owners = frozenset(name for name in ("excluded", table.alias_or_name.lower()) if SQL_HOLE not in name)
     for assignment in sql_children(conflict, "expressions"):
         target, value = sql_child(assignment, "this"), sql_child(assignment, "expression")
         if (
@@ -170,7 +176,7 @@ def _reassigned(insert: exp.Expr) -> Iterator[str]:
             and isinstance(value, exp.Column)
             and (name := _folded(target)) in keys
             and name == _folded(value)
-            and value.table.lower() in {"excluded", table.alias_or_name.lower()}
+            and value.table.lower() in owners
         ):
             yield target.name
 
