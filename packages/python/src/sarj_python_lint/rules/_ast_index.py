@@ -154,6 +154,7 @@ class SharedModule:
         self.tree = tree
         self._index: NodeIndex | None = None
         self.binding_inventory: BindingInventory | None = None
+        self.dynamic_namespace: bool | None = None
 
     @property
     def index(self) -> NodeIndex:

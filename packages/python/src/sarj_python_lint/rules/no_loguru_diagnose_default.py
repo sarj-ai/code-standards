@@ -30,7 +30,7 @@ _PATHS: Final = frozenset({"pathlib.Path", "pathlib.PurePath"})
 @final
 class NoLoguruDiagnoseDefault(Rule):
     id = "no-loguru-diagnose-default"
-    code = "SARJ846"
+    code = "SARJ847"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.WARNING,
         summary="A Loguru sink prints the value of every variable in a traceback unless diagnose is False.",

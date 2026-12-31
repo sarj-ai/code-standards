@@ -293,6 +293,7 @@
       "no-unused-suppression",
       "no-unused-underscored-keyword-parameter",
       "no-unused-value-marker",
+      "no-upsert-conflict-key-assignment",
       "no-vague-suppression-description",
       "no-validation-error-text-in-log",
       "no-value-error-forwarder",
@@ -959,6 +960,7 @@
       "no-tsconfig-strictness-relaxation",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
+      "pytest-strict-mode",
       "repeated-instruction-text",
       "require-download-checksum",
       "slack-event-text-in-mrkdwn",
@@ -1417,7 +1419,8 @@
       "SARJ843",
       "SARJ844",
       "SARJ845",
-      "SARJ846"
+      "SARJ846",
+      "SARJ847"
     ],
     "sql": [
       "SARJ101",
@@ -1591,7 +1594,8 @@
       "SARJ338",
       "SARJ339",
       "SARJ340",
-      "SARJ342"
+      "SARJ342",
+      "SARJ344"
     ]
   },
   "retired": [

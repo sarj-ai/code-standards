@@ -43,6 +43,7 @@ from sarj_python_lint.rules import (
 from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._ast_index import object_list, walk
 from sarj_python_lint.rules._ast_names import dotted_name, root_name
+from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
 from sarj_python_lint.rules._comments import has_legal_notice
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
@@ -112,6 +113,7 @@ _REPEATED_TEST: Final = re.compile(r"\b(?:autouse|pytestmark|pytest_generate_tes
 _BUILTIN_CLASSES: Final = frozenset(
     {"str", "bytes", "bytearray", "int", "float", "complex", "bool", "dict", "list", "set", "tuple", "frozenset"}
 )
+_OPEN_CLASSES: Final = frozenset({"str", "bytes", "int", "float", "object"})
 _DISPATCH_TRADES: Final = frozenset({"SARJ032", "SARJ592"})
 _SEPARATOR = re.compile(r"[-=#*~_+.\s─-╿]{4,}\Z")
 _SIMPLE_VALIDATION_PATTERN = re.compile(r"\^\[[A-Za-z0-9 -]+\](?:[+*?]|\{[0-9]+(?:,[0-9]*)?\})?\$\Z")
@@ -1031,9 +1033,37 @@ def _may_cover_every_value(context: PythonFileContext, root: ast.If, values: Seq
         enum = closed_enum_class(owner, DeclaredContracts(context))
         if enum is None or enum.members <= {value.attr for value in values if isinstance(value, ast.Attribute)}:
             return True
-    subject = _tested_name(root.test)
-    declared = declared_literal_values(context, subject) if subject is not None else None
-    return declared is not None and declared <= {value.value for value in values if isinstance(value, ast.Constant)}
+    if (subject := _tested_name(root.test)) is None:
+        return True
+    if (declared := declared_literal_values(context, subject)) is None:
+        return not owners and not _accepts_other_values(context, root, subject.id)
+    return declared <= {value.value for value in values if isinstance(value, ast.Constant)}
+
+
+def _accepts_other_values(context: PythonFileContext, root: ast.If, name: str) -> bool:
+    owner = context.parents.get(root)
+    while owner is not None:
+        if isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
+            bindings = [node for node in walk(owner) if name in binding_names(node)]
+            if bindings:
+                return len(bindings) == 1 and isinstance(bindings[0], ast.arg) and _is_open(context, bindings[0])
+        owner = context.parents.get(owner)
+    return False
+
+
+def _is_open(context: PythonFileContext, parameter: ast.arg) -> bool:
+    if parameter.annotation is None:
+        return True
+    annotation = context.annotation_semantics.parse(parameter.annotation)
+    return annotation is not None and any(
+        context.imports.resolved_qualified_name(member) == "typing.Any"
+        or (
+            isinstance(member, ast.Name)
+            and member.id in _OPEN_CLASSES
+            and context.imports.builtin_is_unshadowed(member.id)
+        )
+        for member in bit_or_members(annotation)
+    )
 
 
 def _covers_every_type(context: PythonFileContext, root: ast.If, kinds: Sequence[ast.expr]) -> bool:
@@ -1898,7 +1928,7 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ812": _native_fix,
     "SARJ814": _native_fix,
     "SARJ819": _native_fix,
-    "SARJ846": _native_fix,
+    "SARJ847": _native_fix,
 }
 
 

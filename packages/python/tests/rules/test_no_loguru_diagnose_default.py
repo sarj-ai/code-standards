@@ -47,7 +47,7 @@ def test_a_sink_that_prints_exceptions_needs_an_explicit_diagnose(call: str) -> 
         "logger.add(sys.stdout, format=make_format)",
         "names.add(sys.stdout)",
         "logger.bind(sink=sys.stdout)",
-        "logger.add(sys.stdout)  # sarj-noqa: SARJ846 -- local tool",
+        "logger.add(sys.stdout)  # sarj-noqa: SARJ847 -- local tool",
     ],
 )
 def test_a_sink_that_may_leave_the_values_out_is_accepted(call: str) -> None:

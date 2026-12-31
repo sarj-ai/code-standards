@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Final, NamedTuple, final
 from sarj_rule_contracts import TextEdit
 
 from sarj_python_lint._type_baseline import has_accepted_type_errors
+from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._comments import owned_statement_lists
 from sarj_python_lint.rules.prefer_match_type_dispatch import body_terminates
 
@@ -19,6 +21,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
+_ASSERT_NEVER: Final = frozenset({"typing.assert_never", "typing_extensions.assert_never"})
 _STEP: Final = 4
 _MIN_BRANCHES: Final = 2
 _MODERN: Final = (3, 10)
@@ -100,10 +103,27 @@ class MatchFixes:
         if len(ladder.branches) < _MIN_BRANCHES or not self._modern or (cases := self._cases(ladder, arm)) is None:
             return []
         end = self._last_line(ladder)
-        movable = self._movable(ladder, cases.headers, range(root.lineno, end + 1))
-        if not movable or exhausts(cases.covered) or has_accepted_type_errors(self._context.path):
+        if (
+            not self._movable(ladder, cases.headers, range(root.lineno, end + 1))
+            or self._asserts_never(ladder)
+            or exhausts(cases.covered)
+            or has_accepted_type_errors(self._context.path)
+        ):
             return []
         return [self._edit(ladder, cases, end)]
+
+    def _asserts_never(self, ladder: _Ladder) -> bool:
+        width = 1 if ladder.root.orelse else len(ladder.branches)
+        rest = ladder.fallback or _following(self._context.parents.get(ladder.root), ladder.root)[width : width + 1]
+        return any(
+            isinstance(node, ast.Call)
+            and (
+                terminal_name(node.func) == "assert_never"
+                or self._context.imports.resolved_qualified_name(node.func) in _ASSERT_NEVER
+            )
+            for statement in rest
+            for node in walk(statement)
+        )
 
     def _cases(self, ladder: _Ladder, arm: Callable[[ast.expr], Arm | None]) -> _Cases | None:
         subjects: set[str] = set()
