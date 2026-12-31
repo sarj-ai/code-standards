@@ -26159,7 +26159,7 @@
       "optionsSchemaSource": null
     },
     "python:no-copied-time-condition": {
-      "sourceSha256": "f2ac5ac817ba6cc78955574f59edfec908d92385b5f3b19c0aa49a9628a1d402",
+      "sourceSha256": "42d78728ce7d11c4169a0d107d71d72a9ed6014017e9602ba4f850e1ad11d144",
       "examples": [
         {
           "expectedCount": 1,

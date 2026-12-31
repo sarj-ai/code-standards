@@ -238,8 +238,10 @@ class NoCopiedTimeCondition(Rule):
                 "value from the row, so `SET name = %(name)s WHERE id = %(id)s` and a new `updated_at` stay silent. An "
                 "update also stays silent when it has no `WHERE`, or when its `SET` or `WHERE` holds a subquery, "
                 "inserted SQL, another positional value, another use of a second table or a column that could belong to "
-                "two tables. What it returns and which rows a second table picks are not compared, a `DELETE` is not "
-                "compared at all, and two queries with the same text are left to SARJ024."
+                "two tables, or when it writes one field of a composite column. Columns written together, as in "
+                "`SET (state, note) = (...)`, are the same only in the same order. What it returns and which rows a "
+                "second table picks are not compared, a `DELETE` is not compared at all, and two queries with the same "
+                "text are left to SARJ024."
             ),
             (
                 "Two conditions are the same when their parsed SQL is equal after each column is resolved to its "
@@ -500,10 +502,15 @@ def _comparable_change(update: exp.Update) -> str | None:
     change: list[str] = []
     for assignment in sql_children(update, "expressions"):
         written, value = sql_child(assignment, "this"), sql_child(assignment, "expression")
-        if written is None or value is None or not _uses_only_its_row(value, row, alone=alone):
+        if (
+            written is None
+            or value is None
+            or not _uses_only_its_row(written, row, alone=True)
+            or not _uses_only_its_row(value, row, alone=alone)
+        ):
             return None
         decisions += _decisions_of_value(value)
-        change.append(f"{written.name.lower()} := {_without_table_names(value)}")
+        change.append(f"{_without_table_names(written)} := {_without_table_names(value)}")
     for condition in _and_parts(sql_child(where, "this")):
         if (key := _key_given_from_outside(condition, row, alone=alone)) is not None:
             change.append(f"{key} is given")
