@@ -780,6 +780,7 @@
       "no-sleep-in-test-body",
       "no-space-between-utilities",
       "no-spy-outliving-test",
+      "no-stale-effect-answer",
       "no-stale-search-params-in-timer",
       "no-state-update-before-transition-await",
       "no-static-file-parser-import",
