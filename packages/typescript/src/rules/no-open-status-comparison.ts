@@ -33,9 +33,6 @@ const ASHBY_APPLICATION_METHODS: ReadonlyMap<string, readonly string[]> = new Ma
   ["ApplicationArchiveState", ["getApplicationArchiveState"]],
 ]);
 
-/** An alternate of these types can pass the unchecked value on. */
-const COMPARABLE: ReadonlySet<Node["type"]> = new Set(["Identifier", "MemberExpression"]);
-
 interface Candidate {
   readonly comparison: Node;
   readonly operand: Identifier | ESTree.MemberExpression;
@@ -51,7 +48,14 @@ function comparisonOperand(node: Node): Node {
 function parsesLiteral(comparison: ESTree.BinaryExpression, value: string): boolean {
   const choice = parentOf(comparison);
   return comparison.operator === "===" && choice?.type === "ConditionalExpression" && choice.test === comparison &&
-    staticString(choice.consequent) === value && !COMPARABLE.has(comparisonOperand(choice.alternate).type);
+    staticString(choice.consequent) === value && constantChoice(choice.alternate);
+}
+
+/** Any other expression can pass the unchecked value on. */
+function constantChoice(input: Node): boolean {
+  const node = unwrapExpression(input);
+  if (node.type === "ConditionalExpression") return constantChoice(node.consequent) && constantChoice(node.alternate);
+  return node.type === "Literal" || staticString(node) !== null || (node.type === "Identifier" && node.name === "undefined");
 }
 
 function comparisonsToReport(

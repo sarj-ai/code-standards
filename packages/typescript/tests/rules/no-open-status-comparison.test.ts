@@ -26,6 +26,7 @@ ruleTester({ cwd: FIXTURES }).run(
         code: `
         declare const row: { status: string; kind: string };
         const status = row.status === "expired" ? "expired" : "active";
+        const known = row.status === "live" ? "live" : undefined;
         const kind = "audio" === row.kind ? "audio" : row.kind === "video" ? "video" : null;
       `,
       },
@@ -153,6 +154,11 @@ ruleTester({ cwd: FIXTURES }).run(
         'row.status !== "done" ? "done" : "open"',
         'row.status === "done" ? "done" : row.status',
         'row.status === "done" ? "done" : other',
+        'row.status === "done" ? "done" : (row.status as "open")',
+        'row.status === "done" ? "done" : String(row.status)',
+        'row.status === "done" ? "done" : `${row.status}`',
+        'row.status === "done" ? "done" : flag ? row.status : "open"',
+        'flag ? "done" : row.status === "done"',
         'flag ? row.status === "done" : "done"',
         'row.status === "done" || flag ? "done" : "open"',
       ].map((expression) => ({

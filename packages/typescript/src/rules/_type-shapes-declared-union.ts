@@ -8,6 +8,8 @@ import { objectContract } from "./_discriminated-union-returns.js";
 type RecordFields = ReadonlyMap<string, ESTree.TSPropertySignature>;
 type Tag = string | number | boolean;
 
+interface TagGroup { readonly tags: ReadonlySet<Tag>; readonly members: readonly RecordFields[]; }
+
 const GEMINI_PART_FIELDS = ["inlineData", "fileData", "functionCall", "functionResponse"] as const;
 
 /** A known set of separately shaped data variants needs a shared required tag. */
@@ -20,19 +22,50 @@ export function typeShapesDeclaredUnion(node: ESTree.TSTypeAliasDeclaration, sou
       [...fields.values()].some(field => field.typeAnnotation?.typeAnnotation.type === "TSFunctionType")) return false;
     variants.push(fields);
   }
-  return variants.every(variant => hasPayload(variant, variants)) && !geminiPart(variants) &&
-    variants.some((left, index) => variants.slice(index + 1).some(right => !separable(left, right)));
+  const [first] = variants;
+  return first !== undefined && variants.every(variant => hasPayload(variant, variants)) &&
+    ![...first.keys()].some(key => disjointTag(variants, key)) && !narrowsInSteps(variants) && !geminiPart(variants);
+}
+
+/** Some tag splits the variants into groups, and another tag may split each group: `ok` first, then `channel`. */
+function narrowsInSteps(variants: readonly RecordFields[]): boolean {
+  const [first] = variants;
+  if (first === undefined || variants.length === 1) return true;
+  for (const key of first.keys()) {
+    const groups = groupsByTag(variants, key);
+    // Any split will do: a part of variants that narrow in steps does so too.
+    if (groups !== undefined && groups.length > 1) return groups.every(narrowsInSteps);
+  }
+  return false;
+}
+
+function groupsByTag(variants: readonly RecordFields[], key: string): (readonly RecordFields[])[] | undefined {
+  let groups: TagGroup[] = [];
+  for (const variant of variants) {
+    const field = variant.get(key);
+    const tags = field === undefined || field.optional ? undefined : literalTags(field.typeAnnotation?.typeAnnotation);
+    if (tags === undefined) return undefined;
+    const joined = groups.filter(group => !group.tags.isDisjointFrom(tags));
+    groups = [...groups.filter(group => group.tags.isDisjointFrom(tags)), {
+      tags: new Set([...tags, ...joined.flatMap(group => [...group.tags])]),
+      members: [...joined.flatMap(group => group.members), variant],
+    }];
+  }
+  return groups.map(group => group.members);
 }
 
 /** Google's API defines the `Part` of a Gemini request, so its owner here can't add a tag. */
 function geminiPart(variants: readonly RecordFields[]): boolean {
-  return variants.some(variant => variant.get("text")?.typeAnnotation?.typeAnnotation.type === "TSStringKeyword") &&
-    variants.some(variant => GEMINI_PART_FIELDS.some(field => variant.has(field)));
+  return variants.some(plainText) && variants.some(geminiField) &&
+    variants.every(variant => plainText(variant) || geminiField(variant));
 }
 
-/** Variants may be told apart in steps, such as `ok` first and then `channel`. */
-function separable(left: RecordFields, right: RecordFields): boolean {
-  return [...left.keys()].some(key => disjointTag([left, right], key));
+function plainText(variant: RecordFields): boolean {
+  return variant.get("text")?.typeAnnotation?.typeAnnotation.type === "TSStringKeyword";
+}
+
+function geminiField(variant: RecordFields): boolean {
+  return GEMINI_PART_FIELDS.some(field => variant.has(field));
 }
 
 function variantFields(type: ESTree.TSType, source: SourceCode): RecordFields | undefined {
