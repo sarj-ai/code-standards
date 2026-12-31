@@ -56,3 +56,12 @@ def test_exact_reasoned_suppression_preserves_a_deliberate_interface_boundary(tm
         "# sarj-noqa: SARJ224 -- Preserve the signed external module source layout.\n"
     )
     assert main(["check", "--rule", CanonicalTerraformDeclarations.id, str(path)]) == 0
+
+
+@pytest.mark.parametrize(
+    ("directory", "expected"), [("example", 0), ("Example", 0), ("examples", 0), ("example-service", 1)]
+)
+def test_example_directories_are_excluded(directory: str, expected: int, tmp_path: Path) -> None:
+    source = 'variable "region" { type = string }\n'
+    findings = CanonicalTerraformDeclarations().check(tmp_path / directory / "main.tf", source)
+    assert len(findings) == expected
