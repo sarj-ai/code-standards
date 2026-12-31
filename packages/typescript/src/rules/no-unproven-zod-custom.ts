@@ -25,6 +25,8 @@ import { inlineCustom, primitiveLiteral } from "./no-invalid-zod-custom-parse.js
 
 const NAME = "no-unproven-zod-custom";
 const MAX_TYPES = 2000;
+/** A longer chain of types is left alone: a generic type that keeps growing could overflow the stack before it meets `MAX_TYPES`. */
+const MAX_DEPTH = 200;
 const MAX_NAMED_FIELDS = 2;
 const MAX_HELPERS = 3;
 
@@ -48,6 +50,12 @@ interface Shape {
   claims: boolean;
   /** A brand or template literal, which a sound check may prove without TypeScript seeing it. */
   refined: boolean;
+}
+
+/** One comparison of two types: the pairs it has met, and how deep it is. */
+interface Walk {
+  readonly pairs: Map<string, boolean>;
+  readonly depth: number;
 }
 
 interface Finding {
@@ -246,44 +254,44 @@ function acceptedTypes({ native, cache }: Env, schema: Node): readonly Type[] | 
 }
 
 /** Whether every claim of `target` follows from `source`. Unlike assignability, `any` and a field that `source` leaves out prove nothing. */
-function proves(env: Env, source: Type, target: Type, seen = new Map<string, boolean>()): boolean {
+function proves(env: Env, source: Type, target: Type, { pairs, depth }: Walk = { pairs: new Map(), depth: 0 }): boolean {
   const { native } = env;
   const { Any, Unknown, NonPrimitive } = native.sync.TypeFlags;
   if ((target.flags & Unknown) !== 0 || source.id === target.id) return true;
   if ((source.flags & (Any | NonPrimitive)) !== 0) return false;
   const key = `${String(source.id)}:${String(target.id)}`;
-  const known = seen.get(key) ?? (seen.size > MAX_TYPES ? true : undefined);
+  const known = pairs.get(key) ?? (pairs.size > MAX_TYPES || depth > MAX_DEPTH ? true : undefined);
   if (known !== undefined) return known;
   // A recursive type meets its own pair again, which holds unless something else fails.
-  seen.set(key, true);
-  const result = provesParts(env, source, target, seen);
-  seen.set(key, result);
+  pairs.set(key, true);
+  const result = provesParts(env, source, target, { pairs, depth: depth + 1 });
+  pairs.set(key, result);
   return result;
 }
 
-function provesParts(env: Env, source: Type, target: Type, seen: Map<string, boolean>): boolean {
+function provesParts(env: Env, source: Type, target: Type, walk: Walk): boolean {
   const { native, cache } = env;
   const { Object: ObjectFlag, Intersection } = native.sync.TypeFlags;
-  if (source.isUnionType()) return source.getTypes().every((member) => proves(env, member, target, seen));
+  if (source.isUnionType()) return source.getTypes().every((member) => proves(env, member, target, walk));
   const assignable = cachedIsAssignable(native, cache, source, target);
   const [given, wanted] = indexTypes(native, native.sync.IndexKind.Number, source, target);
   if (target.isUnionType()) {
     // One object can cover a discriminated union that no single member accepts.
-    return target.getTypes().some((member) => proves(env, source, member, seen)) || (assignable && given === undefined &&
-      target.getProperties().every((property) => provesField(env, source, property, seen)));
+    return target.getTypes().some((member) => proves(env, source, member, walk)) || (assignable && given === undefined &&
+      target.getProperties().every((property) => provesField(env, source, property, walk)));
   }
   if ([source, target].some((type) => (type.flags & (ObjectFlag | Intersection)) === 0)) return assignable;
-  if (given !== undefined && wanted !== undefined) return (assignable || !target.isTupleType()) && proves(env, given, wanted, seen);
+  if (given !== undefined && wanted !== undefined) return (assignable || !target.isTupleType()) && proves(env, given, wanted, walk);
   const [value, wantedValue] = indexTypes(native, native.sync.IndexKind.String, source, target);
-  if (wantedValue !== undefined && !(value === undefined ? assignable : proves(env, value, wantedValue, seen))) return false;
-  return target.getProperties().every((property) => provesField(env, source, property, seen));
+  if (wantedValue !== undefined && !(value === undefined ? assignable : proves(env, value, wantedValue, walk))) return false;
+  return target.getProperties().every((property) => provesField(env, source, property, walk));
 }
 
 function indexTypes({ checker }: NativeTypes, kind: IndexKind, ...types: readonly Type[]): readonly (Type | undefined)[] {
   return types.map((type) => checker.getIndexInfoOfType(type, kind)?.valueType);
 }
 
-function provesField(env: Env, source: Type, property: TsSymbol, seen?: Map<string, boolean>): boolean {
+function provesField(env: Env, source: Type, property: TsSymbol, walk?: Walk): boolean {
   const { checker, sync } = env.native;
   const { Unknown, Undefined, Never } = sync.TypeFlags;
   const wanted = checker.getTypeOfSymbol(property);
@@ -293,7 +301,7 @@ function provesField(env: Env, source: Type, property: TsSymbol, seen?: Map<stri
   const rest = optional ? checker.getIndexInfoOfType(source, sync.IndexKind.String)?.valueType : undefined;
   const given = own === undefined ? rest : checker.getTypeOfSymbol(own);
   // The input of `z.object({})` is `Record<string, never>`.
-  return given !== undefined && (given.flags & Never) === 0 && proves(env, given, wanted, seen);
+  return given !== undefined && (given.flags & Never) === 0 && proves(env, given, wanted, walk);
 }
 
 function dataGap(env: Env, target: Type, proofs: readonly Type[], { refined, words }: { readonly refined: boolean; readonly words: ReadonlySet<string> }): Finding | undefined {
@@ -320,7 +328,7 @@ function testsVersion({ checker, sync }: NativeTypes, target: Type, proofs: read
 }
 
 /** The claims of plain data that `z.object` and its siblings can describe; `undefined` for anything else. */
-function plainShape(native: NativeTypes, type: Type, shape: Shape = { claims: false, refined: false }, seen = new Set<number>()): Shape | undefined {
+function plainShape(native: NativeTypes, type: Type, shape: Shape = { claims: false, refined: false }, seen = new Set<number>(), depth = 0): Shape | undefined {
   if (seen.has(type.id)) return shape;
   seen.add(type.id);
   const { Null, Undefined, Unknown, NonPrimitive } = native.sync.TypeFlags;
@@ -328,8 +336,8 @@ function plainShape(native: NativeTypes, type: Type, shape: Shape = { claims: fa
   shape.refined ||= leaf === "refined";
   shape.claims ||= leaf !== undefined && (type.flags & (Null | Undefined)) === 0;
   if (leaf !== undefined || (type.flags & (Unknown | NonPrimitive)) !== 0) return shape;
-  const parts = seen.size > MAX_TYPES ? undefined : partsOf(native, type);
-  return parts?.every((part) => plainShape(native, part, shape, seen) !== undefined) === true ? shape : undefined;
+  const parts = seen.size > MAX_TYPES || depth > MAX_DEPTH ? undefined : partsOf(native, type);
+  return parts?.every((part) => plainShape(native, part, shape, seen, depth + 1) !== undefined) === true ? shape : undefined;
 }
 
 /** The types one level below, or `undefined` when `type` is not plain data. */
