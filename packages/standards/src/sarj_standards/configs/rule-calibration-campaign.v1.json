@@ -6240,6 +6240,14 @@
       "outcome": "Promoted no-space-between-utilities from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-split-sql-writes",
+      "family": "typescript",
+      "ruleId": "no-split-sql-writes",
+      "state": "pending",
+      "evidence": "62 findings (51 distinct) in 31 of 146 demo applications and none in three product repositories, 25,935 files in all. Every finding was read by one reviewer and 30 random ones by a second. All are writes that commit one by one; the weakest are independent deletes in reset endpoints, where a batch only saves round trips. Harmless pairs found on the way are silent and are tests: pruning old rows beside another write, an idempotent insert before an update of the same table, repeatable init code, and handles that may already hold a transaction.",
+      "outcome": "Introduce at WARNING without a fixer, because the driver decides how statements are grouped. A transaction passed as an option, opened by a decorator or managed by other methods of the class would be a false positive; none was seen. Writes split over a branch, a loop or Promise.all remain known false negatives. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-spy-outliving-test",
       "family": "typescript",
       "ruleId": "no-spy-outliving-test",

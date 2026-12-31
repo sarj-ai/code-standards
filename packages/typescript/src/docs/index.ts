@@ -177,6 +177,7 @@ import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
 import { NO_SLEEP_IN_TEST_BODY_DOCUMENTATION } from "./no-sleep-in-test-body.js";
 import { NO_SPACE_BETWEEN_UTILITIES_DOCUMENTATION } from "./no-space-between-utilities.js";
+import { NO_SPLIT_SQL_WRITES_DOCUMENTATION } from "./no-split-sql-writes.js";
 import { NO_SPY_OUTLIVING_TEST_DOCUMENTATION } from "./no-spy-outliving-test.js";
 import { NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION } from "./no-stale-search-params-in-timer.js";
 import { NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION } from "./no-state-update-before-transition-await.js";
@@ -509,6 +510,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
   "no-sleep-in-test-body": NO_SLEEP_IN_TEST_BODY_DOCUMENTATION,
   "no-space-between-utilities": NO_SPACE_BETWEEN_UTILITIES_DOCUMENTATION,
+  "no-split-sql-writes": NO_SPLIT_SQL_WRITES_DOCUMENTATION,
   "no-spy-outliving-test": NO_SPY_OUTLIVING_TEST_DOCUMENTATION,
   "no-stale-search-params-in-timer": NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION,
   "no-state-update-before-transition-await": NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION,

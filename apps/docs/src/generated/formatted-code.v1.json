@@ -14474,6 +14474,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-split-sql-writes": {
+      "sourceSha256": "83adfc50fd478a6ed900497b935737d9a9bb3e4464833fa2aa2e13801f719a1e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/address-store.ts",
+              "source": "export async function replaceAddress(\n  db: D1Database,\n  userId: string,\n  city: string,\n): Promise<void> {\n  await db.batch([\n    db.prepare(\"DELETE FROM addresses WHERE user_id = ?\").bind(userId),\n    db\n      .prepare(\"INSERT INTO addresses (user_id, city) VALUES (?, ?)\")\n      .bind(userId, city),\n  ]);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/address-store.ts",
+          "id": "one-batch",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Send both writes in one batch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/address-store.ts",
+              "source": "export async function replaceAddress(\n  db: D1Database,\n  userId: string,\n  city: string,\n): Promise<void> {\n  await db.prepare(\"DELETE FROM addresses WHERE user_id = ?\").bind(userId).run();\n  await db\n    .prepare(\"INSERT INTO addresses (user_id, city) VALUES (?, ?)\")\n    .bind(userId, city)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/address-store.ts",
+          "id": "separate-commits",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not commit half of a change"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/close-account.ts",
+              "source": "import { sql } from \"./database.js\";\n\nexport async function closeAccount(id: string): Promise<void> {\n  await sql.begin(async (tx) => {\n    await tx`DELETE FROM sessions WHERE account_id = ${id}`;\n    await tx`UPDATE accounts SET closed = true WHERE id = ${id}`;\n  });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/close-account.ts",
+          "id": "tagged-transaction",
+          "outcome": "accept",
+          "scenarioId": "sql-tag",
+          "title": "Run tagged writes in one transaction"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/close-account.ts",
+              "source": "import { sql } from \"./database.js\";\n\nexport async function closeAccount(id: string): Promise<void> {\n  await sql`DELETE FROM sessions WHERE account_id = ${id}`;\n  await sql`UPDATE accounts SET closed = true WHERE id = ${id}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/close-account.ts",
+          "id": "tagged-writes",
+          "outcome": "reject",
+          "scenarioId": "sql-tag",
+          "title": "Do not await related tagged writes one by one"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-spy-outliving-test": {
       "sourceSha256": "7787bf6c33b636aba6c7caba26037293b137fae33511935c5cfb26ca36e7dbba",
       "examples": [
