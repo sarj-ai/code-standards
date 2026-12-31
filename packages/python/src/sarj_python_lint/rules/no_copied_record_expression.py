@@ -85,6 +85,8 @@ class _Property(NamedTuple):
     record: _Record
 
 
+type _Function = ast.AsyncFunctionDef | ast.FunctionDef
+
 _COPIES: WeakKeyDictionary[ProjectIndexSet, _Copies] = WeakKeyDictionary()
 
 
@@ -227,22 +229,18 @@ def _copies(project: ProjectIndexSet) -> _Copies:
         return cached
     found: dict[_Record, list[_Place]] = defaultdict(list)
     properties: dict[_Record, str] = {}
-    for unit in project.source_units:
-        if (
-            is_reusable_module(unit.path)
-            and not project.is_generated_unit(unit)
-            and (tree := unit.tree_without_keeping_it()) is not None
-        ):
-            answers = tuple(_properties(unit, tree))
+    for unit, tree in _application_modules(project):
+        for place in _module_places(project, unit, tree):
+            found[place.record].append(place)
+        for owner, symbol in _module_classes(unit, tree):
+            answers = tuple(_properties(unit, owner, symbol))
             for answer in answers:
                 properties.setdefault(answer.record, answer.method.name)
-            for place in (*_module_places(project, unit, tree), *_places_on_self(unit, tree, answers)):
+            for place in _places_on_self(unit, owner, symbol, answers):
                 found[place.record].append(place)
     copied: dict[Path, list[_Place]] = defaultdict(list)
     for record, places in found.items():
-        if record in properties or (
-            len(places) >= _FEWEST_PLACES and len({place.path for place in places}) >= _FEWEST_MODULES
-        ):
+        if record in properties or _is_spread_out(places):
             for place in places:
                 copied[place.path].append(place)
     copies = _Copies({path: list(_outermost(places)) for path, places in copied.items()}, properties)
@@ -250,49 +248,70 @@ def _copies(project: ProjectIndexSet) -> _Copies:
     return copies
 
 
-def _properties(unit: SourceUnit, tree: ast.Module) -> Iterator[_Property]:
-    if unit.module is None:
+def _application_modules(project: ProjectIndexSet) -> Iterator[tuple[SourceUnit, ast.Module]]:
+    for unit in project.source_units:
+        if (
+            is_reusable_module(unit.path)
+            and not project.is_generated_unit(unit)
+            and (tree := unit.tree_without_keeping_it()) is not None
+        ):
+            yield unit, tree
+
+
+def _is_spread_out(places: Collection[_Place]) -> bool:
+    return len(places) >= _FEWEST_PLACES and len({place.path for place in places}) >= _FEWEST_MODULES
+
+
+def _module_classes(unit: SourceUnit, tree: ast.Module) -> Iterator[tuple[ast.ClassDef, SymbolRef]]:
+    if unit.module is not None:
+        for statement in tree.body:
+            if isinstance(statement, ast.ClassDef):
+                yield statement, SymbolRef(unit.module, statement.name)
+
+
+def _properties(unit: SourceUnit, owner: ast.ClassDef, symbol: SymbolRef) -> Iterator[_Property]:
+    for method in owner.body:
+        match method:
+            case ast.FunctionDef(
+                args=ast.arguments(args=[ast.arg(arg=receiver)]),
+                body=[ast.Return(value=ast.expr() as value)]
+                | [ast.Expr(value=ast.Constant()), ast.Return(value=ast.expr() as value)],
+            ) if (
+                isinstance(value, _COMBINES)
+                and any(terminal_name(decorator) == "property" for decorator in method.decorator_list)
+                and _only_parameter(value, (receiver,)) is not None
+                and len(fields := _fields(value, receiver)) >= _FEWEST_FIELDS
+                and (shape := _shape(value, receiver, unit, ())) is not None
+            ):
+                yield _Property(method, _Record(symbol, fields, shape))
+            case _:
+                pass
+
+
+def _places_on_self(
+    unit: SourceUnit, owner: ast.ClassDef, symbol: SymbolRef, answers: Sequence[_Property]
+) -> Iterator[_Place]:
+    if not answers:
         return
-    for owner in tree.body:
-        if not isinstance(owner, ast.ClassDef):
-            continue
-        for method in owner.body:
-            match method:
-                case ast.FunctionDef(
-                    args=ast.arguments(args=[ast.arg(arg=receiver)]),
-                    body=[ast.Return(value=ast.expr() as value)]
-                    | [ast.Expr(value=ast.Constant()), ast.Return(value=ast.expr() as value)],
-                ) if (
-                    isinstance(value, _COMBINES)
-                    and any(terminal_name(decorator) == "property" for decorator in method.decorator_list)
-                    and _only_parameter(value, (receiver,)) is not None
-                    and len(fields := _fields(value, receiver)) >= _FEWEST_FIELDS
-                    and (shape := _shape(value, receiver, unit, ())) is not None
-                ):
-                    yield _Property(method, _Record(SymbolRef(unit.module, owner.name), fields, shape))
-                case _:
-                    pass
-
-
-def _places_on_self(unit: SourceUnit, tree: ast.Module, answers: Sequence[_Property]) -> Iterator[_Place]:
     answered = {answer.record for answer in answers}
     answering = {answer.method for answer in answers}
-    symbols = {answer.record.symbol.name: answer.record.symbol for answer in answers}
-    for owner in tree.body:
-        if not isinstance(owner, ast.ClassDef) or (symbol := symbols.get(owner.name)) is None:
-            continue
-        for method in owner.body:
-            if (
-                isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
-                and method not in answering
-                and not any(terminal_name(item) in {"classmethod", "staticmethod"} for item in method.decorator_list)
-                and (positional := (*method.args.posonlyargs, *method.args.args))
-            ):
-                yield from (
-                    place
-                    for place in _places_in(method, unit, (positional[0].arg,), lambda _, known=symbol: known)
-                    if place.record in answered
-                )
+    for method in owner.body:
+        if (
+            isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
+            and method not in answering
+            and (receiver := _receiver(method)) is not None
+        ):
+            places = _places_in(method, unit, (receiver,), lambda _: symbol)
+            yield from (place for place in places if place.record in answered)
+
+
+def _receiver(method: _Function) -> str | None:
+    positional = (*method.args.posonlyargs, *method.args.args)
+    if not positional or any(
+        terminal_name(decorator) in {"classmethod", "staticmethod"} for decorator in method.decorator_list
+    ):
+        return None
+    return positional[0].arg
 
 
 def _outermost(places: Collection[_Place]) -> Iterator[_Place]:
@@ -305,20 +324,21 @@ def _outermost(places: Collection[_Place]) -> Iterator[_Place]:
 
 def _module_places(project: ProjectIndexSet, unit: SourceUnit, tree: ast.Module) -> Iterator[_Place]:
     for function in walk_ast(tree):
-        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
-            continue
-        parameters = {
-            parameter.arg: parameter.annotation
-            for parameter in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
-        }
-        if any(parameters.values()):
-            yield from _places_in(
-                function, unit, parameters, lambda name, known=parameters: _project_class(project, unit, known[name])
-            )
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            yield from _places_on_parameters(project, unit, function)
+
+
+def _places_on_parameters(project: ProjectIndexSet, unit: SourceUnit, function: _Function) -> Iterator[_Place]:
+    parameters = {
+        parameter.arg: parameter.annotation
+        for parameter in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
+    }
+    if any(parameters.values()):
+        yield from _places_in(function, unit, parameters, lambda name: _project_class(project, unit, parameters[name]))
 
 
 def _places_in(
-    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    function: _Function,
     unit: SourceUnit,
     parameters: Collection[str],
     class_of: Callable[[str], SymbolRef | None],
@@ -339,7 +359,7 @@ def _places_in(
 
 
 def _own_expressions(
-    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    function: _Function,
 ) -> Iterator[ast.BinOp | ast.BoolOp | ast.Compare | ast.IfExp]:
     pending: list[tuple[ast.AST, bool]] = [(statement, False) for statement in function.body]
     while pending:
@@ -405,7 +425,7 @@ def _fields(node: ast.expr, parameter: str) -> tuple[str, ...]:
     )
 
 
-def _rebound_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
+def _rebound_names(function: _Function) -> frozenset[str]:
     names: set[str] = set()
     for statement in function.body:
         for node in walk_ast(statement):
