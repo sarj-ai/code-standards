@@ -269,9 +269,10 @@ def _required_provider_finding(
 
 def _provider_members(attribute: Attribute) -> dict[str, tuple[str, ...]] | None:
     try:
-        return object_members(strip_outer_parentheses(tokens(attribute.value)))
+        parts = strip_outer_parentheses(tokens(attribute.value))
     except ValueError:
         return None
+    return {"version": parts} if len(parts) == 1 else object_members(parts)
 
 
 def _provider_version_constraint(members: Mapping[str, tuple[str, ...]] | None) -> str | None:
