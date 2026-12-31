@@ -142,7 +142,7 @@ def _score(expression: str) -> int:
 def _token_score(parts: tuple[str, ...]) -> int:
     score = 0
     for index, part in enumerate(parts):
-        if part in _OPERATORS and not (part == ">" and parts[index - 1 : index] == ("=",)):
+        if part in _OPERATORS and not _is_arrow_or_splat(parts, index):
             score += 1
         elif part == "?":
             score += 2
@@ -151,3 +151,8 @@ def _token_score(parts: tuple[str, ...]) -> int:
         elif part == "(" and index > 0 and parts[index - 1].isidentifier() and parts[index - 1] not in {"if", "for"}:
             score += 1
     return score
+
+
+def _is_arrow_or_splat(parts: tuple[str, ...], index: int) -> bool:
+    previous = parts[index - 1] if index else ""
+    return (parts[index] == ">" and previous == "=") or (parts[index] == "*" and previous.endswith((".", "[")))
