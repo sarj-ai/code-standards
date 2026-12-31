@@ -814,6 +814,7 @@
       "no-unlocalized-toast",
       "no-unnecessary-div-wrapper",
       "no-unnecessary-use-client",
+      "no-unproven-zod-custom",
       "no-unreleased-object-url-state",
       "no-unsafe-mock-casting",
       "no-unsafe-omit",
