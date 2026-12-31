@@ -2802,6 +2802,14 @@
       "outcome": "Ship SARJ840 at WARNING without autofix. Report public attributes only in classes that build a router, and private ones only when no base class from another module could read them. Attributes held for native code are a known limitation."
     },
     {
+      "task": "rule-audit/python/no-unread-failure-reason",
+      "family": "python",
+      "ruleId": "no-unread-failure-reason",
+      "state": "pending",
+      "evidence": "On 9,464 Python files of four Sarj repositories the rule reports 41 assertions: 26, 5 and 10 in three of them and none in the fourth. On 14,934 files of six open source projects, ten files over the 500 kB limit aside, it reports 2. All 43 were read: each names a record with a required reason that the test never reads. A first version also reported 5 tests that converted an error whose type, and mostly text, they had already checked; those are now silent and tested. Known limitation: a test that checks the cause elsewhere, for example in a log, is reported.",
+      "outcome": "Introduce at WARNING without autofix, because only the author knows which reason the test expects. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/no-unscoped-async-client-factory",
       "family": "python",
       "ruleId": "no-unscoped-async-client-factory",

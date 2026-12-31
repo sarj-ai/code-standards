@@ -288,6 +288,7 @@
       "no-unnecessary-docstring",
       "no-unobserved-task-exception",
       "no-unread-constructor-dependency",
+      "no-unread-failure-reason",
       "no-unscoped-async-client-factory",
       "no-unused-copy-result",
       "no-unused-private-default",
@@ -1423,7 +1424,8 @@
       "SARJ845",
       "SARJ846",
       "SARJ847",
-      "SARJ848"
+      "SARJ848",
+      "SARJ849"
     ],
     "sql": [
       "SARJ101",
