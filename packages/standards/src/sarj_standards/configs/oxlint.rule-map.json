@@ -10618,20 +10618,19 @@
     "reason": "JS plugin style rule that never fired on Platform; not loaded, since JS rules run on one thread (DECISIONS #9)."
   },
   "unicorn/prefer-array-from-map": {
-    "kind": "dropped",
-    "oxlintId": null,
+    "kind": "js-alias",
+    "oxlintId": "unicorn-js/prefer-array-from-map",
     "contexts": {
-      "source-ts": "error",
-      "source-tsx": "error",
-      "source-js": "error",
-      "source-jsx": "error",
-      "test-ts": "error",
-      "test-bun-ts": "error",
-      "test-playwright-ts": "error",
-      "config-ts": "error",
-      "design-system-tsx": "error"
-    },
-    "reason": "JS plugin style rule that never fired on Platform; not loaded, since JS rules run on one thread (DECISIONS #9)."
+      "source-ts": "warn",
+      "source-tsx": "warn",
+      "source-js": "warn",
+      "source-jsx": "warn",
+      "test-ts": "warn",
+      "test-bun-ts": "warn",
+      "test-playwright-ts": "warn",
+      "config-ts": "warn",
+      "design-system-tsx": "warn"
+    }
   },
   "unicorn/prefer-array-from-range": {
     "kind": "dropped",
@@ -10681,20 +10680,19 @@
     "reason": "JS plugin style rule that never fired on Platform; not loaded, since JS rules run on one thread (DECISIONS #9)."
   },
   "unicorn/prefer-array-last-methods": {
-    "kind": "dropped",
-    "oxlintId": null,
+    "kind": "js-alias",
+    "oxlintId": "unicorn-js/prefer-array-last-methods",
     "contexts": {
-      "source-ts": "error",
-      "source-tsx": "error",
-      "source-js": "error",
-      "source-jsx": "error",
-      "test-ts": "error",
-      "test-bun-ts": "error",
-      "test-playwright-ts": "error",
-      "config-ts": "error",
-      "design-system-tsx": "error"
-    },
-    "reason": "JS plugin style rule that never fired on Platform; not loaded, since JS rules run on one thread (DECISIONS #9)."
+      "source-ts": "warn",
+      "source-tsx": "warn",
+      "source-js": "warn",
+      "source-jsx": "warn",
+      "test-ts": "warn",
+      "test-bun-ts": "warn",
+      "test-playwright-ts": "warn",
+      "config-ts": "warn",
+      "design-system-tsx": "warn"
+    }
   },
   "unicorn/prefer-array-slice": {
     "kind": "dropped",
@@ -10883,20 +10881,19 @@
     "reason": "Runs natively as in Platform, without the ESLint rule's default options, which the port does not take. It reports fewer fallbacks: the ESLint rule used type information to tell nullable and falsy fallbacks apart."
   },
   "unicorn/prefer-direct-iteration": {
-    "kind": "dropped",
-    "oxlintId": null,
+    "kind": "js-alias",
+    "oxlintId": "unicorn-js/prefer-direct-iteration",
     "contexts": {
-      "source-ts": "error",
-      "source-tsx": "error",
-      "source-js": "error",
-      "source-jsx": "error",
-      "test-ts": "error",
-      "test-bun-ts": "error",
-      "test-playwright-ts": "error",
-      "config-ts": "error",
-      "design-system-tsx": "error"
-    },
-    "reason": "JS plugin style rule that never fired on Platform; not loaded, since JS rules run on one thread (DECISIONS #9)."
+      "source-ts": "warn",
+      "source-tsx": "warn",
+      "source-js": "warn",
+      "source-jsx": "warn",
+      "test-ts": "warn",
+      "test-bun-ts": "warn",
+      "test-playwright-ts": "warn",
+      "config-ts": "warn",
+      "design-system-tsx": "warn"
+    }
   },
   "unicorn/prefer-escaped-irregular-whitespace": {
     "kind": "replaced",
