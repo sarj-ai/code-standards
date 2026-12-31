@@ -348,6 +348,7 @@
       "prefer-literal-argument-domain",
       "prefer-literal-mapping-value",
       "prefer-literal-over-choice-pattern",
+      "prefer-literal-record-field",
       "prefer-match-assert-never",
       "prefer-match-exception-dispatch",
       "prefer-match-none-check",
@@ -1425,7 +1426,8 @@
       "SARJ846",
       "SARJ847",
       "SARJ848",
-      "SARJ849"
+      "SARJ849",
+      "SARJ850"
     ],
     "sql": [
       "SARJ101",

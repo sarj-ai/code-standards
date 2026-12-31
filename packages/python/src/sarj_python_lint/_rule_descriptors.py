@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-literal-record-field"),
+        module="sarj_python_lint.rules.prefer_literal_record_field",
+        class_name="PreferLiteralRecordField",
+        code="SARJ850",
+        description="Declare the closed set of strings a record field takes instead of `str`.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-unread-failure-reason"),
         module="sarj_python_lint.rules.no_unread_failure_reason",
         class_name="NoUnreadFailureReason",

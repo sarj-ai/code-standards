@@ -3276,6 +3276,14 @@
       "outcome": "Promoted SARJ791 to ERROR after full inspection of all consumer hits (20/20 TP, 0 FP)."
     },
     {
+      "task": "rule-audit/python/prefer-literal-record-field",
+      "family": "python",
+      "ruleId": "prefer-literal-record-field",
+      "state": "pending",
+      "evidence": "The final rule reports 8 fields in three product repositories; all 8 were read and are right. The open source reading was of the first version: 13 of its 14 findings are right and one is debatable. The second version, which is silent in more cases, was rerun on netbox, zulip, frappe and part of posthog and added no finding. Three attack rounds of synthetic programs shaped the silent cases; the known ways to fill a field that the rule doesn't see are listed in its limitations.",
+      "outcome": "Stage at warning. Words held in module constants, tables built at module level and an open model_copy(update=...) in a module that never names the record, setattr, Pydantic's old copy(update=...) and a decorator called by hand remain open."
+    },
+    {
       "task": "rule-audit/python/prefer-match-assert-never",
       "family": "python",
       "ruleId": "prefer-match-assert-never",

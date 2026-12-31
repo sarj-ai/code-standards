@@ -404,6 +404,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-literal-argument-domain": RulePrefilter("prod"),
         "prefer-literal-mapping-value": RulePrefilter("prod"),
         "prefer-literal-over-choice-pattern": RulePrefilter(None, ((False, ("pattern", "regex")),)),
+        "prefer-literal-record-field": RulePrefilter("prod"),
         "prefer-match-exception-dispatch": RulePrefilter(None, ((False, ("isinstance",)), (False, ("if",)))),
         "prefer-match-none-check": RulePrefilter(None, ((False, ("None",)),)),
         "prefer-match-type-dispatch": RulePrefilter(None, ((False, ("isinstance", "match")),)),
