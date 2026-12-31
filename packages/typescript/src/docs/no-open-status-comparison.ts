@@ -16,7 +16,7 @@ export const NO_OPEN_STATUS_COMPARISON_DOCUMENTATION = {
     "Skips tests, generated and dependency declarations, and recognized provider wire fields.",
     "A destructured inline parameter without a default can preserve a wire status through indexed access to directly declared matching status members, including an intersection with string.",
     "An explicitly string-typed parameter or local binding also qualifies when a switch, sequential terminal equality guards or a literal membership guard handles two or more distinct values and rejects the remainder by throwing. The binding must stay unchanged in the same function. This profile is syntax-only.",
-    "A string parameter, optionally null or undefined, also qualifies when it is compared with a non-empty literal and its function is only called directly in the same module with closed unions of string literals. The caller types are the evidence, so its name doesn't matter. Exported functions, functions passed as values, type predicates, overloads and reassigned parameters stay silent, as do Map and Set lookups.",
+    "A string parameter, optionally null or undefined, also qualifies when it is compared with a non-empty literal and its function is only called directly in the same module with variables or members whose types fit one closed union of string literals. Every literal it is compared with must be in that union. The caller types are the evidence: the rule ignores names and doesn't judge whether a helper is meant to accept any text. Exported functions, functions passed as values, type predicates, overloads and reassigned parameters stay silent, as do Map and Set lookups.",
   ],
   examples: [
     {
