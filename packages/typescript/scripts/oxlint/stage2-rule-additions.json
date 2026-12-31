@@ -1066,6 +1066,9 @@
     "@sarj/no-async-tail-recursion": {
       "level": "warn"
     },
+    "@sarj/no-forced-scroll-to-end": {
+      "level": "warn"
+    },
     "@sarj/prefer-await-using": {
       "level": "error"
     },

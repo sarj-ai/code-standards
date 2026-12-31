@@ -5433,6 +5433,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-forced-scroll-to-end",
+      "family": "typescript",
+      "ruleId": "no-forced-scroll-to-end",
+      "state": "pending",
+      "evidence": "111 findings in 66 of 140 demo applications and three in one of three product repositories: chats, live transcripts and logs that jump to the end for every new row. 30 random ones were read: 29 pull a reader down who has scrolled up, the other shows a single item and does no harm. Many demo applications share copied files, so the number of separate mistakes is smaller. Nine set their own pin back to true for every new row. Effects that check a pin or the position stay silent, as do those that follow only the reader's own message.",
+      "outcome": "Introduce at WARNING without a fixer, because the repair needs a scroll handler and a reset where the reader sends. A list that is replaced as a whole and doesn't grow would be a false positive; none was seen. Lists that another file renders, and keys passed to a hook as text, remain known false negatives. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-form-get-values-in-render",
       "family": "typescript",
       "ruleId": "no-form-get-values-in-render",

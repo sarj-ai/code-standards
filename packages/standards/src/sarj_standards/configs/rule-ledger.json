@@ -681,6 +681,7 @@
       "no-filler-toast",
       "no-first-party-module-mock",
       "no-flake-masking",
+      "no-forced-scroll-to-end",
       "no-form-get-values-in-render",
       "no-frontend-comments",
       "no-generic-json-parser",

@@ -8719,6 +8719,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-forced-scroll-to-end": {
+      "sourceSha256": "4e627d311fca248ce5ff2ab9833d0c15eaffa8726eb0805a681ec743c7024d0a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/chat.tsx",
+              "source": "\"use client\";\nimport { useEffect, useRef } from \"react\";\n\nimport { useMessages } from \"./use-messages\";\n\nexport function Chat() {\n  const messages = useMessages();\n  const box = useRef<HTMLDivElement>(null);\n  useEffect(() => {\n    box.current?.scrollTo({ behavior: \"smooth\", top: box.current.scrollHeight });\n  }, [messages]);\n  return (\n    <div className=\"overflow-y-auto\" ref={box}>\n      {messages.map((message) => (\n        <p key={message.id}>{message.text}</p>\n      ))}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/chat.tsx",
+          "id": "forced-scroll",
+          "outcome": "reject",
+          "scenarioId": "chat",
+          "title": "Each new message pulls the reader down"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/chat.tsx",
+              "source": "\"use client\";\nimport { useEffect, useRef } from \"react\";\n\nimport { sendMessage, useMessages } from \"./use-messages\";\n\nexport function Chat() {\n  const messages = useMessages();\n  const box = useRef<HTMLDivElement>(null);\n  const pinned = useRef(true);\n  const lastTop = useRef(0);\n  useEffect(() => {\n    if (pinned.current)\n      box.current?.scrollTo({ behavior: \"smooth\", top: box.current.scrollHeight });\n  }, [messages]);\n  return (\n    <>\n      <div\n        className=\"overflow-y-auto\"\n        onScroll={({ currentTarget: el }) => {\n          if (el.scrollHeight - el.scrollTop - el.clientHeight < 80)\n            pinned.current = true;\n          else if (el.scrollTop < lastTop.current) pinned.current = false;\n          lastTop.current = el.scrollTop;\n        }}\n        ref={box}\n      >\n        {messages.map((message) => (\n          <p key={message.id}>{message.text}</p>\n        ))}\n      </div>\n      <button\n        onClick={() => {\n          pinned.current = true;\n          sendMessage(\"Hello\");\n        }}\n        type=\"button\"\n      >\n        Send\n      </button>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/chat.tsx",
+          "id": "pinned-scroll",
+          "outcome": "accept",
+          "scenarioId": "chat",
+          "title": "The chat follows only while the reader is at the end, and again after they send"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-form-get-values-in-render": {
       "sourceSha256": "30adbbfa32f57ffaefa430d9f0201d017069bb9e99d3b3fc01466926cc3fc8b1",
       "examples": [
