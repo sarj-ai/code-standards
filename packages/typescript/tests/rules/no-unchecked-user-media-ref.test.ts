@@ -6,10 +6,10 @@ import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
 
 const filename = "src/components/use-microphone.ts";
-const error = (ref: string) => ({ messageId: "noUncheckedUserMediaRef" as const, data: { ref } });
+const error = (ref: string) => ({ messageId: "noUncheckedUserMediaRef" as const, data: { kind: "stream", ref } });
 
 const resourceError = (kind: "room" | "stream" | "track", ref: string) =>
-  ({ messageId: "noUncheckedMediaResource" as const, data: { kind, ref } });
+  ({ messageId: "noUncheckedUserMediaRef" as const, data: { kind, ref } });
 
 const call = (body: string, { imports = `import { createLocalAudioTrack, Room } from "livekit-client";`, helpers = "" } = {}) =>
   `import { useCallback, useEffect, useRef } from "react";
@@ -811,6 +811,105 @@ import { closeCall } from "./calls";` }),
   }
   return start;`).replace("useRef<MediaStream | null>(null)", "useStreamStore()"),
     },
+    {
+      name: "a while loop tests the token",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const ticket = await requestCall(name);
+    while (attemptRef.current === attempt) {
+      const live = new Room(ticket);
+      roomRef.current = live;
+      if (await live.connect(ticket.url)) break;
+    }
+  };`),
+    },
+    {
+      name: "a for loop tests the token",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const ticket = await requestCall(name);
+    for (let tries = 0; tries < 3 && attemptRef.current === attempt; tries += 1) {
+      const live = new Room(ticket);
+      roomRef.current = live;
+      if (await live.connect(ticket.url)) break;
+    }
+  };`),
+    },
+    {
+      name: "a do loop waits and tests the token before the store",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    let ticket;
+    do ticket = await requestCall(name);
+    while (ticket.isBusy && attemptRef.current === attempt);
+    const live = new Room(ticket);
+    roomRef.current = live;
+  };`),
+    },
+    {
+      name: "the request is given a function that compares the token",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const ticket = await requestCall(() => attemptRef.current === attempt);
+    const live = new Room(ticket);
+    roomRef.current = live;
+  };`),
+    },
+    {
+      name: "the request is given the token test as an option",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const ticket = await requestCall({ isCurrent: () => attemptRef.current === attempt });
+    const live = new Room(ticket);
+    roomRef.current = live;
+  };`),
+    },
+    {
+      name: "the request is given a named token test",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const isCurrent = () => attemptRef.current === attempt;
+    const ticket = await requestCall(isCurrent);
+    const live = new Room(ticket);
+    roomRef.current = live;
+  };`),
+    },
+    {
+      name: "the request is given the whole controller",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const controller = new AbortController();
+    session.onClose(() => controller.abort());
+    const ticket = await requestCall(controller);
+    const live = new Room(ticket);
+    roomRef.current = live;
+  };`),
+    },
+    {
+      name: "a hook makes the request cancellable",
+      filename,
+      code: call(`  const settle = useCancellablePromise();
+  const start = async () => {
+    const ticket = await settle(requestCall(name));
+    roomRef.current = new Room(ticket);
+  };`),
+    },
+    {
+      name: "publishing the track is given a signal",
+      filename,
+      code: call(`  const start = async (signal) => {
+    const track = await createLocalAudioTrack();
+    await session.publish(track, { signal });
+    micRef.current = track;
+  };`),
+    },
   ],
   invalid: [
     {
@@ -1512,7 +1611,7 @@ const isValid = (raw) => matches(raw);` }),
     micRef.current = await createLocalAudioTrack();
   };
   const retry = () => { start(); };
-  const refresh = () => { if (session.closed) teardown(); };`),
+  const refresh = () => { if (attemptRef.current === 0) teardown(); };`),
       errors: [resourceError("track", "micRef")],
     },
     {
@@ -1523,7 +1622,7 @@ const isValid = (raw) => matches(raw);` }),
   };
   const refresh = () => {
     session.ping();
-    if (session.closed) teardown();
+    if (attemptRef.current === 0) teardown();
   };`),
       errors: [resourceError("track", "micRef")],
     },
@@ -1532,6 +1631,164 @@ const isValid = (raw) => matches(raw);` }),
       filename,
       code: room(`    if (document.hidden) return;`),
       languageOptions: { globals: { document: "readonly" } },
+      errors: [resourceError("room", "roomRef")],
+    },
+    {
+      name: "a loop counts its tries only",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const ticket = await requestCall(name);
+    for (let tries = 0; tries < 3; tries += 1) {
+      const live = new Room(ticket);
+      roomRef.current = live;
+      if (await live.connect(ticket.url)) break;
+    }
+  };`),
+      errors: [resourceError("room", "roomRef")],
+    },
+    {
+      name: "an endless for loop has no test",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const ticket = await requestCall(name);
+    for (;;) {
+      const live = new Room(ticket);
+      roomRef.current = live;
+      if (await live.connect(ticket.url)) break;
+    }
+  };`),
+      errors: [resourceError("room", "roomRef")],
+    },
+    {
+      name: "a do loop tests the token after the store",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const ticket = await requestCall(name);
+    do {
+      const live = new Room(ticket);
+      roomRef.current = live;
+      if (await live.connect(ticket.url)) break;
+    } while (attemptRef.current === attempt);
+  };`),
+      errors: [resourceError("room", "roomRef")],
+    },
+    {
+      name: "a while loop tests the token before the await in its body",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    while (attemptRef.current === attempt) {
+      const ticket = await requestCall(name);
+      roomRef.current = new Room(ticket);
+    }
+  };`),
+      errors: [resourceError("room", "roomRef")],
+    },
+    {
+      name: "the request is given a callback that observes nothing",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const ticket = await requestCall((reply) => reply.ok);
+    const live = new Room(ticket);
+    roomRef.current = live;
+  };`),
+      errors: [resourceError("room", "roomRef")],
+    },
+    {
+      name: "the request's error handler tears down",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const ticket = await requestCall(name, () => teardown());
+    const live = new Room(ticket);
+    roomRef.current = live;
+  };`),
+      errors: [resourceError("room", "roomRef")],
+    },
+    {
+      name: "a local function that reads a ref is awaited, not handed over",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const load = async () => { attemptRef.current; };
+    const ticket = await load();
+    const live = new Room(ticket);
+    roomRef.current = live;
+  };`),
+      errors: [resourceError("room", "roomRef")],
+    },
+    {
+      name: "the awaited method belongs to an object that was given the token test",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const client = createClient(() => attemptRef.current === attempt);
+    const ticket = await client.requestCall(name);
+    const live = new Room(ticket);
+    roomRef.current = live;
+  };`),
+      errors: [resourceError("room", "roomRef")],
+    },
+    {
+      name: "the signal only ends an await before the track is opened",
+      filename,
+      code: call(`  const start = async (signal) => {
+    await requestCall(name, { signal });
+    micRef.current = await createLocalAudioTrack();
+  };`),
+      errors: [resourceError("track", "micRef")],
+    },
+    {
+      name: "a handler of another event tears down on an error message",
+      filename,
+      code: mic("", `    session.on("message", (event) => {
+      const message = decode(event.data);
+      if (message.error) teardown();
+    });`, { imports: `import { createLocalAudioTrack } from "livekit-client";
+import { decode } from "./decode";` }),
+      errors: [resourceError("track", "micRef")],
+    },
+    {
+      name: "the signal is a constant timeout",
+      filename,
+      code: call(`  const start = async (handler) => {
+    const attempt = attemptRef.current;
+    const signal = AbortSignal.timeout(5000);
+    const ticket = await requestCall(name, { signal });
+    const live = new Room(ticket);
+    roomRef.current = live;
+  };`),
+      errors: [resourceError("room", "roomRef")],
+    },
+    {
+      name: "the request is given a callback that only reads a prop",
+      filename,
+      code: call(`  const start = async () => {
+    const ticket = await requestCall(name, { onRetry: () => report(session.id) });
+    roomRef.current = new Room(ticket);
+  };`),
+      errors: [resourceError("room", "roomRef")],
+    },
+    {
+      name: "the request races a timeout",
+      filename,
+      code: call(`  const start = async () => {
+    const ticket = await raceWithTimeout(requestCall(name));
+    roomRef.current = new Room(ticket);
+  };`, { imports: `import { Room } from "livekit-client";\nimport { raceWithTimeout } from "./race";` }),
+      errors: [resourceError("room", "roomRef")],
+    },
+    {
+      name: "the request is given the address of the signalling server",
+      filename,
+      code: call(`  const start = async () => {
+    const ticket = await requestCall(name, signalUrl);
+    roomRef.current = new Room(ticket);
+  };`, { imports: `import { Room } from "livekit-client";\nimport { signalUrl } from "./config";` }),
       errors: [resourceError("room", "roomRef")],
     },
   ],

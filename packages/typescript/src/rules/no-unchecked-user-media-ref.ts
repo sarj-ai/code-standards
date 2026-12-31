@@ -8,14 +8,7 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
-import {
-  forEachOwnAstChild,
-  isWrittenOrDeleted,
-  outerExpression,
-  parentOf,
-  unconditionallyTerminates,
-  unwrapExpression,
-} from "../utils/ast.js";
+import { forEachOwnAstChild, isWrittenOrDeleted, outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
@@ -70,13 +63,12 @@ export default defineRule({
     schema: [],
     messages: {
       noUncheckedUserMediaRef:
-        "This stream is stored in `{{ref}}.current` after `await getUserMedia(...)` without checking that the session is still current. If the user stops or the component unmounts while permission is pending, the cleanup has already run and the late stream keeps the microphone on. Compare a session or attempt token after the `await` and stop the late stream's tracks when it is stale.",
-      noUncheckedMediaResource:
-        "This {{kind}} is stored in `{{ref}}.current` after an `await` without checking that the session is still current. If the user hangs up or the component unmounts during the `await`, the cleanup has already run and nothing closes the late {{kind}}. Compare a session or attempt token after the last `await`. When it is stale, release the {{kind}} and return instead of storing it.",
+        "This {{kind}} is stored in `{{ref}}.current` after an `await` without checking that the session is still current. If the user stops or the component unmounts during the `await`, the cleanup has already run and nothing closes the late {{kind}}. Check a session token after the last `await`, before creating or storing the {{kind}}. When it is stale, stop the track or stream, or `disconnect()` the room, and return. Store a track before awaiting `publishTrack`.",
     },
   },
   createOnce(context) {
     let scan!: Scan;
+    const check = (node: Node & { readonly test: Node }) => void scan.checks.push({ node, test: node.test });
     return {
       before() {
         const source = context.sourceCode;
@@ -97,8 +89,8 @@ export default defineRule({
       CallExpression: (node) => void scan.calls.push(node),
       ReturnStatement: (node) => void scan.returns.push(node),
       TryStatement: (node) => void scan.tries.push(node),
-      IfStatement: (node) => void scan.checks.push({ node, test: node.test }),
-      ConditionalExpression: (node) => void scan.checks.push({ node, test: node.test }),
+      IfStatement: check, ConditionalExpression: check, WhileStatement: check, DoWhileStatement: check,
+      ForStatement: (node) => void (node.test !== null && scan.checks.push({ node, test: node.test })),
       SwitchStatement: (node) => void scan.checks.push({ node, test: node.discriminant }),
       LogicalExpression(node) {
         if (node.operator !== "??") scan.checks.push({ node, test: node.left });
@@ -114,13 +106,13 @@ export default defineRule({
           const pending = awaits.filter((node) => enclosingFunction(node) === acquirer &&
             node.range[1] <= assignment.range[1] && reaches(node, assignment));
           const last = value.type === "AwaitExpression" && isHeldElsewhere(receiver, acquirer) ? value : pending.at(-1);
-          if (last === undefined || (kind === "room" && pending.some((node) => takesCancellation(source, node.argument))) ||
-            isGuarded(scan, { acquirer, last, source, stored: [] }, published) ||
+          if (last === undefined) continue;
+          const cancellation = { acquirer, last, source, stored: [] };
+          if (pending.some((node) => (kind === "room" || node.range[1] >= value.range[1]) &&
+            takesCancellation(scan, cancellation, node.argument)) || isGuarded(scan, cancellation, published) ||
             tries.some((attempt) => releasesFinally(scan, attempt, published)) || !releasedOnUnmount(scan, ref)) continue;
           const node = value.type === "AwaitExpression" ? unwrapExpression(value.argument) : value;
-          if (node.type === "CallExpression" && getPropertyName(unwrapExpression(node.callee)) === "getUserMedia") {
-            context.report({ node, messageId: "noUncheckedUserMediaRef", data: { ref: ref.name } });
-          } else context.report({ node, messageId: "noUncheckedMediaResource", data: { kind, ref: ref.name } });
+          context.report({ node, messageId: "noUncheckedUserMediaRef", data: { kind, ref: ref.name } });
         }
       },
     };
@@ -156,15 +148,15 @@ function liveKitExport(source: SourceCode, input: Node): string | null {
 function isGuarded(scan: Scan, cancellation: Cancellation, published: Publication): boolean {
   const { acquirer, last, source } = cancellation;
   const { assignment, receiver, ref } = published;
-  const late = { ...cancellation, stored: [ref, receiver] };
   return scan.checks.some(({ node, test }) => {
     const owner = enclosingFunction(node);
-    if (owner === acquirer && node.range[0] < assignment.range[1]) {
+    if (owner === acquirer && test.range[0] < assignment.range[1]) {
       return test.range[1] >= last.range[1] && reaches(node, assignment) && observesCancellation(cancellation, test);
     }
     const isLater = contains(acquirer, node) ? node.range[0] > assignment.range[1] : scan.calls.some((call) =>
       enclosingFunction(call) === owner && call.range[1] <= node.range[0] && localFunction(source, call.callee) === acquirer);
-    return isLater && !isInCatch(node) && closesLate(scan, node, published) && observesCancellation(late, test);
+    return isLater && !isInCatch(node) && closesLate(scan, node, published) &&
+      observesCancellation({ ...cancellation, isStrict: owner !== acquirer, stored: [ref, receiver] }, test);
   }) || scan.calls.some((call) => enclosingFunction(call) === acquirer && call.range[0] >= last.range[0] && throwsWhenCancelled(cancellation, call));
 }
 
@@ -212,13 +204,21 @@ function isInCatch(node: Node): boolean {
   return parent !== null && (parent.type === "CatchClause" || isInCatch(parent));
 }
 
-/** An `await` handed an abort signal, or a race, may end early on cancellation, so the code after it is not a late start. */
-function takesCancellation(source: SourceCode, node: Node): boolean {
-  if (node.type === "Property") return takesCancellation(source, node.value);
-  if (node.type !== "Identifier") return forEachOwnAstChild(node, (child) => takesCancellation(source, child));
-  const value = stableConstInitializer(source, node)?.value;
-  return node.name !== "AbortSignal" && /(?:signal|^race)$/iu.test(node.name) ||
-    value !== undefined && takesCancellation(source, value);
+/**
+ * An `await` that is a race, or is handed an abort signal, its controller or a function that observes a cancellation, may
+ * end early, so the code after it is not a late start. A handler that releases the resource is no such function.
+ */
+function takesCancellation(scan: Scan, state: Cancellation, node: Node): boolean {
+  const parent = parentOf(node);
+  const isHanded = parent?.type === "Property" || parent?.type === "CallExpression" && parent.callee !== node;
+  const local = isHanded ? localFunction(scan.source, node) : null;
+  if (local !== null && !releases(scan, local) && observesCancellation({ ...state, isStrict: true }, local)) return true;
+  if (node.type === "Property") return takesCancellation(scan, state, node.value);
+  if (node.type === "MemberExpression" && node.object.type === "Identifier") return takesCancellation(scan, state, node.property);
+  if (node.type !== "Identifier") return forEachOwnAstChild(node, (child) => takesCancellation(scan, state, child));
+  const value = stableConstInitializer(scan.source, node)?.value;
+  return value === undefined ? /^race$|signal$|^AbortController$|cancell?able/iu.test(node.name)
+    : takesCancellation(scan, state, value);
 }
 
 interface Cancellation {
@@ -228,8 +228,8 @@ interface Cancellation {
   readonly source: SourceCode;
   /** The ref and variable that hold the stored resource: after the store they prove nothing. */
   readonly stored: readonly (TsVariable | null)[];
-  /** Inside a local function that is given an awaited value, only a certain cancellation read counts. */
-  readonly isParser?: boolean;
+  /** In a local function that is given an awaited value, and in another function, only a certain cancellation read counts. */
+  readonly isStrict?: boolean;
 }
 
 /**
@@ -277,13 +277,13 @@ function accessObserves(
   const callee = node.type === "CallExpression" ? unwrapExpression(node.callee) : node;
   const local = node.type === "CallExpression" ? localFunction(source, callee) : null;
   const isGivenAwaited = args.some((argument) => isAwaited(source, argument));
-  if (local !== null) return observesCancellation({ ...state, isParser: state.isParser || isGivenAwaited }, local, seen);
+  if (local !== null) return observesCancellation({ ...state, isStrict: state.isStrict || isGivenAwaited }, local, seen);
   const root = callee.type === "MemberExpression" ? unwrapExpression(callee.object) : callee;
   if (root.type !== "Identifier") return recurse(root);
   const variable = findVariable(source.getScope(root), root.name);
   if (!variable?.defs.length || stored.includes(variable)) return false;
   if (recurse(root) || /^(?:aborted|current)$/u.test(getPropertyName(callee) ?? "")) return true;
-  return !state.isParser && contains(variable.scope.block, last) && !isGivenAwaited && !isAwaited(source, root);
+  return !state.isStrict && contains(variable.scope.block, last) && !isGivenAwaited && !isAwaited(source, root);
 }
 
 /** Whether another function, or a newer run of this one, can reassign the variable. */
