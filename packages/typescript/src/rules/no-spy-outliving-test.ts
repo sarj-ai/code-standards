@@ -1,7 +1,7 @@
 /**
  * @fileoverview no-spy-outliving-test — report `vi.spyOn(shared, "method").mockReturnValue(value)` that a test never gives back.
  *
- * Vitest clears recorded calls between tests, but keeps the fake: later tests of the file call it too.
+ * Vitest at most clears recorded calls between tests and keeps the fake: later tests of the file call it too.
  */
 
 import type { FixFn } from "@oxlint/plugins";
@@ -62,7 +62,8 @@ export default defineRule({
   },
   createOnce(context) {
     let spies: Spy[] = [];
-    let tests: ESTree.CallExpression[] = [];
+    // Needs no reset: every spy in a test comes after the start of a test of the same file.
+    let lastTestStart = 0;
     let givenBack = new Map<string, Set<TestCallback | null>>();
     let replaced = new Set<string | null | undefined>();
     /** Notes that this test, or null for code outside the tests, gives back a member or may use the spy on it. */
@@ -72,7 +73,6 @@ export default defineRule({
     return {
       before() {
         spies = [];
-        tests = [];
         givenBack = new Map();
         const { text } = context.sourceCode;
         replaced = new Set(text.matchAll(VI_FN_PROPERTY).map(([, name]) => name));
@@ -83,7 +83,7 @@ export default defineRule({
       CallExpression(node: Node) {
         if (node.type !== "CallExpression") return;
         const source = context.sourceCode;
-        if (isTestCallee(source, node.callee)) tests.push(node);
+        if (isTestCallee(source, node.callee)) lastTestStart = node.range[0];
         const spy = spyOf(source, node);
         if (spy !== null) spies.push(spy);
         if (spy !== null && (spy.test === null || spy.mockMethods === null)) giveBack(spy.member, spy.test);
@@ -105,12 +105,11 @@ export default defineRule({
       },
       "Program:exit"() {
         const source = context.sourceCode;
-        const lastTest = tests.at(-1);
         const offered = new Set<string>();
         for (const spy of spies) {
           const { test } = spy;
           if (test === null || enclosingFunction(spy.call) !== test || !staysFaked(spy) || !isShared(source, spy.target) ||
-            (lastTest?.range[0] ?? 0) < test.range[1] && !runsRepeatedly(source, test) || isReplaced(source, spy, replaced) ||
+            lastTestStart < test.range[1] && !runsRepeatedly(source, test) || isReplaced(source, spy, replaced) ||
             [EVERY_SPY, spy.member, ...pathsTo(spy.member)].some((member) => givenBack.get(member)?.has(null) || givenBack.get(member)?.has(test))) continue;
           const suggestion = usingSuggestion(source, spy, test);
           const declaration = `${test.range[0]} ${suggestion?.name}`;

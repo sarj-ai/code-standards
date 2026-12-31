@@ -14439,7 +14439,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-spy-outliving-test": {
-      "sourceSha256": "9c39fa735c316b718da6aaa3f62e18f4cad66af71d659874344aafe9725b9776",
+      "sourceSha256": "7787bf6c33b636aba6c7caba26037293b137fae33511935c5cfb26ca36e7dbba",
       "examples": [
         {
           "expectedCount": 0,

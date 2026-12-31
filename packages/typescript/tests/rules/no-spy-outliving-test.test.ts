@@ -1,7 +1,9 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
+import { buildSync } from "esbuild";
 import { afterAll, expect, it } from "vitest";
 
 import { RULES } from "../../src/catalog.js";
@@ -214,6 +216,23 @@ ruleTester().run("no-spy-outliving-test", rule, withDefaults({ filename: join(im
       `it("a", async () => { using _me = ${FAKE} rows.map((row) => { return row; }); if (done) return; return await run(); });`),
   ],
 }));
+
+it("starts every file afresh when one run lints several", () => {
+  const root = dirname(testInProject({
+    "first.test.ts": `${IMPORTS}${LEAK}${OTHER_TEST}`,
+    "restored.test.ts": `${IMPORTS}vi.mock("./services"); ${LEAK}${OTHER_TEST}afterEach(() => { vi.restoreAllMocks(); });`,
+    "second.test.ts": `${IMPORTS}${LEAK}${OTHER_TEST}`,
+    "oxlint.json": JSON.stringify({ plugins: [], categories: { correctness: "off" }, jsPlugins: ["./plugin.mjs"], rules: { "sarj/no-spy-outliving-test": "warn" } }),
+  }));
+  buildSync({
+    stdin: { contents: 'import rule from "./no-spy-outliving-test.js"; export default { meta: { name: "sarj" }, rules: { "no-spy-outliving-test": rule } };', resolveDir: join(import.meta.dirname, "../../src/rules") },
+    bundle: true, format: "esm", platform: "node", outfile: join(root, "plugin.mjs"),
+  });
+  const files = ["first.test.ts", "restored.test.ts", "second.test.ts"];
+  const { stdout } = spawnSync(join(import.meta.dirname, "../../node_modules/.bin/oxlint"), ["--config", "oxlint.json", "--threads", "1", "--format", "json", ...files], { cwd: root, encoding: "utf8", timeout: 30_000 });
+  const { diagnostics } = JSON.parse(stdout) as { diagnostics: { filename: string }[] };
+  expect(diagnostics.map(({ filename }) => filename).toSorted()).toEqual(["first.test.ts", "second.test.ts"]);
+});
 
 it("executes the documented examples", async () => {
   await expect(verifyRuleExamples(RULES["no-spy-outliving-test"])).resolves.toBeGreaterThan(0);
