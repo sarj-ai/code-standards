@@ -83,7 +83,8 @@ class NoUnreadFailureReason(ProjectRule):
             (
                 "A field with a default, one that can be `None` and a `Literal` with a single value are ignored, since they "
                 "need not say why. Any other read of `x` in the test silences the rule, even one that ignores the reason, and "
-                "so does a call that converts a value whose type the test already checked. A "
+                "so does passing `x`, when it is a call, a name that the test already checked to be some `...Error` or "
+                "`...Exception`: such tests convert an error they know. Reads through another name are not followed. A "
                 "test that checks the reason elsewhere, for example in a log, is still reported."
             ),
         ),
@@ -167,7 +168,7 @@ def _is_read_again(value: ast.expr, function: ast.FunctionDef | ast.AsyncFunctio
             return any(_reads_attribute_or_owner(node, value, owner) for node in walk_ast(function))
         case ast.Call():
             same = ast.dump(value)
-            return _converts_a_checked_value(value, function) or any(
+            return _converts_a_checked_error(value, function) or any(
                 isinstance(node, ast.Call) and node is not value and ast.dump(node) == same
                 for node in walk_ast(function)
             )
@@ -175,14 +176,16 @@ def _is_read_again(value: ast.expr, function: ast.FunctionDef | ast.AsyncFunctio
             return True
 
 
-def _converts_a_checked_value(call: ast.Call, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    converted = {argument.id for argument in call.args if isinstance(argument, ast.Name)}
+def _converts_a_checked_error(call: ast.Call, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    arguments = (*call.args, *(keyword.value for keyword in call.keywords))
+    converted = {argument.id for argument in arguments if isinstance(argument, ast.Name)}
     for node in walk_ast(function):
         match node:
-            case ast.Assert(test=ast.Call(func=ast.Name(id="isinstance"), args=[ast.Name(id=name), _])) if (
-                name in converted
+            case ast.Assert(test=ast.Call(func=ast.Name(id="isinstance"), args=[ast.Name(id=name), error])) if (
+                name in converted and node.lineno < call.lineno
             ):
-                return True
+                if (unqualified_name(error) or "").endswith(("Error", "Exception")):
+                    return True
             case _:
                 pass
     return False
@@ -237,9 +240,15 @@ def _required_reasons(record: ast.ClassDef, imports: ImportIndex) -> Iterator[st
                 pass
 
 
+def _is_ellipsis(value: ast.expr) -> bool:
+    return isinstance(value, ast.Constant) and value.value is ...
+
+
 def _is_required(value: ast.expr | None) -> bool:
     match value:
-        case ast.Call(func=function, args=[], keywords=options):
+        case ast.Constant() if _is_ellipsis(value):
+            return True
+        case ast.Call(func=function, args=arguments, keywords=options) if all(map(_is_ellipsis, arguments)):
             return unqualified_name(function) in {"Field", "field"} and all(
                 option.arg not in _DEFAULTS for option in options
             )
@@ -250,18 +259,36 @@ def _is_required(value: ast.expr | None) -> bool:
 
 
 def _says_which(annotation: ast.expr, imports: ImportIndex) -> bool:
+    unquoted = _unquoted(annotation)
+    return unquoted is not None and not _may_say_nothing(unquoted, imports)
+
+
+def _unquoted(annotation: ast.expr) -> ast.expr | None:
+    if not (isinstance(annotation, ast.Constant) and isinstance(annotation.value, str)):
+        return annotation
+    try:
+        return ast.parse(annotation.value, mode="eval").body
+    except SyntaxError:
+        return None
+
+
+def _may_say_nothing(annotation: ast.expr, imports: ImportIndex) -> bool:
     for node in walk_ast(annotation):
         match node:
+            case ast.Call(func=function, keywords=options) if unqualified_name(function) == "Field" and any(
+                option.arg in _DEFAULTS for option in options
+            ):
+                return True
             case ast.Constant(value=None):
-                return False
+                return True
             case ast.Name() | ast.Attribute() if imports.resolved_symbol(node, sources=TYPING_SOURCES) in {
                 "ClassVar",
                 "Optional",
             }:
-                return False
-            case ast.Subscript(value=wrapper, slice=ast.Constant()):
+                return True
+            case ast.Subscript(value=wrapper, slice=choices) if not isinstance(choices, ast.Tuple):
                 if imports.resolved_symbol(wrapper, sources=TYPING_SOURCES) == "Literal":
-                    return False
+                    return True
             case _:
                 pass
-    return True
+    return False
