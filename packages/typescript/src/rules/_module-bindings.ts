@@ -3,12 +3,13 @@
 import { basename, dirname, join, resolve } from "node:path";
 
 import type { ESTree, Node } from "../types.js";
-import { forEachOwnAstChild, isFunction, unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, isErasedExpression, isFunction, unwrapExpression } from "../utils/ast.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isZodModule } from "../utils/zod.js";
 import { relativeModulePath } from "./_relative-module.js";
 import { resolveAlias } from "./_shadcn-project.js";
 import { type FunctionNode, isPlainName, patternNames, syntaxShape } from "./_syntax-shape.js";
+import { NON_SCHEMA_METHODS } from "./_zod-schema.js";
 
 const MUTATORS: ReadonlySet<string> = new Set([
   "add", "clear", "copyWithin", "delete", "fill", "pop", "push", "reverse", "set", "shift", "sort", "splice", "unshift",
@@ -219,7 +220,10 @@ function isIntl(node: Node): boolean {
 
 function isZodSchema(node: Node, module: ModuleBindings): boolean {
   let root = node;
-  while (root.type === "CallExpression" || root.type === "MemberExpression") root = root.type === "CallExpression" ? root.callee : root.object;
+  while (root.type === "CallExpression" || root.type === "MemberExpression") {
+    if (root.type === "MemberExpression" && (root.property.type !== "Identifier" || NON_SCHEMA_METHODS.has(root.property.name) || root.property.name === "registry")) return false;
+    root = root.type === "CallExpression" ? root.callee : root.object;
+  }
   const binding = node.type === "CallExpression" && root.type === "Identifier" ? module.byName.get(root.name) : undefined;
   return binding?.kind === "import" && isZodModule(binding.source);
 }
@@ -242,8 +246,25 @@ function escapedNames(program: ESTree.Program): Set<string> {
 
 function useOf(child: Node, parent: Node, use: Use): Use {
   if (parent.type === "MemberExpression" && parent.object === child) return use === "changed" ? "changed" : "read";
+  if (isErasedExpression(parent) || use === "changed" && isTargetPart(child, parent)) return use;
   if (isChanged(child, parent)) return "changed";
   return isOnlyRead(child, parent) ? "read" : "whole";
+}
+
+/** `rows[0]` in `[rows[0]] = next` or `({ id: rows[0] } = next)`. */
+function isTargetPart(child: Node, pattern: Node): boolean {
+  switch (pattern.type) {
+    case "ArrayPattern":
+    case "ObjectPattern":
+    case "RestElement":
+      return true;
+    case "AssignmentPattern":
+      return pattern.left === child;
+    case "Property":
+      return pattern.value === child;
+    default:
+      return false;
+  }
 }
 
 function isChanged(child: Node, parent: Node): boolean {

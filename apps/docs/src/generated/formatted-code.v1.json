@@ -7460,7 +7460,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-duplicate-module-function": {
-      "sourceSha256": "c4a3ba4a765f80824e57af76ed34d9450b2bc30bf6bea6cdd03fa20c4ae0089f",
+      "sourceSha256": "4623f51f3a5d657f09b06e7a09147aa910e7300ddf0815b7bd06e8368280074b",
       "examples": [
         {
           "expectedCount": 1,
