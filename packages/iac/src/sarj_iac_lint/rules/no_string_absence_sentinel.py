@@ -35,7 +35,7 @@ _SKIPPED_BY_COALESCE = frozenset({_EMPTY, ("null",)})
 _FAILURE_HANDLERS = frozenset({"try", "can"})
 _TRY_ARGUMENTS = 2
 _INDEX = ("[", "0", "]")
-_TRAVERSAL = frozenset({"[", "."})
+_TRAVERSAL = frozenset({"[", ".", "*"})
 
 _CHANGE_TOGETHER = 'Change every caller and reader together: "" != null and null != "" are both true.'
 
@@ -236,9 +236,10 @@ def _fallbacks(own: Sequence[Expression]) -> Iterator[tuple[int, int, str]]:
 def _indexed_reference(parts: tuple[str, ...]) -> str | None:
     return next(
         (
-            parts[start]
+            parts[start].removesuffix(".")
             for start in _unguarded(parts)
             if parts[start][0].isidentifier()
+            and parts[start] != "in"
             and (start == 0 or parts[start - 1] != ".")
             and _traverses_index(parts, start)
         ),

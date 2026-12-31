@@ -62,6 +62,8 @@ def test_names_the_counted_reference_behind_a_string_fallback(tmp_path: Path, su
         ('google_x.y["a"].list[0].attr', "google_x.y"),
         ("google_x.y[each.key].list[0]", "google_x.y"),
         ("google_x.y[*].name[0]", "google_x.y"),
+        ("google_x.y.*.name[0]", "google_x.y"),
+        ("trimspace(module.m.*.id[0])", "module.m"),
         ('trimsuffix(google_x.y[0].name, ".")', "google_x.y"),
         ('replace(trimspace(google_x.y[0].name), "a", "b")', "google_x.y"),
         ('format("%s/x", module.m[0].id)', "module.m"),
@@ -88,6 +90,7 @@ def test_ignores_an_index_that_no_unguarded_reference_reaches(tmp_path: Path, su
         "[for name in var.names : name if length(name) > 0][0]",
         '{ a = var.names }["a"][0]',
         "element([0], var.position)",
+        "[for index in [0] : var.names[index]][0]",
         "google_x.y[1].name",
         "coalesce(var.on ? try(google_x.y[0].name, local.name) : null, local.name)",
     ):
