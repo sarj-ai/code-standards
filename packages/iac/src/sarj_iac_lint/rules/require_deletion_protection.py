@@ -65,7 +65,7 @@ _LIFECYCLE = "lifecycle"
 _PREVENT_DESTROY = "prevent_destroy"
 
 _BIGQUERY_TABLE = "google_bigquery_table"
-_VIEW_CHILDREN = ("view", "materialized_view")
+_ROWLESS_CHILDREN = ("view", "materialized_view", "external_data_configuration")
 
 _RESOURCE_PROTECTION_ATTRS: MappingProxyType[str, tuple[str, ...]] = MappingProxyType(
     {
@@ -200,9 +200,12 @@ class RequireDeletionProtection(Rule):
         except ValueError:
             return []
         for block in top_level:
-            if block.type != _RESOURCE or not block.labels or block.labels[0] not in PROTECTED_TYPES:
-                continue
-            if _is_bigquery_view(block):
+            if (
+                block.type != _RESOURCE
+                or not block.labels
+                or block.labels[0] not in PROTECTED_TYPES
+                or _is_rowless_bigquery_table(block)
+            ):
                 continue
             detail = _violation(block)
             if detail is None:
@@ -231,10 +234,10 @@ class RequireDeletionProtection(Rule):
         return diags
 
 
-def _is_bigquery_view(block: Block) -> bool:
+def _is_rowless_bigquery_table(block: Block) -> bool:
     if block.labels[0] != _BIGQUERY_TABLE:
         return False
-    return any(block.child(name) is not None for name in _VIEW_CHILDREN)
+    return any(block.child(name) is not None for name in _ROWLESS_CHILDREN)
 
 
 class _AttributeGuardResult(NamedTuple):
