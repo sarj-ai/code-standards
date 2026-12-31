@@ -206,11 +206,15 @@ class ConstantAnnotations:
         return f"{key}, {item}"
 
     def _only_indexed(self, name: str) -> bool:
-        return name.startswith("_") and all(
-            isinstance(node.ctx, ast.Store)
-            or (isinstance(parent := self._context.parents.get(node), ast.Subscript) and parent.value is node)
-            for node in self._context.nodes(ast.Name)
-            if node.id == name
+        return (
+            name.startswith("_")
+            and all(node.attr != name for node in self._context.nodes(ast.Attribute))
+            and all(
+                isinstance(node.ctx, ast.Store)
+                or (isinstance(parent := self._context.parents.get(node), ast.Subscript) and parent.value is node)
+                for node in self._context.nodes(ast.Name)
+                if node.id == name
+            )
         )
 
     def _declared_key(self, value: ast.Dict) -> str | None:

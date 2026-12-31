@@ -377,6 +377,21 @@ def test_installed_key_type_needs_a_table_no_other_file_reads(
     assert fix_source(path, source, rule_ids=[_MAPPING]) == expected
 
 
+def test_installed_key_type_needs_a_table_its_file_does_not_read_through_the_module(tmp_path: Path) -> None:
+    source = (
+        "from collections.abc import Mapping\nfrom typing import Final\n\n"
+        "from shop import table\nfrom shop.catalog import AR\nfrom vendor import Language\n\n\n"
+        f"_RATES: Final = {{AR: 'x'}}\n{_TITLES}\n\n"
+        "def names() -> list[str]:\n    return [key.label for key in table._RATES]\n"
+    )
+    path = _project(tmp_path, {"__init__.py": "", "catalog.py": _CATALOG, "table.py": source})
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    assert fix_source(path, source, rule_ids=[_MAPPING]) == source
+    alone = source.replace("table._RATES", "()")
+    path.write_text(alone)
+    assert "_RATES: Final[Mapping[Language, str]] =" in fix_source(path, alone, rule_ids=[_MAPPING])
+
+
 @pytest.mark.parametrize(("python", "fixes"), [(">=3.14", True), (">=3.13", False)])
 def test_type_checking_mapping_is_enough_from_python_314(tmp_path: Path, python: str, *, fixes: bool) -> None:
     source = (
