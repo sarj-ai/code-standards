@@ -2786,6 +2786,14 @@
       "outcome": "Kept SARJ404 and no-unique-violation-message-match at error severity; limited it to import-proven psycopg, psycopg2, and asyncpg unique-violation types; required every exception-tuple member to qualify; recognized rendered message transformations, equality, prefix/suffix, import-proven regular expressions, and straight-line aliases; rejected rebinding, shadowing, branch ambiguity, reversed containment, generic IntegrityError wrappers, and non-translating message uses; and rewrote UI examples and remediation around driver-specific structured constraint fields."
     },
     {
+      "task": "rule-audit/python/no-unknown-error-text-in-log",
+      "family": "python",
+      "ruleId": "no-unknown-error-text-in-log",
+      "state": "pending",
+      "evidence": "Run on one consumer repository before and after 21 past fixes for exception or provider text in logs: 6 reported before the fix and not after it. On its current code 21 findings in 5,127 Python files, all read, none wrong. A first version also reported handlers around local code only; 2 of its 24 findings were wrong and a third was doubtful, so a handler now counts only when its try body waits for other work. No crash on 6,400 files of installed packages and the standard library.",
+      "outcome": "Introduce at WARNING without autofix, because the author chooses which fields replace the text. The 15 missed fixes named their own exception classes, matched the text out of a result object, raised it again or lived in a library's log line."
+    },
+    {
       "task": "rule-audit/python/no-unknown-pydantic-validator-field",
       "family": "python",
       "ruleId": "no-unknown-pydantic-validator-field",
