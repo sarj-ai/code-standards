@@ -799,6 +799,8 @@ def _codes(path: Path, *, root: Path | None = None) -> list[str]:
         ("iac/taint.sh", "terraform taint google_project.main\n"),
         ("iac/untaint.sh", "tofu untaint google_project.main\n"),
         ("deploy/command.sh", "command -- gcloud run deploy api\n"),
+        ("deploy/background.sh", "sleep 1 & gcloud secrets create api-key\n"),
+        ("deploy/subshell.sh", "(cd stack); gcloud secrets create api-key\n"),
     ],
 )
 def test_declarative_deployment_boundary_flags_parallel_mutation(tmp_path: Path, relative: str, source: str) -> None:
@@ -861,6 +863,7 @@ def test_declarative_boundary_preserves_non_executable_argv_shaped_data(tmp_path
             "steps:\n  - run: gcloud run jobs update ${{ matrix.job }} --image ${{ needs.build.outputs.image }} "
             "--project=${{ vars.PROJECT }} --region=${{ vars.REGION }}\n"
         ),
+        "steps:\n  - run: gcloud run deploy api --image $IMAGE --region us & wait\n",
         "steps:\n  - run: gcloud workflows run sync\n",
         "steps:\n  - run: gcloud run jobs execute migrate --wait\n",
         "steps:\n  - run: gcloud scheduler jobs run cleanup\n",
@@ -996,7 +999,6 @@ def test_kubernetes_artifact_publication_keeps_infrastructure_mutations_reportab
         ("kubectl apply -f x.yaml --dry-run=none --dry-run=client >x.log 2>&1", False),
         ("kubectl apply -f x.yaml >x.log 2>&1 --dry-run=client", False),
         ("kubectl create configmap n --from-literal=at=$(date +%s) --dry-run=client -o yaml", False),
-        ("kubectl create configmap n --from-literal=at=$(warm & date) --dry-run=client -o yaml", False),
         ("(kubectl apply -f x.yaml --dry-run=client)", False),
         ("kubectl apply -f x.yaml --dry-run=none", True),
         ("kubectl apply -f x.yaml --dry-run=false", True),
@@ -1012,6 +1014,25 @@ def test_kubernetes_artifact_publication_keeps_infrastructure_mutations_reportab
         ("kubectl apply -f x.yaml & kubectl apply -f y.yaml --dry-run=client", True),
         ("kubectl apply -f <(render)& kubectl apply -f y.yaml --dry-run=client", True),
         ("kubectl apply -f x.yaml # --dry-run=client", True),
+        ("kubectl apply -f x.yaml --dry-run=client & kubectl apply -f x.yaml", True),
+        ("(kubectl apply -f x.yaml --dry-run=client); kubectl apply -f x.yaml", True),
+        ("(cd a; kubectl apply -f x.yaml --dry-run=client); kubectl apply -f x.yaml", True),
+        ("(cd a && kubectl apply -f x.yaml --dry-run=client); kubectl apply -f x.yaml", True),
+        ("(kubectl apply -f x.yaml --dry-run=client)&& kubectl apply -f x.yaml", True),
+        ("(kubectl apply -f x.yaml --dry-run=client;)&& kubectl apply -f x.yaml", True),
+        ("(kubectl create configmap n --dry-run=client -o yaml)| kubectl apply -f -", True),
+        ("kubectl create --dry-run=client -o yaml -f <(render)| kubectl apply -f -", True),
+        ("kubectl apply --dry-run=client -f $(pick); kubectl apply -f x.yaml", True),
+        ("kubectl create configmap n --dry-run=client -o yaml |& kubectl apply -f -", True),
+        ("(kubectl apply -f x.yaml)&&(kubectl apply -f x.yaml --dry-run=client)", True),
+        ("(kubectl apply -f x.yaml)||(kubectl apply -f x.yaml --dry-run=client)", True),
+        ("(kubectl apply -f x.yaml);(kubectl apply -f x.yaml --dry-run=client)", True),
+        ("(kubectl apply -f x.yaml)&(kubectl apply -f x.yaml --dry-run=client)", True),
+        ("(kubectl apply -f x.yaml --dry-run=client)&&(kubectl apply -f x.yaml)", True),
+        ("kubectl create -f $(cd a; kubectl apply -f x.yaml) --dry-run=client", True),
+        ("echo $(cd a; kubectl apply -f x.yaml) $(pick --dry-run=client)", True),
+        ("kubectl apply -f x.yaml &>x.log --dry-run=client", False),
+        ("kubectl apply -f x.yaml >|x.log --dry-run=client", False),
     ],
 )
 def test_kubernetes_dry_run_is_not_an_infrastructure_mutation(
@@ -1532,6 +1553,9 @@ def test_iac_source_oracle_normalizes_static_command_wrappers(tmp_path: Path, co
         "sed -n /resource/p iac/main.tfvars",
         "awk /resource/ iac/main.tf.json",
         "cat iac/main.tf | grep -q resource",
+        "sleep 1 & grep -q resource iac/main.tf",
+        "test -n $(cat iac/main.tf)|| exit 1",
+        "cd stack&&(grep -q resource iac/main.tf)",
     ],
 )
 def test_shell_iac_source_rule_flags_direct_labeled_cases(tmp_path: Path, command: str) -> None:

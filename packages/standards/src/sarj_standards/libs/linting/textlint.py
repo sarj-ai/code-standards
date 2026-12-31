@@ -292,7 +292,6 @@ _KUBECTL_MUTATION_PREFIXES: Final = frozenset(
     }
 )
 _KUBECTL_DRY_RUNS: Final = frozenset({"--dry-run", "--dry-run=client", "--dry-run=server", "--dry-run=true"})
-_SHELL_COMMAND_END_RE: Final = re.compile(r"\)*[;|&]+")
 _TERRAFORM_STATE_MUTATIONS: Final = frozenset({"mv", "push", "replace-provider", "rm"})
 _TERRAFORM_DIRECT_MUTATIONS: Final = frozenset({"import", "taint", "untaint"})
 _WRANGLER_MUTATIONS: Final = frozenset({("d1", "create")})
@@ -1932,7 +1931,7 @@ def _kubectl_dry_runs(arguments: Sequence[str]) -> bool:
     for argument in arguments:
         if _HEREDOC_WORD_BREAKS.issuperset(argument):
             depth += argument.count("(") - argument.count(")")
-            if depth < 0 or (depth == 0 and _SHELL_COMMAND_END_RE.fullmatch(argument)):
+            if depth < 0:
                 break
         elif depth == 0:
             if argument == "--" or argument.count("`") % 2:
@@ -2005,7 +2004,8 @@ _IAC_SOURCE_SUFFIXES: Final = (".hcl", ".tf", ".tf.json", ".tfvars", ".tftest.hc
 _SHELL_SOURCE_ASSERT_COMMANDS: Final = frozenset({"awk", "grep", "rg", "sed"})
 _SHELL_SOURCE_READ_COMMANDS: Final = frozenset({"cat", "read"})
 _SHELL_ASSERT_TOKENS: Final = frozenset({"[", "[[", "assert", "grep", "rg", "test"})
-_SHELL_SEPARATORS: Final = frozenset({"&&", ";", "|", "||"})
+_SHELL_SEPARATOR_RE: Final = re.compile(r"[()]*[;|&][;|&()]*")
+_SHELL_SEPARATOR_PART_RE: Final = re.compile(r"\)|[;|&]+")
 _GREP_VALUE_OPTIONS: Final = frozenset(
     {
         "--after-context",
@@ -2164,8 +2164,13 @@ def _shell_segments(tokens: Sequence[str]) -> list[_ShellSegment]:
     segments: list[_ShellSegment] = []
     current: list[str] = []
     separator: str | None = None
-    for token in tokens:
-        if token in _SHELL_SEPARATORS:
+    parts = (
+        part
+        for token in tokens
+        for part in (_SHELL_SEPARATOR_PART_RE.findall(token) if _SHELL_SEPARATOR_RE.fullmatch(token) else (token,))
+    )
+    for token in parts:
+        if _SHELL_SEPARATOR_RE.fullmatch(token):
             if current:
                 segments.append(_ShellSegment(separator, tuple(current)))
                 current = []
