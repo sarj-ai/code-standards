@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Sequence
 import re
-from typing import TYPE_CHECKING, Final, NamedTuple, final, override
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -40,6 +40,8 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._imports import ImportIndex
     from sarj_python_lint.rules._project_index import SourceUnit
 
+
+type _NumericKind = Literal["int", "float"]
 
 _NUMERIC: Final = frozenset({"int", "float"})
 _POSITIONAL_FIELD_BUILTINS: Final = _NUMERIC | {"bool", "bytes", "str"}
@@ -903,7 +905,7 @@ def _plain_bound_metadata(node: ast.expr, imports: ImportIndex) -> bool:
     )
 
 
-def _bounded_provider_kind(node: ast.expr | None, model: DeclaredClass, imports: ImportIndex) -> str | None:
+def _bounded_provider_kind(node: ast.expr | None, model: DeclaredClass, imports: ImportIndex) -> _NumericKind | None:
     match node:
         case ast.Name() | ast.Attribute() if stable_native(node, model) and _bounded_type(node, imports):
             symbol = imports.resolved_qualified_name(node) or ""

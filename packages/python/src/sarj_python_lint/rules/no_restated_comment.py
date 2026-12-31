@@ -7,7 +7,7 @@ from io import StringIO
 import re
 from textwrap import dedent
 import tokenize
-from typing import TYPE_CHECKING, ClassVar, override
+from typing import TYPE_CHECKING, ClassVar, Literal, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -39,6 +39,8 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
 
+
+type _StatementShape = Literal["import", "kv", "assign", "assert", "call", "element"]
 
 _MAX_WORDS = 8
 _MAX_ASCII = 127
@@ -110,7 +112,7 @@ def _is_group_label(lines: Sequence[str], index: int) -> bool:
     return _indent_of(nxt) == _indent_of(first) and _statement_shape(nxt) == shape
 
 
-def _statement_shape(line: str) -> str | None:
+def _statement_shape(line: str) -> _StatementShape | None:
     if _IMPORT_SHAPE_RE.match(line):
         return "import"
     if _KV_SHAPE_RE.match(line):
