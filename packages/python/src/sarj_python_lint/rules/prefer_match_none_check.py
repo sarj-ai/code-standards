@@ -283,8 +283,8 @@ def _order_message(statement: ast.Match, cases: Sequence[ast.match_case], proven
         if subject is None:
             return f"{message} Preserve the binding of `{capture}` on the present path."
         return (
-            f"{message} Read `{subject}` instead of `{capture}`. If either name is assigned again, "
-            f"preserve the binding of `{capture}` on the present path."
+            f"{message} Read `{subject}` instead of `{capture}`. If `{capture}` is assigned elsewhere or read "
+            f"after the match, or `{subject}` is reassigned, preserve the binding of `{capture}` on the present path."
         )
     if all(
         (statement.cases[0] is absent and _guards_presence(case, statement.subject))

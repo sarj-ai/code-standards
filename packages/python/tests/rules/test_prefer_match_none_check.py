@@ -66,8 +66,11 @@ def test_binary_match_prefers_an_identity_check(fallback: str, captured: bool) -
     )
     [finding] = _check(source)
     assert finding.severity is Severity.ERROR
-    assert "guard clause" in finding.message
-    assert ("binding of `selected` on the present path" in finding.message) is captured
+    assert finding.message == (
+        "Use a guard clause, `if (value := ...) is None:` followed by the exit, then continue with the present value. "
+        "Do not use `case None:` for an early exit."
+        + (" Preserve the binding of `selected` on the present path." if captured else "")
+    )
     assert fix_source(Path("app/service.py"), source, rule_ids=["prefer-match-none-check"]) == source
 
 
@@ -78,10 +81,17 @@ def test_a_second_name_for_a_plain_subject_is_advised_against(guard: str) -> Non
         f"        case selected{guard}: return selected\n"
     )
     [finding] = _check(source)
-    assert "`if value is None:`" in finding.message
-    assert "Read `value` instead of `selected`" in finding.message
-    [same_name] = _check(source.replace("selected", "value"))
-    assert "instead of" not in same_name.message
+    guard_clause = (
+        "Use a guard clause, `if value is None:` followed by the exit, then continue with the present value. "
+        "Do not use `case None:` for an early exit."
+    )
+    assert finding.message == (
+        f"{guard_clause} Read `value` instead of `selected`. If `selected` is assigned elsewhere or read after the "
+        "match, or `value` is reassigned, preserve the binding of `selected` on the present path."
+    )
+    for unbound in ("value", "_"):
+        [same_name] = _check(source.replace("selected", unbound).replace("if _ is", "if value is"))
+        assert same_name.message == guard_clause
 
 
 @pytest.mark.parametrize(
