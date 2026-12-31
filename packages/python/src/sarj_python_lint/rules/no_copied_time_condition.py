@@ -38,6 +38,8 @@ _CLOCK: Final = re.compile(
 _EXISTS: Final = re.compile(r"\bEXISTS\s*\(", re.IGNORECASE)
 _CONDITION_LINK: Final = re.compile(r"\b(?:AND|ON)\b", re.IGNORECASE)
 _SUBQUERY: Final = re.compile(r"\(\s*SELECT\b", re.IGNORECASE)
+_UPDATE: Final = re.compile(r"\bUPDATE\b.*\bSET\b", re.IGNORECASE | re.DOTALL)
+_BRACKETED_UPDATE: Final = re.compile(r"\(\s*UPDATE\b", re.IGNORECASE)
 _NAMED_TABLE: Final = re.compile(
     r"""\b(?:FROM|JOIN|UPDATE(?!\s+(?:OF|SET)\b)|INTO|USING)\s+(?P<table>[\w."]+)(?=(?:\s+(?:AS\s+)?(?P<alias>\w+))?)""",
     re.IGNORECASE,
@@ -51,6 +53,7 @@ _MIN_COLUMN_USES: Final = 2
 _MIN_EXISTS_COLUMN_USES: Final = 3
 _MIN_LOOKUP_CONDITIONS: Final = 4
 _MIN_SUBQUERY_CONDITIONS: Final = 3
+_MIN_UPDATE_DECISIONS: Final = 2
 _MIN_QUERIES: Final = 2
 _PATH: Final = "app/job_store.py"
 _STORE: Final = '''\
@@ -133,6 +136,22 @@ SELECT job.version, (
 FROM job WHERE job.id = %(id)s FOR UPDATE
 """)
 '''
+_UPDATES: Final = '''\
+import psycopg
+
+CLOSE = """
+UPDATE job SET state = 'closed', closed_at = NOW()
+WHERE job.id = %(id)s AND job.state = 'open'
+"""
+CLOSE_OF_TEAM = """
+WITH closed AS (
+    UPDATE job AS j SET state = 'closed', closed_at = NOW()
+    FROM team WHERE j.id = team.job_id AND j.state = 'open'
+    RETURNING j.id
+)
+SELECT COUNT(*) FROM closed
+"""
+'''
 _SHARED: Final = """\
 from psycopg_pool import AsyncConnectionPool
 
@@ -160,21 +179,23 @@ class NoCopiedTimeCondition(Rule):
     code = "SARJ830"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Write a time condition, an `EXISTS` condition, a row lookup or a subquery that several queries share once.",
+        summary="Write a time condition, an `EXISTS` condition, a row lookup, a subquery or an update that several queries share once.",
         rationale=(
             "Whether a row is due, leased, stale or expired is a rule about the table. When one query lists the rows "
             "and another claims, updates or counts them, both must apply the same rule. A copy that changes alone "
             "makes a worker visit rows it never claims, or skip rows that are waiting, and neither query fails. The "
             "same is true of an `EXISTS` subquery that decides which rows are newest, in use or allowed, and of a "
             "lookup with the same tables, joins and conditions, as when one query locks a row and the next reads it, "
-            "and of a subquery that picks the latest or current row for the query around it."
+            "and of a subquery that picks the latest or current row for the query around it. When one update of a table "
+            "is written for a single row and again for many, a new column or condition reaches only one of them."
         ),
         remediation=(
             'Put the condition in one constant, such as `_IS_DUE = t"(job.claimed_at IS NULL OR ...)"`, and insert it '
             "in each query with `{_IS_DUE:q}`; without template strings, use a `psycopg.sql.SQL` constant. Qualify its "
             "columns with the table name so it reads the same everywhere. For a lookup, keep the `FROM`, the joins and "
-            "the `WHERE` together in the constant, and for a subquery its whole `SELECT`. When the queries are meant to "
-            "differ later, suppress the finding and say why."
+            "the `WHERE` together in the constant, and for a subquery its whole `SELECT`. For an update, keep one "
+            "statement that takes the keys of its rows and pass it one key or many, or put its `SET` and conditions in "
+            "the constant. When the queries are meant to differ later, suppress the finding and say why."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
@@ -208,6 +229,16 @@ class NoCopiedTimeCondition(Rule):
                 "and so does an outer alias that stands for another table. A column without a table counts only where both "
                 "queries parse and read the same other tables around the subquery, because it can belong to one of them. "
                 "Two CTEs with the same name count as the same table."
+            ),
+            (
+                "Two updates are the same when they write the same values to one table under the same conditions. Where "
+                "an `id` or `_id` column gets its value may differ: `job.id = %s` equals `job.id = picked.job_id`. The "
+                "update must fix at least two things, such as a constant it writes or a state it asks for, or work out a "
+                "value from the row, so `SET name = %(name)s WHERE id = %(id)s` and a new `updated_at` stay silent. An "
+                "update also stays silent when it has no `WHERE`, or when its `SET` or `WHERE` holds a subquery, "
+                "inserted SQL, another positional value, another use of a second table or a column that could belong to "
+                "two tables. What it returns and which rows a second table picks are not compared, a `DELETE` is not "
+                "compared at all, and two queries with the same text are left to SARJ024."
             ),
             (
                 "Two conditions are the same when their parsed SQL is equal after each column is resolved to its "
@@ -262,6 +293,14 @@ class NoCopiedTimeCondition(Rule):
                 expected_count=1,
                 public=False,
             ),
+            "copied-update": RuleExample(
+                title="One row and the rows of a team are closed by two updates",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _UPDATES},
+                focus_path=_PATH,
+                expected_count=1,
+                public=False,
+            ),
             "different-condition": RuleExample(
                 title="A different limit is a different rule",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -294,11 +333,15 @@ class NoCopiedTimeCondition(Rule):
         findings: list[Diagnostic] = []
         for node, text in sorted(queries, key=lambda query: (query[0].lineno, query[0].col_offset)):
             same_text = " ".join(text.split())
-            conditions = _shared_conditions(text, with_lookups=same_text not in seen_texts)
+            shared = _shared_conditions(text, with_lookups=same_text not in seen_texts)
+            updates: dict[str, str] = {}
             if same_text not in seen_texts:
-                conditions |= _described_subqueries(text)
-            repeated = next((subject for condition, subject in conditions.items() if condition in seen), None)
-            seen.update(conditions)
+                shared |= _described_subqueries(text)
+                updates = dict(_described_updates(text))
+            messages = {key: _condition_message(subject) for key, subject in shared.items()}
+            messages |= {key: _update_message(table) for key, table in updates.items()}
+            repeated = next((message for key, message in messages.items() if key in seen), None)
+            seen.update(messages)
             seen_texts.add(same_text)
             if repeated is not None and not context.suppressions.is_suppressed(node.lineno, self.code):
                 findings.append(
@@ -307,17 +350,31 @@ class NoCopiedTimeCondition(Rule):
                         node.lineno,
                         node.col_offset + 1,
                         self.code,
-                        f"This query repeats {repeated} that an earlier query in this module already has; put the "
-                        "condition in one SQL constant that both queries use, so they keep choosing the same rows.",
+                        repeated,
                         severity=Severity.WARNING,
                     )
                 )
         return findings
 
 
+def _condition_message(subject: str) -> str:
+    return (
+        f"This query repeats {subject} that an earlier query in this module already has; put the "
+        "condition in one SQL constant that both queries use, so they keep choosing the same rows."
+    )
+
+
+def _update_message(table: str) -> str:
+    return (
+        f"This query repeats an update of `{table}` that an earlier query in this module already has, with the same "
+        "values and conditions; keep it in one SQL constant or one method that takes the keys, so both make the same change."
+    )
+
+
 def _may_hold_condition(text: str) -> bool:
     return (
         _CLOCK.search(text) is not None
+        or _UPDATE.search(text) is not None
         or _EXISTS.search(text) is not None
         or len(links := _CONDITION_LINK.findall(text)) >= _MIN_LOOKUP_CONDITIONS - 1
         or (len(links) >= _MIN_SUBQUERY_CONDITIONS - 1 and _SUBQUERY.search(text) is not None)
@@ -401,13 +458,110 @@ def _comparable_subqueries(text: str) -> dict[str, exp.Select]:
 
     return {
         subquery: select
-        for subquery in _subquery_texts(text)
+        for subquery in _bracketed(text, _SUBQUERY)
         if _UNKNOWN_SQL not in subquery and len(_CONDITION_LINK.findall(subquery)) >= _MIN_SUBQUERY_CONDITIONS - 1
         for select in parse_store_sql(subquery)
         if isinstance(select, exp.Select)
         and len(_conditions_of(select)) >= _MIN_SUBQUERY_CONDITIONS
         and _names_every_value(select)
     }
+
+
+def _described_updates(text: str) -> Iterator[tuple[str, str]]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
+
+    if _UPDATE.search(text) is None:
+        return
+    for query in (text, *_bracketed(text, _BRACKETED_UPDATE)):
+        for statement in parse_store_sql(query):
+            for update in statement.find_all(exp.Update):
+                table = relation_key(sql_child(update, "this"))
+                if table is None or _INSERTED_SQL in table[-1]:
+                    continue
+                if (change := _comparable_change(update)) is not None:
+                    yield f"update of {'.'.join(table)} {change}", ".".join(table)
+
+
+def _comparable_change(update: exp.Update) -> str | None:
+    target, where = sql_child(update, "this"), sql_child(update, "where")
+    if target is None or where is None:
+        return None
+    row = target.alias_or_name.lower()
+    alone = not sql_children(update, "from_")
+    decisions = 0
+    change: list[str] = []
+    for assignment in sql_children(update, "expressions"):
+        written, value = sql_child(assignment, "this"), sql_child(assignment, "expression")
+        if written is None or value is None or not _uses_only_its_row(value, row, alone=alone):
+            return None
+        decisions += _decisions_of_value(value)
+        change.append(f"{written.name.lower()} := {_without_table_names(value)}")
+    for condition in _and_parts(sql_child(where, "this")):
+        if (key := _key_given_from_outside(condition, row, alone=alone)) is not None:
+            change.append(f"{key} is given")
+        elif _uses_only_its_row(condition, row, alone=alone):
+            decisions += 1
+            change.append(_without_table_names(condition))
+        else:
+            return None
+    return " AND ".join(sorted(set(change))) if decisions >= _MIN_UPDATE_DECISIONS else None
+
+
+def _decisions_of_value(value: exp.Expr) -> int:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
+
+    if _columns(value):
+        return _MIN_UPDATE_DECISIONS
+    return int(value.find(exp.Placeholder) is None and not any(_reads_clock(node) for node in value.walk()))
+
+
+def _key_given_from_outside(condition: exp.Expr, row: str, *, alone: bool) -> str | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
+
+    if not isinstance(condition, exp.EQ):
+        return None
+    sides = (sql_child(condition, "this"), sql_child(condition, "expression"))
+    for key, given in (sides, sides[::-1]):
+        if (
+            isinstance(key, exp.Column)
+            and _belongs_to_row(key, row, alone=alone)
+            and re.search(r"(?:^|_)id$", key.name, re.IGNORECASE)
+            and _comes_from_outside(given, row)
+        ):
+            return key.name.lower()
+    return None
+
+
+def _comes_from_outside(value: exp.Expr | None, row: str) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
+
+    while isinstance(value, exp.Cast | exp.Paren | exp.Any):
+        value = sql_child(value, "this")
+    if isinstance(value, exp.Column):
+        return value.table.lower() not in {"", row}
+    return isinstance(value, exp.Placeholder | exp.Parameter)
+
+
+def _belongs_to_row(column: exp.Column, row: str, *, alone: bool) -> bool:
+    return column.table.lower() == row or (alone and not column.table)
+
+
+def _uses_only_its_row(part: exp.Expr, row: str, *, alone: bool) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
+
+    return (
+        part.find(exp.Query) is None
+        and _names_every_value(part)
+        and all(_belongs_to_row(column, row, alone=alone) for column in _columns(part))
+        and not any(_INSERTED_SQL in name.name for name in part.find_all(exp.Identifier))
+    )
+
+
+def _without_table_names(part: exp.Expr) -> str:
+    compared = part.copy()
+    for column in _columns(compared):
+        _requalify(column, "row")
+    return compared.sql(dialect="postgres", comments=False)
 
 
 def _other_owners_of_bare_columns(select: exp.Select, text: str) -> list[list[str]]:
@@ -462,14 +616,14 @@ def _outer_tables(select: exp.Select, text: str) -> str:
     return f"{sorted(outer)} {sorted(named)}"
 
 
-def _subquery_texts(text: str) -> Iterator[str]:
+def _bracketed(text: str, start_of_query: re.Pattern[str]) -> Iterator[str]:
     opened: list[int] = []
     for bracket in _BRACKET.finditer(text):
         if bracket["bracket"] == "(":
             opened.append(bracket.start())
         elif bracket["bracket"] == ")" and opened:
             start = opened.pop()
-            if _SUBQUERY.match(text, start) is not None:
+            if start_of_query.match(text, start) is not None:
                 yield text[start + 1 : bracket.start()]
 
 
