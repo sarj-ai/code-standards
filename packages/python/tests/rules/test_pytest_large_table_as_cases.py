@@ -500,6 +500,26 @@ def test_fixes_beside_a_call_that_makes_no_fixture(tmp_path: Path, call: str) ->
             id="column-has-the-name-of-the-declared-table",
         ),
         pytest.param(
+            "@pytest.mark.parametrize('value', [{'a': 1}, {}, {'b': 2}, {'c': 3}])\n"
+            "def test_value(value: dict[str, object]) -> None:\n    value = {**value, 'k': []}\n    assert value\n",
+            id="test-assigns-the-column-again",
+        ),
+        pytest.param(
+            "import pydantic as cases\n@pytest.mark.parametrize('value', [{}, [], {'a': 1}, [2]])\n"
+            "def test_value(value: cases.JsonValue) -> None:\n    assert check(value)\n",
+            id="column-type-has-the-name-of-the-declared-table",
+        ),
+        pytest.param(
+            "import pydantic as case\n@pytest.mark.parametrize('value', [{}, [], {'a': 1}, [2]], ids=['a', 'b', 'c', 'd'])\n"
+            "def test_value(value: case.JsonValue) -> None:\n    assert check(value)\n",
+            id="column-type-has-the-name-of-the-loop-label",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('list', [{}, [], {'a': 1}, [2]])\n"
+            "def test_value(list: object) -> None:\n    assert check(list)\n",
+            id="column-hides-the-type-of-the-declared-table",
+        ),
+        pytest.param(
             f"from pytest import fixture as make\n@make(**KW)\ndef other(): return []\n\n{_TABLE}{_CHECK}",
             id="unpacked-name-of-an-aliased-fixture",
         ),

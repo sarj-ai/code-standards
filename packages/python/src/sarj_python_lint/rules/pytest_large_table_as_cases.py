@@ -603,11 +603,20 @@ def _can_declare(table: _Table, context: PythonFileContext) -> bool:
             return False
     read = {node.id for node in _nodes([*table.test.body]) if isinstance(node, ast.Name)}
     read.update(node.id for node in walk_ast(table.values) if isinstance(node, ast.Name))
-    return _CASES not in read.union(table.names) and all(
-        (columns := _columns(row, table, context)) is not None
-        and len(columns) == 1
-        and _fits(columns[0], annotation, context)
-        for row in table.rows
+    typed = {"dict", "list", "str"}.union(node.id for node in _annotation_names(table))
+    stored = {
+        node.id for node in _nodes([*table.test.body]) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+    }
+    return (
+        _CASES not in read.union(table.names)
+        and typed.isdisjoint({_CASE, _CASES, *table.names})
+        and stored.isdisjoint(table.names)
+        and all(
+            (columns := _columns(row, table, context)) is not None
+            and len(columns) == 1
+            and _fits(columns[0], annotation, context)
+            for row in table.rows
+        )
     )
 
 
