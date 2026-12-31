@@ -39,6 +39,7 @@ _EXISTS: Final = re.compile(r"\bEXISTS\s*\(", re.IGNORECASE)
 _CONDITION_LINK: Final = re.compile(r"\b(?:AND|ON)\b", re.IGNORECASE)
 _SUBQUERY: Final = re.compile(r"\(\s*SELECT\b", re.IGNORECASE)
 _UPDATE: Final = re.compile(r"\bUPDATE\b.*\bSET\b", re.IGNORECASE | re.DOTALL)
+_KEY_NAME: Final = re.compile(r"(?:^|_)id$", re.IGNORECASE)
 _BRACKETED_UPDATE: Final = re.compile(r"\(\s*UPDATE\b", re.IGNORECASE)
 _NAMED_TABLE: Final = re.compile(
     r"""\b(?:FROM|JOIN|UPDATE(?!\s+(?:OF|SET)\b)|INTO|USING)\s+(?P<table>[\w."]+)(?=(?:\s+(?:AS\s+)?(?P<alias>\w+))?)""",
@@ -333,13 +334,7 @@ class NoCopiedTimeCondition(Rule):
         findings: list[Diagnostic] = []
         for node, text in sorted(queries, key=lambda query: (query[0].lineno, query[0].col_offset)):
             same_text = " ".join(text.split())
-            shared = _shared_conditions(text, with_lookups=same_text not in seen_texts)
-            updates: dict[str, str] = {}
-            if same_text not in seen_texts:
-                shared |= _described_subqueries(text)
-                updates = dict(_described_updates(text))
-            messages = {key: _condition_message(subject) for key, subject in shared.items()}
-            messages |= {key: _update_message(table) for key, table in updates.items()}
+            messages = _messages_of_shared_parts(text, is_new_text=same_text not in seen_texts)
             repeated = next((message for key, message in messages.items() if key in seen), None)
             seen.update(messages)
             seen_texts.add(same_text)
@@ -355,6 +350,16 @@ class NoCopiedTimeCondition(Rule):
                     )
                 )
         return findings
+
+
+def _messages_of_shared_parts(text: str, *, is_new_text: bool) -> dict[str, str]:
+    shared = _shared_conditions(text, with_lookups=is_new_text)
+    if not is_new_text:
+        return {key: _condition_message(subject) for key, subject in shared.items()}
+    shared |= _described_subqueries(text)
+    return {key: _condition_message(subject) for key, subject in shared.items()} | {
+        key: _update_message(table) for key, table in _updated_tables(text).items()
+    }
 
 
 def _condition_message(subject: str) -> str:
@@ -467,11 +472,12 @@ def _comparable_subqueries(text: str) -> dict[str, exp.Select]:
     }
 
 
-def _described_updates(text: str) -> Iterator[tuple[str, str]]:
+def _updated_tables(text: str) -> dict[str, str]:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
 
+    tables: dict[str, str] = {}
     if _UPDATE.search(text) is None:
-        return
+        return tables
     for query in (text, *_bracketed(text, _BRACKETED_UPDATE)):
         for statement in parse_store_sql(query):
             for update in statement.find_all(exp.Update):
@@ -479,7 +485,9 @@ def _described_updates(text: str) -> Iterator[tuple[str, str]]:
                 if table is None or _INSERTED_SQL in table[-1]:
                     continue
                 if (change := _comparable_change(update)) is not None:
-                    yield f"update of {'.'.join(table)} {change}", ".".join(table)
+                    name = ".".join(table)
+                    tables[f"update of {name} {change}"] = name
+    return tables
 
 
 def _comparable_change(update: exp.Update) -> str | None:
@@ -525,7 +533,7 @@ def _key_given_from_outside(condition: exp.Expr, row: str, *, alone: bool) -> st
         if (
             isinstance(key, exp.Column)
             and _belongs_to_row(key, row, alone=alone)
-            and re.search(r"(?:^|_)id$", key.name, re.IGNORECASE)
+            and _KEY_NAME.search(key.name)
             and _comes_from_outside(given, row)
         ):
             return key.name.lower()

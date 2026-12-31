@@ -405,7 +405,7 @@ def test_update_stays_silent_when_it_is_small_different_or_not_certain(subtests:
         "inserted-table": (_CLOSE.replace("job", "{table}"),),
         "subquery": (_CLOSE.replace("id = %s", "id IN (SELECT job_id FROM team)"),),
         "value-of-another-table": (joined.replace("'closed'", "'closed', name = team.name"),),
-        "other-use-of-another-table": (joined + " AND j.created_at < team.closed_at",),
+        "other-use-of-another-table": (f"{joined} AND j.created_at < team.closed_at",),
         "column-that-two-tables-can-own": (joined.replace("j.state", "state"),),
         "delete": ("DELETE FROM job WHERE id = %s AND state = 'open' AND live",),
     }
