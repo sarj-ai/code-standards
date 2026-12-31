@@ -36413,8 +36413,38 @@
       "optionsSchemaSource": null
     },
     "python:no-unread-constructor-dependency": {
-      "sourceSha256": "06fba6e958fbf7c2c543d5a3d564c1e8d885286a33298e25f56cc4500116a7a5",
+      "sourceSha256": "1276ee69604a0d0caf1f468dbe710b5979d9b4dcb704853bf7d2b27ecfff3bab",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/summaries.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass LoanSummary:\n    title: str\n    due: str\n    branch_code: str\n\n\ndef summarize(loan: Loan) -> LoanSummary:\n    return LoanSummary(\n        title=loan.book.title, due=loan.due.isoformat(), branch_code=loan.branch.code\n    )\n\n\ndef describe(loan: Loan) -> str:\n    summary = summarize(loan)\n    return f\"{summary.title}, due {summary.due}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "dataclass-field-not-read",
+          "outcome": "reject",
+          "scenarioId": "dataclass-field",
+          "title": "No code reads one field of a dataclass"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/summaries.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass LoanSummary:\n    title: str\n    due: str\n\n\ndef summarize(loan: Loan) -> LoanSummary:\n    return LoanSummary(title=loan.book.title, due=loan.due.isoformat())\n\n\ndef describe(loan: Loan) -> str:\n    summary = summarize(loan)\n    return f\"{summary.title}, due {summary.due}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "dataclass-fields-read",
+          "outcome": "accept",
+          "scenarioId": "dataclass-field",
+          "title": "Code reads every field"
+        },
         {
           "expectedCount": 1,
           "files": [
