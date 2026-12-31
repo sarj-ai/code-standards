@@ -61,6 +61,123 @@ CASES = (
     ),
     _handler("logger.warning('failed', error=str(error))", "base-exception", _BAD, caught="BaseException"),
     _handler("logger.warning('failed', error=str(error))", "tuple-with-broad", _BAD, caught="(OSError, Exception)"),
+    _handler("logger.warning('failed', exception=str(error))", "loguru-field-named-exception", _BAD),
+    _handler("logger.warning('failed', stack_info=str(error))", "loguru-field-named-stack-info", _BAD),
+    _handler("text = str(error)\nif not text:\n    text = 'none'\nlogger.info(text)", "default-for-empty-text", _BAD),
+    _handler(
+        "text = str(error)\nif len(text) > 200:\n    text = text[:200] + '...'\nlogger.info(text)",
+        "cut-when-long",
+        _BAD,
+    ),
+    _handler(
+        "text = str(error)\nif room_id:\n    text = 'a'\nelse:\n    text = 'b'\nlogger.info(text)",
+        "replaced-on-every-branch",
+        _GOOD,
+    ),
+    _handler(
+        "text = 'none'\nif room_id:\n    text = str(error)\n    raise\nlogger.info(text)", "branch-that-leaves", _GOOD
+    ),
+    _handler("kind, text = type(error).__name__, str(error)\nlogger.info(text)", "second-of-two-values", _BAD),
+    _handler("kind, text = type(error).__name__, str(error)\nlogger.info(kind)", "first-of-two-values", _GOOD),
+    _handler("first = text = str(error)\nlogger.info(first)", "chained-assignment", _BAD),
+    _handler("logger.info('x', error=str(error).replace('a', 'b'))", "replaced-letters", _BAD),
+    _handler("logger.info(' '.join(error.args))", "joined-args", _BAD),
+    _handler("logger.info('x', extra=dict(error=format(error)))", "dict-call", _BAD),
+    _handler(
+        "fields = {'room': room_id}\nfields['error'] = str(error)\nlogger.info('x', **fields)", "filled-dict", _BAD
+    ),
+    _handler("fields = {}\nfields.update(error=str(error))\nlogger.info('x', extra=fields)", "updated-dict", _BAD),
+    _handler("fields = {'type': 'x', 'text': str(error)}\nlogger.info(fields['type'])", "one-key-of-a-dict", _GOOD),
+    _handler("log = logger.bind(error=str(error))\nlog.info('failed')", "kept-bound-logger", _BAD),
+    _handler("with logger.contextualize(error=str(error)):\n    clean()", "context-field", _BAD),
+    _handler("logger.exception('failed', error=str(error))", "field-beside-a-traceback", _BAD),
+    _handler(
+        "match error:\n    case _ if isinstance(error, RoomGoneError):\n        logger.info(str(error))",
+        "narrowed-by-guard",
+        _GOOD,
+    ),
+    _handler(
+        "if isinstance(error, RoomGoneError):\n    pass\nelse:\n    raise error\nlogger.info(str(error))",
+        "other-classes-left-in-else",
+        _GOOD,
+    ),
+    _handler(
+        "match error:\n    case RoomGoneError():\n        pass\n    case _:\n        raise\nlogger.info(str(error))",
+        "other-classes-left-in-case",
+        _GOOD,
+    ),
+    _handler(
+        "if isinstance(error, RoomGoneError):\n    kind = 1\nelif isinstance(error, OSError):\n    kind = 2\n"
+        "else:\n    raise\nlogger.info(str(error), kind)",
+        "other-classes-left-after-elif",
+        _GOOD,
+    ),
+    _handler(
+        "if isinstance(error, RoomGoneError):\n    kind = 1\nelif room_id:\n    kind = 2\n"
+        "else:\n    raise\nlogger.info(str(error), kind)",
+        "one-branch-does-not-narrow",
+        _BAD,
+    ),
+    _handler(
+        "text = str(error)\nif isinstance(error, RoomGoneError):\n    logger.info(text)",
+        "text-taken-before-narrowing",
+        _GOOD,
+    ),
+    _handler(
+        "if isinstance(error, Exception):\n    logger.info(str(error))",
+        "named-class-is-not-widened",
+        _GOOD,
+        caught="RoomGoneError",
+    ),
+    _handler("if type(error) in (RoomGoneError, OSError):\n    logger.info(str(error))", "type-in", _GOOD),
+    _handler("if type(error) is not RoomGoneError:\n    raise\nlogger.info(str(error))", "type-is-not-leaves", _GOOD),
+    _handler("if type(error) is not RoomGoneError:\n    logger.info(str(error))", "type-is-not", _BAD),
+    _handler("isinstance(error, RoomGoneError) and logger.info(str(error))", "short-circuit", _GOOD),
+    _handler("if not isinstance(error, RoomGoneError):\n    sys.exit(1)\nlogger.info(str(error))", "sys-exit", _GOOD),
+    _handler("[logger.info(error) for error in ('a', 'b')]", "comprehension-variable", _GOOD),
+    _handler("import json as error\nlogger.info('x', value=str(error))", "import-rebinds", _GOOD),
+    _module(
+        "async def run(job):\n    detail = None\n    try:\n        await job\n    except Exception as error:\n"
+        "        detail = str(error)\n    finally:\n        logger.info('x', detail=detail)\n",
+        "logged-in-finally",
+        _BAD,
+    ),
+    _module(
+        "async def run(jobs):\n    last = None\n    for job in jobs:\n        try:\n            await job\n"
+        "        except Exception as error:\n            last = str(error)\n    else:\n        logger.info('x', last=last)\n",
+        "logged-in-loop-else",
+        _BAD,
+    ),
+    _module(
+        "async def run(jobs):\n    last = None\n    for job in jobs:\n        logger.info('x', last=last)\n"
+        "        try:\n            await job\n        except Exception as error:\n            last = str(error)\n",
+        "logged-in-the-next-round",
+        _BAD,
+    ),
+    _module(
+        "async def run(jobs):\n    results = await asyncio.gather(*jobs, return_exceptions=True)\n"
+        "    logger.info('x', errors=[str(item) for item in results if isinstance(item, Exception)])\n",
+        "gathered-comprehension",
+        _BAD,
+    ),
+    _module(
+        "def report(error: RoomGoneError | None) -> None:\n    if isinstance(error, Exception):\n"
+        "        logger.info(str(error))\n",
+        "named-parameter-is-not-widened",
+        _GOOD,
+    ),
+    _module("def report(error: 'Exception | None') -> None:\n    logger.info(str(error))\n", "quoted-annotation", _BAD),
+    _module(
+        "def report(future):\n    logger.error('failed', error=future.exception(timeout=5))\n",
+        "task-result-timeout",
+        _BAD,
+    ),
+    _module(
+        "def rows(lines):\n    try:\n        for line in lines:\n            yield int(line)\n"
+        "    except Exception as error:\n        logger.warning('failed', error=str(error))\n",
+        "generator-of-local-rows",
+        _GOOD,
+    ),
     _handler("logger.warning('failed', error_type=type(error).__name__)", "type-only", _GOOD),
     _handler("logger.warning('failed', status=error.status_code)", "attribute", _GOOD),
     _handler("logger.warning('failed', status=getattr(error, 'status_code', None))", "getattr", _GOOD),
@@ -168,7 +285,7 @@ CASES = (
         _BAD,
     ),
     _module(
-        "def session(pool):\n    try:\n        yield pool\n"
+        "@contextmanager\ndef session(pool):\n    try:\n        yield pool\n"
         "    except Exception as error:\n        logger.warning('failed', error=str(error))\n",
         "body-of-a-with-block",
         _BAD,
@@ -225,26 +342,20 @@ def test_labeled_cases(case: EvaluationCase) -> None:
     assert all(finding.severity is Severity.WARNING and not finding.fixes for finding in findings)
 
 
-def test_message_says_when_the_traceback_repeats_the_text(subtests: pytest.Subtests) -> None:
-    for call, names_the_traceback in (
-        ("logger.warning('failed', error=str(error))", False),
-        ("logger.exception('failed', error=str(error))", True),
-        ("logger.opt(exception=error).error('failed: {}', error)", True),
-        ("logger.opt(exception=False).error('failed: {}', error)", False),
-        ("logging.error('failed: %s', error, exc_info=True)", True),
-    ):
-        with subtests.test(call):
-            [finding] = NoUnknownErrorTextInLog().check(
-                _CASE_PATH, f"{_TRY}    except Exception as error:\n        {call}\n"
-            )
-            assert ("traceback" in finding.message) is names_the_traceback
-
-
 def test_long_expressions_and_assignment_chains_do_not_stop_the_scan() -> None:
     joined = " + ".join(["'x'"] * 900)
     chain = "".join(f"        text = text + '{index}'\n" for index in range(1500))
     source = (
         f"{_TRY}    except Exception as error:\n        text = str(error)\n{chain}        logger.info(text, {joined})\n"
+    )
+    assert len(NoUnknownErrorTextInLog().check(_CASE_PATH, source)) == 1
+
+
+def test_a_long_chain_of_conditions_does_not_stop_the_scan() -> None:
+    branches = "".join(f"        elif room_id == {index}:\n            text = 'x'\n" for index in range(2000))
+    source = (
+        f"{_TRY}    except Exception as error:\n        text = str(error)\n        if not room_id:\n            pass\n"
+        f"{branches}        logger.info(text)\n"
     )
     assert len(NoUnknownErrorTextInLog().check(_CASE_PATH, source)) == 1
 

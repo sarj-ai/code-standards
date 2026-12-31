@@ -2790,7 +2790,7 @@
       "family": "python",
       "ruleId": "no-unknown-error-text-in-log",
       "state": "pending",
-      "evidence": "Run on one consumer repository before and after 21 past fixes for exception or provider text in logs: 6 reported before the fix and not after it. On its current code 21 findings in 5,127 Python files, all read, none wrong. A first version also reported handlers around local code only; 2 of its 24 findings were wrong and a third was doubtful, so a handler now counts only when its try body waits for other work. No crash on 6,400 files of installed packages and the standard library.",
+      "evidence": "Run on one consumer repository before and after 21 past fixes for exception or provider text in logs: 6 reported before the fix and not after it. On its current code 22 findings in 5,127 Python files, all read, 1 wrong: a helper with a parameter annotated Exception, whose only caller passes errors of local setup. A first version also reported handlers around local code only, so a handler now counts only when its try body waits for other work. An independent review ran 158 small programs; the forms it found that hid a leak or ignored a correct check are now handled and tested, or listed as limitations. No crash on 24,300 files of installed packages and the standard library.",
       "outcome": "Introduce at WARNING without autofix, because the author chooses which fields replace the text. The 15 missed fixes named their own exception classes, matched the text out of a result object, raised it again or lived in a library's log line."
     },
     {
