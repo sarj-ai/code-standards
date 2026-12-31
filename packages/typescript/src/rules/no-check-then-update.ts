@@ -22,7 +22,7 @@ const UPDATE = /^\s*UPDATE\s+([\w.]+)(?:\s+(?:AS\s+)?\w+)?\s+SET\s([^;]*?)\sWHER
 const ASSIGNED = /(?:^|,)\s*(\w+)\s*=\s*(?:(NULL|FALSE|0)\b|(\1\s*[+-]))?/giu;
 /** A version, a claim or the time of the last change in the WHERE already lets one caller through. */
 const COMPARE_AND_SET =
-  /version|revision|etag|claim|lease|lock(?:ed)?_?(?:by|token|until)|(?:\battempt|content_?hash|(?:updated|modified)_?at)\s*=/iu;
+  /version|revision|etag|claim|lease|(?<![bc])lock(?:ed)?_?(?:by|token|until)|(?:\battempt|content_?hash|(?:updated|modified)_?at)\s*=/iu;
 const CHANGE_TIME = /(?:updated|modified)_?at$/iu;
 /** `${...}` that is not compared with anything is SQL that we cannot read. */
 const UNKNOWN_CONDITION = /(?:^|\bAND|\?)\s*\?/iu;
@@ -84,7 +84,7 @@ export default defineRule({
         const check = names !== (increment === undefined ? 1 : 2) ? undefined : same.find((candidate) =>
           (candidate.rejects !== "empty" || empty !== undefined) && readsTable(source, candidate, update.table, column));
         if (check === undefined || reported.has(check.row) || isProtected(source, owner, passed, update.table) ||
-          repeats(update, column, same) && onlyEffect(source, node, same)) continue;
+          repeats(update, column, same) && onlyEffect(source, node, same, literalOf(update, column) !== null)) continue;
         reported.add(check.row);
         context.report({ node, messageId: "checkThenUpdate", data: { column } });
         return;
@@ -122,11 +122,16 @@ function usesOf(source: SourceCode, text: Node): Node[] {
 }
 
 /** Every check stops at the very value that this UPDATE sets, and it sets nothing else but the time of the change. */
-function repeats({ assigned, sql }: Update, column: string, checks: readonly Check[]): boolean {
-  if (assigned.some(([, other = "", , increment]) => increment !== undefined || other !== column && !CHANGE_TIME.test(other))) return false;
-  const [, value] = new RegExp(`\\b${column}"?\\s*=\\s*('[^']*'|\\w+)`, "iu").exec(sql) ?? [];
-  const constant = value?.replace(/^TRUE$/iu, "1").replace(/^FALSE$/iu, "0");
+function repeats(update: Update, column: string, checks: readonly Check[]): boolean {
+  if (update.assigned.some(([, other = "", , increment]) => increment !== undefined || other !== column && !CHANGE_TIME.test(other))) return false;
+  const constant = literalOf(update, column);
   return checks.every(({ rejects }) => rejects === "filled" || rejects === constant || rejects === "empty");
+}
+
+/** The constant that the UPDATE gives the column; null for `?` or `now()`, which differ from caller to caller. */
+function literalOf({ sql }: Update, column: string): string | null {
+  const [, value = null] = new RegExp(`\\b${column}"?\\s*=\\s*('[^']*'|\\d+|TRUE\\b|FALSE\\b|NULL\\b)`, "iu").exec(sql) ?? [];
+  return value?.replace(/^TRUE$/iu, "1").replace(/^FALSE$/iu, "0") ?? null;
 }
 
 /** `owner` takes a lock, or the code passed before the UPDATE claims the row, itself or in a function of this file. */
@@ -143,7 +148,7 @@ function isProtected(source: SourceCode, owner: Node, passed: readonly Node[], t
 }
 
 /** From the check on, nothing is done but this UPDATE, and callers get the same answer with and without it. */
-function onlyEffect(source: SourceCode, update: Node, checks: readonly Check[]): boolean {
+function onlyEffect(source: SourceCode, update: Node, checks: readonly Check[], constant: boolean): boolean {
   const statement = droppedStatement(update);
   const tests = checks.map(({ test }) => test);
   const scope = tests[0] === undefined ? null : enclosingFunction(tests[0]);
@@ -156,11 +161,29 @@ function onlyEffect(source: SourceCode, update: Node, checks: readonly Check[]):
     if (node === statement || node.range[1] <= start || node.type === "CatchClause") return false;
     if (contains(node, statement)) return LOOP.test(node.type) && node.range[0] > start || forEachOwnAstChild(node, acts);
     const exits = node.range[0] > statement.range[1] || tests.some((test) => contains(parentOf(test) ?? test, node));
-    if (node.type === "ReturnStatement" && exits) answers.add(node.argument === null ? "" : source.getText(node.argument));
+    if (node.type === "ReturnStatement" && exits) {
+      if (checks.some((check) => tells(source, node, check))) return true;
+      answers.add(node.argument === null ? "" : source.getText(node.argument));
+    }
     if (node.type === "AwaitExpression") return !(filled && node.range[1] < statement.range[0] && parentOf(node)?.type === "VariableDeclarator");
     return node.type === "ExpressionStatement" || node.type === "ThrowStatement" && exits || !isFunction(node) && forEachOwnAstChild(node, acts);
   };
-  return !acts(scope.body) && answers.size <= 1;
+  // Two callers may fill a column with different values, and an answer would confirm both.
+  return !acts(scope.body) && answers.size <= 1 && (constant || answers.has(""));
+}
+
+/** The value shows the checked column or the whole row, itself or through a variable, so it shows what the caller read. */
+function tells(source: SourceCode, input: Node, check: Check, seen = new Set<Node>()): boolean {
+  const node = plain(input);
+  if (seen.has(node)) return false;
+  seen.add(node);
+  const row = source.getText(check.row);
+  const shown = columnOf(source, node);
+  if (source.getText(node) === row || shown?.column === check.column) return true;
+  if (shown !== null && source.getText(shown.row) === row) return false;
+  const definition = node.type === "Identifier" ? findVariable(source.getScope(node), node.name)?.defs[0] : undefined;
+  const value = definition?.type === "Variable" ? (definition.node as ESTree.VariableDeclarator).init : null;
+  return value === null ? forEachOwnAstChild(node, (child) => tells(source, child, check, seen)) : tells(source, value, check, seen);
 }
 
 /** The statement that only runs the UPDATE: not a batch, not `log(await run(sql))`, nothing chained after it. */
@@ -246,9 +269,7 @@ function comparison(source: SourceCode, node: Extract<Node, { type: "BinaryExpre
   if (check === null || !isConstant(constant)) return null;
   const rejects = /^[<>]/u.test(node.operator) ? null : rejected(constant);
   if (node.operator.startsWith("=") !== outcome) return { ...check, rejects };
-  // A flag has only two values: one that must be 0 rejects 1.
-  const flipped = rejects === "0" || rejects === "1" ? String(1 - Number(rejects)) : null;
-  return { ...check, rejects: rejects === "empty" ? "filled" : flipped };
+  return { ...check, rejects: rejects === "empty" ? "filled" : null };
 }
 
 /** A literal, `undefined`, `MAX_TRIES`, or a member of a constant such as `Status.Open`. */
