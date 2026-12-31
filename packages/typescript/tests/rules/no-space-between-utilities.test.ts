@@ -43,6 +43,24 @@ ruleTester({ lang: "tsx" }).run("no-space-between-utilities", rule, {
       filename: COMPONENT,
       errors: [spaceBetween("space-x-2", '<div className="flex flex-row-reverse gap-x-2 space-x-reverse" />')],
     },
+    ...["hidden space-y-4 lg:block", "space-y-4 lg:inline-block", "flex lg:block space-y-4", "table space-y-4", "contents space-y-4", "flow-root space-y-4", "inline space-y-4", "list-item space-y-4", "inline-table space-y-4", "table-cell space-y-4"].map((classes) => ({
+      name: `offers no suggestion beside another display: ${classes}`,
+      code: `<div className="${classes}" />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "spaceBetween" as const, data: { utility: "space-y-4" }, suggestions: [] }],
+    })),
+    {
+      name: "keeps the suggestion when a hidden box becomes a flex box",
+      code: '<div className="hidden lg:flex space-x-2" />',
+      filename: COMPONENT,
+      errors: [spaceBetween("space-x-2", '<div className="hidden lg:flex gap-x-2" />')],
+    },
+    {
+      name: "keeps the suggestion when the box is hidden at one width",
+      code: '<div className="space-y-4 sm:hidden" />',
+      filename: COMPONENT,
+      errors: [spaceBetween("space-y-4", '<div className="flex flex-col gap-4 sm:hidden" />')],
+    },
     {
       name: "flags responsive space-y inside cn",
       code: '<div className={cn("p-4", "md:space-y-6")} />',

@@ -12,6 +12,8 @@ ruleTester({ lang: "tsx" }).run("no-magic-z-index", rule, {
   valid: [
     { name: "accepts standard Tailwind z-index scale", code: '<header className="sticky top-0 z-20 z-50" />', filename: COMPONENT },
     { name: "accepts z-index backed by CSS custom property", code: '<header className="z-[var(--z-sticky)] [z-index:var(--z-sticky)]" />', filename: COMPONENT },
+    { name: "accepts bracketed numbers up to maxZIndex", code: '<div className="z-[1] z-[50] -z-[1] z-[-1] [z-index:50] sm:!z-[10]" />', filename: COMPONENT },
+    { name: "accepts a custom property after an underscore", code: '<div className="z-[calc(1_+_var(--z-sticky))]" />', filename: COMPONENT },
     { name: "accepts inline zIndex within default maxZIndex", code: "<div style={{ zIndex: 50 }} />", filename: COMPONENT },
     { name: "excludes components/ui overlay primitives", code: '<div className="z-[9999]" style={{ zIndex: 1000 }} />', filename: "/repo/src/components/ui/dialog.tsx" },
     { name: "excludes design-system overlay primitives", code: '<div className="z-[100]" />', filename: "/repo/src/design-system/modal.tsx" },
@@ -66,6 +68,13 @@ ruleTester({ lang: "tsx" }).run("no-magic-z-index", rule, {
         { messageId: "highInlineZIndex", data: { value: "9999", maxZIndex: "50" } },
         { messageId: "highInlineZIndex", data: { value: "120", maxZIndex: "50" } },
       ],
+    },
+    {
+      name: "flags bracketed numbers above maxZIndex and values that are not one number",
+      code: '<div className="z-[21] [z-index:21] z-21 z-[calc(1+1)] z-[auto] [z-index:auto]" />',
+      filename: COMPONENT,
+      options: [{ maxZIndex: 20 }],
+      errors: ["z-[21]", "[z-index:21]", "z-21", "z-[calc(1+1)]", "z-[auto]", "[z-index:auto]"].map((utility) => ({ messageId: "arbitraryZIndex", data: { utility } })),
     },
     {
       name: "respects custom maxZIndex option",
