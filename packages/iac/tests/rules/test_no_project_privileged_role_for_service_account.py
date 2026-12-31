@@ -38,6 +38,14 @@ def test_reports_unconditioned_project_grants_to_service_accounts(subtests: pyte
             f'resource "google_project_iam_member" "a" {{\n  role = "roles/storage.objectAdmin"\n{_RUNTIME_MEMBER}}}\n',
         ),
         (
+            "storage-admin",
+            f'resource "google_project_iam_member" "a" {{\n  role = "roles/storage.admin"\n{_RUNTIME_MEMBER}}}\n',
+        ),
+        (
+            "folder-admin",
+            f'resource "google_project_iam_member" "a" {{\n  role = "roles/storage.folderAdmin"\n{_RUNTIME_MEMBER}}}\n',
+        ),
+        (
             "member-attribute",
             (
                 'resource "google_project_iam_member" "a" {\n  role = "roles/storage.objectAdmin"\n'
@@ -77,52 +85,77 @@ def test_reports_unconditioned_project_grants_to_service_accounts(subtests: pyte
             assert _count(source) == 1
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        pytest.param(
-            'resource "google_project_iam_member" "a" {\n  role = "roles/storage.objectAdmin"\n'
-            '  member = "group:eng@example.com"\n}\n',
-            id="human-group",
+def test_allows_scoped_or_unproven_grants(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        (
+            "human-group",
+            (
+                'resource "google_project_iam_member" "a" {\n  role = "roles/storage.objectAdmin"\n'
+                '  member = "group:eng@example.com"\n}\n'
+            ),
         ),
-        pytest.param(
-            'resource "google_project_iam_member" "a" {\n  role = "roles/storage.objectViewer"\n'
-            f"{_RUNTIME_MEMBER}}}\n",
-            id="other-role",
+        (
+            "other-role",
+            (
+                'resource "google_project_iam_member" "a" {\n  role = "roles/storage.objectViewer"\n'
+                f"{_RUNTIME_MEMBER}}}\n"
+            ),
         ),
-        pytest.param(
-            'resource "google_project_iam_member" "a" {\n  role = "roles/storage.objectAdmin"\n'
-            "  member = google_service_account.runtime.name\n}\n",
-            id="other-account-attribute",
+        (
+            "storage-admin-without-object-access",
+            f'resource "google_project_iam_member" "a" {{\n  role = "roles/storage.hmacKeyAdmin"\n{_RUNTIME_MEMBER}}}\n',
         ),
-        pytest.param(
-            'resource "google_storage_bucket_iam_member" "a" {\n  bucket = "b"\n'
-            f'  role = "roles/storage.objectAdmin"\n{_RUNTIME_MEMBER}}}\n',
-            id="bucket-grant",
+        (
+            "bucket-storage-admin",
+            (
+                'resource "google_storage_bucket_iam_member" "a" {\n  bucket = "b"\n'
+                f'  role = "roles/storage.admin"\n{_RUNTIME_MEMBER}}}\n'
+            ),
         ),
-        pytest.param(
-            'resource "google_project_iam_member" "a" {\n  role = "roles/storage.objectAdmin"\n'
-            f'{_RUNTIME_MEMBER}  condition {{\n    title = "app"\n'
-            "    expression = \"resource.name.startsWith('projects/_/buckets/app/')\"\n  }\n}\n",
-            id="static-condition",
+        (
+            "conditioned-storage-admin",
+            (
+                'resource "google_project_iam_member" "a" {\n  role = "roles/storage.admin"\n'
+                f"{_RUNTIME_MEMBER}  condition {{\n    expression = local.c\n  }}\n}}\n"
+            ),
         ),
-        pytest.param(
-            'locals { gpu_roles = toset(["roles/logging.logWriter", "roles/storage.objectAdmin"]) }\n'
-            'resource "google_project_iam_member" "gpu" {\n  for_each = local.gpu_roles\n  role = each.value\n'
-            f'{_RUNTIME_MEMBER}  dynamic "condition" {{\n'
-            '    for_each = each.value == "roles/storage.objectAdmin" ? [1] : []\n'
-            '    content {\n      title = "no state"\n'
-            "      expression = \"!resource.name.startsWith('projects/_/buckets/state')\"\n    }\n  }\n}\n",
-            id="dynamic-condition",
+        (
+            "other-account-attribute",
+            (
+                'resource "google_project_iam_member" "a" {\n  role = "roles/storage.objectAdmin"\n'
+                "  member = google_service_account.runtime.name\n}\n"
+            ),
         ),
-        pytest.param(
-            f'resource "google_project_iam_member" "a" {{\n  role = var.role\n{_RUNTIME_MEMBER}}}\n',
-            id="unknown-role",
+        (
+            "bucket-grant",
+            (
+                'resource "google_storage_bucket_iam_member" "a" {\n  bucket = "b"\n'
+                f'  role = "roles/storage.objectAdmin"\n{_RUNTIME_MEMBER}}}\n'
+            ),
         ),
-    ],
-)
-def test_allows_scoped_or_unproven_grants(source: str) -> None:
-    assert _count(source) == 0
+        (
+            "static-condition",
+            (
+                'resource "google_project_iam_member" "a" {\n  role = "roles/storage.objectAdmin"\n'
+                f'{_RUNTIME_MEMBER}  condition {{\n    title = "app"\n'
+                "    expression = \"resource.name.startsWith('projects/_/buckets/app/')\"\n  }\n}\n"
+            ),
+        ),
+        (
+            "dynamic-condition",
+            (
+                'locals { gpu_roles = toset(["roles/logging.logWriter", "roles/storage.objectAdmin"]) }\n'
+                'resource "google_project_iam_member" "gpu" {\n  for_each = local.gpu_roles\n  role = each.value\n'
+                f'{_RUNTIME_MEMBER}  dynamic "condition" {{\n'
+                '    for_each = each.value == "roles/storage.objectAdmin" ? [1] : []\n'
+                '    content {\n      title = "no state"\n'
+                "      expression = \"!resource.name.startsWith('projects/_/buckets/state')\"\n    }\n  }\n}\n"
+            ),
+        ),
+        ("unknown-role", f'resource "google_project_iam_member" "a" {{\n  role = var.role\n{_RUNTIME_MEMBER}}}\n'),
+    ]:
+        with subtests.test(case):
+            assert _count(source) == 0
 
 
 def test_ignores_non_terraform_files() -> None:
