@@ -1,7 +1,7 @@
 /** @fileoverview no-overlapping-state-reset-timer — detect overlapping discarded timers resetting React state or DOM class membership. */
 
 import { defineRule, type ESTree, type Identifier, type Node, type Scope, type SourceCode, type TsVariable } from "../types.js";
-import { directArgumentCall, outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
+import { contains, directArgumentCall, outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
@@ -324,10 +324,6 @@ function localAnswer(source: SourceCode, callee: Node): Node | null {
   if (local.body.type !== "BlockStatement") return local.body;
   const [statement] = local.body.body;
   return local.body.body.length === 1 && statement?.type === "ReturnStatement" ? statement.argument : null;
-}
-
-function contains(node: Node, inner: Node): boolean {
-  return node.range[0] <= inner.range[0] && inner.range[1] <= node.range[1];
 }
 
 function classMutation(source: SourceCode, call: ESTree.CallExpression, method: string): { element: Identifier; token: string } | null {

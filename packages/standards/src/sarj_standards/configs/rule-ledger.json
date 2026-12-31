@@ -664,6 +664,7 @@
       "no-discarded-tagged-outcome",
       "no-discarded-validation-result",
       "no-duplicate-lifecycle-refresh-listeners",
+      "no-duplicate-module-function",
       "no-duplicate-test-case",
       "no-duplicate-type-declaration",
       "no-dynamic-sql",

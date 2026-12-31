@@ -139,7 +139,7 @@ type ParseModule = (filename: string, source: string, options: ParserOptions) =>
 let parseModule: ParseModule | null | undefined;
 
 export function parseModuleSource(
-  input: { readonly path: string; readonly source: string; readonly options?: Pick<ParserOptions, "preserveParens"> },
+  input: { readonly path: string; readonly source: string; readonly options?: Pick<ParserOptions, "lang" | "preserveParens"> },
 ): ESTree.Program | null {
   try {
     const parse = moduleParser();
