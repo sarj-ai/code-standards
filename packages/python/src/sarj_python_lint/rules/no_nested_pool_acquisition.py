@@ -77,7 +77,8 @@ class NoNestedPoolAcquisition(Rule):
             ),
             (
                 "A helper or method whose arguments mention a held connection, cursor or transaction is taken to reuse "
-                "it, so `self.save(await conn.fetchval(query))` is missed when `save` acquires again."
+                "it, so `self.save(await conn.fetchval(query))` is missed when `save` acquires again, and so "
+                "is a method that opens `ensure(self.pool, conn)` for an optional `conn` that the caller left out."
             ),
             (
                 "Acquisitions in nested functions, lambdas, generator expressions or classes, through other objects, inherited methods, module "
@@ -283,9 +284,18 @@ def _runs_here(call: ast.Call, method: _Method, parents: Mapping[ast.AST, ast.AS
 
 
 def _receives_connection(call: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    if not isinstance(call, ast.Call) or not (call.args or call.keywords):
-        return False
-    if any(keyword.arg and _HELD_ARGUMENT.search(keyword.arg) for keyword in call.keywords):
+    match call:
+        case ast.Call(func=ast.Attribute(value=receiver, attr=method)) if (
+            method in _ACQUIRE_METHODS and _dotted(receiver) != "self"
+        ):
+            return False
+        case ast.Call():
+            pass
+        case _:
+            return False
+    if any(
+        keyword.arg and _HELD_ARGUMENT.search(keyword.arg) and not _is_none(keyword.value) for keyword in call.keywords
+    ):
         return True
     held = _held_names(call, parents)
     for argument in (*call.args, *(keyword.value for keyword in call.keywords)):
@@ -311,8 +321,16 @@ def _held_names(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> frozenset[
         if item.optional_vars is not None and (
             _acquired_pool(item) is not None or names & _names_in(item.context_expr)
         ):
-            names |= _names_in(item.optional_vars)
+            names |= frozenset(
+                node.id
+                for node in walk_ast(item.optional_vars)
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+            )
     return names
+
+
+def _is_none(expression: ast.expr) -> bool:
+    return isinstance(expression, ast.Constant) and expression.value is None
 
 
 def _names_in(expression: ast.expr) -> frozenset[str]:

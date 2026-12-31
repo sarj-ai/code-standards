@@ -131,6 +131,16 @@ _READER = (
             [7, 7],
             id="one-finding-for-a-method-given-the-pool",
         ),
+        pytest.param(
+            _READER + "    async def update(self, key):\n"
+            "        async with self.pool.connection() as self.active:\n"
+            "            await self.get(self.key)\n"
+            "            await self.get(key, conn=None)\n"
+            "        async with self.pool.connection() as c, self.pool.connection(timeout=c.wait) as other:\n"
+            "            pass\n",
+            [7, 8, 9],
+            id="arguments-that-pass-no-connection",
+        ),
     ],
 )
 def test_nested_acquisitions(source: str, lines: list[int]) -> None:
