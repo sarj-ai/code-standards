@@ -285,6 +285,7 @@
       "no-unimplemented-test-double",
       "no-uninspected-speech-handle-await",
       "no-unique-violation-message-match",
+      "no-unknown-error-text-in-log",
       "no-unknown-pydantic-validator-field",
       "no-unnecessary-docstring",
       "no-unobserved-task-exception",
@@ -783,6 +784,7 @@
       "no-silent-zod-recovery",
       "no-sleep-in-test-body",
       "no-space-between-utilities",
+      "no-split-sql-writes",
       "no-spy-outliving-test",
       "no-stale-search-params-in-timer",
       "no-state-update-before-transition-await",
@@ -815,6 +817,7 @@
       "no-unlocalized-toast",
       "no-unnecessary-div-wrapper",
       "no-unnecessary-use-client",
+      "no-unproven-zod-custom",
       "no-unreleased-object-url-state",
       "no-unsafe-mock-casting",
       "no-unsafe-omit",
@@ -1434,7 +1437,8 @@
       "SARJ849",
       "SARJ850",
       "SARJ851",
-      "SARJ853"
+      "SARJ853",
+      "SARJ854"
     ],
     "sql": [
       "SARJ101",
