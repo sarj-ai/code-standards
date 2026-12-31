@@ -404,6 +404,17 @@ def test_many_checks_of_different_names_do_not_slow_the_scan() -> None:
     assert not NoUnknownErrorTextInLog().check(_CASE_PATH, source)
 
 
+def test_an_error_behind_many_checks_is_still_found() -> None:
+    source = (
+        "def report(error: Exception, a0, a1, a2) -> None:\n    text = 'q'\n    for _ in a0:\n"
+        "        if isinstance(a0, int):\n            text += str(a0)\n"
+        "        if isinstance(a1, int):\n            text += str(error)\n"
+        "        if isinstance(a2, int) and isinstance(error, RoomGoneError):\n            text += str(a2)\n"
+        "        if isinstance(error, RoomGoneError):\n            text += 'x'\n    logger.info(text)\n"
+    )
+    assert len(NoUnknownErrorTextInLog().check(_CASE_PATH, source)) == 1
+
+
 def test_tests_are_not_checked() -> None:
     source = f"{_TRY}    except Exception as error:\n        logger.warning(str(error))\n"
     assert not NoUnknownErrorTextInLog().check(Path("tests/test_closing.py"), source)

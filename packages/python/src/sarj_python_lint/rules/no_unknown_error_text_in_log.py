@@ -270,7 +270,9 @@ class _UnknownErrors:
         times = Counter[ast.expr]()
         while pending:
             use = pending.pop()
-            if use in seen or use in self.safe or times[use.node] == _MOST_CHECKS_PER_VALUE:
+            if times[use.node] >= _MOST_CHECKS_PER_VALUE:
+                use = _Use(use.node, frozenset())
+            if use in seen or use in self.safe:
                 continue
             seen.add(use)
             times[use.node] += 1

@@ -36337,7 +36337,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unknown-error-text-in-log": {
-      "sourceSha256": "a9ba565c3560753fbd95a8dfbf21c3a2709119d6316ce16ebc62594703d7a213",
+      "sourceSha256": "05b0e613226cd4f1c40b51b23d678769e68d752a2540f6c1de9b3adff0dd6fc8",
       "examples": [
         {
           "expectedCount": 1,
