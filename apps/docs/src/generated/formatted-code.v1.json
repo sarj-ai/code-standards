@@ -11288,7 +11288,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-overlapping-state-reset-timer": {
-      "sourceSha256": "c75b71cad2aa7a1540011facd6bcb4f6ba9d739f754c8807fcfaf02c7c807cde",
+      "sourceSha256": "f96d75cf5b0658187ba375ffd3d4a08a4fd2af6ff12b32fee3f6416e50502626",
       "examples": [
         {
           "expectedCount": 1,
@@ -11321,6 +11321,21 @@
           "title": "Feedback can be cleared by the previous invocation"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/rows.tsx",
+              "source": "import { useState } from \"react\";\nexport function Rows({ ids }: { ids: string[] }) {\n  const [copied, setCopied] = useState<string | null>(null);\n  function copy(id: string) {\n    setCopied(id);\n    setTimeout(() => setCopied(null), 1500);\n  }\n  return ids.map((id) => (\n    <button key={id} onClick={() => copy(id)}>\n      {copied === id ? \"Copied\" : \"Copy\"}\n    </button>\n  ));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rows.tsx",
+          "id": "discarded-row-reset",
+          "outcome": "reject",
+          "scenarioId": "copied-row",
+          "title": "Copying a second row loses its tick early"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -11349,6 +11364,21 @@
           "outcome": "accept",
           "scenarioId": "dom-class",
           "title": "Replace the pending expiry for the same DOM element"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/rows.tsx",
+              "source": "import { useEffect, useRef, useState } from \"react\";\nexport function Rows({ ids }: { ids: string[] }) {\n  const [copied, setCopied] = useState<string | null>(null);\n  const timer = useRef<number | undefined>(undefined);\n  useEffect(() => () => window.clearTimeout(timer.current), []);\n  function copy(id: string) {\n    window.clearTimeout(timer.current);\n    setCopied(id);\n    timer.current = window.setTimeout(() => setCopied(null), 1500);\n  }\n  return ids.map((id) => (\n    <button key={id} onClick={() => copy(id)}>\n      {copied === id ? \"Copied\" : \"Copy\"}\n    </button>\n  ));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rows.tsx",
+          "id": "replaced-row-reset",
+          "outcome": "accept",
+          "scenarioId": "copied-row",
+          "title": "Cancel the pending reset before starting another"
         }
       ],
       "optionsSchemaSource": null
