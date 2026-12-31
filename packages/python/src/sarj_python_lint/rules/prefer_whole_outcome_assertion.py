@@ -32,10 +32,23 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._declared_records import DeclaredRecord
     from sarj_python_lint.rules._imports import ImportIndex
+    from sarj_python_lint.rules._project_index import SourceUnit
 
 
 _MAXIMUM_BASES: Final = 8
+_MAXIMUM_ALIASES: Final = 8
 _CUSTOM_CONSTRUCTION: Final = frozenset({"__eq__", "__init__", "__new__", "__post_init__", "model_post_init"})
+_CONVERTING_OPTIONS: Final = frozenset(
+    {
+        "alias_generator",
+        "str_strip_whitespace",
+        "str_to_lower",
+        "str_to_upper",
+        "strip_whitespace",
+        "to_lower",
+        "to_upper",
+    }
+)
 _VALIDATORS: Final = frozenset(
     {
         "AfterValidator",
@@ -50,6 +63,22 @@ _VALIDATORS: Final = frozenset(
 )
 _PLAIN_FIELD_OPTIONS: Final = frozenset(
     {"default", "default_factory", "description", "ge", "gt", "le", "lt", "max_length", "min_length", "pattern", "repr"}
+)
+_PLAIN_METADATA: Final = frozenset(
+    {
+        "Discriminator",
+        "Field",
+        "Ge",
+        "Gt",
+        "Le",
+        "Len",
+        "Lt",
+        "MaxLen",
+        "MinLen",
+        "StringConstraints",
+        "Tag",
+        "WithJsonSchema",
+    }
 )
 _LOOSE_EXPECTATIONS: Final = frozenset({"ANY", "approx"})
 
@@ -101,14 +130,14 @@ class PreferWholeOutcomeAssertion(ProjectRule):
         limitations=(
             (
                 "Reports `assert isinstance(x, T)` in a collected pytest test when the next statements are "
-                "`assert x.field == value` (`is` with True, False, None or an enum member, and a bare `x.flag` or `not x.flag` "
+                "`assert x.field == value` (`is` with True, False or None, and a bare `x.flag` or `not x.flag` "
                 "of a `bool` count too), they cover every field of `T` once, and the test reads `x` nowhere else. A field that the test leaves out silences the rule, unless its type "
                 "is a `Literal` with one value and it has a default."
             ),
             (
                 "`T` must resolve to one top-level Pydantic model or dataclass in the project whose bases are all known. "
                 "A NamedTuple is not reported, because it also equals a plain tuple. Neither is a class with its own "
-                "`__eq__`, `__init__`, `__post_init__` or validator, because its constructor can change the expected value and "
+                "`__eq__`, `__init__`, `__post_init__`, validator or string conversion, also through a type alias, because its constructor can change the expected value and "
                 "hide a fault in that code, nor one with `eq=False`, extra fields, or a field with an alias, `compare=False` or "
                 "`init=False`, or an expected value that uses `approx` or `ANY`."
             ),
@@ -211,8 +240,6 @@ def _is_exact(operator: ast.cmpop, expected: ast.expr) -> bool:
     match operator, expected:
         case ast.Is(), ast.Constant(value=True | False | None):
             return True
-        case ast.Is(), ast.Attribute(value=ast.Name(id=owner), attr=member):
-            return owner[:1].isupper() and member.isupper()
         case ast.Eq(), _:
             return not any(
                 isinstance(node, ast.NamedExpr | ast.Yield | ast.YieldFrom)
@@ -252,7 +279,7 @@ def _covers_every_field(outcome: _Outcome, contracts: DeclaredContracts) -> bool
 def _record_fields(
     record: DeclaredRecord, contracts: DeclaredContracts, *, seen: AbstractSet[ast.ClassDef] = frozenset()
 ) -> Mapping[str, _FieldKind] | None:
-    if record.declaration in seen or len(seen) >= _MAXIMUM_BASES or not _has_plain_equality(record):
+    if record.declaration in seen or len(seen) >= _MAXIMUM_BASES or not _has_plain_equality(record, contracts):
         return None
     is_record = any(is_dataclass(decorator, record.imports) for decorator in record.declaration.decorator_list)
     fields: dict[str, _FieldKind] = {}
@@ -272,19 +299,19 @@ def _record_fields(
     return fields | _own_fields(record) if is_record else None
 
 
-def _has_plain_equality(record: DeclaredRecord) -> bool:
+def _has_plain_equality(record: DeclaredRecord, contracts: DeclaredContracts) -> bool:
     return (
         all(
             _is_plain_dataclass(decorator)
             for decorator in record.declaration.decorator_list
             if is_dataclass(decorator, record.imports)
         )
-        and not _allows_extra_fields(record.declaration.keywords)
-        and all(_is_plain_member(statement, record) for statement in record.declaration.body)
+        and not _has_changing_options(record.declaration.keywords)
+        and all(_is_plain_member(statement, record, contracts) for statement in record.declaration.body)
     )
 
 
-def _is_plain_member(statement: ast.stmt, record: DeclaredRecord) -> bool:
+def _is_plain_member(statement: ast.stmt, record: DeclaredRecord, contracts: DeclaredContracts) -> bool:
     match statement:
         case ast.FunctionDef(name=name, decorator_list=decorators):
             return name not in _CUSTOM_CONSTRUCTION and not any(map(_names_validator, decorators))
@@ -302,7 +329,7 @@ def _is_plain_member(statement: ast.stmt, record: DeclaredRecord) -> bool:
                 not name.startswith("_")
                 and _is_plain_field(annotation, default)
                 and not _names_init_only(annotation)
-                and not _names_validator(annotation)
+                and not _may_convert(annotation, record.owner, contracts)
             )
         case _:
             return True
@@ -313,6 +340,26 @@ def _names_validator(expression: ast.expr) -> bool:
         isinstance(node, ast.Name | ast.Attribute) and unqualified_name(node) in _VALIDATORS
         for node in walk_ast(expression)
     )
+
+
+def _may_convert(annotation: ast.expr, unit: SourceUnit, contracts: DeclaredContracts, *, depth: int = 0) -> bool:
+    if depth > _MAXIMUM_ALIASES or _names_validator(annotation):
+        return True
+    for node in walk_ast(annotation):
+        match node:
+            case ast.Call(func=metadata, keywords=options) if unqualified_name(metadata) not in _PLAIN_METADATA or any(
+                option.arg in _CONVERTING_OPTIONS for option in options
+            ):
+                return True
+            case ast.Constant(value=str() as text) if text.isidentifier():
+                alias = contracts.alias_value(ast.Name(text, ast.Load()), unit)
+            case ast.Name() | ast.Attribute():
+                alias = contracts.alias_value(node, unit)
+            case _:
+                continue
+        if alias is not None and _may_convert(alias.expression, alias.unit, contracts, depth=depth + 1):
+            return True
+    return False
 
 
 def _own_fields(record: DeclaredRecord) -> dict[str, _FieldKind]:
@@ -342,16 +389,17 @@ def _is_plain_config(options: ast.expr | None, record: DeclaredRecord) -> bool:
             or (isinstance(statement, ast.AnnAssign) and ast.dump(statement.target) == _stored(options.id))
         ]
         options = shared[0] if len(shared) == 1 else None
-    return isinstance(options, ast.Call) and not options.args and not _allows_extra_fields(options.keywords)
+    return isinstance(options, ast.Call) and not options.args and not _has_changing_options(options.keywords)
 
 
 def _stored(name: str) -> str:
     return ast.dump(ast.Name(name, ast.Store()))
 
 
-def _allows_extra_fields(options: Sequence[ast.keyword]) -> bool:
+def _has_changing_options(options: Sequence[ast.keyword]) -> bool:
     return any(
-        option.arg in {None, "alias_generator"}
+        option.arg is None
+        or option.arg in _CONVERTING_OPTIONS
         or (option.arg == "extra" and not (isinstance(option.value, ast.Constant) and option.value.value != "allow"))
         for option in options
     )

@@ -44713,7 +44713,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-whole-outcome-assertion": {
-      "sourceSha256": "a70d563ae7880f55125e0994a60b5194961778f0c322ffe1f763888c5da72ac6",
+      "sourceSha256": "ad0f79f4cc63bc00e8f46993018e8e4a8e816e5c59feb341366d9650fc2c11fd",
       "examples": [
         {
           "expectedCount": 1,
