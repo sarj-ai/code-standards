@@ -838,6 +838,7 @@
       "prefer-immutable-module-constant",
       "prefer-injected-collaborator",
       "prefer-input-group-search",
+      "prefer-link-for-navigation",
       "prefer-logical-tailwind-utilities",
       "prefer-millisecond-control-duration-schema",
       "prefer-minimal-parameter-contract",

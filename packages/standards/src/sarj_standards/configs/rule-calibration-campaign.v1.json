@@ -6672,6 +6672,14 @@
       "outcome": "Require actual imported Input/Search bindings and abstain when branches or interaction make grouping inappropriate."
     },
     {
+      "task": "rule-audit/typescript/prefer-link-for-navigation",
+      "family": "typescript",
+      "ruleId": "prefer-link-for-navigation",
+      "state": "pending",
+      "evidence": "Two of five product repositories have findings: 57 links passed to the render prop of a Base UI Button and 7 buttons whose handler only calls the router. All 64 were read and are right: Base UI sets role=button on what it renders, and none of the handlers does anything else. The other three repositories have none. Focused cases cover other render targets, menu items, disabled, pressed and submit buttons, spread props, extra work in the handler, addresses that depend on the click, query changes on the same page and replace.",
+      "outcome": "Introduce at WARNING without a fixer, because the replacement depends on the project's link component. A Button from a module named button that does not set the button role would be a false positive; none was seen. Routers passed as props, table rows that navigate and handlers with a condition remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/prefer-logical-tailwind-utilities",
       "family": "typescript",
       "ruleId": "prefer-logical-tailwind-utilities",
