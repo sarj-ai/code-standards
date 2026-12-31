@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from itertools import accumulate
 import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, final, override
@@ -9,6 +10,7 @@ from sarj_iac_lint._hcl import (
     object_members,
     strip_outer_parentheses,
     template_expressions,
+    template_pieces,
     tokens,
     top_level_ternary,
 )
@@ -28,7 +30,7 @@ from sarj_iac_lint.terraform import TerraformSession
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Attribute, Block
@@ -43,6 +45,24 @@ _TOP_GATE_ATTRS = frozenset({"count", "for_each"})
 _DYNAMIC_GATE_ATTRS = frozenset({"for_each"})
 _EMPTY_STRS: Final[frozenset[str]] = frozenset()
 _OPENERS: Final = MappingProxyType({"(": ")", "[": "]", "{": "}"})
+_FIRST_ARGUMENT: Final = slice(1)
+_AFTER_FIRST_ARGUMENT: Final = slice(1, None)
+_VALUE_ARGUMENTS: Final = MappingProxyType(
+    {
+        "coalesce": slice(None),
+        "format": _AFTER_FIRST_ARGUMENT,
+        "join": _AFTER_FIRST_ARGUMENT,
+        "jsonencode": _FIRST_ARGUMENT,
+        "lower": _FIRST_ARGUMENT,
+        "replace": _FIRST_ARGUMENT,
+        "substr": _FIRST_ARGUMENT,
+        "trimspace": _FIRST_ARGUMENT,
+        "trimsuffix": _FIRST_ARGUMENT,
+        "try": _FIRST_ARGUMENT,
+        "upper": _FIRST_ARGUMENT,
+        "yamlencode": _FIRST_ARGUMENT,
+    }
+)
 _MIN_BRACKETED_LEN = 2
 _VAR_REF_RE = re.compile(r"(?<![\w.-])var\.([A-Za-z_][\w-]*)")
 _LOCAL_REF_RE = re.compile(r"(?<![\w.-])local\.([A-Za-z_][\w-]*)")
@@ -79,6 +99,7 @@ class _ModuleContext:
     bool_local_names: frozenset[str]
     plain_payload_locals: Mapping[str, frozenset[str]]
     plain_payload_local_names: frozenset[str]
+    passed_payload_locals: Mapping[str, frozenset[str]]
 
 
 @dataclass(slots=True)
@@ -347,14 +368,59 @@ def _build_module_context(
             bool_locals[local_name] = b_refs
         elif p_refs := ref_vars & optional_payloads:
             plain_payload_locals[local_name] = p_refs
+    plain_payload_local_names = frozenset(plain_payload_locals)
+    passed_refs = {
+        attr.name: _passed_refs(safe_tokens(attr.value), optional_payloads, plain_payload_local_names)
+        for block in module_blocks
+        if block.type == "locals"
+        for attr in block.attributes
+        if attr.name in plain_payload_local_names
+    }
     return _ModuleContext(
         bool_vars=bool_vars,
         optional_payloads=optional_payloads,
         bool_locals=bool_locals,
         bool_local_names=frozenset(bool_locals),
         plain_payload_locals=plain_payload_locals,
-        plain_payload_local_names=frozenset(plain_payload_locals),
+        plain_payload_local_names=plain_payload_local_names,
+        passed_payload_locals=_resolve_local_vars(passed_refs),
     )
+
+
+def _passed_refs(
+    parts: tuple[str, ...], optional_payloads: frozenset[str], plain_payload_local_names: frozenset[str]
+) -> _RefSet:
+    passed = frozenset(leaf[0] for leaf in _value_leaves(parts) if len(leaf) == 1)
+    return _RefSet(
+        frozenset(name for name in optional_payloads if f"var.{name}" in passed),
+        frozenset(name for name in plain_payload_local_names if f"local.{name}" in passed),
+    )
+
+
+def _value_leaves(parts: tuple[str, ...]) -> Iterator[tuple[str, ...]]:
+    parts = strip_outer_parentheses(parts)
+    if (nested := _nested_values(parts)) is None:
+        yield parts
+        return
+    for value in nested:
+        yield from _value_leaves(value)
+
+
+def _nested_values(parts: tuple[str, ...]) -> Iterable[tuple[str, ...]] | None:
+    if len(parts) == 1 and (pieces := template_pieces(parts[0])[1::2]):
+        return [safe_tokens(piece[2:-1]) for piece in pieces] if all(p.startswith("${") for p in pieces) else ()
+    if parts[:1] == ("{",) and _is_one_group(parts):
+        return (object_members(parts) or {}).values()
+    if parts[:1] == ("[",) and _is_one_group(parts):
+        return comma_parts(parts[1:-1])
+    if parts and parts[0] in _VALUE_ARGUMENTS and parts[1:2] == ("(",) and _is_one_group(parts[1:]):
+        return comma_parts(parts[2:-1])[_VALUE_ARGUMENTS[parts[0]]]
+    return None
+
+
+def _is_one_group(parts: tuple[str, ...]) -> bool:
+    depths = accumulate((part in _OPENERS) - (part in _OPENERS.values()) for part in parts[:-1])
+    return all(depth > 0 for depth in depths)
 
 
 def _collect_local_refs(
@@ -446,18 +512,24 @@ def _flags_that_never_drop(
     enabled: dict[str, set[str]] = {}
     disabled: dict[str, set[str]] = {}
     for attr in attributes:
-        for ternary in _value_ternaries(attr.value, ctx):
-            if (branches := _flag_branches(ternary, ctx.bool_vars)) is None or branches.flag in gates:
-                continue
+        if not _has_ternary_candidates(attr.value, ctx):
+            continue
+        for branches in _passed_flag_branches(attr.value, ctx.bool_vars - gates):
             for reads, parts in ((enabled, branches.enabled), (disabled, branches.disabled)):
-                for payload in _payloads_read(parts, ctx):
+                for payload in _passed_payloads(parts, ctx):
                     reads.setdefault(payload, set()).add(branches.flag)
     return {payload: frozenset(flags & disabled.get(payload, set())) for payload, flags in enabled.items()}
 
 
-def _payloads_read(parts: tuple[str, ...], ctx: _ModuleContext) -> frozenset[str]:
-    refs = _refs_in_tokens(parts, ctx.optional_payloads, ctx.plain_payload_local_names)
-    return refs.vars.union(*(ctx.plain_payload_locals[name] for name in refs.locals))
+def _passed_flag_branches(value: str, bool_vars: frozenset[str]) -> Iterator[_FlagBranches]:
+    for leaf in _value_leaves(safe_tokens(value)):
+        if (ternary := top_level_ternary(leaf)) and (branches := _flag_branches(ternary, bool_vars)):
+            yield branches
+
+
+def _passed_payloads(parts: tuple[str, ...], ctx: _ModuleContext) -> frozenset[str]:
+    refs = _passed_refs(parts, ctx.optional_payloads, ctx.plain_payload_local_names)
+    return refs.vars.union(*(ctx.passed_payload_locals.get(name, _EMPTY_STRS) for name in refs.locals))
 
 
 def _scan_attribute(
