@@ -56,6 +56,13 @@ def test_reports_a_download_that_is_tried_once(command: str) -> None:
         "curl -fsS https://example.test/health -o /dev/null",
         "curl -fsSL http://127.0.0.1:8080/tool.tar.gz -o tool.tar.gz",
         f"wget {_ARCHIVE}",
+        f"curl -fsSL {_ARCHIVE} -o - | tar -xz",
+        f"curl -fsSLo- {_ARCHIVE} | tar -xz",
+        f"curl -fsSL --output /dev/stdout {_ARCHIVE} | tar -xz",
+        f"curl -fsS -T tool.zip -o reply.json {_ARCHIVE}",
+        f"curl -fsS --request DELETE -o reply.json {_ARCHIVE}",
+        f"curl -4sI {_ARCHIVE} -o headers",
+        f"fetch() {{ for i in 1 2 3; do curl -fsSLo tool {_RELEASE} && return 0; done; }}",
         f'echo "curl -fsSLo tool {_RELEASE}"',
         f"until curl -fsSLo tool {_RELEASE}; do sleep 2; done",
         f"for attempt in 1 2 3; do curl -fsSLo tool {_RELEASE} && break; done",
@@ -87,6 +94,14 @@ def test_accepts_retried_and_other_requests(command: str) -> None:
                 f"      run: |\n        curl -fsSLo tool {_RELEASE}\n"
             ),
             [6],
+        ),
+        (
+            ".github/workflows/ci.yml",
+            (
+                "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n"
+                f"      - run: curl ${{{{ env.CURL_OPTIONS }}}} -fsSLo tool {_RELEASE}\n"
+            ),
+            [],
         ),
         ("notes.md", f"curl -fsSLo tool {_RELEASE}\n", []),
     ],

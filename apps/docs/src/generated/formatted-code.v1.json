@@ -51559,7 +51559,7 @@
       "optionsSchemaSource": null
     },
     "text:require-download-retry": {
-      "sourceSha256": "8ace03a5e61f311d2eddfeb399e8edad15dfd157853082673c5ec9672d8ccead",
+      "sourceSha256": "98c1d6a99c14059b72b5b6e1c548904611215ccbcad423a8622577fd85eec5d6",
       "examples": [
         {
           "expectedCount": 0,

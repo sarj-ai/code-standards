@@ -4749,7 +4749,7 @@
       "family": "text",
       "ruleId": "require-download-retry",
       "state": "pending",
-      "evidence": "Read over 858 shell scripts, Dockerfiles, Makefiles and GitHub Actions files of this repository and five consumers: 38 downloads of a release file or package are tried once, all read and none wrong. The same check over 599 public files found by a code search for curl and releases/download reports 314 calls. Of 34 random ones read, one was a status probe that saves nothing, which the rule now skips. No existing rule asks for a retry. Against a local server, one attempt fails on a 504 and on a cut transfer, and both flags together recover from each.",
+      "evidence": "Read over 858 shell scripts, Dockerfiles, Makefiles and GitHub Actions files of this repository and five consumers: 39 downloads of a release file or package are tried once, all read and none wrong. The same check over 599 public files found by a code search for curl and releases/download reports 313 calls. Of 34 random ones read, one was a status probe that saves nothing, which the rule now skips along with uploads and output to stdout. No existing rule asks for a retry. Against a local server, one attempt fails on a 504 and on a cut transfer, and both flags together recover from each.",
       "outcome": "Ship SARJ343 at warning, without autofix, because how long to keep trying depends on the caller. Two sites in this repository are fixed alongside. Promote to error when the consumers' sites are cleared."
     },
     {

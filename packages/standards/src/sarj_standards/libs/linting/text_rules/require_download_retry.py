@@ -34,10 +34,12 @@ _TOOL_FILE: Final[re.Pattern[str]] = re.compile(
     r"https://[\w.-]+(?::\d+)?/(?:\S*/releases/(?:latest/)?download/\S+"
     r"|\S*\.(?:tar|tgz|txz|tbz2?|tar\.\w+|zip|deb|rpm|apk|pkg|dmg|whl|jar|AppImage)(?:\?\S*)?$)"
 )
-_SAVES: Final[re.Pattern[str]] = re.compile(r"--output(?:=.*)?|--remote-name|-[fsSLkgv#]*[oO].*")
+_SAVES: Final[re.Pattern[str]] = re.compile(r"--output(?:=.*)?|--remote-name|-[fsSLkgv#0-9]*[oO].*")
 _NOT_A_SINGLE_DOWNLOAD: Final[re.Pattern[str]] = re.compile(
-    r"--retry(?:=.*)?|--config(?:=.*)?|--head|-[fsSLkgv#]*[KI].*|.*/dev/null"
+    r"--(?:retry|config|head|request|upload-file|data[a-z-]*|json|form)(?:=.*)?|-[fsSLkgv#0-9]*[KIXTdF].*"
+    r"|(?:-[fsSLkgv#0-9]*o|--output=)?(?:-|/dev/(?:null|stdout))"
 )
+_ENDS_LOOP: Final = frozenset({"sleep", "break", "return", "exit"})
 _EXAMPLE_PATH = "install-tool.sh"
 _EXAMPLE = """#!/usr/bin/env bash
 set -euo pipefail
@@ -59,7 +61,8 @@ class RequireDownloadRetry(Rule):
         ),
         remediation=(
             "Add --retry 5 --retry-all-errors. --retry alone covers timeouts and the HTTP statuses 408, 429, 500, "
-            "502, 503 and 504, but not a transfer that is cut off. Keep the checksum check after the download."
+            "502, 503 and 504, but not a transfer that is cut off. Keep the checksum check after the download. "
+            "--retry-all-errors needs curl 7.71 or newer."
         ),
         category=RuleCategory.CORRECTNESS,
         languages=frozenset({Language.SHELL}),
@@ -76,10 +79,11 @@ class RequireDownloadRetry(Rule):
         ),
         limitations=(
             "Reports a curl call that saves a file whose literal https URL is a release download or ends in an archive or package suffix. A URL held in a variable is not followed.",
-            "Skips a download piped into another program, because a retry would send the first bytes twice, and a HEAD request or a download into /dev/null, which only looks whether the file is there.",
-            "Skips calls whose options come from an array, an unquoted expansion or --config, and calls inside a loop that sleeps or breaks, which is a retry of its own.",
-            "Skips a file that runs a command with retry in its name, since that wrapper may run the download.",
-            "wget is not read: it tries 20 times by default. Exec-form RUN lines, heredocs and Terraform templates are not read either.",
+            "Skips output to stdout or a pipe, because a retry would send the first bytes twice, output to /dev/null, HEAD requests, uploads and calls that name a method or send data.",
+            "Skips calls whose options come from an array, an unquoted expansion or --config, and calls inside a while or until loop, or a for loop that sleeps, breaks, returns or exits.",
+            "Skips a script, workflow step or RUN instruction that itself runs a command with retry in its name, since that wrapper may run the download. A function that is called from a retry loop elsewhere is still reported.",
+            "wget is not read: it already repeats a dropped connection by default. Exec-form RUN lines, heredocs in shell scripts and Terraform templates are not read either.",
+            "In a RUN instruction or a folded workflow scalar the finding can point to the start of the command.",
         ),
         references=("https://curl.se/docs/manpage.html#--retry-all-errors",),
         examples={
@@ -132,7 +136,7 @@ def _lines(path: Path, source: str) -> Iterator[int]:
         command = (block.runtime_shell or block.interpreter).split(maxsplit=1)
         if not block.argv and command and PurePosixPath(command[0]).name in _SHELLS:
             first = block.source_line or block.line
-            script = WORKFLOW_EXPRESSION_RE.sub("expression", block.source)
+            script = WORKFLOW_EXPRESSION_RE.sub("${expression}", block.source)
             yield from (first + line - 1 for line in _single_attempts(script))
 
 
@@ -158,8 +162,9 @@ def _single_attempts(source: str) -> Iterator[int]:
 
 
 def _repeats(node: Mapping[str, JsonValue]) -> bool:
-    return node.get("Type") in {"WhileClause", "ForClause"} and any(
-        words[:1] in {("sleep",), ("break",)} for words in map(_words, shell_nodes(dict(node)))
+    return node.get("Type") == "WhileClause" or (
+        node.get("Type") == "ForClause"
+        and any(words[0] in _ENDS_LOOP for words in map(_words, shell_nodes(dict(node))) if words)
     )
 
 
