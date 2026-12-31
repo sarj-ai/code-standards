@@ -91,7 +91,7 @@ export default defineRule({
         if (consumedTernaries.has(node)) return;
         const parent = parentOf(node);
         if (parent?.type === "ConditionalExpression" && parent.alternate === node) return;
-        const candidate = collectTernaryChain(node, (expr) => context.sourceCode.getText(expr));
+        const candidate = collectTernaryChain(node, context.sourceCode);
         if (candidate !== null) candidates.push(candidate);
       },
       IfStatement(node) {
@@ -129,7 +129,7 @@ export default defineRule({
   },
 });
 
-function collectTernaryChain(node: ESTree.ConditionalExpression, labelOf: (expr: ESTree.Expression) => string): BranchCandidate | null {
+function collectTernaryChain(node: ESTree.ConditionalExpression, source: SourceCode): BranchCandidate | null {
   const first = matchEqualityTest(node.test);
   if (first === null) return null;
   const caseExprs: ESTree.Expression[] = [...first.cases];
@@ -137,10 +137,16 @@ function collectTernaryChain(node: ESTree.ConditionalExpression, labelOf: (expr:
   let current: ESTree.Expression = node.alternate;
   while (current.type === "ConditionalExpression") {
     const match = matchEqualityTest(current.test);
-    if (match === null || match.subjectKey !== first.subjectKey) return null;
+    if (match?.subjectKey !== first.subjectKey) break;
     caseExprs.push(...match.cases);
     branches += 1;
     current = current.alternate;
+  }
+  // From the first test on another subject, the rest is the fallback. A later test that
+  // reads the same object, itself or through a constant, may still handle a member.
+  let last = current;
+  for (; last.type === "ConditionalExpression"; last = last.alternate) {
+    if (readsSubject(last.test, first.subject, first.subjectKey, source)) return null;
   }
   const ownerKey = ownerKeyOf(first.subject);
   if (branches < 2 || containsNeverWitness(current, first.subjectKey, ownerKey)) return null;
@@ -149,11 +155,35 @@ function collectTernaryChain(node: ESTree.ConditionalExpression, labelOf: (expr:
     kind: "ternary chain",
     subject: first.subject,
     subjectKey: first.subjectKey,
-    subjectLabel: labelOf(first.subject),
+    subjectLabel: source.getText(first.subject),
     caseExprs,
-    sparseFallback: isSparseFallbackLiteral(current),
+    sparseFallback: isSparseFallbackLiteral(last),
     fallback: [current],
   };
+}
+
+/** Whether a test reads the object that the subject comes from, itself or through a constant. */
+function readsSubject(test: Node, subject: ESTree.Expression, subjectKey: string, source: SourceCode): boolean {
+  const origin = rootName(initializerOf(subject, source));
+  const reads = (node: Node): boolean => mentionsSubjectRoot(node, subjectKey) ||
+    origin !== null && mentionsSubjectRoot(node, `id:${origin}`);
+  const visit = (node: Node): boolean => {
+    const value = initializerOf(node, source);
+    return value !== null && reads(value) || forEachOwnAstChild(node, visit);
+  };
+  return reads(test) || visit(test);
+}
+
+function initializerOf(node: Node, source: SourceCode): Node | null {
+  if (node.type !== "Identifier") return null;
+  const definition = findVariable(source.getScope(node), node.name)?.defs[0]?.node;
+  return definition?.type === "VariableDeclarator" ? definition.init : null;
+}
+
+function rootName(node: Node | null): string | null {
+  const value = node === null ? null : unwrapExpression(node);
+  if (value?.type === "MemberExpression") return rootName(value.object);
+  return value?.type === "Identifier" ? value.name : null;
 }
 
 function collectIfChain(node: ESTree.IfStatement, labelOf: (expr: ESTree.Expression) => string): BranchCandidate | null {

@@ -1,13 +1,13 @@
 /** @fileoverview _module-bindings — decide whether a name stands for the same thing in two modules of one package. */
 
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import type { ESTree, Node } from "../types.js";
 import { forEachOwnAstChild, isErasedExpression, isFunction, unwrapExpression } from "../utils/ast.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isZodModule } from "../utils/zod.js";
 import { relativeModulePath } from "./_relative-module.js";
-import { resolveAlias } from "./_shadcn-project.js";
+import { fileFingerprint, isWithin, parseModuleSource, readSmallRegularFile, resolveAlias } from "./_shadcn-project.js";
 import { type FunctionNode, isPlainName, patternNames, syntaxShape } from "./_syntax-shape.js";
 import { NON_SCHEMA_METHODS } from "./_zod-schema.js";
 
@@ -39,6 +39,7 @@ export interface ModuleBindings {
 type Use = "changed" | "read" | "whole";
 
 const importTargets = new Map<string, string>();
+const modules = new Map<string, { readonly fingerprint: string; readonly module: ModuleBindings | null }>();
 
 export function moduleBindings(module: Pick<ModuleBindings, "packageRoot" | "path" | "program" | "text">): ModuleBindings {
   const byName = new Map<string, Binding>();
@@ -143,8 +144,30 @@ function importsFrom(module: ModuleBindings, binding: Extract<Binding, { kind: "
   return owner.exports.get(binding.imported) === name && importTarget(module, binding.source) === owner.path;
 }
 
+/** The function that an import names, when another module of the same package declares and exports it. */
+export function importedFunction(
+  from: Pick<ModuleBindings, "packageRoot" | "path">,
+  { source, imported }: { readonly source: string; readonly imported: string },
+): { readonly node: FunctionNode; readonly module: ModuleBindings } | null {
+  const path = importTarget(from, source);
+  const module = isAbsolute(path) && isWithin(from.packageRoot, path) ? readModule(path, from.packageRoot) : null;
+  const binding = module?.byName.get(module.exports.get(imported) ?? "");
+  return module !== null && binding?.kind === "function" ? { node: binding.node, module } : null;
+}
+
+function readModule(path: string, packageRoot: string): ModuleBindings | null {
+  const fingerprint = fileFingerprint(path);
+  const cached = modules.get(path);
+  if (cached?.fingerprint === fingerprint) return cached.module;
+  const text = readSmallRegularFile(path);
+  const program = text === null ? null : parseModuleSource({ path, source: text, options: { lang: path.endsWith("x") ? "tsx" : "ts", preserveParens: false } });
+  const module = text === null || program === null ? null : moduleBindings({ path, packageRoot, program, text });
+  modules.set(path, { fingerprint, module });
+  return module;
+}
+
 /** The file a specifier names, or the specifier itself when it names a package. */
-function importTarget(module: ModuleBindings, specifier: string): string {
+function importTarget(module: Pick<ModuleBindings, "packageRoot" | "path">, specifier: string): string {
   const relative = specifier.startsWith(".");
   const key = JSON.stringify([relative ? dirname(module.path) : module.packageRoot, specifier]);
   let target = importTargets.get(key);

@@ -20,6 +20,19 @@ const VARIANT_BUILDERS: ReadonlySet<string> = new Set(["cva", "tv"]);
 const DESIGN_SYSTEM_PATH_RE =
   /(?:^|[/\\])(?:components[/\\](?:ui|design-system)|design-system)[/\\]/u;
 
+export const COLOR_PREFIXES =
+  "text|bg|border(?:-[trblxyse])?|ring(?:-offset)?|fill|stroke|from|via|to|divide|decoration|placeholder|accent|caret|shadow|outline";
+export const COLOR_FN = "rgba?|hsla?|hwb|oklch|oklab|lab|lch|color";
+export const OPACITY_MODIFIER = "(?:/(?:\\d{1,3}|\\[[^\\]]+\\]))?";
+/** A utility whose bracket value is one raw color: `bg-[#075e54]`, `text-[color:rgb(0_0_0)]`. */
+export const ARBITRARY_COLOR_RE = new RegExp(
+  `^(?:${COLOR_PREFIXES})-\\[(?:color:)?(?:#[0-9a-fA-F]{3,8}|(?:${COLOR_FN})\\([^\\]]*\\))\\]${OPACITY_MODIFIER}$`,
+  "i",
+);
+
+/** `var(--x)` or `env(..)` in a class, where Tailwind writes a space as `_`. */
+export const CSS_CUSTOM_PROP_RE = /(?<![a-z\d-])(?:var\(\s*--|env\()/u;
+
 export const tailwindVariantPrefix = (token: string): string => {
   let bracketDepth = 0;
   let parenthesisDepth = 0;
