@@ -572,9 +572,7 @@ def _make_expansion_end(source: str, index: int) -> int:
 class _MakeRecipes:
     oneshell: bool
     variables: Mapping[str, str]
-    contexts: Mapping[int, tuple[Mapping[str, str], ...]] = field(
-        default_factory=dict[int, tuple[Mapping[str, str], ...]]
-    )
+    contexts: Mapping[int, tuple[Mapping[str, str], ...]]
     prefix: str = "\t"
     shell_parser: ShellParser = field(default_factory=make_shell_parser)
     pending: list[str] = field(default_factory=list)
@@ -677,7 +675,7 @@ class _DockerInstruction:
     command: str
     start: int
     end: SourceEnd
-    deferred: bool = False
+    deferred: bool
 
 
 @dataclass(slots=True)

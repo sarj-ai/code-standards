@@ -36581,7 +36581,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-private-default": {
-      "sourceSha256": "3df007aa794ee86d057e850c400e74c6a3eb737452bdaeb77f829b81af588a51",
+      "sourceSha256": "dba4d1ad76e49b5a07447c9868bb96cd62e5f2cafe216e544d772998dbd0431a",
       "examples": [
         {
           "expectedCount": 1,
@@ -36617,6 +36617,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Both calls pass the language"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass _Reminder:\n    name: str\n    language: str = \"en\"\n\n\ndef first_reminder(name: str, language: str) -> _Reminder:\n    return _Reminder(name, language)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "every-construction-passes-it",
+          "outcome": "reject",
+          "scenarioId": "record",
+          "title": "Every construction of the record passes the language"
         },
         {
           "expectedCount": 0,
@@ -36692,6 +36707,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The parameter is required"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass _Reminder:\n    name: str\n    language: str\n\n\ndef first_reminder(name: str, language: str) -> _Reminder:\n    return _Reminder(name, language)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "record-without-a-default",
+          "outcome": "accept",
+          "scenarioId": "record",
+          "title": "The record requires the language"
         },
         {
           "expectedCount": 0,

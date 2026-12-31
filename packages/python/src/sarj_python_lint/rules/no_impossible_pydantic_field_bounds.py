@@ -117,7 +117,7 @@ class _FieldDomain:
 class _FieldContract:
     kind: str
     bounds: Mapping[str, int | float]
-    intrinsic_bounds: tuple[tuple[str, int | float], ...] = ()
+    intrinsic_bounds: tuple[tuple[str, int | float], ...]
 
 
 @final
