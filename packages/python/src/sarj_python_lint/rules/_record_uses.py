@@ -28,6 +28,7 @@ _CONTAINER_CALLS: Final = frozenset(
 _HARMLESS_CALLS: Final = frozenset(
     {"append", "appendleft", "bool", "cast", "extend", "insert", "isinstance", "len", "replace", "type"}
 )
+_NUMBERED_CALLS: Final = frozenset({"enumerate", "items"})
 _PASSING: Final = (
     *(ast.Await, ast.BoolOp, ast.Dict, ast.GeneratorExp, ast.IfExp, ast.List, ast.ListComp, ast.NamedExpr),
     *(ast.Starred, ast.Tuple, ast.keyword),
@@ -54,6 +55,11 @@ class _Position(NamedTuple):
     parent: ast.AST | None
 
 
+class _LocalCalls(NamedTuple):
+    names: frozenset[str]
+    takers: frozenset[str]
+
+
 class _Variable(NamedTuple):
     scope: ast.AST | None
     name: str
@@ -68,7 +74,7 @@ def is_read_by_field(owner: ast.ClassDef, modules: ProductionModules) -> bool:
         return False
     readers = list(dict.fromkeys((*trees, *_trees(members, modules))))
     calls = [call for tree in trees for call in nodes(tree, ast.Call) if _builds(call, owner.name)]
-    local = _HARMLESS_CALLS.union(node.name for tree in readers for node in nodes(tree, *_FUNCTIONS, ast.ClassDef))
+    local = _local_calls(readers, names)
     return (
         bool(calls)
         and not any(map(_unpacks_arguments, calls))
@@ -240,6 +246,20 @@ def _builds(call: ast.Call, name: str) -> bool:
     return unqualified_name(call.func) == name or any(unqualified_name(argument) == name for argument in call.args)
 
 
+def _local_calls(readers: Iterable[ast.Module], names: frozenset[str]) -> _LocalCalls:
+    functions = [function for tree in readers for function in nodes(tree, *_FUNCTIONS)]
+    classes = frozenset(owner.name for tree in readers for owner in nodes(tree, ast.ClassDef))
+    takers = (
+        function.name
+        for function in functions
+        if any(
+            argument.annotation is not None and _names_any(argument.annotation, names)
+            for argument in nodes(function.args, ast.arg)
+        )
+    )
+    return _LocalCalls(classes.union(function.name for function in functions), classes.union(takers))
+
+
 def _unpacks_arguments(call: ast.Call) -> bool:
     return any(isinstance(argument, ast.Starred) for argument in call.args) or any(
         keyword.arg is None for keyword in call.keywords
@@ -285,12 +305,13 @@ class _Values:
         self._variables: set[_Variable] = set()
         size = -1
         while size < (size := len(self.attributes) + len(self._variables)):
-            for target in (*self._declared(), *self._assigned(), *self._looped()):
-                self._bind(target)
+            for targets in (self._declared(), self._assigned(), self._looped()):
+                for target in targets:
+                    self._bind(target)
 
-    def are_used_whole(self, local_calls: frozenset[str]) -> bool:
+    def are_used_whole(self, local: _LocalCalls) -> bool:
         return any(
-            self._is_record(node) and self._is_used_whole(node, local_calls)
+            self._is_record(node) and self._is_used_whole(node, local)
             for node in nodes(self._tree, ast.Name, ast.Attribute, ast.Call)
         )
 
@@ -323,7 +344,13 @@ class _Values:
     def _looped(self) -> Iterator[ast.expr]:
         for loop in nodes(self._tree, ast.For, ast.AsyncFor, ast.comprehension):
             if self._carries(loop.iter):
-                yield loop.target
+                match loop.target, loop.iter:
+                    case ast.Tuple(elts=[_, value]), ast.Call(func=function) if (
+                        unqualified_name(function) in _NUMBERED_CALLS
+                    ):
+                        yield value
+                    case _:
+                        yield loop.target
 
     def _bind(self, target: ast.expr | ast.arg) -> None:
         match target:
@@ -390,7 +417,7 @@ class _Values:
             case _:
                 return False
 
-    def _is_used_whole(self, value: ast.expr, local_calls: frozenset[str]) -> bool:
+    def _is_used_whole(self, value: ast.expr, local: _LocalCalls) -> bool:
         node, parent = self._destination(value)
         match parent:
             case ast.Compare(left=left, ops=[operator, *_], comparators=[right, *_]):
@@ -408,6 +435,18 @@ class _Values:
             case ast.DictComp(key=key):
                 return key is node
             case ast.Call(func=function):
-                return function is not node and unqualified_name(function) not in local_calls
+                return function is not node and not self._is_local(function, local)
             case _:
                 return isinstance(parent, ast.BinOp | ast.FormattedValue | ast.MatchValue | ast.Set | ast.SetComp)
+
+    def _is_local(self, function: ast.expr, local: _LocalCalls) -> bool:
+        name = unqualified_name(function)
+        match function:
+            case _ if name in _HARMLESS_CALLS:
+                return True
+            case ast.Name() | ast.Attribute(value=ast.Name(id="self" | "cls")):
+                return name in local.names
+            case _:
+                caller = enclosing_scope(self._parents, function, _FUNCTIONS)
+                is_wrapper_of_same_name = isinstance(caller, _FUNCTIONS) and caller.name == name
+                return name in local.takers and not is_wrapper_of_same_name

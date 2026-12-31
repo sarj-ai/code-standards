@@ -429,6 +429,20 @@ _CHANGED = (
         pytest.param("return library.to_json({'loan': rows[0]})", id="library-call"),
         pytest.param("loan.log(extra={'loan': rows[0]})", id="log-argument"),
         pytest.param("return '%s' % rows[0]", id="old-style-format"),
+        pytest.param(
+            "return publish(rows[0])\n\n\nclass Topic:\n"
+            "    def publish(self, item: LoanSummary):\n        self._client.publish('loans', item)\n",
+            id="wrapper-around-the-same-method",
+        ),
+        pytest.param(
+            "return loan\n\n\ndef send(item: LoanSummary):\n    client.post(item)\n\n\ndef post(item):\n    return 1\n",
+            id="method-of-another-object",
+        ),
+        pytest.param(
+            "return loan\n\n\nclass LoanError(Exception):\n"
+            "    def __init__(self, item: LoanSummary):\n        super().__init__(item)\n",
+            id="exception-argument",
+        ),
         pytest.param("return LoanSummary(*loan)", id="unpacked-arguments"),
         pytest.param("return LoanSummary(**loan)", id="unpacked-keywords"),
     ],
@@ -444,6 +458,12 @@ def test_stays_silent_when_a_record_from_a_container_is_used_whole(tmp_path: Pat
     [
         pytest.param("return [item.title for key, item in new.items() if key != 'a']", id="only-attributes"),
         pytest.param("return changed(old, new, list(rows), loan)", id="passed-to-a-function-of-the-module"),
+        pytest.param("return [key == loan for key, item in new.items()]", id="mapping-key"),
+        pytest.param("return [index == loan for index, item in enumerate(rows)]", id="position"),
+        pytest.param(
+            "return loan.show(rows[0])\n\n\nclass Page:\n    def show(self, item: LoanSummary):\n        return item.title\n",
+            id="method-that-takes-the-record",
+        ),
         pytest.param("found = []\n    found.append(rows[0])\n    return found, len(rows)", id="collected"),
     ],
 )
