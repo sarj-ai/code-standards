@@ -1035,6 +1035,9 @@
     "@sarj/no-redundant-mock-clear-hook": {
       "level": "error"
     },
+    "@sarj/no-spy-outliving-test": {
+      "level": "warn"
+    },
     "@sarj/no-form-get-values-in-render": {
       "level": "error"
     },

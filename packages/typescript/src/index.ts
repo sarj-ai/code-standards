@@ -178,6 +178,7 @@ import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
 import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
 import noSpaceBetweenUtilities from "./rules/no-space-between-utilities.js";
+import noSpyOutlivingTest from "./rules/no-spy-outliving-test.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
 import noStateUpdateBeforeTransitionAwait from "./rules/no-state-update-before-transition-await.js";
 import noStaticFileParserImport from "./rules/no-static-file-parser-import.js";
@@ -508,6 +509,7 @@ const RULES = {
   "no-silent-zod-recovery": noSilentZodRecovery,
   "no-sleep-in-test-body": noSleepInTestBody,
   "no-space-between-utilities": noSpaceBetweenUtilities,
+  "no-spy-outliving-test": noSpyOutlivingTest,
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
   "no-state-update-before-transition-await": noStateUpdateBeforeTransitionAwait,
   "no-static-file-parser-import": noStaticFileParserImport,
