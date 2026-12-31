@@ -51107,7 +51107,7 @@
       "optionsSchemaSource": null
     },
     "text:gcloud-secret-out-file": {
-      "sourceSha256": "f94d2651cd0c881137e45d4bd6640df2a66e85d19f067e27e12e91d0eb0160f6",
+      "sourceSha256": "f3b7f7f5faca5fdd3665dd6264102820de73114edc6aa61feda878a98f0ce129",
       "examples": [
         {
           "expectedCount": 0,

@@ -19,14 +19,15 @@ from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, R
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from pydantic import JsonValue
 
 
 _REPLACES_FILE: Final = frozenset({">", ">|", "&>"})
-_PRIVATE_UMASK: Final[re.Pattern[str]] = re.compile(r"0?[0-7]?77|(?:u=[rwx]*,)?(?:go|og|g=,o)=")
+_PRIVATE_UMASK: Final[re.Pattern[str]] = re.compile(r"0?[0-7]?[67]{2}|(?:u=[rwx]*,)?(?:go|og|g=,o)=|(?:go|og)-rwx?")
+_NOT_A_FILE: Final[re.Pattern[str]] = re.compile(r"/dev/(?:null|tty|std(?:in|out|err)|fd/.*)")
 _EXAMPLE_PATH = "pull-secrets.sh"
 _EXAMPLE = """#!/usr/bin/env bash
 set -euo pipefail
@@ -47,16 +48,16 @@ class GcloudSecretOutFile(Rule):
             "umask every user of the machine can also read the new file."
         ),
         remediation=(
-            "Replace the redirect with --out-file=PATH. gcloud then writes the same bytes, only after it has read "
-            "the secret, and gives a new or existing file mode 600."
+            "Replace the redirect with --out-file=PATH. gcloud then writes the secret unchanged, only after it has "
+            "read it, and gives a new or existing file mode 600."
         ),
         category=RuleCategory.SECURITY,
         languages=frozenset({Language.SHELL}),
         file_patterns=("**/*.sh", "**/*.bash", "**/Makefile"),
         limitations=(
             "Reads shell scripts and Makefiles only. Workflow, Cloud Build and Dockerfile steps start with an empty disk of their own, and a later step with another user may need to read the file.",
-            "Reports a redirect on the gcloud command itself. A pipe, a redirect around a group or function, an appending redirect and a target built from a positional parameter such as $1 are not reported.",
-            "Skips a script that sets a umask such as 077, and a target that comes from mktemp, because the file is then already private. Under a private umask a failed read still empties the old file.",
+            "Reports a redirect on the gcloud command itself. A pipe, a redirect around a group or function, an appending redirect, a target built from a positional parameter such as $1, and gcloud options between secrets, versions and access are not reported.",
+            "Skips the whole script or recipe line when any command in it sets a umask such as 077, and a target that comes from mktemp in the same script, because the file is then already private. Under a private umask a failed read still empties the old file.",
             "Skips calls with --format, which can change what is written.",
             "A file that another user or a container has to read needs an explicit chmod after --out-file.",
         ),
@@ -140,13 +141,19 @@ def _private_names(nodes: Sequence[Mapping[str, JsonValue]]) -> frozenset[str]:
     names: set[str] = set()
     for node in nodes:
         match node:
-            case {"Name": {"Value": str(name)}, "Value": {"Parts": list()} as value} if any(
-                _words(inner)[:1] == ("mktemp",) for inner in shell_nodes(value)
-            ) or not names.isdisjoint(read_names(value)):
+            case {"Name": {"Value": str(name)}, "Value": {"Parts": list()} as value} if _private_or_unknown(
+                value, names
+            ):
                 names.add(name)
             case _:
                 continue
     return frozenset(names)
+
+
+def _private_or_unknown(value: JsonValue, private: AbstractSet[str]) -> bool:
+    return any(name in private or name.isdecimal() for name in read_names(value)) or any(
+        words and PurePosixPath(words[0]).name == "mktemp" for words in map(_words, shell_nodes(value))
+    )
 
 
 def _prints_secret(words: Sequence[str]) -> bool:
@@ -166,9 +173,7 @@ def _replaces_shared_file(redirection: JsonValue, private: frozenset[str]) -> bo
         case {"Word": {"Parts": [{"Type": "ProcSubst"}, *_]}}:
             return False
         case {"Op": str(operator), "Word": {"Parts": list()} as target} if operator in _REPLACES_FILE:
-            return not word_text(target).startswith("/dev/") and not any(
-                name in private or name.isdecimal() for name in read_names(target)
-            )
+            return not _NOT_A_FILE.fullmatch(word_text(target)) and not _private_or_unknown(target, private)
         case _:
             return False
 
