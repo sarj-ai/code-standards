@@ -1602,6 +1602,39 @@ def test_shell_iac_source_rule_allows_structured_runtime_near_misses(tmp_path: P
     assert "SARJ304" not in _codes(path, root=tmp_path)
 
 
+@pytest.mark.parametrize(
+    ("assignment", "expected"),
+    [
+        ('plan="$(terraform plan -var-file=ci.tfvars)"', 0),
+        ("plan=$(tofu plan -var-file=ci.tfvars) || exit 1", 0),
+        ('plan="$(printf local.x | "$packer_bin" console "$template")"', 0),
+        ('plan="$(PLUGINS="$root" "${PACKER_BIN}" plugins required "$template")"', 0),
+        ("plan=iac/main.tf\nplan=plan.json", 0),
+        ("plan=$(cat iac/main.tf)\nplan=plan.json", 0),
+        ('plan="$("$bin_dir/terraform" plan -var-file=ci.tfvars)"', 0),
+        ('plan="$(terraform fmt - < iac/main.tf)"', 1),
+        ('plan="$(terraform version) $(cat iac/main.tf)"', 1),
+        ('plan="$(terraform validate `cat iac/main.tf` iac/main.tf)"', 1),
+        ('plan="$(packer fmt -write=false "$template")"', 1),
+        ('plan="$(sed -n /open/p "$template")"', 1),
+        ('plan="$(terraform validate; cat iac/main.tf)"', 1),
+        ('plan="$(grep "open | terraform plan" iac/main.tf)"', 1),
+        ('plan="$("$TERRAFORM_DIR"/extract iac/main.tf)"', 1),
+        ('plan="$(terraform output -raw directory)/main.tf"', 1),
+        ('plan="$(terraform output -raw path)" || plan=iac/main.tf', 1),
+        ('plan="$(./locate)" || plan=iac/main.tf', 1),
+        ('plan="$(terraform plan -var-file=ci.tfvars)"\nplan="$(realpath iac/main.tf)"', 1),
+    ],
+)
+def test_shell_iac_source_rule_allows_evaluated_output(tmp_path: Path, assignment: str, expected: int) -> None:
+    path = _write(
+        tmp_path / "tests" / "policy.test.sh",
+        f'template=packer/image.pkr.hcl\n{assignment}\ngrep -q open "$plan" <<< "$plan"\n',
+    )
+    findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"iac-source-coupled-test"}))
+    assert len(findings) == expected
+
+
 def test_shell_iac_source_rule_skips_non_tests_and_rejects_malformed_shell(tmp_path: Path) -> None:
     helper = _write(tmp_path / "scripts" / "deploy.sh", "grep resource iac/main.tf\n")
     malformed = _write(tmp_path / "tests" / "bad.test.sh", "grep 'unterminated iac/main.tf\n")
@@ -1808,6 +1841,28 @@ def test_flags_single_commented_assignment_adjacent_to_exact_active_key(
     path = _write(tmp_path / filename, source)
 
     assert _codes(path) == ["SARJ301"]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("# contents: write allows the action(s) to create github releases\ncontents: write\n", []),
+        ("# contents: write is required here\ncontents: write # tags\n", []),
+        ("# hostNetwork: true prevents a pod IP from being allocated\nhostNetwork: true\n", []),
+        ("timeout: 10\n# timeout: 10 is plenty\n", []),
+        ("# contents: read\ncontents: write\n", ["SARJ301"]),
+        ("# contents: read is not enough\ncontents: write\n", ["SARJ301"]),
+        ("# contents: write always\ncontents: write\n", ["SARJ301"]),
+        ("# timeout: 100 is plenty\ntimeout: 10\n", ["SARJ301"]),
+        ("# run: make test lint\nrun: make\n", ["SARJ301"]),
+        ("# name: Deploy to the cluster\nname: Deploy\n", ["SARJ301"]),
+    ],
+)
+def test_sentence_about_the_active_entry_is_not_disabled_config(
+    tmp_path: Path, source: str, expected: list[str]
+) -> None:
+    path = _write(tmp_path / "workflow.yml", source)
+    assert [code for code in _codes(path) if code == "SARJ301"] == expected
 
 
 @pytest.mark.parametrize(

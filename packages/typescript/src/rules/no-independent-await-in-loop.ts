@@ -1,12 +1,12 @@
 /** @fileoverview no-independent-await-in-loop — report loops that wait for each item although no turn needs an earlier one. */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { forEachAstChild, isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
+import { isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { calleeName } from "../utils/logging.js";
 import { isLoop, type Loop, type LoopFlow, runsEveryTurn, traceLoop, writtenPlaces } from "../utils/loop-flow.js";
 import { isGeneratedFile, isStoryFile } from "../utils/paths.js";
-import { findVariable, getPropertyName, staticString, staticValue } from "../utils/static-string.js";
+import { calleeName, isTransaction, methodUsesTransaction, variableOf } from "../utils/sql-transaction.js";
+import { getPropertyName, staticValue } from "../utils/static-string.js";
 
 const NAME = "no-independent-await-in-loop";
 const SUMMARY = "Run independent items together instead of waiting for each one in a loop.";
@@ -17,8 +17,6 @@ const CHUNK = /(?:batch|chunk)(?:es|s)?\b/iu;
 const CHUNK_LIST = /(?:batches|chunks)$/iu;
 const CHUNKING_CALL = /chunk|^batched?$|Batches$/iu;
 const STEP_METHOD = /^(?:apply|down|execute|migrate|run|up)$/u;
-const TRANSACTION_NAME = /^#?(?:transaction|trx|tx)$/u;
-const TRANSACTION_TYPE = /\b(?:ClientBase|PoolClient|Queryable\w*|TransactionClient|\w*Transaction)\b(?!\[)/u;
 const ORDERED_WRITE = /^write(?:ln|SSE)?$/u;
 const ITERATOR_TYPE = /\b(?:\w*Iterator|Generator)\b/u;
 const REVERSAL = /^(?:toReversed|reverse)$/u;
@@ -106,7 +104,7 @@ function independentAwait(loop: Loop, awaits: readonly Awaiting[], source: Sourc
 function walkOf(loop: Loop, source: SourceCode): Walk | null {
   if (loop.type === "ForOfStatement" || loop.type === "ForInStatement") {
     if (CHUNK.test(source.getText(loop.left)) || CHUNK_LIST.test(source.getText(loop.right)) ||
-      loop.right.type === "CallExpression" && CHUNKING_CALL.test(calleeName(loop.right.callee) ?? "") || isReversed(loop.right, source)) return null;
+      loop.right.type === "CallExpression" && CHUNKING_CALL.test(calleeName(loop.right) ?? "") || isReversed(loop.right, source)) return null;
     return { heads: writtenPlaces(loop.left, source), source: variableOf(loop.right, source), takesFrom: "list" };
   }
   for (const test of testsOf(loop)) {
@@ -121,7 +119,7 @@ function walkOf(loop: Loop, source: SourceCode): Walk | null {
 /** A list walked backwards undoes earlier steps, newest first. */
 function isReversed(list: Node, source: SourceCode): boolean {
   const value = unwrapExpression(list);
-  if (value.type === "CallExpression") return REVERSAL.test(calleeName(value.callee) ?? "");
+  if (value.type === "CallExpression") return REVERSAL.test(calleeName(value) ?? "");
   const definition = variableOf(value, source)?.defs[0]?.node;
   return definition?.type === "VariableDeclarator" && definition.init?.type === "CallExpression" && isReversed(definition.init, source);
 }
@@ -171,7 +169,7 @@ function isSharedByWorkers({ source: variable, takesFrom }: Walk, loop: Loop, so
   if (ITERATOR_TYPE.test(source.getText(definition.name))) return true;
   const made = definition.node.type === "VariableDeclarator" && definition.node.init !== null ? unwrapExpression(definition.node.init) : null;
   return isOutside && made?.type === "CallExpression" &&
-    (ITERATOR_METHODS.has(calleeName(made.callee) ?? "") || source.getText(made.callee).endsWith("[Symbol.iterator]"));
+    (ITERATOR_METHODS.has(calleeName(made) ?? "") || source.getText(made.callee).endsWith("[Symbol.iterator]"));
 }
 
 /** Whether the `await` holds the loop back on purpose, runs a step of an ordered list, or already runs several calls together. */
@@ -180,7 +178,7 @@ function setsThePace(node: Awaiting, flow: LoopFlow, source: SourceCode): boolea
   if (parentOf(node)?.type === "ExpressionStatement" && !flow.readsTurn(operand)) return true;
   if (operand.type === "NewExpression") return operand.arguments.some((argument) => isFunction(argument) && /\bsetTimeout\b/u.test(source.getText(argument)));
   if (operand.type !== "CallExpression") return false;
-  const name = calleeName(operand.callee) ?? "";
+  const name = calleeName(operand) ?? "";
   return PAUSE.test(name) || FAN_OUT.test(name) ||
     operand.callee.type === "MemberExpression" && ORDERED_WRITE.test(name) ||
     isStep(operand, flow) ||
@@ -192,7 +190,7 @@ function setsThePace(node: Awaiting, flow: LoopFlow, source: SourceCode): boolea
 function pacesEveryLoop(node: Awaiting, flow: LoopFlow): boolean {
   const operand = operandOf(node);
   if (operand.type !== "CallExpression") return false;
-  const name = calleeName(operand.callee) ?? "";
+  const name = calleeName(operand) ?? "";
   const [target] = operand.arguments;
   if (name === "appendFile") return target !== undefined && !flow.readsTurn(target);
   return operand.callee.type === "MemberExpression" && !flow.readsTurn(operand.callee.object) &&
@@ -242,86 +240,6 @@ function usesTransaction(operand: Node, loop: Loop, source: SourceCode): boolean
     receiver !== null && usesTransaction(receiver, loop, source);
 }
 
-function isTransaction(node: Node, loop: Loop, source: SourceCode, seen = new Set<TsVariable>()): boolean {
-  const value = unwrapExpression(node);
-  if (value.type === "MemberExpression") {
-    const { object, property } = value;
-    if (property.type !== "Identifier" && property.type !== "PrivateIdentifier") return false;
-    return TRANSACTION_NAME.test(property.name) || isTransaction(object, loop, source, seen) ||
-      object.type === "ThisExpression" && TRANSACTION_TYPE.test(fieldTypeOf(property, source));
-  }
-  const variable = variableOf(value, source);
-  const definition = variable?.defs[0];
-  if (variable === null || definition === undefined || seen.has(variable) || definition.name.range[0] >= loop.range[0] && definition.name.range[1] <= loop.range[1]) return false;
-  seen.add(variable);
-  if (TRANSACTION_NAME.test(variable.name) || TRANSACTION_TYPE.test(typeOfVariable(definition.name, source)) ||
-    variable.references.some(({ identifier }) => identifier.range[0] < loop.range[0] && beginsTransaction(identifier)) ||
-    definition.node.type === "VariableDeclarator" && definition.node.init?.type === "NewExpression" &&
-      definition.node.init.arguments.some((argument) => isTransaction(argument, loop, source, seen))) return true;
-  const callback = definition.type === "Parameter" ? parentOf(definition.node) : null;
-  return callback?.type === "CallExpression" && opensTransaction(callback);
-}
-
-/** `db.transaction(callback)` and `db.transaction().execute(callback)`. */
-function opensTransaction(call: ESTree.CallExpression): boolean {
-  if (/transaction$/iu.test(calleeName(call.callee) ?? "")) return true;
-  return call.callee.type === "MemberExpression" && call.callee.object.type === "CallExpression" && opensTransaction(call.callee.object);
-}
-
-/** `client.query("BEGIN")` and `runner.startTransaction()` */
-function beginsTransaction(receiver: Node): boolean {
-  const member = parentOf(receiver);
-  const call = member?.type === "MemberExpression" && member.object === receiver ? parentOf(member) : null;
-  return call?.type === "CallExpression" && call.callee === member &&
-    (calleeName(call.callee) === "startTransaction" || /^\s*(?:begin|start transaction)\b/iu.test(staticString(call.arguments[0]) ?? ""));
-}
-
-/** Whether `this.save()` calls a method of this class that uses a field with the transaction. */
-function methodUsesTransaction(name: Node, source: SourceCode): boolean {
-  const method = classBodyOf(name)?.body.find((member) => member.type === "MethodDefinition" && source.getText(member.key) === source.getText(name));
-  const uses = (node: Node): boolean => node.type === "MemberExpression" && node.object.type === "ThisExpression" &&
-    (node.property.type === "Identifier" || node.property.type === "PrivateIdentifier") && TRANSACTION_TYPE.test(fieldTypeOf(node.property, source)) ||
-    forEachAstChild(node, source.visitorKeys, uses);
-  return method !== undefined && uses(method);
-}
-
-function classBodyOf(node: Node): ESTree.ClassBody | null {
-  let owner: Node | null = node;
-  while (owner !== null && owner.type !== "ClassBody") owner = parentOf(owner);
-  return owner;
-}
-
-/** The written type of a field, declared in the class body or as a constructor parameter. */
-function fieldTypeOf(field: ESTree.IdentifierName | ESTree.PrivateIdentifier, source: SourceCode): string {
-  for (const member of classBodyOf(field)?.body ?? []) {
-    if (member.type === "PropertyDefinition" && "name" in member.key && member.key.name === field.name) {
-      return typeTextOf(member, source);
-    }
-    if (member.type !== "MethodDefinition" || member.kind !== "constructor") continue;
-    for (const parameter of member.value.params) {
-      if (parameter.type === "TSParameterProperty" && parameter.parameter.type === "Identifier" && parameter.parameter.name === field.name) {
-        return typeTextOf(parameter.parameter, source);
-      }
-    }
-  }
-  return "";
-}
-
-/** The written type of a variable, also of `client` in `({ client }: { client: PoolClient })`. */
-function typeOfVariable(name: Node, source: SourceCode): string {
-  const property = parentOf(name);
-  const pattern = property?.type === "Property" ? parentOf(property) : null;
-  if (property?.type !== "Property" || pattern?.type !== "ObjectPattern") return typeTextOf(name, source);
-  const type = pattern.typeAnnotation?.typeAnnotation;
-  const member = type?.type === "TSTypeLiteral"
-    ? type.members.find((candidate) => candidate.type === "TSPropertySignature" && source.getText(candidate.key) === source.getText(property.key)) : undefined;
-  return member === undefined ? "" : typeTextOf(member, source);
-}
-
-function typeTextOf(node: Node, source: SourceCode): string {
-  return "typeAnnotation" in node && node.typeAnnotation != null ? source.getText(node.typeAnnotation) : "";
-}
-
 function isPromiseGroup({ callee }: ESTree.CallExpression): boolean {
   return callee.type === "MemberExpression" && callee.object.type === "Identifier" && callee.object.name === "Promise";
 }
@@ -329,9 +247,4 @@ function isPromiseGroup({ callee }: ESTree.CallExpression): boolean {
 function operandOf(node: Awaiting): Node {
   const operand = unwrapExpression(node.type === "AwaitExpression" ? node.argument : node.right);
   return operand.type === "ChainExpression" ? operand.expression : operand;
-}
-
-function variableOf(node: Node, source: SourceCode): TsVariable | null {
-  const value = unwrapExpression(node);
-  return value.type === "Identifier" ? findVariable(source.getScope(value), value.name) : null;
 }

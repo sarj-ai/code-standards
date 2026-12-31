@@ -1035,6 +1035,9 @@
     "@sarj/no-redundant-mock-clear-hook": {
       "level": "error"
     },
+    "@sarj/no-split-sql-writes": {
+      "level": "warn"
+    },
     "@sarj/no-spy-outliving-test": {
       "level": "warn"
     },
@@ -1076,6 +1079,9 @@
       "level": "warn"
     },
     "@sarj/require-time-unit-in-name": {
+      "level": "warn"
+    },
+    "@sarj/no-unproven-zod-custom": {
       "level": "warn"
     },
     "@sarj/prefer-link-for-navigation": {
