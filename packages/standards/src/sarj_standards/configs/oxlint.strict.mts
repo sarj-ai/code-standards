@@ -327,6 +327,7 @@ const RULES = {
   "@sarj/prefer-zod-email-field": "error",
   "@sarj/require-request-schema-length-bounds": "warn",
   "@sarj/no-redundant-mock-clear-hook": "error",
+  "@sarj/no-split-sql-writes": "warn",
   "@sarj/no-spy-outliving-test": "warn",
   "@sarj/no-test-method-grafting": "error",
   "@sarj/no-trivial-reexport-module": "error",

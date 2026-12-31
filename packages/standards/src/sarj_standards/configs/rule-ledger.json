@@ -782,6 +782,7 @@
       "no-silent-zod-recovery",
       "no-sleep-in-test-body",
       "no-space-between-utilities",
+      "no-split-sql-writes",
       "no-spy-outliving-test",
       "no-stale-search-params-in-timer",
       "no-state-update-before-transition-await",
