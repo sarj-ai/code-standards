@@ -31,7 +31,7 @@ _ACQUIRE_METHODS: Final = frozenset({"acquire", "connection"})
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _POOL_NAME: Final = re.compile(r"(?:^|[._])pool$")
 _CONNECTION_NAME: Final = re.compile(r"(?:^|_)(?:conn|connection)$")
-_HELD_ARGUMENT: Final = re.compile(r"(?:^|_)(?:conn|connection|cursor|cur|tx|transaction)$")
+_HELD_ARGUMENT: Final = re.compile(r"(?:^|_)a?(?:con|conn|connection|cursor|cur|tx|txn|trx|transaction)$")
 _MESSAGE = (
     "This acquires a second connection from `{pool}` while the connection acquired on line {line} is still held. "
     "Under load every task can hold one connection and wait for another until the pool times out. Reuse the held "
@@ -73,11 +73,14 @@ class NoNestedPoolAcquisition(Rule):
             ),
             (
                 "Follows `self.method()` calls into methods of the same class, through further `self` calls, when the "
-                "method acquires from the same pool attribute of `self`. A call that is given a connection, cursor or "
-                "transaction is taken to reuse it. An async method counts only where it is awaited or entered."
+                "method acquires from the same pool attribute of `self`. An async method counts only where it is awaited or entered."
             ),
             (
-                "Acquisitions in nested functions, lambdas or classes, through other objects, inherited methods, module "
+                "A helper or method whose arguments mention a held connection, cursor or transaction is taken to reuse "
+                "it, so `self.save(await conn.fetchval(query))` is missed when `save` acquires again."
+            ),
+            (
+                "Acquisitions in nested functions, lambdas, generator expressions or classes, through other objects, inherited methods, module "
                 "functions or `enter_async_context`, and receivers rebound between the two acquisitions are not traced. "
                 "A reentrant object with these method names would be reported; suppress it with a rationale."
             ),
@@ -144,19 +147,27 @@ class NoNestedPoolAcquisition(Rule):
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
         parents = context.parents
-        found: list[tuple[ast.expr, str]] = []
-        for statement in context.nodes(ast.With, ast.AsyncWith):
-            for item in statement.items:
-                receiver = _acquired_pool(item)
-                if receiver is not None and (held := _held_line(frozenset({receiver}), item, parents)) is not None:
-                    found.append((item.context_expr, _MESSAGE.format(pool=receiver, line=held[1])))
+        found: dict[ast.expr, str] = {}
         for class_ in context.nodes(ast.ClassDef):
-            found.extend(_method_acquisitions(class_, parents))
+            found.update(_method_acquisitions(class_, parents))
+        for statement in context.nodes(ast.With, ast.AsyncWith):
+            found.update(_direct_acquisitions(statement, parents))
         return [
             Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, message, severity=Severity.ERROR)
-            for node, message in sorted(found, key=lambda entry: (entry[0].lineno, entry[0].col_offset))
+            for node, message in sorted(found.items(), key=lambda entry: (entry[0].lineno, entry[0].col_offset))
             if not context.suppressions.is_suppressed(node.lineno, self.code)
         ]
+
+
+def _direct_acquisitions(
+    statement: ast.With | ast.AsyncWith, parents: Mapping[ast.AST, ast.AST]
+) -> Iterator[tuple[ast.expr, str]]:
+    for item in statement.items:
+        receiver = _acquired_pool(item)
+        if receiver is None or _receives_connection(item.context_expr, parents):
+            continue
+        if (held := _held_line(frozenset({receiver}), item, parents)) is not None:
+            yield item.context_expr, _MESSAGE.format(pool=receiver, line=held[1])
 
 
 def _acquired_pool(item: ast.withitem) -> str | None:
@@ -193,15 +204,18 @@ def _dotted(node: ast.expr) -> str | None:
 def _held_line(receivers: frozenset[str], node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> tuple[str, int] | None:
     child = node
     current = parents.get(node)
-    while current is not None and not isinstance(current, _SCOPES):
+    while current is not None and not isinstance(current, (*_SCOPES, ast.GeneratorExp)):
         if isinstance(current, (ast.With, ast.AsyncWith)):
-            entered = current.items[: current.items.index(child)] if isinstance(child, ast.withitem) else current.items
-            for item in entered:
+            for item in _entered_before(current, child):
                 receiver = _acquired_pool(item)
                 if receiver in receivers:
                     return receiver, item.context_expr.lineno
         child, current = current, parents.get(current)
     return None
+
+
+def _entered_before(statement: ast.With | ast.AsyncWith, child: ast.AST) -> list[ast.withitem]:
+    return statement.items[: statement.items.index(child)] if isinstance(child, ast.withitem) else statement.items
 
 
 def _method_acquisitions(class_: ast.ClassDef, parents: Mapping[ast.AST, ast.AST]) -> Iterator[tuple[ast.Call, str]]:
@@ -210,7 +224,7 @@ def _method_acquisitions(class_: ast.ClassDef, parents: Mapping[ast.AST, ast.AST
         for statement in class_.body
         if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
-    acquired = {name: _own_pools(method) for name, method in methods.items()}
+    acquired = {name: _own_pools(method, parents) for name, method in methods.items()}
     if not any(acquired.values()):
         return
     calls = {name: list(_calls_run_in(method, methods, parents)) for name, method in methods.items()}
@@ -220,8 +234,12 @@ def _method_acquisitions(class_: ast.ClassDef, parents: Mapping[ast.AST, ast.AST
             yield call, _METHOD_MESSAGE.format(method=callee, pool=held[0], line=held[1])
 
 
-def _own_pools(method: _Method) -> frozenset[str]:
-    pools = (_acquired_pool(node) for node in own_scope(method) if isinstance(node, ast.withitem))
+def _own_pools(method: _Method, parents: Mapping[ast.AST, ast.AST]) -> frozenset[str]:
+    pools = (
+        _acquired_pool(node)
+        for node in own_scope(method)
+        if isinstance(node, ast.withitem) and not _receives_connection(node.context_expr, parents)
+    )
     return frozenset(pool for pool in pools if pool and pool.startswith("self.") and _POOL_NAME.search(pool))
 
 
@@ -232,7 +250,7 @@ def _calls_run_in(
         if not isinstance(node, ast.Call):
             continue
         callee = _self_method(node)
-        if callee in methods and _runs_here(node, methods[callee], parents) and not _receives_connection(node):
+        if callee in methods and _runs_here(node, methods[callee], parents) and not _receives_connection(node, parents):
             yield node, callee
 
 
@@ -264,12 +282,38 @@ def _runs_here(call: ast.Call, method: _Method, parents: Mapping[ast.AST, ast.AS
             return isinstance(method, ast.FunctionDef) and not has_own_yield(method)
 
 
-def _receives_connection(call: ast.Call) -> bool:
+def _receives_connection(call: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    if not isinstance(call, ast.Call) or not (call.args or call.keywords):
+        return False
+    if any(keyword.arg and _HELD_ARGUMENT.search(keyword.arg) for keyword in call.keywords):
+        return True
+    held = _held_names(call, parents)
     for argument in (*call.args, *(keyword.value for keyword in call.keywords)):
         for node in walk_ast(argument):
             match node:
-                case ast.Name(id=name) | ast.Attribute(attr=name) if _HELD_ARGUMENT.search(name):
+                case ast.Name(id=name) | ast.Attribute(attr=name) if name in held or _HELD_ARGUMENT.search(name):
                     return True
                 case _:
                     pass
     return False
+
+
+def _held_names(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> frozenset[str]:
+    entered: list[ast.withitem] = []
+    child = node
+    current = parents.get(node)
+    while current is not None and not isinstance(current, _SCOPES):
+        if isinstance(current, (ast.With, ast.AsyncWith)):
+            entered = [*_entered_before(current, child), *entered]
+        child, current = current, parents.get(current)
+    names: frozenset[str] = frozenset()
+    for item in entered:
+        if item.optional_vars is not None and (
+            _acquired_pool(item) is not None or names & _names_in(item.context_expr)
+        ):
+            names |= _names_in(item.optional_vars)
+    return names
+
+
+def _names_in(expression: ast.expr) -> frozenset[str]:
+    return frozenset(node.id for node in walk_ast(expression) if isinstance(node, ast.Name))

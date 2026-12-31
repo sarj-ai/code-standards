@@ -119,6 +119,18 @@ _READER = (
             [7],
             id="entered-method-in-the-same-statement",
         ),
+        pytest.param(
+            "class Store:\n"
+            "    def session(self, pool):\n"
+            "        with self.pool.connection() as conn:\n"
+            "            yield conn\n"
+            "    def update(self):\n"
+            "        with self.pool.connection() as conn, trace() as span:\n"
+            "            with self.session(self.pool) as second_conn, self.session(span) as third:\n"
+            "                pass\n",
+            [7, 7],
+            id="one-finding-for-a-method-given-the-pool",
+        ),
     ],
 )
 def test_nested_acquisitions(source: str, lines: list[int]) -> None:
@@ -231,6 +243,35 @@ def test_nested_acquisitions(source: str, lines: list[int]) -> None:
             "        async with self.pool.connection() as conn:\n"
             "            return await self.get(key)\n",
             id="inherited-method",
+        ),
+        pytest.param(
+            "class Store:\n"
+            "    async def get(self, key, db=None):\n"
+            "        if db is None:\n"
+            "            async with self.pool.acquire() as db:\n"
+            "                return await self.get(key, db)\n"
+            "        return await db.fetchrow('select 1')\n"
+            "    async def update(self, key):\n"
+            "        async with self.pool.acquire() as c, c.cursor() as rows:\n"
+            "            await self.get(key, rows)\n"
+            "            await self.get(key, conn=other)\n",
+            id="method-given-the-held-connection-under-any-name",
+        ),
+        pytest.param(
+            "async def run(pool):\n"
+            "    async with pool.acquire() as db:\n"
+            "        async with ensure_connection(pool, db) as conn:\n            pass\n",
+            id="helper-given-the-held-connection",
+        ),
+        pytest.param(
+            "class Store:\n"
+            "    def get(self, key):\n"
+            "        with self.pool.connection() as conn:\n            return conn.execute('select 1')\n"
+            "    def update(self, keys):\n"
+            "        with self.pool.connection() as conn:\n"
+            "            rows = (self.get(key) for key in keys)\n"
+            "        return list(rows)\n",
+            id="generator-consumed-after-release",
         ),
         pytest.param(
             "class Store:\n"
