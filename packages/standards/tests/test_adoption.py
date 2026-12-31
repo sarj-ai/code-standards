@@ -257,8 +257,6 @@ def test_peers_command_prints_one_install_command() -> None:
 
 def test_eslint_plugin_pin_matches_the_published_package() -> None:
     source = REPO_ROOT / "packages" / "typescript" / "package.json"
-    if not source.is_file():
-        pytest.skip("running against an installed wheel, outside the source tree")
     parsed: object = json.loads(source.read_text(encoding="utf-8"))  # pyright: ignore[reportAny] — untyped stdlib boundary
     package_json = manifest.as_table(parsed)
     assert manifest.typescript_peers()["@sarj/eslint-plugin"] == package_json["version"]
@@ -266,8 +264,6 @@ def test_eslint_plugin_pin_matches_the_published_package() -> None:
 
 def test_this_repos_own_overrides_are_the_ones_consumers_get() -> None:
     source = REPO_ROOT / "packages" / "typescript" / "package.json"
-    if not source.is_file():
-        pytest.skip("running against an installed wheel, outside the source tree")
     parsed: object = json.loads(source.read_text(encoding="utf-8"))  # pyright: ignore[reportAny] — untyped stdlib boundary
     own = manifest.table_field(manifest.as_table(parsed), "overrides")
     shipped = manifest.typescript_overrides()
@@ -4202,8 +4198,6 @@ def _documented_pins(text: str) -> dict[str, str]:
     [REPO_ROOT / "README.md", REPO_ROOT / "packages" / "standards" / "README.md"],
 )
 def test_readme_never_advertises_a_version_that_is_not_shipping(readme: Path) -> None:
-    if not readme.is_file():
-        pytest.skip(f"{readme} not present")
     current = {
         **manifest.installed_versions(),
         "@sarj/eslint-plugin": manifest.typescript_peers()["@sarj/eslint-plugin"],

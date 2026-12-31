@@ -411,6 +411,7 @@ from sarj_python_lint.rules.no_session_advisory_lock_on_pooled_connection import
 from sarj_python_lint.rules.no_shallow_record_type_guard import NoShallowRecordTypeGuard
 from sarj_python_lint.rules.no_shared_mutable_default import NoSharedMutableDefault
 from sarj_python_lint.rules.no_singleton_store_call_in_loop import NoSingletonStoreCallInLoop
+from sarj_python_lint.rules.no_skip_for_missing_repository_file import NoSkipForMissingRepositoryFile
 from sarj_python_lint.rules.no_slash_collection_root_under_prefix import NoSlashCollectionRootUnderPrefix
 from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentNullable
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
@@ -520,6 +521,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoSkipForMissingRepositoryFile.id: NoSkipForMissingRepositoryFile,
         NoLoguruDiagnoseDefault.id: NoLoguruDiagnoseDefault,
         NoUpsertConflictKeyAssignment.id: NoUpsertConflictKeyAssignment,
         NoCopiedRecordExpression.id: NoCopiedRecordExpression,

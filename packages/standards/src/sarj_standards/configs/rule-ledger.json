@@ -260,6 +260,7 @@
       "no-single-arm-class-match",
       "no-single-class-wildcard-match",
       "no-singleton-store-call-in-loop",
+      "no-skip-for-missing-repository-file",
       "no-slash-collection-root-under-prefix",
       "no-sql-absence-sentinel",
       "no-state-dependent-nullable",
@@ -1420,7 +1421,8 @@
       "SARJ844",
       "SARJ845",
       "SARJ846",
-      "SARJ847"
+      "SARJ847",
+      "SARJ848"
     ],
     "sql": [
       "SARJ101",

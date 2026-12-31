@@ -317,6 +317,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-single-arm-class-match": RulePrefilter(None, ((False, ("match",)),)),
         "no-single-class-wildcard-match": RulePrefilter(None, ((False, ("match",)),)),
         "no-singleton-store-call-in-loop": RulePrefilter("prod"),
+        "no-skip-for-missing-repository-file": RulePrefilter(
+            None, ((False, ("skip",)), (False, ("__file__",)), (False, ("exists", "is_file", "is_dir")))
+        ),
         "no-slash-collection-root-under-prefix": RulePrefilter(
             None, ((False, ("FastAPI", "APIRouter")), (False, ("@",)), (False, ("/",)))
         ),

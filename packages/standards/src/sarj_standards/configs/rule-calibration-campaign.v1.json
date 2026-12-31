@@ -2584,6 +2584,14 @@
       "outcome": "Promoted SARJ710 from warning to error."
     },
     {
+      "task": "rule-audit/python/no-skip-for-missing-repository-file",
+      "family": "python",
+      "ruleId": "no-skip-for-missing-repository-file",
+      "state": "pending",
+      "evidence": "Run across three consumer repositories, this repository and a sample of open source applications: 5 findings in two consumers, 3 here and 1 in the sample, all read. Every consumer file is committed, and its test compares it with code elsewhere, so moving the file ends the comparison without a failure. The 3 guards here could never apply, because the wheel tests run inside the checkout; they are removed. Skips for a platform, a program, a model outside the repository, an ignored build result, a Git checkout, and modules that know CI or check the same file elsewhere stay silent, and those near misses are tests.",
+      "outcome": "Introduce at WARNING without autofix, because removing the file check changes when the test fails. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/no-slash-collection-root-under-prefix",
       "family": "python",
       "ruleId": "no-slash-collection-root-under-prefix",

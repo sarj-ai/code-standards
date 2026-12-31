@@ -597,5 +597,6 @@
   "SARJ844": "no-copied-record-expression",
   "SARJ845": "no-copied-error-checks",
   "SARJ846": "no-upsert-conflict-key-assignment",
-  "SARJ847": "no-loguru-diagnose-default"
+  "SARJ847": "no-loguru-diagnose-default",
+  "SARJ848": "no-skip-for-missing-repository-file"
 }
