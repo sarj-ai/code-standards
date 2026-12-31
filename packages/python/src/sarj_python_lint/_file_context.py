@@ -102,7 +102,10 @@ class PythonFileContext:
 
     @cached_property
     def binding_inventory(self) -> BindingInventory:
-        return BindingInventory.from_context(self)
+        module = self._shared_module
+        if module.binding_inventory is None:
+            module.binding_inventory = BindingInventory.from_context(self)
+        return module.binding_inventory
 
     @cached_property
     def runtime_bindings(self) -> RuntimeBindings:
