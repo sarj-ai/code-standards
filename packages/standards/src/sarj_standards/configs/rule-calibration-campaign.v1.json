@@ -6220,7 +6220,7 @@
       "family": "typescript",
       "ruleId": "no-stale-effect-answer",
       "state": "pending",
-      "evidence": "19 findings in 17 of 146 demo applications and none in three product repositories, where most reads go through a query library. All 19 were read by two reviewers: 17 or 18 are effects that ask again for a new value and store a late answer to the old one, the others do no visible harm. An earlier form that also counted plain props reported 74 places, of which 21 in a random 30 were harmless because the parent never changes the prop, so it was dropped.",
+      "evidence": "18 findings in 16 of 146 demo applications and none in three product repositories, where most reads go through a query library. All 18 were read by several reviewers: 17 are effects that ask again for a new value and store a late answer to the old one, the other does no visible harm. An earlier form that also counted plain props reported 74 places, of which 21 in a random 30 were harmless because the parent never changes the prop, so it was dropped.",
       "outcome": "Introduce at WARNING without a fixer, because the guard depends on who else starts the request. Serial queues, controls disabled while loading and comparisons in a child component would be false positives; none was seen. Props that another file changes remain a known false negative. Promote after consumers upgrade."
     },
     {

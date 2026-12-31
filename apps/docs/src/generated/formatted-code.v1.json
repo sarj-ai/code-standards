@@ -14483,7 +14483,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-stale-effect-answer": {
-      "sourceSha256": "0313327d5be73c605287a56bc784d9583cc5111bc6a2ac6e0cc6e86d11da2942",
+      "sourceSha256": "246b06df017e3b40c0e089fbc425940fdb55505affae76518a2e966cfe4b3ebb",
       "examples": [
         {
           "expectedCount": 0,

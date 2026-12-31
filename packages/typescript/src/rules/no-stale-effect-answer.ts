@@ -11,12 +11,15 @@ import { getPropertyName } from "../utils/static-string.js";
 import {
   calledName, canUseQuery, contains, forEachValue, type FunctionNode, functionNode, isProductCode, PROMISE_METHODS, readName, ServerReadTrace, some, someValue, type StoredRead, words,
 } from "./_server-reads.js";
+import { isGetRequest } from "./no-client-side-data-fetching.js";
 import { queryableRead } from "./no-server-data-in-effect.js";
 
 const NAME = "no-stale-effect-answer";
 const EFFECTS = ["useEffect", "useLayoutEffect"] as const;
 const SIGNAL_NAME = /^(?!AbortSignal$).*(?:abort|signal)/iu;
 const ACTION_PATH = /\bactions?\b/u;
+const WRITE_NAME = /^(?:on |handle )?(?:add|apply|archive|cancel|create|delete|disable|enable|insert|mark|patch|post|publish|put|remove|rename|reset|save|send \w+|set|submit|sync|toggle|update|upload|upsert|write)\b/u;
+const QUERY_WORD = /\b(?:advice|answer|filter|find|graphql|insight|list|lookup|preview|query|report|search|suggest|summary)s?\b/u;
 const ADDING_METHOD = /^(?:add|append|push|set)$/u;
 
 type Use = ESTree.CallExpression | ESTree.JSXOpeningElement;
@@ -24,7 +27,7 @@ const USES = new WeakMap<Node, readonly Use[]>();
 
 interface StaleAnswer extends StoredRead {
   readonly key: string;
-  readonly isShared: boolean;
+  readonly messageId: "dropOldAnswer" | "dropOldFailure" | "numberRequests";
 }
 
 /** One effect that runs again when a value changes. Its keys are the names of the states, search parameters and props that this file changes. */
@@ -54,8 +57,9 @@ class KeyedEffect {
     if (this.#sendsOneAtATime(this.#start)) return null;
     for (const stored of answers) {
       const key = this.#keyOf(stored.read);
-      if (key === null || reported.has(stored.setter) || this.#isServerAction(stored.read) || this.#keepsKey(stored.setter)) continue;
-      if (!this.#aborts(stored.read) && !this.#isGuarded(stored) || this.#storesOldFailure(stored.read)) return { ...stored, key, isShared: this.#isStartedElsewhere(stored.setter) };
+      if (key === null || reported.has(stored.setter) || this.#isServerAction(stored.read) || this.#isWrite(stored.read) || this.#keepsKey(stored.setter)) continue;
+      if (!this.#aborts(stored.read) && !this.#isGuarded(stored)) return { ...stored, key, messageId: this.#isStartedElsewhere(stored.setter) && !this.#polls() ? "numberRequests" : "dropOldAnswer" };
+      if (this.#storesOldFailure(stored.read)) return { ...stored, key, messageId: "dropOldFailure" };
     }
     return null;
   }
@@ -64,6 +68,17 @@ class KeyedEffect {
   #isServerAction(read: ESTree.CallExpression): boolean {
     const declaration = this.#trace.variable(rootOf(unwrapExpression(read.callee)))?.defs[0]?.parent;
     return declaration?.type === "ImportDeclaration" && ACTION_PATH.test(words(declaration.source.value));
+  }
+
+  /** Whether the call writes by its name or its method. A POST to a path that names a query reads. */
+  #isWrite(read: ESTree.CallExpression): boolean {
+    const [first] = read.arguments;
+    return WRITE_NAME.test(words(readName(read))) || !read.arguments.every(isGetRequest) && !(first !== undefined && QUERY_WORD.test(words(this.#source.getText(first))));
+  }
+
+  /** With an interval, each tick would make the number of the request before it old, so slow answers would never show. */
+  #polls(): boolean {
+    return some(this.#effect, (node) => node.type === "CallExpression" && calledName(unwrapExpression(node.callee)) === "setInterval");
   }
 
   /** Whether a function that leads to this setter is also used outside the effect. */
@@ -191,8 +206,28 @@ class KeyedEffect {
   /** Whether the answer is stored with its key or added to other entries, or the component compares it, or a state stored beside it, with the key. */
   #keepsKey(setter: Node): boolean {
     const storing = enclosingFunction(setter);
-    return storedValues(setter).some((value) => this.#mentionsKey(value)) || this.#comparesKey(setter) || storing !== null && some(storing, (node) =>
+    return storedValues(setter).some((value) => this.#mentionsKey(value) || this.#addsToPrevious(value) || this.#holdsRunValue(value)) || this.#comparesKey(setter) || storing !== null && some(storing, (node) =>
       node.type === "CallExpression" && this.#trace.isSetter(node.callee) && node.arguments.some((value) => this.#mentionsKey(value)) && this.#comparesKey(unwrapExpression(node.callee)));
+  }
+
+  /** Whether an updater adds the answer to what is stored, such as the next page. */
+  #addsToPrevious(updater: Node): boolean {
+    const [previous] = functionNode(updater)?.params ?? [];
+    return previous !== undefined && this.#trace.variable(previous)?.references.some(({ identifier }) => {
+      let node: Node = identifier;
+      while (parentOf(node)?.type === "MemberExpression") node = parentOf(node) ?? node;
+      const user = parentOf(node);
+      return user?.type === "CallExpression" || user?.type === "NewExpression" || user?.type === "SpreadElement" && parentOf(user)?.type === "ArrayExpression";
+    }) === true;
+  }
+
+  /** Whether an object holds a value beside the answer that a function of the effect made, such as a request number. */
+  #holdsRunValue(value: Node): boolean {
+    return value.type === "ObjectExpression" && value.properties.some((property) => {
+      const made = property.type === "Property" ? unwrapExpression(property.value) : null;
+      const init = made === null ? null : this.#initOf(made);
+      return made !== null && init !== null && init.type !== "Literal" && this.#trace.carried(made) === null && this.#isChangedByRun(made);
+    });
   }
 
   /** Whether the component combines the state of this setter with the key. */
@@ -421,6 +456,7 @@ function testsBefore(inner: Node, fn: FunctionNode): readonly Node[] {
     for (const statement of parent.type === "BlockStatement" ? parent.body : []) {
       if (statement.range[0] >= node.range[0]) break;
       if (statement.type === "IfStatement" && [statement.consequent, statement.alternate].some((branch) => branch !== null && unconditionallyTerminates(branch))) tests.push(statement.test);
+      if (statement.type === "ExpressionStatement" && statement.expression.type === "CallExpression" && calledName(statement.expression.callee) === "throwIfAborted") tests.push(statement.expression);
     }
   }
   return tests;
@@ -436,9 +472,11 @@ export default defineRule({
     schema: [],
     messages: {
       dropOldAnswer:
-        "This effect calls `{{read}}` again when `{{key}}` changes. The older answer can arrive last and replace the newer one. Start the effect with `let current = true`, set it to false in the cleanup, and check it after the await before you store the answer.",
+        "This effect calls `{{read}}` again when `{{key}}` changes. The older answer can arrive last and replace the newer one. Start the effect with `let current = true`, set it to false in the cleanup, and check it after the last await and in the catch, before you store anything.",
       numberRequests:
-        "This effect calls `{{read}}` again when `{{key}}` changes, and other code starts the same function. The older answer can arrive last and replace the newer one. Count the requests in a ref, keep the number of this request before the await, and store the answer only if the ref still holds that number.",
+        "This effect calls `{{read}}` again when `{{key}}` changes, and other code starts the same function. The older answer can arrive last and replace the newer one. Count the requests in a ref, keep the number of this request before the await, and after the last await and in the catch store something only if the ref still holds that number.",
+      dropOldFailure:
+        "This effect calls `{{read}}` again when `{{key}}` changes. The answer is protected, but the older request can fail last, and its `catch` then replaces the newer answer. Check the same flag, or `signal.aborted`, in the catch before you store anything.",
     },
   },
   createOnce(context) {
@@ -454,7 +492,7 @@ export default defineRule({
         const stale = component === null ? null : new KeyedEffect(sourceCode, node, component).staleAnswer(reported);
         if (stale === null || canUseQuery(context) && queryableRead(sourceCode, node) !== null) return;
         reported.add(stale.setter);
-        context.report({ node: node.callee, messageId: stale.isShared ? "numberRequests" : "dropOldAnswer", data: { read: readName(stale.read), key: stale.key } });
+        context.report({ node: node.callee, messageId: stale.messageId, data: { read: readName(stale.read), key: stale.key } });
       },
     };
   },
