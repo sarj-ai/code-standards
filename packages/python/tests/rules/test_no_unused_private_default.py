@@ -1,5 +1,6 @@
 from dataclasses import replace
 from pathlib import Path
+import subprocess
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
@@ -447,3 +448,89 @@ def test_skips_conftest_options(tmp_path: Path) -> None:
     path = tmp_path / "conftest.py"
     path.write_text(_FORWARDED, encoding="utf-8")
     assert analyze([_RULE], [path]) == []
+
+
+_IMPORTS = "import asyncio\nimport functools\nfrom asyncio import to_thread\nfrom functools import partial\n\n\n"
+_THREAD_METHOD = _METHOD.replace("def run", "async def run").replace(
+    "self._greet(", "await asyncio.to_thread(self._greet, "
+)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_DEFINITION + "asyncio.to_thread(_greet, 'Sara', 'dry')\n", id="thread"),
+        pytest.param(_DEFINITION + "to_thread(_greet, 'Sara', tone='dry')\n", id="imported-thread"),
+        pytest.param(_DEFINITION + "functools.partial(_greet, 'Sara', 'dry')\n", id="partial"),
+        pytest.param(_DEFINITION + "partial(_greet, tone='dry')\n", id="partial-that-leaves-out-the-name"),
+        pytest.param(_REPORTED + "partial(_greet, tone='dry')\n", id="direct-and-partial"),
+        pytest.param(_THREAD_METHOD, id="method-in-a-thread"),
+        pytest.param(
+            _METHOD.replace("self._greet('Sara', 'dry')", "partial(self._greet, tone='dry')"), id="method-partial"
+        ),
+    ],
+)
+def test_reads_the_arguments_a_forwarder_passes_on(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "greeting.py"
+    path.write_text(_IMPORTS + source, encoding="utf-8")
+    [finding] = analyze([_RULE], [path])
+    assert finding.message == (
+        "Every call of `_greet` passes `tone`; delete the default, so that the type checker reports a call that forgets it"
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_REPORTED + "to_thread(_greet, 'Omar')\n", id="thread-omits-it"),
+        pytest.param(_REPORTED + "partial(_greet, 'Omar')\n", id="partial-omits-it"),
+        pytest.param(_DEFINITION + "to_thread(_greet, 'Omar', *rest)\n", id="unpacked-arguments"),
+        pytest.param(
+            _DEFINITION + "functools.partial = register\nfunctools.partial(_greet, 'Omar', 'dry')\n",
+            id="replaced-forwarder",
+        ),
+        pytest.param(_REPORTED + "to_thread(_greet, 'Omar', **options)\n", id="unpacked-keywords"),
+        pytest.param(_DEFINITION + "to_thread(_greet, tone='dry')\n", id="thread-without-a-required-argument"),
+        pytest.param(_REPORTED + "partial(_greet, 'Omar', 'dry', 1)\n", id="too-many-arguments"),
+        pytest.param(_REPORTED + "partial(_greet, 'Omar', name='Sara', tone='dry')\n", id="argument-twice"),
+        pytest.param(_REPORTED + "partial(_greet, tone='dry', mood='calm')\n", id="unknown-keyword"),
+        pytest.param(_REPORTED + "partial(register, _greet, tone='dry')\n", id="argument-of-another-function"),
+        pytest.param(_REPORTED + "submit(_greet, 'Omar', 'dry')\n", id="unknown-forwarder"),
+        pytest.param(
+            _REPORTED + "def run(partial):\n    partial(_greet, 'Omar', 'dry')\n",
+            id="parameter-named-like-the-forwarder",
+        ),
+        pytest.param(_DEFINITION + "partial(_greet, 'Sara')\n", id="partial-may-get-the-option-later"),
+        pytest.param(_UNSET + "partial(_greet, 'Sara')\n", id="call-and-partial-without-the-option"),
+    ],
+)
+def test_keeps_a_default_that_a_forwarded_call_may_use(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "greeting.py"
+    path.write_text(_IMPORTS + source, encoding="utf-8")
+    assert analyze([_RULE], [path]) == []
+
+
+def test_a_thread_that_leaves_the_option_out_is_a_call_without_it(tmp_path: Path) -> None:
+    path = tmp_path / "greeting.py"
+    path.write_text(_IMPORTS + _DEFINITION + "to_thread(_greet, 'Sara')\n", encoding="utf-8")
+    [finding] = analyze([_RULE], [path])
+    assert "No call of `_greet` passes `tone`" in finding.message
+    assert finding.fixes == ()
+
+
+@pytest.mark.parametrize(
+    ("call", "is_edited"),
+    [
+        ("_greet('Sara', 'dry')", True),
+        ("partial(_greet, 'Sara', 'dry')", False),
+        ("_greet('Sara', 'dry')\npartial(_greet, 'Omar', 'dry')", False),
+    ],
+)
+def test_file_fixer_edits_only_helpers_called_directly(tmp_path: Path, call: str, *, is_edited: bool) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    path = tmp_path / "greeting.py"
+    source = f"{_IMPORTS}def _greet(name: str, tone: str = 'kind') -> str:\n    return name + tone\n\n\n{call}\n"
+    path.write_text(source, encoding="utf-8")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    fixed = source.replace(" = 'kind'", "") if is_edited else source
+    assert fix_source(path, source, rule_ids=[_RULE]) == fixed
