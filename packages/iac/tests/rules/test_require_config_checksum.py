@@ -59,7 +59,6 @@ def test_reports_pods_that_outlive_an_edit(subtests: pytest.Subtests) -> None:
             f'dynamic "volume" {{\n for_each = [1]\n content {{\n config_map {{\n name = {_NAME}\n }}\n }}\n }}\n'
         ),
         _workload(annotations='annotations = { "example.com/team" = "edge" }'),
-        _workload(annotations='annotations = { "example.com/text" = var.text }'),
         _workload(annotations="annotations = null"),
         _workload(annotations=f'annotations = {{ "example.com/config" = {_NAME} }}'),
         _workload(extra="depends_on = [kubernetes_config_map_v1.proxy]"),
@@ -67,11 +66,23 @@ def test_reports_pods_that_outlive_an_edit(subtests: pytest.Subtests) -> None:
         _manifest(kind="StatefulSet"),
         _manifest(name='"proxy"'),
         _manifest(', annotations = { "example.com/team" = "edge" }'),
+        _manifest().replace(f'[{{ name = "config", configMap = {{ name = {_NAME} }} }}]', "local.volumes")
+        + f"locals {{\n volumes = [{{ configMap = {{ name = {_NAME} }} }}]\n}}\n",
+        _workload(f'dynamic "env_from" {{\n for_each = [1]\n content {{\n {_env("config_map_ref")} }}\n }}\n'),
+        _workload(
+            f'container {{\n env_from {{\n dynamic "config_map_ref" {{\n content {{\n name = {_NAME}\n }}\n }}\n }}\n }}\n'
+        ),
+        _workload(_VOLUME + _VOLUME.replace("metadata[0]", "metadata.0")),
+        _workload(annotations="annotations = { a = var.conversion_rate }"),
+        _workload(annotations='annotations = { keys = join(",", keys(kubernetes_config_map_v1.proxy.data)) }'),
+        _manifest().replace("volumes = ", "containers = [{ args = [<<-EOT\n run\n EOT\n ] }], volumes = "),
+        _workload('container {\n image = "proxy:${var.image_sha}"\n }\n' + _VOLUME),
+        _workload(extra='lifecycle {\n ignore_changes = [spec[0].template[0].metadata[0].annotations["a"]]\n }'),
     ):
         with subtests.test(workload=workload):
             [message] = _messages(_owner() + workload)
             assert "reads kubernetes_config_map_v1.proxy, but" in message
-            assert f'"checksum/proxy" = {_HASH} to' in message
+            assert f'"checksum/config-map-proxy" = {_HASH} to' in message
 
 
 @pytest.mark.parametrize(
@@ -85,7 +96,7 @@ def test_reports_pods_that_outlive_an_edit(subtests: pytest.Subtests) -> None:
 def test_names_the_trigger_for_a_secret(body: str, trigger: str) -> None:
     pod = _env("secret_ref", "kubernetes_secret_v1.proxy.metadata[0].name")
     [message] = _messages(_owner("kubernetes_secret_v1", body=body) + _workload(pod))
-    assert f'"checksum/proxy" = {trigger} to' in message
+    assert f'"checksum/secret-proxy" = {trigger} to' in message
 
 
 def test_keeps_the_index_and_reports_one_object_once() -> None:
@@ -117,6 +128,16 @@ def test_accepts_pods_that_restart_or_cannot_be_compared(subtests: pytest.Subtes
         _workload(_VOLUME.replace(_NAME, '"proxy"')).replace('"edge"', '"core"'),
         _manifest(f", annotations = {{ c = {_HASH} }}"),
         _manifest(kind="Job"),
+        _manifest(", annotations = { c = var.config_hash }"),
+        _manifest().replace('{ labels = { app = "proxy" }  }', "var.pod_metadata"),
+        _workload(annotations='annotations = { "example.com/text" = var.text }'),
+        _workload(annotations="annotations = { c = module.config.sha256 }"),
+        _workload(annotations="annotations = { c = timestamp() }"),
+        _workload(annotations="annotations = { c = terraform_data.config.id }"),
+        _workload(extra="lifecycle {\n replace_triggered_by = [terraform_data.config]\n }"),
+        _workload(extra="lifecycle {\n ignore_changes = [spec[0].template[0].metadata[0].annotations]\n }"),
+        _workload(extra='strategy_type = "OnDelete"'),
+        _workload().replace('name = "proxy"\n namespace', 'name = "proxy-${sha256(var.text)}"\n namespace'),
     ):
         with subtests.test(workload=workload):
             assert _messages(_owner() + workload) == []
@@ -129,10 +150,81 @@ def test_accepts_content_that_does_not_change_in_place(subtests: pytest.Subtests
         _owner(body=""),
         _owner(name='"proxy-${substr(sha256(var.text), 0, 8)}"'),
         _owner(name='"proxy-${var.release_version}"'),
+        _owner(body='lifecycle {\n ignore_changes = ["data"]\n }\n').replace('"data"', "data"),
         _owner(name="local.name") + 'locals {\n name = "proxy-${md5(var.text)}"\n}\n',
     ):
         with subtests.test(owner=owner):
             assert _messages(owner + _workload()) == []
+
+
+def test_reports_content_with_a_plain_name(subtests: pytest.Subtests) -> None:
+    for owner in (
+        _owner(name='"currency-conversion"'),
+        _owner(name='"hashicorp-agent"'),
+        _owner().replace("name = ", "generate_name = "),
+        _owner(body='lifecycle {\n ignore_changes = [data["b"]]\n }\n data = { a = var.text }'),
+    ):
+        with subtests.test(owner=owner):
+            assert len(_messages(owner + _workload())) == 1
+
+
+def test_accepts_a_hash_of_the_same_source(subtests: pytest.Subtests) -> None:
+    for content, hashed, extra in (
+        ("{ a = var.config.host, b = var.config.port }", "sha256(jsonencode(var.config))", ""),
+        ("{ a = var.config.host }", 'sha256(var.config["host"])', ""),
+        ('{ a = file("${path.module}/Caddyfile") }', 'filesha256("${path.module}/Caddyfile")', ""),
+        (
+            '{ for f in fileset("conf", "*") : f => file("conf/${f}") }',
+            'sha1(join("", [for f in fileset("conf", "*") : filesha1("conf/${f}")]))',
+            "",
+        ),
+        ("each.value.config", "sha256(jsonencode(each.value.config))", "for_each = var.apps"),
+        ("each.value", 'sha256(jsonencode(local.configs["a"]))', "for_each = local.configs"),
+    ):
+        with subtests.test(content=content, hashed=hashed):
+            source = _owner(body=f"{extra}\n data = {content}") + _workload(
+                annotations=f"annotations = {{ c = {hashed} }}", extra=extra
+            )
+            assert _messages(source) == []
+
+
+def test_asks_for_every_content_field() -> None:
+    owner = _owner(body='data = { a = var.text }\n binary_data = { b = filebase64("b") }')
+    [message] = _messages(owner + _workload(annotations=f"annotations = {{ c = {_HASH} }}"))
+    fields = "kubernetes_config_map_v1.proxy.data, kubernetes_config_map_v1.proxy.binary_data"
+    assert f"sha256(jsonencode([{fields}]))" in message
+
+
+def test_asks_for_every_instance_that_is_read() -> None:
+    first, second = (_NAME.replace("proxy", f'proxy["{key}"]') for key in "ab")
+    pod = _VOLUME.replace(_NAME, first) + _VOLUME.replace(_NAME, second)
+    owner = _owner(body="for_each = var.apps\n data = { a = each.value }")
+    checksum = 'annotations = { c = sha256(jsonencode(kubernetes_config_map_v1.proxy["a"].data)) }'
+    assert len(_messages(owner + _workload(pod))) == 2
+    [message] = _messages(owner + _workload(pod, annotations=checksum))
+    assert '"checksum/config-map-proxy-b" = sha256(jsonencode(kubernetes_config_map_v1.proxy["b"].data))' in message
+
+
+def test_uses_a_splat_when_the_object_may_be_absent() -> None:
+    name = f"var.create ? {_NAME.replace('proxy', 'proxy[0]')} : var.existing"
+    owner = _owner(body="count = var.create ? 1 : 0\n data = { a = var.text }")
+    [message] = _messages(owner + _workload(_VOLUME.replace(_NAME, name)))
+    assert "sha256(jsonencode(kubernetes_config_map_v1.proxy[*].data))" in message
+
+
+def test_follows_the_revision_of_write_only_content() -> None:
+    pod = _env("secret_ref", "kubernetes_secret_v1.proxy.metadata[0].name")
+    revision = "annotations = { c = tostring(kubernetes_secret_v1.proxy.data_wo_revision) }"
+    unversioned = _owner("kubernetes_secret_v1", body="data_wo = { a = var.text }")
+    [message] = _messages(unversioned + _workload(pod, annotations=revision))
+    assert message.endswith("also set data_wo_revision on it and raise it with each edit")
+    shared = _owner("kubernetes_secret_v1", body="data_wo = { a = var.text }\n data_wo_revision = local.revision")
+    values = 'locals {\n revision = "3"\n}\n'
+    assert _messages(shared + values + _workload(pod, annotations=revision)) == []
+    assert _messages(shared + values + _workload(pod, annotations="annotations = { c = local.revision }")) == []
+    derived = shared.replace("local.revision", "parseint(substr(local.versions, 0, 8), 16)")
+    versions = "locals {\n versions = sha256(jsonencode(data.vault_secret.proxy.version))\n}\n"
+    assert _messages(derived + versions + _workload(pod, annotations="annotations = { c = local.versions }")) == []
 
 
 def test_accepts_a_certificate_secret() -> None:

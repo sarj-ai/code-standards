@@ -539,7 +539,7 @@
       "family": "iac",
       "ruleId": "require-config-checksum",
       "state": "pending",
-      "evidence": "Five past fixes for Pods that kept old configuration were replayed. SARJ293 reports the three whose workload and ConfigMap are typed resources of one module, and nothing for the fixed object afterwards. The other two read the object from YAML outside Terraform. Weekly snapshots and the fix commits also gave one false positive: a dashboard server that rereads its mounted directory, whose checksum had been removed on purpose. The current sources of two consumers give one finding, confirmed by reading it. Removing the seven existing checksum triggers from a copy gives seven findings.",
+      "evidence": "Five past fixes for Pods that kept old configuration were replayed. SARJ293 reports the three whose workload and ConfigMap are typed resources of one module, and nothing for the fixed object afterwards. The other two read the object from YAML outside Terraform. Weekly snapshots and the fix commits also gave one false positive: a dashboard server that rereads its mounted directory, whose checksum had been removed on purpose. The current sources of two consumers give one finding, confirmed by reading it. Removing all nine checksum annotations from a copy gives eight findings; the ninth belongs to a jsonencode() manifest, which is out of scope. An independent review found valid triggers that an earlier draft reported, such as a hash of a parent object or of the same file; they are now regression tests.",
       "outcome": "Introduce SARJ293 at WARNING without autofix. A program that rereads its mounted file is a known false positive and needs a suppression. ExternalSecrets, YAML manifests and Helm values stay out of scope."
     },
     {
