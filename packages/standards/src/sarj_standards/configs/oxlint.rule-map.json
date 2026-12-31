@@ -10618,19 +10618,20 @@
     "reason": "JS plugin style rule that never fired on Platform; not loaded, since JS rules run on one thread (DECISIONS #9)."
   },
   "unicorn/prefer-array-from-map": {
-    "kind": "js-alias",
-    "oxlintId": "unicorn-js/prefer-array-from-map",
+    "kind": "dropped",
+    "oxlintId": null,
     "contexts": {
-      "source-ts": "warn",
-      "source-tsx": "warn",
-      "source-js": "warn",
-      "source-jsx": "warn",
-      "test-ts": "warn",
-      "test-bun-ts": "warn",
-      "test-playwright-ts": "warn",
-      "config-ts": "warn",
-      "design-system-tsx": "warn"
-    }
+      "source-ts": "error",
+      "source-tsx": "error",
+      "source-js": "error",
+      "source-jsx": "error",
+      "test-ts": "error",
+      "test-bun-ts": "error",
+      "test-playwright-ts": "error",
+      "config-ts": "error",
+      "design-system-tsx": "error"
+    },
+    "reason": "Its fix for loops can break compilation: narrowing and `any` don't carry into the new callback."
   },
   "unicorn/prefer-array-from-range": {
     "kind": "dropped",

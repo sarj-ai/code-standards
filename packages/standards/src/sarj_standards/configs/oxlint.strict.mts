@@ -1469,7 +1469,6 @@ const RULES = {
   "unicorn-js/no-magic-escape-sequences": "warn",
   "unicorn-js/no-unreadable-object-destructuring": "warn",
   "unicorn-js/no-unused-properties": "error",
-  "unicorn-js/prefer-array-from-map": "warn",
   "unicorn-js/prefer-array-last-methods": "warn",
   "unicorn-js/prefer-direct-iteration": "warn",
   "unicorn-js/prefer-else-if": "warn",
