@@ -101,7 +101,8 @@ class PreferWholeOutcomeAssertion(ProjectRule):
             ),
             (
                 "The edit is a suggestion: the whole comparison rejects a subclass of `T`, compares True and 1 as equal, "
-                "and a model validates or converts the expected values. It is not offered when a comment is between the assertions."
+                "and a model validates or converts the expected values. A type checker can ask for a narrower expected value. "
+                "It is not offered when a comment is between the assertions."
             ),
         ),
         examples={

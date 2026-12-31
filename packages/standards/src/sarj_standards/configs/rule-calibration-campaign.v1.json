@@ -3788,7 +3788,7 @@
       "family": "python",
       "ruleId": "prefer-whole-outcome-assertion",
       "state": "pending",
-      "evidence": "On four Sarj repositories the rule reports 28 assertions: 24, 2, 2 and none. All were read: in each, the type and every field of a dataclass or model are compared and the value is not read again, so one comparison says the same. The suggested edits of the 24 were applied and their tests pass. A first version also suggested a call without a required one-value Literal field, which fails; such a field now has to be compared too. About 490 further type checks followed by field checks stay silent, mostly because they leave a field out, which may be on purpose.",
+      "evidence": "On four Sarj repositories the rule reports 28 assertions: 24, 2, 2 and none. All were read: in each, the type and every field of a dataclass or model are compared and the value is not read again, so one comparison says the same. The suggested edits of the 24 were applied and their tests pass; the type checker asked for a narrower expected value in 5. A first version also suggested a call without a required one-value Literal field, which fails; such a field now has to be compared too. About 490 further type checks followed by field checks stay silent, mostly because they leave a field out, which may be on purpose.",
       "outcome": "Introduce at WARNING with a suggested edit. The edit is not safe, because a subclass stops matching and a model validates the expected values. Promote after consumers upgrade."
     },
     {
