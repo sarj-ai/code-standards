@@ -5,6 +5,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from functools import cached_property
+from textwrap import shorten
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -19,6 +20,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._constant_results import constant_results
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance, import_location, import_name_for_binding
 from sarj_python_lint.rules._unread_results import unread_results
 
@@ -31,6 +33,7 @@ if TYPE_CHECKING:
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 _MAX_REEXPORTS = 8
+_SHOWN_CONSTANT = 40
 _MAX_ALIASES = 8
 _MAX_ANNOTATION_DEPTH = 32
 _VALUE_BUILTINS = frozenset(
@@ -295,7 +298,7 @@ class NoDiscardedValidationResult(Rule):
             or (isinstance(node.value, ast.Await) and isinstance(node.value.value, ast.Call))
         ]
         if not calls:
-            return []
+            return list(self._constant_results(context))
         analysis = _ValidationResults(context)
         findings: list[Diagnostic] = []
         for statement, call in calls:
@@ -318,7 +321,19 @@ class NoDiscardedValidationResult(Rule):
                 )
             )
         findings.extend(self._unread_results(context, analysis, frozenset(finding.line for finding in findings)))
+        findings.extend(self._constant_results(context))
         return findings
+
+    def _constant_results(self, context: PythonFileContext) -> Iterator[Diagnostic]:
+        for function, constant in constant_results(context).items():
+            yield Diagnostic(
+                path=context.path,
+                line=function.lineno,
+                col=function.col_offset + 1,
+                code=self.code,
+                message=f"`{function.name}` returns {shorten(constant, _SHOWN_CONSTANT)} on every path, so callers learn nothing; return None, and let a caller that needs the value write it",
+                severity=Severity.WARNING,
+            )
 
     def _unread_results(
         self, context: PythonFileContext, analysis: _ValidationResults, reported: frozenset[int]
