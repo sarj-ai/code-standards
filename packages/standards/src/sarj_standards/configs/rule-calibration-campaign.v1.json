@@ -2853,9 +2853,9 @@
       "task": "rule-audit/python/no-upsert-conflict-key-assignment",
       "family": "python",
       "ruleId": "no-upsert-conflict-key-assignment",
-      "state": "pending",
-      "evidence": "Run across three consumer repositories, and this repository: 4 findings, all in one consumer and all upserts whose only assignment is the conflict key. Three of the four tables are referenced by foreign keys; on the fourth the assignment is only redundant. On PostgreSQL 18 such an upsert held in an open transaction made an insert of a referencing row wait until its lock timeout, and the same upsert with a column outside every unique index did not. Near misses, including partial and expression indexes and names filled in at run time, are tests.",
-      "outcome": "Introduce at WARNING without autofix, because the column to assign instead depends on the schema. Promote after consumers upgrade."
+      "state": "complete",
+      "evidence": "After the fixes, a scan of the 137 Python files with an upsert in three consumers and this repository found no remaining diagnostics and no baseline entries for this rule. All 4 historical findings, in one consumer, were read and fixed: upserts whose only assignment was the conflict key. Three of the four tables are referenced by foreign keys; on the fourth the assignment was only redundant. No false positives found, but four findings are a small sample. On PostgreSQL 18 such an upsert held in an open transaction made an insert of a referencing row wait until its lock timeout, and the same upsert with a column outside every unique index did not. Near misses, including partial and expression indexes and names filled in at run time, are tests.",
+      "outcome": "Promoted SARJ846 from WARNING to ERROR with unchanged message text once all four repositories reached zero findings. No autofix, because the column to assign instead depends on the schema."
     },
     {
       "task": "rule-audit/python/no-vague-suppression-description",

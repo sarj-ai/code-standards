@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_upsert_conflict_key_assignment import NoUpsertConflictKeyAssignment
 
 
@@ -99,5 +100,6 @@ def test_accepts_a_suppression_after_a_multi_line_query() -> None:
     query, _ = _REPORTED["excluded value"]
     source = f"import psycopg\n\nQUERY = '''\n{query}\n'''"
 
-    assert len(NoUpsertConflictKeyAssignment().check(_STORE, source)) == 1
+    [finding] = NoUpsertConflictKeyAssignment().check(_STORE, source)
+    assert finding.severity is Severity.ERROR
     assert NoUpsertConflictKeyAssignment().check(_STORE, f"{source}  # sarj-noqa: SARJ846 -- citext spelling") == []
