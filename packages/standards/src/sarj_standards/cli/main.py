@@ -798,8 +798,7 @@ def _update_postflight(root: Path, skipped_commands: Sequence[lifecycle.Command]
         for finding in unresolved_hooks:
             print(f"error: {finding.id} {finding.where} -- {finding.detail}", file=sys.stderr)
         return 1
-    _report_updated(root, postflight_findings, skipped_commands, no_install=no_install)
-    return 0
+    return _report_updated(root, postflight_findings, skipped_commands, no_install=no_install)
 
 
 def _report_updated(
@@ -808,7 +807,7 @@ def _report_updated(
     skipped_commands: Sequence[lifecycle.Command],
     *,
     no_install: bool,
-) -> None:
+) -> int:
     from sarj_standards.libs.adoption import doctor, upgrade  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
     drifted = [finding for finding in postflight_findings if finding.level is doctor.Level.DRIFT]
@@ -826,10 +825,11 @@ def _report_updated(
         for command in skipped_commands:
             print(f"      {shlex.join(command.argv)}  (in {command.cwd})")
         _print_drift(remaining)
-        return
+        return 0
     print(f"updated: {root} now uses standards {__version__}")
     print("next: run `code-standards check --trust-repository-code` and review every new finding")
     _print_drift(remaining)
+    return 0
 
 
 def _report_failed_update(root: Path, status: int) -> int:
@@ -3227,8 +3227,7 @@ def cmd_exclude(args: _Args) -> int:
     if args.exclude_cmd == "list":
         adopted = exclusions.read(root)
         if args.files:
-            _list_exclusions_for_path(root, adopted, args.files[0])
-            return 0
+            return _list_exclusions_for_path(root, adopted, args.files[0])
         if not adopted.excluded_paths and not adopted.excluded_rules and not adopted.exclusion_overrides:
             print("no exclusions; all rules apply to all paths")
             return 0
@@ -3255,7 +3254,7 @@ def cmd_exclude(args: _Args) -> int:
     return 0
 
 
-def _list_exclusions_for_path(root: Path, adopted: manifest.Manifest, path: str) -> None:
+def _list_exclusions_for_path(root: Path, adopted: manifest.Manifest, path: str) -> int:
     from sarj_standards.libs.linting.policy import Policy  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting only when this selected operation executes.
 
     policy = Policy.from_manifest(root, adopted)
@@ -3266,7 +3265,7 @@ def _list_exclusions_for_path(root: Path, adopted: manifest.Manifest, path: str)
         print(f"note: {relative} does not exist in {root}", file=sys.stderr)
     if not policy.allows_path(path):
         print(f"{relative} is excluded from check and analyze by [exclude].paths, except for required policies")
-        return
+        return 0
     for rule in adopted.excluded_rules:
         print(f"rule  {rule}  (every path)")
     overrides = [adopted.exclusion_overrides[index] for index in policy.matching_override_indexes(path)]
@@ -3278,6 +3277,7 @@ def _list_exclusions_for_path(root: Path, adopted: manifest.Manifest, path: str)
         print("A finding that a required policy protects is reported anyway.")
     else:
         print(f"no [exclude] entry applies to {relative}")
+    return 0
 
 
 def cmd_ratchet(args: _Args) -> int:
@@ -3432,7 +3432,7 @@ def _fix_diagnostic_baseline(root: Path, files: Sequence[str], rule: str) -> int
     return 1 if result.refused_modules or result.refused_files else 0
 
 
-def _show_diagnostic_baseline(args: _Args) -> None:
+def _show_diagnostic_baseline(args: _Args) -> int:
     from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- defer manifest off CLI startup
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
 
@@ -3459,10 +3459,11 @@ def _show_diagnostic_baseline(args: _Args) -> None:
     if args.output_format == _TextJsonFormat.JSON:
         listed = [row.model_dump(by_alias=True) for row in rows]
         print(json.dumps({"baseline": name, "rows": len(rows), "findings": findings, "diagnostics": listed}, indent=2))
-        return
+        return 0
     print(f"{name}: {findings} baselined finding(s) in {len(rows)} row(s) match")
     _print_baseline_group("rule", ((row.rule, row.count) for row in rows))
     _print_baseline_group("path", ((row.path, row.count) for row in rows))
+    return 0
 
 
 def _catalogued_rules(value: str) -> tuple[str, ...]:
@@ -3971,8 +3972,7 @@ def _dispatch(args: _Args) -> int:
         case "baseline":
             return cmd_baseline(args)
         case "baseline-show":
-            _show_diagnostic_baseline(args)
-            return 0
+            return _show_diagnostic_baseline(args)
         case "baseline-repository":
             return _repair_repository_baseline(_resolve_dest(args.dest))
         case "baseline-fix":
