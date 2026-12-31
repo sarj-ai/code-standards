@@ -593,5 +593,6 @@
   "SARJ840": "no-unread-constructor-dependency",
   "SARJ841": "no-copied-guarded-try",
   "SARJ842": "no-constant-route-dependency",
-  "SARJ843": "no-repeated-call-arguments"
+  "SARJ843": "no-repeated-call-arguments",
+  "SARJ845": "no-copied-error-checks"
 }

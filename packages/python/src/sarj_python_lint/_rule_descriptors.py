@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-copied-error-checks"),
+        module="sarj_python_lint.rules.no_copied_error_checks",
+        class_name="NoCopiedErrorChecks",
+        code="SARJ845",
+        description="Write checks that raise the same errors once, not in two modules.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-repeated-call-arguments"),
         module="sarj_python_lint.rules.no_repeated_call_arguments",
         class_name="NoRepeatedCallArguments",
