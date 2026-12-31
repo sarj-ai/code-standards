@@ -965,6 +965,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/livekit-sip-create-sent-once",
+      "family": "python",
+      "ruleId": "livekit-sip-create-sent-once",
+      "state": "pending",
+      "evidence": "Five past fixes for this mistake in one consumer: two are reported before the fix and not after it; in the other three the client arrives as a parameter, through a Protocol or from a factory. No findings in 5,115 current files. 27 weekly snapshots gave three places, all of which were fixed later. About 32,600 files of installed packages gave no crash. An earlier version also reported clients that arrive as a parameter: all four of its findings in current code were wrong, because they were for a self-hosted server, so that part was removed. An independent reviewer counted the requests that the library sends in nine cases.",
+      "outcome": "Introduce at WARNING without a fixer, because a job context needs a second client. A server address that comes from settings is unknown, so a self-hosted server configured that way is a known false positive; there the advice changes nothing. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/merge-converging-adjacent-guards",
       "family": "python",
       "ruleId": "merge-converging-adjacent-guards",
@@ -5299,6 +5307,14 @@
       "outcome": "Require stable callback bindings before recommending a shared handler."
     },
     {
+      "task": "rule-audit/typescript/no-duplicate-module-function",
+      "family": "typescript",
+      "ruleId": "no-duplicate-module-function",
+      "state": "pending",
+      "evidence": "146 demo apps have 620 findings and three product repositories have 11. 30 random demo findings, drawn before 13 were dropped, and all 11 product findings were read: every one is the same logic written twice. In two of the 30 the copies serve different draft types, so the shared function needs a wider parameter type.",
+      "outcome": "Introduce at WARNING without a fixer, because the shared module has to be chosen by a person. Copies under another name, copies across packages and functions that use module state are not reported."
+    },
+    {
       "task": "rule-audit/typescript/no-duplicate-test-case",
       "family": "typescript",
       "ruleId": "no-duplicate-test-case",
@@ -5487,6 +5503,14 @@
       "state": "complete",
       "evidence": "Initial calibration found two true positives in 1,976 frontend files. Replaying a historical form now detects both the primary and fallback model checks, up from one. Four isolated runs on 3,519 current files across five consumers and this repository found no violations. All 56 focused tests pass, including model selection, blank values, capability lookups and provider switches.",
       "outcome": "Promote no-hardcoded-model-render-condition to error. Include model.model in JSX gates and ignore lists containing only blank strings. The capability to read depends on the control, so there is no automatic fix."
+    },
+    {
+      "task": "rule-audit/typescript/no-identical-conditional-branches",
+      "family": "typescript",
+      "ruleId": "no-identical-conditional-branches",
+      "state": "pending",
+      "evidence": "41 findings in 146 demo applications and none in three product repositories. All 41 were read and are right: copied text or colors, null on both sides, and leftover conditions. Focused cases cover narrowing for overloads through a constant, a destructured union, an object argument and a spread.",
+      "outcome": "Introduce at WARNING without a fixer, because only the author knows whether a branch is wrong. A branch that passes a tested value, or one declared with it, to a call is accepted, which hides three known repeats."
     },
     {
       "task": "rule-audit/typescript/no-imperative-enum-subset-rejection",
@@ -6256,6 +6280,14 @@
       "outcome": "Introduce at WARNING with an editor suggestion instead of an autofix, because cleanup hooks run after the test's block and then call the original. Promote after consumers upgrade."
     },
     {
+      "task": "rule-audit/typescript/no-stale-effect-answer",
+      "family": "typescript",
+      "ruleId": "no-stale-effect-answer",
+      "state": "pending",
+      "evidence": "18 findings in 16 of 139 demo applications and none in three product repositories, where most reads go through a query library. All 18 were read by several reviewers: 17 are effects that ask again for a new value and store a late answer to the old one, the other does no visible harm. An earlier form that also counted plain props reported 74 places, of which 21 in a random 30 were harmless because the parent never changes the prop, so it was dropped.",
+      "outcome": "Introduce at WARNING without a fixer, because the guard depends on who else starts the request. Serial queues, controls disabled while loading and comparisons in a child component would be false positives; none was seen. Props that another file changes remain a known false negative. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-stale-search-params-in-timer",
       "family": "typescript",
       "ruleId": "no-stale-search-params-in-timer",
@@ -6440,9 +6472,9 @@
       "task": "rule-audit/typescript/no-unguarded-async-transition",
       "family": "typescript",
       "ruleId": "no-unguarded-async-transition",
-      "state": "pending",
-      "evidence": "React 19.3.1 source: a rejected useTransition() Action is rethrown while rendering and reaches the error boundary, and the standalone startTransition passes it to reportGlobalError. A first version found 66 sites in one consumer web app; all were read, and 10 were wrong: awaited error reporting inside a catch, and cache refreshes after a caught write. Trusting Actions that already handle a rejection removes those 10. The remaining 56 are true positives (53 replace the page, 3 fail silently). A second consumer dashboard has none. The rule misses an unguarded await beside a catch, and a returned promise that is not awaited.",
-      "outcome": "Introduce at WARNING without autofix, because the message shown to the user belongs to the feature. Promotion waits for the remaining sites to be fixed and a warning release."
+      "state": "complete",
+      "evidence": "React 19.3.1 source: a rejected useTransition() Action is rethrown while rendering and reaches the error boundary, and the standalone startTransition passes it to reportGlobalError. A first version found 66 sites in one consumer web app; all were read, and 10 were wrong: awaited error reporting inside a catch, and cache refreshes after a caught write. Trusting Actions that already handle a rejection removes those 10. The remaining 56 are true positives (53 replace the page, 3 fail silently). A second consumer dashboard has none. The rule misses an unguarded await beside a catch, and a returned promise that is not awaited. A later scan of five consumer repositories left 3 findings in that web app: one replaced the page, and two awaited a callback or an imported helper that already reported its own failure. All three now start through one shared hook that catches, so the scan finds 0.",
+      "outcome": "Promoted from warning to error, without autofix, because the message shown to the user belongs to the feature. The warning is released and the known sites are fixed. A callback or imported helper that handles its own rejection is still reported; starting the Action through a hook that catches settles it."
     },
     {
       "task": "rule-audit/typescript/no-unhandled-clipboard-write",
@@ -6499,6 +6531,14 @@
       "state": "complete",
       "evidence": "Three independent reviews accepted the bounded precision repair; 32 focused cases pass. Both retained corpus hits are presentation wrappers; their transitive client requirements are not proven absent. Eight pinned local roots, 2,963 parsed files and seven oversized exclusions; no worker exceptions. Concurrent timing is not controlled performance evidence.",
       "outcome": "Recognize only actual directive prologues and preserve unknown side-effect imports; retain a manual warning for transitive client requirements."
+    },
+    {
+      "task": "rule-audit/typescript/no-unproven-zod-custom",
+      "family": "typescript",
+      "ruleId": "no-unproven-zod-custom",
+      "state": "pending",
+      "evidence": "Of 285 z.custom calls in our largest set of apps, 86 in 21 apps are reported and 199 are not, mostly bindings and callbacks with methods. An attacker wrote 35 samples in two rounds and an independent reviewer about 40 snippets; accepted misses and false alarms are fixed and tested, the rest are listed as limitations. In a random 30 findings of an earlier version, 4 were deliberate version checks of the app's own saved state, which are now accepted. Three other codebases gave 1 finding, which was correct; some of their types did not resolve locally. 99 one-condition mutants, none survived.",
+      "outcome": "Introduce at WARNING without autofix, because the fields and their bounds are the author's choice. It requires type information, and stays silent for functions, classes, package types and proven checks."
     },
     {
       "task": "rule-audit/typescript/no-unreleased-object-url-state",
@@ -6956,6 +6996,14 @@
       "outcome": "Promoted prefer-required-prerequisite from warning to error."
     },
     {
+      "task": "rule-audit/typescript/prefer-safe-parse-data",
+      "family": "typescript",
+      "ruleId": "prefer-safe-parse-data",
+      "state": "pending",
+      "evidence": "775 findings in 146 demo applications and 43 in three product repositories. 30 random findings and all 43 product ones were read, and none is wrong. Applying the fix to 411 files settles in one run and adds no type error in the 74 applications checked. It leaves 10 arrow bodies with a single return, which arrow-body-style then reports and fixes. Of 113 imported schemas reported with a fallback, none accepts null or undefined.",
+      "outcome": "Introduce at WARNING. The fix covers schemas visible in the file; imported schemas and awaited parses are reported without one. An imported schema that accepts null would be a false positive. z.custom, reads of a field of data, and destructured results remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/prefer-schema-for-api-payload",
       "family": "typescript",
       "ruleId": "prefer-schema-for-api-payload",
@@ -7310,6 +7358,14 @@
       "state": "complete",
       "evidence": "Three independent reviews accepted native Request signal propagation and stable aliases; 42 focused cases pass. All three corpus findings were inspected and lack an explicit abort signal. The eight pinned local sources parsed without rule errors.",
       "outcome": "Retain the established selector while clarifying that an abort signal does not prove a deadline. Preserve signals carried by a proven native Request when an additional init object is passed; do not infer custom Request semantics."
+    },
+    {
+      "task": "rule-audit/typescript/require-field-accessible-name",
+      "family": "typescript",
+      "ruleId": "require-field-accessible-name",
+      "state": "pending",
+      "evidence": "185 findings in 41 of 139 demo applications and in one of three product repositories, from fields that sit beside their text and from shared label components without htmlFor. 74 were read in the code, among them 30 random ones and every one that a later version added: all are fields that a screen reader announces without a name or without the visible label. A second reviewer read 30 picked as the likeliest mistakes and agreed. Many demo applications share copied files, so there are fewer distinct defects than findings.",
+      "outcome": "Introduce at WARNING without a fixer, because the link needs an id that is unique for each instance or a change of the markup. A field that a component returns together with a unit or a clear button, and whose caller wraps it in a label, would be a false positive; none was seen. Fields named only by a placeholder remain accepted. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/typescript/require-hook-memo-justification",

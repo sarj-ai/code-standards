@@ -6,6 +6,7 @@ import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } 
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile, scopedFilename } from "../utils/paths.js";
+import { isUseStateCall } from "../utils/react-prop-bindings.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { isImportedCall } from "./_import-binding.js";
@@ -28,12 +29,6 @@ const SHAREABLE_VIEW_STATE_NAMES: ReadonlySet<string> = new Set([
   "typeFilter",
   "period",
 ]);
-
-function isUseStateCall(call: ESTree.CallExpression): boolean {
-  const callee = unwrapExpression(call.callee);
-  if (callee.type === "Identifier") return callee.name === "useState";
-  return callee.type === "MemberExpression" && getPropertyName(callee) === "useState";
-}
 
 function isStaticOrEmptyInitializer(call: ESTree.CallExpression): boolean {
   const firstArg = call.arguments[0];

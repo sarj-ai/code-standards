@@ -6,9 +6,9 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { isFunction, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { isFunction, isLoop } from "../utils/loop-flow.js";
+import { isLoop } from "../utils/loop-flow.js";
 import { hasNodeRuntimeProof, isGeneratedFile, isScriptFile, isTestFile, matchesAnyPattern } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 

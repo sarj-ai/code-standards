@@ -4,7 +4,7 @@
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable, tsVariable } from "../types.js";
-import { forEachOwnAstChild, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
+import { contains, forEachOwnAstChild, isFunction, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { calleeName } from "../utils/logging.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
@@ -458,16 +458,8 @@ function everyRead(traced: Traced): readonly (readonly [Identifier, Share])[] {
   return [...traced].flatMap(([variable, share]) => readsOf(variable).map((read) => [read, share] as const));
 }
 
-function contains(outer: Node, inner: Node): boolean {
-  return outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];
-}
-
 /** Visits a function's own nodes from the outside in. `visit` answers whether to go deeper. */
 function walkFunction(node: Node, visit: (node: Node) => boolean): void {
   if (isFunction(node) || !visit(node)) return;
   forEachOwnAstChild(node, (child) => { walkFunction(child, visit); });
-}
-
-function isFunction(node: Node): boolean {
-  return node.type === "ArrowFunctionExpression" || node.type === "FunctionDeclaration" || node.type === "FunctionExpression";
 }
