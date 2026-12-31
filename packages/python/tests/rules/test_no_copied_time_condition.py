@@ -374,6 +374,16 @@ _CLOSE = "UPDATE job SET state = 'closed', closed_at = NOW() WHERE id = %s AND s
             "updated_at = NOW() FROM picked WHERE j.id = picked.job_id",
             id="counter-moved-by-a-cte",
         ),
+        pytest.param(
+            "UPDATE job SET (state, note) = ('closed', NULL) WHERE id = %s AND live",
+            "UPDATE job AS j SET (state, note) = ('closed', NULL) FROM team WHERE j.id = team.job_id AND j.live",
+            id="columns-written-together",
+        ),
+        pytest.param(
+            "UPDATE job SET tags[1] = 'closed', live = FALSE WHERE id = %s",
+            "UPDATE job SET tags[1] = 'closed', live = FALSE WHERE id = ANY(%s)",
+            id="same-array-element",
+        ),
     ],
 )
 def test_reports_an_update_repeated_in_another_query(first: str, second: str) -> None:
@@ -386,6 +396,9 @@ def test_reports_an_update_repeated_in_another_query(first: str, second: str) ->
 def test_update_stays_silent_when_it_is_small_different_or_not_certain(subtests: pytest.Subtests) -> None:
     named = "UPDATE job SET state = 'closed', reason = %(reason)s WHERE id = %(id)s AND state = %(open)s AND live"
     joined = "UPDATE job AS j SET state = 'closed' FROM team WHERE j.id = team.job_id AND j.state = 'open'"
+    together = "UPDATE job SET (state, note) = ('closed', NULL), live = FALSE WHERE id = %s AND state = 'open'"
+    element = "UPDATE job SET tags[1] = 'closed', live = FALSE WHERE id = %s"
+    field = "UPDATE job SET home.city = 'none', live = FALSE WHERE id = %s"
     updates = {
         "touch": ("UPDATE job SET updated_at = NOW() WHERE id = %s",),
         "given-value": ("UPDATE job SET name = %(name)s, updated_at = NOW() WHERE id = %(id)s",),
@@ -408,6 +421,14 @@ def test_update_stays_silent_when_it_is_small_different_or_not_certain(subtests:
         "other-use-of-another-table": (f"{joined} AND j.created_at < team.closed_at",),
         "column-that-two-tables-can-own": (joined.replace("j.state", "state"),),
         "delete": ("DELETE FROM job WHERE id = %s AND state = 'open' AND live",),
+        "other-columns-written-together": (together, together.replace("note", "reason")),
+        "columns-in-another-order": (together, together.replace("(state, note)", "(note, state)")),
+        "another-array-element": (element, element.replace("[1]", "[2]")),
+        "another-array": (element, element.replace("tags", "labels")),
+        "positional-array-element": (element.replace("[1]", "[%s]"),),
+        "another-named-array-element": (element.replace("[1]", "[%(a)s]"), element.replace("[1]", "[%(b)s]")),
+        "field-of-another-composite": (field, field.replace("home.", "work.")),
+        "inserted-column": (field.replace("home.city", "{column}"),),
     }
     for name, pair in updates.items():
         with subtests.test(name):
