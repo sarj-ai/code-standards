@@ -172,6 +172,21 @@ def test_compares_imported_names_by_their_import(tmp_path: Path) -> None:
     assert _findings(tmp_path, {"app/fines.py": opened, "app/notices.py": opened, "app/shelf.py": closed}) == []
 
 
+@pytest.mark.parametrize(
+    "function",
+    [
+        pytest.param(_function("loan.copies == OPENED and loan.due_on", before="OPENED = 4"), id="local-variable"),
+        pytest.param(
+            _function("loan.copies == OPENED and loan.due_on", parameters="loan: Loan, OPENED"), id="parameter"
+        ),
+    ],
+)
+def test_ignores_a_local_name_that_hides_an_import(tmp_path: Path, function: str) -> None:
+    source = _module(function, imports="from app.clock import OPENED\nfrom app.loans import Loan")
+
+    assert _findings(tmp_path, dict.fromkeys(_ALL, source)) == []
+
+
 def test_needs_three_places_in_two_modules(tmp_path: Path) -> None:
     twice = _module(_function(), _function(name="again"))
 
