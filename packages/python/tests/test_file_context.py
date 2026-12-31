@@ -266,18 +266,22 @@ def test_shared_facts_preserve_findings_and_rule_order() -> None:
 
 
 def test_project_tree_is_reused_only_for_the_same_source() -> None:
-
     path = Path("app.py")
     source = "class Record:\n    value = 1\n"
     session = AnalysisSession()
     session.project = ProjectIndexSet.single(path, source)
     unit = session.project.unit(path)
     assert unit is not None
-    assert PythonFileContext(path, source, session).tree is unit.tree
+    original = PythonFileContext(path, source, session)
+    assert original.tree is unit.tree
+    inventory = original.binding_inventory
     changed = PythonFileContext(path, "value = 2\n", session)
     assert changed.tree is not unit.tree
     assert changed.tree is not None
     assert ast.unparse(changed.tree) == "value = 2"
+    assert changed.binding_inventory is not inventory
+    assert PythonFileContext(path, source, session).binding_inventory is inventory
+    assert PythonFileContext(Path("copy.py"), source, session).binding_inventory is not inventory
 
 
 def test_index_does_not_supply_nodes_from_another_tree() -> None:
