@@ -965,14 +965,6 @@
       "state": "pending"
     },
     {
-      "task": "rule-audit/python/livekit-sip-create-sent-once",
-      "family": "python",
-      "ruleId": "livekit-sip-create-sent-once",
-      "state": "pending",
-      "evidence": "Five past fixes for this mistake in one consumer: two are reported before the fix and not after it; in the other three the client arrives as a parameter, through a Protocol or from a factory. No findings in 5,115 current files. 27 weekly snapshots gave three places, all of which were fixed later. About 32,600 files of installed packages gave no crash. An earlier version also reported clients that arrive as a parameter: all four of its findings in current code were wrong, because they were for a self-hosted server, so that part was removed. An independent reviewer counted the requests that the library sends in nine cases.",
-      "outcome": "Introduce at WARNING without a fixer, because a job context needs a second client. A server address that comes from settings is unknown, so a self-hosted server configured that way is a known false positive; there the advice changes nothing. Promote after consumers upgrade."
-    },
-    {
       "task": "rule-audit/python/merge-converging-adjacent-guards",
       "family": "python",
       "ruleId": "merge-converging-adjacent-guards",
@@ -4193,6 +4185,14 @@
       "state": "complete",
       "evidence": "44 focused regression cases. Pinned read-only corpus: 3,048 tracked Python files, 25,601,555 bytes across four private sources; fresh processes capped at 250 files. All 1 findings inspected; no observed false positives or duplicate locations. No full upstream public repository corpus was evaluated. Combined candidate runs took 34-47 seconds under concurrent verification; timing is load-sensitive and is not an optimization claim. Follow-up 2026-10-12 additional thirty-pass campaign: Five judge rounds review strict typing and maintainability admission; bounded native WARNING tiers preserve runtime special signatures, source-visible model effects, variance/Self and frame/regex lifetime where relevant. Exact verification, corpus controls, sampling, performance and CI gate evidence is recorded in packages/python/benchmarks/error-promotion-next-30-passes.json.",
       "outcome": "Ship warning without autofix. Require stable module bindings and direct unconfigured Pydantic models; exclude default validation that may copy values. Broader coverage and any error promotion require separate calibration. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. ERROR requires an inert direct model body, bounded inert annotation proof, and inert Field arguments with deferred factory references. Descriptors, effectful or quoted annotations, computed Field metadata and unknown class-creation effects retain WARNING. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
+    },
+    {
+      "task": "rule-audit/python/sip-create-sent-once",
+      "family": "python",
+      "ruleId": "sip-create-sent-once",
+      "state": "pending",
+      "evidence": "Five past fixes for this mistake in one consumer: two are reported before the fix and not after it; in the other three the client arrives as a parameter, through a Protocol or from a factory. No findings in 5,115 current files. 27 weekly snapshots gave three places, all of which were fixed later. About 32,600 files of installed packages gave no crash. An earlier version also reported clients that arrive as a parameter: all four of its findings in current code were wrong, because they were for a self-hosted server, so that part was removed. An independent reviewer counted the requests that the library sends in nine cases.",
+      "outcome": "Introduce at WARNING without a fixer, because a job context needs a second client. A server address that comes from settings is unknown, so a self-hosted server configured that way is a known false positive; there the advice changes nothing. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/python/stable-retry-idempotency-key",

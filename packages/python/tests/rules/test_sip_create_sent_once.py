@@ -6,7 +6,7 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
-from sarj_python_lint.rules.livekit_sip_create_sent_once import LivekitSipCreateSentOnce
+from sarj_python_lint.rules.sip_create_sent_once import SipCreateSentOnce
 
 
 _CASE_PATH = Path("rooms/ringing.py")
@@ -571,7 +571,7 @@ CASES = (
 
 @pytest.mark.parametrize("case", [pytest.param(case, id=case.case_id) for case in CASES])
 def test_cases(case: EvaluationCase) -> None:
-    findings = LivekitSipCreateSentOnce().check(_CASE_PATH, case.source)
+    findings = SipCreateSentOnce().check(_CASE_PATH, case.source)
 
     assert [(finding.code, finding.severity) for finding in findings] == (
         [("SARJ855", Severity.WARNING)] if case.expected is _BAD else []
@@ -585,7 +585,7 @@ def test_a_long_search_does_not_hide_a_short_one() -> None:
         "    await c99.sip.create_sip_participant(request)\n    await c30.sip.create_sip_participant(request)\n"
     )
 
-    findings = LivekitSipCreateSentOnce().check(_CASE_PATH, source)
+    findings = SipCreateSentOnce().check(_CASE_PATH, source)
 
     assert [source.splitlines()[finding.line - 1].strip() for finding in findings] == [
         "await c30.sip.create_sip_participant(request)"
@@ -600,8 +600,8 @@ def test_a_file_that_only_dials_through_the_job_is_not_skipped(tmp_path: Path) -
         '    await ctx.add_sip_participant(call_to="+1", trunk_id="t", participant_identity="p")\n'
     )
 
-    assert [finding.code for finding in analyze([LivekitSipCreateSentOnce.id], [source])] == ["SARJ855"]
+    assert [finding.code for finding in analyze([SipCreateSentOnce.id], [source])] == ["SARJ855"]
 
 
 def test_documented_examples() -> None:
-    verify_native_rule(LivekitSipCreateSentOnce, analyze)
+    verify_native_rule(SipCreateSentOnce, analyze)

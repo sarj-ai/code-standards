@@ -604,5 +604,5 @@
   "SARJ851": "no-guessed-event-loop-turns",
   "SARJ853": "prefer-whole-outcome-assertion",
   "SARJ854": "no-unknown-error-text-in-log",
-  "SARJ855": "livekit-sip-create-sent-once"
+  "SARJ855": "sip-create-sent-once"
 }
