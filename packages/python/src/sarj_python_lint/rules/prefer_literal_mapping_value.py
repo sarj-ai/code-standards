@@ -32,9 +32,10 @@ _OPEN_SLOT: Final = re.compile(
     r"(^|_)(description|display|label|message|msg|name|prompt|summary|text|title)s?$", re.IGNORECASE
 )
 _OPEN_KEY: Final = re.compile(
-    r"(^|_)(class|color|column|country|currency|field|file|host|icon|id|lang|language|locale|model|path|region|"
-    r"timezone|url|voice)s?$"
+    r"(^|_)(class|color|column|country|currency|field|file|host|icon|id|lang|language|locale|mime_type|model|path|region|"
+    r"timezone|tz|url|voice)s?$"
 )
+_ENTRY_READS: Final = frozenset({"get", "items", "keys", "values"})
 _RECORD_KEY: Final = re.compile(r"[a-z][a-z0-9_]*")
 _MAX_RECORD_VALUES: Final = 20
 _LOG_LEVELS: Final = frozenset({"CRITICAL", "DEBUG", "ERROR", "INFO", "SUCCESS", "TRACE", "WARNING"})
@@ -147,7 +148,7 @@ class PreferLiteralMappingValue(Rule):
                 "It gives a warning when a lookup, or a local assigned once from it, is the value of a constant key "
                 "in a dict display, or the level of a `.log(...)` call on a mapping to log level names. The key must "
                 "be lowercase words and not name open text, an id, model, language, country, currency, file, path or "
-                "similar, the mapping has at most 20 values, and the module never passes it on whole."
+                "similar, the mapping has at most 20 values, and the module never copies it or passes it on whole."
             ),
             (
                 "Every other same-module value reaching that slot (call arguments, the field default, other "
@@ -406,8 +407,10 @@ class _Sinks:
 
     def _reads_without_sharing(self, read: ast.Name) -> bool:
         match self._parents.get(read):
-            case ast.Subscript(value=value) | ast.Attribute(value=value):
+            case ast.Subscript(value=value):
                 return value is read
+            case ast.Attribute(attr=attr):
+                return attr in _ENTRY_READS
             case ast.Compare() | ast.For() | ast.comprehension():
                 return True
             case _:

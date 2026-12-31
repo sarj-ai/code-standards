@@ -39885,7 +39885,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-literal-argument-domain": {
-      "sourceSha256": "9d2f1470bd743f23710bf807a59a1a77d72c0fc7d3451a89758184d8debf9825",
+      "sourceSha256": "bca2e7e5fa05cd0da4a65cd8ed0f6dfa2659de76d72fc2069c0db320a2335978",
       "examples": [
         {
           "expectedCount": 2,
@@ -39921,7 +39921,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-literal-mapping-value": {
-      "sourceSha256": "a2b1756109146957cc7fa565adb4cd09610744a3c56932a675addd745affcc46",
+      "sourceSha256": "5f0d24d6d92a0d50eb8c95cfc4d13047b840107f517e38b97e89251f7644b7f8",
       "examples": [
         {
           "expectedCount": 0,

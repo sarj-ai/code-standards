@@ -198,9 +198,11 @@ class PreferLiteralArgumentDomain(Rule):
             ),
             (
                 "Reports errors for at least two distinct lowercase token values on parameters with names other "
-                "than open-text names (message, label, name, key, text, path, url and similar). A `code`, "
-                "`error_code` or `reason_code` parameter that is never reassigned gets a warning when a value contains "
-                "an underscore and the values are not all shaped like a locale; other `*_code` names are skipped. "
+                "than open-text names (message, label, name, key, text, path, url and similar). A `code` "
+                "parameter, or one ending in `err_code`, `error_code`, `failure_code`, `reason_code`, `refusal_code` "
+                "or `rejection_code`, that is never reassigned gets a warning when a value contains "
+                "an underscore and the values are not all shaped like a locale; other `*_code` names are skipped, and "
+                "its values are not followed into another helper. "
                 "A `method` or "
                 "`http_method` parameter gets a warning when every proven value is a standard uppercase HTTP "
                 "method and there are at least two distinct values. Findings that use module `Final` constants "
@@ -474,7 +476,7 @@ class _Domains:
         ):
             return _Inference(domain)
         candidate = self._candidates.get(caller.name)
-        if candidate is None or candidate.function is not caller:
+        if candidate is None or candidate.function is not caller or _is_outcome_code(parameter.arg):
             return None
         forwarded = next((item for item in candidate.parameters if item.node is parameter), None)
         return None if forwarded is None else self.parameter(candidate, forwarded, rpc=rpc)

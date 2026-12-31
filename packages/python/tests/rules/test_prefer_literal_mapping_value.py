@@ -117,6 +117,13 @@ _LEVELS = '_LEVELS: Final[dict[int, str]] = {1: "INFO", 2: "ERROR"}\n\n\n'
             ),
             'the "mode" value of a dict',
         ),
+        (
+            (
+                "def record(code: int) -> dict[str, str]:\n    if code not in _MODES:\n        return {}\n"
+                "    for other in _MODES:\n        emit(other)\n    return {'mode': _MODES[code]}\n"
+            ),
+            'the "mode" value of a dict',
+        ),
         ("def record(code: int) -> None:\n    logger.log(_LEVELS[code], 'Finished')\n", "a `log` call's level"),
         (
             "def record(code: int) -> None:\n    logger.opt(lazy=True).log(_LEVELS.get(code, 'WARNING'), 'Finished')\n",
@@ -143,6 +150,7 @@ def test_warns_for_sinks_that_accept_any_string(tmp_path: Path, body: str, targe
         "def record(code: int) -> dict[str, str]:\n    return {'voice_id': _MODES[code]}\n",
         "def record(code: int) -> dict[str, str]:\n    return {'currency': _MODES[code]}\n",
         "def record(code: int) -> dict[str, str]:\n    return {'Content-Type': _MODES[code]}\n",
+        "def record(code: int) -> dict[str, str]:\n    publish(_MODES.copy())\n    return {'mode': _MODES[code]}\n",
         "def record(code: int) -> dict[str, str]:\n    publish(_MODES)\n    return {'mode': _MODES[code]}\n",
         "def record(code: int, key: str) -> dict[str, str]:\n    return {key: _MODES[code]}\n",
         "def record(code: int) -> dict[str, int]:\n    return {_MODES[code]: 1}\n",
@@ -177,14 +185,15 @@ def test_leaves_large_tables_open(tmp_path: Path, size: int, *, reports: bool) -
 
 def test_typed_slot_outranks_an_earlier_record(tmp_path: Path) -> None:
     body = (
-        "def record(code: int) -> dict[str, str]:\n    return {'mode': _MODES[code]}\n\n\n"
-        "def mode_of(code: int) -> str:\n    return _MODES[code]\n"
+        "class Route(BaseModel):\n    mode: str\n\n\n"
+        "def route(code: int) -> tuple[dict[str, str], Route]:\n"
+        "    return {'mode': _MODES[code]}, Route(mode=_MODES[code])\n"
     )
     path = tmp_path / "routes.py"
     path.write_text(f"{_HEADER}{_MODES}{body}", encoding="utf-8")
     [finding] = analyze([_RULE], [path])
     assert finding.severity == "error"
-    assert "feeds the return of `mode_of`" in finding.message
+    assert "feeds `Route.mode`" in finding.message
 
 
 def test_skips_tests(tmp_path: Path) -> None:

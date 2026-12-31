@@ -197,6 +197,11 @@ def test_skips_inherited_or_unrelated_kind_calls(tmp_path: Path, owner: str, cal
         ("code", "invalid_grant", "expired"),
         ("error_code", "max_age", "max_attempts"),
         ("sync_error_code", "max_age", "timed_out"),
+        ("err_code", "max_age", "timed_out"),
+        ("failure_code", "max_age", "timed_out"),
+        ("reason_code", "max_age", "timed_out"),
+        ("refusal_code", "max_age", "timed_out"),
+        ("rejection_code", "max_age", "timed_out"),
     ],
 )
 def test_warns_for_closed_codes_and_segmented_words(tmp_path: Path, parameter: str, first: str, second: str) -> None:
@@ -236,6 +241,16 @@ def test_skips_a_code_reassigned_in_the_helper(tmp_path: Path) -> None:
         "def _fail(code: str):\n    code = code.upper()\n    emit(code)\n\n_fail('not_found')\n_fail('too_large')\n"
     )
     assert _check(tmp_path, source) == []
+
+
+@pytest.mark.parametrize("change", ["", "    code = prefix + code\n"])
+def test_reports_a_forwarded_code_only_where_it_enters(tmp_path: Path, change: str) -> None:
+    source = (
+        "def _emit(reason: str):\n    emit(reason)\n\n"
+        f"def _fail(code: str):\n{change}    _emit(code)\n\n_fail('not_found')\n_fail('too_large')\n"
+    )
+    messages = _check(tmp_path, source)
+    assert ["`code` to `_fail`" in message for message in messages] == ([] if change else [True])
 
 
 def test_does_not_forward_locale_codes(tmp_path: Path) -> None:

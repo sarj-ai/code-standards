@@ -547,7 +547,10 @@ class Status(StrEnum):
     OPEN = "open"
     HELD = "held"
 
-_LABELS: dict[Status, str] = {Status.HELD: "On hold"}
+class Badge(StrEnum):
+    AMBER = "amber"
+
+_LABELS: dict[Status, str] = {Status.HELD: Badge.AMBER}
 
 def label(status: Status) -> str:
     return _LABELS.get(status, status)
