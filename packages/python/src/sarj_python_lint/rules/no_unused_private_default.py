@@ -16,8 +16,9 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._closed_helpers import call_matches, closed_references, direct_call, returns_construction
+from sarj_python_lint.rules._closed_helpers import closed_references, returns_construction
 from sarj_python_lint.rules._closed_methods import closed_method_calls, is_method, takes_receiver
+from sarj_python_lint.rules._helper_calls import HelperCall, helper_call
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._private_default_edits import (
     Function,
@@ -89,6 +90,7 @@ def last_reminder(name: str) -> str:
 class _UnusedDefaults:
     always_passed: tuple[UnusedDefault, ...]
     never_passed: tuple[UnusedDefault, ...]
+    is_forwarded: bool
 
 
 @final
@@ -116,7 +118,8 @@ class NoUnusedPrivateDefault(ProjectRule):
             (
                 "Checks undecorated module-level functions and methods, static and class methods included, whose name "
                 "starts with one underscore and that take no `*args` or `**kwargs`. Every use of the name in the file "
-                "must be a direct call without unpacking."
+                "must be a call without unpacking, made directly or through a `functools.partial` or "
+                "`asyncio.to_thread` that the module imports."
             ),
             (
                 "Silent when a Python file of the project imports the name, reads it as an attribute or names it in a "
@@ -141,7 +144,8 @@ class NoUnusedPrivateDefault(ProjectRule):
                 "literal, a constant named in capitals, or a tuple, `timedelta` or `Decimal` of those. A function "
                 "such as `asyncio.sleep` is a dependency that a test may replace, a list, dictionary or set may hold "
                 "state between calls, and SARJ485 asks for a parameter that sets how long a loop sleeps, so none of "
-                "these is reported. There is no automatic edit."
+                "these is reported. A `partial` may get the argument later, so one use of it keeps this report silent. "
+                "There is no automatic edit."
             ),
             (
                 "In tests, the rule reports a parameter that no call passes only on a private module helper that "
@@ -152,8 +156,8 @@ class NoUnusedPrivateDefault(ProjectRule):
             (
                 "`--fix` searches every file that Git tracks or would add for the name, and applies the edit when no other "
                 "file reaches the function and the defaults are literals of annotated parameters. It leaves the edit "
-                "to you when a comment or docstring of the function explains the parameter, a default names something, "
-                "`None` is missing from the annotation, or the file has accepted type errors or a file-wide `noqa`."
+                "to you when a use goes through `partial` or `to_thread`, a comment or docstring of the function "
+                "explains the parameter, a default names something, `None` is missing from the annotation, or the file has accepted type errors or a file-wide `noqa`."
             ),
             (
                 "`--fix` also leaves the edit to you outside a Git repository, in nested repositories, next to submodules, "
@@ -283,7 +287,9 @@ class NoUnusedPrivateDefault(ProjectRule):
                     f"default{'s' if len(options) > 1 else ''}, so that the type checker reports a call that forgets it"
                 ),
                 severity=Severity.WARNING,
-                fixes=build_fix(function, options, context, proven=self.project_indexes is None),
+                fixes=build_fix(
+                    function, options, context, proven=self.project_indexes is None and not unused.is_forwarded
+                ),
             )
         if options := unused.never_passed:
             yield Diagnostic(
@@ -324,13 +330,10 @@ def _unused_defaults(function: Function, context: PythonFileContext) -> _UnusedD
     ]
     if not function.name.startswith("_") or not (optional or keyword_only):
         return None
-    calls = (
-        _names_passed(closed_method_calls(function, context), positional[takes_receiver(function) :])
-        if method
-        else _names_passed_by_each_call(function, positional, context)
-    )
-    if not calls:
+    helper_calls = closed_method_calls(function, context) if method else _calls(function, context)
+    if not helper_calls:
         return None
+    calls = _names_passed(helper_calls, positional[takes_receiver(function) :] if method else positional)
     by_every_call = calls[0].intersection(*calls)
     settled = by_every_call - _sharing_a_constant_in_use((*optional, *keyword_only), by_every_call)
     unused = _UnusedDefaults(
@@ -338,7 +341,12 @@ def _unused_defaults(function: Function, context: PythonFileContext) -> _UnusedD
             *takewhile(lambda option: option.parameter.arg in settled, optional),
             *(option for option in keyword_only if option.parameter.arg in settled),
         ),
-        never_passed=_never_passed(function, (*optional, *keyword_only), calls, context),
+        never_passed=(
+            _never_passed(function, (*optional, *keyword_only), calls, context)
+            if all(call.is_complete for call in helper_calls)
+            else ()
+        ),
+        is_forwarded=not all(call.is_direct for call in helper_calls),
     )
     return (
         unused
@@ -395,26 +403,23 @@ def _sharing_a_constant_in_use(options: Sequence[UnusedDefault], by_every_call: 
     return frozenset(option.parameter.arg for option in options if ast.dump(option.default) in in_use)
 
 
-def _names_passed_by_each_call(
-    function: Function, positional: Sequence[ast.arg], context: PythonFileContext
-) -> list[frozenset[str]]:
-    calls: list[ast.Call] = []
+def _calls(function: Function, context: PythonFileContext) -> list[HelperCall]:
+    calls: list[HelperCall] = []
     for reference in context.nodes(ast.Name):
         if reference.id != function.name:
             continue
-        call = direct_call(reference, context)
-        if call is None or not call_matches(function, call):
+        if (call := helper_call(reference, function, context)) is None:
             return []
         calls.append(call)
-    return _names_passed(calls, positional)
+    return calls
 
 
-def _names_passed(calls: Sequence[ast.Call], positional: Sequence[ast.arg]) -> list[frozenset[str]]:
+def _names_passed(calls: Sequence[HelperCall], positional: Sequence[ast.arg]) -> list[frozenset[str]]:
     return [
         frozenset(
             (
-                *(parameter.arg for parameter in positional[: len(call.args)]),
-                *(keyword.arg for keyword in call.keywords if keyword.arg is not None),
+                *(parameter.arg for parameter in positional[: len(call.arguments.args)]),
+                *(keyword.arg for keyword in call.arguments.keywords if keyword.arg is not None),
             )
         )
         for call in calls
