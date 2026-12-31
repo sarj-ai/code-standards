@@ -68,6 +68,7 @@ from sarj_iac_lint.rules.require_cloud_run_job_retries import RequireCloudRunJob
 from sarj_iac_lint.rules.require_cloud_run_service_settings import RequireCloudRunServiceSettings
 from sarj_iac_lint.rules.require_cloud_sql_encrypted_connections import RequireCloudSqlEncryptedConnections
 from sarj_iac_lint.rules.require_computed_pod_template_annotations import RequireComputedPodTemplateAnnotations
+from sarj_iac_lint.rules.require_config_checksum import RequireConfigChecksum
 from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProtection
 from sarj_iac_lint.rules.require_explicit_service_account_token_mount import RequireExplicitServiceAccountTokenMount
 from sarj_iac_lint.rules.require_helm_chart_version import RequireHelmChartVersion
@@ -100,6 +101,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        RequireConfigChecksum.id: RequireConfigChecksum,
         RequireCloudRunJobRetries.id: RequireCloudRunJobRetries,
         RequireArtifactRegistryCleanupMode.id: RequireArtifactRegistryCleanupMode,
         RequirePubsubSubscriptionExpirationPolicy.id: RequirePubsubSubscriptionExpirationPolicy,

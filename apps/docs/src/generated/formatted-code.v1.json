@@ -4100,6 +4100,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-config-checksum": {
+      "sourceSha256": "9d39e0e166163a27a4c116398e5561be674d6263b101e620ae02934d558d3e22",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_config_map_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  data = { \"proxy.conf\" = file(\"proxy.conf\") }\n}\n\nresource \"kubernetes_deployment_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  spec {\n    template {\n      metadata {\n        labels = { app = \"proxy\" }\n      }\n      spec {\n        volume {\n          name = \"config\"\n          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "config-edit-keeps-old-pods",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Nothing in the Pod template changes with the ConfigMap"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_config_map_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  data = { \"proxy.conf\" = file(\"proxy.conf\") }\n}\n\nresource \"kubernetes_deployment_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  spec {\n    template {\n      metadata {\n        labels = { app = \"proxy\" }\n        annotations = {\n          \"checksum/proxy\" = sha256(jsonencode(kubernetes_config_map_v1.proxy.data))\n        }\n      }\n      spec {\n        volume {\n          name = \"config\"\n          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "config-edit-restarts-pods",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The Pod template holds a hash of the ConfigMap"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-deletion-protection": {
       "sourceSha256": "3c929bf750327e932008f55feb1d46b5bc61e4f58e00509e8dc9b53269ff9f43",
       "examples": [
@@ -14438,6 +14474,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-split-sql-writes": {
+      "sourceSha256": "83adfc50fd478a6ed900497b935737d9a9bb3e4464833fa2aa2e13801f719a1e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/address-store.ts",
+              "source": "export async function replaceAddress(\n  db: D1Database,\n  userId: string,\n  city: string,\n): Promise<void> {\n  await db.batch([\n    db.prepare(\"DELETE FROM addresses WHERE user_id = ?\").bind(userId),\n    db\n      .prepare(\"INSERT INTO addresses (user_id, city) VALUES (?, ?)\")\n      .bind(userId, city),\n  ]);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/address-store.ts",
+          "id": "one-batch",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Send both writes in one batch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/address-store.ts",
+              "source": "export async function replaceAddress(\n  db: D1Database,\n  userId: string,\n  city: string,\n): Promise<void> {\n  await db.prepare(\"DELETE FROM addresses WHERE user_id = ?\").bind(userId).run();\n  await db\n    .prepare(\"INSERT INTO addresses (user_id, city) VALUES (?, ?)\")\n    .bind(userId, city)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/address-store.ts",
+          "id": "separate-commits",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not commit half of a change"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/close-account.ts",
+              "source": "import { sql } from \"./database.js\";\n\nexport async function closeAccount(id: string): Promise<void> {\n  await sql.begin(async (tx) => {\n    await tx`DELETE FROM sessions WHERE account_id = ${id}`;\n    await tx`UPDATE accounts SET closed = true WHERE id = ${id}`;\n  });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/close-account.ts",
+          "id": "tagged-transaction",
+          "outcome": "accept",
+          "scenarioId": "sql-tag",
+          "title": "Run tagged writes in one transaction"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/close-account.ts",
+              "source": "import { sql } from \"./database.js\";\n\nexport async function closeAccount(id: string): Promise<void> {\n  await sql`DELETE FROM sessions WHERE account_id = ${id}`;\n  await sql`UPDATE accounts SET closed = true WHERE id = ${id}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/close-account.ts",
+          "id": "tagged-writes",
+          "outcome": "reject",
+          "scenarioId": "sql-tag",
+          "title": "Do not await related tagged writes one by one"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-spy-outliving-test": {
       "sourceSha256": "7787bf6c33b636aba6c7caba26037293b137fae33511935c5cfb26ca36e7dbba",
       "examples": [
@@ -21445,7 +21547,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-fetch-timeout": {
-      "sourceSha256": "1904365719767e918f074044cf35202654488e409d2d929ac65159de9df8323a",
+      "sourceSha256": "3aac37a68c8178357bea30475076fc7ebae3105887eb5a39604355f36eabcf97",
       "examples": [
         {
           "expectedCount": 0,
@@ -21461,6 +21563,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Bound the request"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "const response = await fetch(url, { signal: AbortSignal.timeout(5000) });\nconst items = await response.json();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "deadline-with-body",
+          "outcome": "accept",
+          "scenarioId": "cleared-deadline",
+          "title": "Cover the body with the deadline"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "const controller = new AbortController();\nconst timer = setTimeout(() => controller.abort(), 5000);\nconst response = await fetch(url, { signal: controller.signal });\nclearTimeout(timer);\nconst items = await response.json();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "deadline-without-body",
+          "outcome": "reject",
+          "scenarioId": "cleared-deadline",
+          "title": "Keep the deadline until the body is read"
         },
         {
           "expectedCount": 1,
@@ -29806,6 +29938,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-guessed-event-loop-turns": {
+      "sourceSha256": "10658b6d97b1ec005ec5aed1fffaa456d86fffe52993d9ecb4b2d891a078011e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_mailer.py",
+              "source": "import asyncio\n\n\nasync def test_cancelling_an_order_sends_a_message(mailer):\n    mailer.cancel_order(\"A-1\")\n    async with asyncio.timeout(5):\n        await mailer.message_sent.wait()\n    assert mailer.sent == [\"A-1\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_mailer.py",
+          "id": "awaited-event",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The test awaits the event that shows the message was sent"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_mailer.py",
+              "source": "import asyncio\n\n\nasync def test_cancelling_an_order_sends_a_message(mailer):\n    mailer.cancel_order(\"A-1\")\n    for _ in range(5):\n        await asyncio.sleep(0)\n    assert mailer.sent == [\"A-1\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_mailer.py",
+          "id": "counted-turns",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The test guesses that five turns are enough"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-hand-run-coroutine-test": {
       "sourceSha256": "5f4b26f5f41a948d42cafe62ee6a984e46feef404b11337e97c995d39ae1077f",
       "examples": [
@@ -36326,6 +36494,72 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Unique constraint selected from structured diagnostics"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unknown-error-text-in-log": {
+      "sourceSha256": "05b0e613226cd4f1c40b51b23d678769e68d752a2540f6c1de9b3adff0dd6fc8",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "rooms/closing.py",
+              "source": "from loguru import logger\n\n\nasync def close_room(rooms, room_id: str) -> None:\n    try:\n        await rooms.delete(room_id)\n    except Exception as error:\n        logger.warning(\"Could not close the room\", room_id=room_id, error=str(error))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rooms/closing.py",
+          "id": "logs-any-error-text",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The text of any failure reaches the log"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "rooms/closing.py",
+              "source": "from loguru import logger\n\n\nasync def close_room(rooms, room_id: str) -> None:\n    try:\n        await rooms.delete(room_id)\n    except Exception as error:\n        logger.warning(\n            \"Could not close the room\", room_id=room_id, error_type=type(error).__name__\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rooms/closing.py",
+          "id": "logs-any-error-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The log keeps the type of the failure"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "notes/saving.py",
+              "source": "import asyncio\n\nfrom loguru import logger\n\n\ndef report(task: asyncio.Task[None]) -> None:\n    if not task.cancelled() and (error := task.exception()) is not None:\n        logger.error(f\"Saving the note failed: {error}\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "notes/saving.py",
+          "id": "logs-task-error-text",
+          "outcome": "reject",
+          "scenarioId": "task-callback",
+          "title": "A task callback logs the text of the failure"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "notes/saving.py",
+              "source": "import asyncio\n\nfrom loguru import logger\n\n\ndef report(task: asyncio.Task[None]) -> None:\n    if not task.cancelled() and (error := task.exception()) is not None:\n        logger.error(f\"Saving the note failed: {type(error).__name__}\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "notes/saving.py",
+          "id": "logs-task-error-type",
+          "outcome": "accept",
+          "scenarioId": "task-callback",
+          "title": "A task callback logs the type of the failure"
         }
       ],
       "optionsSchemaSource": null

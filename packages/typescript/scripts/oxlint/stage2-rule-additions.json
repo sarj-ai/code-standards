@@ -1035,6 +1035,9 @@
     "@sarj/no-redundant-mock-clear-hook": {
       "level": "error"
     },
+    "@sarj/no-split-sql-writes": {
+      "level": "warn"
+    },
     "@sarj/no-spy-outliving-test": {
       "level": "warn"
     },

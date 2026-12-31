@@ -41,11 +41,16 @@ def unread_results(context: PythonFileContext, is_explained: Callable[[ast.Expr]
         for statement in context.nodes(ast.Expr)
         if isinstance(call := _awaited(statement.value), ast.Call)
     }
-    candidates = _candidates(context, frozenset(map(unqualified_name, dropped)))
+    names = frozenset(map(unqualified_name, dropped))
+    candidates = [
+        function
+        for function in private_functions(context)
+        if function.name in names and _returns_a_value(function, context)
+    ]
     if not candidates or dynamic_namespace(context):
         return []
-    references = _references(context, frozenset(function.name for function in candidates))
-    return _without_other_uses(
+    references = references_to(context, frozenset(function.name for function in candidates))
+    return without_other_uses(
         [
             function
             for function in candidates
@@ -60,16 +65,10 @@ def _awaited(value: ast.expr) -> ast.expr:
     return value.value if isinstance(value, ast.Await) else value
 
 
-def _candidates(context: PythonFileContext, names: frozenset[str]) -> list[Function]:
-    functions = [
-        function for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef) if function.name in names
-    ]
+def private_functions(context: PythonFileContext) -> list[Function]:
+    functions = context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
     definitions = Counter(function.name for function in functions)
-    return [
-        function
-        for function in functions
-        if definitions[function.name] == 1 and _is_private(function, context) and _returns_a_value(function, context)
-    ]
+    return [function for function in functions if definitions[function.name] == 1 and _is_private(function, context)]
 
 
 def _is_private(function: Function, context: PythonFileContext) -> bool:
@@ -112,7 +111,7 @@ def _returns_a_value(function: Function, context: PythonFileContext) -> bool:
     )
 
 
-def _references(context: PythonFileContext, names: frozenset[str]) -> Mapping[str, Sequence[ast.expr]]:
+def references_to(context: PythonFileContext, names: frozenset[str]) -> Mapping[str, Sequence[ast.expr]]:
     references: defaultdict[str, list[ast.expr]] = defaultdict(list)
     for node in context.nodes(ast.Name, ast.Attribute):
         if (name := unqualified_name(node)) in names:
@@ -128,24 +127,32 @@ def _drops_every_result(
 ) -> bool:
     inside = range(function.lineno, (function.end_lineno or function.lineno) + 1)
     return any(reference.lineno not in inside for reference in references) and all(
-        reference in dropped and _is_dropped_call(reference, dropped[reference], function, context)
-        for reference in references
+        reference in dropped and call_result(reference, function, context) is not None for reference in references
     )
 
 
-def _is_dropped_call(reference: ast.expr, statement: ast.Expr, function: Function, context: PythonFileContext) -> bool:
-    if isinstance(statement.value, ast.Await) != isinstance(function, ast.AsyncFunctionDef):
-        return False
+def call_result(reference: ast.expr, function: Function, context: PythonFileContext) -> ast.expr | None:
+    call = context.parents.get(reference)
+    if not isinstance(call, ast.Call) or call.func is not reference:
+        return None
+    parent = context.parents.get(call)
+    awaited = parent if isinstance(parent, ast.Await) else None
+    if (awaited is not None) != isinstance(function, ast.AsyncFunctionDef):
+        return None
     owner = context.parents.get(function)
     if isinstance(owner, ast.ClassDef):
-        return (
+        is_direct = (
             self_field(reference) == function.name
             and enclosing_scope(context.parents, reference, (ast.ClassDef,)) is owner
         )
-    return isinstance(reference, ast.Name) and context.resource_provenance.binding(reference.id, reference) is function
+    else:
+        is_direct = (
+            isinstance(reference, ast.Name) and context.resource_provenance.binding(reference.id, reference) is function
+        )
+    return (awaited or call) if is_direct else None
 
 
-def _without_other_uses(functions: Sequence[Function], context: PythonFileContext) -> list[Function]:
+def without_other_uses(functions: Sequence[Function], context: PythonFileContext) -> list[Function]:
     if context.tree is None:
         return []
     module = _Module(context.path, context.tree)

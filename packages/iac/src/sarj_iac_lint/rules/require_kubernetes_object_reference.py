@@ -3,7 +3,15 @@ from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
-from sarj_iac_lint._hcl import blocks, literal_string, nested_attributes, object_members, template_expressions, tokens
+from sarj_iac_lint._hcl import (
+    blocks,
+    group_at,
+    literal_string,
+    nested_attributes,
+    object_members,
+    template_expressions,
+    tokens,
+)
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -451,9 +459,9 @@ def _manifest_references(attribute: Attribute) -> Iterator[_Reference]:
         elif (default := _GATEWAY_DEFAULT_KINDS.get(key)) is not None:
             if key == "parentRefs" and _name(_members(parts).get("kind", ())) in {None, *_ISSUERS}:
                 continue
-            yield from _gateway_references(key, default, _group(parts, index + 2), attribute)
+            yield from _gateway_references(key, default, group_at(parts, index + 2), attribute)
         elif key in _MANIFEST_REFERENCES or key in _KIND_REFERENCES:
-            yield from _object_reference(key, _members(_group(parts, index + 2)), attribute)
+            yield from _object_reference(key, _members(group_at(parts, index + 2)), attribute)
 
 
 def _object_reference(key: str, members: Mapping[str, tuple[str, ...]], attribute: Attribute) -> Iterator[_Reference]:
@@ -465,7 +473,7 @@ def _object_reference(key: str, members: Mapping[str, tuple[str, ...]], attribut
 
 def _gateway_references(key: str, default: str, value: tuple[str, ...], attribute: Attribute) -> Iterator[_Reference]:
     for start in _object_starts(value):
-        members = _members(_group(value, start))
+        members = _members(group_at(value, start))
         kind = _name(members["kind"]) if "kind" in members else default
         name = _name(members.get("name", ()))
         foreign = not _in_expected_group(kind, members)
@@ -497,12 +505,3 @@ def _object_starts(value: tuple[str, ...]) -> tuple[int, ...]:
 
 def _referenced_name(members: Mapping[str, tuple[str, ...]], fields: Sequence[str]) -> str | None:
     return next((_name(members[field]) for field in fields if field in members), None)
-
-
-def _group(parts: tuple[str, ...], start: int) -> tuple[str, ...]:
-    depth = 0
-    for end in range(start, len(parts)):
-        depth += (parts[end] in _OPEN) - (parts[end] in _CLOSE)
-        if depth <= 0:
-            return parts[start : end + 1]
-    return ()

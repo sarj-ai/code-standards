@@ -535,6 +535,14 @@
       "outcome": "Promoted to error after the published warning release; both readers agreed on every finding in each consumer with findings."
     },
     {
+      "task": "rule-audit/iac/require-config-checksum",
+      "family": "iac",
+      "ruleId": "require-config-checksum",
+      "state": "pending",
+      "evidence": "Five past fixes for Pods that kept old configuration were replayed. SARJ293 reports the three whose workload and ConfigMap are typed resources of one module, and nothing for the fixed object afterwards. The other two read the object from YAML outside Terraform. Weekly snapshots and the fix commits also gave one false positive: a dashboard server that rereads its mounted directory, whose checksum had been removed on purpose. The current sources of two consumers give one finding, confirmed by reading it. Removing all nine checksum annotations from a copy gives eight findings; the ninth belongs to a jsonencode() manifest, which is out of scope. An independent review found valid triggers that an earlier draft reported, such as a hash of a parent object or of the same file; they are now regression tests.",
+      "outcome": "Introduce SARJ293 at WARNING without autofix. A program that rereads its mounted file is a known false positive and needs a suppression. ExternalSecrets, YAML manifests and Helm values stay out of scope."
+    },
+    {
       "task": "rule-audit/iac/require-deletion-protection",
       "family": "iac",
       "ruleId": "require-deletion-protection",
@@ -1769,6 +1777,14 @@
       "outcome": "Promoted SARJ739 (no-guarded-flag-pair) from warning to error."
     },
     {
+      "task": "rule-audit/python/no-guessed-event-loop-turns",
+      "family": "python",
+      "ruleId": "no-guessed-event-loop-turns",
+      "state": "pending",
+      "evidence": "Run across three consumer repositories, this repository and a sample of open source applications: 93 findings in two consumers, none here and 1 in the sample. A random 32 of the consumer findings, every pair of adjacent yields and the one in the sample were read; all are guessed waits. Loops that send data, sample, cancel again or check a condition, and counts from parametrize or Hypothesis stay silent, and those near misses are tests.",
+      "outcome": "Introduce at WARNING without autofix, because only the author knows which event ends the wait. A count passed as an argument and a one-turn helper called several times remain open."
+    },
+    {
       "task": "rule-audit/python/no-hand-run-coroutine-test",
       "family": "python",
       "ruleId": "no-hand-run-coroutine-test",
@@ -2768,6 +2784,14 @@
       "state": "complete",
       "evidence": "Three independent reviews kept the established name and found no upstream Ruff or Pylint owner. They reviewed 2,928 to 7,099 local files and found exactly three true-positive psycopg handlers in one maintained consumer, while 462 to 695 popular-package files produced zero findings. Reviewers reproduced false positives from mixed exception tuples, nested or rebound handler variables, shadowed imports and builtins, reversed membership, sanitization-only uses, and branch-ambiguous aliases. Fifty-five focused cases pass after repair.",
       "outcome": "Kept SARJ404 and no-unique-violation-message-match at error severity; limited it to import-proven psycopg, psycopg2, and asyncpg unique-violation types; required every exception-tuple member to qualify; recognized rendered message transformations, equality, prefix/suffix, import-proven regular expressions, and straight-line aliases; rejected rebinding, shadowing, branch ambiguity, reversed containment, generic IntegrityError wrappers, and non-translating message uses; and rewrote UI examples and remediation around driver-specific structured constraint fields."
+    },
+    {
+      "task": "rule-audit/python/no-unknown-error-text-in-log",
+      "family": "python",
+      "ruleId": "no-unknown-error-text-in-log",
+      "state": "pending",
+      "evidence": "Run on one consumer repository before and after 21 past fixes for exception or provider text in logs: 6 reported before the fix and not after it. On its current code 22 findings in 5,127 Python files, all read, 1 wrong: a helper with a parameter annotated Exception, whose only caller passes errors of local setup. A first version also reported handlers around local code only, so a handler now counts only when its try body waits for other work. An independent review ran 245 small programs in two rounds; the main forms it found that hid a leak or ignored a correct check are now handled and tested, or listed as limitations. No crash on 24,300 files of installed packages and the standard library.",
+      "outcome": "Introduce at WARNING without autofix, because the author chooses which fields replace the text. The 15 missed fixes named their own exception classes, matched the text out of a result object, raised it again or lived in a library's log line."
     },
     {
       "task": "rule-audit/python/no-unknown-pydantic-validator-field",
@@ -6214,6 +6238,14 @@
       "state": "complete",
       "evidence": "Internal consumer repository calibration (2026-12-19): deterministic Tailwind space-x-*/space-y-* margin utilities (all inspected findings are true positives convertible to flex/grid gap) and 0 findings in code-standards dogfood. Unit tests and executable documentation examples pass with zero inspected false positives.",
       "outcome": "Promoted no-space-between-utilities from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-split-sql-writes",
+      "family": "typescript",
+      "ruleId": "no-split-sql-writes",
+      "state": "pending",
+      "evidence": "62 findings (51 distinct) in 31 of 146 demo applications and none in three product repositories, 25,935 files in all. Every finding was read by one reviewer and 30 random ones by a second. All are writes that commit one by one; the weakest are independent deletes in reset endpoints, where a batch only saves round trips. Harmless pairs found on the way are silent and are tests: pruning old rows beside another write, an idempotent insert before an update of the same table, repeatable init code, and handles that may already hold a transaction.",
+      "outcome": "Introduce at WARNING without a fixer, because the driver decides how statements are grouped. A transaction passed as an option, opened by a decorator or managed by other methods of the class would be a false positive; none was seen. Writes split over a branch, a loop or Promise.all remain known false negatives. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/typescript/no-spy-outliving-test",
