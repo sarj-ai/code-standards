@@ -183,6 +183,11 @@ class Alias(NamedTuple):
     value: ast.expr
 
 
+class _ImportSource(NamedTuple):
+    module: str
+    name: str
+
+
 class _Name(NamedTuple):
     context: PythonFileContext
     nodes: Sequence[ast.AST]
@@ -349,6 +354,37 @@ class DeclaredTypes:
                 | ast.AnnAssign(annotation=ast.Subscript(value=ast.Name(id="Final"), slice=ast.Name(id=name)))
             ):
                 return name
+            case _:
+                return None
+
+    def is_built_by_imported_type(self, node: ast.Name | ast.Call, name: str) -> bool:
+        if self._context.tree is None or self._context.rebinds_names:
+            return False
+        match node:
+            case ast.Call():
+                built = Alias(self._context, node)
+            case _:
+                built = self.alias_value(node, self._context)
+        match built:
+            case Alias(context=owner, value=ast.Call(func=ast.Name() as callee)) if not owner.rebinds_names:
+                made = self._import_source(callee.id, callee, owner)
+            case _:
+                return False
+        return (
+            made is not None
+            and made == self._import_source(name, self._context.tree, self._context)
+            and (_names_a_type(callee.id, owner) or _names_a_type(name, self._context))
+        )
+
+    def _import_source(self, name: str, at: ast.AST, context: PythonFileContext) -> _ImportSource | None:
+        match self._settled_name(name, at, context):
+            case _Name(context=owner, nodes=[ast.alias() as alias]):
+                pass
+            case _:
+                return None
+        match owner.parents.get(alias):
+            case ast.ImportFrom(module=str() as module, level=0):
+                return _ImportSource(module, alias.name)
             case _:
                 return None
 
@@ -964,6 +1000,27 @@ def _returns_itself(node: ast.ClassDef, names: frozenset[str], context: PythonFi
 
 def _is_descriptor(site: ClassSite) -> bool:
     return "__get__" in site.context.binding_inventory.bindings.get(site.node, {})
+
+
+def _names_a_type(name: str, context: PythonFileContext) -> bool:
+    return any(
+        name in _bare_type_names(annotation)
+        for node in context.nodes(ast.arg, ast.AnnAssign, ast.FunctionDef, ast.AsyncFunctionDef)
+        if (annotation := node.returns if isinstance(node, _FUNCTIONS) else node.annotation) is not None
+    )
+
+
+def _bare_type_names(annotation: ast.expr) -> set[str]:
+    match annotation:
+        case ast.Name(id=name):
+            return {name}
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _bare_type_names(left) | _bare_type_names(right)
+        case ast.Subscript(value=ast.Name(id=head), slice=inner) if head not in _WRAPPERS | {_LITERAL}:
+            parts = inner.elts if isinstance(inner, ast.Tuple) else [inner]
+            return {name for part in parts for name in _bare_type_names(part)}
+        case _:
+            return set()
 
 
 def _is_enum_member(site: ClassSite, name: str) -> bool:

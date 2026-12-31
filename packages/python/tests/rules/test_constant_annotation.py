@@ -1,8 +1,13 @@
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from sarj_python_lint.autofix import fix_source
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 _PATH = Path("app/pricing.py")
@@ -116,6 +121,7 @@ def test_type_checking_import_is_enough_when_annotations_are_lazy() -> None:
 _ENUM = (
     "from collections.abc import Mapping\nfrom enum import Enum\nimport typing\nfrom typing import Final\n\n\n"
     "class Kind(Enum):\n    ONE = 1\n    TWO = 2\n    ODD = nonmember(3)\n    RUN = lambda: 1\n    OWN = auto()\n    AGE: int = 5\n\n    @property\n    def label(self): ...\n\n\n"
+    "class Side(Enum):\n    LEFT = 1\n    RIGHT = 2\n\n\n"
     "class Config:\n    kind: Kind = Kind.ONE\n\n\nCONFIG = Config()\n"
 )
 
@@ -123,13 +129,18 @@ _ENUM = (
 @pytest.mark.parametrize(
     ("literal", "mapping"),
     [
-        ("{Kind.ONE: 'x', Kind.TWO: None}", "Kind, str | None"),
+        ("{Side.LEFT: 'x', Side.RIGHT: None}", "Side, str | None"),
+        ("{Side.LEFT: 'x'}", None),
         ("{'a': ('x', 1), 'b': ('y', 2)}", None),
         ("{'a': ('x', 'y'), 'b': ('z', 'w')}", None),
-        ("{'a': ('x',), 'b': ('y',)}", None),
+        ("{'a': ('x',), 'b': ('y',)}", "str, tuple[str, ...]"),
+        ("{'a': ('x',), 'b': ()}", "str, tuple[str, ...]"),
+        ("{'a': ()}", None),
+        ("{'a': (), 'b': 1}", None),
         ("{'a': -True}", None),
         ("{'a': f'{x}'}", "str, str"),
-        ("{'a': ('x',), 'b': ('y', 'z')}", None),
+        ("{'a': ('x',), 'b': ('y', 'z')}", "str, tuple[str, ...]"),
+        ("{'a': [('x', 'y')], 'b': [('z',)]}", None),
         ("{('a', 1): f'{x}'}", None),
         ("{'a': {'x': 0.5}, 'b': {'y': 1.5}}", "str, dict[str, float]"),
         ("{'a': ['x'], 'b': ['y', None]}", None),
@@ -137,6 +148,8 @@ _ENUM = (
         ("{'a': None}", None),
         ("{'a': 1, 'b': 2.0}", None),
         ("{'a': ('x',), 'b': (1, 2)}", None),
+        ("{'a': ('x',), 'b': None}", "str, tuple[str, ...] | None"),
+        ("{'a': ('x', *rows), 'b': ('y',)}", None),
         ("{'a': (*rows,)}", None),
         ("{'a': []}", None),
         ("{Kind.label: 'x'}", None),
@@ -210,3 +223,124 @@ def test_enum_auto_values_are_members() -> None:
         "class Kind(Enum):\n    ONE = auto()\n\n\n_RATES = {Kind.ONE: 1}\n"
     )
     assert _fixed(source, _CONSTANT) == source.replace("_RATES =", "_RATES: Final[Mapping[Kind, int]] =")
+
+
+def _project(root: Path, files: Mapping[str, str], *, python: str = ">=3.14") -> Path:
+    (root / "pyproject.toml").write_text(f"[project]\nname = 'shop'\nversion = '1'\nrequires-python = '{python}'\n")
+    for name, text in files.items():
+        path = root / "shop" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+    return root / "shop/table.py"
+
+
+_CATALOG = (
+    "from enum import StrEnum\nfrom typing import Final\n\nfrom vendor import Language\n\n\n"
+    "class Tier(StrEnum):\n    LOW = 'low'\n    HIGH = 'high'\n\n\n"
+    "AR: Final = Language('ar')\nEN: Final = Language('en')\n"
+)
+_USES_TYPE = "\n\ndef shown(language: Language) -> str:\n    return _RATES[language]\n"
+
+
+@pytest.mark.parametrize(
+    ("catalog", "table", "items"),
+    [
+        pytest.param(
+            _CATALOG,
+            "from shop.catalog import Tier\n\n\n_RATES: Final = {Tier.LOW: 'Low tier', Tier.HIGH: 'High tier'}\n",
+            "Tier, str",
+            id="enum-of-another-module",
+        ),
+        pytest.param(
+            _CATALOG,
+            "from shop.catalog import Tier\n\n\n_RATES: Final = {Tier.LOW: 'x'}\n",
+            None,
+            id="table-without-every-member",
+        ),
+        pytest.param(
+            _CATALOG.replace("(StrEnum)", ""),
+            "from shop.catalog import Tier\n\n\n_RATES: Final = {Tier.LOW: 'Low tier', Tier.HIGH: 'High tier'}\n",
+            None,
+            id="plain-class-of-another-module",
+        ),
+        pytest.param(
+            _CATALOG,
+            f"from shop.catalog import AR\nfrom vendor import Language\n\n\n_RATES: Final = {{AR: 'x'}}\n{_USES_TYPE}",
+            "Language, str",
+            id="installed-type",
+        ),
+        pytest.param(
+            f"{_CATALOG}\n\ndef named(language: Language | None) -> None: ...\n",
+            "from shop.catalog import AR\nfrom vendor import Language\n\n\n_RATES: Final = {AR: 'x'}\nLANGUAGE = Language\n",
+            "Language, str",
+            id="installed-type-annotated-beside-the-constant",
+        ),
+        pytest.param(
+            _CATALOG,
+            "from shop.catalog import AR\nfrom vendor import Language\n\n\n_RATES: Final = {AR: 'x'}\nLANGUAGE = Language\n",
+            None,
+            id="installed-name-that-may-be-a-function",
+        ),
+        pytest.param(
+            _CATALOG,
+            f"from other import Language\nfrom shop.catalog import AR\n\n\n_RATES: Final = {{AR: 'x'}}\n{_USES_TYPE}",
+            None,
+            id="another-type-of-the-same-name",
+        ),
+        pytest.param(
+            _CATALOG,
+            f"from shop.catalog import AR\n\n\n_RATES: Final = {{AR: 'x'}}\n{_USES_TYPE}",
+            None,
+            id="type-that-is-not-imported",
+        ),
+        pytest.param(
+            _CATALOG,
+            f"from shop.catalog import AR\nfrom vendor import Language\n\n\n_RATES: Final = {{AR: 'x'}}\n{_USES_TYPE.replace('Language', 'Language[str]')}",
+            None,
+            id="generic-type",
+        ),
+        pytest.param(
+            _CATALOG,
+            f"from shop.catalog import AR\nfrom vendor import Language\n\n\n_RATES: Final = {{AR: 'x'}}\n{_USES_TYPE.replace(': Language', ': Annotated[str, Language]')}",
+            None,
+            id="name-used-as-metadata",
+        ),
+    ],
+)
+def test_keys_declared_in_another_module(tmp_path: Path, catalog: str, table: str, items: str | None) -> None:
+    source = f"from collections.abc import Mapping\nfrom typing import Final\n\n{table}"
+    path = _project(tmp_path, {"__init__.py": "", "catalog.py": catalog, "table.py": source})
+    expected = source if items is None else source.replace("_RATES: Final =", f"_RATES: Final[Mapping[{items}]] =")
+    assert fix_source(path, source, rule_ids=[_MAPPING]) == expected
+
+
+@pytest.mark.parametrize(("python", "fixes"), [(">=3.14", True), (">=3.13", False)])
+def test_type_checking_mapping_is_enough_from_python_314(tmp_path: Path, python: str, *, fixes: bool) -> None:
+    source = (
+        "from typing import TYPE_CHECKING, ClassVar, Final\n\n\nif TYPE_CHECKING:\n    from collections.abc import Mapping\n\n\n"
+        "_RATES: Final[dict[str, int]] = {'a': 1}\n\n\nclass _Box:\n    _SIZES: ClassVar[dict[str, int]] = {'a': 1}\n"
+    )
+    path = _project(tmp_path, {"table.py": source}, python=python)
+    expected = source.replace("_RATES: Final[dict[", "_RATES: Final[Mapping[") if fixes else source
+    assert fix_source(path, source, rule_ids=[_MAPPING]) == expected
+
+
+@pytest.mark.parametrize(
+    ("statement", "fixes"),
+    [
+        ("object.__setattr__(self, 'day', 1)", True),
+        ("print(vars(self))", True),
+        ("globals()['_RATES'] = {}", False),
+        ("vars()['_RATES'] = {}", False),
+    ],
+)
+@pytest.mark.parametrize("annotation", ["Final", "Final[dict[str, int]]"])
+def test_only_namespace_access_that_can_rebind_a_name_stops_the_fix(
+    statement: str, annotation: str, *, fixes: bool
+) -> None:
+    source = (
+        "from collections.abc import Mapping\nfrom typing import Final\n\n"
+        f"_RATES: {annotation} = {{'a': 1}}\n\n\nclass Trip:\n    def move(self) -> None:\n        {statement}\n"
+    )
+    expected = source.replace(f"_RATES: {annotation} =", "_RATES: Final[Mapping[str, int]] =") if fixes else source
+    assert fix_source(_PATH, source, rule_ids=[_MAPPING]) == expected

@@ -6,8 +6,10 @@ from typing import TYPE_CHECKING, Final, final
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import AutofixPolicy, Fix, TextEdit
 from sarj_python_lint.rules._abc_import_edit import missing_abc_import, missing_typing_import
+from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_types import DeclaredTypes
+from sarj_python_lint.rules._enum_declarations import class_enum_members
 from sarj_python_lint.rules._enum_resolver import ClassResolver, ResolvedClass
 from sarj_python_lint.rules.prefer_literal_mapping_value import fixed_tokens
 
@@ -42,11 +44,10 @@ class ConstantAnnotations:
         self._classes: ClassResolver | None = None
         self._types = DeclaredTypes(context)
         self._opaque: bool = (
-            context.has_wildcard_import or context.dynamic_namespace or has_annotation_introspection(context)
+            context.has_wildcard_import or context.rebinds_names or has_annotation_introspection(context)
         )
         self._lazy: bool = self._tree is not None and (
-            has_future_annotations(self._tree)
-            or context.session.python_target.has_declared_minimum(context.path, _LAZY_ANNOTATIONS)
+            has_future_annotations(self._tree) or has_lazy_annotations(context)
         )
 
     def bare_final(self, statement: ast.Assign | ast.AnnAssign) -> tuple[Fix, ...]:
@@ -185,7 +186,17 @@ class ConstantAnnotations:
         return owner.lineno if isinstance(owner, ast.stmt) else statement.lineno
 
     def _mapping_items(self, value: ast.expr) -> str | None:
-        return self._dict_items(value) if isinstance(value, ast.Dict) and value.keys else None
+        if not isinstance(value, ast.Dict) or not value.keys or self._omits_enum_members(value):
+            return None
+        return self._dict_items(value)
+
+    def _omits_enum_members(self, value: ast.Dict) -> bool:
+        match value.keys:
+            case [ast.Attribute(value=ast.Name() as receiver), *_] as keys if declared := self._class(receiver):
+                covered = {key.attr for key in keys if isinstance(key, ast.Attribute)}
+                return not class_enum_members(declared.node) <= covered
+            case _:
+                return False
 
     def _dict_items(self, value: ast.Dict) -> str | None:
         keys = [key for key in value.keys if key is not None]
@@ -195,9 +206,14 @@ class ConstantAnnotations:
         return f"{key}, {item}" if key is not None and item is not None else None
 
     def _common(self, items: Sequence[ast.expr]) -> str | None:
+        if _is_record_column(items):
+            return None
         present = [item for item in items if not (isinstance(item, ast.Constant) and item.value is None)]
-        types = {self._type(item) for item in present}
+        filled = [item for item in present if not (isinstance(item, ast.Tuple) and not item.elts)]
+        types = {self._type(item) for item in filled}
         shared = types.pop() if len(types) == 1 else None
+        if len(filled) < len(present) and not (shared or "").startswith("tuple["):
+            return None
         return f"{shared} | None" if shared is not None and len(present) < len(items) else shared
 
     def _type(self, node: ast.expr) -> str | None:
@@ -210,6 +226,9 @@ class ConstantAnnotations:
                 return self._builtin_name(type(value).__name__)
             case ast.JoinedStr():
                 return self._builtin_name("str")
+            case ast.Tuple(elts=elements) if self._builtin("tuple"):
+                item = self._common(elements)
+                return f"tuple[{item}, ...]" if item is not None else None
             case ast.List(elts=[_, *_] as elements) if self._builtin("list"):
                 return self._collection("list", self._common(elements))
             case ast.Set(elts=elements) if self._builtin("set"):
@@ -217,16 +236,20 @@ class ConstantAnnotations:
             case ast.Dict(keys=[_, *_]) if self._builtin("dict"):
                 return self._collection("dict", self._dict_items(node))
             case ast.Attribute(value=ast.Name() as receiver, attr=field):
-                return receiver.id if self._enum_member(receiver, field) else None
+                declared = self._class(receiver)
+                return receiver.id if declared is not None and _plain_member(declared, field) else None
             case ast.Name() | ast.Call():
                 return self._class_name(node)
             case _:
                 return None
 
     def _class_name(self, node: ast.Name | ast.Call) -> str | None:
+        if (name := self._types.class_name(node)) is None:
+            return None
         known = self._types.of(node)
-        name = self._types.class_name(node)
-        if known is None or name is None or self._types.named(name) != known:
+        if (known is None and not self._types.is_built_by_imported_type(node, name)) or (
+            known is not None and self._types.named(name) != known
+        ):
             return None
         inventory = self._context.binding_inventory
         sites = [site for names in inventory.bindings.values() for site in names.get(name, ())]
@@ -243,11 +266,14 @@ class ConstantAnnotations:
     def _collection(kind: str, inner: str | None) -> str | None:
         return f"{kind}[{inner}]" if inner is not None else None
 
-    def _enum_member(self, receiver: ast.Name, field: str) -> bool:
+    def _class(self, receiver: ast.Name) -> ResolvedClass | None:
         if self._classes is None:
             self._classes = ClassResolver(self._context)
         declared = self._classes.runtime_reference(receiver, self._classes.local, receiver)
-        return declared is not None and self._classes.is_enum(declared) and _plain_member(declared, field)
+        if declared is None and not self._context.rebinds_names:
+            site = self._types.bare_class(receiver, self._context)
+            declared = None if site is None else ResolvedClass(site.node, AnnotationOrigins(site.context))
+        return declared if declared is not None and self._classes.is_enum(declared) else None
 
     def _builtin_name(self, name: str) -> str | None:
         return name if name in _LITERAL_TYPES and self._builtin(name) else None
@@ -259,6 +285,11 @@ class ConstantAnnotations:
             and context.annotation_imports.builtin_is_unshadowed(name)
             and name not in context.type_parameter_names
         )
+
+
+def _is_record_column(items: Sequence[ast.expr]) -> bool:
+    lengths = {len(item.elts) for item in items if isinstance(item, ast.Tuple)}
+    return len(lengths) == 1 and lengths != {1}
 
 
 def _starts_before(site: ast.stmt | None, line: int) -> bool:
@@ -309,6 +340,10 @@ def _joined_imports(above: str, below: str) -> str:
     body = above.rstrip("\r\n")
     ending = above[len(body) :]
     return f"{body}{ending[: 2 if ending.startswith('\r') else 1]}{below.lstrip('\r\n')}"
+
+
+def has_lazy_annotations(context: PythonFileContext) -> bool:
+    return context.session.python_target.has_declared_minimum(context.path, _LAZY_ANNOTATIONS)
 
 
 def has_annotation_introspection(context: PythonFileContext) -> bool:
