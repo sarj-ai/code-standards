@@ -73,6 +73,7 @@ class _Place(NamedTuple):
     start: tuple[int, int]
     end: tuple[int, int]
     record: _Record
+    is_on_self: bool = False
 
 
 class _Copies(NamedTuple):
@@ -200,7 +201,7 @@ class NoCopiedRecordExpression(ProjectRule):
                 line,
                 column + 1,
                 self.code,
-                _message(place.record, copies.properties.get(place.record)),
+                _message(place, copies.properties.get(place.record)),
                 severity=Severity.WARNING,
             )
             for place in copies.places.get(unit.path, ())
@@ -209,10 +210,16 @@ class NoCopiedRecordExpression(ProjectRule):
         ]
 
 
-def _message(record: _Record, existing: str | None) -> str:
+def _message(place: _Place, existing: str | None) -> str:
+    record = place.record
     owner = record.symbol.name
     if existing is not None:
-        return f"`{owner}.{existing}` already combines {_listed(record.fields)} in this way; read that property."
+        advice = (
+            "read that property"
+            if place.is_on_self or not existing.startswith("_")
+            else "give that property a public name and read it"
+        )
+        return f"`{owner}.{existing}` already combines {_listed(record.fields)} in this way; {advice}."
     return (
         f"Several places combine {_listed(record.fields)} of `{owner}` in this way; "
         f"write it once, as a property of `{owner}`, and read that."
@@ -230,14 +237,16 @@ def _copies(project: ProjectIndexSet) -> _Copies:
     found: dict[_Record, list[_Place]] = defaultdict(list)
     properties: dict[_Record, str] = {}
     for unit, tree in _application_modules(project):
-        for place in _module_places(project, unit, tree):
-            found[place.record].append(place)
+        answering: set[_Function] = set()
         for owner, symbol in _module_classes(unit, tree):
             answers = tuple(_properties(unit, owner, symbol))
             for answer in answers:
                 properties.setdefault(answer.record, answer.method.name)
+                answering.add(answer.method)
             for place in _places_on_self(unit, owner, symbol, answers):
                 found[place.record].append(place)
+        for place in _module_places(project, unit, tree, answering):
+            found[place.record].append(place)
     copied: dict[Path, list[_Place]] = defaultdict(list)
     for record, places in found.items():
         if record in properties or _is_spread_out(places):
@@ -302,7 +311,7 @@ def _places_on_self(
             and (receiver := _receiver(method)) is not None
         ):
             places = _places_in(method, unit, (receiver,), lambda _: symbol)
-            yield from (place for place in places if place.record in answered)
+            yield from (place._replace(is_on_self=True) for place in places if place.record in answered)
 
 
 def _receiver(method: _Function) -> str | None:
@@ -322,9 +331,11 @@ def _outermost(places: Collection[_Place]) -> Iterator[_Place]:
             yield place
 
 
-def _module_places(project: ProjectIndexSet, unit: SourceUnit, tree: ast.Module) -> Iterator[_Place]:
+def _module_places(
+    project: ProjectIndexSet, unit: SourceUnit, tree: ast.Module, answering: Collection[_Function]
+) -> Iterator[_Place]:
     for function in walk_ast(tree):
-        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) and function not in answering:
             yield from _places_on_parameters(project, unit, function)
 
 

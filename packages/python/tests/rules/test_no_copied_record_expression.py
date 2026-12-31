@@ -241,16 +241,33 @@ def test_reports_one_place_when_the_class_has_the_property(tmp_path: Path) -> No
     assert _findings(tmp_path, modules) == ["app/fines.py"]
 
 
-def test_names_the_property_that_gives_the_value(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("loans", "fines", "expected"),
+    [
+        pytest.param(_loans(), _module(imports="from loans import Loan"), "read that property.", id="public"),
+        pytest.param(
+            _loans(_PROPERTY.replace("ends_on", "_ends_on")),
+            _module(imports="from loans import Loan"),
+            "give that property a public name and read it.",
+            id="private",
+        ),
+        pytest.param(
+            _loans(_PROPERTY.replace("ends_on", "_ends_on"), _method(receiver="self: Loan")),
+            "",
+            "read that property.",
+            id="private-in-its-class",
+        ),
+    ],
+)
+def test_says_how_to_read_the_property(tmp_path: Path, loans: str, fines: str, expected: str) -> None:
     paths = [tmp_path / name for name in ("pyproject.toml", "loans.py", "fines.py")]
-    sources = (_FILES["pyproject.toml"], _loans(), _module(imports="from loans import Loan"))
-    for path, source in zip(paths, sources, strict=True):
+    for path, source in zip(paths, (_FILES["pyproject.toml"], loans, fines), strict=True):
         path.write_text(source, encoding="utf-8")
 
     [found] = analyze([NoCopiedRecordExpression.id], paths[1:])
 
-    assert found.path.name == "fines.py"
-    assert "`Loan.ends_on` already combines `due_on` and `extended_to`" in found.message
+    assert "ends_on` already combines `due_on` and `extended_to`" in found.message
+    assert found.message.endswith(expected)
 
 
 @pytest.mark.parametrize(
@@ -273,6 +290,7 @@ def test_reports_a_method_that_repeats_a_property_of_its_class(tmp_path: Path, l
     "loans",
     [
         pytest.param(_loans(), id="property-itself"),
+        pytest.param(_loans(_PROPERTY.replace("(self)", "(self: Loan)")), id="property-with-its-class-as-annotation"),
         pytest.param(_loans(_PROPERTY, _PROPERTY.replace("ends_on", "back_by")), id="second-name-for-the-property"),
         pytest.param(_loans(_PROPERTY.replace("property", "cached_property"), _method()), id="cached-property"),
         pytest.param(_loans(_PROPERTY.replace("@property", "@final"), _method()), id="plain-method"),
