@@ -782,6 +782,10 @@ def test_names_the_function_that_builds_the_check_instead_of_a_copy(tmp_path: Pa
         pytest.param(_route(_WRITTEN_OUT.replace("403", "404")), id="other-status"),
         pytest.param(_route(_WRITTEN_OUT.replace("'Staff only'", "'Staff only', {'X': '1'}")), id="headers"),
         pytest.param(_route(_WRITTEN_OUT.replace("'Staff only'", "{'code': 'staff'}")), id="structured-error"),
+        pytest.param(
+            _route(_WRITTEN_OUT.replace("'Staff only'", "REFUSED"), head="REFUSED = {'code': 'staff'}\n\n"),
+            id="named-structured-error",
+        ),
         pytest.param(_route(_WRITTEN_OUT.replace("'Staff only'", "f'Not {request.url}'")), id="error-from-the-request"),
         pytest.param(_route(_WRITTEN_OUT.replace("HTTPException(403, 'Staff only')", "LookupError")), id="other-error"),
         pytest.param(_route(f"current_tenant()\n    {_WRITTEN_OUT}"), id="later-in-the-function"),
@@ -806,6 +810,10 @@ def test_names_the_function_that_builds_the_check_instead_of_a_copy(tmp_path: Pa
         pytest.param(_route(head="def user_from(request): ...\n\n\n"), id="own-function-with-an-imported-name"),
         pytest.param(_route().replace("APIRouter()", "current_tenant()"), id="not-a-router-module"),
         pytest.param(_route(_WRITTEN_OUT.replace(":", ":  # sarj-noqa: SARJ836 -- other product", 1)), id="suppressed"),
+        pytest.param(
+            _function().replace("(request: Request):", "(request: Request):  # sarj-noqa: SARJ836 -- other product"),
+            id="suppressed-on-the-function",
+        ),
     ],
 )
 def test_ignores_a_check_that_the_function_does_not_build(tmp_path: Path, source: str) -> None:

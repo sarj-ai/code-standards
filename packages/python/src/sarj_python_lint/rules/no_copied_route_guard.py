@@ -433,17 +433,17 @@ class NoCopiedRouteGuard(ProjectRule):
         ):
             return
         for guard in hand_written_guards(project, unit, context.tree):
-            line = guard.statement.lineno
+            lines = (guard.function.lineno, guard.statement.lineno)
             factory = next(
                 (item for item in guard.factories if _linked(context, project, unit.path, item.unit.path)), None
             )
-            if factory is None or context.suppressions.is_suppressed(line, self.code):
+            if factory is None or any(context.suppressions.is_suppressed(line, self.code) for line in lines):
                 continue
             yield _WrittenOut(
-                (guard.function.lineno, line),
+                lines,
                 Diagnostic(
                     context.path,
-                    line,
+                    guard.statement.lineno,
                     guard.statement.col_offset + 1,
                     self.code,
                     f"`{guard.function.name}` writes out the check that `{factory.name}({factory.error}=...)` in "

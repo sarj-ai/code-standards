@@ -122,6 +122,7 @@ class _Module:
         self._functions = {item.name: item for item in tree.body if isinstance(item, ast.FunctionDef)}
         self._own = _module_names(tree)
         self._local = _names_in_functions(tree)
+        self._structured = _dictionary_names(tree)
         self._fastapi: FastapiIndex | None = None
 
     def factories(self) -> Iterator[GuardFactory]:
@@ -156,6 +157,8 @@ class _Module:
         match error.detail:
             case ast.Constant(value=str()):
                 pass
+            case ast.Name(id=name) if name in self._structured:
+                return None
             case ast.Name() | ast.Attribute() as detail if self.qualified(detail) is not None:
                 pass
             case _:
@@ -273,6 +276,13 @@ def _module_names(tree: ast.Module) -> frozenset[str]:
     defined = {item.name for item in tree.body if isinstance(item, (*_FUNCTIONS, ast.ClassDef))}
     assigned = (item for item in tree.body if isinstance(item, (ast.Assign, ast.AnnAssign, ast.TypeAlias)))
     return frozenset(defined.union(*(assigned_names(walk_ast(item)) for item in assigned)))
+
+
+def _dictionary_names(tree: ast.Module) -> frozenset[str]:
+    assigned = (item for item in tree.body if isinstance(item, (ast.Assign, ast.AnnAssign)))
+    return frozenset[str]().union(
+        *(assigned_names(walk_ast(item)) for item in assigned if isinstance(item.value, ast.Dict))
+    )
 
 
 def _names_in_functions(tree: ast.Module) -> frozenset[str]:
