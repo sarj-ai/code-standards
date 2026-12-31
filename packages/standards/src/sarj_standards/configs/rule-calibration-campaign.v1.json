@@ -5497,6 +5497,14 @@
       "outcome": "Promote no-hardcoded-model-render-condition to error. Include model.model in JSX gates and ignore lists containing only blank strings. The capability to read depends on the control, so there is no automatic fix."
     },
     {
+      "task": "rule-audit/typescript/no-identical-conditional-branches",
+      "family": "typescript",
+      "ruleId": "no-identical-conditional-branches",
+      "state": "pending",
+      "evidence": "41 findings in 146 demo applications and none in three product repositories. All 41 were read and are right: copied text or colors, null on both sides, and leftover conditions. Focused cases cover narrowing for overloads through a constant, a destructured union, an object argument and a spread.",
+      "outcome": "Introduce at WARNING without a fixer, because only the author knows whether a branch is wrong. A branch that passes a tested value, or one declared with it, to a call is accepted, which hides three known repeats."
+    },
+    {
       "task": "rule-audit/typescript/no-imperative-enum-subset-rejection",
       "family": "typescript",
       "ruleId": "no-imperative-enum-subset-rejection",
@@ -6978,6 +6986,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted prefer-required-prerequisite from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-safe-parse-data",
+      "family": "typescript",
+      "ruleId": "prefer-safe-parse-data",
+      "state": "pending",
+      "evidence": "775 findings in 146 demo applications and 43 in three product repositories. 30 random findings and all 43 product ones were read, and none is wrong. Applying the fix to 411 files settles in one run and adds no type error in the 74 applications checked. It leaves 10 arrow bodies with a single return, which arrow-body-style then reports and fixes. Of 113 imported schemas reported with a fallback, none accepts null or undefined.",
+      "outcome": "Introduce at WARNING. The fix covers schemas visible in the file; imported schemas and awaited parses are reported without one. An imported schema that accepts null would be a false positive. z.custom, reads of a field of data, and destructured results remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/prefer-schema-for-api-payload",
