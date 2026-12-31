@@ -1033,7 +1033,7 @@
       "level": "error"
     },
     "@sarj/no-unguarded-async-transition": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-redundant-mock-clear-hook": {
       "level": "error"

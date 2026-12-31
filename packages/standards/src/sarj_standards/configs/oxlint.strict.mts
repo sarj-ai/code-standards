@@ -1209,7 +1209,7 @@ const RULES = {
   "@sarj/no-boolean-state-soup": "error",
   "@sarj/no-manual-async-state-triplet": "error",
   "@sarj/no-state-update-before-transition-await": "error",
-  "@sarj/no-unguarded-async-transition": "warn",
+  "@sarj/no-unguarded-async-transition": "error",
   "@sarj/no-form-get-values-in-render": "error",
   "@sarj/no-query-error-before-data": "error",
   "@sarj/no-filler-toast": "error",
