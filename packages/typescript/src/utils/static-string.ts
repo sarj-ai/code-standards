@@ -144,7 +144,12 @@ export function staticValue(node: Node | null | undefined): Static {
       const left = staticValue(node.left);
       const right = left === null ? null : staticValue(node.right);
       if (left === null || right === null) return null;
-      return binary(node.operator, left.value, right.value);
+      try {
+        return binary(node.operator, left.value, right.value);
+      } catch {
+        // BigInt operators throw, such as `1n / 0n`, `1n + 1` and `2n ** 99_999_999_999n`.
+        return null;
+      }
     }
     case "LogicalExpression":
       return logicalValue(node);

@@ -16474,6 +16474,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-utc-date-as-today": {
+      "sourceSha256": "57507823d9d58d715ba1b3f4f45f8659d7087d3bbe14acff58b67c245235234c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/prompt.ts",
+              "source": "const RIYADH_DATE = new Intl.DateTimeFormat(\"en-CA\", {\n  timeZone: \"Asia/Riyadh\",\n  year: \"numeric\",\n  month: \"2-digit\",\n  day: \"2-digit\",\n});\n\nexport function systemPrompt(): string {\n  return `Today is ${RIYADH_DATE.format(new Date())}.`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/prompt.ts",
+          "id": "riyadh-date",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Name the time zone of the date"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/prompt.ts",
+              "source": "export function systemPrompt(): string {\n  const today = new Date().toISOString().slice(0, 10);\n  return `Today is ${today}.`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/prompt.ts",
+          "id": "utc-date",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Until 03:00 in Riyadh this is yesterday"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-vague-suppression-description": {
       "sourceSha256": "169605cb01246c34a7e5108146683009ed8251557ad1f022d499948cd3eb97ff",
       "examples": [

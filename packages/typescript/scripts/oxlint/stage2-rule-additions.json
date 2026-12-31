@@ -1093,6 +1093,9 @@
     "@sarj/prefer-safe-parse-data": {
       "level": "warn"
     },
+    "@sarj/no-utc-date-as-today": {
+      "level": "warn"
+    },
     "@sarj/prefer-link-for-navigation": {
       "level": "warn"
     },
