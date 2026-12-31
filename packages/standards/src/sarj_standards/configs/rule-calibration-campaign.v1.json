@@ -6192,6 +6192,14 @@
       "outcome": "Promoted no-space-between-utilities from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-spy-outliving-test",
+      "family": "typescript",
+      "ruleId": "no-spy-outliving-test",
+      "state": "pending",
+      "evidence": "Run in Vitest 5.1.2, in Node and jsdom projects: a permanent fake set by one test answered the calls of the next, and `using` gave the original back in both. One consumer web app has 34 findings in 20 files, all read: each fake is still set when a later test, or the next row of the same test, runs. A second app sets restoreMocks and has none. Spies given back in the test, by a hook or by the configuration, targets made in the test, and methods that the file also spies outside its tests stay silent, and those near misses are tests.",
+      "outcome": "Introduce at WARNING with an editor suggestion instead of an autofix, because cleanup hooks run after the test's block and then call the original. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-stale-search-params-in-timer",
       "family": "typescript",
       "ruleId": "no-stale-search-params-in-timer",

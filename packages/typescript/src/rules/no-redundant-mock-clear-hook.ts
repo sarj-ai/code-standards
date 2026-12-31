@@ -14,7 +14,7 @@ import { isGeneratedFile } from "../utils/paths.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { acceptedTestFrameworkName, runtimeImportModule } from "../utils/test-mock-provenance.js";
-import { mayTurnOffClearMocks } from "../utils/may-turn-off-clear-mocks.js";
+import { mayTurnOffClearMocks } from "../utils/vitest-settings.js";
 import { vitestMajor } from "../utils/vitest-major.js";
 import { testVitestMockMethod } from "./_test-vitest-mock-method.js";
 

@@ -14438,6 +14438,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-spy-outliving-test": {
+      "sourceSha256": "7787bf6c33b636aba6c7caba26037293b137fae33511935c5cfb26ca36e7dbba",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true, \"devDependencies\": { \"vitest\": \"^5.1.2\" } }\n"
+            },
+            {
+              "path": "welcome.test.ts",
+              "source": "import { expect, it, vi } from \"vitest\";\n\nimport { greeting, users } from \"./greeting\";\n\nit(\"greets the user\", () => {\n  using _current = vi.spyOn(users, \"current\").mockReturnValue(\"Ada\");\n  expect(greeting()).toBe(\"Hello Ada\");\n});\n\nit(\"greets a guest\", () => {\n  expect(greeting()).toBe(\"Hello guest\");\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "welcome.test.ts",
+          "id": "accepts-using",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The original is back when the test ends"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true, \"devDependencies\": { \"vitest\": \"^5.1.2\" } }\n"
+            },
+            {
+              "path": "welcome.test.ts",
+              "source": "import { expect, it, vi } from \"vitest\";\n\nimport { greeting, users } from \"./greeting\";\n\nit(\"greets the user\", () => {\n  vi.spyOn(users, \"current\").mockReturnValue(\"Ada\");\n  expect(greeting()).toBe(\"Hello Ada\");\n});\n\nit(\"greets a guest\", () => {\n  expect(greeting()).toBe(\"Hello guest\");\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "welcome.test.ts",
+          "id": "rejects-fake-left-behind",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The second test still gets the fake user"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-stale-search-params-in-timer": {
       "sourceSha256": "55f33b517017edced950005db3847c447f6bbaa5e4a9a7adbb330aa9ab6c498f",
       "examples": [
