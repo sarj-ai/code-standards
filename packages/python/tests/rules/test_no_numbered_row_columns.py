@@ -90,10 +90,6 @@ def test_stays_silent_on_near_misses(subtests: pytest.Subtests) -> None:
         "column-names": (fetched, 'return Job(name=row["name"], attempts=row["attempts"], failures=row["failures"])'),
         "positional": (fetched, "return Job(row[0], row[1], row[2])"),
         "unpacked-row": (fetched, "return Job(*row)"),
-        "unpacked-names": (
-            "name, attempts, failures = await cursor.fetchone()",
-            "return Job(name=name, attempts=attempts, failures=failures)",
-        ),
         "sort-key": (
             "rows = await cursor.fetchall()",
             "return sorted(rows, key=lambda row: (row[1] or row[0], row[2], row[0]))",
@@ -125,6 +121,94 @@ def test_stays_silent_on_near_misses(subtests: pytest.Subtests) -> None:
     for name, lines in sources.items():
         with subtests.test(name):
             assert _check(_function(*lines)) == []
+
+
+def test_reports_a_row_unpacked_into_names(subtests: pytest.Subtests) -> None:
+    sources = {
+        "one-row": ("name, attempts, failures = await cursor.fetchone()", "return Job(name, attempts, failures)"),
+        "list-target": ("[name, attempts, failures] = cursor.fetchone()", "return Job(name, attempts, failures)"),
+        "loop": ("for name, attempts, failures in await cursor.fetchall():", "    yield Job(name, attempts, failures)"),
+        "comprehension": (
+            "rows: list[tuple[str, int, int]] = await cursor.fetchall()",
+            "return {name: attempts + failures for name, attempts, failures in rows}",
+        ),
+        "result-rows": (
+            "result = client.query(QUERY)",
+            "return [Job(name, attempts, failures) for name, attempts, failures in result.result_rows]",
+        ),
+        "one-column-not-read": (
+            "name, attempts, failures, _created_at = await cursor.fetchone()",
+            "return Job(name, attempts, failures)",
+        ),
+        "tuple-row-factory": (
+            "async with conn.cursor(row_factory=tuple_row) as rows:",
+            "    name, attempts, failures = await rows.fetchone()",
+            "return Job(name, attempts, failures)",
+        ),
+    }
+    for name, lines in sources.items():
+        with subtests.test(name):
+            [finding] = _check(_function(*lines))
+            assert finding.message.startswith("3 names")
+
+
+def test_unpacking_stays_silent_on_near_misses(subtests: pytest.Subtests) -> None:
+    sources = {
+        "two-columns": ("name, attempts = await cursor.fetchone()", "return Job(name, attempts)"),
+        "two-columns-read": ("name, attempts, _ = await cursor.fetchone()", "return Job(name, attempts)"),
+        "three-rows": ("first, second, third = await cursor.fetchall()", "return Podium(first, second, third)"),
+        "columns-of-one-value": (
+            "row = await cursor.fetchone()",
+            "major, minor, patch = row[0].split('.')",
+            "return Version(major, minor, patch)",
+        ),
+        "json-arrays-in-a-column": (
+            "row = await cursor.fetchone()",
+            "return [Job(name, attempts, failures) for name, attempts, failures in row[0]]",
+        ),
+        "validated-rows": (
+            "rows = Jobs.model_validate(await cursor.fetchall()).root",
+            "return [name for name, attempts, failures in rows]",
+        ),
+        "numbered-rows": (
+            "rows = await cursor.fetchall()",
+            "return [Job(place, row, limit) for place, row, limit in zip(limit, rows, limit)]",
+        ),
+        "not-fetched": ("name, attempts, failures = limit.split(',')", "return Job(name, attempts, failures)"),
+    }
+    for name, lines in sources.items():
+        with subtests.test(name):
+            assert _check(_function(*lines)) == []
+
+
+@pytest.mark.parametrize("read", [f"return {_JOB}", "name, attempts, failures = row"], ids=["numbers", "unpacked"])
+@pytest.mark.parametrize(
+    "opened",
+    [
+        ("async with pool.connection() as conn, conn.cursor(row_factory=class_row(Job)) as jobs:",),
+        ("jobs = conn.cursor(row_factory=scalar_row)", "if limit:"),
+    ],
+    ids=["with", "assigned"],
+)
+def test_a_cursor_with_its_own_row_factory_stays_silent(opened: tuple[str, ...], read: str) -> None:
+    assert _check(_function(*opened, "    row = await jobs.fetchone()", read)) == []
+
+
+def test_a_cursor_name_used_twice_is_read_in_its_own_block() -> None:
+    source = _function(
+        "async with conn.cursor(row_factory=class_row(Job)) as cursor:",
+        "    name, attempts, failures = await cursor.fetchone()",
+        "async with conn.cursor() as cursor:",
+        "    name, attempts, failures = await cursor.fetchone()",
+    )
+
+    assert [finding.line for finding in _check(source)] == [5]
+
+
+def test_suppression_applies_to_an_unpacked_row() -> None:
+    reason = "  # sarj-noqa: SARJ835 -- this driver has no named rows"
+
+    assert _check(_function(f"name, attempts, failures = cursor.fetchone(){reason}")) == []
 
 
 def test_a_row_sliced_again_and_again_is_followed_once_per_name() -> None:

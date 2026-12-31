@@ -2148,8 +2148,8 @@
       "family": "python",
       "ruleId": "no-numbered-row-columns",
       "state": "pending",
-      "evidence": "On 4,422 Python files of one consumer the rule reports 4 findings in 4 modules, all read and all true: three to eight result columns are named by their number. Fourteen sampled earlier revisions add 3 more places, all true. About 22,500 installed third-party and standard library files yield 2 findings, both true: a public SDK names 13 and 24 columns this way. No crash.",
-      "outcome": "Ship SARJ835 at WARNING without autofix, for at least three numbered columns of one fetched row. Stay silent on one or two columns, on rows passed as parameters and on names with another binding."
+      "evidence": "On 4,422 Python files of one consumer the rule reports 4 findings in 4 modules, all read and all true: three to eight result columns are named by their number. Fourteen sampled earlier revisions add 3 more places, all true. About 22,500 installed third-party and standard library files yield 2 findings, both true: a public SDK names 13 and 24 columns this way. No crash. Later widened to a row unpacked into three or more names: 3 more findings on that consumer and 6 more places in 23 earlier revisions, all read and all true, and 2 in about 28,000 installed files, both in the standard library's sqlite3 dump.",
+      "outcome": "Ship SARJ835 at WARNING without autofix, for at least three columns of one fetched row that get their names from their position, by number or by unpacking. Stay silent on one or two columns, on rows passed as parameters, on names with another binding and on cursors with a row factory of their own."
     },
     {
       "task": "rule-audit/python/no-offset-pagination",
