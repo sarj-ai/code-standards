@@ -29669,6 +29669,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-guessed-event-loop-turns": {
+      "sourceSha256": "10658b6d97b1ec005ec5aed1fffaa456d86fffe52993d9ecb4b2d891a078011e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_mailer.py",
+              "source": "import asyncio\n\n\nasync def test_cancelling_an_order_sends_a_message(mailer):\n    mailer.cancel_order(\"A-1\")\n    async with asyncio.timeout(5):\n        await mailer.message_sent.wait()\n    assert mailer.sent == [\"A-1\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_mailer.py",
+          "id": "awaited-event",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The test awaits the event that shows the message was sent"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_mailer.py",
+              "source": "import asyncio\n\n\nasync def test_cancelling_an_order_sends_a_message(mailer):\n    mailer.cancel_order(\"A-1\")\n    for _ in range(5):\n        await asyncio.sleep(0)\n    assert mailer.sent == [\"A-1\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_mailer.py",
+          "id": "counted-turns",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The test guesses that five turns are enough"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-hand-run-coroutine-test": {
       "sourceSha256": "5f4b26f5f41a948d42cafe62ee6a984e46feef404b11337e97c995d39ae1077f",
       "examples": [

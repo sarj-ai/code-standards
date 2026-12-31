@@ -157,6 +157,7 @@
       "no-generic-json-parser",
       "no-generic-single-export-module",
       "no-guarded-flag-pair",
+      "no-guessed-event-loop-turns",
       "no-hand-run-coroutine-test",
       "no-hidden-blocking-call-in-async",
       "no-hidden-constructor-fallback",
@@ -1427,7 +1428,8 @@
       "SARJ847",
       "SARJ848",
       "SARJ849",
-      "SARJ850"
+      "SARJ850",
+      "SARJ851"
     ],
     "sql": [
       "SARJ101",

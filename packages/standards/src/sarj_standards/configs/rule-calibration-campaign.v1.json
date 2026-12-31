@@ -1769,6 +1769,14 @@
       "outcome": "Promoted SARJ739 (no-guarded-flag-pair) from warning to error."
     },
     {
+      "task": "rule-audit/python/no-guessed-event-loop-turns",
+      "family": "python",
+      "ruleId": "no-guessed-event-loop-turns",
+      "state": "pending",
+      "evidence": "Run across three consumer repositories, this repository and a sample of open source applications: 93 findings in two consumers, none here and 1 in the sample. A random 32 of the consumer findings, every pair of adjacent yields and the one in the sample were read; all are guessed waits. Loops that send data, sample, cancel again or check a condition, and counts from parametrize or Hypothesis stay silent, and those near misses are tests.",
+      "outcome": "Introduce at WARNING without autofix, because only the author knows which event ends the wait. A count passed as an argument and a one-turn helper called several times remain open."
+    },
+    {
       "task": "rule-audit/python/no-hand-run-coroutine-test",
       "family": "python",
       "ruleId": "no-hand-run-coroutine-test",
