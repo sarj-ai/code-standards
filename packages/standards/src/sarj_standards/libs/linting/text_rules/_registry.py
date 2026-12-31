@@ -22,6 +22,7 @@ from sarj_standards.libs.linting.text_rules.require_download_checksum import Req
 from sarj_standards.libs.linting.text_rules.slack_event_text_in_mrkdwn import SlackEventTextInMrkdwn
 from sarj_standards.libs.linting.text_rules.subshell_masked_pipeline_failure import SubshellMaskedPipelineFailure
 from sarj_standards.libs.linting.text_rules.uncollected_test_file import UncollectedTestFile
+from sarj_standards.libs.linting.text_rules.worker_logpush_enabled import WorkerLogpushEnabled
 from sarj_standards.libs.linting.text_rules.workflow_artifact_missing_files import WorkflowArtifactMissingFiles
 from sarj_standards.libs.linting.text_rules.workflow_artifact_retention import WorkflowArtifactRetention
 from sarj_standards.libs.linting.text_rules.workflow_job_timeout import WorkflowJobTimeout
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        WorkerLogpushEnabled.id: WorkerLogpushEnabled,
         DockerUvSyncCache.id: DockerUvSyncCache,
         ComposePortAddress.id: ComposePortAddress,
         WorkflowArtifactMissingFiles.id: WorkflowArtifactMissingFiles,
