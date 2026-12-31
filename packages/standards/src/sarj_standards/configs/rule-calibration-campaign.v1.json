@@ -4745,6 +4745,14 @@
       "outcome": "Enforced at ERROR, without autofix: only a person can choose the version and vouch for its checksum. Before the promotion the rule ran again over 1,014 files of this repository and eleven others: nine findings in six adopters, all read and none wrong. Requests that fetch nothing (HEAD, uploads, output to /dev/null, listing an archive) are left out in more spellings since then; a response piped into a program always counts. Two are fixed alongside the promotion; the other seven need a checksum or a reviewed baseline row when their repository adopts the release."
     },
     {
+      "task": "rule-audit/text/require-download-retry",
+      "family": "text",
+      "ruleId": "require-download-retry",
+      "state": "pending",
+      "evidence": "Read over 858 shell scripts, Dockerfiles, Makefiles and GitHub Actions files of this repository and five consumers: 38 downloads of a release file or package are tried once, all read and none wrong. The same check over 599 public files found by a code search for curl and releases/download reports 314 calls. Of 34 random ones read, one was a status probe that saves nothing, which the rule now skips. No existing rule asks for a retry. Against a local server, one attempt fails on a 504 and on a cut transfer, and both flags together recover from each.",
+      "outcome": "Ship SARJ343 at warning, without autofix, because how long to keep trying depends on the caller. Two sites in this repository are fixed alongside. Promote to error when the consumers' sites are cleared."
+    },
+    {
       "task": "rule-audit/text/slack-event-text-in-mrkdwn",
       "family": "text",
       "ruleId": "slack-event-text-in-mrkdwn",

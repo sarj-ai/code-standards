@@ -86,6 +86,18 @@ def shell_nodes(value: JsonValue) -> Iterator[dict[str, JsonValue]]:
             return
 
 
+def word_text(word: JsonValue) -> str:
+    match word:
+        case {"Type": "Lit" | "SglQuoted", "Value": str(value)}:
+            return value
+        case {"Type": "ParamExp" | "CmdSubst" | "ArithmExp" | "ProcSubst"}:
+            return "$"
+        case {"Parts": list() as parts}:
+            return "".join(map(word_text, parts))
+        case _:
+            return ""
+
+
 def may_carry_options(argument: JsonValue) -> bool:
     match argument:
         case {"Parts": [{"Type": "ParamExp" | "CmdSubst"}, *_]}:

@@ -12,7 +12,13 @@ from sarj_standards.libs.linting.devops_programs import (
     ProgramProjectionError,
     execution_blocks,
 )
-from sarj_standards.libs.linting.shell_ast import SHELL_SCRIPT_SUFFIXES, ShellSyntaxError, parse_shell, shell_nodes
+from sarj_standards.libs.linting.shell_ast import (
+    SHELL_SCRIPT_SUFFIXES,
+    ShellSyntaxError,
+    parse_shell,
+    shell_nodes,
+    word_text,
+)
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
@@ -63,7 +69,7 @@ _DOWNLOAD = """#!/usr/bin/env bash
 set -euo pipefail
 tool=$(mktemp)
 trap 'rm -f -- "$tool"' EXIT
-curl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o "$tool"
+curl -fsSL --retry 5 --retry-all-errors https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o "$tool"
 """
 _VERIFY = r"""TOOL_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 printf '%s  %s\n' "$TOOL_SHA256" "$tool" | sha256sum --check
@@ -186,7 +192,7 @@ def _script_lines(source: str) -> Iterator[_Download]:
                 yield from _downloads(node, _PROGRAM_URL)
                 yield from _loaded(words)
                 yield from _shifted(_script_lines(_payload(words)), line)
-            case {"Hdoc": {"Pos": {"Line": int(line)}} as body} if _HEREDOC_SCRIPT.match(script := _text(body)):
+            case {"Hdoc": {"Pos": {"Line": int(line)}} as body} if _HEREDOC_SCRIPT.match(script := word_text(body)):
                 yield from _shifted(_script_lines(script), line)
             case _:
                 continue
@@ -246,7 +252,7 @@ def _reads_stdin(options: Sequence[str]) -> bool:
 
 
 def _words(arguments: Sequence[JsonValue]) -> tuple[str, ...]:
-    words = tuple(_text(argument) for argument in arguments)
+    words = tuple(word_text(argument) for argument in arguments)
     try:
         return tuple(unwrap_command(words))
     except UnprovableCommandError:
@@ -258,15 +264,3 @@ def _payload(arguments: Sequence[JsonValue]) -> str:
     if not words or PurePosixPath(words[0]).name not in _SHELLS:
         return ""
     return classify_interpreter(words).payload or ""
-
-
-def _text(word: JsonValue) -> str:
-    match word:
-        case {"Type": "Lit" | "SglQuoted", "Value": str(value)}:
-            return value
-        case {"Type": "ParamExp" | "CmdSubst" | "ArithmExp" | "ProcSubst"}:
-            return "$"
-        case {"Parts": list() as parts}:
-            return "".join(map(_text, parts))
-        case _:
-            return ""

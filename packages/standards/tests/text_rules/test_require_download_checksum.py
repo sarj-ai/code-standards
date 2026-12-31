@@ -34,7 +34,10 @@ def test_checked_release_verifies_the_pinned_digest_before_installing_the_downlo
         "tool=$(mktemp)",
         """trap 'rm -f -- "$tool"' EXIT""",
     ]
-    assert re.fullmatch(r'curl -fsSL https://[\w./-]+/releases/download/v\d+\.\d+\.\d+/[\w.-]+ -o "\$tool"', download)
+    assert re.fullmatch(
+        r'curl -fsSL --retry 5 --retry-all-errors https://[\w./-]+/releases/download/v\d+\.\d+\.\d+/[\w.-]+ -o "\$tool"',
+        download,
+    )
     assert re.fullmatch(r"TOOL_SHA256=[0-9a-f]{64}", pin)
     assert check == r"""printf '%s  %s\n' "$TOOL_SHA256" "$tool" | sha256sum --check"""
     assert install == 'install -m 0755 "$tool" /usr/local/bin/tool'
