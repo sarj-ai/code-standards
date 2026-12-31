@@ -35,9 +35,8 @@ def test_flags_restatements_despite_adjacent_prose_colons_or_wrong_suppression(s
     assert len(_check(source)) == 1
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_preserves_non_restatements(subtests: pytest.Subtests) -> None:
+    for source in [
         "# Keep this type because the provider rejects ARM nodes.\ninstance_type = var.instance_type\n",
         "# Instance type?\ninstance_type = var.instance_type\n",
         "# tflint-ignore: terraform_unused_declarations\ninstance_type = var.instance_type\n",
@@ -45,10 +44,9 @@ def test_flags_restatements_despite_adjacent_prose_colons_or_wrong_suppression(s
         "script = <<EOF\n/* Set instance type */\ninstance_type = var.instance_type\nEOF\n",
         'note = "/* Set instance type */"\ninstance_type = var.instance_type\n',
         "# @generated - do not edit\n# Set instance type\ninstance_type = var.instance_type\n",
-    ],
-)
-def test_preserves_non_restatements(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 def test_public_examples_execute() -> None:
@@ -97,19 +95,17 @@ def test_generated_words_in_a_nonheader_block_do_not_suppress_file() -> None:
     assert len(_check(source)) == 1
 
 
-@pytest.mark.parametrize(
-    "directive",
-    [
+def test_preserves_tool_directives(subtests: pytest.Subtests) -> None:
+    for directive in [
         "tfsec:ignore:AWS017",
         "trivy:ignore:AVD-AWS-0001",
         "terrascan: skip",
         "kics-scan ignore-line",
         "infracost:skip",
         "renovate: datasource=terraform-provider",
-    ],
-)
-def test_preserves_tool_directives(directive: str) -> None:
-    assert _check(f"# {directive}\ninstance_type = var.instance_type\n") == []
+    ]:
+        with subtests.test(directive=directive):
+            assert _check(f"# {directive}\ninstance_type = var.instance_type\n") == []
 
 
 @pytest.mark.parametrize("path", ["workflow.yml", "settings.json", "generic.hcl"])
@@ -136,17 +132,15 @@ def test_preserves_group_heading_over_sibling_attributes() -> None:
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_flags_generic_blocks_inflection_and_security_restatements(subtests: pytest.Subtests) -> None:
+    for source in [
         "# Private cluster config\nprivate_cluster_config {}\n",
         '# Ephemeral secret\nephemeral "aws_secretsmanager_secret" "secret" {}\n',
         "# Enable cache\ncache_enabled = true\n",
         "# Security group id\nsecurity_group_id = var.security_group_id\n",
-    ],
-)
-def test_flags_generic_blocks_inflection_and_security_restatements(source: str) -> None:
-    assert len(_check(source)) == 1
+    ]:
+        with subtests.test(source=source):
+            assert len(_check(source)) == 1
 
 
 def test_commented_out_assignment_is_owned_by_comment_cruft_rule() -> None:
@@ -171,3 +165,37 @@ def test_comment_trivia_preserves_a_sibling_group_heading() -> None:
         "worker_service_account_email /* second */ = module.iam.worker_email\n"
     )
     assert _check(source) == []
+
+
+def test_preserves_group_heading_over_multiline_siblings(subtests: pytest.Subtests) -> None:
+    for source in (
+        (
+            '# Read replicas\nvariable "read_replica_count" {\n  type = number\n}\n\n'
+            'variable "read_replica_tier" {\n  type = string\n}\n'
+        ),
+        "# Subnet ids\nweb_subnet_ids = [\n  local.web,\n]\ndata_subnet_ids = [\n  local.data,\n]\n",
+        "# Startup scripts\nweb_startup_script = <<EOT\nrun {\nEOT\nworker_startup_script = local.worker\n",
+        "# Subnet ids\nweb_subnet_ids = concat([\n  1,\n], [\n  2,\n])\ndata_subnet_ids = []\n",
+    ):
+        with subtests.test(source=source):
+            assert _check(source) == []
+
+
+def test_flags_restatement_over_a_single_multiline_declaration(subtests: pytest.Subtests) -> None:
+    for source in (
+        (
+            '# Read replica count\nvariable "read_replica_count" {\n  type = number\n}\n\n'
+            'variable "tier" {\n  type = string\n}\n'
+        ),
+        (
+            '# Read replica count\nvariable "read_replica_count" {\n  type = number\n}\n\n'
+            '# Applies to the replicas only.\nvariable "read_replica_count_max" {\n  type = number\n}\n'
+        ),
+        '# Read replica count\nvariable "read_replica_count" {\n  type = number\n}\n',
+        "# Subnet ids\nsubnet_ids = [\n  local.web,\n]\nregion = local.region\n",
+        "# Startup script\nstartup_script = <<EOT\nrun\nEOT\nregion = local.region\n",
+        '# Read replica count\nvariable "read_replica_count" {\n  description = "open\n',
+        "# Subnet id\nsubnet_id = 1\n}\n",
+    ):
+        with subtests.test(source=source):
+            assert len(_check(source)) == 1

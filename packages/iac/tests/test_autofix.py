@@ -47,6 +47,17 @@ def test_cli_preserves_validation_when_module_overrides_can_change_its_type_cont
             '# resource "google_storage_bucket" "old" {\n# name = "old"\n# }\nlocals { a = 1 }\n',
             "\n\n\nlocals { a = 1 }\n",
         ),
+        ('# color = "#fff"\nlocals { a = 1 }\n', "\nlocals { a = 1 }\n"),
+        ('# url = "https://example.test"\nlocals { a = 1 }\n', "\nlocals { a = 1 }\n"),
+        ("# ----\n# ====\n# ----\n# ####\n# ----\nlocals { a = 1 }\n", "\n\n\n\n\nlocals { a = 1 }\n"),
+        (
+            "# ----\n# State was imported by hand.\n# ----\n# ==== Never rename ====\n# ----\nlocals { a = 1 }\n",
+            "\n# State was imported by hand.\n\n# ==== Never rename ====\n\nlocals { a = 1 }\n",
+        ),
+        (
+            "# ----\nlocals {\n  a = <<EOT\n# ----\nEOT\n}\n",
+            "\nlocals {\n  a = <<EOT\n# ----\nEOT\n}\n",
+        ),
     ],
 )
 def test_comment_fixes_preserve_tokens_and_converge(source: str, expected: str) -> None:
@@ -83,6 +94,10 @@ def test_uncertain_or_owned_hcl_is_preserved(subtests: pytest.Subtests) -> None:
         'variable "v" {\n type = string\n validation {\n # Preserve constraint rationale.\n condition = can(var.v)\n error_message = "Must be readable."\n }\n}\n',
         '# Preserve old module because retirement requires review.\n# resource "x" "old" {\n# }\nlocals { a = 1 }\n',
         'variable "v" {\n type = string\n broken =\n validation {\n condition = can(var.v)\n error_message = "Must be readable."\n }\n}\n',
+        "# validate_ssl = true # The certificate is self-signed.\nlocals { a = 1 }\n",
+        "# validate_ssl = true // The certificate is self-signed.\nlocals { a = 1 }\n",
+        "# validate_ssl = true /* The certificate is self-signed. */\nlocals { a = 1 }\n",
+        '# check "https" {\n#   validate_ssl = true # The certificate is self-signed.\n# }\nlocals { a = 1 }\n',
         'locals {\n  # Set instance type\n    # Keep this because compatibility requires review.\n  instance_type = "small"\n}\n',
     ]:
         with subtests.test(source=source):

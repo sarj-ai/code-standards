@@ -2786,6 +2786,14 @@
       "outcome": "Kept SARJ404 and no-unique-violation-message-match at error severity; limited it to import-proven psycopg, psycopg2, and asyncpg unique-violation types; required every exception-tuple member to qualify; recognized rendered message transformations, equality, prefix/suffix, import-proven regular expressions, and straight-line aliases; rejected rebinding, shadowing, branch ambiguity, reversed containment, generic IntegrityError wrappers, and non-translating message uses; and rewrote UI examples and remediation around driver-specific structured constraint fields."
     },
     {
+      "task": "rule-audit/python/no-unknown-error-text-in-log",
+      "family": "python",
+      "ruleId": "no-unknown-error-text-in-log",
+      "state": "pending",
+      "evidence": "Run on one consumer repository before and after 21 past fixes for exception or provider text in logs: 6 reported before the fix and not after it. On its current code 22 findings in 5,127 Python files, all read, 1 wrong: a helper with a parameter annotated Exception, whose only caller passes errors of local setup. A first version also reported handlers around local code only, so a handler now counts only when its try body waits for other work. An independent review ran 245 small programs in two rounds; the main forms it found that hid a leak or ignored a correct check are now handled and tested, or listed as limitations. No crash on 24,300 files of installed packages and the standard library.",
+      "outcome": "Introduce at WARNING without autofix, because the author chooses which fields replace the text. The 15 missed fixes named their own exception classes, matched the text out of a result object, raised it again or lived in a library's log line."
+    },
+    {
       "task": "rule-audit/python/no-unknown-pydantic-validator-field",
       "family": "python",
       "ruleId": "no-unknown-pydantic-validator-field",
@@ -6232,6 +6240,14 @@
       "outcome": "Promoted no-space-between-utilities from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-split-sql-writes",
+      "family": "typescript",
+      "ruleId": "no-split-sql-writes",
+      "state": "pending",
+      "evidence": "62 findings (51 distinct) in 31 of 146 demo applications and none in three product repositories, 25,935 files in all. Every finding was read by one reviewer and 30 random ones by a second. All are writes that commit one by one; the weakest are independent deletes in reset endpoints, where a batch only saves round trips. Harmless pairs found on the way are silent and are tests: pruning old rows beside another write, an idempotent insert before an update of the same table, repeatable init code, and handles that may already hold a transaction.",
+      "outcome": "Introduce at WARNING without a fixer, because the driver decides how statements are grouped. A transaction passed as an option, opened by a decorator or managed by other methods of the class would be a false positive; none was seen. Writes split over a branch, a loop or Promise.all remain known false negatives. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-spy-outliving-test",
       "family": "typescript",
       "ruleId": "no-spy-outliving-test",
@@ -6483,6 +6499,14 @@
       "state": "complete",
       "evidence": "Three independent reviews accepted the bounded precision repair; 32 focused cases pass. Both retained corpus hits are presentation wrappers; their transitive client requirements are not proven absent. Eight pinned local roots, 2,963 parsed files and seven oversized exclusions; no worker exceptions. Concurrent timing is not controlled performance evidence.",
       "outcome": "Recognize only actual directive prologues and preserve unknown side-effect imports; retain a manual warning for transitive client requirements."
+    },
+    {
+      "task": "rule-audit/typescript/no-unproven-zod-custom",
+      "family": "typescript",
+      "ruleId": "no-unproven-zod-custom",
+      "state": "pending",
+      "evidence": "Of 285 z.custom calls in our largest set of apps, 86 in 21 apps are reported and 199 are not, mostly bindings and callbacks with methods. An attacker wrote 35 samples in two rounds and an independent reviewer about 40 snippets; accepted misses and false alarms are fixed and tested, the rest are listed as limitations. In a random 30 findings of an earlier version, 4 were deliberate version checks of the app's own saved state, which are now accepted. Three other codebases gave 1 finding, which was correct; some of their types did not resolve locally. 99 one-condition mutants, none survived.",
+      "outcome": "Introduce at WARNING without autofix, because the fields and their bounds are the author's choice. It requires type information, and stays silent for functions, classes, package types and proven checks."
     },
     {
       "task": "rule-audit/typescript/no-unreleased-object-url-state",
