@@ -579,6 +579,15 @@ def _member_value_end(parts: tuple[str, ...], *, start: int) -> int:
     return index
 
 
+def group_at(parts: tuple[str, ...], start: int) -> tuple[str, ...]:
+    depth = 0
+    for end in range(start, len(parts)):
+        depth += (parts[end] in _OPENERS) - (parts[end] in _CLOSERS)
+        if depth <= 0:
+            return parts[start : end + 1]
+    return ()
+
+
 def literal_token(value: str) -> str | None:
     parts = strip_outer_parentheses(tokens(value.strip().rstrip(",")))
     return parts[0] if len(parts) == 1 else None

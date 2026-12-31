@@ -585,6 +585,7 @@
       "require-cloud-run-service-settings",
       "require-cloud-sql-encrypted-connections",
       "require-computed-pod-template-annotations",
+      "require-config-checksum",
       "require-deletion-protection",
       "require-explicit-service-account-token-mount",
       "require-helm-chart-version",
@@ -1564,7 +1565,8 @@
       "SARJ289",
       "SARJ290",
       "SARJ291",
-      "SARJ292"
+      "SARJ292",
+      "SARJ293"
     ],
     "text": [
       "SARJ300",
