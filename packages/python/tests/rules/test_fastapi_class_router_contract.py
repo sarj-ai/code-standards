@@ -1,4 +1,5 @@
 from pathlib import Path
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
@@ -711,6 +712,33 @@ def test_safe_fix_declares_the_inferred_model(tmp_path: Path, header: str) -> No
 def test_safe_fix_leaves_an_unproven_model(header: str) -> None:
     source = _item_router(header=f"from fastapi import APIRouter\n{header}")
     assert fix_source(Path("app/routes.py"), source, rule_ids=[FastapiClassRouterContract.id]) == source
+
+
+@pytest.mark.parametrize(
+    ("owners", "base", "declared"),
+    [
+        pytest.param(
+            ("common",), "from pydantic import BaseModel as Base", "response_model=ItemsResponse, ", id="model"
+        ),
+        pytest.param(("common",), "from fastapi import Response as Base", "", id="response"),
+        pytest.param(("common", "vendored"), "from pydantic import BaseModel as Base", "", id="two-modules"),
+    ],
+)
+def test_safe_fix_follows_a_model_into_another_package(
+    tmp_path: Path, owners: tuple[str, ...], base: str, declared: str
+) -> None:
+    for owner in owners:
+        models = tmp_path / owner / "acme" / "common" / "models.py"
+        models.parent.mkdir(parents=True)
+        models.write_text(f"{base}\nclass ItemsResponse(Base): ...\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    source = _item_router(header="from fastapi import APIRouter\nfrom acme.common.models import ItemsResponse")
+    path = tmp_path / "web" / "acme" / "web" / "routes.py"
+
+    fixed = fix_source(path, source, rule_ids=[FastapiClassRouterContract.id])
+
+    assert fixed == source.replace("status_code=200", f"{declared}status_code=200")
 
 
 def test_safe_fix_leaves_a_handler_that_another_decorator_can_replace() -> None:
