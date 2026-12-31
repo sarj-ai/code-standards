@@ -5152,7 +5152,7 @@
       "family": "typescript",
       "ruleId": "no-check-then-update",
       "state": "pending",
-      "evidence": "Run on every TypeScript file of four private repositories: 31 findings in 17 applications of one repository, none in the other three. All 31 were read. In each, a column that the code has just read decides whether an UPDATE of that column runs, and the WHERE names only the key; five are copies of another finding. Focused cases cover states named in the WHERE or in a CASE, versions, claims, locks, guarded earlier updates, joins, request bodies, imported readers, computed verdicts, overrides, values that only have to exist and last steps that a second caller only repeats.",
+      "evidence": "Run on every TypeScript file of four private repositories: 31 findings in 17 applications of one repository, none in the other three. All 31 were read. In each, a column that the code has just read decides whether an UPDATE of that column runs, and the WHERE does not repeat that condition; five are copies of another finding. Focused cases cover states named in the WHERE or in a CASE, versions, claims, locks, guarded earlier updates, joins, request bodies, imported readers, computed verdicts, overrides, values that only have to exist and last steps that a second caller only repeats.",
       "outcome": "Introduce at WARNING without a fixer, because the caller must also handle the case where no row changed. Rows from imported functions, checks inside helpers, upserts, query builders and reads that already filter by the state remain known false negatives."
     },
     {

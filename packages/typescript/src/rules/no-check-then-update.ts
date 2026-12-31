@@ -21,25 +21,27 @@ const NAME = "no-check-then-update";
 const UPDATE = /^\s*UPDATE\s+([\w.]+)(?:\s+(?:AS\s+)?\w+)?\s+SET\s([^;]*?)\sWHERE\s([^;]*?)(?:\sRETURNING\s[^;]*)?;?\s*$/iu;
 const ASSIGNED = /(?:^|,)\s*(\w+)\s*=\s*(?:(NULL|FALSE|0)\b|(\1\s*[+-]))?/giu;
 /** A version, a claim or the time of the last change in the WHERE already lets one caller through. */
-const COMPARE_AND_SET = /version|etag|claim|lease|(?:updated|modified)_?at\s*=/iu;
+const COMPARE_AND_SET =
+  /version|revision|etag|claim|lease|lock(?:ed)?_?(?:by|token|until)|(?:\battempt|content_?hash|(?:updated|modified)_?at)\s*=/iu;
 const CHANGE_TIME = /(?:updated|modified)_?at$/iu;
 /** `${...}` that is not compared with anything is SQL that we cannot read. */
 const UNKNOWN_CONDITION = /(?:^|\bAND|\?)\s*\?/iu;
 /** A row lock, an advisory lock, a mutex or a strict isolation level; not `block`, `clock` or a `locked` column. */
-const LOCKED = /for[\s_]*(?:no\s+key\s+)?update|(?<![bc])lock(?!ed)|blockConcurrency|mutex|exclusive|serializable|repeatable[\s_]*read/iu;
+const LOCKED = /for[\s_]*(?:no\s+key\s+)?update|(?<![bc])lock(?!ed)|blockConcurrency|mutex|exclusive|begin\s+immediate|transaction\(\s*["']write|serializable|repeatable[\s_]*read/iu;
 const INSERT_ONCE = /INSERT\s+OR\s+IGNORE|DO\s+NOTHING/iu;
-
-const DROPS_RESULT: ReadonlySet<string> = new Set([
-  "AwaitExpression", "BlockStatement", "ExpressionStatement", "FunctionDeclaration", "FunctionExpression", "TaggedTemplateExpression",
-]);
+const LOOP = /^(?:For|While|DoWhile)/u;
 
 /** A row column that must have, or must lack, some value for the UPDATE to run. */
 interface Check {
   readonly column: string;
   readonly row: Node;
+  /** The condition that reads the column. */
+  readonly test: Node;
   /** The SQL value that stops the UPDATE; `empty` or `filled` when having no value, or any value, stops it. */
   readonly rejects: string | null;
 }
+
+type Found = Omit<Check, "test">;
 
 interface Update {
   readonly sql: string;
@@ -59,7 +61,7 @@ export default defineRule({
     schema: [],
     messages: {
       checkThenUpdate:
-        "`{{column}}` is checked in code, but this UPDATE changes it without naming it in WHERE. Two callers can both read the old value, both pass the check and both act. Add the checked value to the WHERE and go on only if a row changed (`meta.changes`, `rowCount` or `RETURNING`).",
+        "`{{column}}` is checked in code, but this UPDATE changes it without repeating the condition in its WHERE, so two callers can both pass the check and both act. Repeat it there (`status = 'open'`, `status <> 'cancelled'`, `attempts < 5`) and go on only if a row changed. In a batch, the other statements need the condition too.",
     },
   },
   createOnce(context) {
@@ -74,7 +76,7 @@ export default defineRule({
       const owner = callingFunction(node);
       if (owner === null) return;
       const { gates, passed } = wayTo(node, owner);
-      const checks = gates.flatMap(({ outcome, test }) => checksOf(source, test, outcome));
+      const checks = gates.flatMap(({ outcome, test }) => checksOf(source, test, outcome).map((check): Check => ({ ...check, test })));
       for (const [, column = "", empty, increment] of update.assigned) {
         // Named again: in the WHERE, or in a CASE that keeps the old state. `n = n + 1` keeps nothing.
         const names = `${update.assignments} ${update.where}`.match(new RegExp(`\\b${column}\\b`, "giu"))?.length;
@@ -82,7 +84,7 @@ export default defineRule({
         const check = names !== (increment === undefined ? 1 : 2) ? undefined : same.find((candidate) =>
           (candidate.rejects !== "empty" || empty !== undefined) && readsTable(source, candidate, update.table, column));
         if (check === undefined || reported.has(check.row) || isProtected(source, owner, passed, update.table) ||
-          repeats(update, column, same) && onlyEffect(source, node, owner, check)) continue;
+          repeats(update, column, same) && onlyEffect(source, node, same)) continue;
         reported.add(check.row);
         context.report({ node, messageId: "checkThenUpdate", data: { column } });
         return;
@@ -140,43 +142,43 @@ function isProtected(source: SourceCode, owner: Node, passed: readonly Node[], t
   }));
 }
 
-/** Nothing is done between the check and this UPDATE, nothing follows it, and its result is dropped. */
-function onlyEffect(source: SourceCode, update: Node, owner: Node, { rejects, row }: Check): boolean {
-  let returned = false;
-  let child = update;
-  for (let parent = parentOf(update); parent !== null && child !== owner; child = parent, parent = parentOf(parent)) {
-    if (!dropsResult(parent, child, update)) return false;
-    if (parent.type !== "BlockStatement") continue;
-    const at = parent.body.findIndex((statement) => statement === child);
-    const between = parent.body.slice(0, at).filter((statement) => statement.range[0] > row.range[0]);
-    if (between.some((statement) => statement.type !== "VariableDeclaration" && statement.type !== "IfStatement" ||
-      // The value that fills a column may have to be looked up first.
-      !(rejects === "filled" && statement.type === "VariableDeclaration") && /\bawait\b/u.test(source.getText(statement)))) return false;
-    const next = parent.body[at + 1];
-    returned ||= next?.type === "ReturnStatement" && next.argument === null;
-    if (next !== undefined && !returned) return false;
-  }
-  return true;
+/** From the check on, nothing is done but this UPDATE, and callers get the same answer with and without it. */
+function onlyEffect(source: SourceCode, update: Node, checks: readonly Check[]): boolean {
+  const statement = droppedStatement(update);
+  const tests = checks.map(({ test }) => test);
+  const scope = tests[0] === undefined ? null : enclosingFunction(tests[0]);
+  if (statement === null || scope?.body == null) return false;
+  const start = Math.min(...tests.map((test) => test.range[0]));
+  const answers = new Set(unconditionallyTerminates(scope.body) ? [] : [""]);
+  // The value that fills a column may have to be looked up first.
+  const filled = checks.every(({ rejects }) => rejects === "filled");
+  const acts = (node: Node): boolean => {
+    if (node === statement || node.range[1] <= start || node.type === "CatchClause") return false;
+    if (contains(node, statement)) return LOOP.test(node.type) && node.range[0] > start || forEachOwnAstChild(node, acts);
+    const exits = node.range[0] > statement.range[1] || tests.some((test) => contains(parentOf(test) ?? test, node));
+    if (node.type === "ReturnStatement" && exits) answers.add(node.argument === null ? "" : source.getText(node.argument));
+    if (node.type === "AwaitExpression") return !(filled && node.range[1] < statement.range[0] && parentOf(node)?.type === "VariableDeclarator");
+    return node.type === "ExpressionStatement" || node.type === "ThrowStatement" && exits || !isFunction(node) && forEachOwnAstChild(node, acts);
+  };
+  return !acts(scope.body) && answers.size <= 1;
 }
 
-/** `parent` only runs `child`: it does not read its result, repeat it or do something of its own afterwards. */
-function dropsResult(parent: Node, child: Node, update: Node): boolean {
-  switch (parent.type) {
-    case "CallExpression":
-      // `run(sql, id)` and `transaction(async () => ...)`, not `batch(first, second)` or `log(await run(sql))`.
-      return parent.callee === child || child === update || isFunction(child) ||
-        child.type === "TaggedTemplateExpression" && parent.arguments.length === 1;
-    case "MemberExpression":
-      return !/^(?:then|finally)$/u.test(getPropertyName(parent) ?? "");
-    case "IfStatement":
-      return parent.test !== child;
-    case "TryStatement":
-      return parent.finalizer === null;
-    case "ArrowFunctionExpression":
-      return !parent.expression;
-    default:
-      return DROPS_RESULT.has(parent.type);
+/** The statement that only runs the UPDATE: not a batch, not `log(await run(sql))`, nothing chained after it. */
+function droppedStatement(update: Node): Node | null {
+  let child = update;
+  let parent = parentOf(update);
+  while (parent?.type === "CallExpression" && (parent.callee === child || child === update || parent.arguments.length === 1) ||
+    parent?.type === "TaggedTemplateExpression" ||
+    parent?.type === "MemberExpression" && !/^(?:then|finally)$/u.test(getPropertyName(parent) ?? "")) {
+    child = parent;
+    parent = parentOf(child);
   }
+  if (parent?.type === "AwaitExpression") parent = parentOf(parent);
+  return parent?.type === "ExpressionStatement" ? parent : null;
+}
+
+function contains(outer: Node, inner: Node): boolean {
+  return outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];
 }
 
 function canonical(name: string): string {
@@ -215,7 +217,7 @@ function wayTo(node: Node, owner: Node) {
 }
 
 /** Column checks that must succeed for `test` to come out as `outcome`. */
-function checksOf(source: SourceCode, test: Node, outcome: boolean): Check[] {
+function checksOf(source: SourceCode, test: Node, outcome: boolean): Found[] {
   const node = plain(test);
   if (node.type === "UnaryExpression" && node.operator === "!") return checksOf(source, node.argument, !outcome);
   if (node.type === "LogicalExpression") {
@@ -237,14 +239,16 @@ function checksOf(source: SourceCode, test: Node, outcome: boolean): Check[] {
 }
 
 /** `row.status !== "open"`, with the constant on either side. */
-function comparison(source: SourceCode, node: Extract<Node, { type: "BinaryExpression" }>, outcome: boolean): Check | null {
+function comparison(source: SourceCode, node: Extract<Node, { type: "BinaryExpression" }>, outcome: boolean): Found | null {
   if (!/^(?:[!=]==?|[<>]=?)$/u.test(node.operator)) return null;
   const [value, constant] = isConstant(node.right) ? [node.left, node.right] : [node.right, node.left];
   const check = columnOf(source, value);
   if (check === null || !isConstant(constant)) return null;
   const rejects = /^[<>]/u.test(node.operator) ? null : rejected(constant);
   if (node.operator.startsWith("=") !== outcome) return { ...check, rejects };
-  return { ...check, rejects: rejects === "empty" ? "filled" : null };
+  // A flag has only two values: one that must be 0 rejects 1.
+  const flipped = rejects === "0" || rejects === "1" ? String(1 - Number(rejects)) : null;
+  return { ...check, rejects: rejects === "empty" ? "filled" : flipped };
 }
 
 /** A literal, `undefined`, `MAX_TRIES`, or a member of a constant such as `Status.Open`. */
@@ -261,8 +265,8 @@ function rejected(constant: Node): string | null {
 }
 
 /** `DONE.includes(row.status)`, `DONE.has(row.status)` and `NEXT[row.status]`. */
-function lookedUp(source: SourceCode, node: Node): Check[] {
-  const found: Check[] = [];
+function lookedUp(source: SourceCode, node: Node): Found[] {
+  const found: Found[] = [];
   const visit = (current: Node): void => {
     const listed = current.type === "CallExpression" && /^(?:has|includes)$/u.test(getPropertyName(plain(current.callee)) ?? "");
     const key = listed ? current.arguments[0] : current.type === "MemberExpression" && current.computed ? current.property : undefined;
@@ -275,7 +279,7 @@ function lookedUp(source: SourceCode, node: Node): Check[] {
 }
 
 /** `row.status`, or a variable that holds it: `const { status } = row`, `const status = row.status`. */
-function columnOf(source: SourceCode, input: Node): Omit<Check, "rejects"> | null {
+function columnOf(source: SourceCode, input: Node): Omit<Found, "rejects"> | null {
   const node = plain(input);
   if (node.type === "MemberExpression") {
     const column = getPropertyName(node);
