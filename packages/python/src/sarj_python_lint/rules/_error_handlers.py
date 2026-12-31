@@ -17,6 +17,7 @@ type Function = ast.FunctionDef | ast.AsyncFunctionDef
 BUILTINS: Final = frozenset(dir(builtins))
 _FUNCTIONS: Final = (ast.AsyncFunctionDef, ast.FunctionDef)
 _SCOPES: Final = (*_FUNCTIONS, ast.ClassDef, ast.Lambda)
+_LEAVES_THE_CALLER: Final = (ast.Break, ast.Continue, ast.Return, ast.Yield, ast.YieldFrom)
 _RECEIVERS: Final = frozenset({"cls", "self"})
 _CONTEXT_MANAGERS: Final = frozenset({"contextlib.asynccontextmanager", "contextlib.contextmanager"})
 
@@ -94,6 +95,8 @@ def _described_handlers(
     for handler in attempt.handlers:
         match handler:
             case ast.ExceptHandler(type=ast.expr() as caught, body=[*_, ast.Raise(exc=ast.Call())]):
+                if any(isinstance(node, _LEAVES_THE_CALLER) for node in own_nodes(handler.body)):
+                    continue
                 names = _HandlerNames(handler, unit, module_names, scope)
                 try:
                     yield names.describe(caught, handler.body)

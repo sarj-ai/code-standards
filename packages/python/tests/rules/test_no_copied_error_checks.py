@@ -293,6 +293,26 @@ def test_ignores_blocks_that_need_the_function(tmp_path: Path, detail: str) -> N
     assert _routes(tmp_path, needs, needs.replace("def borrow", "def renew")) == []
 
 
+@pytest.mark.parametrize("step", ["return None", "yield book", "continue", "break"])
+def test_ignores_blocks_that_can_leave_without_raising(tmp_path: Path, step: str) -> None:
+    source = """\
+def borrow(books, loans):
+    for book in books:
+        try:
+            loans.start(book)
+        except LoanError as error:
+            if error.args:
+                print(error)
+            raise Refusal(HTTPStatus.CONFLICT, str(error)) from error
+        except DeskError:
+            raise Refusal(HTTPStatus.LOCKED) from None
+"""
+    leaves = source.replace("print(error)", step)
+
+    assert len(_routes(tmp_path, source, source.replace("def borrow", "def renew"))) == 2
+    assert _routes(tmp_path, leaves, leaves.replace("def borrow", "def renew")) == []
+
+
 def test_a_parameter_can_be_passed_to_the_shared_blocks(tmp_path: Path) -> None:
     source = _BORROW.replace("(HTTPStatus.LOCKED)", "(HTTPStatus.LOCKED, book)")
 

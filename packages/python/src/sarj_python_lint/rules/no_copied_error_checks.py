@@ -146,7 +146,7 @@ class NoCopiedErrorChecks(ProjectRule):
             ),
             (
                 "An `except` block that reads `self` or a local variable from outside the block is ignored, because a "
-                "shared one could not read it."
+                "shared one could not read it. So is one that can also return, yield, or leave or continue a loop."
             ),
             (
                 "When one copy is a module-level context manager, only the other copies are reported. Otherwise, "

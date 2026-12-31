@@ -25663,7 +25663,7 @@
       "optionsSchemaSource": null
     },
     "python:no-copied-error-checks": {
-      "sourceSha256": "e7cd1d86ef6c65a34018898041ffacc8716425f4cb67b1af1712b93891a95b41",
+      "sourceSha256": "67b665da012b18b5c1754cec1c9b6a6704a43d65e7682fb1ee80af8fb2af3f58",
       "examples": [
         {
           "expectedCount": 1,
