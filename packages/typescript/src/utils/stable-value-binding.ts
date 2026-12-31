@@ -65,7 +65,8 @@ export function stableFunctionDeclaration(source: Readonly<SourceCode>, identifi
   }
   const cached = declarations.get(variable);
   if (cached !== undefined) return cached;
-  const definition = variable.defs[0]?.node;
+  const [found] = variable.defs;
+  const definition = found?.type === "FunctionName" ? found.node : undefined; // A parameter's node is its function too.
   const result = variable.defs.length === 1 && definition?.type === "FunctionDeclaration" && stableValueBinding(variable) ? definition : null;
   declarations.set(variable, result);
   return result;

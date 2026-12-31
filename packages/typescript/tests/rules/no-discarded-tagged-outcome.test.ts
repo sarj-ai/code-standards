@@ -18,6 +18,8 @@ ruleTester().run("no-discarded-tagged-outcome", rule, {
   "import { save } from \"./external.js\"; save();",
   "function save() { return { ok: true }; } save();",
   "type Outcome = { ok: true; value: string } | { ok: false; error: string }; function save(): Outcome { return { ok: true, value: 'saved' }; } function run(save: () => void) { save(); }",
+  "type Outcome = { ok: true } | { ok: false }; function attempt(task: () => void): Outcome { task(); return { ok: true }; }",
+  "type Outcome = { ok: true } | { ok: false }; async function attempt(task: () => Promise<void>): Promise<Outcome> { await task(); return { ok: true }; }",
   "type Outcome = { ok: true } | { ok: false } | undefined; function save(): Outcome {} save();",
   "type Outcome = { ok: true } | { ok: false }; async function save(): Promise<Outcome> { return { ok: true }; } save();",
   "type Outcome = { ok: true } | { ok: false }; function save(): void; function save(): Outcome { return { ok: true }; } save();",

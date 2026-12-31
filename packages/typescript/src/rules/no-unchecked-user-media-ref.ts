@@ -514,7 +514,7 @@ function localFunction(source: SourceCode, input: Node): FunctionNode | null {
   const name = value.type === "MemberExpression" ? unwrapExpression(value.object) : value;
   if (name.type !== "Identifier") return null;
   const declared = stableFunctionDeclaration(source, name);
-  if (declared?.id?.name === name.name) return declared;
+  if (declared !== null) return declared;
   const initializer = stableConstInitializer(source, name);
   return initializer === null ? null : localFunction(source, initializer.value);
 }
