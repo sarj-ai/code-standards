@@ -68,6 +68,7 @@ def test_reports_unchecked_calls_behind_a_command_prefix(subtests: pytest.Subtes
         "sudo timeout -k 5 30 curl -s https://example.test/data",
         "command curl -s https://example.test/data",
         'ip=$(sudo curl -s https://example.test/ip)\necho "$ip" | tee address',
+        'ip=$(curl -s https://example.test/ip)\necho "$ip" | sudo tee address',
     ]:
         with subtests.test(source=source):
             assert _lines(source) == [2]
@@ -92,6 +93,9 @@ def test_accepts_other_or_checked_commands_behind_a_prefix(subtests: pytest.Subt
         'curl() { command curl --fail "$@"; }',
         "body=$(sudo curl -s https://example.test/state)\n[[ $body == *ok* ]]",
         'body=$(sudo curl -s https://example.test/state)\nsudo jq -e .ok <<<"$body"',
+        'body=$(curl -s https://example.test/state)\necho "$body" | sudo grep ok',
+        'body=$(curl -s https://example.test/state)\ncommand printf %s "$body" | jq .',
+        "curl",
     ]:
         with subtests.test(source=source):
             assert _lines(source) == []
