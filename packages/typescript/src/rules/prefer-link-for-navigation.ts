@@ -1,16 +1,16 @@
 /**
  * @fileoverview prefer-link-for-navigation — a control that only opens another page is a link, not a button.
  *
- * A Base UI `Button` puts `role="button"` on whatever it renders, so a link passed to `render` stops being announced
- * as one. A button whose handler only calls the router has no address: it cannot open in a new tab or be prefetched.
+ * A Base UI `Button` with `nativeButton={false}` puts `role="button"` on whatever it renders, so a link passed to
+ * `render` stops being announced as one. A button whose handler only calls the router has no address: it cannot open in a new tab or be prefetched.
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer, stableFunctionDeclaration } from "../utils/stable-value-binding.js";
-import { scopedStaticString, staticPropertyName } from "../utils/static-string.js";
+import { findVariable, scopedStaticString, staticPropertyName } from "../utils/static-string.js";
 import { importBinding } from "./_import-binding.js";
 
 const NAME = "prefer-link-for-navigation";
@@ -18,8 +18,10 @@ const BUTTON_MODULE = /(?:^|\/)button(?:\.[jt]sx?)?$/iu;
 const LINK_NAME = /(?:^|[a-z\d])Link$/u;
 /** A link has no counterpart for these, or the element already has another role or target. */
 const NOT_A_LINK: ReadonlySet<string> = new Set([
-  "aria-expanded", "aria-haspopup", "aria-pressed", "asChild", "disabled", "form", "href", "render", "role", "type",
+  "aria-disabled", "aria-expanded", "aria-haspopup", "aria-pressed", "asChild", "disabled", "form", "href", "isLoading", "loading", "render", "role",
+  "type",
 ]);
+const OTHER_HANDLER = /^on(?!Click$)[A-Z]/u;
 const EVENT_GUARDS: ReadonlySet<string> = new Set(["preventDefault", "stopPropagation"]);
 
 type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
@@ -31,7 +33,7 @@ export default defineRule({
     schema: [],
     messages: {
       linkRenderedByButton:
-        "Button gives this link the role of a button, so it is no longer announced as a link. Render the link itself and style it like a button.",
+        "Button is for actions and can give this link the role of a button, so it is no longer announced as a link. Render the link itself and style it like a button.",
       buttonOnlyNavigates:
         "This button only opens another page. Use a link styled like a button, so it can open in a new tab, be prefetched and be announced as a link.",
     },
@@ -48,10 +50,10 @@ export default defineRule({
         if (node.name.type !== "JSXIdentifier") return;
         if (node.name.name === "Button" && isButtonImport(node.name, source)) {
           const render = expressionOf(attributeOf(node, "render"));
-          if (render !== null && rendersLink(render)) context.report({ node: render, messageId: "linkRenderedByButton" });
+          if (attributeOf(node, "role") === undefined && render !== null && rendersLink(render)) context.report({ node: render, messageId: "linkRenderedByButton" });
         } else if (node.name.name !== "button" && node.name.name !== "Button") return;
         const onClick = expressionOf(attributeOf(node, "onClick"));
-        if (onClick === null || !onlyActsOnClick(node)) return;
+        if (onClick === null || !onlyActsOnClick(node) || isComposedByParent(node)) return;
         const handler = resolveHandler(onClick, source);
         if (handler !== null && onlyNavigates(handler, source)) context.report({ node: onClick, messageId: "buttonOnlyNavigates" });
       },
@@ -60,9 +62,17 @@ export default defineRule({
 });
 
 function isButtonImport(name: ESTree.JSXIdentifier, source: SourceCode): boolean {
-  const declaration = source.ast.body.find((statement) =>
-    statement.type === "ImportDeclaration" && statement.specifiers.some((specifier) => specifier.local.name === name.name));
+  const definition = findVariable(source.getScope(name), name.name)?.defs[0];
+  const declaration = definition?.type === "ImportBinding" ? parentOf(definition.node) : null;
   return declaration?.type === "ImportDeclaration" && BUTTON_MODULE.test(declaration.source.value);
+}
+
+/** `render={<Button />}` and `asChild` let the parent add its own handler, such as closing a dialog. */
+function isComposedByParent(node: ESTree.JSXOpeningElement): boolean {
+  const element = parentOf(node);
+  const parent = element === null ? null : parentOf(element);
+  if (parent?.type === "JSXElement") return attributeOf(parent.openingElement, "asChild") !== undefined;
+  return parent?.type === "JSXExpressionContainer" && parentOf(parent)?.type === "JSXAttribute";
 }
 
 function attributeOf(node: ESTree.JSXOpeningElement, name: string): ESTree.JSXAttribute | undefined {
@@ -83,15 +93,16 @@ function rendersLink(node: Node): boolean {
   if (node.type !== "JSXElement") return false;
   const { attributes, name } = node.openingElement;
   if (name.type !== "JSXIdentifier" || (name.name !== "a" && !LINK_NAME.test(name.name))) return false;
-  return attributes.some((attribute) =>
-    attribute.type === "JSXAttribute" && attribute.name.type === "JSXIdentifier" && (attribute.name.name === "href" || attribute.name.name === "to"));
+  const names = new Set(attributes.map((attribute) =>
+    attribute.type === "JSXAttribute" && attribute.name.type === "JSXIdentifier" ? attribute.name.name : ""));
+  return !names.has("role") && (names.has("href") || names.has("to"));
 }
 
 function onlyActsOnClick(node: ESTree.JSXOpeningElement): boolean {
   return node.attributes.every((attribute) => {
     if (attribute.type !== "JSXAttribute" || attribute.name.type !== "JSXIdentifier") return false;
     const { name } = attribute.name;
-    return !NOT_A_LINK.has(name) || (name === "type" && attribute.value?.type === "Literal" && attribute.value.value === "button");
+    return !(NOT_A_LINK.has(name) || OTHER_HANDLER.test(name)) || (name === "type" && attribute.value?.type === "Literal" && attribute.value.value === "button");
   });
 }
 
@@ -147,15 +158,36 @@ function isNextPush(call: ESTree.CallExpression, source: SourceCode): boolean {
   return address !== undefined && address.type !== "SpreadElement" && opensAnotherPage(unwrapExpression(address), source);
 }
 
-/** Query-only addresses change a view of this page, which is a button's job. */
+/** Query-only addresses change a view of this page, which is a button's job. The start of the address decides. */
 function opensAnotherPage(address: Node, source: SourceCode): boolean {
   const text = scopedStaticString(address, source);
-  if (text !== null) return text.startsWith("/") && !text.startsWith("/?");
-  if (address.type !== "TemplateLiteral") return true;
-  const start = address.quasis[0]?.value.cooked ?? "";
-  if (start !== "") return start.startsWith("/") && !start.startsWith("/?");
-  const [first] = address.expressions;
-  return first?.type !== "Identifier" || hookCall(first, "usePathname", "next/navigation", source) === null;
+  if (text !== null) return isOtherPath(text);
+  switch (address.type) {
+    case "TemplateLiteral": {
+      const start = address.quasis[0]?.value.cooked ?? "";
+      const [first] = address.expressions;
+      return start === "" && first !== undefined ? opensAnotherPage(unwrapExpression(first), source) : isOtherPath(start);
+    }
+    case "BinaryExpression":
+    case "LogicalExpression":
+      return opensAnotherPage(unwrapExpression(address.left), source);
+    case "ConditionalExpression":
+      return opensAnotherPage(unwrapExpression(address.consequent), source) && opensAnotherPage(unwrapExpression(address.alternate), source);
+    case "Identifier": {
+      const value = stableConstInitializer(source, address)?.value;
+      return value === undefined || opensAnotherPage(unwrapExpression(value), source);
+    }
+    case "CallExpression": {
+      const binding = importBinding(source, address.callee);
+      return binding?.source !== "next/navigation";
+    }
+    default:
+      return true;
+  }
+}
+
+function isOtherPath(start: string): boolean {
+  return start.startsWith("/") && !start.startsWith("/?");
 }
 
 function isTanStackNavigate(call: ESTree.CallExpression, source: SourceCode): boolean {

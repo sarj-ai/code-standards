@@ -7,7 +7,7 @@ import { ruleTester } from "./_tester.js";
 
 const button = 'import { Button } from "@/components/ui/button";';
 const next = (jsx: string, before = ""): string =>
-  `import { usePathname, useRouter } from "next/navigation"; ${button} export function View({ open, id }) { const router = useRouter(); const pathname = usePathname(); ${before} return ${jsx}; }`;
+  `import { usePathname, useRouter, useSearchParams } from "next/navigation"; ${button} export function View({ open, id }) { const router = useRouter(); const pathname = usePathname(); const params = useSearchParams(); ${before} return ${jsx}; }`;
 const tanstack = (jsx: string, hook = "useNavigate()"): string =>
   `import { useNavigate } from "@tanstack/react-router"; ${button} export function View() { const navigate = ${hook}; return ${jsx}; }`;
 const rendered = [{ messageId: "linkRenderedByButton" }];
@@ -28,6 +28,19 @@ ruleTester({ lang: "tsx" }).run("prefer-link-for-navigation", rule, {
     { name: "spread props may replace the handler", code: next("<Button onClick={() => router.push('/orders')} {...open}>Orders</Button>") },
     { name: "a query change stays on the page", code: next("<Button onClick={() => router.push(`${pathname}?tab=all`)}>All</Button>") },
     { name: "a query-only address stays on the page", code: next("<Button onClick={() => router.push('?tab=all')}>All</Button>") },
+    { name: "a joined query stays on the page", code: next("<Button onClick={() => router.push(pathname + '?' + params)}>All</Button>") },
+    { name: "a joined query-only address stays on the page", code: next("<Button onClick={() => router.push('?' + params)}>All</Button>") },
+    { name: "the bare pathname clears the query", code: next("<Button onClick={() => router.push(pathname)}>Clear</Button>") },
+    { name: "a pathname with a fallback", code: next("<Button onClick={() => router.push(`${pathname ?? ''}?tab=all`)}>All</Button>") },
+    { name: "a query address in a constant", code: next("<Button onClick={() => router.push(url)}>All</Button>", "const url = `${pathname}?tab=${id}`;") },
+    { name: "either query stays on the page", code: next("<Button onClick={() => router.push(open ? '?tab=a' : '?tab=b')}>All</Button>") },
+    { name: "a parent that closes adds its handler", code: next("<DialogClose render={<Button onClick={() => router.push('/orders')} />}>Orders</DialogClose>") },
+    { name: "an asChild parent adds its handler", code: next("<DialogClose asChild><Button onClick={() => router.push('/orders')}>Orders</Button></DialogClose>") },
+    { name: "another handler", code: next("<Button onClick={() => router.push('/orders')} onMouseDown={track}>Orders</Button>") },
+    { name: "a loading button", code: next("<Button isLoading={open} onClick={() => router.push('/orders')}>Orders</Button>") },
+    { name: "an explicit role on the Button", code: `${button} const view = <Button nativeButton={false} render={<a href="/orders" />} role="link">Orders</Button>;` },
+    { name: "an explicit role on the link", code: `${button} const view = <Button nativeButton={false} render={<a href="/orders" role="link" />}>Orders</Button>;` },
+    { name: "a parameter that shadows the import", code: `${button} const view = ({ Button }) => <Button render={<a href="/orders" />}>Orders</Button>;` },
     { name: "replace is not a link", code: next("<Button onClick={() => router.replace('/orders')}>Orders</Button>") },
     { name: "the address depends on the click", code: next("<Button onClick={(event) => router.push(hrefOf(event))}>Orders</Button>") },
     { name: "the address is known later", code: next("<Button onClick={async () => router.push(await create())}>Create</Button>") },
@@ -48,6 +61,9 @@ ruleTester({ lang: "tsx" }).run("prefer-link-for-navigation", rule, {
     { name: "a native button and a block", code: next("<button type='button' onClick={() => { router.push(`/orders/${id}`); }}>Order</button>"), errors: navigates },
     { name: "a named handler", code: next("<Button onClick={openOrders}>Orders</Button>", "const openOrders = () => { void router.push('/orders'); };"), errors: navigates },
     { name: "a function declaration", code: next("<Button onClick={openOrders}>Orders</Button>", "function openOrders() { router.push(ordersHref(id)); }"), errors: navigates },
+    { name: "a joined path", code: next("<Button onClick={() => router.push('/orders/' + id)}>Order</Button>"), errors: navigates },
+    { name: "a path in a constant", code: next("<Button onClick={() => router.push(href)}>Order</Button>", "const href = `/orders/${id}`;"), errors: navigates },
+    { name: "either page", code: next("<Button onClick={() => router.push(open ? '/orders' : `/orders/${id}`)}>Order</Button>"), errors: navigates },
     { name: "event guards are not work", code: next("<Button onClick={(event) => { event.stopPropagation(); router.push('/orders'); }}>Orders</Button>"), errors: navigates },
     { name: "TanStack navigate", code: tanstack("<Button onClick={() => navigate({ search: { open: true }, to: '/orders' })}>Orders</Button>"), errors: navigates },
   ],

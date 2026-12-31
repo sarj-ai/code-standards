@@ -17693,7 +17693,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-link-for-navigation": {
-      "sourceSha256": "5aa17a75006ffa73792344ee4a8edb246dc2997fb2fa7359bba70e1add09bb2b",
+      "sourceSha256": "d77845a6f6eada6c7615e17ac0b60b5d949f8824fd0c96a6cd6eeae225a98c38",
       "examples": [
         {
           "expectedCount": 1,
@@ -17730,7 +17730,7 @@
           "files": [
             {
               "path": "src/orders-empty.tsx",
-              "source": "import Link from \"next/link\";\nimport { buttonVariants } from \"@/components/ui/button\";\n\nexport function OrdersEmpty() {\n  return (\n    <Link className={buttonVariants({ variant: \"outline\" })} href=\"/orders/new\">\n      Create order\n    </Link>\n  );\n}\n"
+              "source": "import Link from \"next/link\";\nimport { buttonVariants } from \"@/components/ui/button\";\nimport { cn } from \"@/lib/utils\";\n\nexport function OrdersEmpty() {\n  return (\n    <Link className={cn(buttonVariants({ variant: \"outline\" }))} href=\"/orders/new\">\n      Create order\n    </Link>\n  );\n}\n"
             }
           ],
           "fixedFiles": [],
