@@ -36366,6 +36366,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-unknown-error-text-in-log": {
+      "sourceSha256": "05b0e613226cd4f1c40b51b23d678769e68d752a2540f6c1de9b3adff0dd6fc8",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "rooms/closing.py",
+              "source": "from loguru import logger\n\n\nasync def close_room(rooms, room_id: str) -> None:\n    try:\n        await rooms.delete(room_id)\n    except Exception as error:\n        logger.warning(\"Could not close the room\", room_id=room_id, error=str(error))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rooms/closing.py",
+          "id": "logs-any-error-text",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The text of any failure reaches the log"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "rooms/closing.py",
+              "source": "from loguru import logger\n\n\nasync def close_room(rooms, room_id: str) -> None:\n    try:\n        await rooms.delete(room_id)\n    except Exception as error:\n        logger.warning(\n            \"Could not close the room\", room_id=room_id, error_type=type(error).__name__\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rooms/closing.py",
+          "id": "logs-any-error-type",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The log keeps the type of the failure"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "notes/saving.py",
+              "source": "import asyncio\n\nfrom loguru import logger\n\n\ndef report(task: asyncio.Task[None]) -> None:\n    if not task.cancelled() and (error := task.exception()) is not None:\n        logger.error(f\"Saving the note failed: {error}\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "notes/saving.py",
+          "id": "logs-task-error-text",
+          "outcome": "reject",
+          "scenarioId": "task-callback",
+          "title": "A task callback logs the text of the failure"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "notes/saving.py",
+              "source": "import asyncio\n\nfrom loguru import logger\n\n\ndef report(task: asyncio.Task[None]) -> None:\n    if not task.cancelled() and (error := task.exception()) is not None:\n        logger.error(f\"Saving the note failed: {type(error).__name__}\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "notes/saving.py",
+          "id": "logs-task-error-type",
+          "outcome": "accept",
+          "scenarioId": "task-callback",
+          "title": "A task callback logs the type of the failure"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-unknown-pydantic-validator-field": {
       "sourceSha256": "2053bd15c7439e015871fbba1e368e5afce967204dbfe3c90297513eb1548e1b",
       "examples": [
