@@ -176,7 +176,9 @@ class NoHardcodedDeploymentLocation(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if not is_terraform(path) or any(part.lower() in _FIXTURE_DIRS | {"vendor", "examples"} for part in path.parts):
+        if not is_terraform(path) or any(
+            part.lower() in _FIXTURE_DIRS | {"vendor", "example", "examples"} for part in path.parts
+        ):
             return []
         if _GENERATED.search(" ".join(header_comment_lines(source, leading_only=True))):
             return []

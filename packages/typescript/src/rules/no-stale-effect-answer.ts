@@ -3,13 +3,13 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { isWrittenOrDeleted, outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
+import { contains, isWrittenOrDeleted, outerExpression, parentOf, rootIdentifier, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { reactHook } from "../utils/react-prop-bindings.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
 import {
-  calledName, canUseQuery, contains, forEachValue, type FunctionNode, functionNode, isProductCode, PROMISE_METHODS, readName, ServerReadTrace, some, someValue, type StoredRead, words,
+  calledName, canUseQuery, forEachValue, type FunctionNode, functionNode, isProductCode, PROMISE_METHODS, readName, ServerReadTrace, some, someValue, type StoredRead, words,
 } from "./_server-reads.js";
 import { isGetRequest } from "./no-client-side-data-fetching.js";
 import { queryableRead } from "./no-server-data-in-effect.js";
@@ -18,7 +18,7 @@ const NAME = "no-stale-effect-answer";
 const EFFECTS = ["useEffect", "useLayoutEffect"] as const;
 const SIGNAL_NAME = /^(?!AbortSignal$).*(?:abort|signal)/iu;
 const ACTION_PATH = /\bactions?\b/u;
-const WRITE_NAME = /^(?:on |handle )?(?:add|apply|archive|cancel|create|delete|disable|enable|insert|mark|patch|post|publish|put|remove|rename|reset|save|send \w+|set|submit|sync|toggle|update|upload|upsert|write)\b/u;
+const WRITE_NAME = /^(?:on |handle )?(?:add|apply|archive|cancel|create|delete|disable|enable|insert|mark|patch|publish|put|remove|rename|reset|save|send \w+|set|submit|sync|toggle|update|upload|upsert|write)\b/u;
 const QUERY_WORD = /\b(?:advice|answer|filter|find|graphql|insight|list|lookup|preview|query|report|search|suggest|summary)s?\b/u;
 const ADDING_METHOD = /^(?:add|append|push|set)$/u;
 
@@ -27,7 +27,7 @@ const USES = new WeakMap<Node, readonly Use[]>();
 
 interface StaleAnswer extends StoredRead {
   readonly key: string;
-  readonly messageId: "dropOldAnswer" | "dropOldFailure" | "numberRequests";
+  readonly messageId: "dropOldAnswer" | "dropOldFailure" | "numberRequests" | "rememberKey";
 }
 
 /** One effect that runs again when a value changes. Its keys are the names of the states, search parameters and props that this file changes. */
@@ -58,7 +58,7 @@ class KeyedEffect {
     for (const stored of answers) {
       const key = this.#keyOf(stored.read);
       if (key === null || reported.has(stored.setter) || this.#isServerAction(stored.read) || this.#isWrite(stored.read) || this.#keepsKey(stored.setter)) continue;
-      if (!this.#aborts(stored.read) && !this.#isGuarded(stored)) return { ...stored, key, messageId: this.#isStartedElsewhere(stored.setter) && !this.#polls() ? "numberRequests" : "dropOldAnswer" };
+      if (!this.#aborts(stored.read) && !this.#isGuarded(stored)) return { ...stored, key, messageId: this.#repair(stored.setter) };
       if (this.#storesOldFailure(stored.read)) return { ...stored, key, messageId: "dropOldFailure" };
     }
     return null;
@@ -66,19 +66,21 @@ class KeyedEffect {
 
   /** Whether the call is imported from a module of Server Actions, which Next.js runs one after the other. */
   #isServerAction(read: ESTree.CallExpression): boolean {
-    const declaration = this.#trace.variable(rootOf(unwrapExpression(read.callee)))?.defs[0]?.parent;
+    const declaration = this.#trace.variable(rootIdentifier(read.callee) ?? read.callee)?.defs[0]?.parent;
     return declaration?.type === "ImportDeclaration" && ACTION_PATH.test(words(declaration.source.value));
   }
 
   /** Whether the call writes by its name or its method. A POST to a path that names a query reads. */
   #isWrite(read: ESTree.CallExpression): boolean {
     const [first] = read.arguments;
-    return WRITE_NAME.test(words(readName(read))) || !read.arguments.every(isGetRequest) && !(first !== undefined && QUERY_WORD.test(words(this.#source.getText(first))));
+    return WRITE_NAME.test(words(readName(read))) || (readName(read) === "post" || !read.arguments.every(isGetRequest)) && !(first !== undefined && QUERY_WORD.test(words(this.#source.getText(first))));
   }
 
-  /** With an interval, each tick would make the number of the request before it old, so slow answers would never show. */
-  #polls(): boolean {
-    return some(this.#effect, (node) => node.type === "CallExpression" && calledName(unwrapExpression(node.callee)) === "setInterval");
+  /** A flag of the effect doesn't reach a loader outside it. With an interval, each tick would also make the number of the request before it old. */
+  #repair(setter: Node): StaleAnswer["messageId"] {
+    const isPolled = some(this.#effect, (node) => node.type === "CallExpression" && calledName(unwrapExpression(node.callee)) === "setInterval");
+    if (isPolled && !contains(this.#effect, setter)) return "rememberKey";
+    return !isPolled && this.#isStartedElsewhere(setter) ? "numberRequests" : "dropOldAnswer";
   }
 
   /** Whether a function that leads to this setter is also used outside the effect. */
@@ -226,7 +228,7 @@ class KeyedEffect {
     return value.type === "ObjectExpression" && value.properties.some((property) => {
       const made = property.type === "Property" ? unwrapExpression(property.value) : null;
       const init = made === null ? null : this.#initOf(made);
-      return made !== null && init !== null && init.type !== "Literal" && this.#trace.carried(made) === null && this.#isChangedByRun(made);
+      return made !== null && init !== null && init.type !== "Literal" && calledName(init.type === "CallExpression" ? init.callee : init) !== "now" && this.#trace.carried(made) === null && this.#isChangedByRun(made);
     });
   }
 
@@ -315,7 +317,7 @@ class KeyedEffect {
     const callee = unwrapExpression(node.callee);
     const fn = this.#trace.functionOf(callee);
     if (fn !== null) return !seen.has(fn) && fn.body !== null && this.#checks(fn.body, seen.add(fn));
-    const root = rootOf(callee);
+    const root = rootIdentifier(callee) ?? callee;
     const isUnknown = (this.#trace.variable(root)?.defs.length ?? 0) > 0 && this.#keys(root).size === 0;
     const testsAnswer = this.#trace.carried(root) !== null || node.arguments.length > 0 && node.arguments.every((argument) => this.#trace.carried(argument) !== null);
     return isUnknown && !testsAnswer || callee.type === "MemberExpression" && this.#checks(callee.object, seen) || node.arguments.some((argument) => this.#checks(argument, seen));
@@ -354,12 +356,6 @@ function memberWrites(variable: TsVariable): readonly ESTree.MemberExpression[] 
 function assignedFlag(written: Node): boolean | null {
   const assignment = parentOf(outerExpression(written));
   return assignment?.type === "AssignmentExpression" && assignment.right.type === "Literal" && typeof assignment.right.value === "boolean" ? assignment.right.value : null;
-}
-
-function rootOf(node: Node): Node {
-  let root = node;
-  while (root.type === "MemberExpression") root = unwrapExpression(root.object);
-  return root;
 }
 
 function nameOf(fn: FunctionNode): ESTree.BindingIdentifier | null {
@@ -475,6 +471,8 @@ export default defineRule({
         "This effect calls `{{read}}` again when `{{key}}` changes. The older answer can arrive last and replace the newer one. Start the effect with `let current = true`, set it to false in the cleanup, and check it after the last await and in the catch, before you store anything.",
       numberRequests:
         "This effect calls `{{read}}` again when `{{key}}` changes, and other code starts the same function. The older answer can arrive last and replace the newer one. Count the requests in a ref, keep the number of this request before the await, and after the last await and in the catch store something only if the ref still holds that number.",
+      rememberKey:
+        "This effect calls `{{read}}` again when `{{key}}` changes, from an interval and a function outside the effect. The older answer can arrive last and replace the newer one. Keep the newest `{{key}}` in a ref, and after the last await and in the catch store something only if the ref still equals the `{{key}}` this request was sent with.",
       dropOldFailure:
         "This effect calls `{{read}}` again when `{{key}}` changes. The answer is protected, but the older request can fail last, and its `catch` then replaces the newer answer. Check the same flag, or `signal.aborted`, in the catch before you store anything.",
     },

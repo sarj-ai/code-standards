@@ -178,6 +178,7 @@ import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
 import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
 import noSpaceBetweenUtilities from "./rules/no-space-between-utilities.js";
+import noSplitSqlWrites from "./rules/no-split-sql-writes.js";
 import noSpyOutlivingTest from "./rules/no-spy-outliving-test.js";
 import noStaleEffectAnswer from "./rules/no-stale-effect-answer.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
@@ -211,6 +212,7 @@ import noUnlocalizedJsxText from "./rules/no-unlocalized-jsx-text.js";
 import noUnlocalizedToast from "./rules/no-unlocalized-toast.js";
 import noUnnecessaryDivWrapper from "./rules/no-unnecessary-div-wrapper.js";
 import noUnnecessaryUseClient from "./rules/no-unnecessary-use-client.js";
+import noUnprovenZodCustom from "./rules/no-unproven-zod-custom.js";
 import noUnreleasedObjectUrlState from "./rules/no-unreleased-object-url-state.js";
 import noUnsafeMockCasting from "./rules/no-unsafe-mock-casting.js";
 import noUnsafeOmit from "./rules/no-unsafe-omit.js";
@@ -315,6 +317,7 @@ import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.
 import requireExplicitContractImplementation from "./rules/require-explicit-contract-implementation.js";
 import requireExplicitServiceContract from "./rules/require-explicit-service-contract.js";
 import requireFetchTimeout from "./rules/require-fetch-timeout.js";
+import requireFieldAccessibleName from "./rules/require-field-accessible-name.js";
 import requireHookMemoJustification from "./rules/require-hook-memo-justification.js";
 import requireImeSafeEnterHandler from "./rules/require-ime-safe-enter-handler.js";
 import requireJwtLifetime from "./rules/require-jwt-lifetime.js";
@@ -511,6 +514,7 @@ const RULES = {
   "no-silent-zod-recovery": noSilentZodRecovery,
   "no-sleep-in-test-body": noSleepInTestBody,
   "no-space-between-utilities": noSpaceBetweenUtilities,
+  "no-split-sql-writes": noSplitSqlWrites,
   "no-spy-outliving-test": noSpyOutlivingTest,
   "no-stale-effect-answer": noStaleEffectAnswer,
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
@@ -544,6 +548,7 @@ const RULES = {
   "no-unlocalized-toast": noUnlocalizedToast,
   "no-unnecessary-div-wrapper": noUnnecessaryDivWrapper,
   "no-unnecessary-use-client": noUnnecessaryUseClient,
+  "no-unproven-zod-custom": noUnprovenZodCustom,
   "no-unreleased-object-url-state": noUnreleasedObjectUrlState,
   "no-unsafe-mock-casting": noUnsafeMockCasting,
   "no-unsafe-omit": noUnsafeOmit,
@@ -648,6 +653,7 @@ const RULES = {
   "require-explicit-contract-implementation": requireExplicitContractImplementation,
   "require-explicit-service-contract": requireExplicitServiceContract,
   "require-fetch-timeout": requireFetchTimeout,
+  "require-field-accessible-name": requireFieldAccessibleName,
   "require-hook-memo-justification": requireHookMemoJustification,
   "require-ime-safe-enter-handler": requireImeSafeEnterHandler,
   "require-jwt-lifetime": requireJwtLifetime,

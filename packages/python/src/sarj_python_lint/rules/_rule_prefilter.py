@@ -213,6 +213,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-future-annotations-py314": RulePrefilter(None, ((False, ("__future__",)), (False, ("annotations",)))),
         "no-gather-first-exception-reraise": RulePrefilter("prod", ((False, ("return_exceptions",)),)),
         "no-guarded-flag-pair": RulePrefilter("prod", ((False, ("raise",)),)),
+        "no-guessed-event-loop-turns": RulePrefilter(None, ((False, ("sleep", "checkpoint")),)),
         "no-hand-run-coroutine-test": RulePrefilter(
             "test", ((False, ("asyncio",)), (False, ("async",)), (False, ("run",)))
         ),
@@ -472,6 +473,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-walrus-stream-loop": RulePrefilter(
             "prod", ((False, ("while",)), (False, ("True",)), (False, ("break",)))
         ),
+        "prefer-whole-outcome-assertion": RulePrefilter("test", ((False, ("isinstance",)),)),
         "prefer-zoneinfo-type": RulePrefilter(None, ((False, ("ZoneInfoNotFoundError",)), (False, ("try",)))),
         "preserve-json-merge-patch-nulls": RulePrefilter("prod", ((False, ("def", "async")),)),
         "production-derived-test-cases": RulePrefilter("test"),

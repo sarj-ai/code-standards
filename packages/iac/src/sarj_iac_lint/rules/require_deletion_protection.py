@@ -64,8 +64,13 @@ _RESOURCE = "resource"
 _LIFECYCLE = "lifecycle"
 _PREVENT_DESTROY = "prevent_destroy"
 
-_BIGQUERY_TABLE = "google_bigquery_table"
-_ROWLESS_CHILDREN = ("view", "materialized_view", "external_data_configuration")
+_ROWLESS_CHILDREN: MappingProxyType[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "google_bigquery_dataset": ("external_dataset_reference",),
+        "google_bigquery_table": ("view", "materialized_view", "external_data_configuration"),
+    }
+)
+_ELASTICACHE_CLUSTER = "aws_elasticache_cluster"
 
 _RESOURCE_PROTECTION_ATTRS: MappingProxyType[str, tuple[str, ...]] = MappingProxyType(
     {
@@ -112,14 +117,18 @@ _DELETION_POLICY_TYPES = frozenset(
 )
 _DEFAULT_PROTECTED_TYPES = frozenset(
     {
+        "google_alloydb_cluster",
         "google_bigquery_table",
         "google_bigtable_instance",
         "google_container_cluster",
         "google_redis_instance",
+        "google_spanner_database",
         "google_sql_database_instance",
     }
 )
 _DELETION_POLICY = "deletion_policy"
+_DELETION_PROTECTION = "deletion_protection"
+_ALLOYDB_CLUSTER = "google_alloydb_cluster"
 _SQL_INSTANCE = "google_sql_database_instance"
 _OPENERS = frozenset("([{")
 _CLOSERS = frozenset(")]}")
@@ -204,7 +213,7 @@ class RequireDeletionProtection(Rule):
                 block.type != _RESOURCE
                 or not block.labels
                 or block.labels[0] not in PROTECTED_TYPES
-                or _is_rowless_bigquery_table(block)
+                or _holds_no_durable_data(block)
             ):
                 continue
             detail = _violation(block)
@@ -224,7 +233,7 @@ class RequireDeletionProtection(Rule):
                             block,
                             _RESOURCE_PROTECTION_ATTRS[rtype],
                             policy=rtype in _DELETION_POLICY_TYPES,
-                            default_protected=rtype in _DEFAULT_PROTECTED_TYPES,
+                            default_protected=_keeps_provider_default(block),
                         )
                         or (rtype == _SQL_INSTANCE and _settings_protection(block) is None)
                         else DefaultLevel.ERROR
@@ -234,10 +243,12 @@ class RequireDeletionProtection(Rule):
         return diags
 
 
-def _is_rowless_bigquery_table(block: Block) -> bool:
-    if block.labels[0] != _BIGQUERY_TABLE:
-        return False
-    return any(block.child(name) is not None for name in _ROWLESS_CHILDREN)
+def _holds_no_durable_data(block: Block) -> bool:
+    resource_type = block.labels[0]
+    if resource_type == _ELASTICACHE_CLUSTER:
+        engine = block.attribute("engine")
+        return engine is not None and literal_string(engine.value) == "memcached"
+    return any(block.child(name) is not None for name in _ROWLESS_CHILDREN.get(resource_type, ()))
 
 
 class _AttributeGuardResult(NamedTuple):
@@ -256,6 +267,8 @@ def _violation(block: Block) -> str | None:
         if literal_string(policy.value) == "PREVENT":
             return None
         policy_problem = f"deletion_policy = {policy.value.strip()} is not literal PREVENT"
+    elif block.attribute(_DELETION_PROTECTION) is None and _keeps_provider_default(block):
+        return None
     attr_guard = _protection_attribute_guard(block, _RESOURCE_PROTECTION_ATTRS[resource_type])
     if attr_guard.protected:
         return None
@@ -263,8 +276,6 @@ def _violation(block: Block) -> str | None:
         return attr_guard.problem
     if policy_problem is not None:
         return policy_problem
-    if resource_type in _DEFAULT_PROTECTED_TYPES:
-        return None
     nested = _nested_protection(block)
     if nested is not None:
         return (
@@ -272,6 +283,16 @@ def _violation(block: Block) -> str | None:
             "instance-level argument, which is what refuses a terraform destroy, is missing"
         )
     return "no deletion_protection / prevent_destroy"
+
+
+def _keeps_provider_default(block: Block) -> bool:
+    resource_type = block.labels[0]
+    if resource_type not in _DEFAULT_PROTECTED_TYPES or (
+        resource_type == _ALLOYDB_CLUSTER and block.attribute(_DELETION_POLICY) is not None
+    ):
+        return False
+    guard = block.attribute(_DELETION_PROTECTION)
+    return guard is None or literal_token(guard.value) == "null"
 
 
 def _has_prevent_destroy(block: Block) -> bool:

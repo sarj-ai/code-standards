@@ -5,6 +5,7 @@
 import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { lastClassNameAttribute } from "../utils/jsx-class-names.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { staticString } from "../utils/static-string.js";
@@ -78,20 +79,6 @@ function hasAllPropertyInList(list: string): boolean {
   return list
     .split(",")
     .some((part) => part.replace(BRACKET_ITEM_EDGE_RE, "").toLowerCase() === "all");
-}
-
-function lastClassNameAttribute(node: ESTree.JSXOpeningElement): ESTree.JSXAttribute | null {
-  for (let index = node.attributes.length - 1; index >= 0; index -= 1) {
-    const attribute = node.attributes[index];
-    if (
-      attribute?.type === "JSXAttribute" &&
-      attribute.name.type === "JSXIdentifier" &&
-      attribute.name.name === "className"
-    ) {
-      return attribute;
-    }
-  }
-  return null;
 }
 
 function constClassFragment(

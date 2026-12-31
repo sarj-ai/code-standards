@@ -42,6 +42,7 @@ const page = (element: string) => view(`export function Page() { const [id, setI
 const accepted = (name: string, code: string, path?: string, folder?: string) => ({ name, ...file(code, path, folder) });
 const reported = (name: string, code: string, read = "send", key = "id", path?: string, folder?: string) => ({ name, ...file(code, path, folder), errors: [{ messageId: "dropOldAnswer", data: { read, key } }] });
 const failed = (name: string, code: string) => ({ ...reported(name, code), errors: [{ messageId: "dropOldFailure", data: { read: "send", key: "id" } }] });
+const polled = (name: string, code: string) => ({ ...reported(name, code), errors: [{ messageId: "rememberKey", data: { read: "send", key: "id" } }] });
 const shared = (name: string, code: string) => ({ ...reported(name, code), errors: [{ messageId: "numberRequests", data: { read: "send", key: "id" } }] });
 
 const GUARD = "let current = true;";
@@ -57,7 +58,7 @@ ruleTester({ lang: "tsx" }).run("no-stale-effect-answer", rule, {
     accepted("a random id beside the answer", effect("const run = crypto.randomUUID(); send(id).then((found) => { dispatch({ type: 'done', run, found }); });")),
     accepted("a token beside the answer", effect("const token = {}; send(id).then((found) => { dispatch({ type: 'done', token, found }); });")),
     accepted("throwIfAborted", effect("const controller = new AbortController(); const load = async () => { const found = await send(id); controller.signal.throwIfAborted(); setRows(found); }; load().catch(build); return () => { controller.abort(); };")),
-    ...["applyRow", "build.saveDraft", "build.patch", "build.updateRow", "createRow", "deleteRow", "setRow", "sendRow"].map((name) => accepted(`a write with ${name}`, effect(`${name}(id).then(setRows);`))),
+    ...["applyRow", "build.saveDraft", "build.patch", "build.post", "build.updateRow", "createRow", "deleteRow", "setRow", "sendRow"].map((name) => accepted(`a write with ${name}`, effect(`${name}(id).then(setRows);`))),
     accepted("a posted write", effect("const load = async () => { const answer = await fetch('/api/rows', { method: 'POST', body: id }); setRows(await answer.json()); }; load();")),
     accepted("a gate that gets the answer and the latest key", loader("const next = settle(id, ref.current, found); setFailed(next); if (!isCurrent(id, ref.current)) return; await build(); setRows(found);").replace("const load", "ref.current = id; const load")),
     accepted("a key in a state of its own", loader("setRows(found); setKey(id);").replace("return { rows, setId, setKey, dispatch };", "return { rows: key === id ? rows : [], setId, setKey, dispatch };")),
@@ -175,7 +176,10 @@ ruleTester({ lang: "tsx" }).run("no-stale-effect-answer", rule, {
     reported("a fixed word beside the answer", effect("const type = 'done'; send(id).then((found) => { dispatch({ type, found }); });")),
     reported("another part of the answer beside it", loader("const total = found.total; dispatch({ total, found });")),
     reported("a prop beside the answer", effect("send(id).then((found) => { dispatch({ open, found }); });")),
-    reported("a loader that also runs in an interval", hook("const load = async () => { setRows(await send(id)); }; useEffect(() => { load(); const timer = setInterval(load, 500); return () => { clearInterval(timer); }; }, [id]); const again = () => { load(); };")),
+    polled("a loader that also runs in an interval", hook("const load = async () => { setRows(await send(id)); }; useEffect(() => { load(); const timer = setInterval(load, 500); return () => { clearInterval(timer); }; }, [id]); const again = () => { load(); };")),
+    polled("a loader outside the effect that only an interval starts", hook("const load = async () => { setRows(await send(id)); }; useEffect(() => { const timer = setInterval(load, 500); return () => { clearInterval(timer); }; }, [id]);")),
+    reported("a posted search of a client", effect("build.post('/api/search', { id }).then(setRows);"), "post"),
+    reported("a time beside the answer", effect("const at = Date.now(); send(id).then((found) => { dispatch({ at, found }); });")),
     reported("a helper of a loader that only the effect starts", hook("const put = useCallback((found) => { setRows(found); }, []); const load = useCallback(async () => { put(await send(id)); }, [id, put]); useEffect(() => { load(); }, [load]);")),
     reported("a component with a key that is something else", page("<View id={id} key={LINK} onPick={setId} />")),
     shared("one loader of two effects", hook("const load = async () => { setRows(await send(id)); }; useEffect(() => { load(); }, [id]); useEffect(() => { load(); }, [id, key]);")),

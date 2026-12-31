@@ -3,7 +3,7 @@
  * a node's own keys, and erase TypeScript-only expression wrappers.
  */
 
-import type { ESTree, Node } from "../types.js";
+import type { ESTree, Node, SourceCode } from "../types.js";
 
 export type VisitorKeys = Readonly<Record<string, readonly string[]>>;
 
@@ -135,4 +135,77 @@ function isDirectWriteOrDelete(parent: Node, target: Node): boolean {
 /** Every node but Program has a parent; Program's is null. */
 export function parentOf(node: Node): Node | null {
   return node.parent;
+}
+
+// eslint-disable-next-line @sarj/no-explicit-type-predicate -- Oxlint's ESTree `Function` node types FunctionDeclaration, FunctionExpression and TSDeclareFunction as one interface, so TypeScript cannot infer this `type`-discriminator narrowing as it does for TSESTree's split node types.
+export function isFunction(node: Node): node is ESTree.Function | ESTree.ArrowFunctionExpression {
+  return node.type === "ArrowFunctionExpression" || node.type === "FunctionDeclaration" ||
+    node.type === "FunctionExpression";
+}
+
+export function contains(outer: Node, inner: Node): boolean {
+  return outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];
+}
+
+export function unwrapChain(node: Node): Node {
+  let current = unwrapExpression(node);
+  while (current.type === "ChainExpression") {
+    current = unwrapExpression(current.expression);
+  }
+  return current;
+}
+
+export function rootIdentifier(callee: Node): ESTree.IdentifierReference | null {
+  callee = unwrapExpression(callee);
+  if (callee.type === "Identifier") return callee as ESTree.IdentifierReference;
+  if (callee.type === "MemberExpression") return rootIdentifier(callee.object);
+  if (callee.type === "CallExpression") return rootIdentifier(callee.callee);
+  if (callee.type === "TaggedTemplateExpression") return rootIdentifier(callee.tag);
+  return null;
+}
+
+export function collectReferencedIdentifiers(node: Node, source: SourceCode, names: Set<string>): void {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type === "Identifier") {
+    names.add(unwrapped.name);
+    return;
+  }
+  if (unwrapped.type === "MemberExpression") {
+    collectReferencedIdentifiers(unwrapped.object, source, names);
+    if (unwrapped.computed) collectReferencedIdentifiers(unwrapped.property, source, names);
+    return;
+  }
+  forEachAstChild(unwrapped, source.visitorKeys, (child) => {
+    collectReferencedIdentifiers(child, source, names);
+  });
+}
+
+export function declarationBindsAny(statement: ESTree.Statement, names: ReadonlySet<string>): boolean {
+  if (statement.type === "VariableDeclaration") {
+    return statement.declarations.some((declarator) => patternBindsAny(declarator.id, names));
+  }
+  if (statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") {
+    return statement.id !== null && names.has(statement.id.name);
+  }
+  return false;
+}
+
+export function patternBindsAny(pattern: Node | null | undefined, names: ReadonlySet<string>): boolean {
+  if (pattern == null) return false;
+  switch (pattern.type) {
+    case "Identifier":
+      return names.has(pattern.name);
+    case "ObjectPattern":
+      return pattern.properties.some((prop) =>
+        prop.type === "RestElement" ? patternBindsAny(prop.argument, names) : patternBindsAny(prop.value, names),
+      );
+    case "ArrayPattern":
+      return pattern.elements.some((element) => patternBindsAny(element, names));
+    case "AssignmentPattern":
+      return patternBindsAny(pattern.left, names);
+    case "RestElement":
+      return patternBindsAny(pattern.argument, names);
+    default:
+      return false;
+  }
 }

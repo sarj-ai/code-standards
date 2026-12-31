@@ -6,7 +6,7 @@ import type { FixFn } from "@oxlint/plugins";
 import type { Type } from "tsrs/sync";
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, isErasedExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { collectReferencedIdentifiers, declarationBindsAny, forEachAstChild, isErasedExpression, isFunction, parentOf, patternBindsAny, unwrapExpression } from "../utils/ast.js";
 import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasSideEffect } from "../utils/has-side-effect.js";
@@ -341,65 +341,11 @@ function negatedHasTerms(node: Node, source: SourceCode): HasCall[] {
   return hasCall === null ? [] : [hasCall];
 }
 
-function isFunctionBoundary(node: Node): boolean {
-  return (
-    node.type === "FunctionDeclaration" ||
-    node.type === "FunctionExpression" ||
-    node.type === "ArrowFunctionExpression"
-  );
-}
-
-function collectReferencedIdentifiers(node: Node, source: SourceCode, names: Set<string>): void {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped.type === "Identifier") {
-    names.add(unwrapped.name);
-    return;
-  }
-  if (unwrapped.type === "MemberExpression") {
-    collectReferencedIdentifiers(unwrapped.object, source, names);
-    if (unwrapped.computed) collectReferencedIdentifiers(unwrapped.property, source, names);
-    return;
-  }
-  forEachAstChild(unwrapped, source.visitorKeys, (child) => {
-    collectReferencedIdentifiers(child, source, names);
-  });
-}
-
 function trackedIdentifierNames(hasCall: HasCall, source: SourceCode): Set<string> {
   const names = new Set<string>();
   collectReferencedIdentifiers(hasCall.receiver, source, names);
   collectReferencedIdentifiers(hasCall.key, source, names);
   return names;
-}
-
-function patternBindsAny(pattern: Node | null | undefined, names: ReadonlySet<string>): boolean {
-  if (pattern == null) return false;
-  switch (pattern.type) {
-    case "Identifier":
-      return names.has(pattern.name);
-    case "ObjectPattern":
-      return pattern.properties.some((prop) =>
-        prop.type === "RestElement" ? patternBindsAny(prop.argument, names) : patternBindsAny(prop.value, names),
-      );
-    case "ArrayPattern":
-      return pattern.elements.some((element) => patternBindsAny(element, names));
-    case "AssignmentPattern":
-      return patternBindsAny(pattern.left, names);
-    case "RestElement":
-      return patternBindsAny(pattern.argument, names);
-    default:
-      return false;
-  }
-}
-
-function declarationBindsAny(statement: ESTree.Statement, names: ReadonlySet<string>): boolean {
-  if (statement.type === "VariableDeclaration") {
-    return statement.declarations.some((declarator) => patternBindsAny(declarator.id, names));
-  }
-  if (statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") {
-    return statement.id !== null && names.has(statement.id.name);
-  }
-  return false;
 }
 
 function blockDeclaresAny(statements: readonly ESTree.Statement[], names: ReadonlySet<string>): boolean {
@@ -463,7 +409,7 @@ function scanForMatchingGet(
 
   function visit(node: Node): boolean {
     if (result !== "none") return true;
-    if (isFunctionBoundary(node) || isShadowedScope(node, trackedNames)) return false;
+    if (isFunction(node) || isShadowedScope(node, trackedNames)) return false;
 
     if (node.type === "ForInStatement" || node.type === "ForOfStatement") {
       return visitForInOrOf(node);
@@ -596,7 +542,7 @@ function containsReceiverOrKeyWrite(root: Node, hasCall: HasCall, source: Source
   let written = false;
   function visit(node: Node): boolean {
     if (written) return true;
-    if (isFunctionBoundary(node)) return false;
+    if (isFunction(node)) return false;
     if (isWriteToHasCall(node, hasCall)) {
       written = true;
       return true;
@@ -611,7 +557,7 @@ function containsInitInvalidation(root: Node, hasCall: HasCall, source: SourceCo
   let mutated = false;
   function visit(node: Node): boolean {
     if (mutated) return true;
-    if (isFunctionBoundary(node)) return false;
+    if (isFunction(node)) return false;
     if (isWriteToHasCall(node, hasCall)) {
       mutated = true;
       return true;
@@ -641,7 +587,7 @@ function containsDisallowedMutation(
   let mutated = false;
   function visit(node: Node): boolean {
     if (mutated) return true;
-    if (isFunctionBoundary(node)) return false;
+    if (isFunction(node)) return false;
     if (
       isWriteToHasCall(node, hasCall) ||
       (node.type === "CallExpression" && isCollectionMutation(node, hasCall.receiver) && !isMatchingSetCall(node, allowedSet, source))

@@ -535,6 +535,14 @@
       "outcome": "Promoted to error after the published warning release; both readers agreed on every finding in each consumer with findings."
     },
     {
+      "task": "rule-audit/iac/require-config-checksum",
+      "family": "iac",
+      "ruleId": "require-config-checksum",
+      "state": "pending",
+      "evidence": "Five past fixes for Pods that kept old configuration were replayed. SARJ293 reports the three whose workload and ConfigMap are typed resources of one module, and nothing for the fixed object afterwards. The other two read the object from YAML outside Terraform. Weekly snapshots and the fix commits also gave one false positive: a dashboard server that rereads its mounted directory, whose checksum had been removed on purpose. The current sources of two consumers give one finding, confirmed by reading it. Removing all nine checksum annotations from a copy gives eight findings; the ninth belongs to a jsonencode() manifest, which is out of scope. An independent review found valid triggers that an earlier draft reported, such as a hash of a parent object or of the same file; they are now regression tests.",
+      "outcome": "Introduce SARJ293 at WARNING without autofix. A program that rereads its mounted file is a known false positive and needs a suppression. ExternalSecrets, YAML manifests and Helm values stay out of scope."
+    },
+    {
       "task": "rule-audit/iac/require-deletion-protection",
       "family": "iac",
       "ruleId": "require-deletion-protection",
@@ -1769,6 +1777,14 @@
       "outcome": "Promoted SARJ739 (no-guarded-flag-pair) from warning to error."
     },
     {
+      "task": "rule-audit/python/no-guessed-event-loop-turns",
+      "family": "python",
+      "ruleId": "no-guessed-event-loop-turns",
+      "state": "pending",
+      "evidence": "Run across three consumer repositories, this repository and a sample of open source applications: 93 findings in two consumers, none here and 1 in the sample. A random 32 of the consumer findings, every pair of adjacent yields and the one in the sample were read; all are guessed waits. Loops that send data, sample, cancel again or check a condition, and counts from parametrize or Hypothesis stay silent, and those near misses are tests.",
+      "outcome": "Introduce at WARNING without autofix, because only the author knows which event ends the wait. A count passed as an argument and a one-turn helper called several times remain open."
+    },
+    {
       "task": "rule-audit/python/no-hand-run-coroutine-test",
       "family": "python",
       "ruleId": "no-hand-run-coroutine-test",
@@ -2768,6 +2784,14 @@
       "state": "complete",
       "evidence": "Three independent reviews kept the established name and found no upstream Ruff or Pylint owner. They reviewed 2,928 to 7,099 local files and found exactly three true-positive psycopg handlers in one maintained consumer, while 462 to 695 popular-package files produced zero findings. Reviewers reproduced false positives from mixed exception tuples, nested or rebound handler variables, shadowed imports and builtins, reversed membership, sanitization-only uses, and branch-ambiguous aliases. Fifty-five focused cases pass after repair.",
       "outcome": "Kept SARJ404 and no-unique-violation-message-match at error severity; limited it to import-proven psycopg, psycopg2, and asyncpg unique-violation types; required every exception-tuple member to qualify; recognized rendered message transformations, equality, prefix/suffix, import-proven regular expressions, and straight-line aliases; rejected rebinding, shadowing, branch ambiguity, reversed containment, generic IntegrityError wrappers, and non-translating message uses; and rewrote UI examples and remediation around driver-specific structured constraint fields."
+    },
+    {
+      "task": "rule-audit/python/no-unknown-error-text-in-log",
+      "family": "python",
+      "ruleId": "no-unknown-error-text-in-log",
+      "state": "pending",
+      "evidence": "Run on one consumer repository before and after 21 past fixes for exception or provider text in logs: 6 reported before the fix and not after it. On its current code 22 findings in 5,127 Python files, all read, 1 wrong: a helper with a parameter annotated Exception, whose only caller passes errors of local setup. A first version also reported handlers around local code only, so a handler now counts only when its try body waits for other work. An independent review ran 245 small programs in two rounds; the main forms it found that hid a leak or ignored a correct check are now handled and tested, or listed as limitations. No crash on 24,300 files of installed packages and the standard library.",
+      "outcome": "Introduce at WARNING without autofix, because the author chooses which fields replace the text. The 15 missed fixes named their own exception classes, matched the text out of a result object, raised it again or lived in a library's log line."
     },
     {
       "task": "rule-audit/python/no-unknown-pydantic-validator-field",
@@ -3782,6 +3806,14 @@
       "state": "complete",
       "evidence": "Three independent reviews ran the original 12 focused cases and scanned 8,248 tracked local Python files plus a normalized 443-file Pygments, packaging, and pytest corpus. The original error rule produced 26 broad-fleet findings, all plausible style opportunities, and zero popular-corpus findings, but adversarial probes found behavior-changing None-sentinel guidance, invalid empty-body rewrites, guard-else loss, arbitrary non-call and yield producers, type-comment loss, generated and test noise, and unreadable multiline or overlong rewrites. Post-change validation ran 28 focused cases. The broad fleet retained 22 of 22 valid findings across 17 files with zero scan errors, while the popular corpus remained clean; the scan fell from 31.499 to 3.886 seconds. One focused repository retained one compact fetchmany finding and intentionally dropped one multiline batch-fetch suggestion. Follow-up 2026-10-12: Thirty substantive promotion passes plus one convergence admission; five independent judge rounds approve the final bounded source scope. 989 expanded Python cases and 35 nominal TypeScript cases pass, with strict types and native lint. The judge independently verified 459 Python cases and four fresh-source typed TypeScript projects. Across the campaign, 128 inspected corpus findings support their policy predicates and manual remedies; API compatibility intent remains unclassified and no semantic TP/FN estimate is claimed. Final corpus, performance, repository and exact-head CI gate state is recorded in packages/python/benchmarks/error-promotion-30-passes.json.",
       "outcome": "Retained the compatible prefer-walrus-stream-loop selector because Python aliases do not resolve at runtime, but rewrote the UI around the accurate compact producer-and-sentinel shape and staged SARJ077 as a style warning. The matcher now requires a call or awaited call, a nonempty rewritten body, no loop or guard else, physical single-line adjacency, no attached or intervening comments, and a rewrite within 100 columns; tests, generated files, type comments, multiline producers, and non-call expressions are excluded. None and reversed-None guards receive exact is-not-None guidance so falsy non-None values remain valid. A lexical candidate gate reduced broad-scan time by 87.7 percent. Ruff has no owner; Pylint R6103 is adjacent but does not own while-sentinel loops. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. The supported read/termination loop has one binding and preserved termination semantics; legacy targets are excluded. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
+    },
+    {
+      "task": "rule-audit/python/prefer-whole-outcome-assertion",
+      "family": "python",
+      "ruleId": "prefer-whole-outcome-assertion",
+      "state": "pending",
+      "evidence": "On four Sarj repositories the rule reports 24 assertions: 20, 2, 2 and none. All were read: in each, the type and every field of a dataclass or model are compared and the value is not read again, so one comparison says the same. The suggested edits of the 20 were applied and their tests pass; the type checker asked for a narrower expected value in 4. A first version also suggested a call without a required one-value Literal field, which fails; such a field now has to be compared too. It also reported enum identity checks, which say more than equality, and classes with validators, also behind a type alias, where the constructor can hide a fault in the code under test; those are silent now. About 490 further type checks followed by field checks stay silent, mostly because they leave a field out, which may be on purpose.",
+      "outcome": "Introduce at WARNING with a suggested edit. The edit is not safe, because a subclass stops matching and a model validates the expected values. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/python/prefer-zoneinfo-type",
@@ -6208,6 +6240,14 @@
       "outcome": "Promoted no-space-between-utilities from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-split-sql-writes",
+      "family": "typescript",
+      "ruleId": "no-split-sql-writes",
+      "state": "pending",
+      "evidence": "62 findings (51 distinct) in 31 of 146 demo applications and none in three product repositories, 25,935 files in all. Every finding was read by one reviewer and 30 random ones by a second. All are writes that commit one by one; the weakest are independent deletes in reset endpoints, where a batch only saves round trips. Harmless pairs found on the way are silent and are tests: pruning old rows beside another write, an idempotent insert before an update of the same table, repeatable init code, and handles that may already hold a transaction.",
+      "outcome": "Introduce at WARNING without a fixer, because the driver decides how statements are grouped. A transaction passed as an option, opened by a decorator or managed by other methods of the class would be a false positive; none was seen. Writes split over a branch, a loop or Promise.all remain known false negatives. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-spy-outliving-test",
       "family": "typescript",
       "ruleId": "no-spy-outliving-test",
@@ -6220,7 +6260,7 @@
       "family": "typescript",
       "ruleId": "no-stale-effect-answer",
       "state": "pending",
-      "evidence": "18 findings in 16 of 146 demo applications and none in three product repositories, where most reads go through a query library. All 18 were read by several reviewers: 17 are effects that ask again for a new value and store a late answer to the old one, the other does no visible harm. An earlier form that also counted plain props reported 74 places, of which 21 in a random 30 were harmless because the parent never changes the prop, so it was dropped.",
+      "evidence": "18 findings in 16 of 139 demo applications and none in three product repositories, where most reads go through a query library. All 18 were read by several reviewers: 17 are effects that ask again for a new value and store a late answer to the old one, the other does no visible harm. An earlier form that also counted plain props reported 74 places, of which 21 in a random 30 were harmless because the parent never changes the prop, so it was dropped.",
       "outcome": "Introduce at WARNING without a fixer, because the guard depends on who else starts the request. Serial queues, controls disabled while loading and comparisons in a child component would be false positives; none was seen. Props that another file changes remain a known false negative. Promote after consumers upgrade."
     },
     {
@@ -6467,6 +6507,14 @@
       "state": "complete",
       "evidence": "Three independent reviews accepted the bounded precision repair; 32 focused cases pass. Both retained corpus hits are presentation wrappers; their transitive client requirements are not proven absent. Eight pinned local roots, 2,963 parsed files and seven oversized exclusions; no worker exceptions. Concurrent timing is not controlled performance evidence.",
       "outcome": "Recognize only actual directive prologues and preserve unknown side-effect imports; retain a manual warning for transitive client requirements."
+    },
+    {
+      "task": "rule-audit/typescript/no-unproven-zod-custom",
+      "family": "typescript",
+      "ruleId": "no-unproven-zod-custom",
+      "state": "pending",
+      "evidence": "Of 285 z.custom calls in our largest set of apps, 86 in 21 apps are reported and 199 are not, mostly bindings and callbacks with methods. An attacker wrote 35 samples in two rounds and an independent reviewer about 40 snippets; accepted misses and false alarms are fixed and tested, the rest are listed as limitations. In a random 30 findings of an earlier version, 4 were deliberate version checks of the app's own saved state, which are now accepted. Three other codebases gave 1 finding, which was correct; some of their types did not resolve locally. 99 one-condition mutants, none survived.",
+      "outcome": "Introduce at WARNING without autofix, because the fields and their bounds are the author's choice. It requires type information, and stays silent for functions, classes, package types and proven checks."
     },
     {
       "task": "rule-audit/typescript/no-unreleased-object-url-state",
@@ -7278,6 +7326,14 @@
       "state": "complete",
       "evidence": "Three independent reviews accepted native Request signal propagation and stable aliases; 42 focused cases pass. All three corpus findings were inspected and lack an explicit abort signal. The eight pinned local sources parsed without rule errors.",
       "outcome": "Retain the established selector while clarifying that an abort signal does not prove a deadline. Preserve signals carried by a proven native Request when an additional init object is passed; do not infer custom Request semantics."
+    },
+    {
+      "task": "rule-audit/typescript/require-field-accessible-name",
+      "family": "typescript",
+      "ruleId": "require-field-accessible-name",
+      "state": "pending",
+      "evidence": "185 findings in 41 of 139 demo applications and in one of three product repositories, from fields that sit beside their text and from shared label components without htmlFor. 74 were read in the code, among them 30 random ones and every one that a later version added: all are fields that a screen reader announces without a name or without the visible label. A second reviewer read 30 picked as the likeliest mistakes and agreed. Many demo applications share copied files, so there are fewer distinct defects than findings.",
+      "outcome": "Introduce at WARNING without a fixer, because the link needs an id that is unique for each instance or a change of the markup. A field that a component returns together with a unit or a clear button, and whose caller wraps it in a label, would be a false positive; none was seen. Fields named only by a placeholder remain accepted. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/typescript/require-hook-memo-justification",

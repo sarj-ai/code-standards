@@ -1,7 +1,7 @@
 /** @fileoverview _server-reads — which calls read from the server, and whether the answer reaches a state setter. */
 
 import type { Context, ESTree, Node, SourceCode, TsVariable } from "../types.js";
-import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { contains, forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
 import { declaresPackage } from "../utils/is-frontend-source.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { reactHook } from "../utils/react-prop-bindings.js";
@@ -358,10 +358,6 @@ export function calledName(callee: Node): string | null {
 export function isArrayCallback(fn: FunctionNode): boolean {
   const call = parentOf(fn);
   return call?.type === "CallExpression" && ARRAY_METHODS.has(calledName(unwrapExpression(call.callee)) ?? "");
-}
-
-export function contains(outer: Node, inner: Node): boolean {
-  return outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];
 }
 
 export function words(text: string): string {

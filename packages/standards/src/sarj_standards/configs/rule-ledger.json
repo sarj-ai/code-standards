@@ -157,6 +157,7 @@
       "no-generic-json-parser",
       "no-generic-single-export-module",
       "no-guarded-flag-pair",
+      "no-guessed-event-loop-turns",
       "no-hand-run-coroutine-test",
       "no-hidden-blocking-call-in-async",
       "no-hidden-constructor-fallback",
@@ -284,6 +285,7 @@
       "no-unimplemented-test-double",
       "no-uninspected-speech-handle-await",
       "no-unique-violation-message-match",
+      "no-unknown-error-text-in-log",
       "no-unknown-pydantic-validator-field",
       "no-unnecessary-docstring",
       "no-unobserved-task-exception",
@@ -412,6 +414,7 @@
       "prefer-walrus-comprehension-filter",
       "prefer-walrus-regex-match",
       "prefer-walrus-stream-loop",
+      "prefer-whole-outcome-assertion",
       "prefer-zoneinfo-type",
       "preserve-json-merge-patch-nulls",
       "production-derived-test-cases",
@@ -585,6 +588,7 @@
       "require-cloud-run-service-settings",
       "require-cloud-sql-encrypted-connections",
       "require-computed-pod-template-annotations",
+      "require-config-checksum",
       "require-deletion-protection",
       "require-explicit-service-account-token-mount",
       "require-helm-chart-version",
@@ -779,6 +783,7 @@
       "no-silent-zod-recovery",
       "no-sleep-in-test-body",
       "no-space-between-utilities",
+      "no-split-sql-writes",
       "no-spy-outliving-test",
       "no-stale-effect-answer",
       "no-stale-search-params-in-timer",
@@ -812,6 +817,7 @@
       "no-unlocalized-toast",
       "no-unnecessary-div-wrapper",
       "no-unnecessary-use-client",
+      "no-unproven-zod-custom",
       "no-unreleased-object-url-state",
       "no-unsafe-mock-casting",
       "no-unsafe-omit",
@@ -916,6 +922,7 @@
       "require-explicit-contract-implementation",
       "require-explicit-service-contract",
       "require-fetch-timeout",
+      "require-field-accessible-name",
       "require-hook-memo-justification",
       "require-ime-safe-enter-handler",
       "require-jwt-lifetime",
@@ -1429,7 +1436,10 @@
       "SARJ847",
       "SARJ848",
       "SARJ849",
-      "SARJ850"
+      "SARJ850",
+      "SARJ851",
+      "SARJ853",
+      "SARJ854"
     ],
     "sql": [
       "SARJ101",
@@ -1565,7 +1575,8 @@
       "SARJ289",
       "SARJ290",
       "SARJ291",
-      "SARJ292"
+      "SARJ292",
+      "SARJ293"
     ],
     "text": [
       "SARJ300",
