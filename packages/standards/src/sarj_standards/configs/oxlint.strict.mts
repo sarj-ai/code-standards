@@ -1224,6 +1224,7 @@ const RULES = {
   "@sarj/no-rsc-sequential-data-waterfalls": "error",
   "@sarj/no-use-client-in-page-or-layout": "error",
   "@sarj/prefer-url-search-params-for-view-state": "warn",
+  "@sarj/prefer-link-for-navigation": "warn",
   "@sarj/prefer-use-over-promise-effect": "error",
   "no-restricted-imports": [
     "error",

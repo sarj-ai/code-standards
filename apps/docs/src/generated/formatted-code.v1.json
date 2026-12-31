@@ -17736,6 +17736,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-link-for-navigation": {
+      "sourceSha256": "282d261fe69dace6da5f36abc38e488077b594b473bedc03fde7425d9779e82a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders-empty.tsx",
+              "source": "import Link from \"next/link\";\nimport { Button } from \"@/components/ui/button\";\n\nexport function OrdersEmpty() {\n  return (\n    <Button render={<Link href=\"/orders/new\" />} variant=\"outline\">\n      Create order\n    </Button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-empty.tsx",
+          "id": "link-in-button",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not render a link through Button"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders-failed.tsx",
+              "source": "import { useRouter } from \"next/navigation\";\nimport { Button } from \"@/components/ui/button\";\n\nexport function OrdersFailed() {\n  const router = useRouter();\n  return <Button onClick={() => router.push(\"/orders\")}>Back to orders</Button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-failed.tsx",
+          "id": "router-in-button",
+          "outcome": "reject",
+          "scenarioId": "router-call",
+          "title": "Do not open a page from a button's handler"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders-empty.tsx",
+              "source": "import Link from \"next/link\";\nimport { buttonVariants } from \"@/components/ui/button\";\nimport { cn } from \"@/lib/utils\";\n\nexport function OrdersEmpty() {\n  return (\n    <Link className={cn(buttonVariants({ variant: \"outline\" }))} href=\"/orders/new\">\n      Create order\n    </Link>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-empty.tsx",
+          "id": "styled-link",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Style the link like a button"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/discard-order.tsx",
+              "source": "import { useRouter } from \"next/navigation\";\nimport { Button } from \"@/components/ui/button\";\n\nexport function DiscardOrder({ clearDraft }: { readonly clearDraft: () => void }) {\n  const router = useRouter();\n  const discard = () => {\n    clearDraft();\n    router.push(\"/orders\");\n  };\n  return <Button onClick={discard}>Discard</Button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/discard-order.tsx",
+          "id": "work-before-navigation",
+          "outcome": "accept",
+          "scenarioId": "router-call",
+          "title": "A button may navigate after doing work"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-logical-tailwind-utilities": {
       "sourceSha256": "acf4d3ccebe6e6851c0d6bc5a8eb76232aaba8e84122cf901c83fbeafd81f016",
       "examples": [
