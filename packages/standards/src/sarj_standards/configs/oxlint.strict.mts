@@ -1186,6 +1186,7 @@ const RULES = {
   "@sarj/require-pascal-case-zod-schema-name": "error",
   "@sarj/require-port-for-service": "error",
   "@sarj/require-schema-for-server-action-input": "error",
+  "@sarj/no-check-then-update": "warn",
   "@sarj/require-sql-access-class": "warn",
   "@sarj/require-static-next-matcher": "error",
   "@sarj/require-svg-accessible-name": "error",
