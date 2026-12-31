@@ -91,7 +91,7 @@ class JobStore:
 class _ColumnList(NamedTuple):
     columns: tuple[str, ...]
     table: tuple[str, ...] | None
-    fragment_qualifier: str = ""
+    fragment_qualifier: str
 
     def repeats(self, earlier: _ColumnList) -> bool:
         return self.columns == earlier.columns and (
