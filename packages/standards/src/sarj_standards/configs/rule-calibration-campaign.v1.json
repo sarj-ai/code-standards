@@ -6485,6 +6485,14 @@
       "outcome": "Recognize only actual directive prologues and preserve unknown side-effect imports; retain a manual warning for transitive client requirements."
     },
     {
+      "task": "rule-audit/typescript/no-unproven-zod-custom",
+      "family": "typescript",
+      "ruleId": "no-unproven-zod-custom",
+      "state": "pending",
+      "evidence": "Of 285 z.custom calls in our largest set of apps, 86 in 21 apps are reported and 199 are not, mostly bindings and callbacks with methods. An attacker wrote 35 samples in two rounds and an independent reviewer about 50 snippets; accepted misses and false alarms are fixed and tested, the rest are listed as limitations. In a random 30 findings of an earlier version, 4 were deliberate version checks of the app's own saved state, which are now accepted. Three other codebases gave 1 finding, which was correct; some of their types did not resolve locally. 99 one-condition mutants, none survived.",
+      "outcome": "Introduce at WARNING without autofix, because the fields and their bounds are the author's choice. It requires type information, and stays silent for functions, classes, package types and proven checks."
+    },
+    {
       "task": "rule-audit/typescript/no-unreleased-object-url-state",
       "family": "typescript",
       "ruleId": "no-unreleased-object-url-state",
