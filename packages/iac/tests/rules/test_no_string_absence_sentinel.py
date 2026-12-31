@@ -50,6 +50,55 @@ def test_reports_string_sentinel_locals_and_fallbacks(tmp_path: Path, source: st
     assert len(analyze([NoStringAbsenceSentinel.id], [tmp_path / "main.tf"])) == expected
 
 
+def test_names_the_counted_reference_behind_a_string_fallback(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    path = tmp_path / "main.tf"
+    for argument, reference in (
+        ("google_x.y[0].attr", "google_x.y"),
+        ("module.m[0].out", "module.m"),
+        ("module.m.out[0].x", "module.m.out"),
+        ("data.a.b[0].c", "data.a.b"),
+        ("local.x[0].y", "local.x"),
+        ("google_x.y[0].list[0].attr", "google_x.y"),
+        ('google_x.y["a"].list[0].attr', "google_x.y"),
+        ("google_x.y[each.key].list[0]", "google_x.y"),
+        ("google_x.y[*].name[0]", "google_x.y"),
+        ("google_x.y.*.name[0]", "google_x.y"),
+        ("trimspace(module.m.*.id[0])", "module.m"),
+        ('trimsuffix(google_x.y[0].name, ".")', "google_x.y"),
+        ('replace(trimspace(google_x.y[0].name), "a", "b")', "google_x.y"),
+        ('format("%s/x", module.m[0].id)', "module.m"),
+        ('regex("a(.)", google_x.y[0].name)[0]', "google_x.y"),
+        ("(google_x.y[0].name)", "google_x.y"),
+        ("var.on ? google_x.y[0].name : null", "google_x.y"),
+        ("local.names[var.keys[0]]", "var.keys"),
+    ):
+        with subtests.test(argument):
+            path.write_text(f'locals {{\n  a = try({argument}, "")\n}}\n')
+            assert [finding.message for finding in analyze([NoStringAbsenceSentinel.id], [path])] == [
+                f'try() turns a missing {reference} element into the string ""; return null instead (one({reference}[*].attr) or a null fallback) so readers test != null.'
+            ]
+
+
+def test_ignores_an_index_that_no_unguarded_reference_reaches(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    path = tmp_path / "main.tf"
+    for argument in (
+        'regex("a(.)", var.v)[0]',
+        'trimsuffix(regex("a(.)", var.v)[0], "/")',
+        'split("/", var.parts["a"])[0]',
+        "values(local.x).name[0]",
+        "concat(var.names...)[0]",
+        "[for name in var.names : name if length(name) > 0][0]",
+        '{ a = var.names }["a"][0]',
+        "element([0], var.position)",
+        "[for index in [0] : var.names[index]][0]",
+        "google_x.y[1].name",
+        "coalesce(var.on ? try(google_x.y[0].name, local.name) : null, local.name)",
+    ):
+        with subtests.test(argument):
+            path.write_text(f'locals {{\n  a = try({argument}, "")\n}}\n')
+            assert analyze([NoStringAbsenceSentinel.id], [path]) == []
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
