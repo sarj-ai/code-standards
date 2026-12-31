@@ -20,9 +20,9 @@ const ARBITRARY_UTILITY_RE = /^([a-z][a-z0-9-]*-)\[([^\]]+)\](?:\/[^\s]+)?$/u;
 const ARBITRARY_SCALE_PROP_RE =
   /^\[(padding(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|margin(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|(?:row-|column-)?gap|(?:min-|max-)?(?:width|height|inline-size|block-size)|font-size|line-height|letter-spacing|border-radius|opacity|inset(?:-(?:inline|block)(?:-(?:start|end))?)?|top|right|bottom|left|transition-(?:duration|delay|timing-function)):([^\]]+)\]$/iu;
 const CSS_CUSTOM_PROP_RE = /(?<![a-z\d-])(?:var\(\s*--|env\()/u;
-const IMAGE_VALUE_RE = /^(?:url|image):|^url\(|gradient\(/iu;
-const UNSCALED_PREFIX_RE = /^(?:transform|origin|content|align|object|flex|aspect|col|row|bg-size|bg-position)-$/u;
-const NAMED_VALUE_RE = /^(?:-*[a-z][\w-]*|1|1_1_0%|[01]_1_auto|0_0_auto|1\/1|16\/9)$/iu;
+const URL_VALUE_RE = /^(?:url|image):|^url\(/iu;
+const UNSCALED_PREFIX_RE = /^(?:transform|origin|content|align|object|col|row|bg-size|bg-position)-$/u;
+const NAMED_VALUE_RE = /^-*[a-z][\w-]*$/iu;
 const SIZE_PREFIX_RE = /^(?:(?:min-|max-)?(?:[wh]|width|height|(?:inline|block)-size)|size|basis)[-:]$/u;
 const GAP_OR_PADDING_PREFIX_RE = /^(?:(?:row-|column-)?gap(?:-[xy])?|p[a-z]{0,2}|padding[a-z-]*)[-:]$/u;
 const MARGIN_OR_INSET_PREFIX_RE = /^(?:m[a-z]{0,2}|margin[a-z-]*|space-[xy]|inset[a-z-]*|top|right|bottom|left|start|end)[-:]$/u;
@@ -63,7 +63,7 @@ function isAllowedArbitrary(
     prefix === "z-" ||
     ARBITRARY_COLOR_RE.test(base) ||
     CSS_CUSTOM_PROP_RE.test(inner) ||
-    IMAGE_VALUE_RE.test(inner) ||
+    URL_VALUE_RE.test(inner) ||
     hasNoScaleEquivalent(prefix, inner) ||
     allowedPrefixes.includes(prefix) ||
     matchesAllowEntry(token, base, allow)
@@ -73,6 +73,7 @@ function isAllowedArbitrary(
 /** Whether a value depends on its surroundings or its utility has no scale, unlike a full viewport (`h-dvh`) or `w-1/2`. */
 function hasNoScaleEquivalent(prefix: string, inner: string): boolean {
   if (inner === "inherit") return true;
+  if (prefix === "aspect-") return inner.includes(".");
   if (UNSCALED_PREFIX_RE.test(prefix)) return !NAMED_VALUE_RE.test(inner);
   const isSize = SIZE_PREFIX_RE.test(prefix);
   const isGapOrPadding = GAP_OR_PADDING_PREFIX_RE.test(prefix);

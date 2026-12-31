@@ -3,7 +3,6 @@
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { attributeText } from "../utils/jsx-accessibility.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
@@ -81,12 +80,14 @@ const MEASURED_TRANSLATES = (["left", "right"] as const).map((side) => ({
 
 // `pr-title` is an application class, not padding.
 const NAMED_SPACING_RE = /^(?:scroll-)?[mp][lr](?:$|-(?!$|[\d[(]|px$|auto$))/u;
-const SIDE_RE = /^(!?-?(?:(?:scroll-)?[mp]|border-|rounded-[tb]?)?)(l|r|left|right)(?=-|!?$)/u;
+const SIDE_RE = /^(!?-?(?:(?:text|float|clear)-|(?:scroll-)?[mp]|border-|rounded-[tb]?)?)(l|r|left|right)(?=-|!?$)/u;
 const OPPOSITE_SIDE: Readonly<Record<string, string>> = { l: "r", r: "l", left: "right", right: "left" };
 
 const RTL_FLAG_RE = /^(?:is_?)?(?:ar|arabic|rtl)$/iu;
+const ENGLISH_FLAG_RE = /^(?:is_?)?(?:en|english)$/iu;
 const DIRECTION_SOURCE_RE = /(?:lang|language|locale|dir|direction)$/iu;
 const RTL_VALUE_RE = /^(?:rtl|ar(?:-\w+)?)$/iu;
+const ENGLISH_VALUE_RE = /^en(?:-\w+)?$/iu;
 
 const ARBITRARY_PHYSICAL_PROP_RE = /^\[([a-z-]+):([^\]]+)\]$/iu;
 const ARBITRARY_PROP_LOGICAL: Readonly<Record<string, string>> = {
@@ -160,9 +161,14 @@ function isPhysicalInset(variant: string, base: string, tokens: readonly string[
 }
 
 /** `left-0 right-0` looks the same in both directions. */
-function hasMirror(variant: string, base: string, tokens: readonly string[]): boolean {
-  const mirror = base.replace(SIDE_RE, (_, prefix: string, side: string) => `${prefix}${OPPOSITE_SIDE[side]}`);
-  return mirror !== base && tokens.includes(variant + mirror);
+function hasMirror(utility: string, base: string, tokens: readonly string[]): boolean {
+  const mirror = mirrorOf(utility);
+  return mirror !== utility && !Object.hasOwn(EXACT, base) && tokens.includes(mirror);
+}
+
+function mirrorOf(utility: string): string {
+  const variant = tailwindVariantPrefix(utility);
+  return variant + utility.slice(variant.length).replace(SIDE_RE, (_, prefix: string, side: string) => `${prefix}${OPPOSITE_SIDE[side]}`);
 }
 
 /** `side === "left" && "left-0 border-r"` and `isRTL ? "right-0" : ""`: the author chose the physical side for this case. */
@@ -171,9 +177,9 @@ function isPhysicalBranch(fragment: Node): boolean {
   let parent = child.parent;
   while (parent && parent.type !== "JSXAttribute" && parent.type !== "CallExpression") {
     if (parent.type === "ConditionalExpression") {
-      if (comparesToSide(parent.test) || provesRtl(parent.test, parent.consequent === child)) return true;
+      if (comparesToSide(parent.test) || provesRtl({ test: parent.test, outcome: parent.consequent === child, isMirrored: hasMirroredBranches(parent) })) return true;
     } else if (parent.type === "LogicalExpression" && parent.right === child) {
-      if (comparesToSide(parent.left) || provesRtl(parent.left, parent.operator === "&&")) return true;
+      if (comparesToSide(parent.left) || provesRtl({ test: parent.left, outcome: parent.operator === "&&" })) return true;
     }
     child = parent;
     parent = child.parent;
@@ -181,24 +187,28 @@ function isPhysicalBranch(fragment: Node): boolean {
   return false;
 }
 
+/** `isEn ? "left-0" : "right-0"`: with mirrored branches, "not English" means right-to-left. */
+function hasMirroredBranches(node: ESTree.ConditionalExpression): boolean {
+  const [consequent, alternate] = [node.consequent, node.alternate].map((branch) => classTokens(staticString(branch) ?? ""));
+  return consequent?.map(mirrorOf).sort().join(" ") === alternate?.toSorted().join(" ");
+}
+
 /** Whether the test having this outcome proves right-to-left; an unclear test proves nothing. */
-function provesRtl(rawTest: Node, outcome: boolean): boolean {
-  const test = unwrapExpression(rawTest);
-  if (test.type === "UnaryExpression") return test.operator === "!" && provesRtl(test.argument, !outcome);
+function provesRtl({ test, outcome, isMirrored = false }: { test: Node; outcome: boolean; isMirrored?: boolean | undefined }): boolean {
+  if (test.type === "UnaryExpression") return test.operator === "!" && provesRtl({ test: test.argument, outcome: !outcome, isMirrored });
   if (test.type === "LogicalExpression") {
-    return test.operator === (outcome ? "&&" : "||") && (provesRtl(test.left, outcome) || provesRtl(test.right, outcome));
+    return test.operator === (outcome ? "&&" : "||") && [test.left, test.right].some((side) => provesRtl({ test: side, outcome, isMirrored }));
   }
   if (test.type === "BinaryExpression") {
     if (!/^[!=]==?$/u.test(test.operator) || !DIRECTION_SOURCE_RE.test(referenceName(test.left))) return false;
     const isEqual = test.operator.startsWith("=") === outcome;
     const value = staticString(test.right) ?? "";
-    return isEqual ? RTL_VALUE_RE.test(value) : value === "ltr";
+    return isEqual ? RTL_VALUE_RE.test(value) : isMirrored && ENGLISH_VALUE_RE.test(value);
   }
-  return outcome && RTL_FLAG_RE.test(referenceName(test));
+  return outcome ? RTL_FLAG_RE.test(referenceName(test)) : isMirrored && ENGLISH_FLAG_RE.test(referenceName(test));
 }
 
-function referenceName(rawNode: Node): string {
-  const node = unwrapExpression(rawNode);
+function referenceName(node: Node): string {
   return node.type === "Identifier" ? node.name : (getPropertyName(node) ?? "");
 }
 
@@ -303,7 +313,7 @@ export default defineRule({
           allowed?.has(base) ||
           SIDE_VARIANT_RE.test(variant) ||
           (direction === "auto" && /^!?text-(?:left|right)!?$/u.test(base)) ||
-          hasMirror(variant, base, tokens) ||
+          hasMirror(utility, base, tokens) ||
           isCenteringOffset(variant, base, tokens) ||
           isPhysicalInset(variant, base, tokens)
         )

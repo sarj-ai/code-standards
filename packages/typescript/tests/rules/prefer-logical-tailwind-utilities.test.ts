@@ -92,8 +92,6 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
       'i18n.language !== "ar-SA" ? "text-start" : "text-right"',
       'activeLang == "AR" ? "text-right" : ""',
       'dir === "rtl" ? "text-right" : ""',
-      'dir === "ltr" ? "" : "text-right"',
-      'dir !== "ltr" ? "text-right" : ""',
     ].map((value) => ({
       name: `keeps a class chosen for right-to-left: ${value}`,
       code: `<div className={cn("flex", ${value})} />`,
@@ -159,20 +157,31 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
       ['isAr ? "text-right" : "text-left"', "text-left", "text-start"],
       ['!isAr ? "text-left" : "text-right"', "text-left", "text-start"],
       ['lang === "ar" ? "text-right" : "text-left"', "text-left", "text-start"],
-      ['dir === "ltr" ? "text-left" : "text-right"', "text-left", "text-start"],
+      ['isEn ? "text-left" : "text-right"', "text-left", "text-start"],
+      ['en ? "text-left px-2" : "text-right px-2"', "text-left", "text-start"],
+      ['english ? "text-left px-2" : "px-2 text-right"', "text-left", "text-start"],
+      ['!isEn ? "sm:-right-2 border-l" : "border-r sm:-left-2"', "border-r sm:-left-2", "border-e sm:-start-2"],
+      ['lang === "en" ? "float-left" : "float-right"', "float-left", "float-start"],
+      ['locale !== "en-US" ? "clear-right" : "clear-left"', "clear-left", "clear-start"],
+      ['(open || isEn) ? "text-left" : "text-right"', "text-left", "text-start"],
+      ['isEn ? "" : "text-right"', "text-right", "text-end"],
+      ['isEn ? "text-start" : "text-right"', "text-right", "text-end"],
+      ['isEn ? size : "text-right"', "text-right", "text-end"],
+      ['dir === "ltr" ? "" : "text-right"', "text-right", "text-end"],
+      ['dir !== "ltr" ? "text-right" : ""', "text-right", "text-end"],
       ['isAr || "text-left"', "text-left", "text-start"],
       ['(open || isAr) ? "text-right" : ""', "text-right", "text-end"],
       ['(open && isAr) ? "" : "text-right"', "text-right", "text-end"],
       ['tab === "ar" ? "text-right" : ""', "text-right", "text-end"],
       ['lang === "en" ? "" : "text-right"', "text-right", "text-end"],
       ['lang === value ? "text-right" : ""', "text-right", "text-end"],
-      ['dir > "ltr" ? "text-right" : ""', "text-right", "text-end"],
       ['-isAr ? "" : "text-right"', "text-right", "text-end"],
       ['isArchived ? "text-right" : ""', "text-right", "text-end"],
       ['line.length ? "text-right" : ""', "text-right", "text-end"],
     ].map(([value, physical, logical]) => ({
       name: `reports the branch that is not proven right-to-left: ${value}`,
       code: `<div className={${value}} />`,
+      options: [{ checkInsets: true }],
       errors: [
         {
           messageId: "physicalUtility" as const,
@@ -180,12 +189,39 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
           suggestions: [
             {
               messageId: "replaceWithLogical" as const,
-              output: `<div className={${value?.replace(`"${physical}"`, `"${logical}"`)}} />`,
+              output: `<div className={${value?.replace(physical ?? "", logical ?? "")}} />`,
             },
           ],
         },
       ],
     })),
+    ...[
+      ["isEn", "pl-2 mt-1", "pr-2 mt-2"],
+      ["isEn", "pl-2", "pr-3"],
+      ["isEn", "pl-2", "sm:pr-2"],
+      ['dir === "ltr"', "pl-2", "pr-2"],
+      ['lang > "en"', "pr-2", "pl-2"],
+      ['lang === "fr"', "pl-2", "pr-2"],
+      ['lang === "xen"', "pl-2", "pr-2"],
+      ["isEnabled", "pl-2", "pr-2"],
+      ["-isEn", "pr-2", "pl-2"],
+    ].map(([test = "", first = "", second = ""]) => {
+      const code = `<div className={${test} ? "${first}" : "${second}"} />`;
+      return {
+        name: `reports both branches without a proven direction: ${code}`,
+        code,
+        errors: [first, second].map((classes) => {
+          const physical = classes.split(" ")[0] ?? "";
+          const logical = physical.replace("pl-", "ps-").replace("pr-", "pe-");
+          return physicalUtility(physical, logical, code.replace(`"${classes}"`, `"${classes.replace(physical, logical)}"`));
+        }),
+      };
+    }),
+    {
+      name: "reports conflicting alignment, which is not a symmetric pair",
+      code: '<div className="text-left text-right" />',
+      errors: [physicalUtility("text-left text-right", "text-start text-end", '<div className="text-start text-end" />')],
+    },
     {
       name: "reports both branches of a condition about something else",
       code: '<div className={isUser ? "rounded-tr-sm" : "rounded-tl-sm"} />',
