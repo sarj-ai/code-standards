@@ -1,4 +1,5 @@
 from dataclasses import dataclass, replace
+from itertools import pairwise
 from pathlib import PurePosixPath
 import re
 from types import MappingProxyType
@@ -54,7 +55,10 @@ _PROGRAM_URL: Final[re.Pattern[str]] = re.compile(
     r"https?://(?!localhost|127\.|\[)[\w.-]+(?::\d+)?/(?:\S*/releases/(?:latest/)?download/\S+"
     r"|\S*\.(?:sh|bash|py|tar|tgz|txz|tbz2?|tar\.\w+|zip|deb|rpm|apk|pkg|dmg|whl|jar|AppImage|run|exe)(?:\?\S*)?$)"
 )
-_REMOTE_URL: Final[re.Pattern[str]] = re.compile(r"https?://(?!localhost|127\.|\[)[\w.-]+(?::\d+)?/")
+_REMOTE_URL: Final[re.Pattern[str]] = re.compile(r"https?://(?!localhost|127\.|\[)[\w.-]+(?::\d+)?(?:[/?#]|\Z)")
+_URL_SETTING: Final[re.Pattern[str]] = re.compile(
+    r"curl (?:-[0-9fiksSLv]*[Aex]|--(?:doh-url|preproxy|proxy(?:1\.0)?|referer|user-agent))"
+)
 _HEREDOC_SCRIPT: Final[re.Pattern[str]] = re.compile(r"\s*#!\s*\S*/(?:env\s+)?(?:ba|da)?sh\b")
 _SHELL_OPTION: Final[re.Pattern[str]] = re.compile(r"-[a-z]+")
 _TAR_LIST: Final[re.Pattern[str]] = re.compile(r"--list|-[vzjJfP]*t[vzjJfP]*")
@@ -207,7 +211,10 @@ def _downloads(node: Mapping[str, JsonValue], url: re.Pattern[str]) -> Iterator[
                 if (
                     sends_or_asks is not None
                     and (piped or sends_or_asks.search(" ".join(words[1:])) is None)
-                    and any(map(url.match, words[1:]))
+                    and any(
+                        url.match(word) and not _URL_SETTING.fullmatch(f"{program} {before}")
+                        for before, word in pairwise(words)
+                    )
                 ):
                     yield _Download(line, piped=piped)
             case _:

@@ -85,6 +85,45 @@ def test_reports_programs_used_as_they_arrive(subtests: pytest.Subtests) -> None
             assert _lines(_script(body)) == [body.count("\n") + 2]
 
 
+def test_reports_a_piped_download_from_a_url_without_a_path(subtests: pytest.Subtests) -> None:
+    for command in [
+        "curl -fsSL https://get.example.test | bash",
+        "curl -fsSL https://get.example.test:8443 | bash",
+        'curl -fsSL "https://get.example.test?channel=stable" | bash',
+        "curl -fsSL 'https://get.example.test#install' | bash",
+        "wget -qO- https://get.example.test | sh",
+        "bash <(curl -fsSL https://get.example.test)",
+        "bash -o pipefail -c 'curl -fsSL https://get.example.test | bash'",
+        "curl -x http://proxy.example.test:3128 https://get.example.test | bash",
+        "wget -qO- -x https://get.example.test | sh",
+    ]:
+        with subtests.test(command=command):
+            assert _lines(_script(command)) == [2]
+
+
+def test_skips_a_piped_response_without_a_literal_remote_url(subtests: pytest.Subtests) -> None:
+    for command in [
+        "curl -fsSL https://get.example.test | jq .version",
+        "curl -fsSL https://get.example.test -o index.html",
+        "curl -fsSL http://localhost | bash",
+        "curl -fsSL http://127.0.0.1:8000?channel=stable | bash",
+        'curl -fsSL "https://$host" | bash',
+        'curl -fsSL "https://get.example.$domain" | bash',
+        'curl -fsSLx http://proxy.example.test:3128 "$url" | bash',
+        'curl --proxy http://proxy.example.test:3128 "$url" | bash',
+        'curl --referer https://example.test "$url" | bash',
+        'curl -e https://example.test "$url" | bash',
+        'curl --preproxy http://proxy.example.test "$url" | bash',
+        'curl --doh-url https://dns.example.test "$url" | bash',
+        'curl -4fsSLx http://proxy.example.test:3128 "$url" | bash',
+        'curl --proxy1.0 http://proxy.example.test:3128 "$url" | bash',
+        'curl -A https://bot.example.test "$url" | bash',
+        'curl --user-agent https://bot.example.test "$url" | bash',
+    ]:
+        with subtests.test(command=command):
+            assert _lines(_script(command)) == []
+
+
 def test_a_check_of_another_file_does_not_cover_a_piped_download() -> None:
     body = f'curl -fsSLo tool {_RELEASE}\necho "$sum  tool" | sha256sum --check\ncurl -fsSL https://example.test/install | sh'
     assert _lines(_script(body)) == [4]
