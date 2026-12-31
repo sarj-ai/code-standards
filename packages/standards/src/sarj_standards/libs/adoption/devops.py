@@ -110,8 +110,9 @@ def has_shell_input(path: Path, relative: str) -> bool:
 
 
 def _may_have_embedded_shell(relative: str) -> bool:
-    name = relative.rsplit("/", 1)[-1].casefold()
-    if name in {"makefile", "gnumakefile"} or name.endswith((".yaml", ".yml", ".json")) or is_dockerfile_name(name):
+    basename = relative.rsplit("/", 1)[-1]
+    name = basename.casefold()
+    if name in {"makefile", "gnumakefile"} or name.endswith((".yaml", ".yml", ".json")) or is_dockerfile_name(basename):
         return True
     return (
         name in {"mise.toml", ".mise.toml"}

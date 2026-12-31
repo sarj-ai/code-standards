@@ -185,6 +185,7 @@ def test_native_reports_keep_per_file_positions_and_refresh_changed_sources(tmp_
         pytest.param("containers/DOCKERFILE.Debug", True, id="case-insensitive-variant"),
         pytest.param("Dockerfile-arm", True, id="dash-variant"),
         pytest.param("containers/Dockerfile_ubuntu22.04-slim", True, id="versioned-variant"),
+        pytest.param("tools/dockerfile-lint", False, id="script-name"),
         pytest.param(".dockerignore", False, id="root-ignore"),
         pytest.param("Dockerfile-arm.dockerignore", False, id="dash-variant-ignore"),
         pytest.param("python/integration/Dockerfile.migrate.dockerignore", False, id="variant-ignore"),

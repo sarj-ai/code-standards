@@ -62,6 +62,7 @@ _SHELLS: Final[Mapping[str, ShellDialect]] = {
     "ksh": "mksh",
     "zsh": "zsh",
 }
+_LEADING_HEREDOC: Final = re.compile(r"(<<-?)[ \t]*((['\"]?)\w+\3)[ \t]*")
 _OTHER_INTERPRETERS: Final = frozenset({"python", "python3", "node", "ruby", "perl", "pwsh", "powershell", "cmd"})
 
 
@@ -428,7 +429,7 @@ def _format_block(
         return None
     if _only_projected_make_suffix(path, candidate, document, source, formatted):
         return None
-    if _only_joined_docker_spacing(path, candidate, source, formatted):
+    if _only_docker_layout(path, candidate, source, formatted):
         return None
     finding = _ShellSourceMap(candidate.block, document).map_finding(
         shell_format.format_diagnostic(path=relative, source=source, formatted=formatted)
@@ -452,10 +453,13 @@ def _block_location(location: Location, block: ExecutionBlock, document: SourceD
     return Location(location.path, region=Region(start, end if end is not None and end.line > start.line else start))
 
 
-def _only_joined_docker_spacing(path: Path, candidate: ShellBlock, source: str, formatted: str) -> bool:
+def _only_docker_layout(path: Path, candidate: ShellBlock, source: str, formatted: str) -> bool:
     block = candidate.block
     if not is_dockerfile_name(path.name) or block.literal is not None or (block.end_line or block.line) == block.line:
         return False
+    if (heredoc := _LEADING_HEREDOC.match(source)) is not None:
+        source = source[heredoc.end() :]
+        formatted = formatted.replace(f" {heredoc[1]}{heredoc[2]}", "", 1)
 
     def spaced(text: str) -> str:
         return re.sub(r"(?<=\S)[ \t]+(?=\S)", " ", text.rstrip("\n"))

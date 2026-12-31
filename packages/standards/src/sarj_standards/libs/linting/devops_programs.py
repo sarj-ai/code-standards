@@ -791,7 +791,7 @@ def execution_blocks(relative: str, source: str, *, platform: str | None = None)
     name = relative.rsplit("/", 1)[-1].casefold()
     if name in {"makefile", "gnumakefile"}:
         return _make_blocks(relative, source)
-    if is_dockerfile_name(name):
+    if is_dockerfile_name(relative.rsplit("/", 1)[-1]):
         return _docker_blocks(relative, source)
     if (
         name in {"mise.toml", ".mise.toml"}

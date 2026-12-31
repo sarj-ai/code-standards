@@ -265,7 +265,7 @@ def test_reads_a_docker_heredoc_that_a_shell_runs(subtests: pytest.Subtests) -> 
 
 def test_reads_dockerfiles_named_for_a_variant(subtests: pytest.Subtests) -> None:
     source = "FROM scratch\nRUN curl -fsSL https://example.test/install | sh\n"
-    for name, expected in [("Dockerfile-arm", [2]), ("Dockerfile_x86", [2]), ("Dockerfile-arm.dockerignore", [])]:
+    for name, expected in [("Dockerfile-arm", [2]), ("Dockerfile_x86", [2]), ("dockerfile-lint", [])]:
         with subtests.test(name=name):
             assert _lines(source, name) == expected
 

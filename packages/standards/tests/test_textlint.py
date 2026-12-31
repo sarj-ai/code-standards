@@ -3103,6 +3103,8 @@ def test_public_mise_examples_bind_findings_to_native_execution_fields(tmp_path:
         ("dockerfile_test.go", None, False),
         ("Dockerfile-1.2.j2", None, False),
         ("Dockerfiles", None, False),
+        ("dockerfile-lint", None, False),
+        ("dockerfile_build", None, False),
         ("Dockerfile-arm.dockerignore", None, False),
         ("service.py", "bash", True),
         (".dockerignore", "bash", False),
