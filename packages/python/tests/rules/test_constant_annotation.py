@@ -1,4 +1,5 @@
 from pathlib import Path
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
@@ -347,7 +348,32 @@ _USES_TYPE = "\n\ndef shown(language: Language) -> str:\n    return _RATES[langu
 def test_keys_declared_in_another_module(tmp_path: Path, catalog: str, table: str, items: str | None) -> None:
     source = f"from collections.abc import Mapping\nfrom typing import Final\n\n{table}"
     path = _project(tmp_path, {"__init__.py": "", "catalog.py": catalog, "table.py": source})
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     expected = source if items is None else source.replace("_RATES: Final =", f"_RATES: Final[Mapping[{items}]] =")
+    assert fix_source(path, source, rule_ids=[_MAPPING]) == expected
+
+
+@pytest.mark.parametrize(
+    ("user", "is_repository", "fixes"),
+    [
+        ("_RATES = 1\n", True, True),
+        ("_RATES = 1\n", False, False),
+        ("from shop.table import _RATES\n", True, False),
+        ("from shop import table\n\nNAMES = [key.label for key in table._RATES]\n", True, False),
+        ("_RATES = (\n", True, False),
+    ],
+)
+def test_installed_key_type_needs_a_table_no_other_file_reads(
+    tmp_path: Path, user: str, *, is_repository: bool, fixes: bool
+) -> None:
+    source = (
+        "from collections.abc import Mapping\nfrom typing import Final\n\n"
+        f"from shop.catalog import AR\nfrom vendor import Language\n\n\n_RATES: Final = {{AR: 'x'}}\n{_TITLES}"
+    )
+    path = _project(tmp_path, {"__init__.py": "", "catalog.py": _CATALOG, "table.py": source, "user.py": user})
+    if is_repository:
+        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    expected = source.replace("_RATES: Final =", "_RATES: Final[Mapping[Language, str]] =") if fixes else source
     assert fix_source(path, source, rule_ids=[_MAPPING]) == expected
 
 

@@ -8,6 +8,7 @@ from sarj_python_lint.rule_base import AutofixPolicy, Fix, TextEdit
 from sarj_python_lint.rules._abc_import_edit import missing_abc_import, missing_typing_import
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._constant_uses import ConstantUses
 from sarj_python_lint.rules._declared_types import DeclaredTypes
 from sarj_python_lint.rules._enum_resolver import ClassResolver, ResolvedClass
 from sarj_python_lint.rules.prefer_literal_mapping_value import fixed_tokens
@@ -200,7 +201,9 @@ class ConstantAnnotations:
         if (known := self._dict_items(value)) is not None or not self._only_indexed(name):
             return known
         key, item = self._declared_key(value), self._common(value.values)
-        return f"{key}, {item}" if key is not None and item is not None else None
+        if key is None or item is None or not ConstantUses(self._context, [name]).stays_in_its_file(name):
+            return None
+        return f"{key}, {item}"
 
     def _only_indexed(self, name: str) -> bool:
         return name.startswith("_") and all(
