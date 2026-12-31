@@ -24330,6 +24330,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:livekit-sip-create-sent-once": {
+      "sourceSha256": "9417bb5c5c4c1c9bef455d081fdc667212b6bc4ee3ac659d753af7b00410719b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\n\n\nasync def ring(\n    url: str, key: str, secret: str, request: api.CreateSIPParticipantRequest\n) -> None:\n    async with api.LiveKitAPI(url, key, secret, failover=False) as client:\n        await client.sip.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "client-sending-once",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The client sends each request once"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\nfrom livekit.agents import JobContext\n\n\nasync def ring(ctx: JobContext, request: api.CreateSIPParticipantRequest) -> None:\n    await ctx.api.sip.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "job-context-client",
+          "outcome": "reject",
+          "scenarioId": "job-context",
+          "title": "The client of a job context repeats"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\n\n\nasync def ring(\n    url: str, key: str, secret: str, request: api.CreateSIPParticipantRequest\n) -> None:\n    async with api.LiveKitAPI(url, key, secret) as client:\n        await client.sip.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "repeating-client",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The client may dial again when the reply is lost"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\nfrom livekit.api.sip_service import SipService\n\n\nasync def ring(\n    sip_sending_once: SipService, request: api.CreateSIPParticipantRequest\n) -> None:\n    await sip_sending_once.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "service-of-a-second-client",
+          "outcome": "accept",
+          "scenarioId": "job-context",
+          "title": "The caller passes the SIP service of a client that sends once"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:merge-converging-adjacent-guards": {
       "sourceSha256": "aec34ca851623b3ba6ae0336d059058947404f73e8c325fba5f148b422dfd500",
       "examples": [
