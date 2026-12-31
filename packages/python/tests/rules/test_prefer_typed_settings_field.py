@@ -817,6 +817,31 @@ def test_a_rewrite_that_changes_the_schema_or_a_union_is_not_offered(
             assert fix_source(path, source, rule_ids=["prefer-typed-settings-field"]) == f"{header}    {fixed}\n"
 
 
+@pytest.mark.parametrize(
+    ("bases", "body"),
+    [
+        ("Mixin, pydantic.BaseModel", "    rows: int = pydantic.Field(gt=0)\n"),
+        ("pydantic.BaseModel", "    register: int = pydantic.Field(gt=0)\n"),
+        ("pydantic.BaseModel", "    rows: int = 5\n    rows: int = pydantic.Field(gt=0)\n"),
+        ("pydantic.BaseModel", "    rows: int = pydantic.Field(gt=0)\n    other: int = rows\n"),
+        ("pydantic.BaseModel", "    def rows(self): ...\n    rows: int = pydantic.Field(gt=0)\n"),
+        ("pydantic.BaseModel", "    import os.path as rows\n    rows: int = pydantic.Field(gt=0)\n"),
+        ("pydantic.BaseModel", "    copy: int = pydantic.Field(gt=0)\n"),
+    ],
+    ids=["mixin", "metaclass-method", "redeclared", "read-later", "method", "import", "older-pydantic-method"],
+)
+def test_a_whole_default_stays_when_the_class_could_supply_another(tmp_path: Path, bases: str, body: str) -> None:
+    source = (
+        f"import pydantic\nclass Mixin:\n    rows = 5\nclass Request({bases}):\n{body}"
+        "    size: int = pydantic.Field(gt=0, le=9)\n"
+    )
+    repaired = fix_source(Path("app/models.py"), source, rule_ids=["prefer-typed-settings-field"])
+    assert repaired == source.replace(
+        "size: int = pydantic.Field(gt=0, le=9)", "size: pydantic.PositiveInt = pydantic.Field(le=9)"
+    )
+    assert not _accepts(_load_model(tmp_path, "sample", repaired), {"size": 1})
+
+
 def test_batch_bound_rewrites_keep_one_annotated_use(rule: PreferTypedSettingsField) -> None:
     source = (
         "from typing import Annotated as Metadata\n"
@@ -879,10 +904,44 @@ def test_aliases_without_an_exact_zero_int_bound_are_not_reported(rule: PreferTy
     assert rule.check(Path("app/types.py"), source) == []
 
 
-def test_zero_bound_alias_without_an_importable_type_has_no_fix(rule: PreferTypedSettingsField) -> None:
-    source = "from typing import Annotated\nfrom pydantic import Field\nGroupId = Annotated[int, Field(ge=0)]\n"
-    [diagnostic] = rule.check(Path("app/types.py"), source)
-    assert diagnostic.fixes == ()
+def test_zero_bound_fix_adds_the_missing_type_to_the_pydantic_import(
+    rule: PreferTypedSettingsField, subtests: pytest.Subtests
+) -> None:
+    path = Path("app/types.py")
+    for source, fixed in (
+        (
+            "from typing import Annotated\nfrom pydantic import Field\nPort = Annotated[int, Field(ge=0, le=9)]\n",
+            "from typing import Annotated\nfrom pydantic import Field, NonNegativeInt\nPort = Annotated[NonNegativeInt, Field(le=9)]\n",
+        ),
+        (
+            "from pydantic import BaseModel, Field, model_validator\nclass Page(BaseModel):\n    rows: int = Field(gt=0, le=9)\n    rate: float = Field(gt=0, le=2)\n    size: int = Field(gt=0, le=5)\n",
+            "from pydantic import BaseModel, Field, PositiveFloat, PositiveInt, model_validator\nclass Page(BaseModel):\n    rows: PositiveInt = Field(le=9)\n    rate: PositiveFloat = Field(le=2)\n    size: PositiveInt = Field(le=5)\n",
+        ),
+    ):
+        with subtests.test(source):
+            repaired = fix_source(path, source, rule_ids=["prefer-typed-settings-field"])
+            assert repaired == fixed
+            assert rule.check(path, repaired) == []
+            assert fix_source(path, repaired, rule_ids=["prefer-typed-settings-field"]) == repaired
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from pydantic import BaseModel, Field\nfrom app.shared import *\n{}",
+        "from pydantic import BaseModel, Field\nfrom app.shared import PositiveInt\n{}",
+        "from pydantic import BaseModel, Field  # noqa: TID251\n{}",
+        "from pydantic import (\n    BaseModel,\n    Field,\n    # validators\n    model_validator,\n)\n{}",
+        "from pydantic import BaseModel\nfrom pydantic.fields import Field\n{}\nfrom pydantic import PositiveInt\n",
+        "from pydantic import BaseModel, Field\n{}\n    limit: int = Field(ge=1)\nPositiveInt = int\n",
+    ],
+    ids=["wildcard", "taken", "directive", "import-comment", "later-import", "later-binding"],
+)
+def test_zero_bound_fix_leaves_an_import_it_cannot_extend(rule: PreferTypedSettingsField, source: str) -> None:
+    module = source.format("class Page(BaseModel):\n    rows: int = Field(gt=0, le=9)\n")
+    path = Path("app/models.py")
+    assert rule.check(path, module)
+    assert fix_source(path, module, rule_ids=["prefer-typed-settings-field"]) == module
 
 
 @pytest.mark.parametrize(
