@@ -639,6 +639,56 @@ resource "google_bigquery_table" "rollup" {
     assert _check(src) == []
 
 
+def test_allows_unprotected_bigquery_external_table():
+    src = """
+resource "google_bigquery_table" "completions" {
+  dataset_id          = "telemetry"
+  deletion_protection = false
+  external_data_configuration {
+    autodetect    = true
+    source_format = "NEWLINE_DELIMITED_JSON"
+    source_uris   = ["gs://logs/completions/*"]
+  }
+}
+"""
+    assert _check(src) == []
+
+
+def test_reports_unprotected_bigquery_table_that_can_hold_rows(subtests: pytest.Subtests):
+    children = {
+        "native table": "",
+        "dynamic external configuration": """  dynamic "external_data_configuration" {
+    for_each = var.external
+    content {
+      autodetect = true
+    }
+  }
+""",
+        "managed Iceberg table": """  biglake_configuration {
+    storage_uri = "gs://lake/events"
+  }
+""",
+    }
+    for name, child in children.items():
+        with subtests.test(name):
+            src = f"""resource "google_bigquery_table" "events" {{
+  deletion_protection = false
+{child}}}
+"""
+            [finding] = _check(src)
+
+            assert "deletion_protection = false" in finding.message
+
+
+def test_external_configuration_exempts_only_bigquery_tables():
+    src = """resource "google_bigtable_instance" "events" {
+  deletion_protection = false
+  external_data_configuration {}
+}
+"""
+    assert len(_check(src)) == 1
+
+
 def test_accepts_bigquery_table_protected_provider_default():
     src = """
 resource "google_bigquery_table" "events" {

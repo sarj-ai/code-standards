@@ -37,31 +37,47 @@ def test_documented_examples() -> None:
     assert NoCloudArmorCaptureGroup.documentation.autofix is AutofixPolicy.SAFE
 
 
-@pytest.mark.parametrize(
-    "expression",
-    [
-        pytest.param("\"request.path.matches('^/api/public/(traces|observations)')\"", id="capture"),
-        pytest.param("\"request.path.matches('^/(?P<name>a|b)')\"", id="named"),
-        pytest.param('"has(request.headers[\'x\']) && request.path.matches(\\"/(a|b)\\")"', id="double-quoted"),
-        pytest.param("\"request.path.matches('^/${var.prefix}/(a|b)')\"", id="interpolated"),
-        pytest.param("<<-EOT\n          request.path.matches('/(a|b)')\n        EOT", id="heredoc"),
-    ],
-)
-def test_reports_capturing_group(expression: str) -> None:
-    assert _lines(_policy(expression)) == [5]
+def test_reports_capturing_group(subtests: pytest.Subtests) -> None:
+    for case, expression in [
+        ("capture", "\"request.path.matches('^/api/public/(traces|observations)')\""),
+        ("named", "\"request.path.matches('^/(?P<name>a|b)')\""),
+        ("double-quoted", '"has(request.headers[\'x\']) && request.path.matches(\\"/(a|b)\\")"'),
+        ("interpolated", "\"request.path.matches('^/${var.prefix}/(a|b)')\""),
+        ("heredoc", "<<-EOT\n          request.path.matches('/(a|b)')\n        EOT"),
+        ("escaped-interpolation", "\"request.path.matches('$${(a|b)}')\""),
+        ("escaped-directive", "\"request.path.matches('%%{(a|b)}')\""),
+        ("escaped-beside-interpolation", "\"request.path.matches('$${(a|b)}/${var.prefix}')\""),
+        ("escaped-in-heredoc", "<<-EOT\n          request.path.matches('$${(a|b)}')\n        EOT"),
+        ("literal-between-directives", "\"request.path.matches('%{if var.api}(a|b)%{endif}')\""),
+        ("literal-group-around-call", '"request.path.matches(\'(${join("|", var.paths)})\')"'),
+        ("quote-inside-interpolation", '"request.path.matches(\'^/${replace(var.prefix, "\'", "")}/(a|b)\')"'),
+        ("whole-call-inside-interpolation", '"${var.api ? "request.path.matches(\'/(a|b)\')" : "true"}"'),
+    ]:
+        with subtests.test(case):
+            assert _lines(_policy(expression)) == [5]
 
 
-@pytest.mark.parametrize(
-    "expression",
-    [
-        pytest.param("\"request.path.matches('.*\\\\\\\\.(?:php|asp)$')\"", id="non-capturing"),
-        pytest.param("\"request.path.matches('^/[(]x[)]')\"", id="class"),
-        pytest.param("\"request.path.matches('^/\\\\\\\\(x\\\\\\\\)')\"", id="escaped"),
-        pytest.param("\"(request.method == 'GET') && request.path.startsWith('/a')\"", id="cel-parentheses"),
-    ],
-)
-def test_accepts_non_capturing_patterns(expression: str) -> None:
-    assert _lines(_policy(expression)) == []
+def test_accepts_non_capturing_patterns(subtests: pytest.Subtests) -> None:
+    for case, expression in [
+        ("non-capturing", "\"request.path.matches('.*\\\\\\\\.(?:php|asp)$')\""),
+        ("class", "\"request.path.matches('^/[(]x[)]')\""),
+        ("escaped", "\"request.path.matches('^/\\\\\\\\(x\\\\\\\\)')\""),
+        ("cel-parentheses", "\"(request.method == 'GET') && request.path.startsWith('/a')\""),
+        ("interpolated-call", '"!request.path.matches(\'${join("|", local.paths)}\')"'),
+        ("two-calls", '"request.path.matches(\'^/(?:${join("|", var.a)}|${lower(var.b)})$\')"'),
+        ("directive-call", '"request.path.matches(\'%{if contains(var.paths, "/")}/%{endif}\')"'),
+        ("heredoc-call", "<<-EOT\n          request.path.matches('${join(\"|\", local.paths)}')\n        EOT"),
+    ]:
+        with subtests.test(case):
+            assert _lines(_policy(expression)) == []
+
+
+def test_message_shows_the_interpolated_pattern_as_written() -> None:
+    source = _policy("\"request.path.matches('^/${lower(var.a)}/(b|${var.c})')\"")
+
+    [finding] = NoCloudArmorCaptureGroup().check(Path("main.tf"), source)
+
+    assert "matches('^/${lower(var.a)}/(b|${var.c})')" in finding.message
 
 
 def test_checks_rule_resources_and_ignores_other_resources() -> None:
