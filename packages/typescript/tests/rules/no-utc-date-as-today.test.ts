@@ -95,6 +95,9 @@ const OTHER_SOURCES: readonly Case[] = [
 ];
 
 const DATE_USES: readonly Case[] = [
+  ["a sentence that names an offset", `const text = \`Today is \${${TODAY}}. The caller is in Riyadh (UTC+3).\`;`],
+  ["a field beside an offset", `const row = { day: ${TODAY}, timeZone: "Asia/Riyadh (UTC +3)" };`],
+  ["a line under a comment about an offset", `// Riyadh is UTC+3.\nconst row = { day: ${TODAY} };`],
   ["a sentence", `const prompt = \`Today is \${${TODAY}}.\`;`],
   ["a sentence through a constant", `const today = ${TODAY}; const prompt = \`Today's date: \${today}\`;`],
   ["a sentence in Arabic", `const prompt = \`تاريخ اليوم: \${${TODAY}}. استخدمه\`;`],
@@ -183,6 +186,7 @@ const OTHER_USES: readonly Case[] = [
   ["a field for an id", `const row = { id: ${TODAY} };`],
   ["a field named key", `const row = { key: ${TODAY} };`],
   ["a field for a key in snake case", `const row = { day_key: ${TODAY} };`],
+  ["the field for the last change of a page in Next.js", `const entry = { lastModified: ${TODAY} };`],
   ["a field for the last change of a page", `const lastmod = ${TODAY}; const entry = { lastmod };`],
   ["a computed field", `const day = ${TODAY}; const row = { [day]: 1 };`],
   ["a default in a pattern", `const { day = other, [${TODAY}]: x } = row;`],

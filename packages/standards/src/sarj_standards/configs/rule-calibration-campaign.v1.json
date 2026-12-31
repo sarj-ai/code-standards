@@ -6591,7 +6591,7 @@
       "family": "typescript",
       "ruleId": "no-utc-date-as-today",
       "state": "pending",
-      "evidence": "46 findings in 17 of our apps and none in three other codebases. An independent reviewer read every finding: 38 right, 8 a matter of taste (checks and invented data, where the date is wrong but harmless), and one more that was wrong and is now accepted. An attacker wrote 45 samples in two rounds; false alarms with real sites are fixed and tested, the rest are listed as limitations. 153 one-condition mutants; the one survivor only saves time.",
+      "evidence": "46 findings in 16 of our apps and none in three other codebases. An independent reviewer read every finding: 38 right, 8 a matter of taste (checks and invented data, where the date is wrong but harmless), and one more that was wrong and is now accepted. Attackers wrote 45 samples in two rounds and a third reviewer 23 snippets; false alarms with real sites are fixed and tested, the rest are listed as limitations. 153 one-condition mutants; the one survivor only saves time.",
       "outcome": "Introduce at WARNING without autofix, because only the author knows the time zone that is meant and whether the other side of a comparison is in UTC."
     },
     {

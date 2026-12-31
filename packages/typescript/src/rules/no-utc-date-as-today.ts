@@ -21,10 +21,10 @@ const SIGNS: ReadonlyMap<string, number> = new Map([["+", 1], ["-", -1]]);
 const MAX_DEPTH = 8;
 
 const SAMPLE_FILE = /[/._-](?:seed|mock|fixture)/iu;
-/** The word UTC in a name or comment, but not the letters in `outcome` or `OUTCOME`. */
-const UTC_WORD = /(?<![A-Za-z])utc|Utc|(?<![A-Z])UTC/u;
+/** The word UTC, but not the letters in `outcome` or an offset such as `UTC+3`. */
+const UTC_WORD = /(?<![A-Za-z])utc|Utc|(?<![A-Z])UTC(?!\s*[+-]\s*\d)/u;
 /** A field or attribute that nobody reads as a date. */
-const LABEL_NAME = /^(?:id|key|lastmod)$|(?:_key|Key)$|^data-/u;
+const LABEL_NAME = /^(?:id|key|lastmod|lastModified)$|(?:_key|Key)$|^data-/u;
 const LOOKUP_METHOD = /^(?:get|has|delete|includes|indexOf|startsWith)$/u;
 
 /** What a use says about the day: people read it as a date, its counterpart is a UTC day, or nothing. */

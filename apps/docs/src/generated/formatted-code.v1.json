@@ -16475,7 +16475,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-utc-date-as-today": {
-      "sourceSha256": "57507823d9d58d715ba1b3f4f45f8659d7087d3bbe14acff58b67c245235234c",
+      "sourceSha256": "c066297f5216215fa416f21c934170ae186601ab8239b615b22e82b920baa40d",
       "examples": [
         {
           "expectedCount": 0,

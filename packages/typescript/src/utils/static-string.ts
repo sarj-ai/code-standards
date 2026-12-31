@@ -226,7 +226,8 @@ function unaryValue(node: UnaryNode): Static {
   const value = argument.value as never;
   switch (node.operator) {
     case "-": return { value: -value };
-    case "+": return { value: +value };
+    // Unary plus on a BigInt throws.
+    case "+": return typeof argument.value === "bigint" ? null : { value: +value };
     case "!": return { value: !value };
     case "~": return { value: ~value };
     case "typeof": return { value: typeof value };
