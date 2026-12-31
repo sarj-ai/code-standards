@@ -39,7 +39,7 @@ const rawPayloadKind = (
   node: Node | null | undefined,
   context: Context,
   isKnownLocalText: IsKnownLocalText,
-  responseUse: ResponseUse = "field-access",
+  responseUse: ResponseUse,
 ): RawPayloadKind | null => {
   let current = unwrap(node);
   if (current?.type === "AwaitExpression") current = unwrap(current.argument);
@@ -66,8 +66,7 @@ const isRawPayloadSource = (
   node: Node | null | undefined,
   context: Context,
   isKnownLocalText: IsKnownLocalText,
-  responseUse: ResponseUse = "field-access",
-): boolean => rawPayloadKind(node, context, isKnownLocalText, responseUse) !== null;
+): boolean => rawPayloadKind(node, context, isKnownLocalText, "field-access") !== null;
 
 /** Prove passthrough without guessing what an opaque fulfillment callback returns. */
 const preservesFulfilledPayload = (node: Node | null | undefined, context: Context): boolean => {
@@ -118,7 +117,7 @@ const isResponseGlobal = (node: Node, context: Context): boolean =>
 
 type ResponseUse = "field-access" | "typed-return" | "wrapper";
 
-const isResponseSource = (node: Node, context: Context, use: ResponseUse = "field-access", seen = new Set<Node>()): boolean => {
+const isResponseSource = (node: Node, context: Context, use: ResponseUse, seen = new Set<Node>()): boolean => {
   let current = unwrap(node);
   if (current?.type === "AwaitExpression") current = unwrap(current.argument);
   if (current === null || seen.has(current)) return false;
@@ -535,7 +534,7 @@ const isUseWithinValidatedBranch = (node: Node, bindingName: string, variable?: 
 const isMemberUseWithinValidatedBranch = (
   node: ESTree.MemberExpression,
   access: PlainMemberAccess,
-  variable?: TsVariable,
+  variable: TsVariable,
 ): boolean => withinValidatedBranch(node, (test) => memberValidationPolarity(test, access), variable);
 
 /** Whether a branch test validates one plain member access. */

@@ -117,7 +117,7 @@ function reportMisordered(
   scopeDefinitions: readonly Definition[],
   calls: CallGraph,
   pinned: ReadonlySet<string>,
-  canMove: (helper: Definition, caller: Definition) => boolean = () => true,
+  canMove: (helper: Definition, caller: Definition) => boolean,
 ): void {
   const byName = new Map(scopeDefinitions.map((definition) => [definition.key, definition]));
   const cycles = cycleComponents(calls);

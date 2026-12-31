@@ -19063,6 +19063,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-required-private-parameters": {
+      "sourceSha256": "e65d4dcf1f4261416f95216a754a2f6117f5ea87790f09b541b84cfa29e7b4a7",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "greeting.ts",
+              "source": "function greet(name: string, mark = \"!\") {\n  return name + mark;\n}\nexport const greetings = [greet(\"Mona\", \".\"), greet(\"Sara\", \"?\")];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "greeting.ts",
+          "id": "default-no-call-uses",
+          "outcome": "reject",
+          "scenarioId": "unused-default",
+          "title": "Drop a default that never applies"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "badge.tsx",
+              "source": "function Badge({ label }: { readonly label?: string }) {\n  return <span>{label}</span>;\n}\nexport const badges = () => [<Badge label=\"New\" />, <Badge label=\"Paid\" />];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "badge.tsx",
+          "id": "optional-prop-every-element-passes",
+          "outcome": "reject",
+          "scenarioId": "optional-prop",
+          "title": "Require a prop that every element passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "greeting.ts",
+              "source": "function greet(name: string, mark: string) {\n  return name + mark;\n}\nexport const greetings = [greet(\"Mona\", \".\"), greet(\"Sara\", \"?\")];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "greeting.ts",
+          "id": "required-input",
+          "outcome": "accept",
+          "scenarioId": "unused-default",
+          "title": "Require the input every call passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "badge.tsx",
+              "source": "function Badge({ label }: { readonly label: string }) {\n  return <span>{label}</span>;\n}\nexport const badges = () => [<Badge label=\"New\" />, <Badge label=\"Paid\" />];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "badge.tsx",
+          "id": "required-prop",
+          "outcome": "accept",
+          "scenarioId": "optional-prop",
+          "title": "Say that the prop is required"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-schema-for-api-payload": {
       "sourceSha256": "e6bb2d2897306b6da999a646b270a61bb0f11738c0c477e89bec002a38419440",
       "examples": [

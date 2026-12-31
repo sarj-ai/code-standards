@@ -1,14 +1,13 @@
 /** @fileoverview _type-shapes-closed-callers — Find open string parameters whose private callers all pass closed unions. */
 
-import { type ESTree, type Identifier, type Node, type SourceCode, type TsVariable, tsVariable } from "../types.js";
+import type { ESTree, Identifier, Node, SourceCode, TsVariable } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { directCalls } from "../utils/direct-calls.js";
 import { isPresent } from "../utils/is-present.js";
-import { isConstDeclaration, stableValueBinding } from "../utils/stable-value-binding.js";
+import { declaredBinding, type FunctionNode, privateFunctionBinding } from "../utils/private-function.js";
+import { stableValueBinding } from "../utils/stable-value-binding.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
 import type { TsrsFile, TsrsType } from "../utils/tsrs-services.js";
-
-type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 
 export interface ComparedParameter {
   readonly name: Identifier;
@@ -36,10 +35,6 @@ export function comparedParameters(node: FunctionNode, source: SourceCode): read
   });
 }
 
-function declaredBinding(owner: Node, name: Node, source: SourceCode): TsVariable | undefined {
-  return source.getDeclaredVariables(owner).map(tsVariable).find((variable) => variable.identifiers.some((identifier) => identifier === name));
-}
-
 /** Computed text, such as `typeof value` or a conditional label, isn't an owned set of values. */
 function readsValue(input: Node): boolean {
   const { type } = unwrapExpression(input);
@@ -57,21 +52,8 @@ function openStringParameter(parameter: Node): Identifier | null {
 }
 
 function privateCalls(node: FunctionNode, source: SourceCode): readonly ESTree.CallExpression[] {
-  const parent = parentOf(node);
-  let owner: Node = node;
-  let name = node.type === "FunctionDeclaration" ? node.id : null;
-  if (parent?.type === "VariableDeclarator") {
-    const list = parentOf(parent);
-    // An annotated variable or a named function expression has a second contract.
-    if (!isConstDeclaration(list) || list === null || parent.id.type !== "Identifier" ||
-      isPresent(parent.id.typeAnnotation) || isPresent(node.id)) return [];
-    owner = list;
-    name = parent.id;
-  }
-  const container = parentOf(owner)?.type;
-  if (name === null || container === "ExportNamedDeclaration" || container === "ExportDefaultDeclaration") return [];
-  const binding = declaredBinding(owner, name, source);
-  return binding?.defs.length === 1 ? directCalls(binding) : [];
+  const binding = privateFunctionBinding(node, source);
+  return binding === null ? [] : directCalls(binding);
 }
 
 /** The other side of each decision made on this read. */

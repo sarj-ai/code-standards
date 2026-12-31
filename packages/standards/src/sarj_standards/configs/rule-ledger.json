@@ -866,6 +866,7 @@
       "prefer-readonly-record-fields",
       "prefer-required-constructor-parameters",
       "prefer-required-prerequisite",
+      "prefer-required-private-parameters",
       "prefer-schema-for-api-payload",
       "prefer-semantic-colors",
       "prefer-server-actions",
