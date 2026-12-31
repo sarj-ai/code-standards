@@ -56,6 +56,51 @@ def test_accepts_checked_or_unknown_responses(subtests: pytest.Subtests) -> None
             assert _lines(source) == []
 
 
+def test_reports_unchecked_calls_behind_a_command_prefix(subtests: pytest.Subtests) -> None:
+    for source in [
+        "sudo curl -LO https://example.test/data",
+        "sudo -u app curl -s https://example.test/data",
+        'sudo -u "$user" curl -s "$url" -o data',
+        "sudo -E -- curl -s https://example.test/data",
+        "sudo -u -f curl -s https://example.test/data",
+        "env -i LANG=C curl -s https://example.test/data",
+        'timeout "$limit" curl -s https://example.test/data',
+        "sudo timeout -k 5 30 curl -s https://example.test/data",
+        "command curl -s https://example.test/data",
+        'ip=$(sudo curl -s https://example.test/ip)\necho "$ip" | tee address',
+        'ip=$(curl -s https://example.test/ip)\necho "$ip" | sudo tee address',
+    ]:
+        with subtests.test(source=source):
+            assert _lines(source) == [2]
+
+
+def test_accepts_other_or_checked_commands_behind_a_prefix(subtests: pytest.Subtests) -> None:
+    for source in [
+        "sudo apt-get install -y curl",
+        "sudo which curl",
+        "command -v curl",
+        "sudo command -v curl",
+        "command -p -v curl",
+        "sudo -u curl id",
+        "sudo -n -l curl",
+        "sudo curl -fsSL https://example.test/data",
+        "sudo -u app curl -sSL https://example.test/data --fail",
+        'sudo curl "${options[@]}" https://example.test/data',
+        "sudo $SUDO_FLAGS curl -s https://example.test/data",
+        'sudo "$flag" app curl -s https://example.test/data',
+        "env -S 'curl --fail' curl -s https://example.test/data",
+        "$SUDO curl -s https://example.test/data",
+        'curl() { command curl --fail "$@"; }',
+        "body=$(sudo curl -s https://example.test/state)\n[[ $body == *ok* ]]",
+        'body=$(sudo curl -s https://example.test/state)\nsudo jq -e .ok <<<"$body"',
+        'body=$(curl -s https://example.test/state)\necho "$body" | sudo grep ok',
+        'body=$(curl -s https://example.test/state)\ncommand printf %s "$body" | jq .',
+        "curl",
+    ]:
+        with subtests.test(source=source):
+            assert _lines(source) == []
+
+
 def test_option_values_are_not_flags() -> None:
     assert _lines("curl -H -f -o out https://example.test/data") == [2]
 
@@ -315,6 +360,26 @@ def test_skips_checked_or_unsupported_docker_instructions(rule: CurlWithoutFail,
     ]:
         with subtests.test(instruction=instruction):
             assert rule.check(Path("Dockerfile"), f"FROM scratch\n{instruction}\n") == []
+
+
+def test_wrapped_calls_keep_the_docker_and_workflow_boundaries(
+    rule: CurlWithoutFail, subtests: pytest.Subtests
+) -> None:
+    for command, docker, workflow in [
+        ("sudo curl -s https://example.test/data", [2], [6]),
+        ("sudo -u app curl -s https://example.test/data", [2], [6]),
+        ("sudo -p https://example.test/ curl -s file:///data", [], []),
+        ("sudo curl $FLAGS https://example.test/data", [], []),
+        ('sudo curl -s "$url" # https://example.test/data', [], []),
+        ("curl() { :; }; sudo curl -s https://example.test/data", [], []),
+        ("alias curl='curl --fail'; command curl -s https://example.test/data", [2], []),
+    ]:
+        with subtests.test(command=command):
+            step = f"jobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: |\n          {command}\n"
+            assert [
+                finding.line for finding in rule.check(Path("Dockerfile"), f"FROM scratch\nRUN {command}\n")
+            ] == docker
+            assert [finding.line for finding in rule.check(Path(".github/workflows/get.yml"), step)] == workflow
 
 
 def test_docker_continuation_boundaries(rule: CurlWithoutFail, subtests: pytest.Subtests) -> None:
