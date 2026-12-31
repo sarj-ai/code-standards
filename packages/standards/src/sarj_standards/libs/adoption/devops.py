@@ -8,6 +8,8 @@ from pathlib import Path
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- only catch bounded native runner failures.
 from typing import TYPE_CHECKING, Final
 
+from sarj_standards.libs.linting.text_paths import is_dockerfile_name
+
 from . import manifest
 from .doctor import Finding
 
@@ -69,12 +71,7 @@ def _file_tools(path: Path, relative: str, selected: frozenset[str], *, probe_sh
         names.update(selected & {"actionlint"})
         if "actionlint" in selected:
             names.add("shellcheck")
-    name = path.name.lower()
-    if (
-        not name.endswith(".dockerignore")
-        and (name == "dockerfile" or name.startswith("dockerfile.") or name.endswith(".dockerfile"))
-        and "hadolint" in selected
-    ):
+    if is_dockerfile_name(path.name) and "hadolint" in selected:
         names.add("hadolint")
     if path.suffix == ".tf" or path.name.endswith(".tf.json"):
         names.update(selected & {"terraform", "tflint"})
@@ -114,10 +111,7 @@ def has_shell_input(path: Path, relative: str) -> bool:
 
 def _may_have_embedded_shell(relative: str) -> bool:
     name = relative.rsplit("/", 1)[-1].casefold()
-    is_dockerfile = not name.endswith(".dockerignore") and (
-        name == "dockerfile" or name.startswith("dockerfile.") or name.endswith(".dockerfile")
-    )
-    if name in {"makefile", "gnumakefile"} or name.endswith((".yaml", ".yml", ".json")) or is_dockerfile:
+    if name in {"makefile", "gnumakefile"} or name.endswith((".yaml", ".yml", ".json")) or is_dockerfile_name(name):
         return True
     return (
         name in {"mise.toml", ".mise.toml"}

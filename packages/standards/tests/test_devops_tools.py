@@ -19,6 +19,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+def test_dash_named_dockerfile_needs_its_native_tools(tmp_path: Path) -> None:
+    variant = tmp_path / "Dockerfile-arm"
+    variant.write_text("FROM scratch\nRUN make build\n", encoding="utf-8")
+    assert devops.required_tools(tmp_path, (variant,), capabilities=("hadolint",)) == ("hadolint", "shfmt")
+
+
 def test_required_tools_match_dockerfile_variants_and_skip_ignore_files(tmp_path: Path) -> None:
     variant = tmp_path / "python/integration/Dockerfile.migrate"
     variant.parent.mkdir(parents=True)

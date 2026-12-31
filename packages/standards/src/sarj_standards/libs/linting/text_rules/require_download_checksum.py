@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 
 _SHELLS: Final = frozenset({"sh", "bash", "dash", "zsh"})
-_INTERPRETERS: Final = _SHELLS | {"python", "python3", "perl", "node"}
+_INTERPRETERS: Final = _SHELLS | {"python", "python3", "perl", "node", "php"}
 _LOADERS: Final = _SHELLS | {"source", ".", "eval"}
 _METHODS: Final = "(?:DELETE|HEAD|PATCH|POST|PUT)"
 _SENDS_OR_ASKS: Final[Mapping[str, re.Pattern[str]]] = MappingProxyType(
@@ -197,8 +197,18 @@ def _script_lines(source: str) -> Iterator[_Download]:
                 yield from _shifted(_script_lines(_payload(words)), line)
             case {"Hdoc": {"Pos": {"Line": int(line)}} as body} if _HEREDOC_SCRIPT.match(script := _text(body)):
                 yield from _shifted(_script_lines(script), line)
+            case {
+                "Cmd": {"Type": "CallExpr", "Args": list() as words},
+                "Redirs": [{"Hdoc": {"Pos": {"Line": int(line)}}}, *_],
+            } if source.startswith("<<") and _is_shell_reading_stdin(words):
+                yield from _shifted(_script_lines("\n".join(source.split("\n")[line - 1 : -1])), line)
             case _:
                 continue
+
+
+def _is_shell_reading_stdin(arguments: Sequence[JsonValue]) -> bool:
+    words = _words(arguments)
+    return bool(words) and PurePosixPath(words[0]).name in _SHELLS and classify_interpreter(words).kind == "stdin"
 
 
 def _shifted(found: Iterator[_Download], first: int) -> Iterator[_Download]:
@@ -270,7 +280,11 @@ def _runs_input(consumer: Mapping[str, JsonValue]) -> bool:
         return _TAR_LIST.fullmatch(f"-{words[1]}" if len(words) > 1 else "") is None and not any(
             map(_TAR_LIST.fullmatch, words[1:])
         )
-    return program in _INTERPRETERS and (words[1:2] in {(), ("-",)} or (program in _SHELLS and _reads_stdin(words[1:])))
+    return program in _INTERPRETERS and (
+        words[1:2] in {(), ("-",)}
+        or (program == "php" and words[1] == "--")
+        or (program in _SHELLS and _reads_stdin(words[1:]))
+    )
 
 
 def _reads_stdin(options: Sequence[str]) -> bool:

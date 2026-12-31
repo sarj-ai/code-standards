@@ -25,6 +25,7 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from sarj_standards.libs.diagnostics import SourceDocument
 from sarj_standards.libs.json_boundary import parse_json_result, parse_unique_json
 from sarj_standards.libs.linting.kubernetes_context import CONTAINER_KINDS, POD_SPEC_PATHS
+from sarj_standards.libs.linting.text_paths import is_dockerfile_name
 from sarj_standards.libs.linting.toml_literals import parse_toml_string_lines
 from sarj_standards.libs.result import Failure, Result, Success
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
@@ -676,6 +677,7 @@ class _DockerInstruction:
     start: int
     end: SourceEnd
     deferred: bool
+    source_line: int | None
 
 
 @dataclass(slots=True)
@@ -693,8 +695,12 @@ class _DockerCursor:
         if match is None:
             return None
         command = re.sub(r"^(?:--[a-z-]+=\S+\s+)+", "", match[3])
+        source_line = self.index if command.startswith("<<") else None
         if match[2].casefold() != "from":
-            command = self.read_heredoc(command)
+            script = self.read_heredoc(command)
+            if source_line is not None and not script.startswith(command):
+                source_line += 1
+            command = script
         if match[2].casefold() == "copy":
             return None
         return _DockerInstruction(
@@ -703,6 +709,7 @@ class _DockerCursor:
             start,
             SourceEnd(self.index, len(self.lines[self.index - 1]) + 1),
             bool(match[1]),
+            source_line,
         )
 
     def read_line(self) -> str:
@@ -730,7 +737,7 @@ class _DockerCursor:
             body.append(self.lines[self.index])
             self.index += 1
             if (body[-1].lstrip("\t") if heredoc[1] else body[-1]) == heredoc[3]:
-                return "\n".join(body[:-1]) if command.startswith("<<") else command + "\n" + "\n".join(body)
+                return "\n".join(body[:-1]) if command.strip() == heredoc[0] else command + "\n" + "\n".join(body)
         msg = "unterminated Docker heredoc"
         raise ProgramProjectionError(msg)
 
@@ -784,9 +791,7 @@ def execution_blocks(relative: str, source: str, *, platform: str | None = None)
     name = relative.rsplit("/", 1)[-1].casefold()
     if name in {"makefile", "gnumakefile"}:
         return _make_blocks(relative, source)
-    if not name.endswith(".dockerignore") and (
-        name == "dockerfile" or name.startswith("dockerfile.") or name.endswith(".dockerfile")
-    ):
+    if is_dockerfile_name(name):
         return _docker_blocks(relative, source)
     if (
         name in {"mise.toml", ".mise.toml"}
@@ -1038,7 +1043,11 @@ def _docker_execution(instruction: _DockerInstruction, shell_argv: tuple[str, ..
             end_column=instruction.end.column,
         )
     return ExecutionBlock(
-        instruction.start, instruction.command, end_line=instruction.end.line, end_column=instruction.end.column
+        instruction.start,
+        instruction.command,
+        end_line=instruction.end.line,
+        end_column=instruction.end.column,
+        source_line=instruction.source_line,
     )
 
 
@@ -1094,6 +1103,12 @@ def _physical_block_locations(relative: str, source: str, blocks: list[Execution
                 line=region.start.line + 1,
                 end_line=region.end.line + 1 if block.end_line is not None else None,
                 end_column=end_column,
+                source_line=None
+                if block.source_line is None
+                else document.region(
+                    start_byte=offsets[block.source_line - 1], end_byte=offsets[block.source_line - 1]
+                ).start.line
+                + 1,
             )
         )
     return result

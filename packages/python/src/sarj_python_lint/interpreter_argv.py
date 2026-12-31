@@ -276,6 +276,8 @@ def classify_interpreter(argv: Sequence[str]) -> InterpreterInvocation:
         return _awk(arguments[1:])
     if executable == "ruby":
         return _ruby(arguments[1:])
+    if executable == "php" and arguments[1:2] == ("--",):
+        return InterpreterInvocation("stdin")
     if executable in {"perl", "php"}:
         return _short_options(arguments[1:], source={"perl": "eE", "php": "r"}[executable], values=frozenset({"I"}))
     return InterpreterInvocation("other")

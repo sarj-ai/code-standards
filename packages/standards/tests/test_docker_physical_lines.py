@@ -55,6 +55,11 @@ def test_docker_carriage_return_maps_instruction_and_end_to_editor_coordinates()
     assert (second.line, second.end_line, second.end_column) == (6, 6, 16)
 
 
+def test_docker_carriage_return_maps_a_heredoc_body_to_editor_coordinates() -> None:
+    [block] = execution_blocks("Dockerfile", "FROM scratch\n# comment\rdata\nRUN <<EOF\nmake build\nEOF\n")
+    assert (block.line, block.source_line, block.end_line) == (4, 5, 6)
+
+
 @pytest.mark.parametrize("separator", _SEPARATORS)
 def test_docker_native_formatter_anchor_follows_real_instruction(tmp_path: Path, separator: str) -> None:
     source = f'FROM scratch\n# inert{separator}SHELL ["python3", "-c"]\nRUN printf "%s" $value;printf next\n'

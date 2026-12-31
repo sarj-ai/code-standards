@@ -51,6 +51,7 @@ from sarj_standards.libs.linting.terraform_inputs import (
     tflint_plugin_inputs,
 )
 from sarj_standards.libs.linting.terraform_workspace import initialized_copy
+from sarj_standards.libs.linting.text_paths import is_dockerfile_name
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
@@ -192,16 +193,7 @@ def select_sources(root: Path, paths: tuple[str, ...]) -> SourcePaths:
             for path in inputs
             if path.suffix in {".yml", ".yaml"} and ".github/workflows/" in path.relative_to(root).as_posix()
         ),
-        dockerfiles=tuple(
-            path
-            for path in inputs
-            if not path.name.lower().endswith(".dockerignore")
-            and (
-                path.name.lower() == "dockerfile"
-                or path.name.lower().startswith("dockerfile.")
-                or path.name.lower().endswith(".dockerfile")
-            )
-        ),
+        dockerfiles=tuple(path for path in inputs if is_dockerfile_name(path.name)),
         terraform=tuple(path for path in inputs if path.suffix == ".tf" or path.name.endswith(".tf.json")),
         terraform_format=tuple(path for path in inputs if path.name.endswith((".tf", ".tfvars", ".tftest.hcl"))),
     )
