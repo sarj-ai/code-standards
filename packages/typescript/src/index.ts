@@ -83,6 +83,7 @@ import noHandRolledSleep from "./rules/no-hand-rolled-sleep.js";
 import noHandRolledSpinner from "./rules/no-hand-rolled-spinner.js";
 import noHardcodedModelIdList from "./rules/no-hardcoded-model-id-list.js";
 import noHardcodedModelRenderCondition from "./rules/no-hardcoded-model-render-condition.js";
+import noIdenticalConditionalBranches from "./rules/no-identical-conditional-branches.js";
 import noImperativeEnumSubsetRejection from "./rules/no-imperative-enum-subset-rejection.js";
 import noImpossibleZodLiteralBounds from "./rules/no-impossible-zod-literal-bounds.js";
 import noInOperatorOnBuiltInCollections from "./rules/no-in-operator-on-built-in-collections.js";
@@ -270,6 +271,7 @@ import preferReadonlyRecordConstant from "./rules/prefer-readonly-record-constan
 import preferReadonlyRecordFields from "./rules/prefer-readonly-record-fields.js";
 import preferRequiredConstructorParameters from "./rules/prefer-required-constructor-parameters.js";
 import preferRequiredPrerequisite from "./rules/prefer-required-prerequisite.js";
+import preferSafeParseData from "./rules/prefer-safe-parse-data.js";
 import preferSchemaForApiPayload from "./rules/prefer-schema-for-api-payload.js";
 import preferSemanticColors from "./rules/prefer-semantic-colors.js";
 import preferServerActions from "./rules/prefer-server-actions.js";
@@ -418,6 +420,7 @@ const RULES = {
   "no-hand-rolled-spinner": noHandRolledSpinner,
   "no-hardcoded-model-id-list": noHardcodedModelIdList,
   "no-hardcoded-model-render-condition": noHardcodedModelRenderCondition,
+  "no-identical-conditional-branches": noIdenticalConditionalBranches,
   "no-imperative-enum-subset-rejection": noImperativeEnumSubsetRejection,
   "no-impossible-zod-literal-bounds": noImpossibleZodLiteralBounds,
   "no-in-operator-on-built-in-collections": noInOperatorOnBuiltInCollections,
@@ -605,6 +608,7 @@ const RULES = {
   "prefer-readonly-record-fields": preferReadonlyRecordFields,
   "prefer-required-constructor-parameters": preferRequiredConstructorParameters,
   "prefer-required-prerequisite": preferRequiredPrerequisite,
+  "prefer-safe-parse-data": preferSafeParseData,
   "prefer-schema-for-api-payload": preferSchemaForApiPayload,
   "prefer-semantic-colors": preferSemanticColors,
   "prefer-server-actions": preferServerActions,

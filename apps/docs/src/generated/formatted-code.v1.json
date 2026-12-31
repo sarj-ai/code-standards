@@ -9154,6 +9154,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-identical-conditional-branches": {
+      "sourceSha256": "e3e65570d23de2f320af5c4686b2231f0c2c1a636790f9529abdef578143a654",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/badge-color.ts",
+              "source": "export const badgeColor = (isUrgent: boolean) => (isUrgent ? \"red\" : \"gray\");\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/badge-color.ts",
+          "id": "different-branches",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Choose between different values"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/badge-color.ts",
+              "source": "export const badgeColor = (isUrgent: boolean) => (isUrgent ? \"red\" : \"red\");\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/badge-color.ts",
+          "id": "same-branches",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not choose between equal values"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-imperative-enum-subset-rejection": {
       "sourceSha256": "0771a272bdb28fa8e603d569f87d171b3bfaed3b36920a3a63c7a7b723d2bbab",
       "examples": [
@@ -19317,6 +19353,82 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Require the collaborator in the operation signature"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-safe-parse-data": {
+      "sourceSha256": "219513ab214b133495fec4afcbdf1d8fad02ebfecbde277ee16184c4afbf4184",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/read-order.ts",
+              "source": "import { z } from \"zod\";\n\nconst OrderSchema = z.object({ id: z.string() });\n\nexport function readOrder(value: unknown) {\n  const parsed = OrderSchema.safeParse(value);\n  return parsed.success ? parsed.data : undefined;\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/read-order.ts",
+              "source": "import { z } from \"zod\";\n\nconst OrderSchema = z.object({ id: z.string() });\n\nexport function readOrder(value: unknown) {\n  return OrderSchema.safeParse(value).data;\n}\n"
+            }
+          ],
+          "focusPath": "src/read-order.ts",
+          "id": "checks-success",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not check `success` to get `undefined`"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/read-note.ts",
+              "source": "import { z } from \"zod\";\n\nconst NoteSchema = z.string().nullable();\n\nexport function readNote(value: unknown) {\n  const parsed = NoteSchema.safeParse(value);\n  return parsed.success ? parsed.data : \"unreadable\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-note.ts",
+          "id": "nullable-data",
+          "outcome": "accept",
+          "scenarioId": "fallback",
+          "title": "A valid `null` is not a failure"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/read-order.ts",
+              "source": "import { z } from \"zod\";\n\nconst OrderSchema = z.object({ id: z.string() });\n\nexport function readOrder(value: unknown) {\n  return OrderSchema.safeParse(value).data;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-order.ts",
+          "id": "reads-data",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Read `data`"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/read-tags.ts",
+              "source": "import { z } from \"zod\";\n\nconst TagsSchema = z.array(z.string());\n\nexport function readTags(value: unknown) {\n  const parsed = TagsSchema.safeParse(value);\n  if (!parsed.success) return [];\n  return parsed.data;\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/read-tags.ts",
+              "source": "import { z } from \"zod\";\n\nconst TagsSchema = z.array(z.string());\n\nexport function readTags(value: unknown) {\n  return TagsSchema.safeParse(value).data ?? [];\n}\n"
+            }
+          ],
+          "focusPath": "src/read-tags.ts",
+          "id": "returns-fallback",
+          "outcome": "reject",
+          "scenarioId": "fallback",
+          "title": "Do not return a fallback from a separate branch"
         }
       ],
       "optionsSchemaSource": null
