@@ -229,11 +229,8 @@ def _module_places(project: ProjectIndexSet, unit: SourceUnit, tree: ast.Module)
             if (
                 (name := _only_parameter(node, parameters)) is not None
                 and len(fields := _fields(node, name)) >= _FEWEST_FIELDS
-                and _rebound_names(function).isdisjoint(
-                    part.id for part in walk_ast(node) if isinstance(part, ast.Name)
-                )
                 and (symbol := _project_class(project, unit, parameters[name])) is not None
-                and (shape := _shape(node, name, unit)) is not None
+                and (shape := _shape(node, name, unit, _rebound_names(function))) is not None
             ):
                 yield _Place(
                     unit.path,
@@ -362,11 +359,13 @@ def _project_class(project: ProjectIndexSet, unit: SourceUnit, annotation: ast.e
     return symbol if is_class else None
 
 
-def _shape(node: ast.expr, parameter: str, unit: SourceUnit) -> str | None:
+def _shape(node: ast.expr, parameter: str, unit: SourceUnit, rebound: Collection[str]) -> str | None:
+    if parameter in rebound:
+        return None
     names: dict[str, str] = {parameter: _RECORD}
     for part in walk_ast(node):
         if isinstance(part, ast.Name) and part.id not in names:
-            if (symbol := unit.imports.get(part.id)) is None:
+            if part.id in rebound or (symbol := unit.imports.get(part.id)) is None:
                 return None
             names[part.id] = f"{symbol.module}.{symbol.name}"
     return _described(node, names)
