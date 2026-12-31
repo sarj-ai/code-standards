@@ -1,3 +1,4 @@
+from itertools import pairwise
 from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, final, override
@@ -37,9 +38,11 @@ _TOOL_FILE: Final[re.Pattern[str]] = re.compile(
 _SAVES: Final[re.Pattern[str]] = re.compile(r"--output(?:=.*)?|--remote-name|-[fsSLkgv#0-9]*[oO].*")
 _NOT_A_SINGLE_DOWNLOAD: Final[re.Pattern[str]] = re.compile(
     r"--(?:retry|config|head|request|upload-file|data[a-z-]*|json|form)(?:=.*)?|-[fsSLkgv#0-9]*[KIXTdF].*"
-    r"|(?:-[fsSLkgv#0-9]*o|--output=)?(?:-|/dev/(?:null|stdout))"
+    r"|(?:-[fsSLkgv#0-9]*o|--output=)(?:-|/dev/(?:null|stdout))"
 )
-_ENDS_LOOP: Final = frozenset({"sleep", "break", "return", "exit"})
+_OUTPUT_FLAG: Final[re.Pattern[str]] = re.compile(r"--output|-[fsSLkgv#0-9]*o")
+_STDOUT: Final = frozenset({"-", "/dev/null", "/dev/stdout"})
+_RETRY_NAME: Final[re.Pattern[str]] = re.compile(r"retr(?:y|ies)")
 _EXAMPLE_PATH = "install-tool.sh"
 _EXAMPLE = """#!/usr/bin/env bash
 set -euo pipefail
@@ -80,8 +83,8 @@ class RequireDownloadRetry(Rule):
         limitations=(
             "Reports a curl call that saves a file whose literal https URL is a release download or ends in an archive or package suffix. A URL held in a variable is not followed.",
             "Skips output to stdout or a pipe, because a retry would send the first bytes twice, output to /dev/null, HEAD requests, uploads and calls that name a method or send data.",
-            "Skips calls whose options come from an array, an unquoted expansion or --config, and calls inside a while or until loop, or a for loop that sleeps, breaks, returns or exits.",
-            "Skips a script, workflow step or RUN instruction that itself runs a command with retry in its name, since that wrapper may run the download. A function that is called from a retry loop elsewhere is still reported.",
+            "Skips calls whose options come from an array, an unquoted expansion or --config, and calls inside a while or until loop, or a for or while-read loop that sleeps, breaks, or returns or exits without an error.",
+            "Skips a script, workflow step or RUN instruction that itself runs a command with retry or retries in its name, since that wrapper may run the download. A function that is called from a retry loop elsewhere is still reported.",
             "wget is not read: it already repeats a dropped connection by default. Exec-form RUN lines, heredocs in shell scripts and Terraform templates are not read either.",
             "In a RUN instruction or a folded workflow scalar the finding can point to the start of the command.",
         ),
@@ -148,13 +151,13 @@ def _single_attempts(source: str) -> Iterator[int]:
     except ShellSyntaxError:
         return
     calls = [(node, _words(node)) for node in nodes]
-    if any(words and "retry" in PurePosixPath(words[0]).name for _, words in calls):
+    if any(words and _RETRY_NAME.search(PurePosixPath(words[0]).name) for _, words in calls):
         return
     repeated = {id(inner) for node in nodes if _repeats(node) for inner in shell_nodes(node)}
     for node, words in calls:
         match node:
             case {"Args": list() as arguments, "Pos": {"Line": int(line)}} if (
-                id(node) not in repeated and _single_download(words) and not any(map(may_carry_options, arguments))
+                id(node) not in repeated and _single_download(words) and not _has_unknown_options(arguments)
             ):
                 yield line
             case _:
@@ -162,9 +165,39 @@ def _single_attempts(source: str) -> Iterator[int]:
 
 
 def _repeats(node: Mapping[str, JsonValue]) -> bool:
-    return node.get("Type") == "WhileClause" or (
-        node.get("Type") == "ForClause"
-        and any(words[0] in _ENDS_LOOP for words in map(_words, shell_nodes(dict(node))) if words)
+    match node:
+        case {"Type": "WhileClause", "Cond": condition} if not _walks_a_list(condition):
+            return True
+        case {"Type": "WhileClause" | "ForClause"}:
+            return any(map(_ends_loop, map(_words, shell_nodes(dict(node)))))
+        case _:
+            return False
+
+
+def _walks_a_list(condition: JsonValue) -> bool:
+    return any(_words(node)[:1] == ("read",) or _is_argument_count(node) for node in shell_nodes(condition))
+
+
+def _is_argument_count(node: Mapping[str, JsonValue]) -> bool:
+    match node:
+        case {"Type": "ParamExp", "Param": {"Value": "#"}}:
+            return True
+        case _:
+            return False
+
+
+def _ends_loop(words: Sequence[str]) -> bool:
+    match words:
+        case ["sleep" | "break", *_] | ["return" | "exit"] | ["return" | "exit", "0"]:
+            return True
+        case _:
+            return False
+
+
+def _has_unknown_options(arguments: Sequence[JsonValue]) -> bool:
+    return any(
+        may_carry_options(argument) and not _OUTPUT_FLAG.fullmatch(word_text(before))
+        for before, argument in pairwise(arguments)
     )
 
 
@@ -175,6 +208,7 @@ def _single_download(words: Sequence[str]) -> bool:
         and any(map(_TOOL_FILE.match, words[1:]))
         and any(map(_SAVES.fullmatch, words[1:]))
         and not any(map(_NOT_A_SINGLE_DOWNLOAD.fullmatch, words[1:]))
+        and not any(_OUTPUT_FLAG.fullmatch(flag) and value in _STDOUT for flag, value in pairwise(words))
     )
 
 

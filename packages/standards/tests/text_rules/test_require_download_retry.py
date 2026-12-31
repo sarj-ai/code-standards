@@ -35,6 +35,12 @@ def test_documented_examples() -> None:
         f"if ! curl -fsSL -o tool {_RELEASE}; then exit 1; fi",
         f'for name in a b; do curl -fsSL {_RELEASE} -o "$name"; done',
         f"curl -fsSL --connect-timeout 5 --max-time 60 {_RELEASE} -o tool",
+        f'for name in a b; do curl -fsSL {_RELEASE} -o "$name" || exit 1; done',
+        f'for name in a b; do curl -fsSL {_RELEASE} -o "$name" || {{ echo failed; return 1; }}; done',
+        f'while read -r name; do curl -fsSL {_RELEASE} -o "$name"; done <names',
+        f"while [ $# -gt 0 ]; do curl -fsSLo tool {_RELEASE}; shift; done",
+        f"curl -fsSL -C - -o tool {_RELEASE}",
+        f"curl -fsSL -o $HOME/tool {_RELEASE}",
     ],
 )
 def test_reports_a_download_that_is_tried_once(command: str) -> None:
@@ -67,6 +73,9 @@ def test_reports_a_download_that_is_tried_once(command: str) -> None:
         f"until curl -fsSLo tool {_RELEASE}; do sleep 2; done",
         f"for attempt in 1 2 3; do curl -fsSLo tool {_RELEASE} && break; done",
         f"with_retry fetch_tool\nfetch_tool() {{ curl -fsSLo tool {_RELEASE}; }}",
+        f"with_retries fetch_tool\nfetch_tool() {{ curl -fsSLo tool {_RELEASE}; }}",
+        f"while read -r name; do until curl -fsSLo tool {_RELEASE}; do sleep 2; done; done <names",
+        f"while true; do curl -fsSLo tool {_RELEASE} && exit 0; done",
         f"# curl -fsSLo tool {_RELEASE}",
         f"if curl -fsSLo tool {_RELEASE}",
     ],
@@ -102,6 +111,14 @@ def test_accepts_retried_and_other_requests(command: str) -> None:
                 f"      - run: curl ${{{{ env.CURL_OPTIONS }}}} -fsSLo tool {_RELEASE}\n"
             ),
             [],
+        ),
+        (
+            ".github/workflows/ci.yml",
+            (
+                "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n"
+                f"      - run: curl -fsSL -o ${{{{ runner.temp }}}}/tool {_RELEASE}\n"
+            ),
+            [7],
         ),
         ("notes.md", f"curl -fsSLo tool {_RELEASE}\n", []),
     ],
