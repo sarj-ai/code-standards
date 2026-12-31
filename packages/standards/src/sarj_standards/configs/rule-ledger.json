@@ -55,6 +55,7 @@
       "inline-single-use-local",
       "invalid-pydantic-field-default",
       "limit-requires-order-by",
+      "livekit-sip-create-sent-once",
       "merge-converging-adjacent-guards",
       "mock-without-spec",
       "named-record-at-boundaries",
@@ -1442,7 +1443,8 @@
       "SARJ850",
       "SARJ851",
       "SARJ853",
-      "SARJ854"
+      "SARJ854",
+      "SARJ855"
     ],
     "sql": [
       "SARJ101",

@@ -965,6 +965,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/livekit-sip-create-sent-once",
+      "family": "python",
+      "ruleId": "livekit-sip-create-sent-once",
+      "state": "pending",
+      "evidence": "Five past fixes for this mistake in one consumer: two are reported before the fix and not after it; in the other three the client arrives as a parameter, through a Protocol or from a factory. No findings in 5,115 current files. 27 weekly snapshots gave three places, all of which were fixed later. About 32,600 files of installed packages gave no crash. An earlier version also reported clients that arrive as a parameter: all four of its findings in current code were wrong, because they were for a self-hosted server, so that part was removed. An independent reviewer counted the requests that the library sends in nine cases.",
+      "outcome": "Introduce at WARNING without a fixer, because a job context needs a second client. A server address that comes from settings is unknown, so a self-hosted server configured that way is a known false positive; there the advice changes nothing. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/merge-converging-adjacent-guards",
       "family": "python",
       "ruleId": "merge-converging-adjacent-guards",

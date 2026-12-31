@@ -306,6 +306,7 @@ from sarj_python_lint.rules.fastapi_route_declares_security import FastapiRouteD
 from sarj_python_lint.rules.inline_single_use_fixture import InlineSingleUseFixture
 from sarj_python_lint.rules.inline_single_use_local import InlineSingleUseLocal
 from sarj_python_lint.rules.limit_requires_order_by import LimitRequiresOrderBy
+from sarj_python_lint.rules.livekit_sip_create_sent_once import LivekitSipCreateSentOnce
 from sarj_python_lint.rules.merge_converging_adjacent_guards import MergeConvergingAdjacentGuards
 from sarj_python_lint.rules.nan_hidden_by_builtin_min import NanHiddenByBuiltinMin
 from sarj_python_lint.rules.no_all_string_record import NoAllStringRecord
@@ -526,6 +527,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        LivekitSipCreateSentOnce.id: LivekitSipCreateSentOnce,
         NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,
         NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,
         PreferLiteralRecordField.id: PreferLiteralRecordField,
