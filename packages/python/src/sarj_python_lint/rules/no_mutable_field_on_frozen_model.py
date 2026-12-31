@@ -1036,8 +1036,8 @@ def _mutable_dataclass_default_message(
     if annotation_qname in _READ_ONLY_MAPPINGS and factory_qname == "builtins.dict":
         return (
             f"Frozen dataclass `{class_name}` exposes a mutable `dict` through `Mapping` field "
-            f"`{field_name}`. Use `default_factory=lambda: MappingProxyType({{}})` instead, unless the value is pickled, "
-            "deep-copied, JSON-encoded or passed through `dataclasses.asdict`, which reject it."
+            f"`{field_name}`. Snapshot the supplied and default mappings with "
+            "`MappingProxyType(dict(value))` during initialization."
         )
     if annotation_qname in _READ_ONLY_SEQUENCES and factory_qname == "builtins.list":
         return (

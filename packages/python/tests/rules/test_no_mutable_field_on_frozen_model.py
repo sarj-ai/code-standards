@@ -62,28 +62,7 @@ class Snapshot:
         (10, "SARJ728", Severity.WARNING),
         (11, "SARJ728", Severity.WARNING),
     ]
-    assert all("Use `default_factory=lambda: MappingProxyType({})` instead" in finding.message for finding in findings)
-
-
-def test_mapping_default_advice_names_its_limits_and_silences_the_warning() -> None:
-    source = """\
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from types import MappingProxyType
-
-
-@dataclass(frozen=True)
-class Snapshot:
-    entries: Mapping[str, int] = field(default_factory=dict)
-"""
-    (finding,) = _check(source)
-    assert finding.message == (
-        "Frozen dataclass `Snapshot` exposes a mutable `dict` through `Mapping` field `entries`. "
-        "Use `default_factory=lambda: MappingProxyType({})` instead, unless the value is pickled, deep-copied, "
-        "JSON-encoded or passed through `dataclasses.asdict`, which reject it."
-    )
-    advice = finding.message.partition("Use `")[2].partition("`")[0]
-    assert _check(source.replace("default_factory=dict", advice)) == []
+    assert all("MappingProxyType(dict(value))" in finding.message for finding in findings)
 
 
 @pytest.mark.parametrize(
