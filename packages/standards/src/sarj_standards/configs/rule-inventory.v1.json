@@ -157,6 +157,7 @@
 {"code":"SARJ845","family":"python","id":"no-copied-error-checks","source":"packages/python/src/sarj_python_lint/rules/no_copied_error_checks.py","test":"packages/python/tests/rules/test_no_copied_error_checks.py"},
 {"code":"SARJ841","family":"python","id":"no-copied-guarded-try","source":"packages/python/src/sarj_python_lint/rules/no_copied_guarded_try.py","test":"packages/python/tests/rules/test_no_copied_guarded_try.py"},
 {"code":"SARJ084","family":"python","id":"no-copied-inherited-docstring","source":"packages/python/src/sarj_python_lint/rules/no_copied_inherited_docstring.py","test":"packages/python/tests/rules/test_no_copied_inherited_docstring.py"},
+{"code":"SARJ844","family":"python","id":"no-copied-record-expression","source":"packages/python/src/sarj_python_lint/rules/no_copied_record_expression.py","test":"packages/python/tests/rules/test_no_copied_record_expression.py"},
 {"code":"SARJ836","family":"python","id":"no-copied-route-guard","source":"packages/python/src/sarj_python_lint/rules/no_copied_route_guard.py","test":"packages/python/tests/rules/test_no_copied_route_guard.py"},
 {"code":"SARJ839","family":"python","id":"no-copied-row-handling","source":"packages/python/src/sarj_python_lint/rules/no_copied_row_handling.py","test":"packages/python/tests/rules/test_no_copied_row_handling.py"},
 {"code":"SARJ830","family":"python","id":"no-copied-time-condition","source":"packages/python/src/sarj_python_lint/rules/no_copied_time_condition.py","test":"packages/python/tests/rules/test_no_copied_time_condition.py"},

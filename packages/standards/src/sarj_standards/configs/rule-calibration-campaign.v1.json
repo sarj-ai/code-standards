@@ -1261,6 +1261,14 @@
       "outcome": "Kept SARJ084, no-copied-inherited-docstring, and its alias; staged it as warning; limited resolution to one fully resolved local base; invalidated local base and alias bindings on imports and reassignment; abstained on multiple inheritance instead of guessing C3; excluded decorated methods; compared exact cleaned content without erasing internal formatting or punctuation; and rewrote UI guidance to disclose direct __doc__ behavior and preserve override-specific public documentation."
     },
     {
+      "task": "rule-audit/python/no-copied-record-expression",
+      "family": "python",
+      "ruleId": "no-copied-record-expression",
+      "state": "pending",
+      "evidence": "On about 4,400 Python files of one consumer the rule reports 16 places in four groups, all read and all true: the first attempt of a repeated job, when a record took place (two groups) and whether a run is its own target. Nine older revisions add two more groups; no place in them reads as a chance match. This repository had 18 findings, all true; eight are fixed with the rule and ten, one repeated set union, remain. A first draft also reported 38 guard conditions here, most of them false: a property cannot tell a type checker that a field is set. Those are now silent.",
+      "outcome": "Ship SARJ844 at WARNING without autofix. Report only an expression that reads at least two fields of one annotated parameter and nothing but constants and imported names, written in at least three places and two modules. Stay silent on conditions that prove a field is set, on calls and on classes of other projects."
+    },
+    {
       "task": "rule-audit/python/no-copied-route-guard",
       "family": "python",
       "ruleId": "no-copied-route-guard",

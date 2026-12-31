@@ -25810,6 +25810,74 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-copied-record-expression": {
+      "sourceSha256": "3102953c6b79085526bd65ef030dce22b86ffade6965621b171512f905d18d34",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Library.\"\"\"\n"
+            },
+            {
+              "path": "app/fines.py",
+              "source": "from datetime import date\n\nfrom app.loans import Loan\n\n\ndef is_late(item: Loan, today: date) -> bool:\n    return today > item.ends_on\n\n\ndef days_late(item: Loan, today: date) -> int:\n    return (today - item.ends_on).days\n"
+            },
+            {
+              "path": "app/loans.py",
+              "source": "from dataclasses import dataclass\nfrom datetime import date\n\n\n@dataclass(frozen=True)\nclass Loan:\n    due_on: date\n    extended_to: date | None = None\n\n    @property\n    def ends_on(self) -> date:\n        return self.extended_to or self.due_on\n"
+            },
+            {
+              "path": "app/notices.py",
+              "source": "from app.loans import Loan\n\n\ndef remind(loan: Loan) -> str:\n    return f\"Return it by {loan.ends_on}\"\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"library\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/fines.py",
+          "id": "one-property",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The loan says when it ends"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Library.\"\"\"\n"
+            },
+            {
+              "path": "app/fines.py",
+              "source": "from datetime import date\n\nfrom app.loans import Loan\n\n\ndef is_late(item: Loan, today: date) -> bool:\n    return today > (item.extended_to or item.due_on)\n\n\ndef days_late(item: Loan, today: date) -> int:\n    return (today - (item.extended_to or item.due_on)).days\n"
+            },
+            {
+              "path": "app/loans.py",
+              "source": "from dataclasses import dataclass\nfrom datetime import date\n\n\n@dataclass(frozen=True)\nclass Loan:\n    due_on: date\n    extended_to: date | None = None\n"
+            },
+            {
+              "path": "app/notices.py",
+              "source": "from app.loans import Loan\n\n\ndef remind(loan: Loan) -> str:\n    return f\"Return it by {loan.extended_to or loan.due_on}\"\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"library\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/fines.py",
+          "id": "three-places",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two modules work out when a loan ends"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-copied-route-guard": {
       "sourceSha256": "a26a1f110f22ce4ab62ff04cf4e55fbf4f3b745af0af176fc4fa72ee4f07e3fb",
       "examples": [

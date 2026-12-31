@@ -95,7 +95,7 @@ def _lost_after(*messages: str) -> ProcessOutput:
 
 
 def _found(report: ToolReport) -> set[tuple[str, str]]:
-    return {(item.rule_id or item.code, item.location.path) for item in report.diagnostics}
+    return {(item.rule_name, item.location.path) for item in report.diagnostics}
 
 
 def test_accepted_findings_are_not_called_unused_after_the_type_server_was_killed_once(tmp_path: Path) -> None:

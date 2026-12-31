@@ -93,6 +93,7 @@
       "no-copied-error-checks",
       "no-copied-guarded-try",
       "no-copied-inherited-docstring",
+      "no-copied-record-expression",
       "no-copied-route-guard",
       "no-copied-row-handling",
       "no-copied-time-condition",
@@ -1413,6 +1414,7 @@
       "SARJ841",
       "SARJ842",
       "SARJ843",
+      "SARJ844",
       "SARJ845"
     ],
     "sql": [
