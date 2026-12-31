@@ -5299,6 +5299,14 @@
       "outcome": "Require stable callback bindings before recommending a shared handler."
     },
     {
+      "task": "rule-audit/typescript/no-duplicate-module-function",
+      "family": "typescript",
+      "ruleId": "no-duplicate-module-function",
+      "state": "pending",
+      "evidence": "146 demo apps have 620 findings and three product repositories have 11. 30 random demo findings, drawn before 13 were dropped, and all 11 product findings were read: every one is the same logic written twice. In two of the 30 the copies serve different draft types, so the shared function needs a wider parameter type.",
+      "outcome": "Introduce at WARNING without a fixer, because the shared module has to be chosen by a person. Copies under another name, copies across packages and functions that use module state are not reported."
+    },
+    {
       "task": "rule-audit/typescript/no-duplicate-test-case",
       "family": "typescript",
       "ruleId": "no-duplicate-test-case",

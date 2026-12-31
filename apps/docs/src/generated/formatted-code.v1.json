@@ -7459,6 +7459,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-duplicate-module-function": {
+      "sourceSha256": "c4a3ba4a765f80824e57af76ed34d9450b2bc30bf6bea6cdd03fa20c4ae0089f",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/cart/total.ts",
+              "source": "function formatPrice(cents: number, currency: string) {\n  const amount = (cents / 100).toFixed(2);\n  return `${amount} ${currency.toUpperCase()}`;\n}\nexport const total = (cents: number) => formatPrice(cents, \"sar\");\n"
+            },
+            {
+              "path": "src/format-price.ts",
+              "source": "export function formatPrice(cents: number, currency: string) {\n  const amount = (cents / 100).toFixed(2);\n  return `${amount} ${currency.toUpperCase()}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/cart/total.ts",
+          "id": "copied-function",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not copy the function into another module"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/cart/total.ts",
+              "source": "import { formatPrice } from \"../format-price\";\nexport const total = (cents: number) => formatPrice(cents, \"sar\");\n"
+            },
+            {
+              "path": "src/format-price.ts",
+              "source": "export function formatPrice(cents: number, currency: string) {\n  const amount = (cents / 100).toFixed(2);\n  return `${amount} ${currency.toUpperCase()}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/cart/total.ts",
+          "id": "imported-function",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import the function"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-duplicate-test-case": {
       "sourceSha256": "67ba429f75a5f7fc41a70c36f08ac4e229e334992e375c6563116d7775d219cb",
       "examples": [

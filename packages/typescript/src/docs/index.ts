@@ -58,6 +58,7 @@ import { NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION } from "./no-detached-global-fet
 import { NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION } from "./no-discarded-tagged-outcome.js";
 import { NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION } from "./no-discarded-validation-result.js";
 import { NO_DUPLICATE_LIFECYCLE_REFRESH_LISTENERS_DOCUMENTATION } from "./no-duplicate-lifecycle-refresh-listeners.js";
+import { NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION } from "./no-duplicate-module-function.js";
 import { NO_DUPLICATE_TEST_CASE_DOCUMENTATION } from "./no-duplicate-test-case.js";
 import { NO_DUPLICATE_TYPE_DECLARATION_DOCUMENTATION } from "./no-duplicate-type-declaration.js";
 import { NO_DYNAMIC_SQL_DOCUMENTATION } from "./no-dynamic-sql.js";
@@ -393,6 +394,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-discarded-tagged-outcome": NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION,
   "no-discarded-validation-result": NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION,
   "no-duplicate-lifecycle-refresh-listeners": NO_DUPLICATE_LIFECYCLE_REFRESH_LISTENERS_DOCUMENTATION,
+  "no-duplicate-module-function": NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION,
   "no-duplicate-test-case": NO_DUPLICATE_TEST_CASE_DOCUMENTATION,
   "no-duplicate-type-declaration": NO_DUPLICATE_TYPE_DECLARATION_DOCUMENTATION,
   "no-dynamic-sql": NO_DYNAMIC_SQL_DOCUMENTATION,
