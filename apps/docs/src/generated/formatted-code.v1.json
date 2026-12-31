@@ -11288,7 +11288,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-overlapping-state-reset-timer": {
-      "sourceSha256": "183bae178a42b0eff3d4f039917b61024ccef6844e8187916dc1742e4e01993a",
+      "sourceSha256": "292373c418de39c43c1ff6acd762d44943c3257df59f15e5d44ddb7de491381b",
       "examples": [
         {
           "expectedCount": 1,

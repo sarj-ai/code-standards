@@ -152,8 +152,37 @@ interface Condition {
 function runsOnce(source: SourceCode, timer: Node, setter: TsVariable, { state, owner: component }: NonNullable<ReturnType<typeof stateForSetter>>, reset: unknown): boolean {
   const handler = enclosingFunction(timer);
   if (handler !== null && guarded(source, timer, handler, (expression) => refLock(source, expression, handler, timer))) return true;
-  return heldValues(source, setter, reset).every((held) =>
+  return setsBeforeWaiting(source, setter, timer, reset) && heldValues(source, setter, reset).every((held) =>
     guarded(source, timer, component, (expression) => expression.type === "Identifier" && findVariable(source.getScope(expression), expression.name) === state ? held : null));
+}
+
+/** Whether an update to another value runs at once in the handler, on the way to the timer. Without one, a second press during the wait still passes the guard. */
+function setsBeforeWaiting(source: SourceCode, setter: TsVariable, timer: Node, reset: unknown): boolean {
+  return setter.references.some(({ identifier }) => {
+    const callee = outerExpression(identifier);
+    const call = parentOf(callee);
+    if (call?.type !== "CallExpression" || call.callee !== callee || !precedes(call, timer)) return false;
+    const argument = soleArgument(call);
+    return argument !== null && dynamicValueDiffers(source, argument, reset) && runsAtOnce(source, call);
+  });
+}
+
+/** Whether a node's statement comes before the timer in a block around it. */
+function precedes(node: Node, timer: Node): boolean {
+  const statement = parentOf(outerExpression(node));
+  const block = statement === null ? null : parentOf(statement);
+  return statement?.type === "ExpressionStatement" && block !== null && contains(block, timer) && node.range[1] <= timer.range[0];
+}
+
+/** Whether a node runs before any await of its handler and outside a promise or timer callback. */
+function runsAtOnce(source: SourceCode, node: Node): boolean {
+  for (let owner = enclosingFunction(node); owner !== null; owner = enclosingFunction(owner)) {
+    if (/\bawait\b/v.test(source.text.slice(owner.range[0], node.range[1]))) return false;
+    const host = directArgumentCall(owner);
+    if (host === null) return true;
+    if (/\b(?:then|catch|finally|setTimeout)$/v.test(source.getText(host.callee))) return false;
+  }
+  return true;
 }
 
 /** Every value other than the reset that this file gives the state. */
@@ -167,21 +196,22 @@ function heldValues(source: SourceCode, setter: TsVariable, reset: unknown): rea
   });
 }
 
-/** `ref.current` when the handler sets it to true before any wait on the way to the timer, and never back to false itself. */
+/** `ref.current` when the handler sets it to true before any wait on the way to the timer, and releases it only from a timer. */
 function refLock(source: SourceCode, expression: Node, handler: ESTree.Function | ESTree.ArrowFunctionExpression, timer: Node): Held | null {
   if (expression.type !== "MemberExpression" || getPropertyName(expression) !== "current" || expression.object.type !== "Identifier") return null;
   const writes = (findVariable(source.getScope(expression.object), expression.object.name)?.references ?? []).flatMap(({ identifier }) => {
     const target = parentOf(identifier);
     const write = target === null ? null : parentOf(target);
-    return write?.type === "AssignmentExpression" && write.left === target && enclosingFunction(write) === handler ? [write] : [];
+    return write?.type === "AssignmentExpression" && write.left === target && contains(handler, write) && !releasedByTimer(source, write, handler) ? [write] : [];
   });
-  const locks = writes.some((write) => {
-    const statement = parentOf(write);
-    const block = statement === null ? null : parentOf(statement);
-    return block !== null && contains(block, timer) && write.range[1] <= timer.range[0] &&
-      !/\bawait\b/v.test(source.text.slice(handler.range[0], write.range[1]).replace(/^async\b/v, ""));
-  });
+  const locks = writes.some((write) => precedes(write, timer) && runsAtOnce(source, write));
   return locks && writes.every((write) => constantValue(source, write.right)?.value === true) ? { known: true, value: true } : null;
+}
+
+function releasedByTimer(source: SourceCode, write: Node, handler: Node): boolean {
+  const owner = enclosingFunction(write);
+  const host = owner === null || owner === handler ? null : directArgumentCall(owner);
+  return host !== null && source.getText(host.callee).endsWith("setTimeout");
 }
 
 /** Whether a condition stops a node from running, up to `boundary`: around it, or at every use of the function around it. */
