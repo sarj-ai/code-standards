@@ -423,6 +423,7 @@ from sarj_python_lint.rules.no_unguarded_min_max import NoUnguardedMinMax
 from sarj_python_lint.rules.no_unguarded_next import NoUnguardedNext
 from sarj_python_lint.rules.no_unguarded_split_index import NoUnguardedSplitIndex
 from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedTestDouble
+from sarj_python_lint.rules.no_unknown_error_text_in_log import NoUnknownErrorTextInLog
 from sarj_python_lint.rules.no_unknown_pydantic_validator_field import NoUnknownPydanticValidatorField
 from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTaskException
 from sarj_python_lint.rules.no_unread_constructor_dependency import NoUnreadConstructorDependency
@@ -525,6 +526,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,
         NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,
         PreferLiteralRecordField.id: PreferLiteralRecordField,
         NoUnreadFailureReason.id: NoUnreadFailureReason,

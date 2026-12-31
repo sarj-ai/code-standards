@@ -12,7 +12,7 @@ export type Loop =
   | ESTree.WhileStatement;
 
 /** A variable, the name of a global, or `this.name` for a field of the current object. */
-type Place = TsVariable | string;
+export type Place = TsVariable | string;
 
 interface Reads {
   readonly places: ReadonlySet<Place>;
