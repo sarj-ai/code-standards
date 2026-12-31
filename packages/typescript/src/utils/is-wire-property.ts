@@ -72,7 +72,7 @@ function resultType(exit: ESTree.ArrowFunctionExpression | ESTree.ReturnStatemen
     ? type.typeArguments.params[1] : type;
 }
 
-/** Whether a type says more about its keys than `any`, `unknown`, `object` or `{}`. */
+/** Whether a type says more about its keys than `any`, `unknown`, `object`, `{}` or `Record<string, unknown>`. */
 function namesKeys(source: SourceCode, type: Node | null | undefined, depth = MAX_PROVENANCE_DEPTH): boolean {
   if (depth === 0 || type == null) return false;
   switch (type.type) {
@@ -83,7 +83,9 @@ function namesKeys(source: SourceCode, type: Node | null | undefined, depth = MA
     case "TSUnknownKeyword":
       return false;
     case "TSTypeLiteral":
-      return type.members.length > 0;
+      return type.members.length > 0 && !takesAnyKey(type.members);
+    case "TSIntersectionType":
+      return type.types.every((member) => namesKeys(source, member, depth - 1));
     case "TSTypeAnnotation":
     case "TSTypeOperator":
       return namesKeys(source, type.typeAnnotation, depth - 1);
@@ -98,15 +100,27 @@ function namesKeys(source: SourceCode, type: Node | null | undefined, depth = MA
   }
 }
 
+/** An index signature such as `[key: string]: unknown` accepts every name, so the type decides none. */
+function takesAnyKey(members: readonly ESTree.TSSignature[]): boolean {
+  return members.some((member) => member.type === "TSIndexSignature" && isUntyped(member.typeAnnotation.typeAnnotation));
+}
+
+function isUntyped(type: Node | undefined): boolean {
+  return type?.type === "TSAnyKeyword" || type?.type === "TSUnknownKeyword";
+}
+
 function referenceNamesKeys(source: SourceCode, { typeArguments, typeName }: ESTree.TSTypeReference, depth: number): boolean {
   if (typeName.type !== "Identifier") return true;
   const [definition] = typeBinding(source, typeName)?.defs ?? [];
   if (definition === undefined) {
     if (typeName.name === "const") return false;
     // `Promise`, `Array`, `Partial` and the like say as much as their first argument.
-    return !typeArguments || namesKeys(source, typeArguments.params[0], depth - 1);
+    const [first, second] = typeArguments?.params ?? [];
+    if (typeName.name === "Record" && first?.type === "TSStringKeyword") return !isUntyped(second);
+    return first === undefined || namesKeys(source, first, depth - 1);
   }
   const declared = definition.node;
+  if (declared.type === "TSInterfaceDeclaration") return !takesAnyKey(declared.body.body);
   return declared.type !== "TSTypeAliasDeclaration" || namesKeys(source, declared.typeAnnotation, depth - 1);
 }
 
