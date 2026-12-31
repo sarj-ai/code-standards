@@ -221,3 +221,88 @@ def test_a_suppressed_place_still_counts_for_the_others(tmp_path: Path) -> None:
     suppressed = _module().replace(_ENDS_ON, f"{_ENDS_ON}  # sarj-noqa: SARJ844 -- the shelf keeps its own date.")
 
     assert _findings(tmp_path, _with_two_copies(suppressed)) == ["app/fines.py", "app/notices.py"]
+
+
+_OWNER = "class Loan:\n    due_on: int\n    extended_to: int | None\n    copies: int\n\n"
+_PROPERTY = "    @property\n    def ends_on(self):\n        return self.extended_to or self.due_on\n\n"
+
+
+def _loans(*members: str) -> str:
+    return _OWNER + "".join(members or (_PROPERTY,))
+
+
+def _method(body: str = "self.extended_to or self.due_on", *, receiver: str = "self", decorator: str = "") -> str:
+    return f"    {decorator or '# own'}\n    def show({receiver}):\n        return {body}\n\n"
+
+
+def test_reports_one_place_when_the_class_has_the_property(tmp_path: Path) -> None:
+    modules = {"app/loans.py": _loans(), "app/fines.py": _module(imports="from app.loans import Loan")}
+
+    assert _findings(tmp_path, modules) == ["app/fines.py"]
+
+
+def test_names_the_property_that_gives_the_value(tmp_path: Path) -> None:
+    paths = [tmp_path / name for name in ("pyproject.toml", "loans.py", "fines.py")]
+    sources = (_FILES["pyproject.toml"], _loans(), _module(imports="from loans import Loan"))
+    for path, source in zip(paths, sources, strict=True):
+        path.write_text(source, encoding="utf-8")
+
+    [found] = analyze([NoCopiedRecordExpression.id], paths[1:])
+
+    assert found.path.name == "fines.py"
+    assert "`Loan.ends_on` already combines `due_on` and `extended_to`" in found.message
+
+
+@pytest.mark.parametrize(
+    "loans",
+    [
+        pytest.param(_loans(_PROPERTY, _method()), id="method"),
+        pytest.param(_loans(_method(), _PROPERTY), id="method-before-the-property"),
+        pytest.param(_loans(_PROPERTY, _method("days(this.extended_to or this.due_on)", receiver="this")), id="this"),
+        pytest.param(
+            _loans(_PROPERTY.replace("ends_on(self):", 'ends_on(self):\n        """End."""')) + _method(),
+            id="docstring",
+        ),
+    ],
+)
+def test_reports_a_method_that_repeats_a_property_of_its_class(tmp_path: Path, loans: str) -> None:
+    assert _findings(tmp_path, {"app/loans.py": loans}) == ["app/loans.py"]
+
+
+@pytest.mark.parametrize(
+    "loans",
+    [
+        pytest.param(_loans(), id="property-itself"),
+        pytest.param(_loans(_PROPERTY, _PROPERTY.replace("ends_on", "back_by")), id="second-name-for-the-property"),
+        pytest.param(_loans(_PROPERTY.replace("property", "cached_property"), _method()), id="cached-property"),
+        pytest.param(_loans(_PROPERTY.replace("@property", "@final"), _method()), id="plain-method"),
+        pytest.param(
+            _loans(_PROPERTY.replace("        return", "        self.read()\n        return"), _method()),
+            id="does-more-than-return",
+        ),
+        pytest.param(_loans(_PROPERTY, _method("self.due_on or self.extended_to")), id="other-order"),
+        pytest.param(_loans(_PROPERTY, _method("self.due_on")), id="one-field"),
+        pytest.param(_loans(_PROPERTY, _method("self.ends_on")), id="reads-the-property"),
+        pytest.param(
+            _loans(
+                _PROPERTY, _method("other.extended_to or other.due_on", receiver="other", decorator="@staticmethod")
+            ),
+            id="static-method",
+        ),
+        pytest.param(
+            _loans(_PROPERTY, _method("cls.extended_to or cls.due_on", receiver="cls", decorator="@classmethod")),
+            id="class-method",
+        ),
+        pytest.param(_loans() + "\nclass Renewal(Loan):\n" + _method(), id="subclass"),
+        pytest.param(_loans() + "\nclass Shelf:\n" + _method(), id="other-class"),
+        pytest.param(_loans(_PROPERTY, _method("1 if self.extended_to and self.due_on else 2")), id="condition"),
+    ],
+)
+def test_ignores_a_method_that_does_not_repeat_the_property(tmp_path: Path, loans: str) -> None:
+    assert _findings(tmp_path, {"app/loans.py": loans}) == []
+
+
+def test_a_suppressed_copy_of_the_property_stays_silent(tmp_path: Path) -> None:
+    kept = _method("self.extended_to or self.due_on  # sarj-noqa: SARJ844 -- subclasses override the property.")
+
+    assert _findings(tmp_path, {"app/loans.py": _loans(_PROPERTY, kept)}) == []

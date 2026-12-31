@@ -14,12 +14,13 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._project_index import SymbolRef
 from sarj_python_lint.rules._repeated_statements import is_reusable_module
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -74,9 +75,19 @@ class _Place(NamedTuple):
     record: _Record
 
 
-type _Places = Mapping[Path, Sequence[_Place]]
+class _Copies(NamedTuple):
+    places: Mapping[Path, Sequence[_Place]]
+    properties: Mapping[_Record, str]
 
-_PLACES: WeakKeyDictionary[ProjectIndexSet, _Places] = WeakKeyDictionary()
+
+class _Property(NamedTuple):
+    method: ast.FunctionDef
+    record: _Record
+
+
+type _Function = ast.AsyncFunctionDef | ast.FunctionDef
+
+_COPIES: WeakKeyDictionary[ProjectIndexSet, _Copies] = WeakKeyDictionary()
 
 
 @final
@@ -101,7 +112,12 @@ class NoCopiedRecordExpression(ProjectRule):
         limitations=(
             (
                 "Reports every place once the same expression is written in at least three places and two modules. "
-                "Two places, and any number in one module, stay silent."
+                "Two places, and any number in one module, stay silent, unless the class already has a property that "
+                "returns the expression: then each place is reported, also on `self` in the methods of that class."
+            ),
+            (
+                "Such a property must return the expression directly. A `cached_property` does not count, because it "
+                "keeps its first value, and neither does a property of a parent class."
             ),
             (
                 "The expression must combine at least two fields of one parameter with `or`, `and`, a comparison, "
@@ -110,8 +126,8 @@ class NoCopiedRecordExpression(ProjectRule):
             ),
             (
                 "The parameter needs an annotation that names a class of the project, alone or with `| None`, and must "
-                "not be assigned again in the function. Values from a loop, a call or `self` are not followed, so a "
-                "count can be too low."
+                "not be assigned again in the function. Values from a loop or a call are not followed, and `self` is "
+                "not counted, so a count can be too low."
             ),
             (
                 "A condition such as `if loan.due_on is None or loan.extended_to is None` stays silent, because a "
@@ -150,6 +166,19 @@ class NoCopiedRecordExpression(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "missed-by-the-property": RuleExample(
+                title="One place still works out what the property gives",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "pyproject.toml": _PROJECT,
+                    "app/__init__.py": '"""Library."""\n',
+                    "app/loans.py": _LOANS + _PROPERTY,
+                    "app/notices.py": _NOTICES.replace("VALUE", _WRITTEN.format(loan="loan")),
+                },
+                focus_path="app/notices.py",
+                expected_count=1,
+                public=False,
+            ),
         },
     )
     description = documentation.summary
@@ -164,20 +193,30 @@ class NoCopiedRecordExpression(ProjectRule):
             or (unit := project.unit(context.path)) is None
         ):
             return []
+        copies = _copies(project)
         return [
             Diagnostic(
                 context.path,
                 line,
                 column + 1,
                 self.code,
-                f"Several places combine {_listed(place.record.fields)} of `{place.record.symbol.name}` in this way; "
-                f"write it once, as a property of `{place.record.symbol.name}`, and read that.",
+                _message(place.record, copies.properties.get(place.record)),
                 severity=Severity.WARNING,
             )
-            for place in _copied_places(project).get(unit.path, ())
+            for place in copies.places.get(unit.path, ())
             for line, column in (place.start,)
             if not context.suppressions.is_suppressed(line, self.code)
         ]
+
+
+def _message(record: _Record, existing: str | None) -> str:
+    owner = record.symbol.name
+    if existing is not None:
+        return f"`{owner}.{existing}` already combines {_listed(record.fields)} in this way; read that property."
+    return (
+        f"Several places combine {_listed(record.fields)} of `{owner}` in this way; "
+        f"write it once, as a property of `{owner}`, and read that."
+    )
 
 
 def _listed(names: Sequence[str]) -> str:
@@ -185,26 +224,94 @@ def _listed(names: Sequence[str]) -> str:
     return f"{', '.join(others)} and {last}"
 
 
-def _copied_places(project: ProjectIndexSet) -> _Places:
-    if (cached := _PLACES.get(project)) is not None:
+def _copies(project: ProjectIndexSet) -> _Copies:
+    if (cached := _COPIES.get(project)) is not None:
         return cached
     found: dict[_Record, list[_Place]] = defaultdict(list)
+    properties: dict[_Record, str] = {}
+    for unit, tree in _application_modules(project):
+        for place in _module_places(project, unit, tree):
+            found[place.record].append(place)
+        for owner, symbol in _module_classes(unit, tree):
+            answers = tuple(_properties(unit, owner, symbol))
+            for answer in answers:
+                properties.setdefault(answer.record, answer.method.name)
+            for place in _places_on_self(unit, owner, symbol, answers):
+                found[place.record].append(place)
+    copied: dict[Path, list[_Place]] = defaultdict(list)
+    for record, places in found.items():
+        if record in properties or _is_spread_out(places):
+            for place in places:
+                copied[place.path].append(place)
+    copies = _Copies({path: list(_outermost(places)) for path, places in copied.items()}, properties)
+    _COPIES[project] = copies
+    return copies
+
+
+def _application_modules(project: ProjectIndexSet) -> Iterator[tuple[SourceUnit, ast.Module]]:
     for unit in project.source_units:
         if (
             is_reusable_module(unit.path)
             and not project.is_generated_unit(unit)
             and (tree := unit.tree_without_keeping_it()) is not None
         ):
-            for place in _module_places(project, unit, tree):
-                found[place.record].append(place)
-    copied: dict[Path, list[_Place]] = defaultdict(list)
-    for places in found.values():
-        if len(places) >= _FEWEST_PLACES and len({place.path for place in places}) >= _FEWEST_MODULES:
-            for place in places:
-                copied[place.path].append(place)
-    outermost = {path: list(_outermost(places)) for path, places in copied.items()}
-    _PLACES[project] = outermost
-    return outermost
+            yield unit, tree
+
+
+def _is_spread_out(places: Collection[_Place]) -> bool:
+    return len(places) >= _FEWEST_PLACES and len({place.path for place in places}) >= _FEWEST_MODULES
+
+
+def _module_classes(unit: SourceUnit, tree: ast.Module) -> Iterator[tuple[ast.ClassDef, SymbolRef]]:
+    if unit.module is not None:
+        for statement in tree.body:
+            if isinstance(statement, ast.ClassDef):
+                yield statement, SymbolRef(unit.module, statement.name)
+
+
+def _properties(unit: SourceUnit, owner: ast.ClassDef, symbol: SymbolRef) -> Iterator[_Property]:
+    for method in owner.body:
+        match method:
+            case ast.FunctionDef(
+                args=ast.arguments(args=[ast.arg(arg=receiver)]),
+                body=[ast.Return(value=ast.expr() as value)]
+                | [ast.Expr(value=ast.Constant()), ast.Return(value=ast.expr() as value)],
+            ) if (
+                isinstance(value, _COMBINES)
+                and any(terminal_name(decorator) == "property" for decorator in method.decorator_list)
+                and _only_parameter(value, (receiver,)) is not None
+                and len(fields := _fields(value, receiver)) >= _FEWEST_FIELDS
+                and (shape := _shape(value, receiver, unit, ())) is not None
+            ):
+                yield _Property(method, _Record(symbol, fields, shape))
+            case _:
+                pass
+
+
+def _places_on_self(
+    unit: SourceUnit, owner: ast.ClassDef, symbol: SymbolRef, answers: Sequence[_Property]
+) -> Iterator[_Place]:
+    if not answers:
+        return
+    answered = {answer.record for answer in answers}
+    answering = {answer.method for answer in answers}
+    for method in owner.body:
+        if (
+            isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
+            and method not in answering
+            and (receiver := _receiver(method)) is not None
+        ):
+            places = _places_in(method, unit, (receiver,), lambda _: symbol)
+            yield from (place for place in places if place.record in answered)
+
+
+def _receiver(method: _Function) -> str | None:
+    positional = (*method.args.posonlyargs, *method.args.args)
+    if not positional or any(
+        terminal_name(decorator) in {"classmethod", "staticmethod"} for decorator in method.decorator_list
+    ):
+        return None
+    return positional[0].arg
 
 
 def _outermost(places: Collection[_Place]) -> Iterator[_Place]:
@@ -217,31 +324,42 @@ def _outermost(places: Collection[_Place]) -> Iterator[_Place]:
 
 def _module_places(project: ProjectIndexSet, unit: SourceUnit, tree: ast.Module) -> Iterator[_Place]:
     for function in walk_ast(tree):
-        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
-            continue
-        parameters = {
-            parameter.arg: parameter.annotation
-            for parameter in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
-        }
-        if not any(parameters.values()):
-            continue
-        for node in _own_expressions(function):
-            if (
-                (name := _only_parameter(node, parameters)) is not None
-                and len(fields := _fields(node, name)) >= _FEWEST_FIELDS
-                and (symbol := _project_class(project, unit, parameters[name])) is not None
-                and (shape := _shape(node, name, unit, _rebound_names(function))) is not None
-            ):
-                yield _Place(
-                    unit.path,
-                    (node.lineno, node.col_offset),
-                    (node.end_lineno or node.lineno, node.end_col_offset or node.col_offset),
-                    _Record(symbol, fields, shape),
-                )
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            yield from _places_on_parameters(project, unit, function)
+
+
+def _places_on_parameters(project: ProjectIndexSet, unit: SourceUnit, function: _Function) -> Iterator[_Place]:
+    parameters = {
+        parameter.arg: parameter.annotation
+        for parameter in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
+    }
+    if any(parameters.values()):
+        yield from _places_in(function, unit, parameters, lambda name: _project_class(project, unit, parameters[name]))
+
+
+def _places_in(
+    function: _Function,
+    unit: SourceUnit,
+    parameters: Collection[str],
+    class_of: Callable[[str], SymbolRef | None],
+) -> Iterator[_Place]:
+    for node in _own_expressions(function):
+        if (
+            (name := _only_parameter(node, parameters)) is not None
+            and len(fields := _fields(node, name)) >= _FEWEST_FIELDS
+            and (symbol := class_of(name)) is not None
+            and (shape := _shape(node, name, unit, _rebound_names(function))) is not None
+        ):
+            yield _Place(
+                unit.path,
+                (node.lineno, node.col_offset),
+                (node.end_lineno or node.lineno, node.end_col_offset or node.col_offset),
+                _Record(symbol, fields, shape),
+            )
 
 
 def _own_expressions(
-    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    function: _Function,
 ) -> Iterator[ast.BinOp | ast.BoolOp | ast.Compare | ast.IfExp]:
     pending: list[tuple[ast.AST, bool]] = [(statement, False) for statement in function.body]
     while pending:
@@ -307,7 +425,7 @@ def _fields(node: ast.expr, parameter: str) -> tuple[str, ...]:
     )
 
 
-def _rebound_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
+def _rebound_names(function: _Function) -> frozenset[str]:
     names: set[str] = set()
     for statement in function.body:
         for node in walk_ast(statement):
