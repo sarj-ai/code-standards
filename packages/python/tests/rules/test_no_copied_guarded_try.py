@@ -107,6 +107,42 @@ def test_accepts_other_functions(tmp_path: Path, source: str) -> None:
     assert _findings(tmp_path, {"app/usage.py": _RUNNER, "app/loans.py": source}) == []
 
 
+@pytest.mark.parametrize(
+    "work",
+    [
+        pytest.param("await send(loan, at=clock())", id="value-in-the-call"),
+        pytest.param("at = clock()\n        await send(loan, at)", id="value-in-a-name"),
+        pytest.param("if clock() > loan.due:\n            await send(loan)", id="value-in-a-condition"),
+    ],
+)
+def test_a_function_given_only_a_value_reader_is_a_copy(tmp_path: Path, work: str) -> None:
+    source = _IMPORTS + _copy().replace("(loan):", "(loan, clock):").replace("await send(loan)", work)
+    assert _findings(tmp_path, {"app/loans.py": source, "app/returns.py": _IMPORTS + _copy("returns")}) == []
+
+    [finding] = _findings(tmp_path, {"app/usage.py": _RUNNER, "app/loans.py": source, "app/returns.py": ""})
+
+    assert finding.path.name == "loans.py"
+    assert "`run_for_usage` in `app.usage`" in finding.message
+
+
+@pytest.mark.parametrize(
+    "work",
+    [
+        pytest.param("await work()", id="awaited"),
+        pytest.param("async with timeout(2):\n            return await work()", id="returned-in-a-block"),
+        pytest.param("result = await work()\n        return result", id="returned-by-name"),
+        pytest.param("result: str = await work()\n        return result", id="returned-by-annotated-name"),
+    ],
+)
+def test_names_a_shared_function_however_it_runs_the_work(tmp_path: Path, work: str) -> None:
+    runner = _RUNNER.replace("return await work()", work)
+
+    [finding] = _findings(tmp_path, {"app/usage.py": runner, "app/loans.py": _IMPORTS + _copy()})
+
+    assert finding.path.name == "loans.py"
+    assert "`run_for_usage` in `app.usage`" in finding.message
+
+
 def test_reports_the_third_copy_without_a_shared_function(tmp_path: Path) -> None:
     modules = {f"app/{name}.py": _IMPORTS + _copy(name) for name in ("loans", "returns")}
     assert _findings(tmp_path, modules) == []

@@ -25723,7 +25723,7 @@
       "optionsSchemaSource": null
     },
     "python:no-copied-guarded-try": {
-      "sourceSha256": "5aba7c93492071aaa38c8fae320c1ca3b00696d0670ddeaaba38d37c9298fd41",
+      "sourceSha256": "e99d28864d778060dc5b7e3be702473ca472d12ca7f4764936cf8e406b3588be",
       "examples": [
         {
           "expectedCount": 1,
