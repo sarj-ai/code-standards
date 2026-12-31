@@ -101,6 +101,26 @@ def test_deleting_the_referenced_builder_reruns_the_workflow(
     assert "text-lint reused 1 of 2 units" in capsys.readouterr().err.splitlines()[-1]
 
 
+@pytest.mark.parametrize(
+    ("relative", "text"),
+    [
+        pytest.param("app/pytest.toml", "[pytest]\nstrict = true\n", id="new-configuration"),
+        pytest.param("app/uv.lock", "", id="new-nearer-lock"),
+        pytest.param("uv.lock", "", id="changed-lock"),
+        pytest.param("app/pyproject.toml", '[project]\nname = "other"\n', id="changed-project"),
+    ],
+)
+def test_pytest_strict_mode_reruns_when_a_file_it_reads_changes(relative: str, text: str, repository: Path) -> None:
+    _write(repository, "app/pyproject.toml", '[project]\nname = "app"\n')
+    _write(repository, "app/tox.ini", "[pytest]\n")
+    _write(repository, "uv.lock", '[manifest]\nmembers = ["app"]\n[[package]]\nname = "pytest"\nversion = "9.1.1"\n')
+    assert "pytest-strict-mode" in {item.rule_id for item in _text_report(repository).diagnostics}
+
+    _write(repository, relative, text)
+
+    assert "pytest-strict-mode" not in {item.rule_id for item in _text_report(repository).diagnostics}
+
+
 def test_read_only_runs_store_nothing(
     repository: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

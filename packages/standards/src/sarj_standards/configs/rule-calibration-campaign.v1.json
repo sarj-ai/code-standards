@@ -4729,6 +4729,14 @@
       "outcome": "Document argument and credential scope. Wrapper names do not establish input validation and this rule does not audit cloud IAM permissions. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/pytest-strict-mode",
+      "family": "text",
+      "ruleId": "pytest-strict-mode",
+      "state": "pending",
+      "evidence": "In four adopter repositories 28 projects configure pytest. The checker reported 26 with strict mode and at least one check off, and stayed silent on two whose pytest version was not certain. No project had strict mode or all four checks on. In 35 configuration cases the result agrees with the checks pytest 9.1.1 turns on, except where the rule is silent on purpose: no pytest table, or a check turned off by name beside strict mode.",
+      "outcome": "Ship SARJ344 at warning. Report only when pytest 9 is certain and no published dependency allows an older one. A check turned off by name beside strict mode is accepted. Turning the checks on can fail a suite, so there is no automatic fix; name repeated parameter cases first. Command-line options, PYTEST_ADDOPTS and plugins are not seen."
+    },
+    {
       "task": "rule-audit/text/repeated-instruction-text",
       "family": "text",
       "ruleId": "repeated-instruction-text",

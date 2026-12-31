@@ -51486,6 +51486,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:pytest-strict-mode": {
+      "sourceSha256": "85408765acb5434d643858a1c22370fba1532a83f1c7db6cf226aec4300b6584",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[dependency-groups]\ndev = [\"pytest>=9.1\"]\n\n[tool.pytest]\naddopts = [\"--strict-markers\", \"--strict-config\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "pyproject.toml",
+          "id": "checks-off",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two of the four checks are still off"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[dependency-groups]\ndev = [\"pytest>=9.1\"]\n\n[tool.pytest]\nstrict = true\nstrict_config = false\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "pyproject.toml",
+          "id": "strict-mode",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Strict mode is on, with one check turned off by name"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:repeated-instruction-text": {
       "sourceSha256": "38174d2c06d46be1b21552b2fb53069dc8bd1a5ac0bcd2eae2eb1dd5903b28f2",
       "examples": [

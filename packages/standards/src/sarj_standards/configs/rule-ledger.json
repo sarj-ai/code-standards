@@ -958,6 +958,7 @@
       "no-tsconfig-strictness-relaxation",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
+      "pytest-strict-mode",
       "repeated-instruction-text",
       "require-download-checksum",
       "slack-event-text-in-mrkdwn",
@@ -1589,7 +1590,8 @@
       "SARJ338",
       "SARJ339",
       "SARJ340",
-      "SARJ342"
+      "SARJ342",
+      "SARJ344"
     ]
   },
   "retired": [
