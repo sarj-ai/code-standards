@@ -57,6 +57,18 @@ async def count(conn: AsyncConnection) -> int:
 """
 
 
+_UNPACKED: Final = """\
+from psycopg import AsyncConnection
+
+
+async def due(conn: AsyncConnection) -> list[Job]:
+    async with conn.cursor() as cursor:
+        await cursor.execute("SELECT id, owner_id, queue FROM job WHERE due_at <= now()")
+        rows = await cursor.fetchall()
+    return [Job(id=job_id, owner_id=owner_id, queue=queue) for job_id, owner_id, queue in rows]
+"""
+
+
 class _Shape(StrEnum):
     ROW = "row"
     ROWS = "rows"
@@ -83,6 +95,11 @@ class _Value(NamedTuple):
     shape: _Shape
 
 
+class _Unpacked(NamedTuple):
+    names: list[ast.Name]
+    row: _Value
+
+
 @final
 class NoNumberedRowColumns(Rule):
     id = "no-numbered-row-columns"
@@ -105,7 +122,9 @@ class NoNumberedRowColumns(Rule):
         limitations=(
             (
                 "Reports a call with keyword arguments, or a dictionary with string keys, in which at least three "
-                "values each read a different numbered column of one row. One or two numbered columns stay silent."
+                "values each read a different numbered column of one row. Also reports an assignment, loop or "
+                "comprehension that unpacks a row into at least three names. One or two columns stay silent, and a name "
+                "that starts with an underscore does not count."
             ),
             (
                 "A row comes from `fetchone()`, `fetchall()`, `fetchmany()`, `.first_row` or `.result_rows`. It is "
@@ -113,6 +132,7 @@ class NoNumberedRowColumns(Rule):
                 "function parameters or `async for row in cursor`."
             ),
             "A name that is also bound to something else stays silent.",
+            "A cursor opened with a `row_factory` other than `tuple_row` in the same function stays silent.",
             "Positional construction such as `Job(*row)`, tests, migrations and generated files are not checked.",
         ),
         examples={
@@ -131,6 +151,14 @@ class NoNumberedRowColumns(Rule):
                 focus_path=_PATH,
                 expected_count=0,
                 public=True,
+            ),
+            "unpacked-columns": RuleExample(
+                title="Three columns are unpacked into names by position",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _UNPACKED},
+                focus_path=_PATH,
+                expected_count=1,
+                public=False,
             ),
             "one-column": RuleExample(
                 title="A query that returns one value",
@@ -171,7 +199,39 @@ class NoNumberedRowColumns(Rule):
                     severity=Severity.WARNING,
                 )
             )
+        for node in context.nodes(ast.Assign, ast.For, ast.comprehension):
+            unpacked = _unpacked_row(node)
+            if unpacked is None or context.suppressions.is_suppressed(unpacked.names[0].lineno, self.code):
+                continue
+            if (origin := _origin(unpacked.row, context.binding_inventory)) is None:
+                continue
+            findings.append(
+                Diagnostic(
+                    path,
+                    unpacked.names[0].lineno,
+                    unpacked.names[0].col_offset + 1,
+                    self.code,
+                    f"{len(unpacked.names)} names here take the columns of a fetched row by position, so they are right "
+                    f"only while the query keeps its column order; {_ADVICE[origin]}",
+                    severity=Severity.WARNING,
+                )
+            )
         return findings
+
+
+def _unpacked_row(node: ast.Assign | ast.For | ast.comprehension) -> _Unpacked | None:
+    match node:
+        case ast.Assign(targets=[ast.Tuple(elts=targets) | ast.List(elts=targets)], value=source):
+            row = _Value(source, _Shape.ROW)
+        case (
+            ast.For(target=ast.Tuple(elts=targets) | ast.List(elts=targets), iter=rows)
+            | ast.comprehension(target=ast.Tuple(elts=targets) | ast.List(elts=targets), iter=rows)
+        ):
+            row = _Value(rows, _Shape.ROWS)
+        case _:
+            return None
+    names = [target for target in targets if isinstance(target, ast.Name) and not target.id.startswith("_")]
+    return _Unpacked(names, row) if len(names) >= _MIN_COLUMNS else None
 
 
 def _numbered_columns(node: ast.Call | ast.Dict, context: PythonFileContext) -> _Numbered | None:
@@ -187,7 +247,7 @@ def _numbered_columns(node: ast.Call | ast.Dict, context: PythonFileContext) -> 
     for columns in reads.values():
         if len(columns) < _MIN_COLUMNS or (found is not None and len(columns) <= found.columns):
             continue
-        origins = [_row_origin(row, context.binding_inventory) for row in columns.values()]
+        origins = [_origin(_Value(row, _Shape.ROW), context.binding_inventory) for row in columns.values()]
         if (origin := origins[0]) is not None and None not in origins:
             found = _Numbered(len(columns), origin)
     return found
@@ -216,13 +276,15 @@ def _columns_read(value: ast.expr) -> dict[str, dict[int, ast.Name]]:
     return columns
 
 
-def _row_origin(row: ast.Name, inventory: BindingInventory) -> _Origin | None:
-    pending = [_Value(row, _Shape.ROW)]
+def _origin(row: _Value, inventory: BindingInventory) -> _Origin | None:
+    pending = [row]
     visited: set[_Value] = set()
     fetched: _Origin | None = None
     while pending:
         value = _unwrap(pending.pop())
         if value is not None and (origin := _fetched_from(value)) is not None:
+            if _names_columns(value.source, inventory):
+                return None
             fetched = origin
             continue
         sources = None if value is None else _sources(value, inventory)
@@ -244,6 +306,43 @@ def _fetched_from(value: _Value) -> _Origin | None:
             return _Origin.QUERY_RESULT
         case _:
             return None
+
+
+def _names_columns(fetch: ast.expr, inventory: BindingInventory) -> bool:
+    match fetch:
+        case ast.Call(func=ast.Attribute(value=ast.Name() as cursor)):
+            return any(_sets_row_factory(opened) for opened in _openings(cursor, inventory))
+        case _:
+            return False
+
+
+def _openings(cursor: ast.Name, inventory: BindingInventory) -> list[ast.expr]:
+    block = inventory.parents.get(cursor)
+    while block is not None:
+        if isinstance(block, ast.With | ast.AsyncWith):
+            for item in block.items:
+                if isinstance(item.optional_vars, ast.Name) and item.optional_vars.id == cursor.id:
+                    return [item.context_expr]
+        block = inventory.parents.get(block)
+    bindings = inventory.bindings.get(_binding_scope(cursor, inventory), {}).get(cursor.id, ())
+    parents = [inventory.parents.get(binding) for binding in bindings]
+    return [parent.value for parent in parents if isinstance(parent, ast.Assign)]
+
+
+def _sets_row_factory(opened: ast.expr) -> bool:
+    match opened:
+        case ast.Call(keywords=keywords):
+            return any(keyword.arg == "row_factory" and not _is_tuple_row(keyword.value) for keyword in keywords)
+        case _:
+            return False
+
+
+def _is_tuple_row(factory: ast.expr) -> bool:
+    match factory:
+        case ast.Name(id="tuple_row") | ast.Attribute(attr="tuple_row"):
+            return True
+        case _:
+            return False
 
 
 def _unwrap(value: _Value) -> _Value | None:
