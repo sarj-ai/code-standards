@@ -827,6 +827,7 @@
       "no-unsafe-test-double-cast",
       "no-unsignaled-poll",
       "no-use-client-in-page-or-layout",
+      "no-utc-date-as-today",
       "no-vague-suppression-description",
       "no-wide-interface",
       "no-zod-any-unknown-field",

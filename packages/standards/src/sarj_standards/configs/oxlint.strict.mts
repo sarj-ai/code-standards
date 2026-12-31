@@ -1115,6 +1115,7 @@ const RULES = {
   "@sarj/no-unsafe-mock-casting": "error",
   "@sarj/no-unsafe-test-double-cast": "error",
   "@sarj/no-unsignaled-poll": "error",
+  "@sarj/no-utc-date-as-today": "warn",
   "@sarj/no-vague-suppression-description": "error",
   "@sarj/no-wide-interface": "warn",
   "@sarj/no-zod-native-enum": "error",
