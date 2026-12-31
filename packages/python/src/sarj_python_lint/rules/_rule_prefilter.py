@@ -350,7 +350,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         ),
         "no-unread-failure-reason": RulePrefilter("test", ((False, ("isinstance",)),)),
         "no-unscoped-async-client-factory": RulePrefilter("prod", ((False, ("httpx",)), (False, ("Client", "client")))),
-        "no-unused-private-default": RulePrefilter(None, ((False, ("def _", "class _")), (False, ("=",)))),
+        "no-unused-private-default": RulePrefilter(None, ((False, ("def", "class _")), (False, ("=",)))),
         "no-unused-underscored-keyword-parameter": RulePrefilter(None, ((False, ("_",)),)),
         "no-unused-value-marker": RulePrefilter(None, ((False, ("_",)), (False, ("=",)))),
         "no-upsert-conflict-key-assignment": RulePrefilter("prod", ((True, ("conflict",)),)),

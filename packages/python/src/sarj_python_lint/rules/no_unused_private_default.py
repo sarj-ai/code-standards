@@ -28,10 +28,17 @@ from sarj_python_lint.rules._private_default_edits import (
     names_reached,
     names_used_in_repository,
 )
+from sarj_python_lint.rules._public_defaults import (
+    RepositoryCallers,
+    calls_in_own_module,
+    public_functions,
+    stable_functions,
+)
 
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
 _RESERVED_OPTION: Final = re.compile(
@@ -304,21 +311,55 @@ class NoUnusedPrivateDefault(ProjectRule):
         },
     )
     description = documentation.summary
+    _callers: RepositoryCallers | None = None
+
+    @override
+    def prepare(self, indexes: ProjectIndexSet) -> None:
+        super().prepare(indexes)
+        self._callers = RepositoryCallers(indexes)
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.path.suffix == ".pyi" or context.generated or context.tree is None:
             return []
-        found = [*self._functions(context), *self._records(context)]
-        if not found:
-            return []
-        shared = self._names_with_other_uses(context, tuple(function.name for function, _ in found))
-        return [
+        public = [
             diagnostic
-            for function, unused in found
-            if function.name not in shared
+            for function, unused in self._public_functions(context)
             for diagnostic in self._diagnostics(function, unused, context)
         ]
+        found = [*self._functions(context), *self._records(context)]
+        if not found:
+            return public
+        shared = self._names_with_other_uses(context, tuple(function.name for function, _ in found))
+        return [
+            *public,
+            *(
+                diagnostic
+                for function, unused in found
+                if function.name not in shared
+                for diagnostic in self._diagnostics(function, unused, context)
+            ),
+        ]
+
+    def _public_functions(self, context: PythonFileContext) -> Iterator[tuple[Function, _UnusedDefaults]]:
+        if (callers := self._callers) is None or not (functions := public_functions(context)):
+            return
+        own = calls_in_own_module(functions, context)
+        candidates = [
+            function
+            for function in functions
+            if (calls := own.get(function.name)) is not None and (not calls or _passed_in_public(function, calls))
+        ]
+        if not candidates:
+            return
+        found = callers.calls(context.path, candidates, own)
+        unused = {
+            function: always_passed
+            for function in candidates
+            if (calls := found.get(function.name)) and (always_passed := _passed_in_public(function, calls))
+        }
+        for function in stable_functions(list(unused), context):
+            yield function, _UnusedDefaults(always_passed=unused[function], never_passed=(), is_forwarded=True)
 
     def _functions(self, context: PythonFileContext) -> Iterator[tuple[Function, _UnusedDefaults]]:
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
@@ -390,7 +431,9 @@ def _unused_defaults(function: Function, context: PythonFileContext) -> _UnusedD
     if not helper_calls:
         return None
     parameters = [*function.args.posonlyargs, *function.args.args]
-    calls = _names_passed(helper_calls, parameters[takes_receiver(function) :] if method else parameters)
+    calls = _names_passed(
+        [call.arguments for call in helper_calls], parameters[takes_receiver(function) :] if method else parameters
+    )
     unused = _UnusedDefaults(
         always_passed=_passed_by_every_call(options, calls),
         never_passed=(
@@ -408,6 +451,11 @@ def _unused_defaults(function: Function, context: PythonFileContext) -> _UnusedD
     )
 
 
+def _passed_in_public(function: Function, calls: Sequence[ast.Call]) -> tuple[UnusedDefault, ...]:
+    parameters = [*function.args.posonlyargs, *function.args.args]
+    return _passed_by_every_call(_options(function), _names_passed(calls, parameters))
+
+
 def _unused_record_defaults(
     record: ast.ClassDef, constructor: ast.FunctionDef, context: PythonFileContext
 ) -> _UnusedDefaults | None:
@@ -419,7 +467,9 @@ def _unused_record_defaults(
     known_calls = [call for call in helper_calls if call is not None]
     if len(known_calls) < len(helper_calls):
         return None
-    always_passed = _passed_by_every_call(options, _names_passed(known_calls, constructor.args.args))
+    always_passed = _passed_by_every_call(
+        options, _names_passed([call.arguments for call in known_calls], constructor.args.args)
+    )
     return _UnusedDefaults(always_passed=always_passed, never_passed=(), is_forwarded=True) if always_passed else None
 
 
@@ -503,12 +553,12 @@ def _calls(function: Function, context: PythonFileContext) -> list[HelperCall]:
     return calls
 
 
-def _names_passed(calls: Sequence[HelperCall], positional: Sequence[ast.arg]) -> list[frozenset[str]]:
+def _names_passed(calls: Sequence[ast.Call], positional: Sequence[ast.arg]) -> list[frozenset[str]]:
     return [
         frozenset(
             (
-                *(parameter.arg for parameter in positional[: len(call.arguments.args)]),
-                *(keyword.arg for keyword in call.arguments.keywords if keyword.arg is not None),
+                *(parameter.arg for parameter in positional[: len(call.args)]),
+                *(keyword.arg for keyword in call.keywords if keyword.arg is not None),
             )
         )
         for call in calls
