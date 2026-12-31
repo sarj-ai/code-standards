@@ -19064,7 +19064,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-required-private-parameters": {
-      "sourceSha256": "e65d4dcf1f4261416f95216a754a2f6117f5ea87790f09b541b84cfa29e7b4a7",
+      "sourceSha256": "287f6cc5e3c4dc1564ef82acd880ea313a239d62240b4cc03fb705695ade37ca",
       "examples": [
         {
           "expectedCount": 1,

@@ -18,9 +18,9 @@ import { typeBinding } from "../utils/type-binding.js";
 const NAME = "prefer-required-private-parameters";
 /** Who is acting, and time limits, stay visible as deliberate choices. */
 const RESERVED_WORDS: ReadonlySet<string> = new Set([
-  "owner", "tenant", "org", "organization", "user", "customer", "account", "role", "scope", "permission", "auth", "authorization",
-  "token", "secret", "identity", "group", "phone", "email", "id",
-  "clock", "sleep", "limit", "timeout", "deadline", "delay", "interval", "ms",
+  "owner", "tenant", "org", "organization", "organisation", "user", "username", "customer", "account", "role", "scope", "permission", "auth", "authenticated", "authorization", "authorized",
+  "token", "secret", "identity", "identities", "group", "phone", "email", "id",
+  "clock", "sleep", "limit", "timeout", "deadline", "delay", "interval", "millisecond", "second", "ms",
 ]);
 /** Expressions that can't be undefined, whatever the compiler options are. */
 const FRESH_VALUES: ReadonlySet<string> = new Set([
@@ -241,6 +241,6 @@ function openTypes(file: TsrsFile, types: readonly TsrsType[]): ReadonlySet<Tsrs
 
 /** Whether one of the name's words is reserved, so `userIds` is and `delimiter` isn't. */
 function isReserved(name: string): boolean {
-  const words = name.replaceAll(/(?<=[a-z0-9])(?=[A-Z])/gu, " ").toLowerCase().split(/[ _]/u);
+  const words = name.replaceAll(/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/gu, " ").toLowerCase().split(/[^a-z]+/u);
   return words.some((word) => RESERVED_WORDS.has(word) || (word.endsWith("s") && RESERVED_WORDS.has(word.slice(0, -1))));
 }
