@@ -3,7 +3,9 @@
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { attributeText } from "../utils/jsx-accessibility.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import {
   classTokens,
@@ -15,6 +17,7 @@ import {
   tailwindVariantPrefix,
   type ClassFragment,
 } from "../utils/tailwind-fragments.js";
+import { getPropertyName, staticString } from "../utils/static-string.js";
 
 interface Options {
   readonly enabled?: boolean;
@@ -68,17 +71,22 @@ const CENTERING_TRANSLATES: ReadonlyMap<string, RegExp> = new Map(
   ]),
 );
 
-// A popper side and a custom property named for a side are physical, so they must not mirror in RTL.
+// A popper side and a coordinate in a custom property are physical, so they must not mirror in RTL.
 const SIDE_VARIANT_RE = /data-(?:\[side=|side=)(?:left|right)\]/u;
-const MEASURED_VALUE = String.raw`(?:\(--(?:[\w-]+-)?SIDE\)|\[var\(--(?:[\w-]+-)?SIDE\)\])`;
-const MEASURED_INSETS = (["left", "right"] as const).map((side) => {
-  const value = MEASURED_VALUE.replaceAll("SIDE", side);
-  return {
-    side,
-    inset: new RegExp(`^${side}-${value}$`, "u"),
-    translate: new RegExp(`^translate-x-${value}$`, "u"),
-  };
-});
+const CUSTOM_PROPERTY_INSET_RE = /^(?:left|right)-(?:\(--[\w-]+\)|\[(?:var\(--[\w-]+\)|--[\w-]+)\])$/u;
+const MEASURED_TRANSLATES = (["left", "right"] as const).map((side) => ({
+  side,
+  translate: new RegExp(String.raw`^translate-x-(?:\(--(?:[\w-]+-)?${side}\)|\[var\(--(?:[\w-]+-)?${side}\)\])$`, "u"),
+}));
+
+// `pr-title` is an application class, not padding.
+const NAMED_SPACING_RE = /^(?:scroll-)?[mp][lr](?:$|-(?!$|[\d[(]|px$|auto$))/u;
+const SIDE_RE = /^(!?-?(?:(?:scroll-)?[mp]|border-|rounded-[tb]?)?)(l|r|left|right)(?=-|!?$)/u;
+const OPPOSITE_SIDE: Readonly<Record<string, string>> = { l: "r", r: "l", left: "right", right: "left" };
+
+const RTL_FLAG_RE = /^(?:is_?)?(?:ar|arabic|rtl)$/iu;
+const DIRECTION_SOURCE_RE = /(?:lang|language|locale|dir|direction)$/iu;
+const RTL_VALUE_RE = /^(?:rtl|ar(?:-\w+)?)$/iu;
 
 const ARBITRARY_PHYSICAL_PROP_RE = /^\[([a-z-]+):([^\]]+)\]$/iu;
 const ARBITRARY_PROP_LOGICAL: Readonly<Record<string, string>> = {
@@ -118,6 +126,7 @@ function replacementFor(token: string, checkInsets: boolean): string | null {
   const signed = raw.slice(prefix.length, suffix === "" ? undefined : -1);
   const sign = signed.startsWith("-") ? "-" : "";
   const base = signed.slice(sign.length);
+  if (NAMED_SPACING_RE.test(base)) return null;
   let logical = Object.hasOwn(EXACT, base) ? EXACT[base] : undefined;
   for (const [physical, replacement] of checkInsets ? INSET_PREFIX_ENTRIES : PREFIX_ENTRIES) {
     if (base === physical || base.startsWith(`${physical}-`)) {
@@ -140,30 +149,69 @@ function isCenteringOffset(variant: string, base: string, tokens: readonly strin
 
 function isPhysicalInset(variant: string, base: string, tokens: readonly string[]): boolean {
   const inset = base.replace(/^!?-?|!$/gu, "");
-  const measured = MEASURED_INSETS.find(({ side }) => inset.startsWith(`${side}-`));
+  if (CUSTOM_PROPERTY_INSET_RE.test(inset)) return true;
+  const measured = MEASURED_TRANSLATES.find(({ side }) => inset.startsWith(`${side}-`));
   if (measured === undefined) return false;
   return (
-    measured.inset.test(inset) ||
     tokens.some((token) => SIDE_VARIANT_RE.test(tailwindVariantPrefix(token))) ||
     (tokens.some((token) => token.startsWith(variant) && measured.translate.test(token.slice(variant.length))) &&
       !tokens.some((token) => DIRECTION_TRANSLATE_RE.test(token)))
   );
 }
 
-/** `side === "left" && "left-0 border-r"`: the caller asked for a physical side. */
-function isPhysicalSideBranch(fragment: Node): boolean {
+/** `left-0 right-0` looks the same in both directions. */
+function hasMirror(variant: string, base: string, tokens: readonly string[]): boolean {
+  const mirror = base.replace(SIDE_RE, (_, prefix: string, side: string) => `${prefix}${OPPOSITE_SIDE[side]}`);
+  return mirror !== base && tokens.includes(variant + mirror);
+}
+
+/** `side === "left" && "left-0 border-r"` and `isRTL ? "right-0" : ""`: the author chose the physical side for this case. */
+function isPhysicalBranch(fragment: Node): boolean {
   let child = fragment;
   let parent = child.parent;
   while (parent && parent.type !== "JSXAttribute" && parent.type !== "CallExpression") {
-    if (
-      (parent.type === "ConditionalExpression" && parent.test !== child && comparesToSide(parent.test)) ||
-      (parent.type === "LogicalExpression" && parent.right === child && comparesToSide(parent.left))
-    )
-      return true;
+    if (parent.type === "ConditionalExpression") {
+      if (comparesToSide(parent.test) || provesRtl(parent.test, parent.consequent === child)) return true;
+    } else if (parent.type === "LogicalExpression" && parent.right === child) {
+      if (comparesToSide(parent.left) || provesRtl(parent.left, parent.operator === "&&")) return true;
+    }
     child = parent;
     parent = child.parent;
   }
   return false;
+}
+
+/** Whether the test having this outcome proves right-to-left; an unclear test proves nothing. */
+function provesRtl(rawTest: Node, outcome: boolean): boolean {
+  const test = unwrapExpression(rawTest);
+  if (test.type === "UnaryExpression") return test.operator === "!" && provesRtl(test.argument, !outcome);
+  if (test.type === "LogicalExpression") {
+    return test.operator === (outcome ? "&&" : "||") && (provesRtl(test.left, outcome) || provesRtl(test.right, outcome));
+  }
+  if (test.type === "BinaryExpression") {
+    if (!/^[!=]==?$/u.test(test.operator) || !DIRECTION_SOURCE_RE.test(referenceName(test.left))) return false;
+    const isEqual = test.operator.startsWith("=") === outcome;
+    const value = staticString(test.right) ?? "";
+    return isEqual ? RTL_VALUE_RE.test(value) : value === "ltr";
+  }
+  return outcome && RTL_FLAG_RE.test(referenceName(test));
+}
+
+function referenceName(rawNode: Node): string {
+  const node = unwrapExpression(rawNode);
+  return node.type === "Identifier" ? node.name : (getPropertyName(node) ?? "");
+}
+
+/** The nearest `dir` around the class; `auto` counts only on the element itself. */
+function literalDirection(fragment: Node): string | null {
+  let isOwn = true;
+  for (let node: Node | null | undefined = fragment; node != null; node = node.parent) {
+    if (node.type !== "JSXElement") continue;
+    const direction = attributeText(node.openingElement, "dir");
+    if (direction !== "") return direction === "auto" && !isOwn ? null : direction;
+    isOwn = false;
+  }
+  return null;
 }
 
 function comparesToSide(test: Node): boolean {
@@ -240,7 +288,9 @@ export default defineRule({
     let options: Options | undefined;
 
     function reportFragment(fragment: ClassFragment, reportNode: Node): void {
-      if (isPhysicalSideBranch(fragment.node)) return;
+      if (isPhysicalBranch(fragment.node)) return;
+      const direction = literalDirection(fragment.node);
+      if (direction === "ltr" || direction === "rtl") return;
       const utilities: string[] = [];
       const replacements: string[] = [];
       const checkInsets = options?.checkInsets ?? false;
@@ -252,6 +302,8 @@ export default defineRule({
         if (
           allowed?.has(base) ||
           SIDE_VARIANT_RE.test(variant) ||
+          (direction === "auto" && /^!?text-(?:left|right)!?$/u.test(base)) ||
+          hasMirror(variant, base, tokens) ||
           isCenteringOffset(variant, base, tokens) ||
           isPhysicalInset(variant, base, tokens)
         )

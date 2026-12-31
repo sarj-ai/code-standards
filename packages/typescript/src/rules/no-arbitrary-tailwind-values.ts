@@ -6,6 +6,7 @@ import { defineRule, type ESTree, type Node } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import {
+  ARBITRARY_COLOR_RE,
   classTokens,
   isDesignSystemFile,
   tailwindBase,
@@ -17,12 +18,18 @@ const NAME = "no-arbitrary-tailwind-values";
 const DEFAULT_ALLOWED_PREFIXES: readonly string[] = ["grid-cols-", "grid-rows-"];
 const ARBITRARY_UTILITY_RE = /^([a-z][a-z0-9-]*-)\[([^\]]+)\](?:\/[^\s]+)?$/u;
 const ARBITRARY_SCALE_PROP_RE =
-  /^\[(padding(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|margin(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|(?:row-|column-)?gap|(?:min-|max-)?(?:width|height|inline-size|block-size)|font-size|line-height|letter-spacing|border-radius|opacity|z-index|inset(?:-(?:inline|block)(?:-(?:start|end))?)?|top|right|bottom|left|transition-(?:duration|delay|timing-function)):([^\]]+)\]$/iu;
-const CSS_CUSTOM_PROP_RE = /\bvar\(\s*--|\benv\(/u;
-const URL_VALUE_RE = /^(?:url|image):|^url\(/iu;
-const SIZE_PREFIX_RE = /^(?:(?:min-|max-)?[wh]|size)-$/u;
+  /^\[(padding(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|margin(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|(?:row-|column-)?gap|(?:min-|max-)?(?:width|height|inline-size|block-size)|font-size|line-height|letter-spacing|border-radius|opacity|inset(?:-(?:inline|block)(?:-(?:start|end))?)?|top|right|bottom|left|transition-(?:duration|delay|timing-function)):([^\]]+)\]$/iu;
+const CSS_CUSTOM_PROP_RE = /(?<![a-z\d-])(?:var\(\s*--|env\()/u;
+const IMAGE_VALUE_RE = /^(?:url|image):|^url\(|gradient\(/iu;
+const UNSCALED_PREFIX_RE = /^(?:transform|origin|content|align|object|flex|aspect|col|row|bg-size|bg-position)-$/u;
+const NAMED_VALUE_RE = /^(?:-*[a-z][\w-]*|1|1_1_0%|[01]_1_auto|0_0_auto|1\/1|16\/9)$/iu;
+const SIZE_PREFIX_RE = /^(?:(?:min-|max-)?(?:[wh]|width|height|(?:inline|block)-size)|size|basis)[-:]$/u;
+const GAP_OR_PADDING_PREFIX_RE = /^(?:(?:row-|column-)?gap(?:-[xy])?|p[a-z]{0,2}|padding[a-z-]*)[-:]$/u;
+const MARGIN_OR_INSET_PREFIX_RE = /^(?:m[a-z]{0,2}|margin[a-z-]*|space-[xy]|inset[a-z-]*|top|right|bottom|left|start|end)[-:]$/u;
 const VIEWPORT_UNIT_RE = /\d(?:[sdl]?v(?:[hwib]|min|max)|cq(?:[hwib]|min|max))(?![a-z])/iu;
 const FULL_VIEWPORT_RE = /^100[sdl]?v[hw]$/iu;
+const FONT_UNIT_RE = /\d(?:em|ch|lh|ex)(?![a-z])/iu;
+const PERCENTAGE_RE = /^-?([\d.]+)%$/u;
 
 interface Options {
   readonly allowedPrefixes?: readonly string[];
@@ -53,20 +60,33 @@ function isAllowedArbitrary(
 ): boolean {
   return (
     prefix === "transition-" ||
+    prefix === "z-" ||
+    ARBITRARY_COLOR_RE.test(base) ||
     CSS_CUSTOM_PROP_RE.test(inner) ||
-    URL_VALUE_RE.test(inner) ||
+    IMAGE_VALUE_RE.test(inner) ||
     hasNoScaleEquivalent(prefix, inner) ||
     allowedPrefixes.includes(prefix) ||
     matchesAllowEntry(token, base, allow)
   );
 }
 
-/** Whether a value depends on its surroundings and has no scale utility, unlike a full viewport (`h-dvh`). */
+/** Whether a value depends on its surroundings or its utility has no scale, unlike a full viewport (`h-dvh`) or `w-1/2`. */
 function hasNoScaleEquivalent(prefix: string, inner: string): boolean {
-  return (
-    inner === "inherit" ||
-    (SIZE_PREFIX_RE.test(prefix) && VIEWPORT_UNIT_RE.test(inner) && !FULL_VIEWPORT_RE.test(inner))
-  );
+  if (inner === "inherit") return true;
+  if (UNSCALED_PREFIX_RE.test(prefix)) return !NAMED_VALUE_RE.test(inner);
+  const isSize = SIZE_PREFIX_RE.test(prefix);
+  const isGapOrPadding = GAP_OR_PADDING_PREFIX_RE.test(prefix);
+  if ((isSize || isGapOrPadding) && FONT_UNIT_RE.test(inner)) return true;
+  if (isSize && VIEWPORT_UNIT_RE.test(inner)) return !FULL_VIEWPORT_RE.test(inner);
+  if (!isSize && !isGapOrPadding && !MARGIN_OR_INSET_PREFIX_RE.test(prefix)) return false;
+  const percentage = PERCENTAGE_RE.exec(inner)?.[1];
+  if (percentage !== undefined) return !isNamedFraction(Number(percentage) / 100);
+  return inner.includes("(") && (inner.includes("%") || VIEWPORT_UNIT_RE.test(inner));
+}
+
+/** Tailwind names fifths and twelfths, which include halves, thirds, quarters, and sixths. */
+function isNamedFraction(share: number): boolean {
+  return share <= 1 && [5, 12].some((parts) => Math.abs(share * parts - Math.round(share * parts)) < 0.01);
 }
 
 function matchesAllowEntry(token: string, base: string, allow: readonly string[]): boolean {
