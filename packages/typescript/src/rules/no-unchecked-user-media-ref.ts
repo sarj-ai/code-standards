@@ -187,10 +187,10 @@ function closesLate(state: Cancellation, check: Node, test: Node, { assignment, 
 function lateCode(state: Cancellation, check: Node, test: Node): Node[] {
   const isCurrent = provesCurrent(state, test, check.type !== "LogicalExpression" || check.operator === "&&");
   const code: Node[] = isCurrent ? [] : [check];
-  if (isCurrent && check.type === "IfStatement") {
+  if (isCurrent && (check.type === "IfStatement" || check.type === "ConditionalExpression")) {
     const block = parentOf(check);
     if (check.alternate !== null) code.push(check.alternate);
-    if (block?.type === "BlockStatement" && unconditionallyTerminates(check.consequent)) code.push(...block.body.filter((next) => next.range[0] >= check.range[1]));
+    if (check.type === "IfStatement" && block?.type === "BlockStatement" && unconditionallyTerminates(check.consequent)) code.push(...block.body.filter((next) => next.range[0] >= check.range[1]));
   }
   const catches = code.some(containsThrow) ? state.tries.filter(({ block }) => contains(block, check) && enclosingFunction(block) === enclosingFunction(check)) : [];
   return [...code, ...catches.flatMap(({ handler }) => handler ?? [])];
@@ -464,15 +464,18 @@ function releasedElsewhere(scan: Scan, { mentions }: Slot, acquirer: FunctionNod
   });
 }
 
-/** Whether code runs only after an `await` that isn't about the slot, or in the same queue as the storing function. */
+/** Whether code runs only after an `await` or in a `.then` that isn't about the slot, or in the same queue as the storing function. */
 function runsInTurn(scan: Scan, node: Node, mentions: readonly Node[], acquirer: FunctionNode, seen: Set<Node> = new Set()): boolean {
   const { awaits, source } = scan;
   const runner = enclosingFunction(node);
   if (runner === null || seen.has(runner)) return false;
   seen.add(runner);
   const queue = queueOf(source, runner);
+  const chain = parentOf(runner);
+  const callee = chain?.type === "CallExpression" ? unwrapExpression(chain.callee) : null;
   const callers = callsOf(scan, runner).filter((call) => !contains(acquirer, call));
   return awaits.some((wait) => enclosingFunction(wait) === runner && wait.range[1] <= node.range[0] && !touches(wait, mentions)) ||
+    callee?.type === "MemberExpression" && /^(?:then|finally)$/u.test(getPropertyName(callee) ?? "") && !touches(callee.object, mentions) ||
     queue !== null && [acquirer, ...callsOf(scan, acquirer).map(enclosingFunction)].some((run) => queueOf(source, run) === queue) ||
     callers.length !== 0 && callers.every((call) => runsInTurn(scan, call, mentions, acquirer, seen));
 }

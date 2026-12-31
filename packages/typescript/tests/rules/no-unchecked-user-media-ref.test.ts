@@ -1972,6 +1972,12 @@ ${STORE}
     }`),
     ...silent("the other function waits for the join first", `${JOIN}
 ${STORE}`, { leave: "    await SLOT.joining?.catch(() => undefined);\n    await SLOT.room?.disconnect();" }),
+    ...["then", "finally"].flatMap((method) => silent(`the other function releases in a ${method} of the join`, `${JOIN}
+${STORE}`, { leave: `    return SLOT.joining.${method}(() => SLOT.room?.disconnect());` })),
+    ...silent("the late branch of a conditional releases", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    return isCurrent(mine) ? SLOT.timer.start() : leave();`),
     ...silent("both functions run in one queue", `    return SLOT.lock.runExclusive(async () => {
 ${JOIN}
 ${STORE}
@@ -2144,6 +2150,12 @@ ${STORE}
     } catch (error) { announce(error); }`),
     ...reported("the other function awaits the slot itself before the release", `${JOIN}
 ${STORE}`, { leave: "    await SLOT.room?.startAudio();\n    await SLOT.room?.disconnect();" }),
+    ...reported("the other function releases in a then of the slot itself", `${JOIN}
+${STORE}`, { leave: "    return SLOT.room?.startAudio().then(() => SLOT.room?.disconnect());" }),
+    ...reported("the current branch of a conditional releases", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    return isCurrent(mine) ? leave() : SLOT.timer.start();`),
     ...reported("the other function awaits only after the release", `${JOIN}
 ${STORE}`, { leave: "    SLOT.room?.disconnect();\n    await SLOT.joining;" }),
     ...reported("the functions run in two queues", `    return SLOT.lock.runExclusive(async () => {
