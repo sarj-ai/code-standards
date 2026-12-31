@@ -35,6 +35,7 @@ _SKIPPED_BY_COALESCE = frozenset({_EMPTY, ("null",)})
 _FAILURE_HANDLERS = frozenset({"try", "can"})
 _TRY_ARGUMENTS = 2
 _INDEX = ("[", "0", "]")
+_TRAVERSAL = frozenset({"[", "."})
 
 _CHANGE_TOGETHER = 'Change every caller and reader together: "" != null and null != "" are both true.'
 
@@ -214,12 +215,12 @@ def _fallbacks(own: Sequence[Expression]) -> Iterator[tuple[int, int, str]]:
     for _kind, attribute, parts in own:
         fallback = next(
             (
-                (args[0][0], sentinel)
+                (reference, sentinel)
                 for args in calls(parts, "try")
                 if len(args) == _TRY_ARGUMENTS
                 and len(args[1]) == 1
                 and (sentinel := literal_string(args[1][0])) is not None
-                and any(args[0][index : index + len(_INDEX)] == _INDEX for index in range(1, len(args[0])))
+                and (reference := _indexed_reference(args[0])) is not None
             ),
             None,
         )
@@ -230,6 +231,31 @@ def _fallbacks(own: Sequence[Expression]) -> Iterator[tuple[int, int, str]]:
                 attribute.col,
                 f'try() turns a missing {reference} element into the string "{sentinel}"; return null instead (one({reference}[*].attr) or a null fallback) so readers test != null.',
             )
+
+
+def _indexed_reference(parts: tuple[str, ...]) -> str | None:
+    return next(
+        (
+            parts[start]
+            for start in _unguarded(parts)
+            if parts[start][0].isidentifier()
+            and (start == 0 or parts[start - 1] != ".")
+            and _traverses_index(parts, start)
+        ),
+        None,
+    )
+
+
+def _traverses_index(parts: tuple[str, ...], start: int) -> bool:
+    depth = 0
+    for index in range(start + 1, len(parts)):
+        if depth == 0:
+            if parts[index : index + len(_INDEX)] == _INDEX:
+                return True
+            if parts[index] not in _TRAVERSAL and parts[index - 1] != ".":
+                return False
+        depth += (parts[index] == "[") - (parts[index] == "]")
+    return False
 
 
 def _skipped_arguments(own: Sequence[Expression]) -> Iterator[tuple[int, int, str]]:
@@ -243,11 +269,17 @@ def _skipped_arguments(own: Sequence[Expression]) -> Iterator[tuple[int, int, st
 
 
 def _unguarded_coalesces(parts: tuple[str, ...]) -> Iterator[tuple[tuple[str, ...], ...]]:
+    for index in _unguarded(parts):
+        if parts[index : index + 2] == ("coalesce", "("):
+            yield next(calls(parts[index:], "coalesce"), ())
+
+
+def _unguarded(parts: tuple[str, ...]) -> Iterator[int]:
     callers: list[str] = []
     for index, part in enumerate(parts):
         if part == "(":
             callers.append(parts[index - 1] if index else "")
-            if callers[-1] == "coalesce" and _FAILURE_HANDLERS.isdisjoint(callers):
-                yield next(calls(parts[index - 1 :], "coalesce"), ())
         elif part == ")":
             callers.pop()
+        elif _FAILURE_HANDLERS.isdisjoint(callers):
+            yield index
