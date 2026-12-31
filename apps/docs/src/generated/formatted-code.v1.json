@@ -31386,7 +31386,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nested-pool-acquisition": {
-      "sourceSha256": "3cafdd7221ece01ba35d38dd71cb41d39e9487ea387aac0af82f0de4961ba7f0",
+      "sourceSha256": "e10bcdf08befb957ea59ca1e5361c57dd81337175a92bd303b491fee731e4ec5",
       "examples": [
         {
           "expectedCount": 1,
