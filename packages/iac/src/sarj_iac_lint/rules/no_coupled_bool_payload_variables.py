@@ -59,6 +59,13 @@ _EMPTY_REFS: Final = _RefSet(_EMPTY_STRS, _EMPTY_STRS)
 
 
 @dataclass(frozen=True, slots=True)
+class _FlagBranches:
+    flag: str
+    enabled: tuple[str, ...]
+    disabled: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class _CandidateBlock:
     gates: frozenset[str]
     payloads: frozenset[str]
@@ -422,24 +429,53 @@ def _is_guard_only_terraform_data(block: Block) -> bool:
 
 
 def _walk_block(block: Block, ctx: _ModuleContext, state: _ModuleScanState, scope: _BlockScope) -> None:
-    for attr in block.attributes:
-        if not (scope.skip_plain_locals and attr.name in ctx.plain_payload_locals):
-            _scan_attribute(attr, ctx, state, scope)
+    units = [(attr,) for attr in block.attributes] if block.type == "locals" else [block.attributes]
+    for unit in units:
+        always_read = _flags_that_never_drop(unit, ctx, scope.own_body_gates)
+        for attr in unit:
+            if not (scope.skip_plain_locals and attr.name in ctx.plain_payload_locals):
+                _scan_attribute(attr, ctx, state, scope, always_read)
     for child in block.blocks:
         if child.type not in _GUARD_BLOCK_TYPES:
             _walk_block(child, ctx, state, _child_scope(child, ctx, scope))
 
 
-def _scan_attribute(attr: Attribute, ctx: _ModuleContext, state: _ModuleScanState, scope: _BlockScope) -> None:
-    local_ternary_gates = _scan_ternary_value(attr.value, ctx, state.ternary_coupled)
+def _flags_that_never_drop(
+    attributes: Sequence[Attribute], ctx: _ModuleContext, gates: frozenset[str]
+) -> dict[str, frozenset[str]]:
+    enabled: dict[str, set[str]] = {}
+    disabled: dict[str, set[str]] = {}
+    for attr in attributes:
+        for ternary in _value_ternaries(attr.value, ctx):
+            if (branches := _flag_branches(ternary, ctx.bool_vars)) is None or branches.flag in gates:
+                continue
+            for reads, parts in ((enabled, branches.enabled), (disabled, branches.disabled)):
+                for payload in _payloads_read(parts, ctx):
+                    reads.setdefault(payload, set()).add(branches.flag)
+    return {payload: frozenset(flags & disabled.get(payload, set())) for payload, flags in enabled.items()}
+
+
+def _payloads_read(parts: tuple[str, ...], ctx: _ModuleContext) -> frozenset[str]:
+    refs = _refs_in_tokens(parts, ctx.optional_payloads, ctx.plain_payload_local_names)
+    return refs.vars.union(*(ctx.plain_payload_locals[name] for name in refs.locals))
+
+
+def _scan_attribute(
+    attr: Attribute,
+    ctx: _ModuleContext,
+    state: _ModuleScanState,
+    scope: _BlockScope,
+    always_read: Mapping[str, frozenset[str]],
+) -> None:
+    local_ternary_gates = _scan_ternary_value(attr.value, ctx, state.ternary_coupled, always_read)
     attr_gates = _attribute_gates(attr, scope)
     refs = _extract_relevant_refs(attr.value, ctx.optional_payloads, ctx.plain_payload_local_names)
     for payload in refs.vars:
         _record_payload_read(state.payload_gates, payload, attr_gates, scope.block_payloads)
     for local_name in refs.locals:
-        extra = local_ternary_gates.get(local_name)
-        eff_gates = attr_gates | extra if extra else attr_gates
+        extra = local_ternary_gates.get(local_name, _EMPTY_STRS)
         for payload in ctx.plain_payload_locals[local_name]:
+            eff_gates = attr_gates | (extra - always_read.get(payload, _EMPTY_STRS))
             _record_payload_read(state.payload_gates, payload, eff_gates, scope.block_payloads)
 
 
@@ -590,16 +626,26 @@ def _scan_ternary_value(
     value: str,
     ctx: _ModuleContext,
     ternary_coupled: Mapping[str, set[str]],
+    always_read: Mapping[str, frozenset[str]],
 ) -> dict[str, set[str]]:
-    if not _has_ternary_candidates(value, ctx):
-        return {}
-    parts = safe_tokens(value)
     local_ternary_gates: dict[str, set[str]] = {}
-    if "?" in parts:
-        _record_ternaries(parts, ctx, ternary_coupled, local_ternary_gates)
-    if "${" in value:
-        _scan_template_ternaries(parts, ctx, ternary_coupled, local_ternary_gates)
+    for ternary in _value_ternaries(value, ctx):
+        _record_ternary(ternary, ctx, ternary_coupled, local_ternary_gates, always_read)
     return local_ternary_gates
+
+
+def _value_ternaries(value: str, ctx: _ModuleContext) -> Iterator[TernaryParts]:
+    if not _has_ternary_candidates(value, ctx):
+        return
+    parts = safe_tokens(value)
+    if "?" in parts:
+        yield from _iter_ternaries(parts)
+    for lexeme in parts:
+        if "${" not in lexeme or "?" not in lexeme or "var." not in lexeme:
+            continue
+        for expr in template_expressions(lexeme):
+            if "?" in expr and "var." in expr and "?" in (expr_parts := safe_tokens(expr)):
+                yield from _iter_ternaries(expr_parts)
 
 
 def _has_ternary_candidates(value: str, ctx: _ModuleContext) -> bool:
@@ -614,58 +660,44 @@ def _has_ternary_candidates(value: str, ctx: _ModuleContext) -> bool:
     )
 
 
-def _scan_template_ternaries(
-    parts: tuple[str, ...],
+def _record_ternary(
+    ternary: TernaryParts,
     ctx: _ModuleContext,
     ternary_coupled: Mapping[str, set[str]],
     local_ternary_gates: dict[str, set[str]],
+    always_read: Mapping[str, frozenset[str]],
 ) -> None:
-    for lexeme in parts:
-        if "${" not in lexeme or "?" not in lexeme or "var." not in lexeme:
-            continue
-        for expr in template_expressions(lexeme):
-            if "?" not in expr or "var." not in expr:
-                continue
-            expr_parts = safe_tokens(expr)
-            if "?" in expr_parts:
-                _record_ternaries(expr_parts, ctx, ternary_coupled, local_ternary_gates)
-
-
-def _record_ternaries(
-    parts: tuple[str, ...],
-    ctx: _ModuleContext,
-    ternary_coupled: Mapping[str, set[str]],
-    local_ternary_gates: dict[str, set[str]],
-) -> None:
-    for ternary in _iter_ternaries(parts):
-        cond_bools = _refs_in_tokens(ternary.condition, ctx.bool_vars, _EMPTY_STRS).vars
-        if not cond_bools:
-            continue
-        then_refs = _refs_in_tokens(ternary.then_branch, ctx.optional_payloads, ctx.plain_payload_local_names)
-        else_refs = _refs_in_tokens(ternary.else_branch, ctx.optional_payloads, ctx.plain_payload_local_names)
-        alternatives = _replaced_sources(ternary, ctx.bool_vars, then_refs, else_refs)
-        if diff_vars := (then_refs.vars ^ else_refs.vars) - alternatives.vars:
-            for bool_name in cond_bools:
-                ternary_coupled[bool_name].update(diff_vars)
-        if diff_locals := (then_refs.locals ^ else_refs.locals) - alternatives.locals:
-            for local_name in diff_locals:
-                local_ternary_gates.setdefault(local_name, set()).update(cond_bools)
+    cond_bools = _refs_in_tokens(ternary.condition, ctx.bool_vars, _EMPTY_STRS).vars
+    if not cond_bools:
+        return
+    then_refs = _refs_in_tokens(ternary.then_branch, ctx.optional_payloads, ctx.plain_payload_local_names)
+    else_refs = _refs_in_tokens(ternary.else_branch, ctx.optional_payloads, ctx.plain_payload_local_names)
+    alternatives = _replaced_sources(ternary, ctx.bool_vars, then_refs, else_refs)
+    for payload in (then_refs.vars ^ else_refs.vars) - alternatives.vars:
+        for bool_name in cond_bools - always_read.get(payload, _EMPTY_STRS):
+            ternary_coupled[bool_name].add(payload)
+    for local_name in (then_refs.locals ^ else_refs.locals) - alternatives.locals:
+        local_ternary_gates.setdefault(local_name, set()).update(cond_bools)
 
 
 def _replaced_sources(
     ternary: TernaryParts, bool_vars: frozenset[str], then_refs: _RefSet, else_refs: _RefSet
 ) -> _RefSet:
+    if (branches := _flag_branches(ternary, bool_vars)) is None:
+        return _EMPTY_REFS
+    disabled_refs = then_refs if branches.disabled is ternary.then_branch else else_refs
+    return disabled_refs if _references(branches.enabled) - _references(branches.disabled) else _EMPTY_REFS
+
+
+def _flag_branches(ternary: TernaryParts, bool_vars: frozenset[str]) -> _FlagBranches | None:
     condition = strip_outer_parentheses(ternary.condition)
     negated = condition[:1] == ("!",)
     flag = strip_outer_parentheses(condition[1:] if negated else condition)
-    if len(flag) != 1 or flag[0].removeprefix("var.") not in bool_vars:
-        return _EMPTY_REFS
-    enabled, disabled, disabled_refs = (
-        (ternary.else_branch, ternary.then_branch, then_refs)
-        if negated
-        else (ternary.then_branch, ternary.else_branch, else_refs)
-    )
-    return disabled_refs if _references(enabled) - _references(disabled) else _EMPTY_REFS
+    if len(flag) != 1 or (name := flag[0].removeprefix("var.")) not in bool_vars:
+        return None
+    if negated:
+        return _FlagBranches(name, ternary.else_branch, ternary.then_branch)
+    return _FlagBranches(name, ternary.then_branch, ternary.else_branch)
 
 
 def _references(parts: tuple[str, ...]) -> frozenset[str]:
