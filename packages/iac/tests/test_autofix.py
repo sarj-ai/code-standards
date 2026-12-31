@@ -153,6 +153,22 @@ def test_cli_fix_refuses_symlink(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert "symlink" in capsys.readouterr().err
 
 
+def test_cli_fix_names_the_module_it_leaves_alone(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    banner = "# ==== Network ====\n"
+    plain = tmp_path / "a" / "main.tf"
+    observed = tmp_path / "b" / "main.tf"
+    source = banner + 'locals { digest = filesha256("main.tf") }\n'
+    for path, text in ((plain, banner), (observed, source)):
+        path.parent.mkdir()
+        path.write_text(text, encoding="utf-8")
+
+    assert main(["check", "--rule", "no-comment-cruft", "--fix", str(plain), str(observed)]) == 2
+
+    assert plain.read_text(encoding="utf-8") != banner
+    assert observed.read_text(encoding="utf-8") == source
+    assert capsys.readouterr().err.startswith(f"error: {observed} was not fixed: ")
+
+
 def test_fix_source_keeps_a_banner_that_states_a_reason() -> None:
     for heading in (
         "Never rename",
