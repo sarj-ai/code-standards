@@ -5,7 +5,6 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from functools import cached_property
-from textwrap import shorten
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -331,7 +330,7 @@ class NoDiscardedValidationResult(Rule):
                 line=function.lineno,
                 col=function.col_offset + 1,
                 code=self.code,
-                message=f"`{function.name}` returns {shorten(constant, _SHOWN_CONSTANT)} on every path, so callers learn nothing; return None, and let a caller that needs the value write it",
+                message=f"`{function.name}` returns {constant if len(constant) <= _SHOWN_CONSTANT else f'{constant[:_SHOWN_CONSTANT]}...'} on every path, so callers learn nothing; return None, and let a caller that needs the value write it",
                 severity=Severity.WARNING,
             )
 

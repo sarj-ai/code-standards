@@ -149,7 +149,7 @@ def test_reports_one_constant_on_every_path(tmp_path: Path, source: str) -> None
         ("0", "0"),
         ("-1", "-1"),
         ('"ok"', "'ok'"),
-        ("'a long sentence that a message should not repeat in full'", "'a long sentence that a message [...]"),
+        ("'https://example.com/a/page/with/a/long/address'", "'https://example.com/a/page/with/a/long/..."),
     ],
 )
 def test_names_the_constant(tmp_path: Path, value: str, shown: str) -> None:
