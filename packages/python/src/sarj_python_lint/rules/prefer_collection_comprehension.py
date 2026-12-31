@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
+    from sarj_python_lint.rules._nonempty_guards import PresenceKind
 
 
 _Callable = ast.FunctionDef | ast.AsyncFunctionDef
@@ -1165,7 +1166,7 @@ def _computed_list_replacement(
     )
 
 
-def _computed_condition_kind(test: ast.expr, candidate: str, *, inverted: bool) -> str | None:
+def _computed_condition_kind(test: ast.expr, candidate: str, *, inverted: bool) -> PresenceKind | None:
     if not inverted and isinstance(test, ast.Name) and test.id == candidate:
         return "truthy"
     if (

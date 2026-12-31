@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING, final, override
+from typing import TYPE_CHECKING, Literal, final, override
 
 from sarj_python_lint._secret_names import is_secret_name
 from sarj_python_lint.rule_base import (
@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
 
+
+type _SecretType = Literal["SecretStr", "SecretBytes"]
 
 _WORKER_SETTINGS = """from pydantic import BaseModel, Field{type_import}
 from pydantic_settings import BaseSettings
@@ -236,7 +238,7 @@ def _pydantic_models(tree: ast.Module, contracts: DeclaredContracts) -> Iterator
             yield model
 
 
-def _secret_type(field: ast.AnnAssign, origins: AnnotationOrigins) -> str | None:
+def _secret_type(field: ast.AnnAssign, origins: AnnotationOrigins) -> _SecretType | None:
     members = tuple(
         member
         for member in origins.context.annotation_semantics.transparent_members(field.annotation)

@@ -34,6 +34,8 @@ from sarj_python_lint.rules._ast_index import (
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._project_index import ProjectIndexSet
+from sarj_python_lint.rules._sql import splices_sql
 from sarj_python_lint.rules._suite_flow import control_condition, previous_statements
 
 
@@ -44,11 +46,17 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import DiagnosticSeverity
     from sarj_python_lint.rules._first_party import FirstPartyFacts
-    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
+    from sarj_python_lint.rules._project_index import SourceUnit
 
 
 type _ClusterEntry = tuple[int, int, set[str], set[str], set[str], set[str], bool]
 
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+_DISPATCH_DECORATORS = frozenset({"functools.singledispatch", "functools.singledispatchmethod"})
+_SQL_IDENTIFIERS = frozenset(
+    {"psycopg.sql.Identifier", "psycopg2.sql.Identifier", "sqlalchemy.column", "sqlalchemy.literal_column"}
+)
+_PROPERTY_DECORATORS = frozenset({"cached_property", "property"})
 _MIN_CAST_ARGS = 2
 _MIN_TYPE_ALIAS_ARGS = 2
 _CHOICE_PAIR_ARITY = 2
@@ -244,8 +252,9 @@ class PreferStrEnum(ProjectRule):
             "Automatic fixes reuse one existing canonical module Literal alias only when its finite string domain strictly contains a closed private nested helper's handled literal match cases and every direct caller supplies a handled-case literal. Reachable fallback exceptions retain manual ownership because their tracebacks can expose private helper frames. An unhandled alias member must keep the existing rejecting fallback reachable; exact handled-domain aliases remain manual because narrowing would introduce an unreachable-pattern type error. Only the str parameter annotation changes; defaults, comments, generics, aliases/escapes, reflection/frame access, shared bodies and runtime enum creation remain manual.",
             "Containing callables must also be ordinary synchronous nongenerators with proven inert execution; unknown callouts, properties, overloads, reachable frame-exporting exceptions, and helper references crossing additional function, class, lambda, or comprehension scopes prevent fixes.",
             "Rejecting dispatch, sibling choice collections, direct literal-only string returns and unguarded parameter lookups in a fixed string-keyed mapping are errors. Literal-only returns accept short lowercase tokens that may start with a digit or contain + (such as 2-3 and 4+) when at least one returned token has a letter; prose, bracketed placeholders and fixed message text are left to other rules. Returns with at least two distinct multiword PascalCase tokens use warning severity and require every string return to match that form. Return domains inferred from both arms of a conditional expression and fields compared with fixed tokens are warnings.",
+            "Literal-only returns are not reported when the contract is any text: double underscore methods, methods that a known subclass outside tests overrides, `functools.singledispatch` functions and functions registered with a `.register` decorator, and functions whose result the module splices into a template string as an SQL identifier or passes straight to the SQLAlchemy `column` or Psycopg `Identifier` constructor.",
             "A leading rejecting guard can prove a single accepted string token on an unrebound plain-str parameter. Use a Literal at a typed boundary or remove the parameter when the value is fixed. These guard findings have no automatic fix.",
-            "A uniquely declared raw-string field compared with multiple short tokens in its module receives a warning. Conflicting annotations in the same distribution and fields already reported by rejecting dispatch or choice collections abstain.",
+            "A uniquely declared raw-string field compared with multiple short tokens in its module receives a warning. Conflicting annotations in the same distribution and fields already reported by rejecting dispatch or choice collections abstain, as do fields that share their name with a property of another class in the module.",
             "Generated code, external vocabularies, open-ended name domains, and test-only comparison clusters are excluded.",
         ),
         examples={
@@ -810,6 +819,12 @@ def _unique_string_fields(context: PythonFileContext) -> dict[str, ast.AnnAssign
         elif is_string and not _cluster_is_already_closed(name, frozenset()):
             candidates[name] = field
         seen.add(name)
+    for owner in context.nodes(ast.ClassDef):
+        for member in owner.body:
+            if isinstance(member, ast.FunctionDef) and any(
+                _trailing_name(decorator) in _PROPERTY_DECORATORS for decorator in member.decorator_list
+            ):
+                candidates.pop(member.name, None)
     return candidates
 
 
@@ -978,7 +993,7 @@ def _literal_return_diagnostics(context: PythonFileContext, code: str) -> list[D
         if domain is None:
             continue
         severity = domain.diagnostic_severity()
-        if severity is None or has_own_yield(function):
+        if severity is None or has_own_yield(function) or _promises_open_text(function, context):
             continue
         diagnostics.append(
             Diagnostic(
@@ -1012,6 +1027,73 @@ def _return_tokens(body: list[ast.stmt], *, optional: bool) -> _ReturnDomain | N
             return None
         tokens.add(token)
     return _ReturnDomain(tokens=frozenset(tokens), has_conditional=has_conditional)
+
+
+def _promises_open_text(function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    return (
+        (function.name.startswith("__") and function.name.endswith("__"))
+        or any(_registers_dispatch(decorator, context.imports) for decorator in function.decorator_list)
+        or _names_an_sql_identifier(function.name, context)
+        or _is_overridden(function, context)
+    )
+
+
+def _registers_dispatch(decorator: ast.expr, imports: ImportIndex) -> bool:
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    if isinstance(target, ast.Attribute) and target.attr == "register":
+        return True
+    return imports.resolved_qualified_name(target) in _DISPATCH_DECORATORS
+
+
+def _names_an_sql_identifier(name: str, context: PythonFileContext) -> bool:
+    provenance = context.static_resource_provenance
+    for call in context.nodes(ast.Call):
+        if _trailing_name(call.func) != name:
+            continue
+        match context.parents.get(call):
+            case ast.Interpolation() as part if splices_sql(part):
+                return True
+            case ast.Call(func=consumer) if provenance.runtime_import_name(consumer) in _SQL_IDENTIFIERS:
+                return True
+            case _:
+                pass
+    return False
+
+
+def _is_overridden(function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    if not isinstance(owner := context.parents.get(function), ast.ClassDef):
+        return False
+    project = context.session.project or ProjectIndexSet.single(context.path, context.source)
+    if (unit := project.unit(context.path)) is None:
+        return False
+    pending = [(unit, owner.name)]
+    seen = {(unit.path, owner.name)}
+    while pending:
+        for child_unit, child in _subclasses(project, *pending.pop()):
+            if (child_unit.path, child.name) in seen:
+                continue
+            seen.add((child_unit.path, child.name))
+            if any(isinstance(item, _FUNCTIONS) and item.name == function.name for item in child.body):
+                return True
+            pending.append((child_unit, child.name))
+    return False
+
+
+def _subclasses(project: ProjectIndexSet, unit: SourceUnit, name: str) -> Iterator[tuple[SourceUnit, ast.ClassDef]]:
+    yield from ((unit, child) for child in _module_classes(unit) if name in _local_base_names(child))
+    for path, subclass in project.direct_subclasses(unit, name):
+        if not is_test_path(path) and (child_unit := project.unit(path)) is not None:
+            yield from ((child_unit, child) for child in _module_classes(child_unit) if child.name == subclass)
+
+
+def _module_classes(unit: SourceUnit) -> list[ast.ClassDef]:
+    tree = unit.tree
+    return [] if tree is None else [statement for statement in tree.body if isinstance(statement, ast.ClassDef)]
+
+
+def _local_base_names(declaration: ast.ClassDef) -> frozenset[str]:
+    roots = [base.value if isinstance(base, ast.Subscript) else base for base in declaration.bases]
+    return frozenset(root.id for root in roots if isinstance(root, ast.Name))
 
 
 def _dict_lookup_diagnostics(context: PythonFileContext, tree: ast.Module, code: str) -> list[Diagnostic]:

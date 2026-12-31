@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, final, override
+from typing import TYPE_CHECKING, Final, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -26,6 +26,8 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
 
+
+type _HttpKind = Literal["response", "client"]
 
 _HTTP_LIBRARIES: Final = frozenset({"httpx", "requests", "aiohttp", "urllib3", "httpcore"})
 _ERROR_SUFFIXES: Final = ("Error", "Exception", "Timeout")
@@ -464,7 +466,7 @@ def _is_client_value(node: ast.expr, imports: ImportIndex, parameters: frozenset
             return False
 
 
-def _http_kind(node: ast.expr | None, imports: ImportIndex) -> str | None:
+def _http_kind(node: ast.expr | None, imports: ImportIndex) -> _HttpKind | None:
     if node is None:
         return None
     inner = node.value if isinstance(node, ast.Await) else node

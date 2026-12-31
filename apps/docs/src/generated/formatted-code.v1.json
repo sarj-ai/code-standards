@@ -43544,7 +43544,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-str-enum": {
-      "sourceSha256": "6e6cba13fcb5509a2968e6451a558fe07bd00a747c7dc475d95057211ad8472e",
+      "sourceSha256": "8a7bfafdfeb125825b111ac217981ba527bfbdb5a0905f7d11ce369464957570",
       "examples": [
         {
           "expectedCount": 1,

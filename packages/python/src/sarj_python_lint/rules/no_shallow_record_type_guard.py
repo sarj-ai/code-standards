@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING, ClassVar, final, override
+from typing import TYPE_CHECKING, ClassVar, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
+
+type _RecordContainer = Literal["dict", "tuple"]
 
 _BUILTINS = frozenset({"object", "str", "int", "bool", "float", "bytes", "dict", "list", "set", "tuple", "isinstance"})
 _TYPING = frozenset(
@@ -206,7 +208,9 @@ def _record_containers(context: PythonFileContext, provenance: ResourceProvenanc
     return records
 
 
-def _record_container(record: ast.ClassDef, context: PythonFileContext, provenance: ResourceProvenance) -> str | None:
+def _record_container(
+    record: ast.ClassDef, context: PythonFileContext, provenance: ResourceProvenance
+) -> _RecordContainer | None:
     if record.decorator_list or record.type_params or len(record.bases) != 1:
         return None
     kind = context.imports.resolved_symbol(record.bases[0], sources=TYPING_SOURCES)
