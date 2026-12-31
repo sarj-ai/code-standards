@@ -4622,9 +4622,9 @@
       "task": "rule-audit/text/docker-uv-sync-cache",
       "family": "text",
       "ruleId": "docker-uv-sync-cache",
-      "state": "pending",
-      "evidence": "In 57 Dockerfiles from three adopters and 100 distinct public Dockerfiles selected for uv sync, the checker found nine and 59 direct installs respectively. All 68 matched manual review of the command and stage. A locked dependency install in copy mode retained 24.1 MB of cache files. With --no-cache the same 23 packages installed without that directory.",
-      "outcome": "Ship SARJ342 at warning. Limit it to simple final-stage commands. Base image settings and project configuration are outside this check. Review build compatibility before enabling a cache mount or disabling the cache."
+      "state": "complete",
+      "evidence": "In 57 Dockerfiles from three adopters and 100 distinct public Dockerfiles selected for uv sync, the checker found nine and 59 direct installs respectively. All 68 matched manual review of the command and stage. A locked dependency install in copy mode retained 24.1 MB of cache files. With --no-cache the same 23 packages installed without that directory. After the warning shipped in 9.1033.0 and the nine adopter installs were fixed, 71 Dockerfiles in eight repositories had no SARJ342 findings.",
+      "outcome": "Promoted SARJ342 to ERROR. A plain final-stage uv sync now fails the text check. Disabling the cache or mounting it with BuildKit passes. Detection stays limited to simple final-stage commands, so base image settings and project configuration remain outside this check. There is no autofix because the right choice depends on how the image is built."
     },
     {
       "task": "rule-audit/text/ephemeral-execution-artifact",
