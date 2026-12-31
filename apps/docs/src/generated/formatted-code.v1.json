@@ -1750,7 +1750,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-namespace-wide-external-egress": {
-      "sourceSha256": "09a00e79057df97707e04f4e2eb7945a64fc8df449718afb1508f25c279f66be",
+      "sourceSha256": "522aae1a8914c7ee98c89cd9b64343c9111f65dfd975af01fc71e18e9af97b25",
       "examples": [
         {
           "expectedCount": 1,

@@ -32,6 +32,13 @@ def _workload(
     )
 
 
+def _job(spec: str = "spec = {}") -> str:
+    return (
+        'resource "kubernetes_manifest" "backup" {\n manifest = {\n kind = "CronJob"\n'
+        f' metadata = {{ name = "backup", namespace = "shop" }}\n {spec}\n }}\n}}\n'
+    )
+
+
 _TWO = _workload("api") + _workload("cleanup", "kubernetes_cron_job_v1")
 
 
@@ -125,6 +132,20 @@ def test_lists_three_workloads_at_most() -> None:
         _manifest(f"var.online ? [{_RULE_HTTPS}] : []"),
         _manifest("[for range in var.ranges : { to = [{ ipBlock = { cidr = range } }] }]"),
         _manifest("[{ to = [for range in var.ranges : { ipBlock = { cidr = range } }] }]"),
+        _policy(
+            f'egress {{\n {_IP} {_DNS} dynamic "ports" {{\n for_each = ["53", "443"]\n content {{\n port = ports.value\n }}\n }}\n }}\n'
+        ),
+        _policy(_EGRESS.replace('"443"', "var.port")),
+        _policy(selector="pod_selector {\n match_labels = null\n }"),
+        _manifest(selector="podSelector = { matchExpressions = [] }"),
+        _manifest(f"[{_RULE_HTTPS.replace('port = 443', 'port = 53 }, { port = 443')}]"),
+        _manifest(f"flatten([[{_RULE_HTTPS}], tolist([{_RULE_DNS}])])"),
+        _manifest("[local.internet]").replace("spec = {", "spec = local.spec\n unused = {")
+        + _locals(f"internet = {_RULE_HTTPS}\n spec = {{ podSelector = {{}}, egress = [local.internet] }}"),
+        'resource "kubernetes_manifest" "defaults" {\n manifest = local.policy\n}\n'
+        + _locals(
+            f'policy = {{ kind = "NetworkPolicy", metadata = local.meta, spec = {{ podSelector = {{}}, egress = [{_RULE_HTTPS}] }} }}\n meta = {{ name = "defaults", namespace = "shop" }}'
+        ),
     ],
 )
 def test_reports_a_rule_that_every_pod_gets(policy: str) -> None:
@@ -148,6 +169,18 @@ def test_reports_a_rule_that_every_pod_gets(policy: str) -> None:
         _policy(namespace="each.value"),
         _policy(extra="provider = kubernetes.other"),
         _manifest(f"[{_RULE_DNS}]"),
+        _policy(_EGRESS.replace('"443"', "local.dns")) + _locals("dns = 53"),
+        _policy(_EGRESS.replace('"443"', '"dns"')),
+        _policy(_EGRESS.replace('"443"', '"dns-tcp"')),
+        _policy(_EGRESS.replace('"443"', '"53"\n end_port = 53')),
+        _policy(
+            f'egress {{\n {_IP} dynamic "ports" {{\n for_each = toset(["53"])\n content {{\n port = ports.value\n }}\n }}\n }}\n'
+        ),
+        _policy(f'dynamic "egress" {{\n for_each = []\n content {{\n {_IP} }}\n }}\n'),
+        _policy(namespace="each.key"),
+        _policy(namespace="var.names[count.index]"),
+        _manifest(f"[{_RULE_HTTPS.replace('443', '53')}]"),
+        _manifest(namespace='"billing"'),
         _manifest("[]"),
         _manifest("var.rules"),
         _manifest("local.rules") + _locals("rules = concat(local.rules, [])"),
@@ -173,11 +206,36 @@ def test_accepts_narrow_or_unknown_rules(policy: str) -> None:
         _workload("api") + _workload("cleanup", namespace='"billing"'),
         _workload("api") + _workload("cleanup", extra="provider = kubernetes.other"),
         _workload("api") + _workload("cleanup", spec="template {\n spec {\n host_network = true\n }\n }"),
+        _workload("api") + _workload("cleanup", spec="host_network = local.host") + _locals("host = true"),
+        _workload("api") + _workload("cleanup", extra="count = 0"),
+        _workload("api") + _workload("cleanup", extra="for_each = {}"),
+        _workload("api", extra="count = 3"),
+        _workload("api", extra="for_each = var.names"),
+        _workload("api", extra='for_each = toset(["api"])'),
+        _workload("api") + _job('spec = { "hostNetwork" = true }'),
+        _workload("api") + _job().replace("CronJob", "Service"),
         _workload("api") + _workload("web", "kubernetes_service_v1"),
         _workload("api") + 'resource "helm_release" "crds" {\n name = "crds"\n namespace = "shop"\n}\n',
         _workload("api") + _workload("cleanup").replace('resource "', 'data "', 1),
     ],
-    ids=["none", "one", "other-namespace", "other-cluster", "host-network", "service", "release", "data"],
+    ids=[
+        "none",
+        "one",
+        "other-namespace",
+        "other-cluster",
+        "host-network",
+        "host-network-local",
+        "count-zero",
+        "no-instances",
+        "replicas",
+        "unknown-instances",
+        "one-instance",
+        "host-network-manifest",
+        "service-manifest",
+        "service",
+        "release",
+        "data",
+    ],
 )
 def test_needs_two_workloads_in_the_namespace(workloads: str) -> None:
     assert _messages(_policy() + workloads) == []
@@ -195,6 +253,12 @@ def test_needs_two_workloads_in_the_namespace(workloads: str) -> None:
             '"shop"',
         ),
         ("", "var.namespace", "var.namespace"),
+        (_locals('shop = "shop"'), '"${local.shop}"', '"shop"'),
+        (_locals('stage = "dev"'), '"${local.stage}-shop"', '"dev-shop"'),
+        (_NAMESPACE, "kubernetes_namespace_v1.shop.id", '"shop"'),
+        (_NAMESPACE, "kubernetes_namespace_v1.shop.metadata.0.name", '"shop"'),
+        (_NAMESPACE.replace("name =", "generate_name ="), _NAMESPACE_NAME, _NAMESPACE_NAME),
+        ("", "null", '"default"'),
         (
             'resource "helm_release" "shop" {\n name = "shop"\n namespace = "shop"\n create_namespace = true\n}\n',
             "helm_release.shop.namespace",
@@ -224,13 +288,51 @@ def test_keeps_instances_of_a_namespace_apart() -> None:
 
 
 def test_reads_workloads_from_other_files_and_manifests() -> None:
-    job = (
-        'resource "kubernetes_manifest" "backup" {\n manifest = {\n kind = "CronJob"\n'
-        ' metadata = { name = "backup", namespace = "shop" }\n }\n}\n'
-    )
     policy = Path("module/network.tf")
-    sources = {policy: _policy(), Path("module/jobs.tf"): job, Path("module/api.tf"): _workload("api")}
+    sources = {policy: _policy(), Path("module/jobs.tf"): _job(), Path("module/api.tf"): _workload("api")}
     [found] = NoNamespaceWideExternalEgress(session=TerraformSession(sources)).check(policy, sources[policy])
     assert "kubernetes_manifest.backup, kubernetes_deployment_v1.api;" in found.message
     sources[Path("module/api_override.tf")] = ""
     assert NoNamespaceWideExternalEgress(session=TerraformSession(sources)).check(policy, sources[policy]) == []
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "kubernetes_daemon_set_v1",
+        "kubernetes_daemonset",
+        "kubernetes_job",
+        "kubernetes_job_v1",
+        "kubernetes_pod_v1",
+        "kubernetes_replication_controller_v1",
+        "kubernetes_stateful_set",
+        "kubernetes_stateful_set_v1",
+    ],
+)
+def test_counts_every_kind_of_workload(kind: str) -> None:
+    assert len(_messages(_policy() + _workload("api") + _workload("other", kind))) == 1
+
+
+@pytest.mark.parametrize("instances", ['toset(["api", "worker"])', "{ api = 1, worker = 2 }", "local.names"])
+def test_counts_the_entries_of_one_resource(instances: str) -> None:
+    source = _policy() + _workload("shop", extra=f"for_each = {instances}") + _locals('names = toset(["a", "b"])')
+    assert len(_messages(source)) == 1
+
+
+def test_counts_a_workload_that_turns_the_host_network_off() -> None:
+    assert len(_messages(_policy() + _workload("api") + _workload("job", spec="host_network = false"))) == 1
+
+
+@pytest.mark.parametrize("namespace", ["each.value", '"${each.key}-shop"', "var.names[count.index]"])
+def test_skips_a_namespace_that_differs_per_instance(namespace: str) -> None:
+    workloads = _workload("api", namespace=namespace) + _workload("cleanup", namespace=namespace)
+    assert _messages(_policy(namespace=namespace) + workloads) == []
+
+
+@pytest.mark.parametrize("function", ["concat", "distinct", "tolist"])
+def test_reads_rules_through_a_list_function(function: str) -> None:
+    assert len(_messages(_manifest(f"{function}([{_RULE_HTTPS}])") + _TWO)) == 1
+
+
+def test_reports_each_rule_where_it_is_written() -> None:
+    assert len(_messages(_policy(_EGRESS + _CLUSTER_DNS + _EGRESS) + _TWO)) == 2
