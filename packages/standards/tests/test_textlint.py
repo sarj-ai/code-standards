@@ -1031,6 +1031,17 @@ def test_kubernetes_artifact_publication_keeps_infrastructure_mutations_reportab
         ("(kubectl apply -f x.yaml --dry-run=client)&&(kubectl apply -f x.yaml)", True),
         ("kubectl create -f $(cd a; kubectl apply -f x.yaml) --dry-run=client", True),
         ("echo $(cd a; kubectl apply -f x.yaml) $(pick --dry-run=client)", True),
+        ('if [ "$x" ]; then kubectl apply -f x.yaml; fi', True),
+        (
+            'if [ "$DRY" != 1 ]; then kubectl apply -f x.yaml; else kubectl apply -f x.yaml --dry-run=client; fi',
+            True,
+        ),
+        (
+            "if [[ -z $DRY ]]; then kubectl apply -f x.yaml; else kubectl apply -f x.yaml --dry-run=client; fi",
+            True,
+        ),
+        ('kubectl apply -f x.yaml --dry-run=client; [ "$x" ]&& kubectl apply -f x.yaml', True),
+        ('if [ "$x" ]; then kubectl apply -f x.yaml --dry-run=client; fi', False),
         ("kubectl apply -f x.yaml &>x.log --dry-run=client", False),
         ("kubectl apply -f x.yaml >|x.log --dry-run=client", False),
     ],
@@ -1556,6 +1567,10 @@ def test_iac_source_oracle_normalizes_static_command_wrappers(tmp_path: Path, co
         "sleep 1 & grep -q resource iac/main.tf",
         "test -n $(cat iac/main.tf)|| exit 1",
         "cd stack&&(grep -q resource iac/main.tf)",
+        'cd stack&&[ "$(cat iac/main.tf)" = resource ]',
+        "[ -n $(cat iac/main.tf) ]|| exit 1",
+        "[[ $(cat iac/main.tf) == *resource* ]]&& exit 1",
+        "grep -q '[|]' iac/main.tf",
     ],
 )
 def test_shell_iac_source_rule_flags_direct_labeled_cases(tmp_path: Path, command: str) -> None:

@@ -2004,8 +2004,8 @@ _IAC_SOURCE_SUFFIXES: Final = (".hcl", ".tf", ".tf.json", ".tfvars", ".tftest.hc
 _SHELL_SOURCE_ASSERT_COMMANDS: Final = frozenset({"awk", "grep", "rg", "sed"})
 _SHELL_SOURCE_READ_COMMANDS: Final = frozenset({"cat", "read"})
 _SHELL_ASSERT_TOKENS: Final = frozenset({"[", "[[", "assert", "grep", "rg", "test"})
-_SHELL_SEPARATOR_RE: Final = re.compile(r"[()]*[;|&][;|&()]*")
-_SHELL_SEPARATOR_PART_RE: Final = re.compile(r"\)|[;|&]+")
+_SHELL_SEPARATOR_RE: Final = re.compile(r"[()\]]*[;|&][;|&()\[]*")
+_SHELL_SEPARATOR_PART_RE: Final = re.compile(r"[)\[]|[;|&]+")
 _GREP_VALUE_OPTIONS: Final = frozenset(
     {
         "--after-context",
