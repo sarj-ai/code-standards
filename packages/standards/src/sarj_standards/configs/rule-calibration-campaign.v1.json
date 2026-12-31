@@ -7316,7 +7316,7 @@
       "family": "typescript",
       "ruleId": "require-field-accessible-name",
       "state": "pending",
-      "evidence": "185 findings in 41 of 146 demo applications and in one of three product repositories, from fields that sit beside their text and from shared label components without htmlFor. 82 were read in the code, among them 30 random ones and every one that a later version added: all are fields that a screen reader announces without a name or without the visible label. A second reviewer read 30 picked as the likeliest mistakes and agreed. Many demo applications share copied files, so there are fewer distinct defects than findings.",
+      "evidence": "185 findings in 41 of 146 demo applications and in one of three product repositories, from fields that sit beside their text and from shared label components without htmlFor. 74 were read in the code, among them 30 random ones and every one that a later version added: all are fields that a screen reader announces without a name or without the visible label. A second reviewer read 30 picked as the likeliest mistakes and agreed. Many demo applications share copied files, so there are fewer distinct defects than findings.",
       "outcome": "Introduce at WARNING without a fixer, because the link needs an id that is unique for each instance or a change of the markup. A field that a component returns together with a unit or a clear button, and whose caller wraps it in a label, would be a false positive; none was seen. Fields named only by a placeholder remain accepted. Promote after consumers upgrade."
     },
     {
