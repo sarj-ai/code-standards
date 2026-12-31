@@ -1,4 +1,5 @@
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final, final
@@ -9,19 +10,19 @@ from sarj_python_lint.rules._abc_import_edit import missing_abc_import, missing_
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_types import DeclaredTypes
-from sarj_python_lint.rules._enum_declarations import class_enum_members
 from sarj_python_lint.rules._enum_resolver import ClassResolver, ResolvedClass
 from sarj_python_lint.rules.prefer_literal_mapping_value import fixed_tokens
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
 
 _ABC_SOURCES: Final = frozenset({"collections.abc", "typing"})
 _TYPING_SOURCES: Final = frozenset({"typing", "typing_extensions"})
+_TUPLE: Final = "tuple["
 _LAZY_ANNOTATIONS: Final = (3, 14)
 _TYPE_COMMENT: Final = re.compile(r"#\s*type:(?!\s*ignore)")
 _LITERAL_TYPES: Final = frozenset({"bool", "bytes", "float", "int", "str"})
@@ -70,9 +71,11 @@ class ConstantAnnotations:
         if statement.value is None or (items := self._mapping_items(statement.value)) is None:
             return ()
         match statement:
-            case ast.Assign(targets=[ast.Name() as target], value=ast.Dict() as value) if self._plain_target(
-                target
-            ) and not fixed_tokens(value):
+            case ast.Assign(targets=[ast.Name() as target], value=ast.Dict() as value) if (
+                self._plain_target(target)
+                and not fixed_tokens(value)
+                and not self._starts_a_total_check(target.id, value)
+            ):
                 edits = (_insertion(target, f": Final[Mapping[{items}]]"),)
             case ast.AnnAssign(target=ast.Name() as target, annotation=ast.Subscript() as annotation, simple=1) if (
                 self._builtin("dict") and self._wrappable(annotation) and ast.unparse(annotation) == f"dict[{items}]"
@@ -88,11 +91,18 @@ class ConstantAnnotations:
 
     def subscripted_final(self, statement: ast.AnnAssign) -> tuple[Fix, ...]:
         match statement:
-            case ast.AnnAssign(target=ast.Name(id=name), value=ast.Dict() as value) if not fixed_tokens(value):
+            case ast.AnnAssign(target=ast.Name(id=name), value=ast.Dict() as value) if not fixed_tokens(
+                value
+            ) and not self._starts_a_total_check(name, value):
                 items = self._mapping_items(value)
             case _:
                 return ()
-        if items is None or not self._settled(name, statement) or (added := self._mapping_import(statement)) is None:
+        if (
+            items is None
+            or (_TUPLE in items and not name.startswith("_"))
+            or not self._settled(name, statement)
+            or (added := self._mapping_import(statement)) is None
+        ):
             return ()
         return self._built(name, (*added.edits, _insertion(statement.annotation, f"[Mapping[{items}]]")))
 
@@ -186,34 +196,43 @@ class ConstantAnnotations:
         return owner.lineno if isinstance(owner, ast.stmt) else statement.lineno
 
     def _mapping_items(self, value: ast.expr) -> str | None:
-        if not isinstance(value, ast.Dict) or not value.keys or self._omits_enum_members(value):
+        if not isinstance(value, ast.Dict) or not value.keys:
             return None
-        return self._dict_items(value)
+        return self._items(value, self._tuples(value.values) or self._common(value.values))
 
-    def _omits_enum_members(self, value: ast.Dict) -> bool:
+    def _starts_a_total_check(self, name: str, value: ast.Dict) -> bool:
         match value.keys:
             case [ast.Attribute(value=ast.Name() as receiver), *_] as keys if declared := self._class(receiver):
                 covered = {key.attr for key in keys if isinstance(key, ast.Attribute)}
-                return not class_enum_members(declared.node) <= covered
             case _:
                 return False
+        members = _plain_members(declared)
+        return not {members[field] for field in covered & members.keys()} >= set(members.values()) or any(
+            isinstance(node.value, ast.Name) and node.value.id == name and node.attr == "get"
+            for node in self._context.nodes(ast.Attribute)
+        )
 
     def _dict_items(self, value: ast.Dict) -> str | None:
+        return self._items(value, self._common(value.values))
+
+    def _items(self, value: ast.Dict, item: str | None) -> str | None:
         keys = [key for key in value.keys if key is not None]
         if len(keys) != len(value.keys):
             return None
-        key, item = self._common(keys), self._common(value.values)
+        key = self._common(keys)
         return f"{key}, {item}" if key is not None and item is not None else None
 
+    def _tuples(self, values: Sequence[ast.expr]) -> str | None:
+        rows = [value.elts for value in values if isinstance(value, ast.Tuple)]
+        if len(rows) < len(values) or len({len(row) for row in rows if row}) <= 1 or not self._builtin("tuple"):
+            return None
+        item = self._common([element for row in rows for element in row])
+        return f"{_TUPLE}{item}, ...]" if item is not None else None
+
     def _common(self, items: Sequence[ast.expr]) -> str | None:
-        if _is_record_column(items):
-            return None
         present = [item for item in items if not (isinstance(item, ast.Constant) and item.value is None)]
-        filled = [item for item in present if not (isinstance(item, ast.Tuple) and not item.elts)]
-        types = {self._type(item) for item in filled}
+        types = {self._type(item) for item in present}
         shared = types.pop() if len(types) == 1 else None
-        if len(filled) < len(present) and not (shared or "").startswith("tuple["):
-            return None
         return f"{shared} | None" if shared is not None and len(present) < len(items) else shared
 
     def _type(self, node: ast.expr) -> str | None:
@@ -226,9 +245,6 @@ class ConstantAnnotations:
                 return self._builtin_name(type(value).__name__)
             case ast.JoinedStr():
                 return self._builtin_name("str")
-            case ast.Tuple(elts=elements) if self._builtin("tuple"):
-                item = self._common(elements)
-                return f"tuple[{item}, ...]" if item is not None else None
             case ast.List(elts=[_, *_] as elements) if self._builtin("list"):
                 return self._collection("list", self._common(elements))
             case ast.Set(elts=elements) if self._builtin("set"):
@@ -237,7 +253,7 @@ class ConstantAnnotations:
                 return self._collection("dict", self._dict_items(node))
             case ast.Attribute(value=ast.Name() as receiver, attr=field):
                 declared = self._class(receiver)
-                return receiver.id if declared is not None and _plain_member(declared, field) else None
+                return receiver.id if declared is not None and field in _plain_members(declared) else None
             case ast.Name() | ast.Call():
                 return self._class_name(node)
             case _:
@@ -247,13 +263,25 @@ class ConstantAnnotations:
         if (name := self._types.class_name(node)) is None:
             return None
         known = self._types.of(node)
-        if (known is None and not self._types.is_built_by_imported_type(node, name)) or (
-            known is not None and self._types.named(name) != known
-        ):
+        if not self._annotated_as_key(node, name) if known is None else self._types.named(name) != known:
             return None
         inventory = self._context.binding_inventory
         sites = [site for names in inventory.bindings.values() for site in names.get(name, ())]
         return name if len(sites) == 1 and self._is_available(sites[0], node.lineno) else None
+
+    def _annotated_as_key(self, node: ast.Name | ast.Call, name: str) -> bool:
+        return (
+            self._tree is not None
+            and isinstance(node, ast.Name)
+            and any(
+                isinstance(statement, ast.AnnAssign)
+                and isinstance(statement.value, ast.Dict)
+                and _mapping_key(statement.annotation) == name
+                and any(isinstance(key, ast.Name) and key.id == node.id for key in statement.value.keys)
+                and self._imported("Mapping", _ABC_SOURCES, statement) is not None
+                for statement in self._tree.body
+            )
+        )
 
     def _is_available(self, site: ast.AST, line: int) -> bool:
         statement = site if isinstance(site, ast.ClassDef) else self._context.parents.get(site)
@@ -287,9 +315,14 @@ class ConstantAnnotations:
         )
 
 
-def _is_record_column(items: Sequence[ast.expr]) -> bool:
-    lengths = {len(item.elts) for item in items if isinstance(item, ast.Tuple)}
-    return len(lengths) == 1 and lengths != {1}
+def _mapping_key(annotation: ast.expr) -> str | None:
+    match annotation:
+        case ast.Subscript(value=ast.Name(id="Final"), slice=inner):
+            return _mapping_key(inner)
+        case ast.Subscript(value=ast.Name(id="Mapping"), slice=ast.Tuple(elts=[ast.Name(id=name), _])):
+            return name
+        case _:
+            return None
 
 
 def _starts_before(site: ast.stmt | None, line: int) -> bool:
@@ -311,20 +344,25 @@ def _replacement(node: ast.expr, text: str) -> TextEdit:
     )
 
 
-def _plain_member(declared: ResolvedClass, field: str) -> bool:
-    values = [
-        statement.value
-        for statement in declared.node.body
-        if isinstance(statement, ast.Assign)
-        and any(isinstance(target, ast.Name) and target.id == field for target in statement.targets)
-    ]
-    match values:
-        case [ast.Constant()]:
-            return not field.startswith("_")
-        case [ast.Call(func=function, args=[], keywords=[])]:
-            return not field.startswith("_") and declared.facts.qualified(function, function) == "enum.auto"
-        case _:
-            return False
+def _plain_members(declared: ResolvedClass) -> Mapping[str, str]:
+    values: defaultdict[str, list[ast.expr]] = defaultdict(list)
+    for statement in declared.node.body:
+        if isinstance(statement, ast.Assign):
+            for target in statement.targets:
+                if isinstance(target, ast.Name) and not target.id.startswith("_"):
+                    values[target.id].append(statement.value)
+    members: dict[str, str] = {}
+    for field, assigned in values.items():
+        match assigned:
+            case [ast.Constant(value=value)]:
+                members[field] = repr(value)
+            case [ast.Call(func=function, args=[], keywords=[])] if (
+                declared.facts.qualified(function, function) == "enum.auto"
+            ):
+                members[field] = field
+            case _:
+                pass
+    return members
 
 
 def _merged(first: tuple[TextEdit, ...], second: tuple[TextEdit, ...]) -> tuple[TextEdit, ...]:
