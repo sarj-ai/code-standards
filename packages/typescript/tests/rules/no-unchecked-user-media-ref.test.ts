@@ -6,10 +6,12 @@ import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
 
 const filename = "src/components/use-microphone.ts";
-const error = (ref: string) => ({ messageId: "noUncheckedUserMediaRef" as const, data: { kind: "stream", ref } });
+const slotError = (kind: "room" | "stream" | "track", slot: string, end = "the call ends") =>
+  ({ messageId: "noUncheckedUserMediaRef" as const, data: { kind, slot, end } });
 
-const resourceError = (kind: "room" | "stream" | "track", ref: string) =>
-  ({ messageId: "noUncheckedUserMediaRef" as const, data: { kind, ref } });
+const resourceError = (kind: "room" | "stream" | "track", ref: string) => slotError(kind, `${ref}.current`, "the component unmounts");
+
+const error = (ref: string) => resourceError("stream", ref);
 
 const call = (body: string, { imports = `import { createLocalAudioTrack, Room } from "livekit-client";`, helpers = "" } = {}) =>
   `import { useCallback, useEffect, useRef } from "react";
@@ -803,6 +805,14 @@ import { closeCall } from "./calls";` }),
   };`),
     },
     {
+      name: "another property of the ref is written",
+      filename,
+      code: call(`  const start = async () => {
+    await requestCall(name);
+    roomRef.spare = new Room();
+  };`),
+    },
+    {
       name: "the holder comes from another hook",
       filename,
       code: hook(`${RELEASE}
@@ -810,6 +820,31 @@ import { closeCall } from "./calls";` }),
     streamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
   }
   return start;`).replace("useRef<MediaStream | null>(null)", "useStreamStore()"),
+    },
+    {
+      name: "the late code follows a branch for the current start",
+      filename,
+      code: call(`  const start = async (ticket) => {
+    const attempt = attemptRef.current;
+    await requestCall(name);
+    const live = new Room();
+    roomRef.current = live;
+    await live.connect(ticket.url);
+    if (attemptRef.current === attempt) { session.ring.stop(); return; }
+    await live.disconnect();
+  };`),
+    },
+    {
+      name: "the else of a branch for the current start hands the room to an imported function",
+      filename,
+      code: call(`  const start = async (ticket) => {
+    const attempt = attemptRef.current;
+    await requestCall(name);
+    const live = new Room();
+    roomRef.current = live;
+    await live.connect(ticket.url);
+    if (attemptRef.current === attempt) session.ring.stop(); else await closeRoom(live);
+  };`),
     },
     {
       name: "a while loop tests the token",
@@ -912,6 +947,12 @@ import { closeCall } from "./calls";` }),
     },
   ],
   invalid: [
+    {
+      name: "the whole message for a ref, which consumers' baselines hash",
+      filename,
+      code: room(""),
+      errors: [{ message: "This room is stored in `roomRef.current` after an `await` without checking that the session is still current. If the user stops or the component unmounts during the `await`, the cleanup has already run and nothing closes the late room. Check a session token after the last `await`, before creating or storing the room. When it is stale, stop the track or stream, or `disconnect()` the room, and return. Store a track before awaiting `publishTrack`." }],
+    },
     {
       name: "the stream is stored right after the await and a returned function releases it",
       filename,
@@ -1790,6 +1831,420 @@ import { decode } from "./decode";` }),
     roomRef.current = new Room(ticket);
   };`, { imports: `import { Room } from "livekit-client";\nimport { signalUrl } from "./config";` }),
       errors: [resourceError("room", "roomRef")],
+    },
+  ],
+});
+
+const LEAVE = `    SLOT.generation += 1;
+    const room = SLOT.room;
+    SLOT.room = null;
+    room?.disconnect();`;
+
+const JOIN = `    leave();
+    const mine = SLOT.generation;
+    const kit = await import("livekit-client");`;
+
+const STORE = `    const room = new kit.Room();
+    SLOT.room = room;`;
+
+interface CallCase {
+  readonly leave?: string;
+  readonly helpers?: string;
+  readonly imports?: string;
+}
+
+const asField = (code: string) => code.replaceAll("SLOT.", "this.#").replaceAll("OWNER", "this").replaceAll(/\b(?=(?:leave|isStale|isCurrent)\()/gu, "this.");
+
+const sessionsInFieldsAndObject = (body: string, { helpers = "", imports = "", leave = LEAVE }: CallCase = {}) => [
+  { slot: (name: string) => `this.#${name}`, code: `${imports}
+${helpers}
+export class Call {
+  #generation = 0;
+  #joining = null;
+  #lock = new Mutex();
+  #mic: LocalAudioTrack | null = null;
+  #other = new Mutex();
+  #room: Room | null = null;
+  #signal = AbortSignal.timeout(9000);
+  #timer = createTimer();
+  isStale(mine: number): boolean;
+  isStale(mine: number) { return mine !== this.#generation; }
+  isCurrent = (mine: number) => mine === this.#generation;
+  async join(ticket: Ticket, signal: AbortSignal) {
+${asField(body)}
+  }
+  async leave() {
+${asField(leave)}
+  }
+}
+` },
+  { slot: (name: string) => `CALL.${name}`, code: `${imports}
+${helpers}
+const CALL: Session = { generation: 0, mic: null, room: null, timer: createTimer() };
+const isStale = (mine: number) => mine !== CALL.generation;
+function isCurrent(mine: number) { return mine === CALL.generation; }
+export async function join(ticket: Ticket, signal: AbortSignal) {
+${body.replaceAll("SLOT.", "CALL.").replaceAll("OWNER", "CALL")}
+}
+export async function leave() {
+${leave.replaceAll("SLOT.", "CALL.").replaceAll("OWNER", "CALL")}
+}
+` },
+];
+
+const silent = (name: string, body: string, options?: CallCase) =>
+  sessionsInFieldsAndObject(body, options).map(({ code, slot }) => ({ name: `${slot("room")}: ${name}`, filename: "src/lib/call.ts", code }));
+
+const reported = (name: string, body: string, options?: CallCase & { kind?: "stream" | "track" }) =>
+  sessionsInFieldsAndObject(body, options).map(({ code, slot }) => ({
+    name: `${slot("room")}: ${name}`,
+    filename: "src/lib/call.ts",
+    code,
+    errors: [slotError(options?.kind ?? "room", slot(options?.kind === undefined ? "room" : "mic"))],
+  }));
+
+const field = (name: string, code: string) => ({ name, filename: "src/lib/call.ts", code: `import { Room } from "livekit-client";\n${code}` });
+
+ruleTester().run("no-unchecked-user-media-ref in class fields and module objects", rule, {
+  valid: [
+    ...silent("the token is compared before the store", `${JOIN}
+    if (mine !== SLOT.generation) return;
+${STORE}`),
+    ...silent("a helper compares the token before the store", `${JOIN}
+    if (isStale(mine)) return;
+${STORE}`),
+    ...silent("a helper that is given an awaited value compares the token", `${JOIN}
+    const reply = await ticket.ready();
+    if (isStale(mine, reply)) return;
+${STORE}`),
+    ...silent("the late check disconnects the room", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (mine !== SLOT.generation) await room.disconnect();`),
+    ...silent("the late check leaves", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (isStale(mine)) leave();`),
+    ...silent("the late check leaves in its else branch", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (isCurrent(mine)) announce("live"); else leave();`),
+    ...silent("a logical late check leaves", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    mine === SLOT.generation || leave();`),
+    ...silent("the late check compares a status", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (SLOT.generation === CLOSED) leave();`, { helpers: `const CLOSED = -1;` }),
+    ...silent("the late check hands the slot over", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (isStale(mine)) return closeRoom(SLOT.room);`),
+    ...silent("the late check also leaves for another reason", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (isCurrent(mine) || ticket.isOver) leave();`),
+    ...silent("the late check also compares two local values", `${JOIN}
+${STORE}
+    const wanted = ticket.url;
+    await room.connect(wanted);
+    if (room.url === wanted && isStale(mine)) leave();`),
+    ...silent("the other function only hands its owner to another release", `${JOIN}
+${STORE}`, { leave: "    SLOT.timer.stop(OWNER);" }),
+    ...silent("the late check releases another name of the room", `${JOIN}
+${STORE}
+    const live = room;
+    await live.connect(ticket.url);
+    if (isStale(mine)) await live.disconnect();`),
+    ...silent("the late check hands the room to an imported function without returning", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (mine !== SLOT.generation) await closeRoom(room);`),
+    ...silent("the late throw reaches a catch that releases the slot", `${JOIN}
+    try {
+  ${STORE}
+      await room.connect(ticket.url);
+      if (isStale(mine)) throw new DOMException("left", "AbortError");
+    } catch (error) {
+      await SLOT.room?.disconnect();
+      throw error;
+    }`),
+    ...silent("the other function waits for the join first", `${JOIN}
+${STORE}`, { leave: "    await SLOT.joining?.catch(() => undefined);\n    await SLOT.room?.disconnect();" }),
+    ...["then", "finally"].flatMap((method) => silent(`the other function releases in a ${method} of the join`, `${JOIN}
+${STORE}`, { leave: `    return SLOT.joining.${method}(() => SLOT.room?.disconnect());` })),
+    ...silent("the late branch of a conditional releases", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    return isCurrent(mine) ? SLOT.timer.start() : leave();`),
+    ...silent("both functions run in one queue", `    return SLOT.lock.runExclusive(async () => {
+${JOIN}
+${STORE}
+    });`, { leave: "    return SLOT.lock.runExclusive(async () => { await SLOT.room?.disconnect(); });" }),
+    ...silent("the late check hands the slot's owner over", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (isStale(mine)) return closeCall(OWNER);`),
+    ...silent("the finally leaves", `${JOIN}
+${STORE}
+    try {
+      await room.connect(ticket.url);
+    } finally {
+      leave();
+    }`),
+    ...silent("the room is stored before any await", `    const room = new Room();
+    SLOT.room = room;
+    await room.connect(ticket.url);`, { imports: `import { Room } from "livekit-client";` }),
+    ...silent("the request is given a signal from the slot's owner", `    const reply = await fetch(ticket.url, { signal: SLOT.signal });
+    SLOT.room = new Room(reply);`, { imports: `import { Room } from "livekit-client";` }),
+    ...silent("no other function releases the room", `${JOIN}
+${STORE}`, { leave: "    SLOT.generation += 1;" }),
+    ...silent("the other function only clears the slot", `${JOIN}
+${STORE}`, { leave: "    SLOT.timer.stop(SLOT.room = null);" }),
+    ...silent("the other function reads the slot and stops a timer", `${JOIN}
+${STORE}`, { leave: "    if (SLOT.room !== null) SLOT.timer.stop();" }),
+    ...silent("a callback reads the slot and stops a timer", `${JOIN}
+${STORE}`, { leave: "    later(() => { if (SLOT.room !== null) SLOT.timer.stop(); });" }),
+    ...silent("the other function reads the room without releasing it", `${JOIN}
+${STORE}`, { leave: "    SLOT.room?.startAudio();" }),
+    ...silent("only the function that stores the room releases it", `    SLOT.room?.disconnect();
+    const kit = await import("livekit-client");
+${STORE}`, { leave: "    SLOT.generation += 1;" }),
+    ...silent("the slot holds a name", `    const kit = await import("livekit-client");
+    SLOT.room = ticket.room;`),
+    field("the caller disconnects the room that it got back", `const CALL = { room: null, token: 0 };
+export async function start(url: string) {
+  const token = ++CALL.token;
+  const live = await openRoom(url);
+  if (token !== CALL.token) { await live.disconnect(); return; }
+  announce("live");
+}
+async function openRoom(url: string) {
+  await load();
+  const room = new Room();
+  CALL.room = room;
+  await room.connect(url);
+  return room;
+}
+export function end() { CALL.token += 1; CALL.room?.disconnect(); }`),
+    field("named steps run in one queue, and the release waits in its caller", `class Call {
+  #room: Room | null = null;
+  #mic: Room | null = null;
+  #pending = null;
+  #run(step: Step) { return queue.add(step); }
+  join() { return this.#run(() => this.#open()); }
+  leave() { return this.#run(() => this.#close()); }
+  async stop() { await this.#pending; this.#drop(); }
+  async #open() { await load(); this.#room = new Room(); }
+  async preview() { this.#drop(); await load(); this.#mic = new Room(); }
+  #close() { this.#room?.disconnect(); }
+  #drop() { this.#mic?.disconnect(); }
+}`),
+    field("the constructor stores the room", `class Call {
+  #room: Room;
+  constructor() { this.#room = new Room(); }
+  async join(url: string) { await this.#room.connect(url); }
+  leave() { this.#room.disconnect(); }
+}`),
+    field("another class with the same field releases it", `class Call {
+  room: Room | null = null;
+  async join() { await load(); this.room = new Room(); }
+}
+class Other {
+  room: Room | null = null;
+  leave() { this.room?.disconnect(); }
+}`),
+    field("a nested function has its own this", `class Call {
+  room: Room | null = null;
+  async join() { await load(); this.room = new Room(); }
+  leave() { return function (this: Other) { this.room?.disconnect(); }; }
+}`),
+    field("the slot's object can be replaced", `let CALL = { room: null };
+export async function join() { await load(); CALL.room = new Room(); }
+export function leave() { CALL.room?.disconnect(); }`),
+    field("the object comes from another module", `import { CALL } from "./call";
+export async function join() { await load(); CALL.room = new Room(); }
+export function leave() { CALL.room?.disconnect(); }`),
+    field("the object belongs to one run of a function", `export function open() {
+  const CALL = { room: null };
+  return { async join() { await load(); CALL.room = new Room(); }, leave() { CALL.room?.disconnect(); } };
+}`),
+    field("the object is made by a function", `const CALL = createStore({ room: null });
+export async function join() { await load(); CALL.room = new Room(); }
+export function leave() { CALL.room?.disconnect(); }`),
+    field("another property of the object is released", `const CALL = { room: null, old: null };
+export async function join() { await load(); CALL.room = new Room(); }
+export function leave() { CALL.old?.disconnect(); }`),
+    field("a method of the object is the late check's release", `const CALL = { generation: 0, room: null, leave() { CALL.generation += 1; CALL.room?.disconnect(); } };
+export async function join(url: string) {
+  const mine = CALL.generation;
+  await load();
+  const room = new Room();
+  CALL.room = room;
+  await room.connect(url);
+  if (mine !== CALL.generation) CALL.leave();
+}`),
+    field("a class field of unknown origin is tested", `class Call extends Base {
+  room: Room | null = null;
+  async join() { await load(); if (this.closed) return; this.room = new Room(); }
+  leave() { this.room?.disconnect(); }
+}`),
+  ],
+  invalid: [
+    ...reported("the room is stored right after the library loads", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);`),
+    ...reported("the late check returns without closing the room", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (isStale(mine)) return false;`),
+    ...reported("handlers and a late check leave only while the call is current", `${JOIN}
+${STORE}
+    room.on("lost", () => { if (mine === SLOT.generation && room.isEmpty) leave(); });
+    room.on("closed", () => { if (!isStale(mine)) leave(); });
+    room.on("empty", () => { if (room.isEmpty && mine === SLOT.generation) leave(); });
+    room.on("ended", () => { mine !== SLOT.generation || leave(); });
+    await room.connect(ticket.url);
+    if (isCurrent(mine)) leave();`),
+    ...reported("the finally clears the slot and stops something else", `${JOIN}
+${STORE}
+    try {
+      await room.connect(ticket.url);
+    } finally {
+      SLOT.timer.stop();
+      SLOT.room = null;
+    }`),
+    ...reported("code after the current branch releases nothing", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (isCurrent(mine)) { SLOT.timer.stop(); return; }
+    announce("left");`),
+    ...reported("code after a current branch that goes on also runs while current", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (isCurrent(mine)) announce("live");
+    SLOT.timer.stop();`),
+    ...reported("the late check hands the room to a local function that keeps it", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (isStale(mine)) note(room);`, { helpers: "const note = (room) => console.warn(room.name);" }),
+    ...reported("a catch releases, but the late check returns", `${JOIN}
+${STORE}
+    try {
+      await room.connect(ticket.url);
+      if (isStale(mine)) return false;
+    } catch { leave(); }`),
+    ...reported("a handler throws outside the catch that releases", `${JOIN}
+${STORE}
+    try {
+      room.on("live", () => { if (isStale(mine)) throw new Error("left"); });
+      await room.connect(ticket.url);
+    } catch { leave(); }`),
+    ...reported("the late throw reaches no catch that releases", `${JOIN}
+    try { await ticket.ready(); } catch { SLOT.timer.stop(); }
+${STORE}
+    try {
+      await room.connect(ticket.url);
+      if (isStale(mine)) throw new Error("left");
+    } catch (error) { announce(error); }`),
+    ...reported("the other function awaits the slot itself before the release", `${JOIN}
+${STORE}`, { leave: "    await SLOT.room?.startAudio();\n    await SLOT.room?.disconnect();" }),
+    ...reported("the other function releases in a then of the slot itself", `${JOIN}
+${STORE}`, { leave: "    return SLOT.room?.startAudio().then(() => SLOT.room?.disconnect());" }),
+    ...reported("the current branch of a conditional releases", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    return isCurrent(mine) ? leave() : SLOT.timer.start();`),
+    ...reported("the other function awaits only after the release", `${JOIN}
+${STORE}`, { leave: "    SLOT.room?.disconnect();\n    await SLOT.joining;" }),
+    ...reported("the functions run in two queues", `    return SLOT.lock.runExclusive(async () => {
+${JOIN}
+${STORE}
+    });`, { leave: "    return SLOT.other.runExclusive(async () => { await SLOT.room?.disconnect(); });" }),
+    ...reported("a late check of the slot's own value", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (SLOT.room !== room) await room.disconnect();`),
+    ...reported("a recursive helper never compares the token", `${JOIN}
+${STORE}
+    await room.connect(ticket.url);
+    if (settled(3)) leave();`, { helpers: "function settled(left: number): boolean { return left > 0 && settled(left - 1); }" }),
+    ...reported("a constant set that is given the awaited value", `${JOIN}
+    const reply = await ticket.ready();
+    if (ERRORS.has(reply)) return;
+${STORE}`, { helpers: `const ERRORS = new Set(["busy"]);` }),
+    ...reported("an aliased class from a static import", `    const reply = await ticket.ready();
+    SLOT.room = new LiveRoom(reply);`, { imports: `import { Room as LiveRoom } from "livekit-client";` }),
+    ...reported("the other function releases through a local function", `${JOIN}
+${STORE}`, { leave: "    close(SLOT.room);", helpers: "const close = (room) => room?.disconnect();" }),
+    ...reported("a microphone track", "    SLOT.mic = await createLocalAudioTrack();", {
+      imports: `import { createLocalAudioTrack } from "livekit-client";`, kind: "track", leave: "    SLOT.mic?.stop();" }),
+    ...reported("a microphone stream", "    SLOT.mic = await navigator.mediaDevices.getUserMedia({ audio: true });", {
+      kind: "stream", leave: "    for (const track of SLOT.mic?.getTracks() ?? []) track.stop();" }),
+    {
+      ...field("public fields, an arrow function field and an exported object", `export const CALL = { room: null };
+export const join = async () => { await load(); CALL.room = new Room(); };
+export const leave = () => CALL.room?.disconnect();
+class Call {
+  room: Room | null = null;
+  join = async () => { await load(); this.room = new Room(); };
+  leave = () => this.room?.disconnect();
+}`),
+      errors: [slotError("room", "CALL.room"), slotError("room", "this.room")],
+    },
+    {
+      ...field("a finally calls a method that only clears the slot", `class Call {
+  room: Room | null = null;
+  async join(url: string) {
+    await load();
+    const room = new Room();
+    this.room = room;
+    try { await room.connect(url); } finally { this.reset(); }
+  }
+  reset() { this.timer.stop(); this.room = null; }
+  leave() { this.room?.disconnect(); }
+}`),
+      errors: [slotError("room", "this.room")],
+    },
+    {
+      ...field("only one caller of the release waits", `class Call {
+  room: Room | null = null;
+  async join() { await load(); this.room = new Room(); }
+  async stop() { await this.joining; this.drop(); }
+  hangUp() { this.drop(); }
+  drop() { this.room?.disconnect(); }
+}`),
+      errors: [slotError("room", "this.room")],
+    },
+    {
+      ...field("event handlers and module subscriptions are no queue", `const CALL = { room: null };
+const MIC = { room: null };
+export function listen(bus: Bus) {
+  bus.on("join", async () => { await load(); CALL.room = new Room(); });
+  bus.on("leave", () => { CALL.room?.disconnect(); });
+}
+subscribe(async () => { await load(); MIC.room = new Room(); });
+subscribe(() => { MIC.room?.disconnect(); });`),
+      errors: [slotError("room", "CALL.room"), slotError("room", "MIC.room")],
+    },
+    {
+      ...field("a field method that is given the awaited value", `class Call {
+  room: Room | null = null;
+  async join() { const reply = await load(); if (!this.accepts(reply)) return; this.room = new Room(); }
+  leave() { this.room?.disconnect(); }
+}`),
+      errors: [slotError("room", "this.room")],
+    },
+    {
+      ...field("a method tests the awaited value against a fixed field", `class Call {
+  limit = 3;
+  room: Room | null = null;
+  accepts(reply: Reply) { return reply.size < this.limit; }
+  async join() { const reply = await load(); if (!this.accepts(reply)) return; this.room = new Room(); }
+  leave() { this.room?.disconnect(); }
+}`),
+      errors: [slotError("room", "this.room")],
     },
   ],
 });
