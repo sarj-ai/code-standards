@@ -1,4 +1,5 @@
 import ast
+from collections import Counter
 from dataclasses import dataclass
 from itertools import takewhile
 from typing import TYPE_CHECKING, Final, final, override
@@ -48,7 +49,7 @@ _TEXT_METHODS: Final = frozenset(
 _FILLING_METHODS: Final = frozenset({"add", "append", "extend", "insert", "setdefault", "update"})
 _RENDERERS: Final = frozenset({"ascii", "dict", "format", "list", "repr", "str", "tuple"})
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
-_EXIT_CALLS: Final = frozenset({"exit", "quit", "sys.exit", "os._exit"})
+_MOST_CHECKS_PER_VALUE: Final = 8
 _MESSAGE = (
     "This log line repeats the text of an exception that can be of any type. The text can quote a provider's reply, a "
     "request address or customer data. Log `type(error).__name__` instead, and the status code when the type has one. "
@@ -113,8 +114,8 @@ class NoUnknownErrorTextInLog(Rule):
             (
                 "Reports recognized logger calls, `bind()` and `contextualize()` whose values hold the error itself, "
                 "`str()`, `repr()`, its `args`, or an f-string, `%`, `+`, `format()`, `join()`, slice, `or`, conditional, "
-                "comprehension or container of these. Local variables are followed on every path that can reach the "
-                "log line."
+                "comprehension or container of these. Local variables are followed on the paths that can reach the log "
+                "line, except where an expression binds them only sometimes, as in `ready and (text := str(error))`."
             ),
             (
                 "An error narrowed to a named class is accepted, whatever that class puts in its text: by `isinstance`, "
@@ -230,7 +231,7 @@ class _Trail:
     def __init__(self, name: str, known: frozenset[str]) -> None:
         self.name = name
         self.known = set(known)
-        self.values: list[ast.expr] = []
+        self.uses: list[_Use] = []
         self.is_error = False
         self.is_unknown = False
         self.ended = False
@@ -241,7 +242,13 @@ class _Trail:
             if kind is False:
                 self.known.add(name)
             self.is_error |= kind is True and name == self.name
-        self.ended = self.name in self.known
+
+    def forget(self, names: frozenset[str]) -> None:
+        self.known -= names
+
+    def add(self, values: Sequence[ast.expr]) -> None:
+        known = frozenset(self.known)
+        self.uses.extend(_Use(value, known) for value in values)
 
     def end(self, *, is_unknown: bool) -> None:
         self.is_unknown = is_unknown
@@ -260,11 +267,13 @@ class _UnknownErrors:
     def is_rendered_by(self, value: ast.expr) -> bool:
         pending = [_Use(value, frozenset())]
         seen: set[_Use] = set()
+        times = Counter[ast.expr]()
         while pending:
             use = pending.pop()
-            if use in seen or use in self.safe:
+            if use in seen or use in self.safe or times[use.node] == _MOST_CHECKS_PER_VALUE:
                 continue
             seen.add(use)
+            times[use.node] += 1
             if (parts := self._parts(use)) is None:
                 return True
             pending.extend(parts)
@@ -277,8 +286,7 @@ class _UnknownErrors:
                 return ()
             case ast.Name(id=name):
                 trail = self._trail(use, name)
-                known = frozenset(trail.known)
-                return None if trail.is_unknown else [_Use(value, known) for value in trail.values]
+                return None if trail.is_unknown else trail.uses
             case ast.Call() if _is_task_error(use.node):
                 return None
             case _:
@@ -297,29 +305,57 @@ class _UnknownErrors:
         return trail
 
     def _follow_step(self, trail: _Trail, step: _Step) -> None:
-        statement = step.statement
+        statement, name = step.statement, trail.name
         if step.always_runs:
-            trail.learn(self._checked_in(statement), lambda name: self._kind_after(statement, name))
-        if trail.ended or trail.name not in self._bound_names(statement):
-            return
-        always = step.always_runs
-        reach = self._after(statement, trail.name) if always else _Reach(_stored([statement], trail.name), passes=True)
-        trail.values.extend(reach.values)
-        if not reach.passes:
-            trail.end(is_unknown=trail.is_error)
+            trail.learn(self._checked_in(statement), lambda checked: self._kind_after(statement, checked))
+        is_named = name in trail.known
+        trail.forget(self._bound_names(statement))
+        if is_named:
+            trail.add(self._replacements(statement, name))
+            trail.end(is_unknown=False)
+        elif name in self._bound_names(statement):
+            always = step.always_runs
+            reach = self._after(statement, name) if always else _Reach(_stored([statement], name), passes=True)
+            trail.add(reach.values)
+            if not reach.passes:
+                trail.end(is_unknown=trail.is_error)
+
+    def _replacements(self, statement: ast.stmt, name: str) -> Sequence[ast.expr]:
+        if not isinstance(statement, ast.If):
+            return ()
+        return [
+            value
+            for branch in _branches(statement)
+            if _completes(branch.body) and self._is_replaced(branch.body, name)
+            for value in self._after_suite(branch.body, name).values
+        ]
+
+    def _is_replaced(self, suite: Sequence[ast.stmt], name: str) -> bool:
+        return not self._after_suite(suite, name).passes and self._kind_after_suite(suite, name) is None
 
     def _follow_header(self, trail: _Trail, parent: ast.AST, child: ast.AST) -> None:
         trail.learn(_checked_names(self._conditions(parent)), lambda name: self._kind_inside(parent, child, name))
-        if trail.ended:
+        if trail.name in trail.known:
+            trail.end(is_unknown=False)
             return
+        trail.forget(self._header_names(parent, child))
         match self._binding(parent, child, trail.name, is_error=trail.is_error):
             case bool() as is_unknown:
                 trail.end(is_unknown=is_unknown)
             case [*values]:
-                trail.values.extend(values)
+                trail.add(values)
                 trail.end(is_unknown=False)
             case _:
                 pass
+
+    def _header_names(self, parent: ast.AST, child: ast.AST) -> frozenset[str]:
+        match parent:
+            case ast.ExceptHandler(name=str() as name):
+                return frozenset({name})
+            case ast.match_case(pattern=pattern):
+                return self._bound_names(pattern)
+            case _:
+                return frozenset(name for header in _headers(parent, child) for name in self._bound_names(header))
 
     def _checked_in(self, statement: ast.stmt) -> frozenset[str]:
         if not isinstance(statement, ast.If | ast.Match | ast.Assert):
@@ -383,7 +419,7 @@ class _UnknownErrors:
         failed: list[bool | None] = []
         for branch in _branches(statement):
             passed = None if branch.test is None else self._kind(branch.test, name, holds=True)
-            if _completes(branch.body):
+            if _completes(branch.body) and not self._is_replaced(branch.body, name):
                 kinds.append(_all_of([*failed, passed, self._kind_after_suite(branch.body, name)]))
             if branch.test is not None:
                 failed.append(self._kind(branch.test, name, holds=False))
@@ -435,23 +471,14 @@ class _UnknownErrors:
                 return is_unknown or []
             case ast.match_case(pattern=pattern):
                 return self._captured(parent, pattern, name, is_error=is_error)
-            case ast.If(test=test) | ast.While(test=test) if child is not test:
-                headers: list[ast.AST] = [test]
-            case ast.For(target=target) | ast.AsyncFor(target=target) if child is not parent.iter:
-                headers = [target]
-            case ast.With(items=items) | ast.AsyncWith(items=items) if child not in items:
-                headers = [*items]
-            case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp() if child not in parent.generators:
-                headers = [generator.target for generator in parent.generators]
             case ast.FunctionDef(args=arguments) | ast.AsyncFunctionDef(args=arguments) | ast.Lambda(args=arguments):
                 return self._is_unknown_parameter(arguments, name, is_error=is_error) or []
             case ast.ClassDef():
                 return []
             case _:
-                return None
-        if not any(name in self._bound_names(header) for header in headers):
-            return None
-        return is_error or _stored(headers, name)
+                headers = _headers(parent, child)
+                is_bound = any(name in self._bound_names(header) for header in headers)
+                return (is_error or _stored(headers, name)) if is_bound else None
 
     def _is_unknown_parameter(self, arguments: ast.arguments, name: str, *, is_error: bool) -> bool:
         for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs):
@@ -479,12 +506,7 @@ class _UnknownErrors:
 
     def _bound_names(self, node: ast.AST) -> frozenset[str]:
         if (names := self.bound.get(node)) is None:
-            match node:
-                case ast.FunctionDef(name=own) | ast.AsyncFunctionDef(name=own) | ast.ClassDef(name=own):
-                    names = frozenset({own})
-                case _:
-                    names = frozenset(name for part in _walk_scope([node]) for name in _names_bound_by(part))
-            self.bound[node] = names
+            names = self.bound[node] = _names_bound_in(node)
         return names
 
     def _after(self, statement: ast.stmt, name: str) -> _Reach:
@@ -504,6 +526,8 @@ class _UnknownErrors:
                 | ast.While(body=body, orelse=orelse)
             ):
                 return _Reach(_stored([*body, *orelse], name), passes=True)
+            case ast.With(items=items, body=body) if any(_last_name(item.context_expr) == "suppress" for item in items):
+                return _Reach(_stored(body, name), passes=True)
             case ast.With(items=items, body=body) | ast.AsyncWith(items=items, body=body):
                 return self._through(self._after_suite(body, name), items, name)
             case ast.Try() | ast.TryStar():
@@ -598,6 +622,25 @@ class _UnknownErrors:
         return False
 
 
+def _headers(parent: ast.AST, child: ast.AST) -> Sequence[ast.AST]:
+    match parent:
+        case ast.If(test=test) | ast.While(test=test) if child is not test:
+            return [test]
+        case ast.For(target=target, iter=source) | ast.AsyncFor(target=target, iter=source) if child is not source:
+            return [target]
+        case ast.With(items=items) | ast.AsyncWith(items=items) if child not in items:
+            return items
+        case (
+            ast.ListComp(generators=generators)
+            | ast.SetComp(generators=generators)
+            | ast.DictComp(generators=generators)
+            | ast.GeneratorExp(generators=generators)
+        ) if child not in generators:
+            return [generator.target for generator in generators]
+        case _:
+            return ()
+
+
 def _parse_annotation(text: str) -> ast.expr | None:
     try:
         return ast.parse(text.strip(), mode="eval").body
@@ -689,10 +732,20 @@ def _completes(suite: Sequence[ast.stmt]) -> bool:
 
 def _statement_completes(statement: ast.stmt) -> bool:
     match statement:
-        case ast.Return() | ast.Raise() | ast.Continue() | ast.Break():
+        case (
+            ast.Return()
+            | ast.Raise()
+            | ast.Continue()
+            | ast.Break()
+            | ast.Expr(
+                value=ast.Call(
+                    func=ast.Name(id="exit" | "quit")
+                    | ast.Attribute(value=ast.Name(id="sys"), attr="exit")
+                    | ast.Attribute(value=ast.Name(id="os"), attr="_exit")
+                )
+            )
+        ):
             return False
-        case ast.Expr(value=ast.Call(func=called)):
-            return ast.unparse(called) not in _EXIT_CALLS if isinstance(called, ast.Name | ast.Attribute) else True
         case ast.If():
             return any(_completes(branch.body) for branch in _branches(statement))
         case ast.Match(cases=cases):
@@ -917,6 +970,15 @@ def _replaces(statement: ast.stmt, name: str) -> bool:
             case _:
                 pass
     return False
+
+
+def _names_bound_in(node: ast.AST) -> frozenset[str]:
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        return frozenset({node.name})
+    parts = [*_walk_scope([node])]
+    comprehension_targets = [part.target for part in parts if isinstance(part, ast.comprehension)]
+    hidden = {*_walk_scope(comprehension_targets)}
+    return frozenset(name for part in parts if part not in hidden for name in _names_bound_by(part))
 
 
 def _names_bound_by(node: ast.AST) -> Iterator[str]:

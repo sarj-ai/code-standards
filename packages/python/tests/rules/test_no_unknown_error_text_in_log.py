@@ -130,6 +130,35 @@ CASES = (
         caught="RoomGoneError",
     ),
     _handler("if type(error) in (RoomGoneError, OSError):\n    logger.info(str(error))", "type-in", _GOOD),
+    _handler(
+        "text = str(error)\nfor error in items:\n    if isinstance(error, RoomGoneError):\n        logger.info(text)",
+        "check-of-another-loop-variable",
+        _BAD,
+    ),
+    _handler(
+        "text = str(error)\nerror = other()\nassert isinstance(error, RoomGoneError)\nlogger.info(text)",
+        "check-after-rebinding",
+        _BAD,
+    ),
+    _handler(
+        "if not isinstance(error, RoomGoneError):\n    error = RoomGoneError('fixed')\nlogger.info(str(error))",
+        "other-classes-replaced",
+        _GOOD,
+    ),
+    _handler(
+        "if isinstance(error, RoomGoneError):\n    error = task.exception()\nelse:\n    raise error\nlogger.info(str(error))",
+        "replaced-after-the-check",
+        _BAD,
+    ),
+    _handler(
+        "if any(error for error in items):\n    logger.info(str(error))", "comprehension-variable-in-condition", _BAD
+    ),
+    _handler("assert all(error for error in items)\nlogger.info(str(error))", "comprehension-variable-in-assert", _BAD),
+    _handler(
+        "text = str(error)\nwith suppress(KeyError):\n    text = items['a']\nlogger.info(text)",
+        "suppressed-assignment",
+        _BAD,
+    ),
     _handler("if type(error) is not RoomGoneError:\n    raise\nlogger.info(str(error))", "type-is-not-leaves", _GOOD),
     _handler("if type(error) is not RoomGoneError:\n    logger.info(str(error))", "type-is-not", _BAD),
     _handler("isinstance(error, RoomGoneError) and logger.info(str(error))", "short-circuit", _GOOD),
@@ -358,6 +387,21 @@ def test_a_long_chain_of_conditions_does_not_stop_the_scan() -> None:
         f"{branches}        logger.info(text)\n"
     )
     assert len(NoUnknownErrorTextInLog().check(_CASE_PATH, source)) == 1
+
+
+def test_a_check_in_one_round_does_not_name_the_error_of_another() -> None:
+    source = (
+        "async def run(job):\n    last = ''\n    while True:\n        try:\n            return await job()\n"
+        "        except Exception as error:\n            if isinstance(error, RoomGoneError):\n"
+        "                logger.info('gone', last=last)\n                raise\n            last = str(error)\n"
+    )
+    assert len(NoUnknownErrorTextInLog().check(_CASE_PATH, source)) == 1
+
+
+def test_many_checks_of_different_names_do_not_slow_the_scan() -> None:
+    blocks = "".join(f"    if isinstance(a{index}, int):\n        text += str(a{index})\n" for index in range(60))
+    source = f"def report(error: Exception, text: str) -> None:\n{blocks}    logger.info(text)\n"
+    assert not NoUnknownErrorTextInLog().check(_CASE_PATH, source)
 
 
 def test_tests_are_not_checked() -> None:
