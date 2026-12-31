@@ -210,6 +210,7 @@ import { NO_UNLOCALIZED_JSX_TEXT_DOCUMENTATION } from "./no-unlocalized-jsx-text
 import { NO_UNLOCALIZED_TOAST_DOCUMENTATION } from "./no-unlocalized-toast.js";
 import { NO_UNNECESSARY_DIV_WRAPPER_DOCUMENTATION } from "./no-unnecessary-div-wrapper.js";
 import { NO_UNNECESSARY_USE_CLIENT_DOCUMENTATION } from "./no-unnecessary-use-client.js";
+import { NO_UNPROVEN_ZOD_CUSTOM_DOCUMENTATION } from "./no-unproven-zod-custom.js";
 import { NO_UNRELEASED_OBJECT_URL_STATE_DOCUMENTATION } from "./no-unreleased-object-url-state.js";
 import { NO_UNSAFE_MOCK_CASTING_DOCUMENTATION } from "./no-unsafe-mock-casting.js";
 import { NO_UNSAFE_OMIT_DOCUMENTATION } from "./no-unsafe-omit.js";
@@ -543,6 +544,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-unlocalized-toast": NO_UNLOCALIZED_TOAST_DOCUMENTATION,
   "no-unnecessary-div-wrapper": NO_UNNECESSARY_DIV_WRAPPER_DOCUMENTATION,
   "no-unnecessary-use-client": NO_UNNECESSARY_USE_CLIENT_DOCUMENTATION,
+  "no-unproven-zod-custom": NO_UNPROVEN_ZOD_CUSTOM_DOCUMENTATION,
   "no-unreleased-object-url-state": NO_UNRELEASED_OBJECT_URL_STATE_DOCUMENTATION,
   "no-unsafe-mock-casting": NO_UNSAFE_MOCK_CASTING_DOCUMENTATION,
   "no-unsafe-omit": NO_UNSAFE_OMIT_DOCUMENTATION,

@@ -15924,6 +15924,96 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unproven-zod-custom": {
+      "sourceSha256": "19622753343f07385b5bef82d9106db68de47640aec101b3ffaddc3fbee87568",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/draft.ts",
+              "source": "import { z } from \"zod\";\n\ninterface Draft {\n  readonly amount: number;\n  readonly payee: string;\n}\n\nconst isRecord = (value: unknown): value is Record<string, unknown> =>\n  typeof value === \"object\" && value !== null;\n\nexport const DraftSchema = z.custom<Draft>(isRecord);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/draft.ts",
+          "id": "asserted-draft",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A record check does not prove the fields"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/queue.ts",
+              "source": "import { z } from \"zod\";\n\ninterface Message {\n  readonly body: string;\n}\n\nexport const MessagesSchema = z.custom<readonly Message[]>((value) =>\n  Array.isArray(value),\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/queue.ts",
+          "id": "asserted-messages",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "reject",
+          "scenarioId": "queue",
+          "title": "An array check does not prove the messages"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/draft.ts",
+              "source": "import { z } from \"zod\";\n\nexport const DraftSchema = z.object({ amount: z.number(), payee: z.string() });\nexport type Draft = z.infer<typeof DraftSchema>;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/draft.ts",
+          "id": "described-draft",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Describe the fields and infer the type"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/queue.ts",
+              "source": "import { z } from \"zod\";\n\ninterface Queue {\n  send(message: string): Promise<void>;\n}\n\nexport const QueueSchema = z.custom<Queue>(\n  (value) => typeof value === \"object\" && value !== null && \"send\" in value,\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/queue.ts",
+          "id": "opaque-binding",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "queue",
+          "title": "A binding with methods has no object schema"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unreleased-object-url-state": {
       "sourceSha256": "a7d480f38fe9b82d8fdba751d74c814bc84103f8aa1615d67169662780b0b803",
       "examples": [

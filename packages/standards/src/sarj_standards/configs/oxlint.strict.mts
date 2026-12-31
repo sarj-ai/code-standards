@@ -1109,6 +1109,7 @@ const RULES = {
   "@sarj/no-unlocalized-toast": ["error", {"enabled": false}],
   "@sarj/no-unhandled-clipboard-write": "error",
   "@sarj/no-unnecessary-use-client": "error",
+  "@sarj/no-unproven-zod-custom": "warn",
   "@sarj/no-unsafe-mock-casting": "error",
   "@sarj/no-unsafe-test-double-cast": "error",
   "@sarj/no-unsignaled-poll": "error",
