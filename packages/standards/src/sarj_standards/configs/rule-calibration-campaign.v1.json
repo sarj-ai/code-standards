@@ -3784,6 +3784,14 @@
       "outcome": "Retained the compatible prefer-walrus-stream-loop selector because Python aliases do not resolve at runtime, but rewrote the UI around the accurate compact producer-and-sentinel shape and staged SARJ077 as a style warning. The matcher now requires a call or awaited call, a nonempty rewritten body, no loop or guard else, physical single-line adjacency, no attached or intervening comments, and a rewrite within 100 columns; tests, generated files, type comments, multiline producers, and non-call expressions are excluded. None and reversed-None guards receive exact is-not-None guidance so falsy non-None values remain valid. A lexical candidate gate reduced broad-scan time by 87.7 percent. Ruff has no owner; Pylint R6103 is adjacent but does not own while-sentinel loops. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. The supported read/termination loop has one binding and preserved termination semantics; legacy targets are excluded. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
     },
     {
+      "task": "rule-audit/python/prefer-whole-outcome-assertion",
+      "family": "python",
+      "ruleId": "prefer-whole-outcome-assertion",
+      "state": "pending",
+      "evidence": "On four Sarj repositories the rule reports 28 assertions: 24, 2, 2 and none. All were read: in each, the type and every field of a dataclass or model are compared and the value is not read again, so one comparison says the same. The suggested edits of the 24 were applied and their tests pass. A first version also suggested a call without a required one-value Literal field, which fails; such a field now has to be compared too. About 490 further type checks followed by field checks stay silent, mostly because they leave a field out, which may be on purpose.",
+      "outcome": "Introduce at WARNING with a suggested edit. The edit is not safe, because a subclass stops matching and a model validates the expected values. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/prefer-zoneinfo-type",
       "family": "python",
       "ruleId": "prefer-zoneinfo-type",

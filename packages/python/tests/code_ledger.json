@@ -600,5 +600,6 @@
   "SARJ847": "no-loguru-diagnose-default",
   "SARJ848": "no-skip-for-missing-repository-file",
   "SARJ849": "no-unread-failure-reason",
-  "SARJ850": "prefer-literal-record-field"
+  "SARJ850": "prefer-literal-record-field",
+  "SARJ853": "prefer-whole-outcome-assertion"
 }

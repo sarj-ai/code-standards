@@ -24,6 +24,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("prefer-whole-outcome-assertion"),
+        module="sarj_python_lint.rules.prefer_whole_outcome_assertion",
+        class_name="PreferWholeOutcomeAssertion",
+        code="SARJ853",
+        description="Compare a returned record as a whole instead of checking its type and then every field.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-skip-for-missing-repository-file"),
         module="sarj_python_lint.rules.no_skip_for_missing_repository_file",
         class_name="NoSkipForMissingRepositoryFile",
