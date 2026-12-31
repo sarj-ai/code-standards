@@ -15925,7 +15925,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unproven-zod-custom": {
-      "sourceSha256": "f9336ff9632240678a4eed2e9cf2f3c9679ceb1e621923186e50757337762fcb",
+      "sourceSha256": "19622753343f07385b5bef82d9106db68de47640aec101b3ffaddc3fbee87568",
       "examples": [
         {
           "expectedCount": 1,
