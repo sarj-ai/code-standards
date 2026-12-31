@@ -31,11 +31,12 @@ from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting._cloudbuild_autofix import fix_cloudbuild_sentinels
 from sarj_standards.libs.linting.devops_programs import (
     ExecutionBlock,
+    ProgramProjectionError,
     ShellParser,
     block_embeds_program,
     execution_blocks,
 )
-from sarj_standards.libs.linting.shell_ast import make_shell_parser
+from sarj_standards.libs.linting.shell_ast import ShellSyntaxError, make_shell_parser
 from sarj_standards.libs.linting.shell_code_lines import shell_code_lines
 from sarj_standards.libs.linting.text_paths import (
     OPERATIONAL_ROOTS as _OPERATIONAL_ROOTS,
@@ -1155,7 +1156,11 @@ class TextChecker:
             if enabled_codes is None or "SARJ309" in enabled_codes:
                 path_findings = _terraform_deployment_findings(path, source)
         else:
-            path_findings = self._path_findings(path, relative, source)
+            try:
+                path_findings = self._path_findings(path, relative, source)
+            except (ProgramProjectionError, ShellSyntaxError) as error:
+                message = f"{relative}: {error}"
+                raise type(error)(message) from error
         return _selected_text_findings(path_findings, path, source, enabled_codes)
 
     def _path_findings(self, path: Path, relative: str, source: str) -> list[Finding]:
@@ -1998,6 +2003,9 @@ _GREP_VALUE_OPTIONS: Final = frozenset(
     }
 )
 _SED_VALUE_OPTIONS: Final = frozenset({"--expression", "--file", "-e", "-f"})
+_SED_IN_PLACE_RE: Final = re.compile(r"-[nErsuzb]*i|--i")
+_SED_SEPARATE_VALUE_RE: Final = re.compile(r"-[nErsuzb]*[ef]|--expression|--file")
+_SED_SHELL_SYNTAX_RE: Final = re.compile(r"[|;&()<>]+\Z|[^`]*`")
 _AWK_VALUE_OPTIONS: Final = frozenset({"--assign", "--field-separator", "--file", "-F", "-f", "-v"})
 
 
@@ -2202,6 +2210,8 @@ def _shell_assertion_reads_iac(tokens: Sequence[str], path_names: set[str]) -> b
             )
             inputs = operands if explicit_pattern else operands[1:]
         case "sed":
+            if _sed_edits_in_place(tokens[1:]):
+                return False
             operands, explicit_pattern = _shell_operands(
                 tokens[1:], _SED_VALUE_OPTIONS, {"--expression", "-e", "--file", "-f"}
             )
@@ -2212,6 +2222,17 @@ def _shell_assertion_reads_iac(tokens: Sequence[str], path_names: set[str]) -> b
         case _:
             return False
     return _shell_has_iac_path([*inputs, *redirected], path_names)
+
+
+def _sed_edits_in_place(arguments: Sequence[str]) -> bool:
+    remaining = iter(arguments)
+    for item in remaining:
+        if _SED_IN_PLACE_RE.match(item):
+            return True
+        value = next(remaining, "") if _SED_SEPARATE_VALUE_RE.fullmatch(item) else ""
+        if item == "--" or any(_SED_SHELL_SYNTAX_RE.match(word) for word in (item, value)):
+            return False
+    return False
 
 
 def _shell_operands(tokens: Sequence[str], value_options: frozenset[str], pattern_options: set[str]) -> _ShellOperands:
