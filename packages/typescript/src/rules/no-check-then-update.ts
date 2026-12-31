@@ -172,14 +172,16 @@ function onlyEffect(source: SourceCode, update: Node, checks: readonly Check[], 
   return !acts(scope.body) && answers.size <= 1 && (constant || answers.has(""));
 }
 
-/** The value shows the checked column or the whole row, itself or through a variable, so it shows what the caller read. */
+/** The value shows the checked column, the whole row or the list it came from, itself or through a variable, so it shows what the caller read. */
 function tells(source: SourceCode, input: Node, check: Check, seen = new Set<Node>()): boolean {
   const node = plain(input);
   if (seen.has(node)) return false;
   seen.add(node);
+  if (node.type === "Property" && !node.computed) return tells(source, node.value, check, seen);
   const row = source.getText(check.row);
+  const text = source.getText(node);
   const shown = columnOf(source, node);
-  if (source.getText(node) === row || shown?.column === check.column) return true;
+  if (text === row || row.startsWith(`${text}[`) || shown?.column === check.column) return true;
   if (shown !== null && source.getText(shown.row) === row) return false;
   const definition = node.type === "Identifier" ? findVariable(source.getScope(node), node.name)?.defs[0] : undefined;
   const value = definition?.type === "Variable" ? (definition.node as ESTree.VariableDeclarator).init : null;
