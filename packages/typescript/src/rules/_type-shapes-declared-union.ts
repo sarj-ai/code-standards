@@ -8,6 +8,8 @@ import { objectContract } from "./_discriminated-union-returns.js";
 type RecordFields = ReadonlyMap<string, ESTree.TSPropertySignature>;
 type Tag = string | number | boolean;
 
+const GEMINI_PART_FIELDS = ["inlineData", "fileData", "functionCall", "functionResponse"] as const;
+
 /** A known set of separately shaped data variants needs a shared required tag. */
 export function typeShapesDeclaredUnion(node: ESTree.TSTypeAliasDeclaration, source: SourceCode): boolean {
   if (node.declare || isPresent(node.typeParameters) || node.typeAnnotation.type !== "TSUnionType") return false;
@@ -18,9 +20,19 @@ export function typeShapesDeclaredUnion(node: ESTree.TSTypeAliasDeclaration, sou
       [...fields.values()].some(field => field.typeAnnotation?.typeAnnotation.type === "TSFunctionType")) return false;
     variants.push(fields);
   }
-  const [first] = variants;
-  return first !== undefined && variants.every(variant => hasPayload(variant, variants)) &&
-    ![...first.keys()].some(key => disjointTag(variants, key));
+  return variants.every(variant => hasPayload(variant, variants)) && !geminiPart(variants) &&
+    variants.some((left, index) => variants.slice(index + 1).some(right => !separable(left, right)));
+}
+
+/** Google's API defines the `Part` of a Gemini request, so its owner here can't add a tag. */
+function geminiPart(variants: readonly RecordFields[]): boolean {
+  return variants.some(variant => variant.get("text")?.typeAnnotation?.typeAnnotation.type === "TSStringKeyword") &&
+    variants.some(variant => GEMINI_PART_FIELDS.some(field => variant.has(field)));
+}
+
+/** Variants may be told apart in steps, such as `ok` first and then `channel`. */
+function separable(left: RecordFields, right: RecordFields): boolean {
+  return [...left.keys()].some(key => disjointTag([left, right], key));
 }
 
 function variantFields(type: ESTree.TSType, source: SourceCode): RecordFields | undefined {

@@ -33,6 +33,9 @@ const ASHBY_APPLICATION_METHODS: ReadonlyMap<string, readonly string[]> = new Ma
   ["ApplicationArchiveState", ["getApplicationArchiveState"]],
 ]);
 
+/** An alternate of these types can pass the unchecked value on. */
+const COMPARABLE: ReadonlySet<Node["type"]> = new Set(["Identifier", "MemberExpression"]);
+
 interface Candidate {
   readonly comparison: Node;
   readonly operand: Identifier | ESTree.MemberExpression;
@@ -42,6 +45,13 @@ interface Candidate {
 function comparisonOperand(node: Node): Node {
   const value = unwrapExpression(node);
   return value.type === "ChainExpression" ? value.expression : value;
+}
+
+/** `raw === "x" ? "x" : other` is the boundary check that gives an open value its closed type. */
+function parsesLiteral(comparison: ESTree.BinaryExpression, value: string): boolean {
+  const choice = parentOf(comparison);
+  return comparison.operator === "===" && choice?.type === "ConditionalExpression" && choice.test === comparison &&
+    staticString(choice.consequent) === value && !COMPARABLE.has(comparisonOperand(choice.alternate).type);
 }
 
 function comparisonsToReport(
@@ -416,8 +426,11 @@ export default defineRule({
       FunctionExpression: collectParameters,
       BinaryExpression(node) {
         if (node.operator !== "===" && node.operator !== "!==") return;
-        if (staticString(node.left) !== null) collect(node.right, node);
-        else if (staticString(node.right) !== null) collect(node.left, node);
+        const left = staticString(node.left);
+        const value = left ?? staticString(node.right);
+        // An empty string asks whether a state is set, not which one it is.
+        if (value === null || value === "" || parsesLiteral(node, value)) return;
+        collect(left === null ? node.left : node.right, node);
       },
       BlockStatement(node) {
         for (const [binding, fallback] of closedStringGuards(node, context.sourceCode)) reportBinding(binding, fallback);
@@ -430,7 +443,8 @@ export default defineRule({
       },
       SwitchCase(node) {
         const statement = parentOf(node);
-        if (statement?.type === "SwitchStatement" && staticString(node.test) !== null)
+        const value = staticString(node.test);
+        if (statement?.type === "SwitchStatement" && value !== null && value !== "")
           collect(statement.discriminant, node);
       },
       CallExpression(node) {
