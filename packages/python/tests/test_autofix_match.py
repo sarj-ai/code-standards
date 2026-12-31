@@ -114,7 +114,7 @@ def test_fallback_after_the_siblings_moves_with_the_comment_above_it() -> None:
 
 def test_ladder_without_else_ends_with_an_empty_case_after_its_last_comment() -> None:
     source = dedent("""\
-        for kind in kinds:
+        def run(kind):
             if kind == "a":
                 first()
             elif kind == "b":
@@ -126,7 +126,7 @@ def test_ladder_without_else_ends_with_an_empty_case_after_its_last_comment() ->
             after()
         """)
     assert _fix(source) == dedent("""\
-        for kind in kinds:
+        def run(kind):
             match kind:
                 case "a":
                     first()
@@ -360,6 +360,87 @@ def test_a_closed_literal_needs_named_cases_and_is_left_alone(declaration: str, 
 def test_an_enum_with_a_case_for_every_member_is_left_alone(last: str, *, fixed: bool) -> None:
     ladder = _LADDER.replace('"a"', "Kind.A").replace('"b"', "Kind.B").replace("kind, other", "kind: Kind")
     source = f"from enum import Enum\nclass Kind(Enum):\n    A = 1\n    B = 2\n{last}{ladder}"
+    assert (_fix(source) != source) is fixed
+
+
+@pytest.mark.parametrize(
+    ("statement", "fixed"),
+    [
+        ("assert_never(kind)", False),
+        ("return assert_never(kind)", False),
+        ("typing.assert_never(kind)", False),
+        ("unreachable(kind)", False),
+        ("print(kind)\n        assert_never(kind)", False),
+        ("print(kind)", True),
+        ("other" + ".a()" * 300, True),
+    ],
+)
+@pytest.mark.parametrize("subject", ["kind", "kind: str"])
+def test_a_fallback_that_asserts_never_is_left_alone(subject: str, statement: str, *, fixed: bool) -> None:
+    ladder = _LADDER.replace("return 3", statement).replace("kind, other", subject)
+    ladder = ladder.replace("(flow):\n", "(flow):\n    kind = flow.kind\n")
+    source = f"import typing\nfrom typing import assert_never, assert_never as unreachable\n{ladder}"
+    assert (_fix(source) != source) is fixed
+
+
+def test_a_type_ladder_that_asserts_never_is_left_alone() -> None:
+    source = dedent("""\
+        from typing import assert_never
+        def label(item):
+            value = item.value
+            if isinstance(value, str):
+                return 1
+            elif isinstance(value, int):
+                return 2
+            else:
+                assert_never(value)
+        """)
+    assert _fix(source, _TYPE) == source
+    assert _fix(source.replace("assert_never(value)", "return 3"), _TYPE) != source
+
+
+def test_an_assert_never_after_the_ladder_leaves_it_alone() -> None:
+    source = dedent("""\
+        from typing import assert_never
+        def label(value: int | str | bytes):
+            if isinstance(value, str):
+                return 1
+            elif isinstance(value, bytes):
+                return 2
+            print(value)
+        """)
+    assert _fix(source, _TYPE) != source
+    asserted = source.replace("print(value)", "assert_never(value)")
+    assert _fix(asserted, _TYPE) == asserted
+
+
+@pytest.mark.parametrize(
+    "ending",
+    ["", "    else:\n        print(kind)\n", "    else:\n        raise ValueError(kind)\n"],
+    ids=["no-else", "else-works", "else-raises"],
+)
+@pytest.mark.parametrize(
+    ("head", "fixed"),
+    [
+        ("def label(kind):", True),
+        ("def label(kind: str):", True),
+        ("def label(kind: 'Kind | str'):", True),
+        ("def label(kind: Any):", True),
+        ("def outer(kind: str):\n  def label():", True),
+        ("def label(kind: Kind):", False),
+        ("def label(kind: 'Kind | None'):", False),
+        ("def label(kind: str):\n    kind = flow.kind", False),
+        ("def label(flow):\n    kind = flow.kind", False),
+        ("def outer(kind: str):\n  def label():\n    kind = flow.kind", False),
+        ("for kind in flow.kinds:", False),
+    ],
+)
+def test_a_subject_that_may_be_a_closed_type_is_left_alone(head: str, ending: str, *, fixed: bool) -> None:
+    ladder = "".join(
+        f"    {'elif' if index else 'if'} kind == {value!r}:\n        print({index})\n"
+        for index, value in enumerate("abc")
+    )
+    source = f"from typing import Any\nfrom elsewhere import Kind, flow\n{head}\n{ladder}{ending}"
     assert (_fix(source) != source) is fixed
 
 
