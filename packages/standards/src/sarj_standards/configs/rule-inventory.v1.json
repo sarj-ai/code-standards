@@ -154,6 +154,7 @@
 {"code":"SARJ513","family":"python","id":"no-contradictory-type-guard","source":"packages/python/src/sarj_python_lint/rules/no_contradictory_type_guard.py","test":"packages/python/tests/rules/test_no_contradictory_type_guard.py"},
 {"code":"SARJ833","family":"python","id":"no-copied-column-list","source":"packages/python/src/sarj_python_lint/rules/no_copied_column_list.py","test":"packages/python/tests/rules/test_no_copied_column_list.py"},
 {"code":"SARJ629","family":"python","id":"no-copied-enum-members","source":"packages/python/src/sarj_python_lint/rules/no_copied_enum_members.py","test":"packages/python/tests/rules/test_no_copied_enum_members.py"},
+{"code":"SARJ845","family":"python","id":"no-copied-error-checks","source":"packages/python/src/sarj_python_lint/rules/no_copied_error_checks.py","test":"packages/python/tests/rules/test_no_copied_error_checks.py"},
 {"code":"SARJ841","family":"python","id":"no-copied-guarded-try","source":"packages/python/src/sarj_python_lint/rules/no_copied_guarded_try.py","test":"packages/python/tests/rules/test_no_copied_guarded_try.py"},
 {"code":"SARJ084","family":"python","id":"no-copied-inherited-docstring","source":"packages/python/src/sarj_python_lint/rules/no_copied_inherited_docstring.py","test":"packages/python/tests/rules/test_no_copied_inherited_docstring.py"},
 {"code":"SARJ836","family":"python","id":"no-copied-route-guard","source":"packages/python/src/sarj_python_lint/rules/no_copied_route_guard.py","test":"packages/python/tests/rules/test_no_copied_route_guard.py"},

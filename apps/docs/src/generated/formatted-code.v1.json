@@ -25662,6 +25662,66 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-copied-error-checks": {
+      "sourceSha256": "2b77452d12582e1add3301feac0f7fca12f22e35ddfb7f3cca35632c47319479",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Library.\"\"\"\n"
+            },
+            {
+              "path": "app/loans.py",
+              "source": "def start_loan(settings, book):\n    if not settings.desk:\n        raise ValueError(\"A loan needs a desk to start from\")\n    if settings.days < 1:\n        raise ValueError(f\"A loan of {settings.days} days is too short\")\n    return book.lend(settings.desk, settings.days)\n"
+            },
+            {
+              "path": "app/renewals.py",
+              "source": "def renew_loan(settings, loan):\n    if not settings.desk:\n        raise ValueError(\"A loan needs a desk to start from\")\n    if settings.days < 1:\n        raise ValueError(f\"A loan of {settings.days} days is too short\")\n    loan.extend(settings.days)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"library\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/renewals.py",
+          "id": "copied-checks",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two modules refuse the same settings"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Library.\"\"\"\n"
+            },
+            {
+              "path": "app/renewals.py",
+              "source": "from app.rules import check_loan\n\n\ndef renew_loan(settings, loan):\n    check_loan(settings)\n    loan.extend(settings.days)\n"
+            },
+            {
+              "path": "app/rules.py",
+              "source": "def check_loan(settings):\n    if not settings.desk:\n        raise ValueError(\"A loan needs a desk to start from\")\n    if settings.days < 1:\n        raise ValueError(f\"A loan of {settings.days} days is too short\")\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"library\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/renewals.py",
+          "id": "one-check",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Both modules call one function"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-copied-guarded-try": {
       "sourceSha256": "5aba7c93492071aaa38c8fae320c1ca3b00696d0670ddeaaba38d37c9298fd41",
       "examples": [
