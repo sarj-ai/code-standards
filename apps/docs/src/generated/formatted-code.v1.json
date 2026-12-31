@@ -21481,7 +21481,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-fetch-timeout": {
-      "sourceSha256": "1904365719767e918f074044cf35202654488e409d2d929ac65159de9df8323a",
+      "sourceSha256": "3aac37a68c8178357bea30475076fc7ebae3105887eb5a39604355f36eabcf97",
       "examples": [
         {
           "expectedCount": 0,
@@ -21497,6 +21497,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Bound the request"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "const response = await fetch(url, { signal: AbortSignal.timeout(5000) });\nconst items = await response.json();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "deadline-with-body",
+          "outcome": "accept",
+          "scenarioId": "cleared-deadline",
+          "title": "Cover the body with the deadline"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "const controller = new AbortController();\nconst timer = setTimeout(() => controller.abort(), 5000);\nconst response = await fetch(url, { signal: controller.signal });\nclearTimeout(timer);\nconst items = await response.json();\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "deadline-without-body",
+          "outcome": "reject",
+          "scenarioId": "cleared-deadline",
+          "title": "Keep the deadline until the body is read"
         },
         {
           "expectedCount": 1,
