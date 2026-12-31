@@ -96,7 +96,7 @@ class _Value(NamedTuple):
 
 
 class _Unpacked(NamedTuple):
-    names: list[ast.Name]
+    names: tuple[ast.Name, ...]
     row: _Value
 
 
@@ -200,10 +200,11 @@ class NoNumberedRowColumns(Rule):
                 )
             )
         for node in context.nodes(ast.Assign, ast.For, ast.comprehension):
-            unpacked = _unpacked_row(node)
-            if unpacked is None or context.suppressions.is_suppressed(unpacked.names[0].lineno, self.code):
-                continue
-            if (origin := _origin(unpacked.row, context.binding_inventory)) is None:
+            if (
+                (unpacked := _unpacked_row(node)) is None
+                or (origin := _origin(unpacked.row, context.binding_inventory)) is None
+                or context.suppressions.is_suppressed(unpacked.names[0].lineno, self.code)
+            ):
                 continue
             findings.append(
                 Diagnostic(
@@ -230,7 +231,7 @@ def _unpacked_row(node: ast.Assign | ast.For | ast.comprehension) -> _Unpacked |
             row = _Value(rows, _Shape.ROWS)
         case _:
             return None
-    names = [target for target in targets if isinstance(target, ast.Name) and not target.id.startswith("_")]
+    names = tuple(target for target in targets if isinstance(target, ast.Name) and not target.id.startswith("_"))
     return _Unpacked(names, row) if len(names) >= _MIN_COLUMNS else None
 
 
