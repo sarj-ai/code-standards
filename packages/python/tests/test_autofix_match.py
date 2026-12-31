@@ -378,7 +378,6 @@ def test_an_enum_with_a_case_for_every_member_is_left_alone(last: str, *, fixed:
 @pytest.mark.parametrize("subject", ["kind", "kind: str"])
 def test_a_fallback_that_asserts_never_is_left_alone(subject: str, statement: str, *, fixed: bool) -> None:
     ladder = _LADDER.replace("return 3", statement).replace("kind, other", subject)
-    ladder = ladder.replace("(flow):\n", "(flow):\n    kind = flow.kind\n")
     source = f"import typing\nfrom typing import assert_never, assert_never as unreachable\n{ladder}"
     assert (_fix(source) != source) is fixed
 
