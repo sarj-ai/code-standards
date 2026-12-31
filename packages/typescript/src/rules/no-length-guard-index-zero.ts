@@ -843,7 +843,7 @@ function normalizeLengthComparison(
   return null;
 }
 
-function flipComparison(op: string): string {
+function flipComparison(op: ESTree.BinaryExpression["operator"]): string {
   switch (op) {
     case "<":
       return ">";

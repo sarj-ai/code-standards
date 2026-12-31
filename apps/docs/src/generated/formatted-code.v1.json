@@ -11086,8 +11086,38 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-open-status-comparison": {
-      "sourceSha256": "8080ddcc7e05238df59e28b6eb10d26b399faef71716e5e2d9aa915867212e39",
+      "sourceSha256": "f83b3eaf07d092f00b5284424128d3ec1669b221971f717851f117ef4d88eab1",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "voice.ts",
+              "source": "export type Status = \"ready\" | \"processing\" | \"failed\";\nfunction outcome(status: Status) {\n  return status === \"failed\" ? \"Failed\" : \"Started\";\n}\nexport const label = (voice: { status: Status }) => outcome(voice.status);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "voice.ts",
+          "id": "closed-caller-named-parameter",
+          "outcome": "accept",
+          "scenarioId": "closed-callers",
+          "title": "Give the private helper the caller's type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "voice.ts",
+              "source": "export type Status = \"ready\" | \"processing\" | \"failed\";\nfunction outcome(status: string) {\n  return status === \"failed\" ? \"Failed\" : \"Started\";\n}\nexport const label = (voice: { status: Status }) => outcome(voice.status);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "voice.ts",
+          "id": "closed-caller-string-parameter",
+          "outcome": "reject",
+          "scenarioId": "closed-callers",
+          "title": "Keep the caller's union in a private helper"
+        },
         {
           "expectedCount": 0,
           "files": [

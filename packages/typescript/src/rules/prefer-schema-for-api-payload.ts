@@ -453,7 +453,7 @@ const validationPolarity = (test: Node, isSubject: (node: Node) => boolean): Val
 const isPrimitiveTypeLiteral = (node: Node): boolean =>
   node.type === "Literal" && typeof node.value === "string" && PRIMITIVE_TYPEOF_RESULTS.has(node.value);
 
-const comparisonPolarity = (operator: string): ValidationPolarity | null => {
+const comparisonPolarity = (operator: ESTree.BinaryExpression["operator"]): ValidationPolarity | null => {
   if (operator === "===" || operator === "==") return "valid-when-true";
   return operator === "!==" || operator === "!=" ? "valid-when-false" : null;
 };
