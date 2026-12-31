@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._ast_index import statement_blocks, walk as walk_ast
-from sarj_python_lint.rules._ast_names import unqualified_name
+from sarj_python_lint.rules._ast_names import root_name, unqualified_name
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredContracts
 from sarj_python_lint.rules._declared_records import declared_class, is_dataclass
@@ -35,7 +35,19 @@ if TYPE_CHECKING:
 
 
 _MAXIMUM_BASES: Final = 8
-_CUSTOM_EQUALITY: Final = frozenset({"__eq__", "__init__", "__new__"})
+_CUSTOM_CONSTRUCTION: Final = frozenset({"__eq__", "__init__", "__new__", "__post_init__", "model_post_init"})
+_VALIDATORS: Final = frozenset(
+    {
+        "AfterValidator",
+        "BeforeValidator",
+        "PlainValidator",
+        "WrapValidator",
+        "field_validator",
+        "model_validator",
+        "root_validator",
+        "validator",
+    }
+)
 _PLAIN_FIELD_OPTIONS: Final = frozenset(
     {"default", "default_factory", "description", "ge", "gt", "le", "lt", "max_length", "min_length", "pattern", "repr"}
 )
@@ -96,8 +108,9 @@ class PreferWholeOutcomeAssertion(ProjectRule):
             (
                 "`T` must resolve to one top-level Pydantic model or dataclass in the project whose bases are all known. "
                 "A NamedTuple is not reported, because it also equals a plain tuple. Neither is a class with its own "
-                "`__eq__` or `__init__`, `eq=False`, extra fields, or a field with an alias, `compare=False` or "
-                "`init=False`, nor an expected value that uses `approx` or `ANY`."
+                "`__eq__`, `__init__`, `__post_init__` or validator, because its constructor can change the expected value and "
+                "hide a fault in that code, nor one with `eq=False`, extra fields, or a field with an alias, `compare=False` or "
+                "`init=False`, or an expected value that uses `approx` or `ANY`."
             ),
             (
                 "The edit is a suggestion: the whole comparison rejects a subclass of `T`, compares True and 1 as equal, "
@@ -145,7 +158,9 @@ class PreferWholeOutcomeAssertion(ProjectRule):
             for function in collected_tests(context.tree.body)
             for statements in statement_blocks(function.body)
             for outcome in _outcomes(statements)
-            if _reads(outcome.value, function) == len(outcome.fields) + 1 and _covers_every_field(outcome, contracts)
+            if not _is_rebound(root_name(outcome.type), function, contracts)
+            and _reads(outcome.value, function) == len(outcome.fields) + 1
+            and _covers_every_field(outcome, contracts)
         ]
 
 
@@ -200,12 +215,21 @@ def _is_exact(operator: ast.cmpop, expected: ast.expr) -> bool:
             return owner[:1].isupper() and member.isupper()
         case ast.Eq(), _:
             return not any(
-                isinstance(node, ast.NamedExpr)
+                isinstance(node, ast.NamedExpr | ast.Yield | ast.YieldFrom)
                 or (isinstance(node, ast.Name | ast.Attribute) and unqualified_name(node) in _LOOSE_EXPECTATIONS)
                 for node in walk_ast(expected)
             )
         case _:
             return False
+
+
+def _is_rebound(
+    name: str | None, function: ast.FunctionDef | ast.AsyncFunctionDef, contracts: DeclaredContracts
+) -> bool:
+    parameters = [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
+    return any(parameter.arg == name for parameter in parameters) or any(
+        name in contracts.bound_names(statement) for statement in function.body
+    )
 
 
 def _reads(value: ast.Name | ast.Attribute, function: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
@@ -262,21 +286,33 @@ def _has_plain_equality(record: DeclaredRecord) -> bool:
 
 def _is_plain_member(statement: ast.stmt, record: DeclaredRecord) -> bool:
     match statement:
-        case ast.FunctionDef(name=name):
-            return name not in _CUSTOM_EQUALITY
+        case ast.FunctionDef(name=name, decorator_list=decorators):
+            return name not in _CUSTOM_CONSTRUCTION and not any(map(_names_validator, decorators))
         case (
             ast.Assign(targets=[ast.Name(id="model_config")], value=options)
             | ast.AnnAssign(target=ast.Name(id="model_config"), value=options)
         ):
             return _is_plain_config(options, record)
+        case ast.Assign(targets=[ast.Name(id=name)]) if name in _CUSTOM_CONSTRUCTION:
+            return False
         case ast.Assign(value=ast.Call(func=factory)):
             return unqualified_name(factory) != "PrivateAttr"
         case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation, value=default):
             return _field_kind(annotation, default, record.imports) is _FieldKind.CLASS_VARIABLE or (
-                not name.startswith("_") and _is_plain_field(annotation, default) and not _names_init_only(annotation)
+                not name.startswith("_")
+                and _is_plain_field(annotation, default)
+                and not _names_init_only(annotation)
+                and not _names_validator(annotation)
             )
         case _:
             return True
+
+
+def _names_validator(expression: ast.expr) -> bool:
+    return any(
+        isinstance(node, ast.Name | ast.Attribute) and unqualified_name(node) in _VALIDATORS
+        for node in walk_ast(expression)
+    )
 
 
 def _own_fields(record: DeclaredRecord) -> dict[str, _FieldKind]:

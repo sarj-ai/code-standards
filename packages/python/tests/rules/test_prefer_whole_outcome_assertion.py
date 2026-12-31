@@ -19,7 +19,7 @@ _IMPORTS: Final = (
     "from dataclasses import InitVar, dataclass, field\n"
     "from enum import StrEnum\n"
     "from typing import Annotated, ClassVar, Generic, Literal, NamedTuple, TypeVar\n"
-    "from pydantic import BaseModel, ConfigDict, Field, PrivateAttr\n"
+    "from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator\n"
 )
 _DATACLASS: Final = (
     "@dataclass(frozen=True, slots=True)\nclass Refused:\n    reason: str\n    seat: str | None = None\n"
@@ -96,6 +96,12 @@ def test_a_type_check_followed_by_every_field_is_reported(tmp_path: Path, record
             "CONFIG = ConfigDict(extra='allow')\nclass Refused(BaseModel):\n"
             "    model_config = CONFIG\n    reason: str\n    seat: str\n"
         ),
+        "@dataclass\nclass Refused:\n    reason: str\n    seat: str\n    def __post_init__(self): self.seat += '!'\n",
+        "@dataclass\nclass Refused:\n    reason: str\n    seat: str\n    __eq__ = object.__eq__\n",
+        "class Refused(BaseModel):\n    reason: str\n    seat: str\n    def model_post_init(self, context): self.seat += '!'\n",
+        "class Refused(BaseModel):\n    reason: str\n    seat: str\n    @field_validator('seat')\n    def _seat(cls, value): return value * 2\n",
+        "class Checked(BaseModel):\n    @model_validator(mode='before')\n    def _migrate(cls, data): return data\nclass Refused(Checked):\n    reason: str\n    seat: str\n",
+        "class Refused(BaseModel):\n    reason: str\n    seat: Annotated[str, AfterValidator(str.upper)]\n",
         "from vendor import Base\nclass Refused(Base):\n    reason: str\n    seat: str\n",
         "class Open(BaseModel, extra='allow'):\n    reason: str\nclass Refused(Open):\n    seat: str\n",
     ],
@@ -116,6 +122,8 @@ def test_a_record_whose_equality_says_more_or_less_is_silent(tmp_path: Path, rec
         _TWO_CHECKS.replace('== "taken"', "is expected"),
         _TWO_CHECKS.replace('== "taken"', "== (text := 'taken')"),
         _TWO_CHECKS.replace('"taken"', '"taken", "why it matters"'),
+        _TWO_CHECKS.replace('== "taken"', "== (yield)"),
+        "Refused = desk.record_type\n" + _TWO_CHECKS,
         _TWO_CHECKS.replace("assert result.reason ==", "assert result.reason.lower() =="),
         _TWO_CHECKS.replace("assert result.reason", "desk.close()\nassert result.reason"),
         _TWO_CHECKS.replace("isinstance(result, Refused)", "isinstance(result, (Refused, Seat))"),
