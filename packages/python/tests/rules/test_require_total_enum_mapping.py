@@ -505,3 +505,57 @@ def test_warns_on_a_literal_alias_of_another_module(tmp_path: Path) -> None:
     [finding] = analyze([RequireTotalEnumMapping.id], [reasons, texts])
 
     assert (finding.path, finding.severity) == (texts, Severity.WARNING)
+
+
+@pytest.mark.parametrize(
+    ("lookup", "reports"),
+    [
+        ("_SHOWN_AS.get(status, status)", False),
+        ("_SHOWN_AS.get(visit.status, visit.status)", False),
+        ("_SHOWN_AS.get(status, visit.status)", True),
+        ("_SHOWN_AS.get(status, Status.OPEN)", True),
+        ("_SHOWN_AS.get(status)", True),
+        ("_SHOWN_AS.get(read(), read())", True),
+        ("(_SHOWN_AS.get(status, status), _SHOWN_AS.get(status))", True),
+        ("(_SHOWN_AS.get(status, status), _SHOWN_AS[status])", True),
+    ],
+)
+def test_skips_sparse_override_that_falls_back_to_its_key(tmp_path: Path, lookup: str, *, reports: bool) -> None:
+    source = f"""\
+from enum import StrEnum
+
+class Status(StrEnum):
+    OPEN = "open"
+    HELD = "held"
+    CLOSED = "closed"
+
+_SHOWN_AS: dict[Status, Status] = {{Status.HELD: Status.OPEN}}
+
+def shown(status: Status, visit: Visit) -> object:
+    return {lookup}
+"""
+    path = tmp_path / "status.py"
+    path.write_text(source, encoding="utf-8")
+    assert bool(analyze(["require-total-enum-mapping"], [path])) is reports
+
+
+def test_reports_label_table_that_falls_back_to_the_raw_member(tmp_path: Path) -> None:
+    source = """\
+from enum import StrEnum
+
+class Status(StrEnum):
+    OPEN = "open"
+    HELD = "held"
+
+class Badge(StrEnum):
+    AMBER = "amber"
+
+_LABELS: dict[Status, str] = {Status.HELD: Badge.AMBER}
+
+def label(status: Status) -> str:
+    return _LABELS.get(status, status)
+"""
+    path = tmp_path / "status.py"
+    path.write_text(source, encoding="utf-8")
+    [finding] = analyze(["require-total-enum-mapping"], [path])
+    assert "omits declared keys OPEN" in finding.message

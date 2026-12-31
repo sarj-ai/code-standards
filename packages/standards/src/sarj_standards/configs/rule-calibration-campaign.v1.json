@@ -3792,6 +3792,14 @@
       "outcome": "Retained the compatible prefer-walrus-stream-loop selector because Python aliases do not resolve at runtime, but rewrote the UI around the accurate compact producer-and-sentinel shape and staged SARJ077 as a style warning. The matcher now requires a call or awaited call, a nonempty rewritten body, no loop or guard else, physical single-line adjacency, no attached or intervening comments, and a rewrite within 100 columns; tests, generated files, type comments, multiline producers, and non-call expressions are excluded. None and reversed-None guards receive exact is-not-None guidance so falsy non-None values remain valid. A lexical candidate gate reduced broad-scan time by 87.7 percent. Ruff has no owner; Pylint R6103 is adjacent but does not own while-sentinel loops. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. The supported read/termination loop has one binding and preserved termination semantics; legacy targets are excluded. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
     },
     {
+      "task": "rule-audit/python/prefer-whole-outcome-assertion",
+      "family": "python",
+      "ruleId": "prefer-whole-outcome-assertion",
+      "state": "pending",
+      "evidence": "On four Sarj repositories the rule reports 24 assertions: 20, 2, 2 and none. All were read: in each, the type and every field of a dataclass or model are compared and the value is not read again, so one comparison says the same. The suggested edits of the 20 were applied and their tests pass; the type checker asked for a narrower expected value in 4. A first version also suggested a call without a required one-value Literal field, which fails; such a field now has to be compared too. It also reported enum identity checks, which say more than equality, and classes with validators, also behind a type alias, where the constructor can hide a fault in the code under test; those are silent now. About 490 further type checks followed by field checks stay silent, mostly because they leave a field out, which may be on purpose.",
+      "outcome": "Introduce at WARNING with a suggested edit. The edit is not safe, because a subclass stops matching and a model validates the expected values. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/prefer-zoneinfo-type",
       "family": "python",
       "ruleId": "prefer-zoneinfo-type",
@@ -6702,6 +6710,14 @@
       "state": "complete",
       "evidence": "Three independent reviews accepted the bounded precision repair; 26 focused cases pass. Zero corpus hits before and after; regression cases cover mutually exclusive branches, interactive icons, and local binding shadows. Eight pinned local roots, 2,963 parsed files and seven oversized exclusions; no worker exceptions. Concurrent timing is not controlled performance evidence.",
       "outcome": "Require actual imported Input/Search bindings and abstain when branches or interaction make grouping inappropriate."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-link-for-navigation",
+      "family": "typescript",
+      "ruleId": "prefer-link-for-navigation",
+      "state": "pending",
+      "evidence": "Two of five product repositories have findings: 57 links passed to the render prop of a Base UI Button and 7 buttons whose handler only calls the router. All 64 were read and are right: the shared Button sets nativeButton={false} for them, so Base UI adds role=button, and none of the handlers does anything else. The other three repositories have none. Focused cases cover other render targets, menu items, disabled, pressed and submit buttons, spread props, extra work in the handler, addresses that depend on the click, query changes on the same page and replace.",
+      "outcome": "Introduce at WARNING without a fixer, because the replacement depends on the project's link component. A Button from a module named button that does not set the button role would be a false positive; none was seen. Routers passed as props, table rows that navigate and handlers with a condition remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/prefer-logical-tailwind-utilities",

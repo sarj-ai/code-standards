@@ -413,6 +413,7 @@
       "prefer-walrus-comprehension-filter",
       "prefer-walrus-regex-match",
       "prefer-walrus-stream-loop",
+      "prefer-whole-outcome-assertion",
       "prefer-zoneinfo-type",
       "preserve-json-merge-patch-nulls",
       "production-derived-test-cases",
@@ -842,6 +843,7 @@
       "prefer-immutable-module-constant",
       "prefer-injected-collaborator",
       "prefer-input-group-search",
+      "prefer-link-for-navigation",
       "prefer-logical-tailwind-utilities",
       "prefer-millisecond-control-duration-schema",
       "prefer-minimal-parameter-contract",
@@ -1429,7 +1431,8 @@
       "SARJ848",
       "SARJ849",
       "SARJ850",
-      "SARJ851"
+      "SARJ851",
+      "SARJ853"
     ],
     "sql": [
       "SARJ101",

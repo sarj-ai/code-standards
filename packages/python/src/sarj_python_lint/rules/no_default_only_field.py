@@ -1,4 +1,7 @@
 import ast
+from collections import Counter
+from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint._fixes import python_source_hash
@@ -23,6 +26,8 @@ from sarj_python_lint.rules._one_line import on_one_line
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -34,6 +39,8 @@ from pydantic import BaseModel, Field
 class RetryPolicy(BaseModel):
     attempts: int = Field(default=3, ge=1)
 """
+_WRAPPED: Final = _MODEL + "    jitter: bool = Field(default=True)\n"
+_DIRECT: Final = _MODEL + "    jitter: bool = True\n"
 _BASES: Final = frozenset(
     {
         "pydantic.BaseModel",
@@ -43,7 +50,18 @@ _BASES: Final = frozenset(
     }
 )
 _FIELDS: Final = frozenset({"pydantic.Field", "pydantic.fields.Field"})
+_CREDENTIAL_NAME: Final = re.compile(r"pas+wo?r?d|pass|pwd|token|secret", re.IGNORECASE)
+_SUPPRESSES: Final = re.compile(r"#.*(?:ignore|noqa)", re.IGNORECASE)
+_SUPPRESSES_A_REGION: Final = re.compile(r"#\s*(?:ruff|flake8)\s*:\s*(?:noqa|disable|file-ignore)", re.IGNORECASE)
 _SCALARS: Final = frozenset({"str", "bool", "int", "float"})
+
+
+@dataclass(frozen=True, slots=True)
+class _WrappedField:
+    name: str
+    import_name: str
+    call: ast.Call
+    default: ast.Constant
 
 
 @final
@@ -62,7 +80,7 @@ class NoDefaultOnlyField(Rule):
             "Remove the import if this was its last use."
         ),
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.SUGGESTION,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             (
                 "Checks public fields of undecorated top-level classes directly inheriting BaseModel or BaseSettings. "
@@ -70,15 +88,22 @@ class NoDefaultOnlyField(Rule):
                 "The annotation can also allow None with `| None`."
             ),
             (
-                "Skips names read in the class body. Review the suggestion for custom namespace inspection or tooling "
-                "that requires explicit Field calls. Automatic fixes leave these calls alone."
+                "Skips names read in the class body. Suppress the rule where custom namespace inspection or tooling "
+                "requires explicit Field calls."
+            ),
+            (
+                "Safe autofix replaces the call. It stays a suggestion when no other use of the `Field` import would be "
+                "left, when a comment on that line, on the line above or for a whole region silences another check, "
+                "when the default is positional, which type checkers read as a required field, and for text in a "
+                "field named like a credential, which Ruff would report as a hardcoded password."
             ),
         ),
         examples={
             "literal": RuleExample(
                 title="A plain default wrapped in Field",
                 outcome=ExampleOutcome.MATCH,
-                files={_PATH: _MODEL.replace(", ge=1", "")},
+                files={_PATH: _WRAPPED},
+                fixed_files={_PATH: _DIRECT},
                 focus_path=_PATH,
                 expected_count=1,
                 public=True,
@@ -110,29 +135,31 @@ class NoDefaultOnlyField(Rule):
         ambiguous = ambiguous_import_names(context)
         if "*" in ambiguous or context.dynamic_namespace:
             return []
-        findings: list[Diagnostic] = []
-        for model in context.tree.body:
-            if isinstance(model, ast.ClassDef) and _direct_model(model, context, ambiguous):
-                findings.extend(self._model_fields(model, context, ambiguous))
-        return findings
+        wrapped = [
+            field
+            for field in _wrapped_fields(context, ambiguous)
+            if not context.suppressions.is_suppressed(field.call.lineno, self.code)
+        ]
+        if not wrapped:
+            return []
+        uses = Counter(node.id for node in context.nodes(ast.Name) if isinstance(node.ctx, ast.Load))
+        uses.subtract(field.import_name for field in wrapped)
+        return [
+            self._diagnostic(
+                context,
+                field.call,
+                field.default,
+                safe=uses[field.import_name] > 0
+                and field.import_name not in context.type_parameter_names
+                and _leaves_no_finding(field, context.source_lines),
+            )
+            for field in wrapped
+        ]
 
-    def _model_fields(
-        self, model: ast.ClassDef, context: PythonFileContext, ambiguous: frozenset[str]
-    ) -> list[Diagnostic]:
-        reads = {node.id for node in walk_ast(model) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
-        findings: list[Diagnostic] = []
-        for field in field_statements(model):
-            if not isinstance(field.target, ast.Name) or field.target.id in reads:
-                continue
-            call = field.value
-            if not isinstance(call, ast.Call) or call.end_col_offset is None:
-                continue
-            default = _literal(call, field.annotation, context, ambiguous)
-            if default is not None and not context.suppressions.is_suppressed(call.lineno, self.code):
-                findings.append(self._diagnostic(context, call, default, call.end_col_offset))
-        return findings
-
-    def _diagnostic(self, context: PythonFileContext, call: ast.Call, default: ast.Constant, end: int) -> Diagnostic:
+    def _diagnostic(
+        self, context: PythonFileContext, call: ast.Call, default: ast.Constant, *, safe: bool
+    ) -> Diagnostic:
+        end = call.end_col_offset or call.col_offset
         edit = TextEdit(call.lineno, call.col_offset + 1, call.lineno, end + 1, on_one_line(default, context.source))
         return Diagnostic(
             path=context.path,
@@ -143,10 +170,51 @@ class NoDefaultOnlyField(Rule):
             severity=Severity.WARNING,
             fixes=(
                 Fix(
-                    "Assign the default directly", AutofixPolicy.SUGGESTION, python_source_hash(context.source), (edit,)
+                    "Assign the default directly",
+                    AutofixPolicy.SAFE if safe else AutofixPolicy.SUGGESTION,
+                    python_source_hash(context.source),
+                    (edit,),
                 ),
             ),
         )
+
+
+def _leaves_no_finding(field: _WrappedField, lines: Sequence[str]) -> bool:
+    if (
+        field.call.args
+        or any(map(_SUPPRESSES_A_REGION.search, lines))
+        or (isinstance(field.default.value, str) and field.default.value and _CREDENTIAL_NAME.search(field.name))
+    ):
+        return False
+    match field.call.func:
+        case ast.Name() | ast.Attribute(value=ast.Name()):
+            return not any(map(_SUPPRESSES.search, lines[max(0, field.call.lineno - 2) : field.call.lineno]))
+        case _:
+            return False
+
+
+def _wrapped_fields(context: PythonFileContext, ambiguous: frozenset[str]) -> Iterator[_WrappedField]:
+    if context.tree is None:
+        return
+    for model in context.tree.body:
+        if isinstance(model, ast.ClassDef) and _direct_model(model, context, ambiguous):
+            yield from _wrapped_model_fields(model, context, ambiguous)
+
+
+def _wrapped_model_fields(
+    model: ast.ClassDef, context: PythonFileContext, ambiguous: frozenset[str]
+) -> Iterator[_WrappedField]:
+    reads = {node.id for node in walk_ast(model) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
+    for field in field_statements(model):
+        if (
+            not isinstance(field.target, ast.Name)
+            or field.target.id in reads
+            or not isinstance(field.value, ast.Call)
+            or (import_name := root_name(field.value.func)) is None
+            or (default := _literal(field.value, field.annotation, context, ambiguous)) is None
+        ):
+            continue
+        yield _WrappedField(field.target.id, import_name, field.value, default)
 
 
 def _direct_model(model: ast.ClassDef, context: PythonFileContext, ambiguous: frozenset[str]) -> bool:

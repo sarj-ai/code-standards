@@ -799,6 +799,8 @@ def _codes(path: Path, *, root: Path | None = None) -> list[str]:
         ("iac/taint.sh", "terraform taint google_project.main\n"),
         ("iac/untaint.sh", "tofu untaint google_project.main\n"),
         ("deploy/command.sh", "command -- gcloud run deploy api\n"),
+        ("deploy/background.sh", "sleep 1 & gcloud secrets create api-key\n"),
+        ("deploy/subshell.sh", "(cd stack); gcloud secrets create api-key\n"),
     ],
 )
 def test_declarative_deployment_boundary_flags_parallel_mutation(tmp_path: Path, relative: str, source: str) -> None:
@@ -861,6 +863,7 @@ def test_declarative_boundary_preserves_non_executable_argv_shaped_data(tmp_path
             "steps:\n  - run: gcloud run jobs update ${{ matrix.job }} --image ${{ needs.build.outputs.image }} "
             "--project=${{ vars.PROJECT }} --region=${{ vars.REGION }}\n"
         ),
+        "steps:\n  - run: gcloud run deploy api --image $IMAGE --region us & wait\n",
         "steps:\n  - run: gcloud workflows run sync\n",
         "steps:\n  - run: gcloud run jobs execute migrate --wait\n",
         "steps:\n  - run: gcloud scheduler jobs run cleanup\n",
@@ -983,6 +986,81 @@ def test_kubernetes_artifact_publication_keeps_infrastructure_mutations_reportab
     path = _deployment_script_fixture(tmp_path, context, command + "\n")
     findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"declarative-deployment-boundary"}))
     assert bool(findings) is expected
+
+
+@pytest.mark.parametrize("context", ["terraform", "workflow", "shell"])
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("kubectl apply --dry-run=server -f x.yaml", False),
+        ("kubectl apply -f x.yaml --dry-run", False),
+        ("kubectl apply -f x.yaml --dry-run=true", False),
+        ("kubectl create --dry-run=client -o json -f x.yaml | render >x.json", False),
+        ("kubectl apply -f x.yaml --dry-run=none --dry-run=client >x.log 2>&1", False),
+        ("kubectl apply -f x.yaml >x.log 2>&1 --dry-run=client", False),
+        ("kubectl create configmap n --from-literal=at=$(date +%s) --dry-run=client -o yaml", False),
+        ("(kubectl apply -f x.yaml --dry-run=client)", False),
+        ("kubectl apply -f x.yaml --dry-run=none", True),
+        ("kubectl apply -f x.yaml --dry-run=false", True),
+        ("kubectl apply -f x.yaml --dry-run=$MODE", True),
+        ("kubectl apply -f x.yaml --dry-run=client --dry-run=none", True),
+        ("kubectl annotate pod/x a=b -- --dry-run=client", True),
+        ("kubectl create configmap n --from-file=f --dry-run=client -o yaml | kubectl apply -f -", True),
+        ("kubectl apply -f <(kubectl create configmap n --dry-run=client -o yaml)", True),
+        ("kubectl label pod/x a=`kubectl create configmap n --dry-run=client -o name`", True),
+        ("(kubectl apply -f x.yaml) --dry-run=client", True),
+        ("(kubectl apply -f x.yaml) & (kubectl apply -f y.yaml --dry-run=client)", True),
+        ("(kubectl apply -f x.yaml); kubectl apply -f x.yaml --dry-run=client", True),
+        ("kubectl apply -f x.yaml & kubectl apply -f y.yaml --dry-run=client", True),
+        ("kubectl apply -f <(render)& kubectl apply -f y.yaml --dry-run=client", True),
+        ("kubectl apply -f x.yaml # --dry-run=client", True),
+        ("kubectl apply -f x.yaml --dry-run=client & kubectl apply -f x.yaml", True),
+        ("(kubectl apply -f x.yaml --dry-run=client); kubectl apply -f x.yaml", True),
+        ("(cd a; kubectl apply -f x.yaml --dry-run=client); kubectl apply -f x.yaml", True),
+        ("(cd a && kubectl apply -f x.yaml --dry-run=client); kubectl apply -f x.yaml", True),
+        ("(kubectl apply -f x.yaml --dry-run=client)&& kubectl apply -f x.yaml", True),
+        ("(kubectl apply -f x.yaml --dry-run=client;)&& kubectl apply -f x.yaml", True),
+        ("(kubectl create configmap n --dry-run=client -o yaml)| kubectl apply -f -", True),
+        ("kubectl create --dry-run=client -o yaml -f <(render)| kubectl apply -f -", True),
+        ("kubectl apply --dry-run=client -f $(pick); kubectl apply -f x.yaml", True),
+        ("kubectl create configmap n --dry-run=client -o yaml |& kubectl apply -f -", True),
+        ("(kubectl apply -f x.yaml)&&(kubectl apply -f x.yaml --dry-run=client)", True),
+        ("(kubectl apply -f x.yaml)||(kubectl apply -f x.yaml --dry-run=client)", True),
+        ("(kubectl apply -f x.yaml);(kubectl apply -f x.yaml --dry-run=client)", True),
+        ("(kubectl apply -f x.yaml)&(kubectl apply -f x.yaml --dry-run=client)", True),
+        ("(kubectl apply -f x.yaml --dry-run=client)&&(kubectl apply -f x.yaml)", True),
+        ("kubectl create -f $(cd a; kubectl apply -f x.yaml) --dry-run=client", True),
+        ("echo $(cd a; kubectl apply -f x.yaml) $(pick --dry-run=client)", True),
+        ('if [ "$x" ]; then kubectl apply -f x.yaml; fi', True),
+        (
+            'if [ "$DRY" != 1 ]; then kubectl apply -f x.yaml; else kubectl apply -f x.yaml --dry-run=client; fi',
+            True,
+        ),
+        (
+            "if [[ -z $DRY ]]; then kubectl apply -f x.yaml; else kubectl apply -f x.yaml --dry-run=client; fi",
+            True,
+        ),
+        ('kubectl apply -f x.yaml --dry-run=client; [ "$x" ]&& kubectl apply -f x.yaml', True),
+        ('if [ "$x" ]; then kubectl apply -f x.yaml --dry-run=client; fi', False),
+        ("kubectl apply -f x.yaml &>x.log --dry-run=client", False),
+        ("kubectl apply -f x.yaml >|x.log --dry-run=client", False),
+    ],
+)
+def test_kubernetes_dry_run_is_not_an_infrastructure_mutation(
+    tmp_path: Path, context: str, command: str, expected: bool
+) -> None:
+    path = _deployment_script_fixture(tmp_path, context, command + "\n")
+    findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"declarative-deployment-boundary"}))
+    assert bool(findings) is expected
+
+
+def test_kubernetes_dry_run_does_not_hide_a_later_apply(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "scripts" / "deploy.sh",
+        "kubectl apply --dry-run=server -f x.yaml\nkubectl apply -f x.yaml\n",
+    )
+    findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"declarative-deployment-boundary"}))
+    assert [(finding.code, finding.line) for finding in findings] == [("SARJ309", 2)]
 
 
 @pytest.mark.parametrize(
@@ -1486,6 +1564,13 @@ def test_iac_source_oracle_normalizes_static_command_wrappers(tmp_path: Path, co
         "sed -n /resource/p iac/main.tfvars",
         "awk /resource/ iac/main.tf.json",
         "cat iac/main.tf | grep -q resource",
+        "sleep 1 & grep -q resource iac/main.tf",
+        "test -n $(cat iac/main.tf)|| exit 1",
+        "cd stack&&(grep -q resource iac/main.tf)",
+        'cd stack&&[ "$(cat iac/main.tf)" = resource ]',
+        "[ -n $(cat iac/main.tf) ]|| exit 1",
+        "[[ $(cat iac/main.tf) == *resource* ]]&& exit 1",
+        "grep -q '[|]' iac/main.tf",
     ],
 )
 def test_shell_iac_source_rule_flags_direct_labeled_cases(tmp_path: Path, command: str) -> None:

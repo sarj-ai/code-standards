@@ -17736,6 +17736,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-link-for-navigation": {
+      "sourceSha256": "282d261fe69dace6da5f36abc38e488077b594b473bedc03fde7425d9779e82a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders-empty.tsx",
+              "source": "import Link from \"next/link\";\nimport { Button } from \"@/components/ui/button\";\n\nexport function OrdersEmpty() {\n  return (\n    <Button render={<Link href=\"/orders/new\" />} variant=\"outline\">\n      Create order\n    </Button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-empty.tsx",
+          "id": "link-in-button",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not render a link through Button"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders-failed.tsx",
+              "source": "import { useRouter } from \"next/navigation\";\nimport { Button } from \"@/components/ui/button\";\n\nexport function OrdersFailed() {\n  const router = useRouter();\n  return <Button onClick={() => router.push(\"/orders\")}>Back to orders</Button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-failed.tsx",
+          "id": "router-in-button",
+          "outcome": "reject",
+          "scenarioId": "router-call",
+          "title": "Do not open a page from a button's handler"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders-empty.tsx",
+              "source": "import Link from \"next/link\";\nimport { buttonVariants } from \"@/components/ui/button\";\nimport { cn } from \"@/lib/utils\";\n\nexport function OrdersEmpty() {\n  return (\n    <Link className={cn(buttonVariants({ variant: \"outline\" }))} href=\"/orders/new\">\n      Create order\n    </Link>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders-empty.tsx",
+          "id": "styled-link",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Style the link like a button"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/discard-order.tsx",
+              "source": "import { useRouter } from \"next/navigation\";\nimport { Button } from \"@/components/ui/button\";\n\nexport function DiscardOrder({ clearDraft }: { readonly clearDraft: () => void }) {\n  const router = useRouter();\n  const discard = () => {\n    clearDraft();\n    router.push(\"/orders\");\n  };\n  return <Button onClick={discard}>Discard</Button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/discard-order.tsx",
+          "id": "work-before-navigation",
+          "outcome": "accept",
+          "scenarioId": "router-call",
+          "title": "A button may navigate after doing work"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-logical-tailwind-utilities": {
       "sourceSha256": "acf4d3ccebe6e6851c0d6bc5a8eb76232aaba8e84122cf901c83fbeafd81f016",
       "examples": [
@@ -26915,7 +26981,7 @@
       "optionsSchemaSource": null
     },
     "python:no-default-only-field": {
-      "sourceSha256": "1dc6811769c6495b2582e2122cc96f47b8c68ca87c6e3a28520ae9f227e711cd",
+      "sourceSha256": "c3d3023a7011da17d7607781d7039a5e27b597a48bc46a6cf1d956e904ca87c1",
       "examples": [
         {
           "expectedCount": 0,
@@ -26937,10 +27003,15 @@
           "files": [
             {
               "path": "settings.py",
-              "source": "from pydantic import BaseModel, Field\n\n\nclass RetryPolicy(BaseModel):\n    attempts: int = Field(default=3)\n"
+              "source": "from pydantic import BaseModel, Field\n\n\nclass RetryPolicy(BaseModel):\n    attempts: int = Field(default=3, ge=1)\n    jitter: bool = Field(default=True)\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "settings.py",
+              "source": "from pydantic import BaseModel, Field\n\n\nclass RetryPolicy(BaseModel):\n    attempts: int = Field(default=3, ge=1)\n    jitter: bool = True\n"
+            }
+          ],
           "focusPath": "settings.py",
           "id": "literal",
           "outcome": "reject",
@@ -39855,7 +39926,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-literal-argument-domain": {
-      "sourceSha256": "e2dc9e5d8eb6c1bfcec0554ab226317ece56c9559a8fa3ce0d069316d95203de",
+      "sourceSha256": "bca2e7e5fa05cd0da4a65cd8ed0f6dfa2659de76d72fc2069c0db320a2335978",
       "examples": [
         {
           "expectedCount": 2,
@@ -39891,7 +39962,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-literal-mapping-value": {
-      "sourceSha256": "f25c90bd47a4e81a8fb1b94bb3491d193d0f4ba4f7c7b3d358e62b2d320c7408",
+      "sourceSha256": "5f0d24d6d92a0d50eb8c95cfc4d13047b840107f517e38b97e89251f7644b7f8",
       "examples": [
         {
           "expectedCount": 0,
@@ -44677,6 +44748,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-whole-outcome-assertion": {
+      "sourceSha256": "ad0f79f4cc63bc00e8f46993018e8e4a8e816e5c59feb341366d9650fc2c11fd",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_booking.py",
+              "source": "from dataclasses import dataclass\n\nfrom app.booking import book\n\n\n@dataclass(frozen=True)\nclass Refused:\n    reason: str\n    seat: str\n\n\ndef test_a_taken_seat_is_refused() -> None:\n    result = book(\"4A\", taken={\"4A\"})\n\n    assert isinstance(result, Refused)\n    assert result.reason == \"taken\"\n    assert result.seat == \"4A\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_booking.py",
+          "id": "type-then-fields",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three assertions describe one refusal"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_booking.py",
+              "source": "from dataclasses import dataclass\n\nfrom app.booking import book\n\n\n@dataclass(frozen=True)\nclass Refused:\n    reason: str\n    seat: str\n\n\ndef test_a_taken_seat_is_refused() -> None:\n    result = book(\"4A\", taken={\"4A\"})\n\n    assert result == Refused(reason=\"taken\", seat=\"4A\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_booking.py",
+          "id": "whole-value",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One comparison states the refusal"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-zoneinfo-type": {
       "sourceSha256": "cedf382fcf31b1ccecf43d7ad80ee940f8b1cee84ccb95be8a19a3fff37b994d",
       "examples": [
@@ -47142,7 +47249,7 @@
       "optionsSchemaSource": null
     },
     "python:require-total-enum-mapping": {
-      "sourceSha256": "28e389d35a5617c080e2f0cae552daedb611cd20155dcc5eaf75ae677a4d46e6",
+      "sourceSha256": "7e84daabed9a9a876b4c6d611ec5a08f86fad577b8a7cf2311d9b64abb36f534",
       "examples": [
         {
           "expectedCount": 0,
