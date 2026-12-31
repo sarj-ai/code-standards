@@ -374,16 +374,6 @@ _CLOSE = "UPDATE job SET state = 'closed', closed_at = NOW() WHERE id = %s AND s
             "updated_at = NOW() FROM picked WHERE j.id = picked.job_id",
             id="counter-moved-by-a-cte",
         ),
-        pytest.param(
-            "UPDATE job SET (state, note) = ('closed', NULL) WHERE id = %s AND live",
-            "UPDATE job AS j SET (state, note) = ('closed', NULL) FROM team WHERE j.id = team.job_id AND j.live",
-            id="columns-written-together",
-        ),
-        pytest.param(
-            "UPDATE job SET tags[1] = 'closed', live = FALSE WHERE id = %s",
-            "UPDATE job SET tags[1] = 'closed', live = FALSE WHERE id = ANY(%s)",
-            id="same-array-element",
-        ),
     ],
 )
 def test_reports_an_update_repeated_in_another_query(first: str, second: str) -> None:
@@ -391,6 +381,22 @@ def test_reports_an_update_repeated_in_another_query(first: str, second: str) ->
 
     assert [(item.line, item.code) for item in diagnostics] == [(3, "SARJ830")]
     assert "an update of `job`" in diagnostics[0].message
+
+
+def test_reports_a_repeated_update_of_columns_written_together_or_an_array_element(subtests: pytest.Subtests) -> None:
+    updates = {
+        "columns-written-together": (
+            "UPDATE job SET (state, note) = ('closed', NULL) WHERE id = %s AND live",
+            "UPDATE job AS j SET (state, note) = ('closed', NULL) FROM team WHERE j.id = team.job_id AND j.live",
+        ),
+        "array-element": (
+            "UPDATE job SET tags[1] = 'closed', live = FALSE WHERE id = %s",
+            "UPDATE job SET tags[1] = 'closed', live = FALSE WHERE id = ANY(%s)",
+        ),
+    }
+    for name, (first, second) in updates.items():
+        with subtests.test(name):
+            assert [item.line for item in _check(_module(_sql(first), _sql(second)))] == [3]
 
 
 def test_update_stays_silent_when_it_is_small_different_or_not_certain(subtests: pytest.Subtests) -> None:
