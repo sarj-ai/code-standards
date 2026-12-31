@@ -6,7 +6,7 @@
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, outerExpression, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasSideEffect } from "../utils/has-side-effect.js";
 import { isGeneratedFile } from "../utils/paths.js";
@@ -93,9 +93,9 @@ function verdictOf(schema: Node, fallback: Value, source: SourceCode): Verdict |
 }
 
 /** TypeScript types `{ mode: "idle" }` after `??` by the parsed value, so later writes to it can stop compiling. */
-function hasMembers(fallback: Value): boolean {
-  const value = fallback === null ? null : unwrapExpression(fallback);
-  return value?.type === "ObjectExpression" && value.properties.length > 0 || value?.type === "ArrayExpression" && value.elements.length > 0;
+function hasMembers(node: Node): boolean {
+  return node.type === "ObjectExpression" && node.properties.length > 0 || node.type === "ArrayExpression" && node.elements.length > 0 ||
+    forEachOwnAstChild(node, hasMembers);
 }
 
 /** The only declarator of a statement without an annotation, so that its value can move. */
@@ -156,7 +156,7 @@ export default defineRule({
       const replacement = node.type === "IfStatement" ? `return ${value(read)};` : value(read);
 
       const fixable = verdict !== "checkFallback" && verdict !== "checkNull" && parsed.value.type !== "AwaitExpression" &&
-        !hasMembers(fallback) && !losesComment(node, end);
+        !(fallback !== null && hasMembers(fallback)) && !losesComment(node, end);
 
       context.report({
         node,

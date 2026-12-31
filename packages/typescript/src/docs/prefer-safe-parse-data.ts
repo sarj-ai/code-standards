@@ -16,7 +16,7 @@ export const PREFER_SAFE_PARSE_DATA_DOCUMENTATION = {
     "Conditional expressions and pairs of returns are read when the result is a `const` that is used only for this one choice. Destructured results are not followed.",
     "The schema is a Zod expression, a constant built from one, a name whose type annotation comes from Zod, or an imported name that ends in `Schema` or starts with `Z` and a capital. Other names, properties such as `options.schema`, and results of schema factories are not reported.",
     "`undefined` as the fallback is always reported. `null` is reported only when the schema in this file cannot return `undefined`, and any other fallback only when it cannot return `null` either. Parameters, defaults, transforms that do not return an object, array or template literal, `z.unknown()`, `z.any()` and `z.custom()` are unknown and not reported then. An imported schema is reported without a fix, because its definition is in another file.",
-    "The fix also removes the variable when the choice directly follows it. It keeps an annotated variable, and it is not offered when a comment would be lost, the parse is awaited, or the fallback is an object or array with members, because `??` can give those a narrower type.",
+    "The fix also removes the variable when the choice directly follows it. It keeps an annotated variable, and it is not offered when a comment would be lost, the parse is awaited, or the fallback contains an object or array with members, because `??` can give those a narrower type.",
   ],
   examples: [
     {

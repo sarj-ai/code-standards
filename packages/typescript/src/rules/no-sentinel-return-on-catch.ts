@@ -6,7 +6,7 @@
  * are read with `parentOf()` because Oxlint's `Program.parent` is `null`.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import {
@@ -19,7 +19,7 @@ import {
 } from "../utils/logging.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
-import { enclosingFunction } from "../utils/stable-value-binding.js";
+import { enclosingFunction, stableConstInitializer } from "../utils/stable-value-binding.js";
 
 const NAME = "no-sentinel-return-on-catch";
 
@@ -276,11 +276,11 @@ function tryBlockOf(catchNode: ESTree.CatchClause): ESTree.BlockStatement {
 }
 
 /** The catch's own contract: a boolean predicate or a function that also returns this sentinel normally. */
-function isSentinelContract(catchNode: ESTree.CatchClause, kind: SentinelKind): boolean {
+function isSentinelContract(catchNode: ESTree.CatchClause, kind: SentinelKind, source: SourceCode): boolean {
   const fn = enclosingFunction(catchNode);
   if (fn === null) return false;
   return (kind === "boolean" && (isNamedBooleanPredicate(fn) || isDeclaredBooleanPredicate(fn))) ||
-    functionReturnsSameSentinelKindElsewhere(catchNode, fn, kind);
+    functionReturnsSameSentinelKindElsewhere(catchNode, fn, kind, source);
 }
 
 /** A predicate-named function may answer `false` from its catch. */
@@ -314,6 +314,7 @@ function functionReturnsSameSentinelKindElsewhere(
   catchNode: ESTree.CatchClause,
   fn: FunctionNode,
   kind: SentinelKind,
+  source: SourceCode,
 ): boolean {
   // Empty collections and objects are common successful results but say
   // nothing about whether operational failure may be converted into one.
@@ -321,13 +322,14 @@ function functionReturnsSameSentinelKindElsewhere(
   return walkWithinScope(fn.body, (current) =>
     current.type === "ReturnStatement" &&
     !isWithin(current, catchNode.body) &&
-    returnedSentinelKinds(current.argument).has(kind),
+    returnedSentinelKinds(current.argument, source).has(kind),
   );
 }
 
 /** Sentinel kinds reachable through a direct, ternary, or fallback return. */
 function returnedSentinelKinds(
   arg: Node | null,
+  source: SourceCode,
 ): ReadonlySet<SentinelKind> {
   const kinds = new Set<SentinelKind>();
   if (arg === null) {
@@ -340,7 +342,7 @@ function returnedSentinelKinds(
   }
   if (arg.type === "ConditionalExpression") {
     for (const branch of [arg.consequent, arg.alternate]) {
-      for (const nested of returnedSentinelKinds(branch)) {
+      for (const nested of returnedSentinelKinds(branch, source)) {
         kinds.add(nested);
       }
     }
@@ -348,14 +350,25 @@ function returnedSentinelKinds(
     arg.type === "LogicalExpression" &&
     (arg.operator === "??" || arg.operator === "||")
   ) {
-    for (const nested of returnedSentinelKinds(arg.right)) {
+    for (const nested of returnedSentinelKinds(arg.right, source)) {
       kinds.add(nested);
     }
   } else if (arg.type === "ChainExpression") {
     // Optional chaining explicitly models ordinary-path absence as undefined.
     kinds.add("nullish");
+  } else if (readsSafeParseData(arg, source)) {
+    kinds.add("nullish");
   }
   return kinds;
+}
+
+/** `S.safeParse(value).data`, directly or through a constant: undefined when the parse fails. */
+function readsSafeParseData(node: Node, source: SourceCode): boolean {
+  if (node.type !== "MemberExpression" || getPropertyName(node) !== "data") return false;
+  const result = node.object.type === "Identifier" ? stableConstInitializer(source, node.object)?.value : unwrapExpression(node.object);
+  const call = result?.type === "AwaitExpression" ? unwrapExpression(result.argument) : result;
+  return call?.type === "CallExpression" && call.callee.type === "MemberExpression" &&
+    ["safeParse", "safeParseAsync", "spa"].includes(getPropertyName(call.callee) ?? "");
 }
 
 /** Is `node` inside `ancestor`'s subtree? */
@@ -436,7 +449,7 @@ export default defineRule({
           logsOrReportsError(node.body, caughtName) ||
           tryReturnsSafeParse(node) ||
           isIntentionalStackCapture(node, caughtName) ||
-          isSentinelContract(node, sentinel.kind)
+          isSentinelContract(node, sentinel.kind, context.sourceCode)
         ) {
           return;
         }

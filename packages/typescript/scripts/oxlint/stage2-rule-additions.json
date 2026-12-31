@@ -952,6 +952,9 @@
     "@sarj/no-erased-zod-literal-union": {
       "level": "error"
     },
+    "@sarj/no-duplicate-module-function": {
+      "level": "warn"
+    },
     "@sarj/no-duplicate-type-declaration": {
       "level": "error"
     },
@@ -1030,7 +1033,7 @@
       "level": "error"
     },
     "@sarj/no-unguarded-async-transition": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-redundant-mock-clear-hook": {
       "level": "error"

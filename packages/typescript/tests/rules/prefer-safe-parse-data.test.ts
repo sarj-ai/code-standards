@@ -36,7 +36,7 @@ ruleTester().run("prefer-safe-parse-data", rule, {
     silent("z.preprocess(trim, z.string())", "null"),
     silent("z.string().transform((text) => { return []; })", "null"),
     silent("z.string().transform(toRow)", "null"),
-    ...["and(other)", "apply(wrap)", "catch(fallback)", "clone(def)", "default(fallback)", "or(other)", "overwrite(trim)", "prefault(fallback)", "removeDefault()", "unwrap()"]
+    ...["and(other)", "apply(wrap)", "catch(fallback)", "clone(def)", "default(fallback)", "or(other)", "overwrite(trim)", "prefault(fallback)", "removeDefault()", "innerType()", "sourceType()", "unwrap()"]
       .map((method) => silent(`z.string().${method}`, "null")),
     silent("z.union([z.string(), z.undefined()])", "null"),
     silent("z.union([z.string(), ...others])", "null"),
@@ -136,6 +136,18 @@ ruleTester().run("prefer-safe-parse-data", rule, {
       read("z.string()", "if (p.success) { return p.data; } else { return undefined; }"),
       inlined("z.string()", "return S.safeParse(v).data;"),
     ),
+    {
+      name: "reports a choice of objects without a fix",
+      code: "import { z } from 'zod'; const S = z.unknown().transform(() => []); export function read(v, flag) { const p = S.safeParse(v); return p.success ? p.data : flag ? { mode: 'idle' } : { mode: 'busy' }; }",
+      errors: [{ messageId: "useFallback" }],
+      output: null,
+    },
+    {
+      name: "reports a filled set without a fix",
+      code: "import { z } from 'zod'; const S = z.unknown().transform(() => []); export function read(v, flag) { const p = S.safeParse(v); return p.success ? p.data : new Set(['z']); }",
+      errors: [{ messageId: "useFallback" }],
+      output: null,
+    },
     {
       name: "reports an awaited parse without a fix",
       code: "import { z } from 'zod'; const S = z.string(); export async function read(v) { const p = await S.safeParseAsync(v); return p.success ? p.data : ''; }",

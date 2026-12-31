@@ -7,6 +7,18 @@ const RULE_TESTER = ruleTester();
 RULE_TESTER.run("no-sentinel-return-on-catch", rule, {
   valid: [
     {
+      name: "accepts undefined beside the data of a safe parse",
+      code: "async function read(url) { try { const reply = await fetch(url); return Reply.safeParse(await reply.json()).data; } catch { return undefined; } }",
+    },
+    {
+      name: "accepts undefined beside the data of a stored safe parse",
+      code: "async function read(url) { try { const reply = await fetch(url); const parsed = Reply.safeParse(await reply.json()); report(parsed.error); return parsed.data; } catch { return undefined; } }",
+    },
+    {
+      name: "accepts undefined beside the data of an awaited safe parse",
+      code: "async function read(url) { try { const reply = await fetch(url); return (await Reply.safeParseAsync(await reply.json())).data; } catch { return undefined; } }",
+    },
+    {
       name: "recognizes a static computed logger before returning a fallback",
       code: "function load() { try { return read(); } catch (error) { console['error'](error); return null; } }",
     },
@@ -398,6 +410,16 @@ RULE_TESTER.run("no-sentinel-return-on-catch", rule, {
     },
   ],
   invalid: [
+    {
+      name: "does not read the data of another call as undefined",
+      code: "async function read(url) { try { const reply = await fetch(url); return load(await reply.json()).data; } catch { return undefined; } }",
+      errors: [{ messageId: "noSentinelReturn" }],
+    },
+    {
+      name: "does not read another field of a safe parse as undefined",
+      code: "async function read(url) { try { const reply = await fetch(url); return Reply.safeParse(await reply.json()).success; } catch { return undefined; } }",
+      errors: [{ messageId: "noSentinelReturn" }],
+    },
     {
       name: "does not infer reporting from an unresolved computed method",
       code: "function load(method) { try { return read(); } catch (error) { console[method](error); return null; } }",

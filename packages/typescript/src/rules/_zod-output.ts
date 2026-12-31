@@ -31,7 +31,8 @@ const PRESENT_FACTORIES: ReadonlySet<string> = new Set([
 ]);
 /** Methods after which the output is not the receiver's and cannot be read off the call. */
 const OPAQUE_METHODS: ReadonlySet<string> = new Set([
-  "and", "apply", "catch", "clone", "default", "or", "overwrite", "prefault", "removeDefault", "unwrap",
+  "and", "apply", "catch", "clone", "default", "innerType", "or", "overwrite", "prefault", "removeDefault",
+  "sourceType", "unwrap",
 ]);
 
 /** What a schema's output can be, or null when nothing shows that the expression is a Zod schema. */
