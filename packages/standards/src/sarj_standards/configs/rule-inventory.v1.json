@@ -242,6 +242,7 @@
 {"code":"SARJ815","family":"python","id":"no-length-assert-before-unpacking","source":"packages/python/src/sarj_python_lint/rules/no_length_assert_before_unpacking.py","test":"packages/python/tests/rules/test_no_length_assert_before_unpacking.py"},
 {"code":"SARJ770","family":"python","id":"no-literal-flag-argument","source":"packages/python/src/sarj_python_lint/rules/no_literal_flag_argument.py","test":"packages/python/tests/rules/test_no_literal_flag_argument.py"},
 {"code":"SARJ729","family":"python","id":"no-logical-or-fallback","source":"packages/python/src/sarj_python_lint/rules/no_logical_or_fallback.py","test":"packages/python/tests/rules/test_no_logical_or_fallback.py"},
+{"code":"SARJ847","family":"python","id":"no-loguru-diagnose-default","source":"packages/python/src/sarj_python_lint/rules/no_loguru_diagnose_default.py","test":"packages/python/tests/rules/test_no_loguru_diagnose_default.py"},
 {"code":"SARJ508","family":"python","id":"no-loguru-exc-info","source":"packages/python/src/sarj_python_lint/rules/no_loguru_exc_info.py","test":"packages/python/tests/rules/test_no_loguru_exc_info.py"},
 {"code":"SARJ509","family":"python","id":"no-loguru-printf-format","source":"packages/python/src/sarj_python_lint/rules/no_loguru_printf_format.py","test":"packages/python/tests/rules/test_no_loguru_printf_format.py"},
 {"code":"SARJ570","family":"python","id":"no-magic-arithmetic","source":"packages/python/src/sarj_python_lint/rules/no_magic_arithmetic.py","test":"packages/python/tests/rules/test_no_magic_arithmetic.py"},

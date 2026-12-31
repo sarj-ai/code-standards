@@ -30621,6 +30621,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-loguru-diagnose-default": {
+      "sourceSha256": "16b17cd447a2f100f151fa4d1545cf2cfb7257a4d34cac5fc4043942861c50b4",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/logs.py",
+              "source": "import sys\nfrom loguru import logger\n\nlogger.add(sys.stderr, level=\"INFO\")\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/logs.py",
+              "source": "import sys\nfrom loguru import logger\n\nlogger.add(sys.stderr, level=\"INFO\", diagnose=False)\n"
+            }
+          ],
+          "focusPath": "app/logs.py",
+          "id": "default-diagnose",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The stream shows variable values"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/logs.py",
+              "source": "import sys\nfrom loguru import logger\n\nlogger.add(sys.stderr, diagnose=False)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logs.py",
+          "id": "diagnose-off",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The sink leaves the values out"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-loguru-exc-info": {
       "sourceSha256": "bfd71199addf896b5830cb60a3015c0151465c728d0697b323c53f00a245d54b",
       "examples": [

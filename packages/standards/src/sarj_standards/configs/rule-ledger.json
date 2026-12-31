@@ -178,6 +178,7 @@
       "no-length-assert-before-unpacking",
       "no-literal-flag-argument",
       "no-logical-or-fallback",
+      "no-loguru-diagnose-default",
       "no-loguru-exc-info",
       "no-loguru-printf-format",
       "no-magic-arithmetic",
@@ -1418,7 +1419,8 @@
       "SARJ843",
       "SARJ844",
       "SARJ845",
-      "SARJ846"
+      "SARJ846",
+      "SARJ847"
     ],
     "sql": [
       "SARJ101",

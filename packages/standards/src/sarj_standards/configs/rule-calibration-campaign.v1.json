@@ -1932,6 +1932,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-loguru-diagnose-default",
+      "family": "python",
+      "ruleId": "no-loguru-diagnose-default",
+      "state": "pending",
+      "evidence": "On 7,224 Python files of three consumers the rule reports seven sinks in five files. All seven were read and all print exceptions with variable values. The other production sinks in them set diagnose or hand the record to a function, and none of those is reported. Three more live cases were fixed by hand before the rule existed.",
+      "outcome": "Ship SARJ847 at WARNING with a safe fix that adds diagnose=False. Report only a standard stream, a file path or serialize=True. Stay silent on formats that may be functions, unpacked options and sinks held in variables."
+    },
+    {
       "task": "rule-audit/python/no-loguru-exc-info",
       "family": "python",
       "ruleId": "no-loguru-exc-info",
