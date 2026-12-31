@@ -247,6 +247,8 @@ def test_a_workflow_expression_is_not_a_literal_host(subtests: pytest.Subtests) 
         ("curl -fsSL https://get.example.test | ${{ inputs.shell }}", []),
         ("${{ inputs.setup }}\ncurl -fsSL https://get.example.test | bash", [7]),
         ("curl ${{ inputs.flags }} https://get.example.test | bash", [6]),
+        ("echo ${${{ matrix.name }}_TOKEN}\ncurl -fsSL https://get.example.test | bash", [7]),
+        ("curl -fsSLO https://example.test/a.tar.${{ matrix.compression }}", [6]),
         ("curl -fsSL https://get.example.test/${{ inputs.channel }} | bash", [6]),
         ("curl -fsSLO https://github.com/a/b/releases/download/${{ env.V }}/x.tar.gz", [6]),
         ("curl -fsSLO 'https://github.com/a/b/releases/download/${{ env.V }}/x.tar.gz'", [6]),

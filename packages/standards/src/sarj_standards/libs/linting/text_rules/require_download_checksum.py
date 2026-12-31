@@ -58,6 +58,7 @@ _PROGRAM_URL: Final[re.Pattern[str]] = re.compile(
 _REMOTE_HOST: Final = r"https?://(?!localhost|127\.|\[)[\w.-]+(?::\d+)?"
 _REMOTE_URL: Final[re.Pattern[str]] = re.compile(_REMOTE_HOST + r"(?:[/?#]|\Z)")
 _REMOTE_PATH: Final[re.Pattern[str]] = re.compile(_REMOTE_HOST + "/")
+_EXPRESSION_HOST: Final[re.Pattern[str]] = re.compile(rf"(https?://)[\w.-]*{WORKFLOW_EXPRESSION_RE.pattern}")
 _URL_SETTING: Final[re.Pattern[str]] = re.compile(
     r"curl (?:-[0-9fgiksSLv]*[Aex]|--(?:doh-url|preproxy|proxy(?:1\.0)?|referer|user-agent))"
     r"|wget (?:-[cNqvx]*U|--(?:referer|user-agent))"
@@ -174,7 +175,8 @@ def _lines(path: Path, source: str) -> Iterator[_Download]:
         command = (block.runtime_shell or block.interpreter).split(maxsplit=1)
         if not block.argv and command and PurePosixPath(command[0]).name in {*_SHELLS, "shell"}:
             first = block.source_line or block.line
-            yield from _shifted(_script_lines(WORKFLOW_EXPRESSION_RE.sub("${expression}", block.source)), first)
+            script = WORKFLOW_EXPRESSION_RE.sub("expression", _EXPRESSION_HOST.sub(r"\1${expression}", block.source))
+            yield from _shifted(_script_lines(script), first)
 
 
 def _script_lines(source: str) -> Iterator[_Download]:
