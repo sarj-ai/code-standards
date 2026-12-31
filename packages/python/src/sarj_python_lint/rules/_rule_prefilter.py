@@ -346,6 +346,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-unused-private-default": RulePrefilter(None, ((False, ("def _",)), (False, ("=",)))),
         "no-unused-underscored-keyword-parameter": RulePrefilter(None, ((False, ("_",)),)),
         "no-unused-value-marker": RulePrefilter(None, ((False, ("_",)), (False, ("=",)))),
+        "no-upsert-conflict-key-assignment": RulePrefilter("prod", ((True, ("conflict",)),)),
         "no-vague-suppression-description": RulePrefilter(
             None, ((False, ("#",)), (True, ("noqa", "pyright", "ruff", "type:")))
         ),

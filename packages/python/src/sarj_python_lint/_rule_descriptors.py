@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-upsert-conflict-key-assignment"),
+        module="sarj_python_lint.rules.no_upsert_conflict_key_assignment",
+        class_name="NoUpsertConflictKeyAssignment",
+        code="SARJ846",
+        description="Leave the conflict key out of the SET list of ON CONFLICT DO UPDATE.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-copied-record-expression"),
         module="sarj_python_lint.rules.no_copied_record_expression",
         class_name="NoCopiedRecordExpression",
