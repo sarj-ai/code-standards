@@ -20,6 +20,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import parent_map, statement_blocks, walk as walk_ast
 from sarj_python_lint.rules._ast_names import assigned_names, enclosing_scope, parameters_with_defaults, self_field
 from sarj_python_lint.rules._fastapi import HTTP_METHODS, route_path
+from sarj_python_lint.rules._guard_factories import hand_written_guards
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -151,6 +152,34 @@ _SCOPE_ROUTES: Final = (
     "    {check}\n    return account\n\n\n"
     "@router.delete('')\ndef close(account: str, scope: Annotated[Scope, Security(Scope)]) -> None:\n    {check}\n"
 )
+_STAFF_BASE: Final[Mapping[str, str]] = {
+    "app/__init__.py": '"""Application."""\n',
+    "app/access.py": (
+        "from collections.abc import Callable\n\nfrom fastapi import HTTPException, Request\n\n\n"
+        "class Staff: ...\n\n\nclass Customer: ...\n\n\n"
+        "def caller_of(request: Request) -> Staff | Customer: ...\n\n\n"
+        "def require_staff(*, detail: str) -> Callable[[Request], Staff]:\n"
+        "    def dependency(request: Request) -> Staff:\n        caller = caller_of(request)\n"
+        "        if not isinstance(caller, Staff):\n            raise HTTPException(403, detail)\n"
+        "        return caller\n\n    return dependency\n"
+    ),
+    "app/routers/__init__.py": '"""Routers."""\n',
+}
+_STAFF_ROUTE_WRITTEN_OUT: Final = (
+    "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends, HTTPException\n\n"
+    "from app.access import Customer, Staff, caller_of\n\n\nrouter = APIRouter()\n\n\n"
+    "@router.post('/refunds')\n"
+    "def refund(caller: Annotated[Staff | Customer, Depends(caller_of)]) -> None:\n"
+    "    if not isinstance(caller, Staff):\n        raise HTTPException(403, 'Only staff can refund')\n"
+    "    pay_back(caller)\n"
+)
+_STAFF_ROUTE: Final = (
+    "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends\n\n"
+    "from app.access import Staff, require_staff\n\n\nrouter = APIRouter()\n"
+    "refunding_staff = require_staff(detail='Only staff can refund')\n\n\n"
+    "@router.post('/refunds')\ndef refund(caller: Annotated[Staff, Depends(refunding_staff)]) -> None:\n"
+    "    pay_back(caller)\n"
+)
 
 
 class _Guard(NamedTuple):
@@ -186,6 +215,11 @@ class _Refusal(NamedTuple):
     in_route: bool = True
 
 
+class _WrittenOut(NamedTuple):
+    lines: Sequence[int]
+    finding: Diagnostic
+
+
 class _Copied[T](NamedTuple):
     item: T
     copies: Sequence[T]
@@ -209,10 +243,12 @@ class NoCopiedRouteGuard(ProjectRule):
         rationale=(
             "Each new router that brings its own copy of an access check adds a place to change when the check does. "
             "A copy that is missed lets requests through that the other routers refuse, and nothing fails. The same holds "
-            "for routes of one router that each read the record and check who may see it."
+            "for routes of one router that each read the record and check who may see it. A check that is written out "
+            "although a function already builds it as a dependency is the same copy."
         ),
         remediation=(
-            "Write one function that takes what differs, such as the flag and the error, and returns the dependency. "
+            "When the finding names a function that builds the check, use what it returns as the dependency. Otherwise "
+            "write one function that takes what differs, such as the flag and the error, and returns the dependency. "
             "Pass its result to Depends in each router and delete the copies. For a lookup that routes call "
             "themselves, write one function that takes the store and the errors, and call it from each router. Within "
             "one router, a private method that returns the record is enough."
@@ -258,6 +294,14 @@ class NoCopiedRouteGuard(ProjectRule):
                 "two other functions of linked modules that use APIRouter, Depends or Security. The condition must use a "
                 "parameter and the error an imported name. Apart from those, only built-ins are allowed, and parameters "
                 "must have the same name and type. Functions that are not routes count as copies but are not reported."
+            ),
+            (
+                "One copy is enough when a public function builds the same check: it takes the error detail as its only "
+                "required parameter, of type str, and returns a function of the request that reads one value with one "
+                "function, raises HTTPException on a condition and returns nothing or that value. A function that starts "
+                "with the same read, condition and status is reported, also when a route parameter gets the value from "
+                "Depends. Its detail must be a string, or a name or attribute from module level. A check that comes later "
+                "in the function, raises through a helper or sends another status or headers is not reported."
             ),
         ),
         examples={
@@ -336,6 +380,24 @@ class NoCopiedRouteGuard(ProjectRule):
                 focus_path=_FOCUS,
                 expected_count=0,
             ),
+            "written-out-dependency": RuleExample(
+                title="The route writes out the check that a shared function builds",
+                outcome=ExampleOutcome.MATCH,
+                files={**_STAFF_BASE, _FOCUS: _STAFF_ROUTE_WRITTEN_OUT},
+                focus_path=_FOCUS,
+                expected_count=1,
+                public=True,
+                scenario="existing-dependency",
+            ),
+            "used-dependency": RuleExample(
+                title="The route uses the dependency that the shared function builds",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={**_STAFF_BASE, _FOCUS: _STAFF_ROUTE},
+                focus_path=_FOCUS,
+                expected_count=0,
+                public=True,
+                scenario="existing-dependency",
+            ),
             "shared-flag-check": RuleExample(
                 title="One function makes the check for each router",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -352,11 +414,43 @@ class NoCopiedRouteGuard(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.generated or _for_tests(context.path):
             return []
-        return [
+        written_out = list(self._written_out(context))
+        lines = {line for item in written_out for line in item.lines}
+        copies = [
             *self._copied_reads(context),
             *self._copied_functions(context),
             *self._copied_refusals(context),
         ]
+        return [*(item.finding for item in written_out), *(finding for finding in copies if finding.line not in lines)]
+
+    def _written_out(self, context: PythonFileContext) -> Iterator[_WrittenOut]:
+        project = self.project_indexes
+        if (
+            project is None
+            or context.tree is None
+            or _MARKER.search(context.source) is None
+            or (unit := project.unit(context.path)) is None
+        ):
+            return
+        for guard in hand_written_guards(project, unit, context.tree):
+            line = guard.statement.lineno
+            factory = next(
+                (item for item in guard.factories if _linked(context, project, unit.path, item.unit.path)), None
+            )
+            if factory is None or context.suppressions.is_suppressed(line, self.code):
+                continue
+            yield _WrittenOut(
+                (guard.function.lineno, line),
+                Diagnostic(
+                    context.path,
+                    line,
+                    guard.statement.col_offset + 1,
+                    self.code,
+                    f"`{guard.function.name}` writes out the check that `{factory.name}({factory.error}=...)` in "
+                    f"`{factory.unit.module}` makes; use what that returns as the dependency.",
+                    severity=Severity.WARNING,
+                ),
+            )
 
     def _copied_reads(self, context: PythonFileContext) -> Iterator[Diagnostic]:
         for first, second, *copies in _same_reads(context):

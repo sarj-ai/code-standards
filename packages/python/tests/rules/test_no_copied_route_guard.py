@@ -701,3 +701,142 @@ def test_ignores_refused_callers_in_unlinked_packages(tmp_path: Path) -> None:
     }
 
     assert _findings(tmp_path, modules) == []
+
+
+_ACCESS = (
+    "from http import HTTPStatus\n\nfrom fastapi import HTTPException, Request\n\nfrom app.users import Staff, user_from\n\n\n"
+    "def require_staff(*, detail: str):\n    def dependency(request: Request):\n"
+    "        caller = user_from(request)\n        if not isinstance(caller, Staff):\n"
+    "            raise HTTPException(HTTPStatus.FORBIDDEN, detail)\n        return caller\n\n    return dependency\n"
+)
+_ACCESS_WITH_HELPER = _ACCESS.replace("raise HTTPException(HTTPStatus.FORBIDDEN, detail)", "raise _refused(detail)") + (
+    "\n\ndef _refused(detail: str):\n    return HTTPException(status_code=403, detail=detail)\n"
+)
+_WRITTEN_OUT = "if not isinstance(user_from(request), Staff):\n        raise HTTPException(403, 'Staff only')"
+_INJECTED = _WRITTEN_OUT.replace("user_from(request)", "caller")
+
+
+def _route(body: str = _WRITTEN_OUT, *, parameters: str = "request: Request", head: str = "") -> str:
+    return (
+        f"{_IMPORTS}from app import users\n\n{head}router = APIRouter()\n\n\n"
+        f"@router.get('/refunds')\ndef refunds({parameters}) -> None:\n    {body}\n    current_tenant()\n"
+    )
+
+
+@pytest.mark.parametrize("access", [_ACCESS, _ACCESS_WITH_HELPER])
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_route(), id="read-in-the-condition"),
+        pytest.param(
+            _route("user = user_from(request)\n    " + _INJECTED.replace("caller", "user")),
+            id="read-before-the-condition",
+        ),
+        pytest.param(_route(_WRITTEN_OUT.replace("request", "http"), parameters="http: Request"), id="other-name"),
+        pytest.param(_route(_INJECTED, parameters="caller: Annotated[Staff, Security(user_from)]"), id="annotated"),
+        pytest.param(_route(_INJECTED, parameters="caller: Staff = Depends(user_from)"), id="default"),
+        pytest.param(
+            _route(_WRITTEN_OUT.replace("Staff)", "users.Staff)").replace("user_from", "users.user_from")),
+            id="names-read-from-the-module",
+        ),
+        pytest.param(
+            _route(
+                _WRITTEN_OUT.replace("403, 'Staff only'", "detail=REFUSED, status_code=status.HTTP_403_FORBIDDEN"),
+                head="from fastapi import status\n\nREFUSED = 'Staff only'\n",
+            ),
+            id="named-status-and-error",
+        ),
+        pytest.param(_function(), id="own-dependency"),
+        pytest.param(
+            _function(f"{_STAFF_CHECK}\n    if not current_tenant():\n        raise LookupError"), id="first-check"
+        ),
+    ],
+)
+def test_reports_a_check_that_a_function_already_builds(tmp_path: Path, access: str, source: str) -> None:
+    assert _findings(tmp_path, {"app/access.py": access, "app/routers/refunds.py": source}) == [
+        "app/routers/refunds.py"
+    ]
+
+
+def test_names_the_function_that_builds_the_check_instead_of_a_copy(tmp_path: Path) -> None:
+    routers = {"app/routers/invoices.py": _function(), "app/routers/refunds.py": _function()}
+
+    assert _findings(tmp_path, {"app/access.py": _ACCESS, **routers}) == list(routers)
+    found = analyze([NoCopiedRouteGuard.id], sorted(tmp_path.rglob("*.py")))
+    assert {(item.line, item.message) for item in found} == {
+        (
+            _function().splitlines().index("    if not isinstance(user_from(request), Staff):") + 1,
+            (
+                "`staff_only` writes out the check that `require_staff(detail=...)` in `app.access` makes; "
+                "use what that returns as the dependency."
+            ),
+        )
+    }
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_route(_WRITTEN_OUT.replace("not ", "")), id="other-condition"),
+        pytest.param(_route(_WRITTEN_OUT.replace("Staff)", "Limit)")), id="other-class"),
+        pytest.param(_route(_WRITTEN_OUT.replace("403", "404")), id="other-status"),
+        pytest.param(_route(_WRITTEN_OUT.replace("'Staff only'", "'Staff only', {'X': '1'}")), id="headers"),
+        pytest.param(_route(_WRITTEN_OUT.replace("'Staff only'", "{'code': 'staff'}")), id="structured-error"),
+        pytest.param(_route(_WRITTEN_OUT.replace("'Staff only'", "f'Not {request.url}'")), id="error-from-the-request"),
+        pytest.param(_route(_WRITTEN_OUT.replace("HTTPException(403, 'Staff only')", "LookupError")), id="other-error"),
+        pytest.param(_route(f"current_tenant()\n    {_WRITTEN_OUT}"), id="later-in-the-function"),
+        pytest.param(
+            _route(
+                "request = user_from(request)\n    " + _INJECTED.replace("caller", "request"),
+                parameters="request: Staff",
+            ),
+            id="value-replaced-by-itself",
+        ),
+        pytest.param(_route(_WRITTEN_OUT.replace("Staff)", "Staff) and request.url")), id="reads-the-request-too"),
+        pytest.param(_route(f"{_WRITTEN_OUT}\n    else:\n        current_tenant()"), id="else-branch"),
+        pytest.param(_route(parameters="request: Staff"), id="not-the-request"),
+        pytest.param(_route(_WRITTEN_OUT.replace("(request)", "(request, 1)")), id="other-arguments"),
+        pytest.param(
+            _route(_INJECTED, parameters="caller: Annotated[Staff, Security(user_from, scopes=['a'])]"), id="scopes"
+        ),
+        pytest.param(
+            _route(_INJECTED, parameters="caller: Annotated[Staff, Depends(current_tenant)]"), id="other-value"
+        ),
+        pytest.param(_route(_INJECTED, parameters="caller: Staff"), id="value-from-the-request-body"),
+        pytest.param(_route(head="def user_from(request): ...\n\n\n"), id="own-function-with-an-imported-name"),
+        pytest.param(_route().replace("APIRouter()", "current_tenant()"), id="not-a-router-module"),
+        pytest.param(_route(_WRITTEN_OUT.replace(":", ":  # sarj-noqa: SARJ836 -- other product", 1)), id="suppressed"),
+    ],
+)
+def test_ignores_a_check_that_the_function_does_not_build(tmp_path: Path, source: str) -> None:
+    assert _findings(tmp_path, {"app/access.py": _ACCESS, "app/routers/refunds.py": source}) == []
+
+
+@pytest.mark.parametrize(
+    "access",
+    [
+        pytest.param(_ACCESS.replace("require_staff", "_require_staff"), id="private"),
+        pytest.param(_ACCESS.replace("def require", "@cached\ndef require"), id="decorated"),
+        pytest.param(_ACCESS.replace("*, detail: str", "*, detail: str, role: str"), id="another-required-value"),
+        pytest.param(_ACCESS.replace("detail: str", "detail: Staff"), id="error-of-another-type"),
+        pytest.param(_ACCESS.replace(", detail)", ", 'Staff only')"), id="fixed-error"),
+        pytest.param(
+            _ACCESS.replace("        return caller\n", "        return caller.name\n"), id="returns-something-else"
+        ),
+        pytest.param(
+            _ACCESS.replace("        return caller\n", "        if caller.gone:\n            raise LookupError\n"),
+            id="second-check",
+        ),
+        pytest.param(_ACCESS.replace("(request: Request)", "(request: Request, page: int)"), id="another-parameter"),
+        pytest.param("from app.routers.refunds import refunds\n" + _ACCESS, id="imports-the-router"),
+    ],
+)
+def test_ignores_a_function_that_cannot_replace_the_check(tmp_path: Path, access: str) -> None:
+    assert _findings(tmp_path, {"app/access.py": access, "app/routers/refunds.py": _route()}) == []
+
+
+def test_ignores_a_function_in_the_same_module_or_in_test_support(tmp_path: Path) -> None:
+    together = _route(head="from http import HTTPStatus\n\n") + _ACCESS.partition("\n\n\n")[2]
+    modules = {"app/routers/refunds.py": together, "tests/access.py": _ACCESS, "app/routers/orders.py": _route()}
+
+    assert _findings(tmp_path, modules) == ["app/routers/orders.py"]
