@@ -7,7 +7,7 @@
  */
 
 import { defineRule, type Node, type TsVariable } from "../types.js";
-import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { importsReactValue } from "../utils/react-prop-bindings.js";
@@ -30,10 +30,6 @@ function evaluatedBy(node: Node, argument: Node): boolean {
     if (current === argument) return true;
   }
   return false;
-}
-
-function isFunction(node: Node): boolean {
-  return node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression" || node.type === "FunctionDeclaration";
 }
 
 export default defineRule({

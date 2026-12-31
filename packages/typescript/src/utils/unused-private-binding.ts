@@ -89,3 +89,17 @@ export function privatePredicateBooleanFix(
   if (before.length !== after.length || before.some((ending, index) => ending !== after[index])) return null;
   return (fixer) => fixer.replaceText(annotation, text);
 }
+
+export function hasWithStatement(sourceCode: Readonly<SourceCode>): boolean {
+  if (!sourceCode.text.includes("with")) return false;
+  const pending: Node[] = [sourceCode.ast];
+  const seen = new WeakSet<Node>();
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (current === undefined || seen.has(current)) continue;
+    seen.add(current);
+    if (current.type === "WithStatement") return true;
+    forEachOwnAstChild(current, (child) => { pending.push(child); }, (key) => key !== "tokens" && key !== "comments");
+  }
+  return false;
+}

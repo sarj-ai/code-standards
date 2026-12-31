@@ -7,14 +7,14 @@
  * one in another production module, unless it is the one exported declaration among the copies.
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { defineRule, type ESTree } from "../types.js";
 import { forEachOwnAstChild } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { parseModuleSource } from "./_shadcn-project.js";
+import { parseModuleSource, readSmallFile } from "./_shadcn-project.js";
 
 const NAME = "no-duplicate-type-declaration";
 const SOURCE_FILE = /\.[cm]?tsx?$/u;
@@ -29,7 +29,6 @@ const HAS_ZOD_SHAPE = /\bz(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\r\n]*(?![^\r\n
 const COMMENT_RE = /\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*/gu;
 const IDENTIFIER_TOKEN = /[A-Za-z_$][\w$]*/gu;
 const ZOD_SHAPES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject", "discriminatedUnion", "union", "enum", "tuple"]);
-const MAX_FILE_BYTES = 1_048_576;
 const MIN_MEMBERS = 2;
 const LAZY_QUERY_LIMIT = 48;
 
@@ -331,14 +330,6 @@ function matchingDeclarationsInFile(own: Declaration, tokens: BodyTokens, path: 
   const text = index.textByPath.get(path) ?? readSmallFile(path);
   if (text === null || !mayContainBody(text, tokens)) return [];
   return parsedDeclarations(index, path, text).filter((other) => other.key === own.key);
-}
-
-function readSmallFile(path: string): string | null {
-  try {
-    return statSync(path).size > MAX_FILE_BYTES ? null : readFileSync(path, "utf8");
-  } catch {
-    return null;
-  }
 }
 
 function parsedDeclarations(index: DeclarationIndex, path: string, knownText: string): readonly Declaration[] {

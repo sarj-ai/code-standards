@@ -11,7 +11,7 @@
  */
 
 import { defineRule, type Context, type ESTree, type Node, type SourceCode } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { rootIdentifier, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { staticString } from "../utils/static-string.js";
@@ -80,15 +80,6 @@ function frameworkName(identifier: ESTree.IdentifierReference, kind: "test" | "a
 function isAssertionCall(node: ESTree.CallExpression): boolean {
   const root = rootIdentifier(node.callee);
   return root !== null && frameworkName(root, "assertion", ASSERTION_NAMES) !== null;
-}
-
-function rootIdentifier(callee: Node): ESTree.IdentifierReference | null {
-  callee = unwrapExpression(callee);
-  if (callee.type === "Identifier") return callee as ESTree.IdentifierReference;
-  if (callee.type === "MemberExpression") return rootIdentifier(callee.object);
-  if (callee.type === "CallExpression") return rootIdentifier(callee.callee);
-  if (callee.type === "TaggedTemplateExpression") return rootIdentifier(callee.tag);
-  return null;
 }
 
 function isAssertionStatement(statement: Node): boolean {

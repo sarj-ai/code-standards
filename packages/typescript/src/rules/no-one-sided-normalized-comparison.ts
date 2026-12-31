@@ -9,6 +9,7 @@
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { calleeName } from "../utils/logging.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, staticValue } from "../utils/static-string.js";
 
@@ -26,12 +27,6 @@ function compile(pattern: string | undefined): RegExp {
   } catch {
     return new RegExp(DEFAULT_NORMALIZERS, "iu");
   }
-}
-
-function calleeName(call: ESTree.CallExpression): string | null {
-  const callee = unwrapExpression(call.callee);
-  if (callee.type === "Identifier") return callee.name;
-  return callee.type === "MemberExpression" ? getPropertyName(callee) : null;
 }
 
 function isConstantOperand(node: Node): boolean {
@@ -81,7 +76,7 @@ export default defineRule({
         if (EQUALITY.has(node.operator)) compare(node, node.left, node.right);
       },
       CallExpression(node: ESTree.CallExpression) {
-        const name = calleeName(node);
+        const name = calleeName(node.callee);
         const [left, right] = node.arguments;
         const spread = left?.type === "SpreadElement" || right?.type === "SpreadElement";
         if (name === null || !EQUALITY_HELPER.test(name) || left === undefined || right === undefined || spread) return;
@@ -99,7 +94,7 @@ export default defineRule({
       if (call === null || (normalizedLeft === null) === (normalizedRight === null)) return;
       const other = normalizedLeft === null ? left : right;
       if (normalizerIn(other) !== null || isFixedValue(other) || markedNormalized(other) || comparesAgainstOwnInput(call, other)) return;
-      context.report({ node: report, messageId: "oneSidedNormalization", data: { normalizer: calleeName(call) ?? "" } });
+      context.report({ node: report, messageId: "oneSidedNormalization", data: { normalizer: calleeName(call.callee) ?? "" } });
     }
 
     /** The normalizer call that is this operand itself, or the call its const binding was initialised from. */
@@ -109,7 +104,7 @@ export default defineRule({
       if (node.type === "AwaitExpression") node = unwrapExpression(node.argument);
       if (node.type === "ChainExpression") node = unwrapExpression(node.expression);
       if (node.type === "CallExpression") {
-        const name = calleeName(node);
+        const name = calleeName(node.callee);
         return name !== null && normalizers.test(name) ? node : null;
       }
       if (node.type !== "Identifier") return null;
@@ -141,7 +136,7 @@ export default defineRule({
       if (depth > MAX_DEPTH) return null;
       const node = unwrapExpression(input);
       if (node.type === "CallExpression") {
-        const name = calleeName(node);
+        const name = calleeName(node.callee);
         if (name !== null && normalizers.test(name)) return node;
       }
       if (node.type === "Identifier") return normalizerBehind(node, depth);

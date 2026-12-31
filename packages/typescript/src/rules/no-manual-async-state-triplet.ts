@@ -5,6 +5,7 @@
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { calleeName } from "../utils/logging.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 
@@ -130,7 +131,7 @@ function recordStatement(statement: ESTree.Statement, candidate: TripletCandidat
 function recordHelperDeclarator(declarator: ESTree.VariableDeclarator, helpers: Map<string, Node>): void {
   if (declarator.id.type !== "Identifier" || declarator.init === null) return;
   let init = unwrapExpression(declarator.init);
-  if (init.type === "CallExpression" && callName(init) === "useCallback") {
+  if (init.type === "CallExpression" && calleeName(init.callee) === "useCallback") {
     const firstArg = init.arguments[0];
     if (firstArg === undefined || firstArg.type === "SpreadElement") return;
     init = unwrapExpression(firstArg);
@@ -143,7 +144,7 @@ function recordHelperDeclarator(declarator: ESTree.VariableDeclarator, helpers: 
 function extractStateSlot(declarator: ESTree.VariableDeclarator): StateSlot | null {
   if (declarator.init === null || declarator.id.type !== "ArrayPattern" || declarator.id.elements.length < 2) return null;
   const init = unwrapExpression(declarator.init);
-  if (init.type !== "CallExpression" || callName(init) !== "useState") return null;
+  if (init.type !== "CallExpression" || calleeName(init.callee) !== "useState") return null;
   const stateId = declarator.id.elements[0];
   const setterId = declarator.id.elements[1];
   if (stateId?.type !== "Identifier" || setterId?.type !== "Identifier") return null;
@@ -181,15 +182,8 @@ function hasIntersection(left: ReadonlySet<string>, right: ReadonlySet<string>):
 }
 
 function isEffectCall(call: ESTree.CallExpression): boolean {
-  const name = callName(call);
+  const name = calleeName(call.callee);
   return name !== null && EFFECT_HOOK_NAMES.has(name);
-}
-
-function callName(call: ESTree.CallExpression): string | null {
-  const callee = unwrapExpression(call.callee);
-  if (callee.type === "Identifier") return callee.name;
-  if (callee.type === "MemberExpression") return getPropertyName(callee);
-  return null;
 }
 
 export default defineRule({
