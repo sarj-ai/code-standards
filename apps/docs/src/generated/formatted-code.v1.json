@@ -4100,6 +4100,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-config-checksum": {
+      "sourceSha256": "9d39e0e166163a27a4c116398e5561be674d6263b101e620ae02934d558d3e22",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_config_map_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  data = { \"proxy.conf\" = file(\"proxy.conf\") }\n}\n\nresource \"kubernetes_deployment_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  spec {\n    template {\n      metadata {\n        labels = { app = \"proxy\" }\n      }\n      spec {\n        volume {\n          name = \"config\"\n          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "config-edit-keeps-old-pods",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Nothing in the Pod template changes with the ConfigMap"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_config_map_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  data = { \"proxy.conf\" = file(\"proxy.conf\") }\n}\n\nresource \"kubernetes_deployment_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  spec {\n    template {\n      metadata {\n        labels = { app = \"proxy\" }\n        annotations = {\n          \"checksum/proxy\" = sha256(jsonencode(kubernetes_config_map_v1.proxy.data))\n        }\n      }\n      spec {\n        volume {\n          name = \"config\"\n          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "config-edit-restarts-pods",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The Pod template holds a hash of the ConfigMap"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-deletion-protection": {
       "sourceSha256": "3c929bf750327e932008f55feb1d46b5bc61e4f58e00509e8dc9b53269ff9f43",
       "examples": [
