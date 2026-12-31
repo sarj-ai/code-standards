@@ -370,6 +370,7 @@ from sarj_python_lint.rules.no_keyed_accessor_helper import NoKeyedAccessorHelpe
 from sarj_python_lint.rules.no_length_assert_before_unpacking import NoLengthAssertBeforeUnpacking
 from sarj_python_lint.rules.no_literal_flag_argument import NoLiteralFlagArgument
 from sarj_python_lint.rules.no_logical_or_fallback import NoLogicalOrFallback
+from sarj_python_lint.rules.no_loguru_diagnose_default import NoLoguruDiagnoseDefault
 from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_model_dump_json_default import NoModelDumpJsonDefault
 from sarj_python_lint.rules.no_model_dump_revalidate import NoModelDumpRevalidate
@@ -518,6 +519,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoLoguruDiagnoseDefault.id: NoLoguruDiagnoseDefault,
         NoCopiedRecordExpression.id: NoCopiedRecordExpression,
         NoCopiedErrorChecks.id: NoCopiedErrorChecks,
         NoRepeatedCallArguments.id: NoRepeatedCallArguments,
