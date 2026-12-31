@@ -359,6 +359,7 @@ from sarj_python_lint.rules.no_formatted_error_return import NoFormattedErrorRet
 from sarj_python_lint.rules.no_forwarding_service import NoForwardingService
 from sarj_python_lint.rules.no_future_annotations_py314 import NoFutureAnnotationsPy314
 from sarj_python_lint.rules.no_gather_first_exception_reraise import NoGatherFirstExceptionReraise
+from sarj_python_lint.rules.no_guessed_event_loop_turns import NoGuessedEventLoopTurns
 from sarj_python_lint.rules.no_http_exception_in_services import NoHttpExceptionInServices
 from sarj_python_lint.rules.no_imperative_enum_subset_rejection import NoImperativeEnumSubsetRejection
 from sarj_python_lint.rules.no_import_retention_constant import NoImportRetentionConstant
@@ -524,6 +525,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,
         PreferLiteralRecordField.id: PreferLiteralRecordField,
         NoUnreadFailureReason.id: NoUnreadFailureReason,
         PreferWholeOutcomeAssertion.id: PreferWholeOutcomeAssertion,
