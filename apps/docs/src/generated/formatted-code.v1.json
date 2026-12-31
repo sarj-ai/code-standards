@@ -35060,6 +35060,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-skip-for-missing-repository-file": {
+      "sourceSha256": "fcd34a16a6ac0112eb1b8b1e44ffab4e15fdb9a2582ce3bf674f49169004ec75",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_limits.py",
+              "source": "from pathlib import Path\n\nimport pytest\n\nLIMITS = Path(__file__).parents[1] / \"dist\" / \"limits.json\"\n\n\ndef test_documented_limit():\n    if not LIMITS.exists():\n        pytest.skip(\"limits.json is missing\")\n    assert '\"max_items\": 50' in LIMITS.read_text()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_limits.py",
+          "id": "built-file",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A build creates the file"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_limits.py",
+              "source": "from pathlib import Path\n\nimport pytest\n\nLIMITS = Path(__file__).parents[1] / \"docs\" / \"limits.json\"\n\n\ndef test_documented_limit():\n    if not LIMITS.exists():\n        pytest.skip(\"limits.json is missing\")\n    assert '\"max_items\": 50' in LIMITS.read_text()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_limits.py",
+          "id": "committed-file",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Moving the documentation turns the test off"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-slash-collection-root-under-prefix": {
       "sourceSha256": "ef5e4082e29da8ed18a8226f81bdc836e93ea35af1617e8d76ef4305c3ba01e3",
       "examples": [

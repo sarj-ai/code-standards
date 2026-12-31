@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-skip-for-missing-repository-file"),
+        module="sarj_python_lint.rules.no_skip_for_missing_repository_file",
+        class_name="NoSkipForMissingRepositoryFile",
+        code="SARJ848",
+        description="Don't skip a test because a file of its own repository is missing.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-loguru-diagnose-default"),
         module="sarj_python_lint.rules.no_loguru_diagnose_default",
         class_name="NoLoguruDiagnoseDefault",
