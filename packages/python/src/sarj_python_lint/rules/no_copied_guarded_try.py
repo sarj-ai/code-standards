@@ -137,8 +137,9 @@ class NoCopiedGuardedTry(ProjectRule):
                 "same check is reported. Without such a function, all are reported once there are three."
             ),
             (
-                "Running the work means that calling the given function is a statement of its own or gives the returned "
-                "value. A function that only reads a value from one, such as an injected clock, is a copy."
+                "Running the work means that calling the given function, directly or in `wait_for`, is a statement of its "
+                "own or gives the returned value. A function that only reads a value from one, such as an injected clock, "
+                "is a copy."
             ),
             (
                 "The `except` blocks are not compared, so copies that log different text, or return different values, "
@@ -332,7 +333,9 @@ def _step(node: ast.AST, returned: Collection[str]) -> ast.expr | None:
 
 def _calls_a_parameter(step: ast.expr | None, parameters: Collection[str]) -> bool:
     match step.value if isinstance(step, ast.Await) else step:
-        case ast.Call(func=ast.Name(id=name)):
-            return name in parameters
+        case ast.Call(func=ast.Name(id=name)) if name in parameters:
+            return True
+        case ast.Call(func=wrapper, args=[work, *_]) if unqualified_name(wrapper) == "wait_for":
+            return _calls_a_parameter(work, parameters)
         case _:
             return False

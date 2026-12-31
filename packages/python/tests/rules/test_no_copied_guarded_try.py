@@ -130,6 +130,8 @@ def test_a_function_given_only_a_value_reader_is_a_copy(tmp_path: Path, work: st
     [
         pytest.param("await work()", id="awaited"),
         pytest.param("async with timeout(2):\n            return await work()", id="returned-in-a-block"),
+        pytest.param("return await asyncio.wait_for(work(), timeout=2)", id="returned-with-a-time-limit"),
+        pytest.param("await wait_for(work(), 2)", id="awaited-with-a-time-limit"),
         pytest.param("result = await work()\n        return result", id="returned-by-name"),
         pytest.param("result: str = await work()\n        return result", id="returned-by-annotated-name"),
     ],
