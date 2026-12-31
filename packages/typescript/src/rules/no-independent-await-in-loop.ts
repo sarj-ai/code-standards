@@ -1,9 +1,9 @@
 /** @fileoverview no-independent-await-in-loop — report loops that wait for each item although no turn needs an earlier one. */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { isFunction, isLoop, type Loop, type LoopFlow, runsEveryTurn, traceLoop, writtenPlaces } from "../utils/loop-flow.js";
+import { isLoop, type Loop, type LoopFlow, runsEveryTurn, traceLoop, writtenPlaces } from "../utils/loop-flow.js";
 import { isGeneratedFile, isStoryFile } from "../utils/paths.js";
 import { calleeName, isTransaction, methodUsesTransaction, variableOf } from "../utils/sql-transaction.js";
 import { getPropertyName, staticValue } from "../utils/static-string.js";

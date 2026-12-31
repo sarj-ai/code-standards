@@ -8,7 +8,7 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { forEachOwnAstChild, isWrittenOrDeleted, outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
+import { contains, forEachOwnAstChild, isWrittenOrDeleted, outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
@@ -413,8 +413,4 @@ function closureOf({ calls, source }: Scan, code: Node): Node[] {
     }
   }
   return closure;
-}
-
-function contains(outer: Node, inner: Node): boolean {
-  return outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];
 }

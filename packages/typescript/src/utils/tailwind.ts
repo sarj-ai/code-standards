@@ -189,7 +189,7 @@ function visitClassObject(
   }
 }
 
-function isFalsyLiteralValue(
+export function isFalsyLiteralValue(
   value: string | number | bigint | boolean | RegExp | null | undefined,
 ): boolean {
   return (
