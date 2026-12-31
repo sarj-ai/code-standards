@@ -26,7 +26,7 @@ from sarj_python_lint.rules._one_line import on_one_line
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -51,6 +51,8 @@ _BASES: Final = frozenset(
 )
 _FIELDS: Final = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _CREDENTIAL_NAME: Final = re.compile(r"pas+wo?r?d|pass|pwd|token|secret", re.IGNORECASE)
+_SUPPRESSES: Final = re.compile(r"#.*(?:ignore|noqa)", re.IGNORECASE)
+_SUPPRESSES_A_REGION: Final = re.compile(r"#\s*(?:ruff|flake8)\s*:\s*(?:noqa|disable|file-ignore)", re.IGNORECASE)
 _SCALARS: Final = frozenset({"str", "bool", "int", "float"})
 
 
@@ -91,8 +93,9 @@ class NoDefaultOnlyField(Rule):
             ),
             (
                 "Safe autofix replaces the call. It stays a suggestion when no other use of the `Field` import would be "
-                "left, when a comment on the line silences another check, and for text in a field named like a "
-                "credential, which Ruff would report as a hardcoded password."
+                "left, when a comment on that line, on the line above or for a whole region silences another check, "
+                "when the default is positional, which type checkers read as a required field, and for text in a "
+                "field named like a credential, which Ruff would report as a hardcoded password."
             ),
         ),
         examples={
@@ -147,7 +150,8 @@ class NoDefaultOnlyField(Rule):
                 field.call,
                 field.default,
                 safe=uses[field.import_name] > 0
-                and _leaves_no_finding(field, context.source_lines[field.call.lineno - 1]),
+                and field.import_name not in context.type_parameter_names
+                and _leaves_no_finding(field, context.source_lines),
             )
             for field in wrapped
         ]
@@ -175,10 +179,18 @@ class NoDefaultOnlyField(Rule):
         )
 
 
-def _leaves_no_finding(field: _WrappedField, line: str) -> bool:
-    if isinstance(field.default.value, str) and field.default.value and _CREDENTIAL_NAME.search(field.name):
+def _leaves_no_finding(field: _WrappedField, lines: Sequence[str]) -> bool:
+    if (
+        field.call.args
+        or any(map(_SUPPRESSES_A_REGION.search, lines))
+        or (isinstance(field.default.value, str) and field.default.value and _CREDENTIAL_NAME.search(field.name))
+    ):
         return False
-    return "ignore" not in line and "noqa" not in line
+    match field.call.func:
+        case ast.Name() | ast.Attribute(value=ast.Name()):
+            return not any(map(_SUPPRESSES.search, lines[max(0, field.call.lineno - 2) : field.call.lineno]))
+        case _:
+            return False
 
 
 def _wrapped_fields(context: PythonFileContext, ambiguous: frozenset[str]) -> Iterator[_WrappedField]:

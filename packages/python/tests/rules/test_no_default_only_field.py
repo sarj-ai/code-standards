@@ -79,7 +79,7 @@ def test_keeps_field_info_read_during_class_creation() -> None:
 
 def test_replaces_only_the_call_and_preserves_source_spelling() -> None:
     header = "from pydantic import Field as F\nfrom pydantic_settings import BaseSettings as Settings\nclass Policy(Settings):\n    kept: int = F(3, ge=1)\n"
-    source = header + "    café: str = F('thé')  # label\n    active: bool | None = F(default=None)\n"
+    source = header + "    café: str = F(default='thé')  # label\n    active: bool | None = F(default=None)\n"
     fixed = fix_source(_PATH, source, rule_ids=["no-default-only-field"])
     assert fixed == header + "    café: str = 'thé'  # label\n    active: bool | None = None\n"
     assert fix_source(_PATH, fixed, rule_ids=["no-default-only-field"]) == fixed
@@ -89,9 +89,18 @@ def test_only_suggests_edits_that_leave_another_finding(subtests: pytest.Subtest
     kept = "    kept: int = Field(3, ge=1)\n"
     for case, source in (
         ("unused-import", _HEADER + _FIELD + _FIELD.replace("count", "limit")),
-        ("credential", _HEADER + kept + "    api_token: str = Field('local')\n"),
-        ("type-ignore", _HEADER + kept + "    count: int = Field(3)  # pyright: ignore[reportArgumentType]\n"),
-        ("noqa", _HEADER + kept + "    count: int = Field(3)  # noqa: FAST001\n"),
+        ("credential", _HEADER + kept + "    api_token: str = Field(default='local')\n"),
+        ("positional", _HEADER + kept + "    count: int = Field(3)\n"),
+        ("type-ignore", _HEADER + kept + _FIELD.rstrip() + "  # pyright: ignore[reportArgumentType]\n"),
+        ("noqa", _HEADER + kept + _FIELD.rstrip() + "  # NOQA: FBT003\n"),
+        ("line-above", _HEADER + kept + "    # ruff: ignore[FBT003] -- reason\n" + _FIELD),
+        ("region", "# ruff: disable[FBT003]\n" + _HEADER + kept + _FIELD),
+        ("file", "# ruff: noqa: FBT003\n" + _HEADER + kept + _FIELD),
+        ("type-parameter", _HEADER + _FIELD + "def same[Field](value: Field) -> Field: ...\n"),
+        (
+            "submodule",
+            "import pydantic\nimport pydantic.fields\nclass Policy(pydantic.BaseModel):\n    count: int = pydantic.fields.Field(default=3)\n",
+        ),
     ):
         with subtests.test(case):
             findings = NoDefaultOnlyField().check(_PATH, source)

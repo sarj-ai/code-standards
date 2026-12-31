@@ -26915,7 +26915,7 @@
       "optionsSchemaSource": null
     },
     "python:no-default-only-field": {
-      "sourceSha256": "42d1820d259e6759abe6e0ce0c15956c051d77def675cd84afd55d8d4e5da392",
+      "sourceSha256": "c3d3023a7011da17d7607781d7039a5e27b597a48bc46a6cf1d956e904ca87c1",
       "examples": [
         {
           "expectedCount": 0,
