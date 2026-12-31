@@ -14,7 +14,8 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import children, own_scope, walk as walk_ast
 from sarj_python_lint.rules._ast_names import unqualified_name
-from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredContracts
+from sarj_python_lint.rules._declared_contracts import DeclaredContracts
+from sarj_python_lint.rules._declared_records import declared_class, is_record
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pytest import collected_tests
@@ -25,15 +26,12 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
-    from sarj_python_lint.rules._project_index import SourceUnit
 
 
-_NAMED_TUPLES: Final = frozenset({"typing.NamedTuple", "typing_extensions.NamedTuple"})
 _REASON: Final = re.compile(
     r"(?:failure_|refusal_)?reason|error(?:_(?:type|code|message|kind|reason))?|(?:failure|warning|refusal)_(?:type|code|message|kind)"
 )
 _DEFAULTS: Final = frozenset({"default", "default_factory", None})
-_MAXIMUM_REEXPORTS: Final = 8
 
 _PATH: Final = "tests/test_booking.py"
 _TEST: Final = (
@@ -203,31 +201,11 @@ def _reads_attribute_or_owner(node: ast.AST, value: ast.Attribute, owner: str) -
 
 
 def _reason(checked: ast.expr, contracts: DeclaredContracts) -> _Reason | None:
-    unit = contracts.unit
-    symbol = contracts.project.resolve(unit, checked) if unit is not None else None
-    for _ in range(_MAXIMUM_REEXPORTS):
-        if symbol is None or (owner := contracts.project.source_unit(symbol.module)) is None or owner.tree is None:
-            return None
-        declared = [node for node in owner.tree.body if isinstance(node, ast.ClassDef) and node.name == symbol.name]
-        if declared:
-            return _declared_reason(declared[0], owner, contracts) if len(declared) == 1 else None
-        symbol = owner.imports.get(symbol.name)
-    return None
-
-
-def _declared_reason(record: ast.ClassDef, owner: SourceUnit, contracts: DeclaredContracts) -> _Reason | None:
-    imports = contracts.imports_for(owner)
-    if not (
-        any(_is_dataclass(decorator, imports) for decorator in record.decorator_list)
-        or contracts.project.class_inherits_from(owner, record.name, MODEL_BASES | _NAMED_TUPLES)
-    ):
+    record = declared_class(checked, contracts.unit, contracts) if contracts.unit is not None else None
+    if record is None or not is_record(record, contracts):
         return None
-    return next((_Reason(record.name, field) for field in _required_reasons(record, imports)), None)
-
-
-def _is_dataclass(decorator: ast.expr, imports: ImportIndex) -> bool:
-    target = decorator.func if isinstance(decorator, ast.Call) else decorator
-    return imports.resolved_qualified_name(target) in {"dataclasses.dataclass", "pydantic.dataclasses.dataclass"}
+    name = record.declaration.name
+    return next((_Reason(name, field) for field in _required_reasons(record.declaration, record.imports)), None)
 
 
 def _required_reasons(record: ast.ClassDef, imports: ImportIndex) -> Iterator[str]:
