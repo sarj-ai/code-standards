@@ -205,6 +205,127 @@ def test_turns_rows_into_subtests(tmp_path: Path, body: str, fixed: str) -> None
     assert _fixed(tmp_path, body) == fixed
 
 
+def _declared(annotation: str, rows: str) -> str:
+    return (
+        f"def test_value(subtests: pytest.Subtests):\n    cases: {annotation} = {rows}\n"
+        "    for value in cases:\n        with subtests.test(value=value):\n            assert check(value)\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("table", "annotation", "fixed"),
+    [
+        pytest.param(f"[{_ROWS}, {{}}]", "object", _declared("list[object]", f"[{_ROWS}, {{}}]"), id="object"),
+        pytest.param(
+            "[[1], [-2], [True], []]", "list[int]", _declared("list[list[int]]", "[[1], [-2], [True], []]"), id="lists"
+        ),
+        pytest.param(
+            "[{'a': 1.5}, {'a': None}, None, {}]",
+            "dict[str, float | None] | None",
+            _declared("list[dict[str, float | None] | None]", "[{'a': 1.5}, {'a': None}, None, {}]"),
+            id="optional-dicts",
+        ),
+    ],
+)
+def test_declares_the_table_when_the_rows_do_not_show_the_column_type(
+    tmp_path: Path, table: str, annotation: str, fixed: str
+) -> None:
+    body = (
+        f"@pytest.mark.parametrize('value', {table})\ndef test_value(value: {annotation}):\n    assert check(value)\n"
+    )
+    assert _fixed(tmp_path, body) == fixed
+
+
+@pytest.mark.parametrize(
+    "decorator",
+    [
+        pytest.param("'state', [{'a': 1}, {'a': 2}, {}], ids=['one', 'two', 'none']", id="ids"),
+        pytest.param(
+            "'state', [pytest.param({'a': 1}, id='one'), pytest.param({'a': 2}, id='two'), pytest.param({}, id='none')]",
+            id="params",
+        ),
+        pytest.param("['state'], [({'a': 1},), ({'a': 2},), ({},)], ids=['one', 'two', 'none']", id="tuple-rows"),
+    ],
+)
+def test_declares_a_dictionary_when_the_rows_have_names(tmp_path: Path, decorator: str) -> None:
+    body = (
+        f"from pydantic import JsonValue\n@pytest.mark.parametrize({decorator})\ndef test_value(state: dict[str, JsonValue]) -> None:\n"
+        "    with pytest.raises(ValueError):\n        parse(state)\n"
+    )
+    assert _fixed(tmp_path, body) == (
+        "from pydantic import JsonValue\ndef test_value(subtests: pytest.Subtests) -> None:\n"
+        "    cases: dict[str, dict[str, JsonValue]] = {\n"
+        "        'one': {'a': 1},\n        'two': {'a': 2},\n        'none': {},\n    }\n"
+        "    for case, state in cases.items():\n"
+        "        with subtests.test(case), pytest.raises(ValueError):\n            parse(state)\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "annotation"),
+    [
+        pytest.param("[{'a': 'x'}, {'a': False}, {}, {'b': 'y'}]", "dict[str, str]", id="bool-for-text"),
+        pytest.param("[{'a': 'x'}, {'a': None}, {}, {'b': 'y'}]", "dict[str, str]", id="none-for-text"),
+        pytest.param("[{1: 'x'}, {2: 'y'}, {3: 'z'}, {}]", "dict[str, str]", id="number-for-key"),
+        pytest.param("[[1], [2.5], [3], [4]]", "list[int]", id="float-for-int"),
+        pytest.param("[[1], [2], [3], None]", "list[int]", id="none-for-list"),
+        pytest.param("[1, 2, 3, 4]", "Digit", id="named-type"),
+        pytest.param("[1, 2, 3, 4]", "'Digit'", id="quoted-type"),
+        pytest.param("['a', 'b', 'c', 'd']", "Literal['a', 'b']", id="literal-type"),
+        pytest.param(f"[{_ROWS}, dict[str, str]()]", "JsonValue", id="built-dict-in-json"),
+        pytest.param(f"[{_ROWS}, [dict[str, str]()]]", "list[JsonValue]", id="nested-built-dict-in-json"),
+        pytest.param(f"[{_ROWS}, {{'a': (1, 2)}}]", "JsonValue", id="tuple-in-json"),
+        pytest.param(f"[{_ROWS}, {{**BASE}}]", "dict[str, int]", id="unpacked-dict"),
+        pytest.param(f"[{_ROWS}, {{}}, BASE]", "dict[str, object]", id="dict-by-name"),
+        pytest.param("([1], [2], [3], [4])", "list[int]", id="table-is-a-tuple"),
+    ],
+)
+def test_keeps_the_table_when_a_row_may_not_fit_the_annotation(tmp_path: Path, rows: str, annotation: str) -> None:
+    body = (
+        f"from pydantic import JsonValue\n@pytest.mark.parametrize('value', {rows})\n"
+        f"def test_value(value: {annotation}):\n    assert check(value)\n"
+    )
+    assert _fixed(tmp_path, body) is None
+
+
+def test_keeps_the_table_when_json_value_is_another_type(tmp_path: Path) -> None:
+    body = (
+        "from shop.json import JsonValue\n@pytest.mark.parametrize('value', [{}, [], {'a': 1}, [2]])\n"
+        "def test_value(value: JsonValue):\n    assert check(value)\n"
+    )
+    assert _fixed(tmp_path, body) is None
+
+
+def test_keeps_the_table_when_a_column_hides_its_own_type(tmp_path: Path) -> None:
+    body = (
+        "import pydantic\n@pytest.mark.parametrize('pydantic', [{}, [], {'a': 1}, [2]])\n"
+        "def test_value(pydantic: pydantic.JsonValue):\n    assert check(pydantic)\n"
+    )
+    assert _fixed(tmp_path, body) is None
+
+
+def test_a_declared_table_keeps_the_only_use_of_an_import(tmp_path: Path) -> None:
+    rows = "[{'a': 1}, {'a': 2}, {'a': 3}, {}]"
+    body = (
+        f"from collections.abc import Mapping\n@pytest.mark.parametrize('value', {rows})\n"
+        "def test_value(value: Mapping[str, int]):\n    assert check(value)\n"
+    )
+    assert _fixed(tmp_path, body) == "from collections.abc import Mapping\n" + _declared(
+        "list[Mapping[str, int]]", rows
+    )
+
+
+@pytest.mark.parametrize(
+    "call",
+    ["build(**options)", "build(name=label)", "@pytest.fixture\ndef other(): return build(name=label, **options)"],
+    ids=["unpacked", "name", "in-a-fixture"],
+)
+def test_fixes_beside_a_call_that_makes_no_fixture(tmp_path: Path, call: str) -> None:
+    fixed = _fixed(tmp_path, f"{call}\n\n{_TABLE}{_CHECK}")
+    assert fixed is not None
+    assert fixed.startswith(f"{call}\n\ndef test_value(subtests: pytest.Subtests):")
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -290,12 +411,6 @@ def test_turns_rows_into_subtests(tmp_path: Path, body: str, fixed: str) -> None
             "    def test_value(self, value):\n        assert check(value)\n",
             id="table-reads-a-class-name",
         ),
-        pytest.param(f"{_TABLE}def test_value(value: Digit) -> None:\n    assert check(value)\n", id="named-type"),
-        pytest.param(
-            f"@pytest.mark.parametrize('value', [{_ROWS}, {{}}])\n"
-            "def test_value(value: object) -> None:\n    assert check(value)\n",
-            id="annotated-dict-row",
-        ),
         pytest.param(f"{_TABLE[:-1]}  # digits only\n{_CHECK}", id="comment-after-the-table"),
         pytest.param(
             f"@pytest.mark.parametrize(\n    'value', [\n    {_ROWS},\n    ],  # keep in sync\n)\n{_CHECK}",
@@ -325,22 +440,11 @@ def test_turns_rows_into_subtests(tmp_path: Path, body: str, fixed: str) -> None
             f"LAST = 9\n@pytest.mark.parametrize('value', [{_ROWS}, LAST])\n{_CHECK}del LAST\n", id="name-deleted"
         ),
         pytest.param(
-            f"@pytest.mark.parametrize('value', [{_ROWS}, dict(a=0)])\n"
-            "def test_value(value: dict[str, object]) -> None:\n    assert check(value)\n",
-            id="constructor-call-infers-a-narrower-type",
-        ),
-        pytest.param(
             f"{_TABLE}def test_value(value):\n    with suppress(ValueError), Session(value) as session:\n"
             "        session.send()\n    assert session.closed\n",
             id="with-target-may-stay-unset",
         ),
         pytest.param(f"@pytest.mark.parametrize('value', [{_ROWS}, (last := 9)])\n{_CHECK}", id="table-assigns-a-name"),
-        pytest.param(
-            f"@pytest.mark.parametrize('value', [{_ROWS}, [0] * 3])\n"
-            "def test_value(value: list[float]) -> None:\n    assert check(value)\n",
-            id="repeated-list-infers-a-narrower-type",
-        ),
-        pytest.param(f"{_TABLE}def test_value(value: 'Digit') -> None:\n    assert check(value)\n", id="quoted-type"),
         pytest.param(
             "from pytest import param\n@pytest.mark.parametrize('value', ["
             + ", ".join(f"param({number}, id='n{number}')" for number in range(5))
@@ -353,14 +457,83 @@ def test_turns_rows_into_subtests(tmp_path: Path, body: str, fixed: str) -> None
             "def test_value(value: Callable[[], int]) -> None:\n    assert check(value)\n",
             id="annotation-is-the-only-use-of-an-import",
         ),
+        pytest.param(
+            "@pytest.mark.parametrize(('value', 'read'), [(1, []), (2, []), (3, []), (4, [])])\n"
+            "def test_value(value: int, read: list[int]) -> None:\n    assert check(value) == read\n",
+            id="two-columns-need-a-declared-type",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize(['value'], [([],), ([1],), ([2],), ([3],)])\n"
+            "def test_value(value: list[int]) -> None:\n    assert check(value)\n",
+            id="unnamed-tuple-rows-need-a-declared-type",
+        ),
+        pytest.param(
+            "from pydantic import JsonValue\nclass TestValue:\n    def JsonValue(self): ...\n"
+            "    @pytest.mark.parametrize('value', [{}, [], {'a': 1}, [2]])\n"
+            "    def test_value(self, value: JsonValue) -> None:\n        assert check(value)\n",
+            id="column-type-belongs-to-the-class",
+        ),
+        pytest.param(
+            "from pydantic import JsonValue\n@pytest.mark.parametrize('value', [{}, [], {'a': 1}, [2]])\n"
+            "def test_value(value: JsonValue) -> None:\n    JsonValue = check(value)\n    assert JsonValue\n",
+            id="test-binds-the-name-of-the-column-type",
+        ),
+        pytest.param(
+            "class TestValue:\n    class dict: ...\n"
+            "    @pytest.mark.parametrize('value', [{}, {'b': 2}, {'a': 1}, {'c': 3}])\n"
+            "    def test_value(self, value: dict[str, int]) -> None:\n        assert check(value)\n",
+            id="class-hides-a-builtin-type",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [{}, [], {'a': 1}, [2]])\n"
+            "def test_value(value: object) -> None:\n    assert check(value, cases)\n",
+            id="test-reads-the-name-of-the-declared-table",
+        ),
+        pytest.param(
+            f"@pytest.mark.parametrize('value', [{_ROWS}, {{}}, cases])\n"
+            "def test_value(value: object) -> None:\n    assert check(value)\n",
+            id="table-reads-the-name-of-the-declared-table",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('cases', [{}, [], {'a': 1}, [2]])\n"
+            "def test_value(cases: object) -> None:\n    assert check()\n",
+            id="column-has-the-name-of-the-declared-table",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [{'a': 1}, {}, {'b': 2}, {'c': 3}])\n"
+            "def test_value(value: dict[str, object]) -> None:\n    value = {**value, 'k': []}\n    assert value\n",
+            id="test-assigns-the-column-again",
+        ),
+        pytest.param(
+            "import pydantic as cases\n@pytest.mark.parametrize('value', [{}, [], {'a': 1}, [2]])\n"
+            "def test_value(value: cases.JsonValue) -> None:\n    assert check(value)\n",
+            id="column-type-has-the-name-of-the-declared-table",
+        ),
+        pytest.param(
+            "import pydantic as case\n@pytest.mark.parametrize('value', [{}, [], {'a': 1}, [2]], ids=['a', 'b', 'c', 'd'])\n"
+            "def test_value(value: case.JsonValue) -> None:\n    assert check(value)\n",
+            id="column-type-has-the-name-of-the-loop-label",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('list', [{}, [], {'a': 1}, [2]])\n"
+            "def test_value(list: object) -> None:\n    assert check(list)\n",
+            id="column-hides-the-type-of-the-declared-table",
+        ),
+        pytest.param(
+            f"from pytest import fixture as make\n@make(**KW)\ndef other(): return []\n\n{_TABLE}{_CHECK}",
+            id="unpacked-name-of-an-aliased-fixture",
+        ),
+        pytest.param(
+            f"make = pytest.fixture\nother = make(produce, **KW)\n\n{_TABLE}{_CHECK}",
+            id="unpacked-name-of-an-assigned-fixture",
+        ),
+        pytest.param(
+            f"@fixture_union(**KW)\ndef other(): return []\n\n{_TABLE}{_CHECK}",
+            id="unpacked-name-in-another-decorator",
+        ),
         pytest.param(f"@ pytest.mark.parametrize('value', [{_ROWS}])\n{_CHECK}", id="space-after-at"),
         pytest.param(f"@(pytest.mark.parametrize('value', [{_ROWS}]))\n{_CHECK}", id="parenthesised-decorator"),
         pytest.param(f"@pytest.mark.parametrize('msg', [{_ROWS}])\ndef test_value(msg):\n    assert msg\n", id="msg"),
-        pytest.param(
-            "@pytest.mark.parametrize('value', [[1], [2], [3], [4]])\n"
-            "def test_value(value: list[int]) -> None:\n    assert check(value)\n",
-            id="four-annotated-list-rows",
-        ),
         pytest.param(f"@pytest.mark.parametrize('value', [{_ROWS}, pytest.param(9)])\n{_CHECK}", id="mixed-rows"),
     ],
 )
