@@ -424,6 +424,7 @@ from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedT
 from sarj_python_lint.rules.no_unknown_pydantic_validator_field import NoUnknownPydanticValidatorField
 from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTaskException
 from sarj_python_lint.rules.no_unread_constructor_dependency import NoUnreadConstructorDependency
+from sarj_python_lint.rules.no_unread_failure_reason import NoUnreadFailureReason
 from sarj_python_lint.rules.no_unscoped_async_client_factory import NoUnscopedAsyncClientFactory
 from sarj_python_lint.rules.no_validation_error_text_in_log import NoValidationErrorTextInLog
 from sarj_python_lint.rules.no_value_error_forwarder import NoValueErrorForwarder
@@ -521,6 +522,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoUnreadFailureReason.id: NoUnreadFailureReason,
         NoSkipForMissingRepositoryFile.id: NoSkipForMissingRepositoryFile,
         NoLoguruDiagnoseDefault.id: NoLoguruDiagnoseDefault,
         NoUpsertConflictKeyAssignment.id: NoUpsertConflictKeyAssignment,

@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-unread-failure-reason"),
+        module="sarj_python_lint.rules.no_unread_failure_reason",
+        class_name="NoUnreadFailureReason",
+        code="SARJ849",
+        description="When a failure says why, check the reason in the test, not only the type.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-skip-for-missing-repository-file"),
         module="sarj_python_lint.rules.no_skip_for_missing_repository_file",
         class_name="NoSkipForMissingRepositoryFile",

@@ -36478,6 +36478,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-unread-failure-reason": {
+      "sourceSha256": "75a389566f7c7d10f7b6c0cd0c9d7a92a45906476db50d9ec7a0092a6451fd74",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_booking.py",
+              "source": "from dataclasses import dataclass\n\nfrom app.booking import book\n\n\n@dataclass(frozen=True)\nclass Refused:\n    reason: str\n\n\ndef test_a_taken_seat_is_refused() -> None:\n    result = book(\"4A\", taken={\"4A\"})\n\n    assert isinstance(result, Refused)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_booking.py",
+          "id": "type-only",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Any refusal passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_booking.py",
+              "source": "from dataclasses import dataclass\n\nfrom app.booking import book\n\n\n@dataclass(frozen=True)\nclass Refused:\n    reason: str\n\n\ndef test_a_taken_seat_is_refused() -> None:\n    result = book(\"4A\", taken={\"4A\"})\n\n    assert result == Refused(\"the seat is taken\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_booking.py",
+          "id": "whole-value",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only the expected refusal passes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-unscoped-async-client-factory": {
       "sourceSha256": "dc705e866c040476b8f488d6e3ffb917e5aebf6aeb8ee0b522f85b8c23d4db1c",
       "examples": [
