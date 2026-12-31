@@ -62,7 +62,121 @@ class Snapshot:
         (10, "SARJ728", Severity.WARNING),
         (11, "SARJ728", Severity.WARNING),
     ]
-    assert all("MappingProxyType(dict(value))" in finding.message for finding in findings)
+    assert all("Use `default_factory=lambda: MappingProxyType({})` instead" in finding.message for finding in findings)
+
+
+def test_mapping_default_advice_names_its_limits_and_silences_the_warning() -> None:
+    source = """\
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    entries: Mapping[str, int] = field(default_factory=dict)
+"""
+    (finding,) = _check(source)
+    assert finding.message == (
+        "Frozen dataclass `Snapshot` exposes a mutable `dict` through `Mapping` field `entries`. "
+        "Use `default_factory=lambda: MappingProxyType({})` instead, unless the value is pickled, deep-copied, "
+        "JSON-encoded or passed through `dataclasses.asdict`, which reject it."
+    )
+    advice = finding.message.partition("Use `")[2].partition("`")[0]
+    assert _check(source.replace("default_factory=dict", advice)) == []
+
+
+@pytest.mark.parametrize(
+    ("header", "decorators"),
+    [
+        ("from typing import final", "@final\n@dataclass(frozen=True)"),
+        ("from typing import final", "@dataclass(frozen=True)\n@final"),
+        ("from typing_extensions import final as sealed", "@sealed\n@dataclass(frozen=True)"),
+        ("import typing as t", "@t.final\n@dataclass(frozen=True)"),
+    ],
+)
+def test_final_does_not_hide_mutable_default_factories(header: str, decorators: str) -> None:
+    source = f"""\
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+{header}
+from app.types import Items
+
+
+{decorators}
+class Snapshot:
+    entries: Mapping[str, int] = field(default_factory=dict)
+    items: Items = field(default_factory=list)
+"""
+    assert [(finding.line, finding.severity) for finding in _check(source)] == [
+        (10, Severity.WARNING),
+        (11, Severity.WARNING),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("header", "decorators"),
+    [
+        ("from app.decorators import final", "@final\n@dataclass(frozen=True)"),
+        ("def final(cls): return freeze_defaults(cls)", "@final\n@dataclass(frozen=True)"),
+        (
+            "from typing import final\nif FREEZE:\n    from app.decorators import final",
+            "@final\n@dataclass(frozen=True)",
+        ),
+        ("from typing import final", "@final\n@freeze_defaults\n@dataclass(frozen=True)"),
+        ("from typing import final", "@dataclass(frozen=True)\n@freeze_defaults\n@final"),
+        ("from typing import runtime_checkable", "@runtime_checkable\n@dataclass(frozen=True)"),
+        ("from typing import final", "@final"),
+    ],
+)
+def test_unknown_decorators_keep_default_factories_quiet(header: str, decorators: str) -> None:
+    source = f"""\
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from app.decorators import FREEZE, freeze_defaults
+{header}
+
+
+{decorators}
+class Snapshot:
+    entries: Mapping[str, int] = field(default_factory=dict)
+"""
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize("bases", ["Base", "metaclass=Meta"])
+def test_final_class_with_a_base_or_metaclass_keeps_default_factories_quiet(bases: str) -> None:
+    source = f"""\
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import final
+from app.bases import Base, Meta
+
+
+@final
+@dataclass(frozen=True)
+class Snapshot({bases}):
+    entries: Mapping[str, int] = field(default_factory=dict)
+"""
+    assert _check(source) == []
+
+
+def test_final_shadowed_by_a_parameter_keeps_default_factories_quiet() -> None:
+    source = """\
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import final
+
+
+def build(final):
+    @final
+    @dataclass(frozen=True)
+    class Snapshot:
+        entries: Mapping[str, int] = field(default_factory=dict)
+
+    return Snapshot
+"""
+    assert _check(source) == []
 
 
 @pytest.mark.parametrize(
