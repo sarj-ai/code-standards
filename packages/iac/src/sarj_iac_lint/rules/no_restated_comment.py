@@ -309,8 +309,19 @@ def _labels_sibling_group(body: str, source: str, lines: Sequence[str], declarat
         cursor += 1
     if cursor >= len(lines) or len(lines[cursor]) - len(lines[cursor].lstrip()) != indent:
         return False
-    sibling_words = _declaration_words(lines[cursor].strip())
+    sibling = lines[cursor].strip()
+    if _names_block_kind(body, lines[declaration_index].strip(), sibling):
+        return True
+    sibling_words = _declaration_words(sibling)
     return bool(sibling_words) and all(_word_matches(word, sibling_words) for word in content)
+
+
+def _names_block_kind(body: str, declaration: str, sibling: str) -> bool:
+    block, following = _BLOCK_RE.match(declaration), _BLOCK_RE.match(sibling)
+    if block is None or following is None or block["kind"] != following["kind"]:
+        return False
+    words = _WORD_RE.findall(body.lower())
+    return words[-1:] == [f"{block['kind']}s"] and _STOPWORDS.isdisjoint(words)
 
 
 def _path_is_hcl(path: Path) -> bool:

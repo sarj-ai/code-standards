@@ -23,7 +23,7 @@ from sarj_iac_lint.rule_base import (
     RuleExample,
 )
 from sarj_iac_lint.rules._deployment_identity import NORMALIZERS, deployment_identities
-from sarj_iac_lint.rules._expressions import variables
+from sarj_iac_lint.rules._expressions import split_top_level, variables
 from sarj_iac_lint.rules._module_readers import authored_hcl, calls, file_top_blocks, safe_tokens
 from sarj_iac_lint.rules.no_environment_conditional import ENVIRONMENT_SEGMENTS
 from sarj_iac_lint.rules.no_terraform_guard_blocks import closes_variable_input
@@ -46,8 +46,6 @@ _GUARD_BLOCK_TYPES = frozenset({"validation", "precondition", "postcondition"})
 _COLLECTION_WRAPPERS = frozenset({"toset", "tolist"})
 _CALL_PRECEDING_KEYWORDS = frozenset({"if", "in"})
 _READER_TRIGGERS = ("==", "!=", "contains", "lookup", "try")
-_OPENERS = frozenset("([{")
-_CLOSERS = frozenset(")]}")
 _CONTAINS_ARGS = 2
 _LOOKUP_ARGS = 3
 _MIN_TRY_ARGS = 2
@@ -288,10 +286,10 @@ def _condition_closes_variable(parts: tuple[str, ...], var_name: str) -> bool:
         return False
     if (ternary := top_level_ternary(parts)) is not None:
         return _ternary_closes_variable(ternary, var_name)
-    disjuncts = _split_top_level(parts, "||")
+    disjuncts = split_top_level(parts, "||")
     if len(disjuncts) > 1:
         return _disjuncts_close_variable(disjuncts, var_name)
-    conjuncts = _split_top_level(parts, "&&")
+    conjuncts = split_top_level(parts, "&&")
     if len(conjuncts) > 1:
         return any(_condition_closes_variable(conjunct, var_name) for conjunct in conjuncts)
     return _atomic_closes_variable(parts, var_name)
@@ -354,7 +352,7 @@ def _is_literal_collection(raw: tuple[str, ...]) -> bool:
 
 
 def _equality_closes_variable(parts: tuple[str, ...], var_name: str) -> bool:
-    sides = _split_top_level(parts, "==")
+    sides = split_top_level(parts, "==")
     if len(sides) != _BINARY_PAIR:
         return False
     left, right = sides
@@ -364,28 +362,12 @@ def _equality_closes_variable(parts: tuple[str, ...], var_name: str) -> bool:
 
 
 def _is_null_comparison(parts: tuple[str, ...], var_name: str, operator: str) -> bool:
-    sides = _split_top_level(strip_outer_parentheses(parts), operator)
+    sides = split_top_level(strip_outer_parentheses(parts), operator)
     if len(sides) != _BINARY_PAIR:
         return False
     left, right = strip_outer_parentheses(sides[0]), strip_outer_parentheses(sides[1])
     subject = (f"var.{var_name}",)
     return (left == subject and right == ("null",)) or (right == subject and left == ("null",))
-
-
-def _split_top_level(parts: tuple[str, ...], operator: str) -> list[tuple[str, ...]]:
-    terms: list[tuple[str, ...]] = []
-    start = 0
-    depth = 0
-    for index, part in enumerate(parts):
-        if part in _OPENERS:
-            depth += 1
-        elif part in _CLOSERS:
-            depth -= 1
-        elif part == operator and depth == 0:
-            terms.append(parts[start:index])
-            start = index + 1
-    terms.append(parts[start:])
-    return terms
 
 
 def _module_compared_literals(module_blocks: Sequence[Block]) -> dict[str, tuple[str, ...]]:

@@ -199,3 +199,31 @@ def test_flags_restatement_over_a_single_multiline_declaration(subtests: pytest.
     ):
         with subtests.test(source=source):
             assert len(_check(source)) == 1
+
+
+def test_preserves_heading_that_names_the_kind_of_the_following_blocks(subtests: pytest.Subtests) -> None:
+    for source in (
+        '# VPC Module Variables\nvariable "create_vpc_module" {\n  type = bool\n}\n\nvariable "cidr" {\n  type = string\n}\n',
+        '## network variables\nvariable "network_name" {}\nvariable "region" {}\n',
+        '/* Subnet outputs: */\noutput "subnet_id" {\n  value = 1\n}\noutput "zone" {\n  value = 2\n}\n',
+    ):
+        with subtests.test(source=source):
+            assert _check(source) == []
+
+
+def test_flags_comment_on_one_block_that_only_mentions_the_kind(subtests: pytest.Subtests) -> None:
+    lone = '# Security group variables\nvariable "security_group" {\n  type = string\n}\n'
+    follower = 'variable "region" {\n  type = string\n}\n'
+    for source in (
+        lone,
+        lone + "\n# Where it runs.\n" + follower,
+        lone + 'output "region" {\n  value = 1\n}\n',
+        lone + "locals {}\n" + follower,
+        lone.replace("variables", "variable") + follower,
+        lone.replace("Security group variables", "Variables: security group") + follower,
+        lone.replace("Security group", "Set the security group") + follower,
+        '# Resource group for CI resources\nresource "example_resource_group" "ci" {}\nresource "example_disk" "a" {}\n',
+        "# Subnet variables\nsubnet_variables = 1\nregion = 2\n",
+    ):
+        with subtests.test(source=source):
+            assert len(_check(source)) == 1

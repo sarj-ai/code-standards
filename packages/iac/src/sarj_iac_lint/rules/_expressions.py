@@ -11,6 +11,8 @@ if TYPE_CHECKING:
 
 
 _GUARDS = frozenset({"validation", "precondition", "postcondition"})
+_OPENERS = frozenset("([{")
+_CLOSERS = frozenset(")]}")
 
 
 def expressions(blocks: Iterable[Block], *, guards: bool = False) -> Iterator[tuple[Attribute, tuple[str, ...]]]:
@@ -34,3 +36,19 @@ def variables(blocks: Iterable[Block]) -> dict[str, Block]:
 def type_text(block: Block) -> str:
     kind = block.attribute("type")
     return "" if kind is None else "".join(kind.value.split())
+
+
+def split_top_level(parts: tuple[str, ...], operator: str) -> list[tuple[str, ...]]:
+    terms: list[tuple[str, ...]] = []
+    start = 0
+    depth = 0
+    for index, part in enumerate(parts):
+        if part in _OPENERS:
+            depth += 1
+        elif part in _CLOSERS:
+            depth -= 1
+        elif part == operator and depth == 0:
+            terms.append(parts[start:index])
+            start = index + 1
+    terms.append(parts[start:])
+    return terms
