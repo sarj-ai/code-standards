@@ -278,7 +278,8 @@ class RequireConfigChecksum(Rule):
                 "Every content field needs a trigger in the Pod template: the field itself, a hash of a value or file that "
                 "the content also uses, a version or hash attribute of the resource or data source it comes from, or all of its values "
                 "unchanged. A hash or version that covers only part of the content is accepted. replace_triggered_by and "
-                "kubernetes_annotations, terraform_data or null_resource blocks count in the same way, wherever they apply."
+                "kubernetes_annotations, terraform_data or null_resource blocks count in the same way, wherever they apply. "
+                "A version counts in annotations, labels and those blocks, but not in an environment variable."
             ),
             (
                 "Workloads are skipped when they use the OnDelete strategy, a Reloader annotation or timestamp(), when they "
