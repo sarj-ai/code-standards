@@ -1,7 +1,7 @@
 import ast
 import builtins
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, final, override
+from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
@@ -26,7 +26,7 @@ from sarj_python_lint.rules._test_composition import call_arguments
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence, Set as AbstractSet
 
     from pydantic import NonNegativeInt
 
@@ -44,6 +44,19 @@ _PER_CASE_HOOKS = frozenset({"setup_function", "teardown_function", "setup_metho
 _CONFTEST_HOOKS = ("pytest_fixture_setup", "pytest_pyfunc_call", "pytest_runtest_")
 _INFERRED_TYPES = frozenset({"bool", "bytes", "float", "int", "object", "str", "tuple"})
 _INVARIANT_BUILDERS = frozenset({"dict", "frozenset", "list", "set"})
+_SCALARS: Final[Mapping[str, AbstractSet[str]]] = {
+    "bool": {"bool"},
+    "bytes": {"bytes"},
+    "float": {"bool", "float", "int"},
+    "int": {"bool", "int"},
+    "object": set(),
+    "str": {"str"},
+}
+_READ_ONLY_CONTAINERS: Final[Mapping[str, str]] = {
+    "collections.abc.Mapping": "dict",
+    "collections.abc.Sequence": "list",
+}
+_JSON_VALUE: Final = "pydantic.JsonValue"
 _CASE = "case"
 _CASES = "cases"
 _FIXTURE = "fixture"
@@ -450,8 +463,7 @@ def _loop(table: _Table, named: Sequence[Sequence[str]], indent: str, context: P
         label = ", ".join(f"{name}={name}" for name in table.names)
         if column is None:
             return _Loop((f"{indent}for {target} in {rows}:",), label)
-        kind = f"tuple[{column}, ...]" if isinstance(table.values, ast.Tuple) else f"list[{column}]"
-        return _Loop((f"{indent}{_CASES}: {kind} = {rows}", f"{indent}for {target} in {_CASES}:"), label)
+        return _Loop((f"{indent}{_CASES}: list[{column}] = {rows}", f"{indent}for {target} in {_CASES}:"), label)
     target = ", ".join((_CASE, *table.names))
     if column is None:
         rows = "".join(f"{indent}    ({', '.join(cells)}),\n" for cells in named)
@@ -578,19 +590,85 @@ def _table_lines(table: _Table) -> range:
 
 def _keeps_column_types(table: _Table, context: PythonFileContext) -> bool:
     return _infers_columns(table, context) or (
-        _column_type(table, context) is not None
-        and (not table.unpacks or bool(_row_names(table, context)))
+        (bool(_row_names(table, context)) or (not table.unpacks and isinstance(table.values, ast.List)))
         and _can_declare(table, context)
     )
 
 
 def _can_declare(table: _Table, context: PythonFileContext) -> bool:
-    names = [node for node in _nodes([*table.test.body]) if isinstance(node, ast.Name)]
-    stored = {node.id for node in names if isinstance(node.ctx, ast.Store)}
-    read = {node.id for node in walk_ast(table.values) if isinstance(node, ast.Name)}
-    return _CASES not in {*table.names, *read, *(node.id for node in names)} and stored.union(
-        _class_names(table.test, context)
-    ).isdisjoint(node.id for node in _annotation_names(table))
+    match _annotations(table):
+        case [ast.expr() as annotation]:
+            pass
+        case _:
+            return False
+    read = {node.id for node in _nodes([*table.test.body]) if isinstance(node, ast.Name)}
+    read.update(node.id for node in walk_ast(table.values) if isinstance(node, ast.Name))
+    return _CASES not in read.union(table.names) and all(
+        (columns := _columns(row, table, context)) is not None
+        and len(columns) == 1
+        and _fits(columns[0], annotation, context)
+        for row in table.rows
+    )
+
+
+def _fits(value: ast.expr, annotation: ast.expr, context: PythonFileContext) -> bool:
+    match annotation:
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _fits(value, left, context) or _fits(value, right, context)
+        case ast.Constant(value=None):
+            return isinstance(value, ast.Constant) and value.value is None
+        case ast.Name(id=name) if name in _SCALARS and context.imports.builtin_is_unshadowed(name):
+            return name == "object" or _scalar(value) in _SCALARS[name]
+        case ast.Subscript(value=container, slice=member):
+            return _fits_container(value, _container(container, context), member, context)
+        case ast.Name() | ast.Attribute() if context.imports.resolved_qualified_name(annotation) == _JSON_VALUE:
+            return _is_json(value)
+        case _:
+            return False
+
+
+def _container(node: ast.expr, context: PythonFileContext) -> str | None:
+    match node:
+        case ast.Name(id="dict" | "list" as name) if context.imports.builtin_is_unshadowed(name):
+            return name
+        case _:
+            return _READ_ONLY_CONTAINERS.get(context.imports.resolved_qualified_name(node) or "")
+
+
+def _fits_container(value: ast.expr, container: str | None, member: ast.expr, context: PythonFileContext) -> bool:
+    match container, value, member:
+        case "list", ast.List(elts=elements), _:
+            return all(_fits(element, member, context) for element in elements)
+        case "dict", ast.Dict(keys=keys, values=values), ast.Tuple(elts=[key_type, value_type]):
+            return all(key is not None and _fits(key, key_type, context) for key in keys) and all(
+                _fits(item, value_type, context) for item in values
+            )
+        case _:
+            return False
+
+
+def _is_json(value: ast.expr) -> bool:
+    match value:
+        case ast.List(elts=elements):
+            return all(map(_is_json, elements))
+        case ast.Dict(keys=keys, values=values):
+            return all(key is not None and _scalar(key) == "str" for key in keys) and all(map(_is_json, values))
+        case _:
+            return _scalar(value) in {"None", "bool", "float", "int", "str"}
+
+
+def _scalar(value: ast.expr) -> str | None:
+    match value:
+        case ast.Constant(value=None):
+            return "None"
+        case ast.Constant(value=constant):
+            return type(constant).__name__
+        case ast.JoinedStr():
+            return "str"
+        case ast.UnaryOp(op=ast.USub() | ast.UAdd(), operand=ast.Constant(value=int() | float() as number)):
+            return "float" if isinstance(number, float) else "int"
+        case _:
+            return None
 
 
 def _column_type(table: _Table, context: PythonFileContext) -> str | None:
