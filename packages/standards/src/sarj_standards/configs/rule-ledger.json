@@ -916,6 +916,7 @@
       "require-explicit-contract-implementation",
       "require-explicit-service-contract",
       "require-fetch-timeout",
+      "require-field-accessible-name",
       "require-hook-memo-justification",
       "require-ime-safe-enter-handler",
       "require-jwt-lifetime",

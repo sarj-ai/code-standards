@@ -1084,6 +1084,9 @@
     "@sarj/no-server-data-in-effect": {
       "level": "warn"
     },
+    "@sarj/require-field-accessible-name": {
+      "level": "warn"
+    },
     "@sarj/no-server-data-in-handler": {
       "level": "warn"
     },
