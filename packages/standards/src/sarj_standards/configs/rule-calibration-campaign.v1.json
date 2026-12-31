@@ -6272,6 +6272,14 @@
       "outcome": "Introduce at WARNING with an editor suggestion instead of an autofix, because cleanup hooks run after the test's block and then call the original. Promote after consumers upgrade."
     },
     {
+      "task": "rule-audit/typescript/no-stale-effect-answer",
+      "family": "typescript",
+      "ruleId": "no-stale-effect-answer",
+      "state": "pending",
+      "evidence": "18 findings in 16 of 139 demo applications and none in three product repositories, where most reads go through a query library. All 18 were read by several reviewers: 17 are effects that ask again for a new value and store a late answer to the old one, the other does no visible harm. An earlier form that also counted plain props reported 74 places, of which 21 in a random 30 were harmless because the parent never changes the prop, so it was dropped.",
+      "outcome": "Introduce at WARNING without a fixer, because the guard depends on who else starts the request. Serial queues, controls disabled while loading and comparisons in a child component would be false positives; none was seen. Props that another file changes remain a known false negative. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-stale-search-params-in-timer",
       "family": "typescript",
       "ruleId": "no-stale-search-params-in-timer",
@@ -7348,7 +7356,7 @@
       "family": "typescript",
       "ruleId": "require-field-accessible-name",
       "state": "pending",
-      "evidence": "185 findings in 41 of 146 demo applications and in one of three product repositories, from fields that sit beside their text and from shared label components without htmlFor. 74 were read in the code, among them 30 random ones and every one that a later version added: all are fields that a screen reader announces without a name or without the visible label. A second reviewer read 30 picked as the likeliest mistakes and agreed. Many demo applications share copied files, so there are fewer distinct defects than findings.",
+      "evidence": "185 findings in 41 of 139 demo applications and in one of three product repositories, from fields that sit beside their text and from shared label components without htmlFor. 74 were read in the code, among them 30 random ones and every one that a later version added: all are fields that a screen reader announces without a name or without the visible label. A second reviewer read 30 picked as the likeliest mistakes and agreed. Many demo applications share copied files, so there are fewer distinct defects than findings.",
       "outcome": "Introduce at WARNING without a fixer, because the link needs an id that is unique for each instance or a change of the markup. A field that a component returns together with a unit or a clear button, and whose caller wraps it in a label, would be a false positive; none was seen. Fields named only by a placeholder remain accepted. Promote after consumers upgrade."
     },
     {

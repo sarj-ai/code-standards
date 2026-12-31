@@ -17,7 +17,10 @@ type Hit = readonly [name: string, code: string, type: string, fields?: string];
 
 const DRAFT_FIELDS = ", for example `amount` or `payee`";
 
+const nested = (depth: number, leaf: string): string => `${"{ a: ".repeat(depth)}${leaf}${" }".repeat(depth)}`;
+
 const HITS: readonly Hit[] = [
+  ["a wrong leaf in deep data", `z.custom<${nested(150, "string")}>((v): v is ${nested(150, "number")} => looksRight(v));`, nested(150, "string")],
   ["a record predicate", "z.custom<Draft>(isRecord);", "Draft", DRAFT_FIELDS],
   ["no check", "z.custom<Draft>();", "Draft", DRAFT_FIELDS],
   ["an undefined check", "z.custom<Draft>(undefined);", "Draft", DRAFT_FIELDS],
@@ -134,6 +137,8 @@ const NEAR_MISSES: readonly Case[] = [
   ["saved state with a named schema version", 'const S = z.object({ version: z.literal("v3") });z.custom<{ version: string; rows: string[] }>((v) => S.safeParse(v).success);'],
   ["a required field that the schema lets be absent", "const S = z.object({ note: z.string().optional() });z.custom<{ note: string | undefined }>((v) => S.safeParse(v).success);"],
   ["a type that keeps growing", "interface Page<T> { item: T; parent?: Page<readonly T[]> }z.custom<Page<string>>(isRecord);"],
+  ["a wrong leaf in data too deep to compare", `z.custom<${nested(210, "string")}>((v): v is ${nested(210, "number")} => looksRight(v));`],
+  ["data too deep to describe", `z.custom<${nested(210, "string")}>(isRecord);`],
   ["a loose schema with the fields", "const S = z.looseObject({ amount: z.number(), payee: z.string() });z.custom<Draft>((v) => S.safeParse(v).success);"],
   ["a predicate and another test", "declare function isDraft(v: unknown): v is Draft;z.custom<Draft>((v) => isDraft(v) && v.amount > 0);"],
   ["one overload is a predicate for the type", "declare function isDraft(v: string): boolean;declare function isDraft(v: unknown): v is Draft;z.custom<Draft>(isDraft);"],

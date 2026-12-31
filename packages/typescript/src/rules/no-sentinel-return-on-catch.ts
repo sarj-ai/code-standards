@@ -362,12 +362,14 @@ function returnedSentinelKinds(
   return kinds;
 }
 
-/** `S.safeParse(value).data`, directly or through a constant: undefined when the parse fails. */
+/** `S.safeParse(value).data`, directly or through a constant that nothing else reads, so no check has ruled out a failed parse. */
 function readsSafeParseData(node: Node, source: SourceCode): boolean {
   if (node.type !== "MemberExpression" || getPropertyName(node) !== "data") return false;
-  const result = node.object.type === "Identifier" ? stableConstInitializer(source, node.object)?.value : unwrapExpression(node.object);
-  const call = result?.type === "AwaitExpression" ? unwrapExpression(result.argument) : result;
-  return call?.type === "CallExpression" && call.callee.type === "MemberExpression" &&
+  const stored = node.object.type === "Identifier" ? stableConstInitializer(source, node.object) : null;
+  if (stored !== null && stored.variable.references.filter((reference) => !reference.isWrite()).length !== 1) return false;
+  const result = stored?.value ?? unwrapExpression(node.object);
+  const call = result.type === "AwaitExpression" ? unwrapExpression(result.argument) : result;
+  return call.type === "CallExpression" && call.callee.type === "MemberExpression" &&
     ["safeParse", "safeParseAsync", "spa"].includes(getPropertyName(call.callee) ?? "");
 }
 

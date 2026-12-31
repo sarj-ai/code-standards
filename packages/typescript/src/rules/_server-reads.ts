@@ -17,8 +17,10 @@ const PROJECT_MODULE = /^(?:\.|@\/|~|#|src\/)/u;
 const BROWSER_WORD = /\b(?:auth|session|token|(?:audio input|battery|buffer|camera|capacitor|chrome|clipboard|component|cookie|db|device|dimension|dom|duration|element|extension|font|geolocation|idb|image|indexed|indexeddb|locale|microphone|mime|module|offline|permission|position|script|sentry|speaker|storage|stripe|wasm|worker)s?)\b/u;
 const FILE_NAME = /(?:blob|buffer|canvas|element|files?)$/iu;
 const FILE_TYPE = /\b(?:ArrayBuffer|AudioBuffer|Blob|DataView|File|FileList|ImageData|MediaStream|Uint8Array|HTML\w*Element)\b/u;
-const PROMISE_METHODS: ReadonlySet<string> = new Set(["then", "catch", "finally"]);
-const ARRAY_METHODS: ReadonlySet<string> = new Set(["filter", "find", "flatMap", "forEach", "map"]);
+export const PROMISE_METHODS: ReadonlySet<string> = new Set(["then", "catch", "finally"]);
+export const ARRAY_METHODS: ReadonlySet<string> = new Set(["filter", "find", "flatMap", "forEach", "map"]);
+
+const DELAYING_CALL = /^(?:setTimeout|request(?:AnimationFrame|IdleCallback)|\w*(?:[dD]ebounce|[tT]hrottle)\w*)$/u;
 
 const MAX_PASSES = 20;
 
@@ -41,6 +43,10 @@ export interface ServerReads {
   isSetter(input: Node | undefined): boolean;
   functionOf(input: Node | undefined): FunctionNode | null;
   variable(node: Node): TsVariable | null;
+  /** The calls that run this function, directly or as their callback. */
+  sites(fn: FunctionNode): readonly ESTree.CallExpression[];
+  /** Grows with every newly found call, so a caller can tell when an earlier answer of `sites` is old. */
+  readonly siteCount: number;
 }
 
 /** Follows what the functions of a component run. */
@@ -48,21 +54,26 @@ export class ServerReadTrace implements ServerReads {
   readonly #source: SourceCode;
   readonly #component: FunctionNode | null;
   readonly #ignoredFetches: Node | null;
+  readonly #counts: ((call: ESTree.CallExpression) => boolean) | null;
   readonly #running = new Set<FunctionNode>();
   readonly #values = new Map<TsVariable, ESTree.CallExpression>();
   readonly #pending = new Map<TsVariable, ESTree.CallExpression>();
   readonly #answers = new Map<FunctionNode, ESTree.CallExpression>();
   readonly #promises = new Map<FunctionNode, ESTree.CallExpression>();
   readonly #askedInPass = new Set<FunctionNode>();
+  readonly #sites = new Map<FunctionNode, Set<ESTree.CallExpression>>();
+  #siteCount = 0;
   readonly #starts = new Map<FunctionNode, Set<FunctionNode>>();
   #current: FunctionNode | null = null;
   readonly #unwrapping = new Set<TsVariable>();
   readonly #stored = new Map<Node, StoredRead>();
 
-  constructor(source: SourceCode, component: FunctionNode | null, ignoredFetches: Node | null) {
+  /** With `counts`, that decides which calls are followed instead of their names, and work that a timer or a debounce starts is followed too. */
+  constructor(source: SourceCode, component: FunctionNode | null, ignoredFetches: Node | null, counts: ((call: ESTree.CallExpression) => boolean) | null) {
     this.#source = source;
     this.#component = component;
     this.#ignoredFetches = ignoredFetches;
+    this.#counts = counts;
   }
 
   follow(starts: readonly (Node | undefined)[]): readonly StoredRead[] {
@@ -83,6 +94,14 @@ export class ServerReadTrace implements ServerReads {
     const reached = new Set(starts);
     for (const fn of reached) for (const next of this.#starts.get(fn) ?? []) reached.add(next);
     return reached;
+  }
+
+  get siteCount(): number {
+    return this.#siteCount;
+  }
+
+  sites(fn: FunctionNode): readonly ESTree.CallExpression[] {
+    return [...this.#sites.get(fn) ?? []];
   }
 
   #run(fn: FunctionNode): void {
@@ -114,15 +133,15 @@ export class ServerReadTrace implements ServerReads {
     const method = callee.type === "MemberExpression" ? getPropertyName(callee) : null;
     if (callee.type === "MemberExpression" && method !== null && (PROMISE_METHODS.has(method) || ARRAY_METHODS.has(method))) {
       const read = method === "then" ? this.#promised(callee.object) : this.carried(callee.object);
-      this.#start(first, [read]);
-      if (method === "then") this.#start(call.arguments[1], []);
+      this.#start(call, first, [read]);
+      if (method === "then") this.#start(call, call.arguments[1], []);
       if (method === "then") this.#keep(first, read);
     } else if (this.isSetter(callee) && first !== undefined) {
       this.#keep(callee, this.carried(functionNode(unwrapExpression(first))?.body ?? first));
-    } else if (transitionStarter(this.#source, callee) !== null || calledName(callee) === "setInterval") {
-      this.#start(first, []);
+    } else if (transitionStarter(this.#source, callee) !== null || calledName(callee) === "setInterval" || this.#delays(callee)) {
+      this.#start(call, first, []);
     } else {
-      this.#start(callee, call.arguments.map((argument) => this.carried(argument)));
+      this.#start(call, callee, call.arguments.map((argument) => this.carried(argument)));
     }
   }
 
@@ -131,10 +150,17 @@ export class ServerReadTrace implements ServerReads {
     if (setter?.type === "Identifier" && read !== null && !this.#stored.has(setter) && this.isSetter(setter)) this.#stored.set(setter, { read, setter: setter as ESTree.IdentifierReference });
   }
 
-  #start(callee: Node | undefined, reads: readonly (ESTree.CallExpression | null)[]): void {
+  #delays(callee: Node): boolean {
+    return this.#counts !== null && DELAYING_CALL.test(calledName(callee) ?? "");
+  }
+
+  #start(site: ESTree.CallExpression, callee: Node | undefined, reads: readonly (ESTree.CallExpression | null)[]): void {
     const fn = this.functionOf(callee);
     if (fn === null) return;
     this.#running.add(fn);
+    const sites = this.#sites.get(fn) ?? new Set();
+    if (!sites.has(site)) this.#siteCount += 1;
+    this.#sites.set(fn, sites.add(site));
     if (this.#current !== null) this.#starts.set(this.#current, (this.#starts.get(this.#current) ?? new Set()).add(fn));
     for (const variable of this.#source.getDeclaredVariables(fn) as TsVariable[]) {
       const read = reads[fn.params.findIndex((parameter) => variable.identifiers.some((name) => contains(parameter, name)))] ?? null;
@@ -214,6 +240,7 @@ export class ServerReadTrace implements ServerReads {
   }
 
   #isRead(call: ESTree.CallExpression): boolean {
+    if (this.#counts !== null) return this.#counts(call);
     if (isFetchCall(call)) return !(this.#ignoredFetches !== null && contains(this.#ignoredFetches, call) || isAnalyticsCall(call));
     const callee = unwrapExpression(call.callee);
     const name = calledName(callee);
@@ -269,7 +296,7 @@ export class ServerReadTrace implements ServerReads {
     if (input === undefined) return null;
     const node = unwrapExpression(input);
     if (node.type === "CallExpression") {
-      return ["useCallback", "useEffectEvent"].some((hook) => reactHook(this.#source, node.callee, hook)) ? this.#wrappedFunction(node.arguments[0]) : null;
+      return ["useCallback", "useEffectEvent"].some((hook) => reactHook(this.#source, node.callee, hook)) || this.#delays(node.callee) ? this.#wrappedFunction(node.arguments[0]) : null;
     }
     if (node.type !== "Identifier") return functionNode(node);
     const variable = this.variable(node);
@@ -310,10 +337,17 @@ export function readName(call: ESTree.CallExpression): string {
   return isFetchCall(call) ? "fetch" : calledName(unwrapExpression(call.callee)) ?? "";
 }
 
-/** Whether this file is product code of a package that can load data with a query. */
-export function canUseQuery(context: Pick<Context, "cwd" | "filename" | "sourceCode">): boolean {
+type FileContext = Pick<Context, "cwd" | "filename" | "sourceCode">;
+
+/** Whether this file is neither a test, a story nor generated. */
+export function isProductCode(context: FileContext): boolean {
   const file = { filename: context.filename, cwd: context.cwd };
-  return !isTestFile(file) && !isStoryFile(file) && !isGeneratedFile(file, context.sourceCode.text) && declaresPackage(context.filename, QUERY_PACKAGES);
+  return !isTestFile(file) && !isStoryFile(file) && !isGeneratedFile(file, context.sourceCode.text);
+}
+
+/** Whether this file is product code of a package that can load data with a query. */
+export function canUseQuery(context: FileContext): boolean {
+  return isProductCode(context) && declaresPackage(context.filename, QUERY_PACKAGES);
 }
 
 export function calledName(callee: Node): string | null {
@@ -328,4 +362,19 @@ export function isArrayCallback(fn: FunctionNode): boolean {
 
 export function words(text: string): string {
   return text.replaceAll(/([a-z\d])(?=[A-Z])|_/gu, "$1 ").toLowerCase();
+}
+
+export function some(node: Node, matches: (node: Node) => boolean): boolean {
+  return matches(node) || forEachOwnAstChild(node, (child) => some(child, matches));
+}
+
+/** Like `some`, without the names of properties, which can look like variables. */
+export function someValue(node: Node, matches: (node: Node) => boolean): boolean {
+  return matches(node) || forEachValue(node, (child) => someValue(child, matches));
+}
+
+export function forEachValue(node: Node, visit: (child: Node) => boolean | void): boolean {
+  if (node.type === "MemberExpression" && !node.computed) return visit(node.object) === true;
+  if (node.type === "Property" && !node.computed) return visit(node.value) === true;
+  return forEachOwnAstChild(node, visit);
 }

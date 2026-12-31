@@ -1099,6 +1099,9 @@
     "@sarj/no-server-data-in-effect": {
       "level": "warn"
     },
+    "@sarj/no-stale-effect-answer": {
+      "level": "warn"
+    },
     "@sarj/require-field-accessible-name": {
       "level": "warn"
     },

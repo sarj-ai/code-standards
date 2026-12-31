@@ -1222,6 +1222,7 @@ const RULES = {
   "@sarj/no-async-tail-recursion": "warn",
   "@sarj/prefer-await-using": "error",
   "@sarj/no-server-data-in-effect": "warn",
+  "@sarj/no-stale-effect-answer": "warn",
   "@sarj/require-field-accessible-name": "warn",
   "@sarj/no-server-data-in-handler": "warn",
   "@sarj/no-unreleased-object-url-state": "error",

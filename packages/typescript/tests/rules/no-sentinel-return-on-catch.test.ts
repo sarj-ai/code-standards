@@ -12,7 +12,7 @@ RULE_TESTER.run("no-sentinel-return-on-catch", rule, {
     },
     {
       name: "accepts undefined beside the data of a stored safe parse",
-      code: "async function read(url) { try { const reply = await fetch(url); const parsed = Reply.safeParse(await reply.json()); report(parsed.error); return parsed.data; } catch { return undefined; } }",
+      code: "async function read(url) { try { const reply = await fetch(url); const parsed = Reply.safeParse(await reply.json()); count(url); return parsed.data; } catch { return undefined; } }",
     },
     {
       name: "accepts undefined beside the data of an awaited safe parse",
@@ -410,6 +410,26 @@ RULE_TESTER.run("no-sentinel-return-on-catch", rule, {
     },
   ],
   invalid: [
+    {
+      name: "reports beside a safe parse whose failure throws",
+      code: "async function read(url) { try { const reply = await fetch(url); const parsed = Reply.safeParse(await reply.json()); if (!parsed.success) throw new Error('bad'); return parsed.data; } catch { return undefined; } }",
+      errors: [{ messageId: "noSentinelReturn" }],
+    },
+    {
+      name: "reports beside the data of a successful safe parse",
+      code: "async function read(url) { try { const reply = await fetch(url); const parsed = Reply.safeParse(await reply.json()); if (parsed.success) return parsed.data; throw parsed.error; } catch { return undefined; } }",
+      errors: [{ messageId: "noSentinelReturn" }],
+    },
+    {
+      name: "reports beside a safe parse whose failure calls a helper",
+      code: "async function read(url) { try { const reply = await fetch(url); const parsed = Reply.safeParse(await reply.json()); return parsed.success ? parsed.data : fail(); } catch { return undefined; } }",
+      errors: [{ messageId: "noSentinelReturn" }],
+    },
+    {
+      name: "reports beside a safe parse whose error throws",
+      code: "async function read(url) { try { const reply = await fetch(url); const parsed = Reply.safeParse(await reply.json()); if (parsed.error) throw parsed.error; return parsed.data; } catch { return undefined; } }",
+      errors: [{ messageId: "noSentinelReturn" }],
+    },
     {
       name: "does not read the data of another call as undefined",
       code: "async function read(url) { try { const reply = await fetch(url); return load(await reply.json()).data; } catch { return undefined; } }",
