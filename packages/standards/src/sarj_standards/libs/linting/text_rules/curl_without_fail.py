@@ -4,6 +4,7 @@ from enum import StrEnum
 import re
 from typing import TYPE_CHECKING, final, override
 
+from sarj_python_lint.interpreter_argv import UnprovableCommandError, unwrap_command
 import yaml
 
 from sarj_standards.libs.linting.devops_programs import ProgramProjectionError, execution_blocks
@@ -282,18 +283,22 @@ def _literal(word: JsonValue) -> str | None:
 
 def _command(node: JsonValue) -> list[str | None]:
     match node:
-        case {"Type": "CallExpr", "Args": list() as words}:
-            return [_literal(word) for word in words]
+        case {"Type": "CallExpr", "Args": list() as arguments}:
+            words = [_literal(argument) for argument in arguments]
         case _:
             return []
+    try:
+        unwrapped = unwrap_command(["$" if word is None else word for word in words])
+    except UnprovableCommandError:
+        return words
+    return words[len(words) - len(unwrapped) :]
 
 
 def _unchecked_curl_line(node: dict[str, JsonValue], context: _Context) -> int | None:
+    command = _command(node)
     match node:
-        case {"Type": "CallExpr", "Args": [_, *arguments], "Pos": {"Line": int(line)}} if _command(node)[:1] == [
-            "curl"
-        ]:
-            return line if _unchecked_arguments(arguments, context) else None
+        case {"Args": list() as words, "Pos": {"Line": int(line)}} if command[:1] == ["curl"] and len(command) > 1:
+            return line if _unchecked_arguments(words[len(words) - len(command) + 1 :], context) else None
         case _:
             return None
 

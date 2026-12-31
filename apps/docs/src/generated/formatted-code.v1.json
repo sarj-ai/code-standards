@@ -36777,6 +36777,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-upsert-conflict-key-assignment": {
+      "sourceSha256": "7a875d13266ab76c6504c9b7ecb3bfd18a6aec2ea462731682e1a73497aea54d",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/tag_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass TagStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def upsert(self, name: str) -> None:\n        async with self._pool.connection() as conn:\n            await conn.execute(\n                \"\"\"\n                INSERT INTO tag (name) VALUES (%s)\n                ON CONFLICT (name) DO UPDATE SET created_at = tag.created_at\n                RETURNING id\n                \"\"\",\n                (name,),\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tag_store.py",
+          "id": "sets-another-column",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A column outside every unique index keeps the weaker lock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/tag_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass TagStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def upsert(self, name: str) -> None:\n        async with self._pool.connection() as conn:\n            await conn.execute(\n                \"\"\"\n                INSERT INTO tag (name) VALUES (%s)\n                ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name\n                RETURNING id\n                \"\"\",\n                (name,),\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tag_store.py",
+          "id": "sets-the-key",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The no-op assignment locks the row against referencing inserts"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-vague-suppression-description": {
       "sourceSha256": "bc9f2e9255f6dd6d75b8af7d0befde14e62763e78bdd1526fb9549950dfc7e51",
       "examples": [
@@ -51486,6 +51522,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:pytest-strict-mode": {
+      "sourceSha256": "85408765acb5434d643858a1c22370fba1532a83f1c7db6cf226aec4300b6584",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[dependency-groups]\ndev = [\"pytest>=9.1\"]\n\n[tool.pytest]\naddopts = [\"--strict-markers\", \"--strict-config\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "pyproject.toml",
+          "id": "checks-off",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two of the four checks are still off"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[dependency-groups]\ndev = [\"pytest>=9.1\"]\n\n[tool.pytest]\nstrict = true\nstrict_config = false\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "pyproject.toml",
+          "id": "strict-mode",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Strict mode is on, with one check turned off by name"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:repeated-instruction-text": {
       "sourceSha256": "38174d2c06d46be1b21552b2fb53069dc8bd1a5ac0bcd2eae2eb1dd5903b28f2",
       "examples": [
@@ -51559,7 +51631,7 @@
       "optionsSchemaSource": null
     },
     "text:require-download-retry": {
-      "sourceSha256": "98c1d6a99c14059b72b5b6e1c548904611215ccbcad423a8622577fd85eec5d6",
+      "sourceSha256": "6482aa3f6828c15c51538bc12e97d88ce254159dda75edd76ba25235c6e82552",
       "examples": [
         {
           "expectedCount": 0,

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from configparser import ConfigParser, Error as ConfigParserError
+from configparser import Error as ConfigParserError
 from dataclasses import dataclass
 from fnmatch import fnmatch, fnmatchcase
 import os
@@ -11,9 +11,10 @@ import shlex
 import tomllib
 from typing import final, override
 
-from pydantic import BaseModel, ConfigDict, JsonValue, RootModel, ValidationError
+from pydantic import JsonValue, RootModel, ValidationError
 
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
+from sarj_standards.libs.linting.text_rules._pytest_config import ini_section, pyproject_table, read_text
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
 
@@ -28,16 +29,6 @@ _MAX_FILES = 50_000
 
 class _Mapping(RootModel[dict[str, JsonValue]]):
     pass
-
-
-class _Tools(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    pytest: dict[str, JsonValue] | None = None
-
-
-class _Pyproject(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    tool: _Tools | None = None
 
 
 class _Objects(RootModel[list[JsonValue]]):
@@ -144,17 +135,10 @@ _PRECEDENCE = ("pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg")
 
 def _is_active_config(path: Path, source: str) -> bool:
     for name in _PRECEDENCE:
-        text = source if name == path.name else _sibling(path.parent / name)
+        text = source if name == path.name else read_text(path.parent / name)
         if text is not None and _configures_pytest(name, text):
             return name == path.name
     return False
-
-
-def _sibling(path: Path) -> str | None:
-    try:
-        return path.read_text(encoding="utf-8")
-    except OSError, UnicodeDecodeError:
-        return None
 
 
 def _configures_pytest(name: str, text: str) -> bool:
@@ -162,12 +146,10 @@ def _configures_pytest(name: str, text: str) -> bool:
         return True
     if name == "pyproject.toml":
         return _pytest_table(text) is not None
-    parser = ConfigParser(interpolation=None)
     try:
-        parser.read_string(text)
+        return ini_section(name, text) is not None
     except ConfigParserError:
         return False
-    return parser.has_section("tool:pytest" if name == "setup.cfg" else "pytest")
 
 
 def _load(path: Path, source: str) -> _Settings | None:
@@ -179,16 +161,11 @@ def _load(path: Path, source: str) -> _Settings | None:
 
 
 def _ini_settings(name: str, source: str) -> _Settings | None:
-    parser = ConfigParser(interpolation=None)
     try:
-        parser.read_string(source)
+        values = ini_section(name, source)
     except ConfigParserError:
         return None
-    section = "tool:pytest" if name == "setup.cfg" else "pytest"
-    if not parser.has_section(section):
-        return None
-    values: dict[str, JsonValue] = dict(parser.items(section))
-    return _settings(values)
+    return None if values is None else _settings(values)
 
 
 def _settings(mapping: Mapping[str, JsonValue]) -> _Settings | None:
@@ -240,10 +217,9 @@ def _toml_settings(source: str) -> _Settings | None:
 
 def _pytest_table(source: str) -> dict[str, JsonValue] | None:
     try:
-        project = _Pyproject.model_validate(tomllib.loads(source))
+        return pyproject_table(source)
     except tomllib.TOMLDecodeError, ValidationError:
         return None
-    return None if project.tool is None else project.tool.pytest
 
 
 def _mapping(value: JsonValue) -> dict[str, JsonValue]:

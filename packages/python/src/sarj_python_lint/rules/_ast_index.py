@@ -11,6 +11,8 @@ from weakref import WeakValueDictionary
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
+    from sarj_python_lint.rules._binding_inventory import BindingInventory
+
 
 _AST = ast.AST
 
@@ -151,6 +153,8 @@ class SharedModule:
     def __init__(self, tree: ast.Module) -> None:
         self.tree = tree
         self._index: NodeIndex | None = None
+        self.binding_inventory: BindingInventory | None = None
+        self.dynamic_namespace: bool | None = None
 
     @property
     def index(self) -> NodeIndex:

@@ -2834,6 +2834,14 @@
       "outcome": "Ignore underscore bindings that are actually read in their scope. Preserve detection of genuine discarded values; do not introduce dummy reads. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. Replace a bare unused marker with an informative retained name; preserve object/resource lifetime instead of deleting the assignment. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
     },
     {
+      "task": "rule-audit/python/no-upsert-conflict-key-assignment",
+      "family": "python",
+      "ruleId": "no-upsert-conflict-key-assignment",
+      "state": "pending",
+      "evidence": "Run across three consumer repositories, and this repository: 4 findings, all in one consumer and all upserts whose only assignment is the conflict key. Three of the four tables are referenced by foreign keys; on the fourth the assignment is only redundant. On PostgreSQL 18 such an upsert held in an open transaction made an insert of a referencing row wait until its lock timeout, and the same upsert with a column outside every unique index did not. Near misses, including partial and expression indexes and names filled in at run time, are tests.",
+      "outcome": "Introduce at WARNING without autofix, because the column to assign instead depends on the schema. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/no-vague-suppression-description",
       "family": "python",
       "ruleId": "no-vague-suppression-description",
@@ -4727,6 +4735,14 @@
       "state": "complete",
       "evidence": "Three independent reviews and 466 focused Python/text cases cover admitted regressions. A bounded frozen eight-source corpus visits 877 files and 7,197,145 bytes in nine fresh-process batches: 91 helper-order policy findings and nine raw command/query interpolation findings remain in both versions. Installed public packages and capped private inventories are not full fleet coverage; zero matches for other owners are not positive detection evidence.",
       "outcome": "Document argument and credential scope. Wrapper names do not establish input validation and this rule does not audit cloud IAM permissions. Preserve existing severity; no promotion or new autofix."
+    },
+    {
+      "task": "rule-audit/text/pytest-strict-mode",
+      "family": "text",
+      "ruleId": "pytest-strict-mode",
+      "state": "pending",
+      "evidence": "In four adopter repositories 28 projects configure pytest. The checker reported 26 with strict mode and at least one check off, and stayed silent on two whose pytest version was not certain. No project had strict mode or all four checks on. In 35 configuration cases the result agrees with the checks pytest 9.1.1 turns on, except where the rule is silent on purpose: no pytest table, or a check turned off by name beside strict mode.",
+      "outcome": "Ship SARJ344 at warning. Report only when pytest 9 is certain and no published dependency allows an older one. A check turned off by name beside strict mode is accepted. Turning the checks on can fail a suite, so there is no automatic fix; name repeated parameter cases first. Command-line options, PYTEST_ADDOPTS and plugins are not seen."
     },
     {
       "task": "rule-audit/text/repeated-instruction-text",
