@@ -1749,6 +1749,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-namespace-wide-external-egress": {
+      "sourceSha256": "09a00e79057df97707e04f4e2eb7945a64fc8df449718afb1508f25c279f66be",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_cron_job_v1\" \"cleanup\" {\n  metadata {\n    name      = \"cleanup\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_network_policy_v1\" \"defaults\" {\n  metadata {\n    name      = \"defaults\"\n    namespace = \"shop\"\n  }\n  spec {\n    pod_selector {}\n    policy_types = [\"Egress\"]\n    egress {\n      to {\n        namespace_selector {\n          match_labels = { \"kubernetes.io/metadata.name\" = \"kube-system\" }\n        }\n      }\n      ports {\n        protocol = \"UDP\"\n        port     = \"53\"\n      }\n    }\n    egress {\n      to {\n        ip_block {\n          cidr = \"0.0.0.0/0\"\n        }\n      }\n      ports {\n        protocol = \"TCP\"\n        port     = \"443\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "internet-for-every-pod",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The cleanup job may reach the internet because the API needs it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_cron_job_v1\" \"cleanup\" {\n  metadata {\n    name      = \"cleanup\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_network_policy_v1\" \"api_to_internet\" {\n  metadata {\n    name      = \"api-to-internet\"\n    namespace = \"shop\"\n  }\n  spec {\n    pod_selector {\n      match_labels = { app = \"api\" }\n    }\n    policy_types = [\"Egress\"]\n    egress {\n      to {\n        ip_block {\n          cidr = \"0.0.0.0/0\"\n        }\n      }\n      ports {\n        protocol = \"TCP\"\n        port     = \"443\"\n      }\n    }\n  }\n}\n\nresource \"kubernetes_network_policy_v1\" \"defaults\" {\n  metadata {\n    name      = \"defaults\"\n    namespace = \"shop\"\n  }\n  spec {\n    pod_selector {}\n    policy_types = [\"Egress\"]\n    egress {\n      to {\n        namespace_selector {\n          match_labels = { \"kubernetes.io/metadata.name\" = \"kube-system\" }\n        }\n      }\n      ports {\n        protocol = \"UDP\"\n        port     = \"53\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "internet-for-one-workload",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only the API may reach the internet; every pod keeps DNS"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-nested-conditional": {
       "sourceSha256": "a7c6e01f3db0ec5d6d4c2e5007f6f55287d6f81f1ec11082af967fc5a29607c5",
       "examples": [

@@ -227,6 +227,14 @@
       "outcome": "Kept SARJ206 and its established selector for compatibility and replaced block-presence matching with run-scoped flow matching that reports only an assertion directly equating an override_resource, override_data, or override_module literal to the same target attribute. Empty mock providers, transformed assertions, provider-scoped overrides, JSON syntax, dynamic values, malformed HCL, and cross-run flows abstain; public examples and remediation teach layered unit and provider-backed testing. Promote SARJ206 to error after clean warning adoption."
     },
     {
+      "task": "rule-audit/iac/no-namespace-wide-external-egress",
+      "family": "iac",
+      "ruleId": "no-namespace-wide-external-egress",
+      "state": "pending",
+      "evidence": "Five past fixes that moved an egress rule from a namespace-wide policy to the pods that need it were replayed. SARJ294 reports three before the fix; for two the finding is gone afterwards, and for the third the moved address is gone from it. The other two have their workloads in YAML outside Terraform. 30 weekly snapshots of one consumer add no other policy and no wrong finding. The current sources of three consumers give no findings. An earlier draft also counted namespaces with one workload and Helm releases without pods, and was wrong there.",
+      "outcome": "Introduce SARJ294 at WARNING without autofix. Namespaces whose workloads come from Helm, YAML or another module stay out of scope."
+    },
+    {
       "task": "rule-audit/iac/no-nested-conditional",
       "family": "iac",
       "ruleId": "no-nested-conditional",

@@ -27,6 +27,7 @@
 {"code":"SARJ211","family":"iac","id":"no-managed-service-account-key","source":"packages/iac/src/sarj_iac_lint/rules/no_managed_service_account_key.py","test":"packages/iac/tests/rules/test_no_managed_service_account_key.py"},
 {"code":"SARJ268","family":"iac","id":"no-missing-data-without-duration","source":"packages/iac/src/sarj_iac_lint/rules/no_missing_data_without_duration.py","test":"packages/iac/tests/rules/test_no_missing_data_without_duration.py"},
 {"code":"SARJ206","family":"iac","id":"no-mocked-terraform-test-oracle","source":"packages/iac/src/sarj_iac_lint/rules/no_mocked_terraform_test_oracle.py","test":"packages/iac/tests/rules/test_no_mocked_terraform_test_oracle.py"},
+{"code":"SARJ294","family":"iac","id":"no-namespace-wide-external-egress","source":"packages/iac/src/sarj_iac_lint/rules/no_namespace_wide_external_egress.py","test":"packages/iac/tests/rules/test_no_namespace_wide_external_egress.py"},
 {"code":"SARJ215","family":"iac","id":"no-nested-conditional","source":"packages/iac/src/sarj_iac_lint/rules/no_nested_conditional.py","test":"packages/iac/tests/rules/test_no_nested_conditional.py"},
 {"code":"SARJ256","family":"iac","id":"no-nullable-boolean-variable","source":"packages/iac/src/sarj_iac_lint/rules/no_nullable_boolean_variable.py","test":"packages/iac/tests/rules/test_no_nullable_boolean_variable.py"},
 {"code":"SARJ214","family":"iac","id":"no-plaintext-secret-env","source":"packages/iac/src/sarj_iac_lint/rules/no_plaintext_secret_env.py","test":"packages/iac/tests/rules/test_no_plaintext_secret_env.py"},
