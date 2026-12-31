@@ -189,8 +189,9 @@ function isPhysicalBranch(fragment: Node): boolean {
 
 /** `isEn ? "left-0" : "right-0"`: with mirrored branches, "not English" means right-to-left. */
 function hasMirroredBranches(node: ESTree.ConditionalExpression): boolean {
-  const [consequent, alternate] = [node.consequent, node.alternate].map((branch) => classTokens(staticString(branch) ?? ""));
-  return consequent?.map(mirrorOf).sort().join(" ") === alternate?.toSorted().join(" ");
+  const [consequent, alternate] = [staticString(node.consequent), staticString(node.alternate)];
+  return consequent !== null && alternate !== null &&
+    classTokens(consequent).map(mirrorOf).sort().join(" ") === classTokens(alternate).toSorted().join(" ");
 }
 
 /** Whether the test having this outcome proves right-to-left; an unclear test proves nothing. */

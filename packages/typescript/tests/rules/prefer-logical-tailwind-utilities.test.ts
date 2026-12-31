@@ -167,6 +167,7 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
       ['isEn ? "" : "text-right"', "text-right", "text-end"],
       ['isEn ? "text-start" : "text-right"', "text-right", "text-end"],
       ['isEn ? size : "text-right"', "text-right", "text-end"],
+      ['isEn ? size : (open ? "text-right" : "")', "text-right", "text-end"],
       ['dir === "ltr" ? "" : "text-right"', "text-right", "text-end"],
       ['dir !== "ltr" ? "text-right" : ""', "text-right", "text-end"],
       ['isAr || "text-left"', "text-left", "text-start"],
