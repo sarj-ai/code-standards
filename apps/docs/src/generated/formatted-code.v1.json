@@ -25663,7 +25663,7 @@
       "optionsSchemaSource": null
     },
     "python:no-copied-error-checks": {
-      "sourceSha256": "2b77452d12582e1add3301feac0f7fca12f22e35ddfb7f3cca35632c47319479",
+      "sourceSha256": "67b665da012b18b5c1754cec1c9b6a6704a43d65e7682fb1ee80af8fb2af3f58",
       "examples": [
         {
           "expectedCount": 1,
@@ -25689,8 +25689,35 @@
           "focusPath": "app/renewals.py",
           "id": "copied-checks",
           "outcome": "reject",
-          "scenarioId": "primary",
+          "scenarioId": "checks",
           "title": "Two modules refuse the same settings"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Library.\"\"\"\n"
+            },
+            {
+              "path": "app/errors.py",
+              "source": "class LoanEndedError(Exception): ...\n\n\nclass DeskClosedError(Exception): ...\n"
+            },
+            {
+              "path": "app/routes.py",
+              "source": "from http import HTTPStatus\n\nfrom fastapi import HTTPException\n\nfrom app.errors import DeskClosedError, LoanEndedError\n\n\nasync def borrow(book, loans):\n    try:\n        return await loans.start(book)\n    except LoanEndedError as error:\n        raise HTTPException(HTTPStatus.CONFLICT, error.reason) from error\n    except DeskClosedError as error:\n        raise HTTPException(HTTPStatus.LOCKED, error.reason) from error\n\n\nasync def extend(loan, loans):\n    try:\n        return await loans.extend(loan)\n    except LoanEndedError as error:\n        raise HTTPException(HTTPStatus.CONFLICT, error.reason) from error\n    except DeskClosedError as error:\n        raise HTTPException(HTTPStatus.LOCKED, error.reason) from error\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"library\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "copied-except-blocks",
+          "outcome": "reject",
+          "scenarioId": "except-blocks",
+          "title": "Two routes turn the same errors into the same answers"
         },
         {
           "expectedCount": 0,
@@ -25716,8 +25743,35 @@
           "focusPath": "app/renewals.py",
           "id": "one-check",
           "outcome": "accept",
-          "scenarioId": "primary",
+          "scenarioId": "checks",
           "title": "Both modules call one function"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Library.\"\"\"\n"
+            },
+            {
+              "path": "app/errors.py",
+              "source": "class LoanEndedError(Exception): ...\n\n\nclass DeskClosedError(Exception): ...\n"
+            },
+            {
+              "path": "app/routes.py",
+              "source": "from contextlib import contextmanager\nfrom http import HTTPStatus\n\nfrom fastapi import HTTPException\n\nfrom app.errors import DeskClosedError, LoanEndedError\n\n\n@contextmanager\ndef loan_errors():\n    try:\n        yield\n    except LoanEndedError as error:\n        raise HTTPException(HTTPStatus.CONFLICT, error.reason) from error\n    except DeskClosedError as error:\n        raise HTTPException(HTTPStatus.LOCKED, error.reason) from error\n\n\nasync def borrow(book, loans):\n    with loan_errors():\n        return await loans.start(book)\n\n\nasync def extend(loan, loans):\n    with loan_errors():\n        return await loans.extend(loan)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"library\"\nversion = \"1\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "one-context-manager",
+          "outcome": "accept",
+          "scenarioId": "except-blocks",
+          "title": "Both routes run inside one context manager"
         }
       ],
       "optionsSchemaSource": null

@@ -19,7 +19,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_copied_error_checks",
         class_name="NoCopiedErrorChecks",
         code="SARJ845",
-        description="Write checks that raise the same errors once, not in two modules.",
+        description="Write checks and `except` blocks that raise the same errors once.",
         aliases=(),
         enabled_by_default=True,
     ),

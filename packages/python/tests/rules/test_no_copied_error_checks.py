@@ -153,3 +153,190 @@ def test_can_be_suppressed(tmp_path: Path) -> None:
     [finding] = _pair(tmp_path, _IMPORTS + renew)
 
     assert finding.path.name == "loans.py"
+
+
+_ROUTE_IMPORTS = """\
+from contextlib import contextmanager
+from http import HTTPStatus
+
+from app.errors import DeskError, LoanError
+from app.http import Refusal
+
+
+"""
+_BORROW = """\
+async def borrow(book, loans):
+    try:
+        return await loans.start(book)
+    except LoanError as error:
+        raise Refusal(HTTPStatus.CONFLICT, str(error)) from error
+    except DeskError:
+        raise Refusal(HTTPStatus.LOCKED) from None
+"""
+_EXTEND = """\
+async def extend(loan, loans):
+    try:
+        found = await loans.get(loan)
+        await found.extend()
+    except KeyError as missing:
+        raise Refusal(HTTPStatus.NOT_FOUND) from missing
+    except DeskError:
+        raise Refusal(HTTPStatus.LOCKED) from None
+    except LoanError as refused:
+        raise Refusal(HTTPStatus.CONFLICT, str(refused)) from refused
+"""
+_MANAGER = """\
+@contextmanager
+def loan_errors():
+    try:
+        yield
+    except LoanError as error:
+        raise Refusal(HTTPStatus.CONFLICT, str(error)) from error
+    except DeskError:
+        raise Refusal(HTTPStatus.LOCKED) from None
+"""
+
+
+def _routes(root: Path, *functions: str) -> list[Diagnostic]:
+    return _findings(root, {"app/routes.py": _ROUTE_IMPORTS + "\n\n".join(functions)})
+
+
+def test_reports_equal_except_blocks_in_one_module(tmp_path: Path) -> None:
+    borrow, extend = _routes(tmp_path, _BORROW, _EXTEND)
+
+    assert "`borrow` and `extend` in `app.routes` have the same `except` blocks" in borrow.message
+    assert "`extend` and `borrow` in `app.routes` have the same `except` blocks" in extend.message
+
+
+@pytest.mark.parametrize(
+    "extend",
+    [
+        pytest.param(
+            _EXTEND.replace("except LoanError", "except Refused").replace(
+                "except DeskError", "except app.errors.DeskError"
+            ),
+            id="other-spelling-of-the-import",
+        ),
+        pytest.param(
+            "class Loans:\n    " + _EXTEND.replace("(loan,", "(self, loan,").replace("\n", "\n    ").rstrip() + "\n",
+            id="method",
+        ),
+        pytest.param(
+            "def build(router):\n    @router.post('/loans')\n    " + _EXTEND.replace("\n", "\n    ").rstrip() + "\n",
+            id="nested-route",
+        ),
+    ],
+)
+def test_reports_equal_except_blocks_in_two_modules(tmp_path: Path, extend: str) -> None:
+    imports = _ROUTE_IMPORTS + "import app.errors\nfrom app.errors import LoanError as Refused\n\n\n"
+
+    first, second = _findings(tmp_path, {"app/loans.py": _ROUTE_IMPORTS + _BORROW, "app/renewals.py": imports + extend})
+
+    assert {first.path.name, second.path.name} == {"loans.py", "renewals.py"}
+
+
+@pytest.mark.parametrize("path", ["app/routes.py", "app/shared.py"])
+def test_names_the_context_manager_that_exists(tmp_path: Path, path: str) -> None:
+    files = {"app/routes.py": _ROUTE_IMPORTS + _BORROW + "\n\n" + _EXTEND}
+    files[path] = files.get(path, _ROUTE_IMPORTS) + "\n\n" + _MANAGER
+
+    borrow, extend = _findings(tmp_path, files)
+
+    advice = (
+        f"repeats the `except` blocks of `loan_errors` in `{path.removesuffix('.py').replace('/', '.')}`; run its work"
+    )
+    assert f"`borrow` {advice}" in borrow.message
+    assert f"`extend` {advice}" in extend.message
+
+
+@pytest.mark.parametrize(
+    "extend",
+    [
+        pytest.param(_EXTEND.replace("except DeskError", "except ValueError"), id="one-equal-block"),
+        pytest.param(_EXTEND.replace("LOCKED", "CONFLICT"), id="another-answer"),
+        pytest.param(
+            _EXTEND.replace(
+                "        raise Refusal(HTTPStatus.LOCKED", "        log(loan)\n        raise Refusal(HTTPStatus.LOCKED"
+            ),
+            id="another-step",
+        ),
+        pytest.param(_EXTEND.replace("raise Refusal(HTTPStatus.LOCKED) from None", "return None"), id="no-new-error"),
+        pytest.param(_EXTEND.replace("async def", "def").replace("await ", ""), id="ordinary-function"),
+        pytest.param(_EXTEND.replace("(loan, loans)", "(loan, loans, Refusal)"), id="parameter-hides-the-import"),
+        pytest.param(
+            _EXTEND.replace("    try:", "    from app.other import DeskError\n\n    try:"),
+            id="local-import-hides-the-import",
+        ),
+        pytest.param(
+            _EXTEND.replace("    except LoanError", "    try:\n        await loans.log(loan)\n    except LoanError"),
+            id="split-over-two-tries",
+        ),
+    ],
+)
+def test_accepts_other_except_blocks(tmp_path: Path, extend: str) -> None:
+    assert _routes(tmp_path, _BORROW, extend) == []
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        pytest.param("self.desk", id="self"),
+        pytest.param("found", id="local-variable"),
+        pytest.param("unknown", id="unknown-name"),
+    ],
+)
+def test_ignores_blocks_that_need_the_function(tmp_path: Path, detail: str) -> None:
+    source = _BORROW.replace("(book,", "(self, book,").replace("return ", "found = ")
+    needs = source.replace("(HTTPStatus.LOCKED)", f"(HTTPStatus.LOCKED, {detail})")
+
+    assert len(_routes(tmp_path, source, source.replace("def borrow", "def renew"))) == 2
+    assert _routes(tmp_path, needs, needs.replace("def borrow", "def renew")) == []
+
+
+@pytest.mark.parametrize("step", ["return None", "yield book", "continue", "break"])
+def test_ignores_blocks_that_can_leave_without_raising(tmp_path: Path, step: str) -> None:
+    source = """\
+def borrow(books, loans):
+    for book in books:
+        try:
+            loans.start(book)
+        except LoanError as error:
+            if error.args:
+                print(error)
+            raise Refusal(HTTPStatus.CONFLICT, str(error)) from error
+        except DeskError:
+            raise Refusal(HTTPStatus.LOCKED) from None
+"""
+    leaves = source.replace("print(error)", step)
+
+    assert len(_routes(tmp_path, source, source.replace("def borrow", "def renew"))) == 2
+    assert _routes(tmp_path, leaves, leaves.replace("def borrow", "def renew")) == []
+
+
+def test_a_parameter_can_be_passed_to_the_shared_blocks(tmp_path: Path) -> None:
+    source = _BORROW.replace("(HTTPStatus.LOCKED)", "(HTTPStatus.LOCKED, book)")
+
+    assert len(_routes(tmp_path, source, source.replace("def borrow", "def renew"))) == 2
+
+
+def test_an_ordinary_function_cannot_use_an_asynchronous_manager(tmp_path: Path) -> None:
+    manager = _MANAGER.replace("@contextmanager\ndef", "@asynccontextmanager\nasync def")
+    imports = _ROUTE_IMPORTS.replace("contextmanager", "asynccontextmanager")
+    ordinary = _BORROW.replace("async def", "def").replace("await ", "")
+
+    assert _findings(tmp_path, {"app/routes.py": "\n\n".join((imports + manager, ordinary))}) == []
+    assert len(_findings(tmp_path, {"app/routes.py": "\n\n".join((imports + manager, _BORROW))})) == 1
+
+
+def test_two_context_managers_are_reported(tmp_path: Path) -> None:
+    assert len(_routes(tmp_path, _MANAGER, _MANAGER.replace("def loan_errors", "def desk_errors"))) == 2
+
+
+def test_a_function_is_reported_once(tmp_path: Path) -> None:
+    blocks = _BORROW.replace("str(error)", '"This loan has already ended"').replace(
+        "HTTPStatus.LOCKED", 'HTTPStatus.LOCKED, "This desk is closed today"'
+    )
+
+    loans, renewals = _findings(tmp_path, {f"app/{name}.py": _ROUTE_IMPORTS + blocks for name in ("loans", "renewals")})
+
+    assert all("raises the same errors" in finding.message for finding in (loans, renewals))
