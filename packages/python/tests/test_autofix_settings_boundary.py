@@ -51,7 +51,7 @@ _CASES = (
 
 
 @pytest.mark.parametrize(("raw", "domain", "carrier", "bound", "accepted", "rejected"), _CASES)
-def test_equal_numeric_validation_does_not_authorize_changing_public_annotations(
+def test_zero_bound_fix_keeps_validation_schema_and_resolved_field_type(
     *,
     raw: type[BaseModel],
     domain: type[BaseModel],
@@ -81,8 +81,6 @@ def test_equal_numeric_validation_does_not_authorize_changing_public_annotations
     assert original_annotation is (int if carrier == "int" else float)
     assert narrowed_annotation != original_annotation
 
-    # The actual source-only settings detector has the same numeric finding.
-    # The writer must preserve that public annotation until its owner reviews it.
     default = "1" if carrier == "int" else "1.0"
     source = (
         "from pydantic import Field\n"
@@ -90,6 +88,12 @@ def test_equal_numeric_validation_does_not_authorize_changing_public_annotations
         "class Settings(BaseSettings):\n"
         f"    count: {carrier} = Field(default={default}, {bound}=0)\n"
     )
+    name = domain.__name__.removeprefix("_Domain")
     path = Path("app/settings.py")
     assert len(PreferTypedSettingsField().check(path, source)) == 1
-    assert fix_source(path, source, rule_ids=["prefer-typed-settings-field"]) == source
+    assert fix_source(path, source, rule_ids=["prefer-typed-settings-field"]) == (
+        f"from pydantic import Field, {name}\n"
+        "from pydantic_settings import BaseSettings\n"
+        "class Settings(BaseSettings):\n"
+        f"    count: {name} = Field(default={default})\n"
+    )

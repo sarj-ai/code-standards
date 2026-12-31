@@ -21,6 +21,7 @@ class ConstraintRewrite:
     primitive: ast.Name | ast.Attribute
     keyword: ast.keyword
     call: ast.Call
+    imports: tuple[TextEdit, ...] = ()
 
 
 def constraint_fix(
@@ -31,7 +32,7 @@ def constraint_fix(
         or (edits := _edits(rewrite, name, owner, context)) is None
     ):
         return ()
-    return (Fix(title, AutofixPolicy.SAFE, python_source_hash(context.source), edits),)
+    return (Fix(title, AutofixPolicy.SAFE, python_source_hash(context.source), (*rewrite.imports, *edits)),)
 
 
 def annotation_fix(

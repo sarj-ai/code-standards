@@ -43785,7 +43785,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-typed-settings-field": {
-      "sourceSha256": "64d1d1fa2eff41d6c837cdd62fedf6c1bc155892b837bda2086805fdc4068a90",
+      "sourceSha256": "8a2d40436cff4a242e6f278cf809e5cf33ec44b845698e5151528c3fbd3e430c",
       "examples": [
         {
           "expectedCount": 1,
