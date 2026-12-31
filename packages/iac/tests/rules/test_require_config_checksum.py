@@ -227,6 +227,90 @@ def test_follows_the_revision_of_write_only_content() -> None:
     assert _messages(derived + versions + _workload(pod, annotations="annotations = { c = local.versions }")) == []
 
 
+def test_reports_a_dynamic_block_that_uses_only_the_keys(subtests: pytest.Subtests) -> None:
+    for source in ("var.settings", "local.settings", "kubernetes_config_map_v1.proxy.data"):
+        reference = f"value_from {{\n config_map_key_ref {{\n name = {_NAME}\n key = env.key\n }}\n }}"
+        dynamic = f'dynamic "env" {{\n for_each = {source}\n content {{\n name = env.key\n {reference}\n }}\n }}'
+        owner = _owner(body="data = var.settings") + "locals {\n settings = var.settings\n}\n"
+        with subtests.test(source=source):
+            assert len(_messages(owner + _workload(f"container {{\n {dynamic}\n }}\n"))) == 1
+            by_value = dynamic.replace(reference, "value = env.value")
+            assert _messages(owner + _workload(f"container {{\n {by_value}\n }}\n" + _VOLUME)) == []
+
+
+def test_reports_values_outside_the_hash(subtests: pytest.Subtests) -> None:
+    owner = _owner(body='data = { LEVEL = "info", ENVIRONMENT = var.environment }')
+    build = 'triggers = {\n a = filesha256("Dockerfile")\n b = var.environment\n }'
+    for annotations, more in (
+        ('annotations = { a = sha256(file("other.conf")), "example.com/environment" = var.environment }', ""),
+        ("", f'resource "null_resource" "build" {{\n {build}\n}}\n'),
+        ('annotations = { "reloader.stakater.com/auto" = "false" }', ""),
+        ("annotations = { c = kubernetes_config_map_v1.proxy.metadata[0].generation }", ""),
+    ):
+        with subtests.test(annotations=annotations):
+            assert len(_messages(owner + _workload(annotations=annotations) + more)) == 1
+
+
+def test_reports_hash_like_values_that_are_not_triggers(subtests: pytest.Subtests) -> None:
+    for value in (
+        "var.admin_password_hash",
+        "var.annotation_service_url",
+        '"logs-${random_id.bucket.hex}"',
+        "data.archive_file.code.output_path",
+    ):
+        pod = f'container {{\n env {{\n name = "VALUE"\n value = {value}\n }}\n }}\n' + _VOLUME
+        with subtests.test(value=value):
+            assert len(_messages(_owner() + _workload(pod))) == 1
+
+
+def test_accepts_a_version_of_the_source() -> None:
+    owner = _owner(body="data = { a = data.vault_secret.proxy.secret_data }")
+    version = "annotations = { v = data.vault_secret.proxy.version }"
+    other = version.replace("proxy", "other")
+    assert _messages(owner + _workload(annotations=version)) == []
+    assert len(_messages(owner + _workload(annotations=other))) == 1
+
+
+def test_suggests_code_that_works_when_the_instance_is_optional() -> None:
+    each = _NAME.replace("proxy", "proxy[volume.value]")
+    dynamic = (
+        f'dynamic "volume" {{\n for_each = var.names\n content {{\n config_map {{\n name = {each}\n }}\n }}\n }}\n'
+    )
+    [message] = _messages(_owner(body="for_each = var.apps\n data = { a = each.value }") + _workload(dynamic))
+    every = "{ for key, item in kubernetes_config_map_v1.proxy : key => item.data }"
+    assert f'"checksum/config-map-proxy" = sha256(jsonencode({every})) to' in message
+    first = dynamic.replace("[volume.value]", "[0]")
+    [message] = _messages(_owner(body="count = var.create ? 1 : 0\n data = { a = var.text }") + _workload(first))
+    assert "sha256(jsonencode(kubernetes_config_map_v1.proxy[*].data))" in message
+
+
+def test_names_the_computed_fields_of_a_manifest() -> None:
+    [message] = _messages(_owner() + _manifest())
+    fields = '["metadata.annotations", "metadata.labels", "spec.template.metadata.annotations"]'
+    assert message.endswith(f"; also set computed_fields = {fields}")
+
+
+def test_suggests_a_valid_annotation_key() -> None:
+    label = f"{'long_' * 15}name"
+    source = (_owner() + _workload()).replace("kubernetes_config_map_v1.proxy", f"kubernetes_config_map_v1.{label}")
+    source = source.replace('"kubernetes_config_map_v1" "proxy"', f'"kubernetes_config_map_v1" "{label}"')
+    [message] = _messages(source)
+    key = message.split('"checksum/', 1)[1].split('"', 1)[0]
+    assert len(key) <= 63
+    assert key[-1].isalnum()
+
+
+def test_reads_text_with_unbalanced_brackets(subtests: pytest.Subtests) -> None:
+    for owner in (
+        _owner(body='data = {\n "a" = trimspace(<<-EOT\n # signing keys (rotated monthly\n EOT\n )\n }'),
+        _owner(body='data = { a = format("max length (%s", var.unit) }'),
+        _owner(body='data = { a = join(",", keys(var.units[")"])) }'),
+    ):
+        with subtests.test(owner=owner):
+            assert len(_messages(owner + _workload())) == 1
+    assert _messages(_owner() + _workload(_VOLUME.replace(_NAME, "(<<EOT\n proxy\nEOT\n)"))) == []
+
+
 def test_accepts_a_certificate_secret() -> None:
     body = 'type = "kubernetes.io/tls"\n data = { "tls.crt" = var.cert }'
     pod = _env("secret_ref", "kubernetes_secret_v1.proxy.metadata[0].name")

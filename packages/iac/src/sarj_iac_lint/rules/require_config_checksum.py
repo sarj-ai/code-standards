@@ -74,25 +74,38 @@ _LOCAL = re.compile(r"(?<![\w.-])local\.([A-Za-z_][\w-]*)")
 _TRAVERSAL = re.compile(r"(?<![\w.-])(?!(?:count|path|terraform)\.)[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)+")
 _FILE = re.compile(r'\b(?:templatefile|file\w*)\(("[^"]*")')
 _HASH = re.compile(r"\b(?:file)?(?:base64)?(?:md5|sha1|sha256|sha512)\(")
-_ALWAYS_NEW = re.compile(
-    r"\b(?:timestamp|plantimestamp|uuid)\(|(?<![\w.-])(?:terraform_data|null_resource|random_id|random_uuid|time_rotating|time_static)\."
-    r"|(?<![\w.-])data\.(?:archive_file|external|local_file)\."
+_ALWAYS_NEW = re.compile(r"\b(?:timestamp|plantimestamp|uuid)\(")
+_HELPER = re.compile(
+    r"(?<![\w.-])(?:(?:terraform_data|null_resource|random_id|random_uuid|time_rotating|time_static)\."
+    r"|data\.(?:archive_file|external|local_file)\.)"
 )
+_VERSION_FIELD = r"(?:version(?:_id|_number)?|etag|generation|\w*(?:md5|sha\d+|hash|checksum)\w*)(?![\w-])"
 _VERSIONED_NAME = re.compile(
     r"\brandom_|\btimestamp\(|(?<![A-Za-z])(?:version|revision|digest|hash|sha\d*)(?![A-Za-z])"
 )
 _CALLER_TRIGGER = re.compile(
     r"(?<![\w.-])(?:var|each|module)\.[\w.-]*"
-    r"(?:annotation|checksum|hash|(?<![A-Za-z])sha\d*(?![A-Za-z])|config\w*(?:revision|version))[\w.-]*"
+    r"(?:annotation|checksum|digest|hash|md5|restart|(?<![A-Za-z])sha\d*(?![A-Za-z])|config\w*(?:revision|version))[\w.-]*"
 )
+_CALLER_CHECKSUM = re.compile(
+    r"(?<![\w.-])(?:var|each|module)\.[\w.-]*(?:checksum|config\w*(?:digest|hash|revision|sha|version))[\w.-]*"
+)
+_TRIGGERS = frozenset({"annotations", "labels", "replace_triggered_by"})
+_RELOADER = re.compile(r'reloader\.stakater\.com/[\w./-]+"?\s*[=:](?!\s*"?false)')
 _IGNORED_TEMPLATE = re.compile(
     r"all|manifest|object|spec(?:\[0\])?(?:\.template(?:\[0\](?:\.metadata(?:\[0\](?:\.annotations)?)?)?)?)?"
 )
+_ORIGIN = re.compile(r"data\.[\w-]+\.[\w-]+|(?!(?:data|each|local|module|var)\.)[a-z0-9]+_\w+\.[\w-]+")
 _FIELD = re.compile(r"\.([\w-]+)")
 _NAME = re.compile(r"[A-Za-z_][\w-]*")
-_WHOLE_OBJECT = re.compile(r"\.metadata(?:\[0\](?:\.(?:resource_version|generation))?)?")
-_KEYS_ONLY = re.compile(r"\b(?:keys|length)\s*\([^(){}]*\)")
-_OLD_INDEX = re.compile(r"([A-Za-z_][\w-]*|\])\.(\d+)\b")
+_WHOLE_OBJECT = re.compile(r"\.metadata(?:\[0\](?:\.resource_version)?)?")
+_HASH_CALL = re.compile(r"(?:file)?(?:base64)?(?:md5|sha1|sha256|sha512)")
+_BOUND = re.compile(r"\bfor ([A-Za-z_][\w-]*)(?: , ([A-Za-z_][\w-]*))? in\b")
+_LOOP_INDEX = re.compile(r"\[(?!(?:null|true|false)\])[A-Za-z_][\w-]*(?:\.(?:key|value)\b[^\]]*)?\]")
+_LOOP_SCOPES = ("[each.", "[var.", "[local.", "[module.", "[data.")
+_ANNOTATIONS_FIELD = "spec.template.metadata.annotations"
+_MAX_KEY = 63
+_OLD_INDEX = re.compile(r"(?<=[\w\]-])\.(\d+)\b")
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +113,8 @@ class _Read:
     name: str
     declared_by: frozenset[str]
     at: Attribute
+    optional: bool
+    literal: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,13 +174,13 @@ class _Module:
         return self._codes[expression]
 
     def parts(self, expression: str) -> tuple[str, ...]:
-        found = {"": _KEYS_ONLY.sub("[]", expression)}
+        found = {"": _values_only(expression)}
         waiting = [found[""]]
         while waiting:
             names: list[str] = _LOCAL.findall(_without_text(waiting.pop()))
             for name in names:
                 if name not in found:
-                    found[name] = _KEYS_ONLY.sub("[]", self.local_values.get(name, ""))
+                    found[name] = _values_only(self.local_values.get(name, ""))
                     waiting.append(found[name])
         return tuple(found.values())
 
@@ -177,7 +192,16 @@ class _Module:
             iterated = _joined(instances.value)
             found = {f"{iterated}:{source}" if source.startswith("each.") else source for source in found}
             found |= {*_TRAVERSAL.findall(self.code(instances.value))}
-        return frozenset(found)
+        bound = {match[group] for match in _BOUND.finditer(code) for group in (1, 2)}
+        return frozenset(source for source in found if source.split(".", 1)[0] not in bound)
+
+    def hashed(self, block: Block, expression: str) -> frozenset[str]:
+        return frozenset(
+            source
+            for part in self.parts(expression)
+            for call in _hash_calls(part)
+            for source in self.sources(block, call)
+        )
 
 
 def _example(annotations: str) -> str:
@@ -212,31 +236,36 @@ class RequireConfigChecksum(Rule):
         remediation=(
             "Add an annotation to the Pod template that changes with the content: "
             '"checksum/<name>" = sha256(jsonencode(<config map>.data)). Wrap the hash of a Secret in nonsensitive(). '
-            "For content in data_wo, use data_wo_revision and raise it with each edit. In a kubernetes_manifest also list "
-            "spec.template.metadata.annotations in computed_fields. An immutable object whose name holds a hash of "
+            "For content in data_wo, use data_wo_revision and raise it with each edit. In a kubernetes_manifest also set "
+            'computed_fields = ["metadata.annotations", "metadata.labels", "spec.template.metadata.annotations"]. An immutable object whose name holds a hash of '
             "its content works too. Suppress the finding for a program that watches its file."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Read are typed Deployments, StatefulSets and DaemonSets, and a kubernetes_manifest with a literal kind and "
+                "Checked are typed Deployments, StatefulSets and DaemonSets, and a kubernetes_manifest with a literal kind and "
                 "an object literal down to its Pod template. The ConfigMap or Secret must be a typed resource with content in "
                 "the same module, named through its metadata[0].name or by a string that one object of that kind and namespace "
                 "declares. ExternalSecrets, YAML files, jsonencode() manifests, Helm values and a name that is itself a local, "
                 "variable or for_each value are not compared."
             ),
             (
-                "Every content field needs a trigger in the Pod template: the field itself, a hash that shares a source or file "
-                "with it, or all of its values unchanged. A hash of one key is accepted for the whole field. "
-                "replace_triggered_by and kubernetes_annotations, terraform_data or null_resource blocks count in the same way."
+                "Every content field needs a trigger in the Pod template: the field itself, a hash of a value or file that "
+                "the content also uses, a version or hash attribute of the resource or data source it comes from, or all of its values "
+                "unchanged. A hash that covers only part of the content is accepted. replace_triggered_by and "
+                "kubernetes_annotations, terraform_data or null_resource blocks count in the same way, wherever they apply."
             ),
             (
-                "Workloads are skipped when they use the OnDelete strategy, a Reloader annotation, timestamp(), an attribute of "
-                "terraform_data, null_resource, random_id or a time_ resource, Pod annotations from the caller, or a caller value named like a hash, and "
-                "when they ignore changes to their Pod annotations. Objects are skipped when they are immutable, when their "
-                "content is ignored, when their name holds a hash, a random value or a reference to a version, and when "
-                "they are TLS or service account token Secrets."
+                "Workloads are skipped when they use the OnDelete strategy, a Reloader annotation or timestamp(), when they "
+                "ignore changes to their Pod annotations, and when a caller value anywhere in the Pod template is named like a "
+                "configuration checksum. They are also skipped when their Pod annotations, labels or replace_triggered_by use a "
+                "caller value named like a hash, or an attribute of terraform_data, null_resource, random_id, a time_ resource, "
+                "or an archive_file, external or local_file data source. Whether that value follows the content is not checked."
+            ),
+            (
+                "Objects are skipped when they are immutable, when their content is ignored, when their name holds a hash, a "
+                "random value or a reference to a version, and when they are TLS or service account token Secrets."
             ),
             "A program that rereads its mounted file, such as a dashboard server, is reported although it needs no restart.",
             "Modules with an override file are skipped. .tf.json files are not reported.",
@@ -278,7 +307,7 @@ class RequireConfigChecksum(Rule):
         module = _Module(tuple(self.session.blocks(path) or here))
         return [
             Diagnostic(
-                path, read.at.line, read.at.col, self.code, _message(workload.kind, read), severity=DefaultLevel.WARNING
+                path, read.at.line, read.at.col, self.code, _message(workload, read), severity=DefaultLevel.WARNING
             )
             for block in here
             if (workload := _workload(block, module)) is not None and not _restarts_anyway(workload, module)
@@ -287,27 +316,41 @@ class RequireConfigChecksum(Rule):
         ]
 
 
-def _message(kind: str, read: _Owned) -> str:
+def _message(workload: _Workload, read: _Owned) -> str:
     label = "secret" if read.owner.labels[0] in _SECRETS else "config-map"
-    key = re.sub(r"[^\w.-]+", "", read.index.replace("[0]", "").replace('["', "-"))
+    literal = _SINGLE_KEY.fullmatch(read.index) is not None and read.index != "[0]"
+    suffix = "-" + re.sub(r"[^\w.-]+", "", read.index) if literal else ""
+    key = f"{label}-{read.owner.labels[1]}{suffix}"[:_MAX_KEY].rstrip("_.-")
     contents = _contents(read.owner)
-    unversioned = [f"{content.name}_revision" for content in contents if _revision(read.owner, content) is None]
-    advice = "".join(f"; also set {field} on it and raise it with each edit" for field in unversioned)
+    advice = [
+        f"; also set {content.name}_revision on it and raise it with each edit"
+        for content in contents
+        if _revision(read.owner, content) is None
+    ]
+    computed = workload.block.attribute("computed_fields")
+    if workload.block.labels[0] == _MANIFEST and (computed is None or _ANNOTATIONS_FIELD not in computed.value):
+        advice.append(
+            f'; also set computed_fields = ["metadata.annotations", "metadata.labels", "{_ANNOTATIONS_FIELD}"]'
+        )
     return (
-        f"{kind} reads {read.instance}, but an edit to it does not restart the Pods; add "
-        f'"checksum/{label}-{read.owner.labels[1]}{key}" = {_trigger(read, contents)} to the Pod template annotations{advice}'
+        f"{workload.kind} reads {read.instance}, but an edit to it does not restart the Pods; add "
+        f'"checksum/{key}" = {_trigger(read, contents)} to the Pod template annotations{"".join(advice)}'
     )
 
 
 def _trigger(read: _Owned, contents: Sequence[Attribute]) -> str:
+    every = not read.index and read.owner.attribute("for_each") is not None
     fields = [
-        f"{read.instance}.{content.name}{'_revision' if content.name.endswith(_WRITE_ONLY) else ''}"
+        f"{'item' if every else read.instance}.{content.name}{'_revision' if content.name.endswith(_WRITE_ONLY) else ''}"
         for content in contents
     ]
-    if len(fields) == 1 and contents[0].name.endswith(_WRITE_ONLY) and "[*]" not in read.instance:
-        return f"tostring({fields[0]})"
-    checksum = f"sha256(jsonencode({fields[0] if len(fields) == 1 else f'[{", ".join(fields)}]'}))"
+    value = fields[0] if len(fields) == 1 else f"[{', '.join(fields)}]"
     stored = any(not content.name.endswith(_WRITE_ONLY) for content in contents)
+    if len(fields) == 1 and not stored and not every and "[*]" not in read.instance:
+        return f"tostring({value})"
+    if every:
+        value = f"{{ for key, item in {read.instance} : key => {value} }}"
+    checksum = f"sha256(jsonencode({value}))"
     return f"nonsensitive({checksum})" if stored and read.owner.labels[0] in _SECRETS else checksum
 
 
@@ -356,7 +399,7 @@ def _workload(block: Block, module: _Module) -> _Workload | None:
     template = None if spec is None else spec.child("template")
     if template is None:
         return None
-    return _Workload(block, kind, tuple(nested_attributes(template)), tuple(_block_reads(template)))
+    return _Workload(block, kind, tuple(_template_attributes(template)), tuple(_block_reads(template)))
 
 
 def _manifest_workload(block: Block, module: _Module) -> _Workload | None:
@@ -377,32 +420,53 @@ def _manifest_workload(block: Block, module: _Module) -> _Workload | None:
 
 def _leaves(parts: tuple[str, ...], manifest: Attribute) -> Iterator[Attribute]:
     for key, value in (object_members(parts) or {}).items():
-        nested = object_members(value) if value[:1] == ("{",) else None
+        nested = object_members(value) if value[:1] == ("{",) and key not in _TRIGGERS else None
         if nested:
             yield from _leaves(value, manifest)
         else:
             yield replace(manifest, name=key, value=_closing_heredocs(value))
 
 
-def _block_reads(block: Block) -> Iterator[_Read]:
+def _template_attributes(block: Block) -> Iterator[Attribute]:
+    for attribute in block.attributes:
+        if block.type != "dynamic" or attribute.name != "for_each" or _uses_values(block):
+            yield attribute
     for child in block.blocks:
-        content = child.child("content") if child.type == "dynamic" else child
-        declared_by = _REFERENCES.get(child.labels[0] if child.type == "dynamic" and child.labels else child.type)
+        yield from _template_attributes(child)
+
+
+def _uses_values(dynamic: Block) -> bool:
+    iterator = dynamic.attribute("iterator")
+    name = _joined(iterator.value) if iterator is not None else "".join(dynamic.labels[:1])
+    value = re.compile(rf"(?<![\w.-]){re.escape(name)}\.value(?![\w-])")
+    return any(
+        value.search(_without_text(attribute.value)) is not None
+        for child in dynamic.blocks
+        for attribute in nested_attributes(child)
+    )
+
+
+def _block_reads(block: Block, *, optional: bool = False) -> Iterator[_Read]:
+    for child in block.blocks:
+        dynamic = child.type == "dynamic"
+        content = child.child("content") if dynamic else child
+        declared_by = _REFERENCES.get(child.labels[0] if dynamic and child.labels else child.type)
         name = None if content is None else content.attribute("name", "secret_name")
         if declared_by is not None and name is not None:
-            yield _Read(_joined(name.value), declared_by, name)
-        yield from _block_reads(child)
+            literal = literal_string(name.value) is not None
+            yield _Read(_joined(name.value), declared_by, name, optional or dynamic, literal)
+        yield from _block_reads(child, optional=optional or dynamic)
 
 
 def _manifest_reads(parts: tuple[str, ...], attribute: Attribute) -> Iterator[_Read]:
+    optional = not {"for", "?"}.isdisjoint(parts)
     for index, part in enumerate(parts[:-2]):
         declared_by = _REFERENCES.get(literal_string(part) or part)
         if declared_by is None or parts[index + 1] not in {"=", ":"}:
             continue
         members = object_members(group_at(parts, index + 2)) or {}
-        yield _Read(
-            _joined(_closing_heredocs(members.get("name", members.get("secretName", ())))), declared_by, attribute
-        )
+        name = _closing_heredocs(members.get("name", members.get("secretName", ())))
+        yield _Read(_joined(name), declared_by, attribute, optional, literal_string(name) is not None)
 
 
 def _owned(workload: _Workload, owners: Sequence[Block]) -> Iterator[_Owned]:
@@ -421,13 +485,14 @@ def _referenced(read: _Read, owners: Sequence[Block]) -> Iterator[_Owned]:
             if owner.labels[0] not in read.declared_by or ".".join(owner.labels) != match["address"]:
                 continue
             index = match["index"] or ""
-            if match[0] != written and owner.attribute("count") is not None:
-                index = "[*]"
+            looped = _LOOP_INDEX.fullmatch(index) is not None and not index.startswith(_LOOP_SCOPES)
+            if looped or read.optional or match[0] != written:
+                index = "[*]" if owner.attribute("count") is not None else ""
             yield _Owned(owner, index, match["address"] + index, read.at)
 
 
 def _written(read: _Read, workload: Block, owners: Sequence[Block]) -> Iterator[_Owned]:
-    if literal_string(read.name) is None:
+    if not read.literal:
         return
     named = [
         owner
@@ -439,7 +504,7 @@ def _written(read: _Read, workload: Block, owners: Sequence[Block]) -> Iterator[
     ]
     if len(named) == 1:
         [owner] = named
-        index = "" if owner.attribute("count") is None else "[0]"
+        index = "" if owner.attribute("count") is None else "[*]"
         yield _Owned(owner, index, ".".join(owner.labels) + index, read.at)
 
 
@@ -461,17 +526,22 @@ def _metadata(block: Block, field: str) -> str | None:
 def _restarts_anyway(workload: _Workload, module: _Module) -> bool:
     everything = " ".join(module.text(attribute.value) for attribute in nested_attributes(workload.block))
     if (
-        "reloader.stakater.com/" in everything
+        _RELOADER.search(everything) is not None
         or '"OnDelete"' in everything
         or any(_IGNORED_TEMPLATE.fullmatch(ignored) is not None for ignored in _ignored(workload.block))
     ):
         return True
     return any(
         _ALWAYS_NEW.search(code := module.code(attribute.value)) is not None
-        or any("image" not in match[0] for match in _CALLER_TRIGGER.finditer(code))
+        or _CALLER_CHECKSUM.search(code) is not None
+        or (attribute.name in _TRIGGERS and _follows_helper(code))
         or (attribute.name in {"annotations", "metadata"} and "{" not in code and code != "null")
         for attribute in (*workload.template, *_replacements(workload.block))
     )
+
+
+def _follows_helper(code: str) -> bool:
+    return _HELPER.search(code) is not None or any("image" not in match[0] for match in _CALLER_TRIGGER.finditer(code))
 
 
 def _replacements(block: Block) -> tuple[Attribute, ...]:
@@ -486,11 +556,13 @@ def _follows(workload: _Workload, read: _Owned, content: Attribute, module: _Mod
     sources = module.sources(read.owner, content.value)
     if revision is not None:
         sources |= module.sources(read.owner, revision.value)
+    origins = {re.escape(match[0]) for source in sources if (match := _ORIGIN.match(source)) is not None}
     plain = [_plain_values(content), () if revision in {None, content} else _plain_values(revision)]
     attributes = (*workload.template, *_replacements(workload.block), *module.restarters)
     return any(
         _reads_content(text := module.text(attribute.value), read, content, versioned=revision is not None)
-        or (_HASH.search(text) is not None and _overlap(sources, module.sources(workload.block, attribute.value)))
+        or _overlap(sources, module.hashed(workload.block, attribute.value))
+        or any(re.search(rf"(?<![\w.-]){origin}(?:\[[^\[\]]*\])?\.{_VERSION_FIELD}", text) for origin in origins)
         for attribute in attributes
     ) or any(
         values
@@ -532,6 +604,43 @@ def _overlap(left: frozenset[str], right: frozenset[str]) -> bool:
     return any(a == b or a.startswith(f"{b}.") or b.startswith(f"{a}.") for a in left for b in right)
 
 
+def _hash_calls(expression: str) -> Iterator[str]:
+    for part in (expression, *template_expressions(expression)):
+        parts = tokens(part)
+        for index, name in enumerate(parts):
+            if _HASH_CALL.fullmatch(name) is not None and parts[index + 1 : index + 2] == ("(",):
+                yield _closing_heredocs((name, *group_at(parts, index + 1)))
+
+
+def _values_only(expression: str) -> str:
+    if {"for", "keys", "length"}.isdisjoint(parts := tokens(expression)):
+        return expression
+    kept: list[str] = []
+    index = 0
+    while index < len(parts):
+        kept.append(parts[index])
+        index += 1
+        if kept[-1] in {"keys", "length"} and parts[index : index + 1] == ("(",):
+            kept[-1:] = ["[", "]"]
+            index += len(group_at(parts, index))
+        elif kept[-1] == "for" and parts[index + 1 : index + 2] == (",",) and parts[index + 3 : index + 4] == ("in",):
+            colon = _end(parts, index + 4, ":")
+            body = _without_text(_closing_heredocs(parts[colon : _end(parts, colon, "")]))
+            if re.search(rf"(?<![\w.-]){re.escape(parts[index + 2])}(?![\w-])", body) is None:
+                kept += [*parts[index : index + 4], "[", "]"]
+                index = colon
+    return _closing_heredocs(kept)
+
+
+def _end(parts: Sequence[str], start: int, stop: str) -> int:
+    depth = 0
+    for index in range(start, len(parts)):
+        if depth == 0 and (parts[index] == stop or parts[index] in {")", "]", "}"}):
+            return index
+        depth += (parts[index] in {"(", "[", "{"}) - (parts[index] in {")", "]", "}"})
+    return len(parts)
+
+
 def _closing_heredocs(parts: Sequence[str]) -> str:
     return "".join(f"{part}\n" if part.startswith("<<") else f"{part} " for part in parts)
 
@@ -563,7 +672,7 @@ def _code_tokens(expression: str) -> str:
 
 
 def _compact(parts: Sequence[str]) -> str:
-    return _OLD_INDEX.sub(r"\1[\2]", re.sub(r"\s*([.\[\](])\s*", r"\1", " ".join(parts)))
+    return _OLD_INDEX.sub(r"[\1]", re.sub(r"\s*([.\[\](])\s*", r"\1", " ".join(parts)))
 
 
 def _is_resource(block: Block) -> bool:

@@ -4101,7 +4101,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-config-checksum": {
-      "sourceSha256": "afbe7aafa3a1bd6d818a13c5c24732f0f369a7702c649d6f816b90751f2a7b07",
+      "sourceSha256": "304d2c62522ce921a89a57fb6e208a17d262745c02718dca99a714357c1aed9d",
       "examples": [
         {
           "expectedCount": 1,
