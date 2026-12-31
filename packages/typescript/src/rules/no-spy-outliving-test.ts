@@ -7,7 +7,7 @@
 import type { FixFn } from "@oxlint/plugins";
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { directArgumentCall, forEachAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { directArgumentCall, forEachAstChild, isWrittenOrDeleted, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { enclosingFunction, isConstDeclaration } from "../utils/stable-value-binding.js";
@@ -99,8 +99,9 @@ export default defineRule({
         // A chain that starts with a call names no member of a shared object.
         if (!isEverySpy && rootIdentifier(node) === null) return;
         const test = enclosingTest(source, node);
-        if (isEverySpy) giveBack(EVERY_SPY, test);
-        else if (test === null || isRestored(node)) giveBack(`${source.getText(node.object)}.${getPropertyName(node)}`, test);
+        const member = isEverySpy ? EVERY_SPY : memberName(source, node.object, getPropertyName(node));
+        if (isEverySpy || test === null || isRestored(node)) giveBack(member, test);
+        if (test === null && isWrittenOrDeleted(node)) giveBack(`${member}.`, null);
       },
       "Program:exit"() {
         const source = context.sourceCode;
@@ -110,7 +111,7 @@ export default defineRule({
           const { test } = spy;
           if (test === null || enclosingFunction(spy.call) !== test || !staysFaked(spy) || !isShared(source, spy.target) ||
             (lastTest?.range[0] ?? 0) < test.range[1] && !runsRepeatedly(source, test) || isReplaced(source, spy, replaced) ||
-            [EVERY_SPY, spy.member].some((member) => givenBack.get(member)?.has(null) || givenBack.get(member)?.has(test))) continue;
+            [EVERY_SPY, spy.member, ...pathsTo(spy.member)].some((member) => givenBack.get(member)?.has(null) || givenBack.get(member)?.has(test))) continue;
           const suggestion = usingSuggestion(source, spy, test);
           const declaration = `${test.range[0]} ${suggestion?.name}`;
           context.report({
@@ -135,10 +136,20 @@ function spyOf(source: SourceCode, call: ESTree.CallExpression): Spy | null {
     call,
     target,
     method: name,
-    member: `${source.getText(target)}.${name ?? source.getText(method)}`,
+    member: memberName(source, target, name ?? source.getText(method)),
     test: enclosingTest(source, call),
     mockMethods: staysInTest(source, call, mockMethods) ? mockMethods : null,
   };
+}
+
+/** `services.user.me`, without the `!` of `services.user!.me`. */
+function memberName(source: SourceCode, object: Node, name: string | null): string {
+  return `${source.getText(object).replaceAll("!", "")}.${name}`;
+}
+
+/** `services.user.` for `services.user.me`: the key of an object that code outside the tests replaces. */
+function pathsTo(member: string): readonly string[] {
+  return [...member.matchAll(/\./gu)].map(({ index }) => member.slice(0, index + 1));
 }
 
 function enclosingTest(source: SourceCode, node: Node): TestCallback | null {
