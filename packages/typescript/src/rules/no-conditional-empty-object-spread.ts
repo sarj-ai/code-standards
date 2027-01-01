@@ -105,7 +105,6 @@ function annotationText(pattern: Node, sourceCode: Readonly<SourceCode>): string
 const COMPARISON_RE = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
 const SIMPLE_TYPES: ReadonlySet<string> = new Set(["CallExpression", "ChainExpression", "Identifier", "MemberExpression"]);
 
-/** The test, or its opposite, as a boolean on the left of `&&`. */
 function conditionText(test: Node, negated: boolean, sourceCode: Readonly<SourceCode>): string {
   const value = unwrapExpression(test);
   const text = sourceCode.getText(value);

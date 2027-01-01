@@ -286,6 +286,7 @@
       "no-trailing-numeric-unit-assignment-comment",
       "no-transport-error-text-in-log",
       "no-type-checking-only-model-annotation",
+      "no-ungrouped-currency",
       "no-unguarded-min-max",
       "no-unguarded-next",
       "no-unguarded-split-index",
@@ -692,6 +693,7 @@
       "no-erased-zod-literal-union",
       "no-erased-zod-number-domain",
       "no-error-message-dispatch",
+      "no-every-assertion-on-possibly-empty",
       "no-exception-text-in-5xx-response",
       "no-excess-jsx-props",
       "no-excessive-cognitive-complexity",
@@ -826,6 +828,7 @@
       "no-test-comments",
       "no-test-method-grafting",
       "no-three-deep-conditional",
+      "no-throwing-parse-in-hono-handler",
       "no-time-derived-list-key",
       "no-trailing-value-narration",
       "no-transition-all",
@@ -963,6 +966,7 @@
       "require-jwt-lifetime",
       "require-openapi-body-required",
       "require-pascal-case-zod-schema-name",
+      "require-pg-client-error-listener",
       "require-port-for-service",
       "require-request-schema-length-bounds",
       "require-schema-for-server-action-input",
@@ -1002,6 +1006,7 @@
       "gh-list-filter-without-limit",
       "hidden-markdown-heading",
       "iac-source-coupled-test",
+      "install-signature-check-disabled",
       "large-shell-program",
       "no-bare-python-script-launch",
       "no-collapsed-secrets-baseline",
@@ -1491,6 +1496,7 @@
       "SARJ862",
       "SARJ863",
       "SARJ864",
+      "SARJ867",
       "SARJ868",
       "SARJ870"
     ],
@@ -1678,7 +1684,8 @@
       "SARJ345",
       "SARJ346",
       "SARJ347",
-      "SARJ348"
+      "SARJ348",
+      "SARJ349"
     ]
   },
   "retired": [
