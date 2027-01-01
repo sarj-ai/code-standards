@@ -141,6 +141,7 @@ from sarj_python_lint.rules.no_sql_absence_sentinel import NoSqlAbsenceSentinel
 from sarj_python_lint.rules.no_string_concat_in_loop import NoStringConcatInLoop
 from sarj_python_lint.rules.no_stringified_nominal_id import NoStringifiedNominalId
 from sarj_python_lint.rules.no_stringified_optional import NoStringifiedOptional
+from sarj_python_lint.rules.no_super_linear_regex import NoSuperLinearRegex
 from sarj_python_lint.rules.no_swallowed_asyncio_cancellation import NoSwallowedAsyncioCancellation
 from sarj_python_lint.rules.no_task_spawn_in_constructor import NoTaskSpawnInConstructor
 from sarj_python_lint.rules.no_tautological_expect import NoTautologicalExpect
@@ -644,6 +645,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoMirrorModel.id: NoMirrorModel,
         NoErasedNumericBound.id: NoErasedNumericBound,
         NoEscapedJsonForModel.id: NoEscapedJsonForModel,
+        NoSuperLinearRegex.id: NoSuperLinearRegex,
         NoPlaceholderFieldDefault.id: NoPlaceholderFieldDefault,
         PreferNominalIndexKey.id: PreferNominalIndexKey,
         PreferLiteralOverChoicePattern.id: PreferLiteralOverChoicePattern,

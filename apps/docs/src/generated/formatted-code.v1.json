@@ -38789,6 +38789,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-super-linear-regex": {
+      "sourceSha256": "76f10c520b22e5836eb69db9d9af1e46c090ef95f22899b4e1b236a2857a446c",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/slugs.py",
+              "source": "import re\n\n\ndef is_slug(text: str) -> bool:\n    return re.fullmatch(r\"(?:[a-z]+-?)+\", text) is not None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/slugs.py",
+          "id": "repeat-in-a-repeat",
+          "outcome": "reject",
+          "scenarioId": "nested-repeat",
+          "title": "A word can be divided between the repeats in many ways"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/slugs.py",
+              "source": "import re\n\n\ndef is_slug(text: str) -> bool:\n    return re.fullmatch(r\"[a-z]+(?:-[a-z]+)*-?\", text) is not None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/slugs.py",
+          "id": "separated-words",
+          "outcome": "accept",
+          "scenarioId": "nested-repeat",
+          "title": "Each further word needs its own hyphen"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/amounts.py",
+              "source": "import re\n\n_AMOUNT_LABEL = re.compile(r\"amount\\s*(?::\\s*)?$\")\n\n\ndef ends_with_label(text: str) -> bool:\n    return _AMOUNT_LABEL.search(text) is not None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/amounts.py",
+          "id": "spaces-belong-to-the-colon",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The second repeat starts only after a colon"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/amounts.py",
+              "source": "import re\n\n_AMOUNT_LABEL = re.compile(r\"amount\\s*:?\\s*$\")\n\n\ndef ends_with_label(text: str) -> bool:\n    return _AMOUNT_LABEL.search(text) is not None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/amounts.py",
+          "id": "two-space-repeats",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Both repeats can match the same spaces"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-swallowed-asyncio-cancellation": {
       "sourceSha256": "4bdd0ada3f5a80afef9a454b63dca514efa4ec767cf5a6e9459105b32e51d51a",
       "examples": [

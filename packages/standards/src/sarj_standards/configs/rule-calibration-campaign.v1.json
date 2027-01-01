@@ -2768,6 +2768,14 @@
       "outcome": "Promoted SARJ711 (no-stringified-optional) from warning to error and added match-subject narrowing abstention to avoid false positives on structural match guards."
     },
     {
+      "task": "rule-audit/python/no-super-linear-regex",
+      "family": "python",
+      "ruleId": "no-super-linear-regex",
+      "state": "pending",
+      "evidence": "Run on the 7,311 Python files of three consumer repositories: 34 findings outside tests, among 2,151 literal patterns. A script built a matching start, a long run of the reported character and an end that does not match for each one: doubling the run from 2,000 characters took about four times as long or more, except for one start the script could not build. 409 patterns of the Python 3.14 standard library and pip: 11 findings. In 15 findings most callers pass only the last few dozen characters, which the rule cannot see.",
+      "outcome": "Introduce at WARNING without autofix. F-strings and joined patterns remain open."
+    },
+    {
       "task": "rule-audit/python/no-swallowed-asyncio-cancellation",
       "family": "python",
       "ruleId": "no-swallowed-asyncio-cancellation",

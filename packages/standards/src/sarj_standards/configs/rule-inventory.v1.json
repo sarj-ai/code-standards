@@ -347,6 +347,7 @@
 {"code":"SARJ002","family":"python","id":"no-string-concat-in-loop","source":"packages/python/src/sarj_python_lint/rules/no_string_concat_in_loop.py","test":"packages/python/tests/rules/test_no_string_concat_in_loop.py"},
 {"code":"SARJ775","family":"python","id":"no-stringified-nominal-id","source":"packages/python/src/sarj_python_lint/rules/no_stringified_nominal_id.py","test":"packages/python/tests/rules/test_no_stringified_nominal_id.py"},
 {"code":"SARJ711","family":"python","id":"no-stringified-optional","source":"packages/python/src/sarj_python_lint/rules/no_stringified_optional.py","test":"packages/python/tests/rules/test_no_stringified_optional.py"},
+{"code":"SARJ875","family":"python","id":"no-super-linear-regex","source":"packages/python/src/sarj_python_lint/rules/no_super_linear_regex.py","test":"packages/python/tests/rules/test_no_super_linear_regex.py"},
 {"code":"SARJ458","family":"python","id":"no-swallowed-asyncio-cancellation","source":"packages/python/src/sarj_python_lint/rules/no_swallowed_asyncio_cancellation.py","test":"packages/python/tests/rules/test_no_swallowed_asyncio_cancellation.py"},
 {"code":"SARJ597","family":"python","id":"no-swallowed-exception","source":"packages/python/src/sarj_python_lint/rules/no_swallowed_exception.py","test":"packages/python/tests/rules/test_no_swallowed_exception.py"},
 {"code":"SARJ558","family":"python","id":"no-sys-path-mutation","source":"packages/python/src/sarj_python_lint/rules/no_sys_path_mutation.py","test":"packages/python/tests/rules/test_no_sys_path_mutation.py"},
