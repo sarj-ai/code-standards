@@ -791,6 +791,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. A bounded native provenance/control-flow check identifies blocking event-loop work, an unsettled owned lifecycle, an ineffective failure guard, an unobserved task outcome or an invalid SQL format call. Existing exclusions and precise suppressions remain available. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/python/async-undo-skips-cancellation",
+      "family": "python",
+      "ruleId": "async-undo-skips-cancellation",
+      "state": "pending",
+      "evidence": "Replayed twelve past fixes for work left behind after a cancelled task. Three had this shape: the rule reports each before its fix and is silent after it. The other nine have other shapes and are not reported. Three consumer source trees give 7 findings. Review found six that leave something behind and one judgement call, where a later run may repeat the cancelled step. An earlier version also reported an undo that another function owned, so an undo behind an ownership condition is now excluded. Nine open-source libraries give 4 findings.",
+      "outcome": "Introduce a warning without autofix, because the safe undo depends on whether the cancelled call may have succeeded. Broader calibration remains pending."
+    },
+    {
       "task": "rule-audit/python/cancel-owned-task-without-join",
       "family": "python",
       "ruleId": "cancel-owned-task-without-join",

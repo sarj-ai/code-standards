@@ -76,6 +76,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "async-subprocess-cancellation-cleanup": RulePrefilter(
             None, ((False, ("create_subprocess_exec", "create_subprocess_shell")),)
         ),
+        "async-undo-skips-cancellation": RulePrefilter("prod", ((False, ("await",)), (False, ("Exception",)))),
         "cancel-owned-task-without-join": RulePrefilter(None, ((False, ("cancel",)),)),
         "complex-postgres-query-requires-architecture-review": RulePrefilter(
             "prod",

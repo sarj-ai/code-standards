@@ -29,6 +29,7 @@
       "async-executor-shutdown",
       "async-mock-call-without-await-assertion",
       "async-subprocess-cancellation-cleanup",
+      "async-undo-skips-cancellation",
       "cancel-owned-task-without-join",
       "complex-postgres-query-requires-architecture-review",
       "defect-xfail-requires-explicit-strict",
@@ -1474,6 +1475,7 @@
       "SARJ857",
       "SARJ858",
       "SARJ859",
+      "SARJ860",
       "SARJ862"
     ],
     "sql": [
