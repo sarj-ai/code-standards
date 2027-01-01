@@ -83,7 +83,7 @@ _NEUTRAL_QUALIFIERS = frozenset(
     }
 )
 
-_ENVIRONMENT_LITERAL_SEGMENTS = frozenset(
+ENVIRONMENT_NAMES = frozenset(
     {
         "dev",
         "development",
@@ -513,9 +513,7 @@ def _catalog_comparison(toks: tuple[str, ...], index: int) -> _Use | None:
         or left_parts[-1] != right_parts[-1]
         or not _is_environment_name(left_parts[-1], literal='"prod"')
         or not any(
-            selector.lower() in _ENVIRONMENT_LITERAL_SEGMENTS
-            for parts in (left_parts, right_parts)
-            for selector in parts[2:-1]
+            selector.lower() in ENVIRONMENT_NAMES for parts in (left_parts, right_parts) for selector in parts[2:-1]
         )
     ):
         return None
@@ -606,7 +604,7 @@ def _fixed_catalog_project(operand: tuple[str, ...], facts: DeploymentFacts) -> 
         case ("jsondecode", "(", "file", "(", path, ")", ")", *tail) if _CATALOG_FILE.fullmatch(path):
             match _static_traversal(("local.catalog", *tail)):
                 case ("local", "catalog", environment, "project" | "project_id"):
-                    return environment in _ENVIRONMENT_LITERAL_SEGMENTS
+                    return environment in ENVIRONMENT_NAMES
                 case _:
                     return False
         case _:
@@ -650,9 +648,7 @@ def _matches_key(key: tuple[str, ...], literal: str, facts: DeploymentFacts) -> 
     identity = _identity(key, facts)
     if identity is not None and identity is not Identity.ENVIRONMENT:
         return identity.matches(literal)
-    return literal in _ENVIRONMENT_LITERAL_SEGMENTS and (
-        identity is Identity.ENVIRONMENT or _single_identity(key) is not None
-    )
+    return literal in ENVIRONMENT_NAMES and (identity is Identity.ENVIRONMENT or _single_identity(key) is not None)
 
 
 def _membership_choice(
@@ -890,7 +886,7 @@ def _literal_names_environment(literal: str) -> bool:
     if not _is_literal_string(literal):
         return False
     segments = frozenset(_LITERAL_SEGMENT_RE.split(literal[1:-1].lower()))
-    return not _ENVIRONMENT_LITERAL_SEGMENTS.isdisjoint(segments)
+    return not ENVIRONMENT_NAMES.isdisjoint(segments)
 
 
 def _is_literal_string(tok: str) -> bool:
