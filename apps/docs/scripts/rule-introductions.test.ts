@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -48,6 +48,48 @@ void test('introduction dates survive renames and distinguish rules sharing a so
   assert.deepEqual(dates.get('first'), dates.get('standalone'));
   assert.equal(dates.get('second')?.introducedAt, '2025-03-04T12:00:00.000Z');
   assert.equal(dates.get('uncommitted'), null);
+});
+
+void test('a path keeps its own date through two renames, and a reused name keeps its first date', async (t) => {
+  const { root, git, commit } = await history(t);
+  const lines = (word: string) => Array.from({ length: 20 }, (_, index) => `${word} ${String(index)}\n`).join('');
+  await writeFile(join(root, 'a.ts'), lines('alpha'));
+  commit('2025-01-01T12:00:00Z');
+  git('mv', 'a.ts', 'c.ts');
+  commit('2025-01-03T12:00:00Z');
+  git('mv', 'c.ts', 'd.ts');
+  commit('2025-01-04T12:00:00Z');
+  await writeFile(join(root, 'b.ts'), lines('beta'));
+  commit('2025-01-05T12:00:00Z');
+  git('rm', '--quiet', 'b.ts');
+  commit('2025-01-05T13:00:00Z');
+  await writeFile(join(root, 'a.ts'), lines('gamma'));
+  await writeFile(join(root, 'b.ts'), lines('delta'));
+  commit('2025-01-06T12:00:00Z');
+  const dates = await ruleIntroductions(root, [
+    { id: 'alpha', path: 'd.ts' },
+    { id: 'reused', path: 'a.ts' },
+    { id: 'restored', path: 'b.ts' },
+    { id: 'untracked', path: 'none.ts' },
+  ]);
+  assert.equal(dates.get('alpha')?.introducedAt, '2025-01-01T12:00:00.000Z');
+  assert.equal(dates.get('reused')?.introducedAt, '2025-01-01T12:00:00.000Z');
+  assert.equal(dates.get('restored')?.introducedAt, '2025-01-05T12:00:00.000Z');
+  assert.equal(dates.get('untracked'), null);
+});
+
+void test('the number of rule files does not change how many Git processes run', async (t) => {
+  const { root, commit } = await history(t);
+  const names = Array.from({ length: 12 }, (_, index) => `rule-${String(index)}.ts`);
+  for (const name of names) await writeFile(join(root, name), `${name}\n`);
+  commit('2025-01-02T12:00:00Z');
+  const trace = join(root, 'trace.json');
+  process.env['GIT_TRACE2_EVENT'] = trace;
+  t.after(() => { delete process.env['GIT_TRACE2_EVENT']; });
+  const dates = await ruleIntroductions(root, names.map((path) => ({ id: path, path })));
+  assert.equal([...dates.values()].filter((date) => date !== null).length, names.length);
+  const started = (await readFile(trace, 'utf8')).split('\n').filter((line) => line.includes('"event":"start"'));
+  assert.equal(started.length, 3);
 });
 
 void test('rules registered through imports retain the original definition date', async (t) => {
