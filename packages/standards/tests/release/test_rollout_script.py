@@ -39,6 +39,9 @@ if TYPE_CHECKING:
     from tests.call_contracts import TemporaryDirectoryOptions
 
 
+_PAYLOAD = "def first(values: dict[str, int]) -> int | None:\n    return values.get('a')"
+
+
 def _write(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
@@ -1834,6 +1837,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         (repo / "suppression-baseline.json").write_bytes(
             (Path(__file__).parents[1] / "fixtures" / "retirement" / "suppression-baseline.json.txt").read_bytes()
         )
+        _write(repo / "payload.py", f"{_PAYLOAD}  # sarj-noqa: SARJ521 -- the vendor payload has no schema\n")
         write_consumer_body_policy(
             repo, ("What & why", "How to read this PR", "QA impact / blast radius", "Test evidence")
         )
@@ -2109,6 +2113,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         )
         expected_eslint = f'export default ["generated-{max(dirty_runs)}"];\n' if dirty_runs else "export default [];\n"
         assert eslint.read_text(encoding="utf-8") == expected_eslint
+        assert (repo / "payload.py").read_text(encoding="utf-8") == f"{_PAYLOAD}\n"
         assert (repo / "bootstrap.sh").read_text() == original_native.replace("5.8.0", "5.8.1")
         pull_request_command = next(command for command in runner.commands if command[:3] == ("gh", "pr", "create"))
         assert (
