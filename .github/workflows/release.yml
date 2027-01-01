@@ -444,10 +444,10 @@ jobs:
   build-python:
     needs: [detect, publish-contracts, publish-sql]
     if: >-
-      always() &&
+      ${{ !cancelled() &&
       (needs.publish-contracts.result == 'success' || needs.publish-contracts.result == 'skipped') &&
       (needs.publish-sql.result == 'success' || needs.publish-sql.result == 'skipped') &&
-      needs.detect.outputs.python == 'true'
+      needs.detect.outputs.python == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -548,9 +548,9 @@ jobs:
   build-sql:
     needs: [detect, publish-contracts]
     if: >-
-      always() &&
+      ${{ !cancelled() &&
       (needs.publish-contracts.result == 'success' || needs.publish-contracts.result == 'skipped') &&
-      needs.detect.outputs.sql == 'true'
+      needs.detect.outputs.sql == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -650,9 +650,9 @@ jobs:
   build-iac:
     needs: [detect, publish-contracts]
     if: >-
-      always() &&
+      ${{ !cancelled() &&
       (needs.publish-contracts.result == 'success' || needs.publish-contracts.result == 'skipped') &&
-      needs.detect.outputs.iac == 'true'
+      needs.detect.outputs.iac == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
@@ -918,7 +918,7 @@ jobs:
       - publish-sql
       - publish-iac
     if: >-
-      always() &&
+      ${{ !cancelled() &&
       needs.build-standards.result == 'success' &&
       (needs.publish-bootstrap.result == 'success' || needs.publish-bootstrap.result == 'skipped') &&
       (needs.publish-contracts.result == 'success' || needs.publish-contracts.result == 'skipped') &&
@@ -926,7 +926,7 @@ jobs:
       (needs.publish-python.result == 'success' || needs.publish-python.result == 'skipped') &&
       (needs.publish-sql.result == 'success' || needs.publish-sql.result == 'skipped') &&
       (needs.publish-iac.result == 'success' || needs.publish-iac.result == 'skipped') &&
-      needs.detect.outputs.standards == 'true'
+      needs.detect.outputs.standards == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:

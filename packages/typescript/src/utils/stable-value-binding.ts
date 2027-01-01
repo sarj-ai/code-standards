@@ -3,7 +3,7 @@
  */
 
 import type { ESTree, Identifier, Node, SourceCode, TsReference, TsVariable } from "../types.js";
-import { outerExpression, parentOf, unwrapChain, unwrapExpression } from "./ast.js";
+import { isFunction, outerExpression, parentOf, unwrapChain, unwrapExpression } from "./ast.js";
 import { findVariable } from "./static-string.js";
 
 export function typeOnlyReference(reference: TsReference): boolean {
@@ -69,6 +69,17 @@ export function stableFunctionDeclaration(source: Readonly<SourceCode>, identifi
   const result = variable.defs.length === 1 && definition?.type === "FunctionDeclaration" && stableValueBinding(variable) ? definition : null;
   declarations.set(variable, result);
   return result;
+}
+
+/** The function an expression stands for: written in place, or named by a stable local binding. */
+export function stableFunction(source: Readonly<SourceCode>, expression: Node): ESTree.Function | ESTree.ArrowFunctionExpression | null {
+  const node = unwrapExpression(expression);
+  if (isFunction(node)) return node;
+  if (node.type !== "Identifier") return null;
+  const value = stableConstInitializer(source, node)?.value;
+  if (value === undefined) return stableFunctionDeclaration(source, node);
+  const initializer = unwrapExpression(value);
+  return isFunction(initializer) ? initializer : null;
 }
 
 /** Resolve an earlier local const initializer without treating property writes as binding writes. */

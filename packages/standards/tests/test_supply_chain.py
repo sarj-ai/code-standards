@@ -352,7 +352,7 @@ def test_release_waits_for_exact_revision_safety_checks() -> None:
         condition = job["if"]
         assert isinstance(condition, str)
         assert condition.startswith(
-            "always() &&"
+            "${{ !cancelled() &&"
         )  # sarj-noqa: SARJ402 -- an already-published sibling is skipped without blocking this build.
         assert (  # sarj-noqa: SARJ402 -- build only when this exact package requires publication.
             f"needs.detect.outputs.{package} == 'true'" in condition

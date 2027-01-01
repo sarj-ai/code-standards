@@ -18,6 +18,7 @@ ruleTester({ lang: "tsx" }).run("require-maximum-fraction-digits", rule, withDef
     { name: "a minimum chosen at run time", code: "total.toLocaleString('en-US', { minimumFractionDigits: digits });" },
     { name: "options from elsewhere", code: "total.toLocaleString('en-US', { ...LIMITS, minimumFractionDigits: 2 }); total.toLocaleString('en-US', { [limit]: 2, minimumFractionDigits: 2 });" },
     { name: "a maximum added later", code: "const options = { minimumFractionDigits: 2 }; options.maximumFractionDigits = 2; total.toLocaleString('en-US', options);" },
+    { name: "a maximum added through another name", code: "const base = { minimumFractionDigits: 2 }; const options = base; base.maximumFractionDigits = 2; total.toLocaleString('en-US', options);" },
     { name: "options that format nothing here", code: "const options = { minimumFractionDigits: 2 }; save(options);" },
     { name: "a local Intl", code: "import { Intl } from './intl'; new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 });" },
     { name: "test file", filename: "src/total.test.tsx", code: "total.toLocaleString('en-US', { minimumFractionDigits: 2 });" },

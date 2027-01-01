@@ -20,15 +20,23 @@ const EQUALITY_ASSERTS: ReadonlySet<string> = new Set(["deepEqual", "deepStrictE
 const PRESENCE_MATCHERS: ReadonlySet<string> = new Set(["toBeDefined", "toBeTruthy"]);
 /** Methods whose result has elements when the list they start from has enough of them. */
 const KEEPING_METHODS: ReadonlySet<string> = new Set([
-  "entries", "keys", "map", "reverse", "slice", "sort", "toReversed", "toSorted", "values", "with",
+  "all", "entries", "keys", "map", "reverse", "slice", "sort", "toReversed", "toSorted", "values", "with",
 ]);
 const KEEPING_STATICS: ReadonlySet<string> = new Set([
   "Array.from", "Object.entries", "Object.keys", "Object.values", "Promise.all", "Promise.allSettled",
 ]);
+const KEEPING_COLLECTIONS: ReadonlySet<string> = new Set(["Map", "Set"]);
 /** Testing Library throws when these find nothing. */
 const THROWS_WHEN_EMPTY = /^(?:get|find)AllBy[A-Z]/u;
+const WEAK_MATCHERS: ReadonlySet<string> = new Set(["toBeDefined", "toBeFalsy", "toBeHidden", "toBeNull", "toBeUndefined"]);
+const COUNTED_EXPECT: ReadonlySet<string> = new Set(["expect.assertions", "expect.hasAssertions"]);
+const SUITE_NAMES: ReadonlySet<string> = new Set(["describe", "suite"]);
+const BOUND_MATCHER = /^toBe(?:Greater|Less)Than/u;
+const NEGATIVE_ASSERT = /^(?:doesNot|ifError|not)/u;
+const FILLING_METHODS: ReadonlySet<string> = new Set(["add", "push", "set", "unshift"]);
 const SIZE_PROPERTIES: ReadonlySet<string> = new Set(["at", "length", "size"]);
 const CONSTANT_NAME = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/u;
+const CANDIDATE = /\bevery\b|\bof\b/u;
 const PREVIEW_CHARS = 60;
 
 type Call = ESTree.CallExpression;
@@ -112,21 +120,86 @@ function isAbsent(node: Node): boolean {
 
 /**
  * The outermost test callback around an assertion, so that evidence of a parent test counts for its steps.
- * Null for the cases of `it.each`, where an empty list can be right for some of them.
+ * Null for tables of cases, as in `it.each` or a loop that defines tests, where an empty list can be right for some of them.
  */
 function enclosingTest(node: Node, source: SourceCode): TestFunction | null {
   let test: TestFunction | null = null;
   for (let current = parentOf(node); current !== null; current = parentOf(current)) {
+    if (test !== null && current.type === "ForOfStatement") return null;
     if (!isFunction(current)) continue;
     const callee = directArgumentCall(current)?.callee;
     const root = callee === undefined ? null : rootIdentifier(callee);
     if (callee === undefined || root === null) continue;
     const name = runtimeTestFrameworkName(source, root, "test") ?? vitestFixtureTestName(source, root);
+    const isTable = callee.type === "CallExpression" || callee.type === "TaggedTemplateExpression";
+    if (isTable && SUITE_NAMES.has(root.name)) return null;
     if (name !== "test" && name !== "it") continue;
-    if (callee.type === "CallExpression" || callee.type === "TaggedTemplateExpression") return null;
+    if (isTable) return null;
     test = current;
   }
   return test;
+}
+
+function isOutermostLoop(loop: ESTree.ForOfStatement, test: TestFunction): boolean {
+  for (let current = parentOf(loop); current !== null && current !== test; current = parentOf(current)) if (current.type === "ForOfStatement") return false;
+  return true;
+}
+
+function ownNodes(root: Node, source: SourceCode): readonly Node[] {
+  const nodes: Node[] = [];
+  const collect = (node: Node): void => {
+    nodes.push(node);
+    forEachAstChild(node, source.visitorKeys, (child) => { if (!isFunction(child)) collect(child); });
+  };
+  collect(root);
+  return nodes;
+}
+
+function namesFromElement(loop: ESTree.ForOfStatement, nodes: readonly Node[], source: SourceCode): ReadonlySet<string> {
+  const names = new Set(source.getDeclaredVariables(loop.left).map((variable) => variable.name));
+  for (const node of nodes) {
+    const [declaration, value] = node.type === "ForOfStatement" ? [node.left, node.right] : node.type === "VariableDeclarator" ? [node, node.init] : [node, null];
+    if (value === null || !mentionsName(value, names, source)) continue;
+    for (const variable of source.getDeclaredVariables(declaration)) names.add(variable.name);
+  }
+  return names;
+}
+
+function mentionsName(node: Node, names: ReadonlySet<string>, source: SourceCode): boolean {
+  if (node.type === "Identifier") return names.has(node.name);
+  if (node.type === "MemberExpression" && !node.computed) return mentionsName(node.object, names, source);
+  if (node.type === "Property" && !node.computed) return mentionsName(node.value, names, source);
+  let found = false;
+  forEachAstChild(node, source.visitorKeys, (child) => { found ||= mentionsName(child, names, source); });
+  return found;
+}
+
+function assertsWhatElementIs(node: Node, element: ReadonlySet<string>, source: SourceCode): boolean {
+  if (node.type !== "CallExpression" || node.arguments[0] === undefined || !mentionsName(node.arguments[0], element, source)) return false;
+  const method = nodeAssertion(node, source);
+  if (method === "ok") return saysWhatElementsAre(node.arguments[0]);
+  if (method !== null) return !NEGATIVE_ASSERT.test(method) && !rulesOut(node.arguments[1]);
+  const expected = expectation(node, source);
+  if (expected === null || expected.negated || WEAK_MATCHERS.has(expected.matcher) || BOUND_MATCHER.test(expected.matcher)) return false;
+  return expected.matcher === "toBeTruthy" || isTrue(expected.expected) ? saysWhatElementsAre(node.arguments[0]) : !rulesOut(expected.expected) && !expectsNothing(expected);
+}
+
+function expectsNothing({ matcher, expected }: Expectation): boolean {
+  return expected?.type === "ArrayExpression" && expected.elements.length === 0 ||
+    (matcher === "toHaveLength" || matcher === "toHaveCount") && expected?.type === "Literal" && expected.value === 0;
+}
+
+function rulesOut(expected: Node | undefined): boolean {
+  return expected !== undefined && (isAbsent(expected) || expected.type === "Literal" && expected.value === false);
+}
+
+function collectedNames(nodes: readonly Node[]): readonly Node[] {
+  return nodes.flatMap((node) => {
+    if (node.type === "AssignmentExpression") return rootIdentifier(node.left) ?? [];
+    if (node.type === "UpdateExpression") return rootIdentifier(node.argument) ?? [];
+    return node.type === "CallExpression" && node.callee.type === "MemberExpression" && FILLING_METHODS.has(getPropertyName(node.callee) ?? "")
+      ? rootIdentifier(node.callee.object) ?? [] : [];
+  });
 }
 
 /** One spelling for `a?.b`, `a!.b` and a chain broken over lines. */
@@ -135,46 +208,81 @@ function spelling(node: Node, source: SourceCode): string {
 }
 
 function listSources(list: Node, source: SourceCode): readonly Node[] {
-  const sources: Node[] = [];
-  for (let node: Node | null = unwrapExpression(list); node !== null && !sources.includes(node); node = elementSource(node, source)) {
-    sources.push(node);
-  }
-  return sources;
+  const sources = new Set([unwrapExpression(list)]);
+  for (const node of sources) for (const item of elementSources(node, source)) if (item !== null) sources.add(unwrapExpression(item));
+  return [...sources];
 }
 
-/** The expression `node` takes its elements from, one step back. */
-function elementSource(node: Node, source: SourceCode): Node | null {
-  if (node.type === "AwaitExpression") return unwrapExpression(node.argument);
-  if (node.type === "Identifier") return localValue(source, node);
-  if (node.type !== "CallExpression" || node.callee.type !== "MemberExpression") return null;
-  const method = getPropertyName(node.callee);
-  const argument = node.arguments[0];
-  if (KEEPING_STATICS.has(source.getText(node.callee))) return argument === undefined ? null : unwrapExpression(argument);
-  return method !== null && KEEPING_METHODS.has(method) ? unwrapExpression(node.callee.object) : null;
-}
-
-function alwaysHasElements(node: Node, source: SourceCode): boolean {
+/** The expressions `node` takes its elements from, one step back. */
+function elementSources(node: Node, source: SourceCode): readonly (Node | null)[] {
   switch (node.type) {
     case "ArrayExpression":
-      return node.elements.some((element) => element !== null && (element.type !== "SpreadElement" ||
-        listSources(element.argument, source).some((item) => alwaysHasElements(item, source))));
+      return node.elements.map((element) => element?.type === "SpreadElement" ? element.argument : null);
+    case "AwaitExpression":
+      return [node.argument];
+    case "Identifier":
+      return [localValue(source, node)];
+    case "NewExpression":
+      return KEEPING_COLLECTIONS.has(source.getText(node.callee)) ? node.arguments.slice(0, 1) : [];
+    case "CallExpression": {
+      if (node.callee.type === "Identifier") return [onlyReturn(localValue(source, node.callee), source)];
+      if (node.callee.type !== "MemberExpression") return [];
+      if (getPropertyName(node.callee) === "concat") return [node.callee.object, ...node.arguments];
+      if (KEEPING_STATICS.has(source.getText(node.callee))) return node.arguments.slice(0, 1);
+      return KEEPING_METHODS.has(getPropertyName(node.callee) ?? "") ? [node.callee.object] : [];
+    }
+    default:
+      return [];
+  }
+}
+
+function onlyReturn(helper: Node | null, source: SourceCode): Node | null {
+  if (helper === null || !isFunction(helper) || helper.body === null) return null;
+  if (helper.body.type !== "BlockStatement") return helper.body;
+  const [only, ...others] = ownNodes(helper.body, source).filter((node) => node.type === "ReturnStatement");
+  return others.length === 0 ? only?.argument ?? null : null;
+}
+
+function alwaysHasElements(node: Node, source: SourceCode, known = new Map<Node, boolean>()): boolean {
+  switch (node.type) {
+    case "ArrayExpression":
+      return node.elements.some((element) => element !== null && element.type !== "SpreadElement");
     case "ObjectExpression":
       return node.properties.some((property) => property.type === "Property" &&
         (getPropertyName(property) !== "length" || property.value.type !== "Literal" || property.value.value !== 0));
     case "Identifier":
       return CONSTANT_NAME.test(node.name);
+    case "MemberExpression":
+      return isConstantMember(node, source);
+    case "Literal":
+      return typeof node.value === "string" && node.value !== "";
+    case "ConditionalExpression": {
+      const answer = known.get(node);
+      if (answer !== undefined) return answer;
+      known.set(node, false);
+      const holds = [node.consequent, node.alternate].every((branch) => listSources(branch, source).some((item) => alwaysHasElements(item, source, known)));
+      known.set(node, holds);
+      return holds;
+    }
     case "CallExpression": {
       const callee = unwrapExpression(node.callee);
       const name = callee.type === "Identifier" ? callee.name : getPropertyName(callee);
-      return name !== null && THROWS_WHEN_EMPTY.test(name);
+      return name === "split" || name !== null && THROWS_WHEN_EMPTY.test(name);
     }
     default:
       return false;
   }
 }
 
-/** Whether anything in the test, apart from `every` itself, depends on the list having elements. */
-function showsElements(test: TestFunction, sources: readonly Node[], every: Call, source: SourceCode): boolean {
+function isConstantMember(node: ESTree.MemberExpression, source: SourceCode): boolean {
+  const root = rootIdentifier(node);
+  if (root === null || !CONSTANT_NAME.test(root.name)) return false;
+  const value = localValue(source, root);
+  return value === null || !["AwaitExpression", "CallExpression", "NewExpression"].includes(unwrapExpression(value).type);
+}
+
+/** Whether anything in the test, apart from the claim itself, depends on the list having elements. */
+function showsElements(test: TestFunction, sources: readonly Node[], claim: Node, source: SourceCode): boolean {
   const lists = new Set(sources.map((node) => spelling(node, source)));
   const reads = (node: Node): boolean => lists.has(spelling(node, source));
   const mentions = (node: Node): boolean => {
@@ -196,11 +304,16 @@ function showsElements(test: TestFunction, sources: readonly Node[], every: Call
     forEachAstChild(node, source.visitorKeys, collectDerived);
   };
   collectDerived(test);
+  const filled = test.body === null ? [] : ownNodes(test.body, source);
+  if (filled.some((node) => node.type === "CallExpression" && node.callee.type === "MemberExpression" &&
+    FILLING_METHODS.has(getPropertyName(node.callee) ?? "") && reads(node.callee.object))) return true;
   const proves = (node: Node): boolean => {
-    if (node === every) return false;
+    if (node === claim) return false;
     if (node.type === "MemberExpression" && reads(node.object) && (node.computed || SIZE_PROPERTIES.has(getPropertyName(node) ?? "")) ||
       node.type === "IfStatement" && mentions(node.test) ||
-      node.type === "CallExpression" && isPositiveAssertion(node, source) && node.arguments.some((argument) => mentions(argument))) return true;
+      node.type === "AssignmentExpression" && reads(node.left) && listSources(node.right, source).some((item) => alwaysHasElements(item, source)) ||
+      node.type === "CallExpression" && COUNTED_EXPECT.has(source.getText(node.callee)) ||
+      node.type === "CallExpression" && isPositiveAssertion(node, source) && assertionOperands(node, source).some(mentions)) return true;
     let found = false;
     forEachAstChild(node, source.visitorKeys, (child) => { found ||= proves(child); });
     return found;
@@ -212,11 +325,16 @@ function isEvery(node: Node): boolean {
   return node.type === "CallExpression" && node.callee.type === "MemberExpression" && getPropertyName(node.callee) === "every";
 }
 
+function assertionOperands(call: Call, source: SourceCode): readonly Node[] {
+  const expected = expectation(call, source)?.expected;
+  return expected === undefined ? call.arguments : [...call.arguments, expected];
+}
+
 function isPositiveAssertion(call: Call, source: SourceCode): boolean {
   const method = nodeAssertion(call, source);
   if (method !== null) return !method.startsWith("not") && !isPresenceCheck(method, call);
   const expected = expectation(call, source);
-  return expected !== null && !expected.negated && !PRESENCE_MATCHERS.has(expected.matcher);
+  return expected !== null && !PRESENCE_MATCHERS.has(expected.matcher) && expected.negated === expectsNothing(expected);
 }
 
 /** `assert.ok(rows)` and `assert.ok(!rows.includes(x))` also pass for an empty list. */
@@ -235,13 +353,18 @@ export default defineRule({
     schema: [],
     messages: {
       possiblyEmpty: "`every` is also true when `{{list}}` is empty, so this passes without checking anything; assert the length too, or compare the mapped values with the expected ones.",
+      emptyLoop: "This loop checks nothing when `{{list}}` is empty, so the test passes then; assert the length too, or compare the mapped values with the expected ones.",
     },
   },
   createOnce(context) {
+    const preview = (node: Node): string => {
+      const list = context.sourceCode.getText(node).replaceAll(/\s+/gu, " ");
+      return list.length > PREVIEW_CHARS ? `${list.slice(0, PREVIEW_CHARS)}…` : list;
+    };
     return {
       before() {
         const file = { filename: context.filename, cwd: context.cwd };
-        return context.sourceCode.text.includes("every") && isTestFile(file) && !isGeneratedFile(file, context.sourceCode.text) ? undefined : false;
+        return CANDIDATE.test(context.sourceCode.text) && isTestFile(file) && !isGeneratedFile(file, context.sourceCode.text) ? undefined : false;
       },
       CallExpression(node: Call): void {
         if (!isEvery(node) || node.callee.type !== "MemberExpression") return;
@@ -252,8 +375,19 @@ export default defineRule({
         if (test === null) return;
         const sources = listSources(node.callee.object, source);
         if (sources.some((item) => alwaysHasElements(item, source)) || showsElements(test, sources, node, source)) return;
-        const list = source.getText(node.callee.object).replaceAll(/\s+/gu, " ");
-        context.report({ node, messageId: "possiblyEmpty", data: { list: list.length > PREVIEW_CHARS ? `${list.slice(0, PREVIEW_CHARS)}…` : list } });
+        context.report({ node, messageId: "possiblyEmpty", data: { list: preview(node.callee.object) } });
+      },
+      ForOfStatement(node): void {
+        const source = context.sourceCode;
+        if (node.await) return;
+        const nodes = ownNodes(node.body, source);
+        const element = namesFromElement(node, nodes, source);
+        if (!nodes.some((item) => assertsWhatElementIs(item, element, source))) return;
+        const test = enclosingTest(node, source);
+        if (test === null || !isOutermostLoop(node, test)) return;
+        const sources = listSources(node.right, source);
+        if (sources.some((item) => alwaysHasElements(item, source)) || showsElements(test, [...sources, ...collectedNames(nodes)], node, source)) return;
+        context.report({ node: node.right, messageId: "emptyLoop", data: { list: preview(node.right) } });
       },
     };
   },

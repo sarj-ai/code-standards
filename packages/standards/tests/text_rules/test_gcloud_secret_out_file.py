@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from sarj_rule_contracts.examples import verify_examples
 
+from sarj_standards.libs.linting import textlint
 from sarj_standards.libs.linting.text_rules.gcloud_secret_out_file import GcloudSecretOutFile
 from sarj_standards.libs.repository.rule_examples import selected
 from sarj_standards.libs.rules import RuleSelector
@@ -98,3 +99,15 @@ def test_accepts_private_and_other_output(command: str) -> None:
 )
 def test_reads_scripts_and_makefiles(path: str, source: str, expected: list[int]) -> None:
     assert _lines(source, path) == expected
+
+
+@pytest.mark.parametrize(
+    ("output", "exit_code"),
+    [pytest.param("> .env", 1, id="redirect"), pytest.param("--out-file=.env", 0, id="out-file")],
+)
+def test_exit_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output: str, exit_code: int) -> None:
+    monkeypatch.chdir(tmp_path)
+    script = Path("pull.sh")
+    script.write_text(f"#!/usr/bin/env bash\n{_READ} {output}\n", encoding="utf-8")
+
+    assert textlint.run([str(script)], rule_ids=frozenset({GcloudSecretOutFile.id})) == exit_code

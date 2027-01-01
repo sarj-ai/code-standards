@@ -93,7 +93,7 @@ def yarn_variant(root: Path) -> YarnVariant:
     declared = _declared_manager_spec(root / "package.json")
     if declared is not None and declared.split("@", 1)[0] == PackageManager.YARN:
         major = declared.partition("@")[2].partition(".")[0]
-        if major.isdigit():
+        if major.isdecimal():
             return YarnVariant.CLASSIC if int(major) < _YARN_BERRY_MINIMUM_MAJOR else YarnVariant.BERRY
     if (root / ".yarnrc.yml").is_file():
         return YarnVariant.BERRY

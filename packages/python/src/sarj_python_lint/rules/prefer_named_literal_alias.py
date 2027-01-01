@@ -75,8 +75,6 @@ _ANNOTATION_INTROSPECTION_NAMES: Final = frozenset(
         "annotationlib",
     }
 )
-_RUNTIME_SCHEMA_CALL_ATTRS: Final = frozenset({"add_api_route", "add_route", "add_websocket_route"})
-_RUNTIME_SCHEMA_CALL_NAMES: Final = frozenset({"Depends", "Security", "TypeAdapter", "validate_call"})
 _RUNTIME_SCHEMA_PARAM_MARKERS: Final = frozenset(
     {"Body", "Cookie", "Depends", "Field", "File", "Form", "Header", "Path", "Query", "Security"}
 )
@@ -118,6 +116,7 @@ class _InlineFinding:
 class _ModuleAlias:
     name: str
     target: ast.Name
+    value: ast.Subscript
     members: frozenset[_LiteralMember]
     end_line: int
 
@@ -146,7 +145,7 @@ class _FixEnvironment:
     provenance: ResourceProvenance
     unique_aliases: Mapping[frozenset[_LiteralMember], _ModuleAlias]
     comments: tuple[_CommentPosition, ...]
-    excluded_functions: frozenset[str]
+    handed_out: frozenset[str]
     has_future: bool
 
 
@@ -387,7 +386,9 @@ class PreferNamedLiteralAlias(Rule):
                 "functions (outside classes, Pydantic models/dataclasses, FastAPI routes/dependencies, `TypedDict`, "
                 "and stdlib `@dataclass`), when the alias is declared earlier in the module or "
                 "`from __future__ import annotations` is active and is unshadowed (including PEP 695 type "
-                "parameters). Duplicate-alias warnings, inline domains without a matching same-module alias, "
+                "parameters). A parameter or return of a function that the file passes on, for example as an agent tool, "
+                "keeps its `Literal` when the alias is a `type` statement, is declared below the function or lists the members in another order, "
+                "because a framework that reads the signature would fail or write another JSON schema. Duplicate-alias warnings, inline domains without a matching same-module alias, "
                 "single-use `Literal` imports that would become unused, comments inside the `Literal[...]` span, "
                 "wildcard or dynamic namespaces, and modules inspecting `__annotations__`, `get_type_hints`, "
                 "`get_annotations`, or `inspect.signature` remain manual."
@@ -634,7 +635,7 @@ def _build_fix_environment(
         provenance=context.resource_provenance,
         unique_aliases=unique_aliases,
         comments=comments,
-        excluded_functions=_runtime_schema_function_names(context),
+        handed_out=_handed_out_names(context),
         has_future=_has_future_annotations(tree),
     )
 
@@ -652,17 +653,28 @@ def _eligible_fix(node: ast.Subscript, env: _FixEnvironment) -> _EligibleFix | N
     if not _has_fixable_span(node, env):
         return None
     alias = _matching_alias(node, env)
-    function = (
-        _enclosing_plain_function(node, env.context, env.tree, env.excluded_functions) if alias is not None else None
-    )
+    function = _enclosing_plain_function(node, env.context, env.tree) if alias is not None else None
     if (
         alias is None
         or function is None
         or not _alias_usable_at(alias, function, env)
+        or not _keeps_json_schema(node, alias, function, env)
         or (head_import := _literal_head_import(node, function, env)) is None
     ):
         return None
     return _EligibleFix(node, alias.name, head_import)
+
+
+def _keeps_json_schema(node: ast.Subscript, alias: _ModuleAlias, function: _Function, env: _FixEnvironment) -> bool:
+    if function.name not in env.handed_out or isinstance(
+        _verified_annotation_owner(node, env.context.parents), ast.AnnAssign
+    ):
+        return True
+    return (
+        alias.end_line < function.lineno
+        and not isinstance(env.context.parents.get(alias.target), ast.TypeAlias)
+        and ast.compare(node.slice, alias.value.slice)
+    )
 
 
 def _alias_usable_at(alias: _ModuleAlias, function: _Function, env: _FixEnvironment) -> bool:
@@ -758,7 +770,9 @@ def _unique_module_aliases(
             or declaration.name in inventory.mutated
         ):
             continue
-        candidates[members] = _ModuleAlias(declaration.name, declaration.target, members, declaration.end_line)
+        candidates[members] = _ModuleAlias(
+            declaration.name, declaration.target, declaration.value, members, declaration.end_line
+        )
     return {members: alias for members, alias in candidates.items() if counts[members] == 1}
 
 
@@ -805,7 +819,6 @@ def _enclosing_plain_function(
     node: ast.Subscript,
     context: PythonFileContext,
     tree: ast.Module,
-    excluded_functions: frozenset[str],
 ) -> _Function | None:
     parents = context.parents
     current = _verified_annotation_owner(node, parents)
@@ -815,7 +828,7 @@ def _enclosing_plain_function(
             case ast.ClassDef():
                 return None
             case ast.FunctionDef() | ast.AsyncFunctionDef():
-                if not _is_plain_function(current, excluded_functions):
+                if not _is_plain_function(current):
                     return None
                 innermost_function = innermost_function or current
             case _ if current is tree:
@@ -843,12 +856,8 @@ def _verified_annotation_owner(node: ast.Subscript, parents: Mapping[ast.AST, as
     return None
 
 
-def _is_plain_function(function: _Function, excluded_functions: frozenset[str]) -> bool:
-    return (
-        not function.decorator_list
-        and function.name not in excluded_functions
-        and not _has_runtime_schema_markers(function)
-    )
+def _is_plain_function(function: _Function) -> bool:
+    return not function.decorator_list and not _has_runtime_schema_markers(function)
 
 
 def _has_runtime_schema_markers(function: _Function) -> bool:
@@ -875,16 +884,13 @@ def _has_runtime_schema_markers(function: _Function) -> bool:
     return False
 
 
-def _runtime_schema_function_names(context: PythonFileContext) -> frozenset[str]:
-    names: set[str] = set()
-    for call in context.nodes(ast.Call):
-        terminal = _call_terminal_name(call.func)
-        if terminal not in _RUNTIME_SCHEMA_CALL_ATTRS and terminal not in _RUNTIME_SCHEMA_CALL_NAMES:
-            continue
-        for argument in (*call.args, *(keyword.value for keyword in call.keywords)):
-            if isinstance(argument, ast.Name):
-                names.add(argument.id)
-    return frozenset(names)
+def _handed_out_names(context: PythonFileContext) -> frozenset[str]:
+    return frozenset(
+        node.id
+        for node in context.nodes(ast.Name)
+        if isinstance(node.ctx, ast.Load)
+        and not (isinstance(parent := context.parents.get(node), ast.Call) and parent.func is node)
+    )
 
 
 def _call_terminal_name(func: ast.expr) -> str | None:

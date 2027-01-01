@@ -39,7 +39,7 @@ class GcloudSecretOutFile(Rule):
     id = "gcloud-secret-out-file"
     documentation = RuleMeta(
         code="SARJ345",
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Save a gcloud secret with --out-file, not a redirect.",
         rationale=(
             "The shell empties the target of a redirect before gcloud runs, so an expired login or a missing "

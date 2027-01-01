@@ -20,6 +20,8 @@ from sarj_standards.libs.linting.text_rules.no_collapsed_secrets_baseline import
 from sarj_standards.libs.linting.text_rules.no_pull_request_voice_in_docs import NoPullRequestVoiceInDocs
 from sarj_standards.libs.linting.text_rules.no_shell_comments import NoShellComments
 from sarj_standards.libs.linting.text_rules.no_tsconfig_strictness_relaxation import NoTsconfigStrictnessRelaxation
+from sarj_standards.libs.linting.text_rules.openapi_operation_id_carries_url import OpenapiOperationIdCarriesUrl
+from sarj_standards.libs.linting.text_rules.openapi_schema_module_path import OpenapiSchemaModulePath
 from sarj_standards.libs.linting.text_rules.pipefail_grep_quiet import PipefailGrepQuiet
 from sarj_standards.libs.linting.text_rules.poll_read_ends_wait import PollReadEndsWait
 from sarj_standards.libs.linting.text_rules.pytest_strict_mode import PytestStrictMode
@@ -31,6 +33,7 @@ from sarj_standards.libs.linting.text_rules.subshell_masked_pipeline_failure imp
 from sarj_standards.libs.linting.text_rules.uncollected_test_file import UncollectedTestFile
 from sarj_standards.libs.linting.text_rules.workflow_artifact_missing_files import WorkflowArtifactMissingFiles
 from sarj_standards.libs.linting.text_rules.workflow_artifact_retention import WorkflowArtifactRetention
+from sarj_standards.libs.linting.text_rules.workflow_job_outlives_cancel import WorkflowJobOutlivesCancel
 from sarj_standards.libs.linting.text_rules.workflow_job_timeout import WorkflowJobTimeout
 from sarj_standards.libs.linting.text_rules.workflow_job_wide_secret import WorkflowJobWideSecret
 from sarj_standards.libs.linting.text_rules.workflow_pull_request_concurrency import WorkflowPullRequestConcurrency
@@ -56,6 +59,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         WorkflowArtifactMissingFiles.id: WorkflowArtifactMissingFiles,
         WorkflowArtifactRetention.id: WorkflowArtifactRetention,
         WorkflowPullRequestConcurrency.id: WorkflowPullRequestConcurrency,
+        WorkflowJobOutlivesCancel.id: WorkflowJobOutlivesCancel,
         WorkflowRunnerImageVersion.id: WorkflowRunnerImageVersion,
         WorkflowSetupTerraformWrapper.id: WorkflowSetupTerraformWrapper,
         SubshellMaskedPipelineFailure.id: SubshellMaskedPipelineFailure,
@@ -66,6 +70,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         CloudBuildExplicitLogging.id: CloudBuildExplicitLogging,
         NoBarePythonScriptLaunch.id: NoBarePythonScriptLaunch,
         NoCollapsedSecretsBaseline.id: NoCollapsedSecretsBaseline,
+        OpenapiSchemaModulePath.id: OpenapiSchemaModulePath,
         UncollectedTestFile.id: UncollectedTestFile,
         BaselineGateRegenerationCommand.id: BaselineGateRegenerationCommand,
         RepeatedInstructionText.id: RepeatedInstructionText,
@@ -75,6 +80,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         InstallSignatureCheckDisabled.id: InstallSignatureCheckDisabled,
         RequireDownloadChecksum.id: RequireDownloadChecksum,
         RequireDownloadRetry.id: RequireDownloadRetry,
+        OpenapiOperationIdCarriesUrl.id: OpenapiOperationIdCarriesUrl,
         WorkflowJobTimeout.id: WorkflowJobTimeout,
         WorkflowJobWideSecret.id: WorkflowJobWideSecret,
         BuildImageDigest.id: BuildImageDigest,

@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import ast
-from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, final, override
 from urllib.parse import urlsplit
@@ -22,7 +21,6 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import module_rebindings
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._declared_contracts import (
     MODEL_BASES,
     SETTINGS_BASES,
@@ -32,7 +30,17 @@ from sarj_python_lint.rules._declared_contracts import (
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._project_index import SourceUnit
 from sarj_python_lint.rules._scalar_aliases import ScalarMember, declares_bound, module_alias, scalar_members
-from sarj_python_lint.rules._scalar_rewrites import ConstraintRewrite, annotation_fix, constraint_fix, import_edit
+from sarj_python_lint.rules._scalar_rewrites import (
+    ConstraintRewrite,
+    annotation_fix,
+    constraint_fix,
+    has_no_other_default,
+    import_edit,
+    plain_field_default,
+    preserve_import_uses,
+    pydantic_import,
+    touches_a_comment,
+)
 
 
 if TYPE_CHECKING:
@@ -48,26 +56,6 @@ if TYPE_CHECKING:
 _ENUM_BASES = frozenset({"enum.StrEnum", "enum.Enum", "enum.IntEnum"})
 _FIELD_NAMES = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _FIELD_VALIDATOR_ARGUMENT_COUNT = 2
-_INHERITED_ATTRIBUTES = frozenset(
-    {
-        "construct",
-        "copy",
-        "dict",
-        "from_orm",
-        "json",
-        "mro",
-        "parse_file",
-        "parse_obj",
-        "parse_raw",
-        "register",
-        "schema",
-        "schema_json",
-        "settings_customise_sources",
-        "update_forward_refs",
-        "validate",
-    }
-)
-_PLAIN_CLASS_STATEMENTS = (ast.AnnAssign, ast.Assign, ast.AsyncFunctionDef, ast.Expr, ast.FunctionDef, ast.Pass)
 _GUARD_AND_RETURN_STATEMENTS = 2
 _NUMERIC_BOUNDS = frozenset({"gt", "ge", "lt", "le"})
 _SCHEMA_CHANGING_OPTIONS = frozenset({"allow_inf_nan", "decimal_places", "max_digits"})
@@ -234,12 +222,6 @@ class _ManualBound:
 class _FieldValidator:
     method: ast.FunctionDef
     decorator: ast.Call
-
-
-@dataclass(frozen=True, slots=True)
-class _FindingEdit:
-    finding_position: int
-    edit: TextEdit
 
 
 @final
@@ -494,7 +476,7 @@ class PreferTypedSettingsField(ProjectRule):
             findings.extend(_settings_fields(resolved, context, contracts, facts, self.code))
         if "Annotated" in context.source:
             findings.extend(_alias_bounds(context.tree, contracts, facts, self.code))
-        return _preserve_import_uses(findings, facts)
+        return preserve_import_uses(findings, facts)
 
 
 def _function_diagnostics(
@@ -720,18 +702,8 @@ def _imported_before(name: str, owner: ast.stmt, context: PythonFileContext) -> 
 def _pydantic_import_edit(preferred: str, owner: ast.stmt, context: PythonFileContext) -> TextEdit | None:
     if context.tree is None or context.binding_inventory.wildcard or preferred in context.symbol_source:
         return None
-    statement = _pydantic_import(owner, context)
+    statement = pydantic_import(owner, context)
     return None if statement is None else import_edit(statement.names, preferred)
-
-
-def _pydantic_import(owner: ast.stmt, context: PythonFileContext) -> ast.ImportFrom | None:
-    for statement in () if context.tree is None else context.tree.body:
-        match statement:
-            case ast.ImportFrom(module="pydantic", level=0) if statement.lineno < owner.lineno:
-                return statement
-            case _:
-                pass
-    return None
 
 
 def _record_default(value: ast.expr | None, facts: AnnotationOrigins) -> ast.expr | None:
@@ -908,8 +880,8 @@ def _bound_fix(owner: ast.stmt, bound: _ManualBound, facts: AnnotationOrigins) -
         and len(bound.call.keywords) == 1
         and not bound.call.args
         and not (
-            _plain_field_default(owner.annotation, bound.call, context.source_lines)
-            and _has_no_other_default(owner, facts)
+            plain_field_default(owner.annotation, bound.call, context.source_lines)
+            and has_no_other_default(owner, facts)
         )
     ):
         return ()
@@ -917,7 +889,7 @@ def _bound_fix(owner: ast.stmt, bound: _ManualBound, facts: AnnotationOrigins) -
         return ()
     rewrite = ConstraintRewrite(bound.scalar.node, bound.keyword, bound.call, reference.imports)
     fixes = constraint_fix(rewrite, reference.name, owner, context, f"Use {bound.preferred}")
-    return () if fixes and _touches_a_comment(fixes, owner, context) else fixes
+    return () if fixes and touches_a_comment(fixes, owner, context) else fixes
 
 
 @dataclass(frozen=True, slots=True)
@@ -933,22 +905,6 @@ def _type_reference(preferred: str, owner: ast.stmt, facts: AnnotationOrigins) -
     return None if edit is None else _TypeReference(preferred, (edit,))
 
 
-def _touches_a_comment(fixes: Sequence[Fix], owner: ast.stmt, context: PythonFileContext) -> bool:
-    comments = comment_line_numbers(context.source)
-    statement = _pydantic_import(owner, context)
-    imported = (
-        frozenset[int]()
-        if statement is None
-        else frozenset(range(statement.lineno, (statement.end_lineno or statement.lineno) + 1))
-    )
-    for fix in fixes:
-        for edit in fix.edits:
-            lines = frozenset(range(edit.start_line, edit.end_line + 1))
-            if comments.intersection(lines | imported if lines & imported else lines):
-                return True
-    return False
-
-
 def _is_integer_zero(value: ast.expr) -> bool:
     return isinstance(value, ast.Constant) and type(value.value) is int and value.value == 0
 
@@ -958,77 +914,6 @@ def _bounds_only_the_scalar(field: ast.AnnAssign, bound: _ManualBound, contracts
     return (isinstance(container, ast.Tuple) and container.elts[0] is bound.scalar.node) or len(
         scalar_members(field.annotation, contracts.unit, contracts.project)
     ) == 1
-
-
-def _has_no_other_default(field: ast.AnnAssign, facts: AnnotationOrigins) -> bool:
-    model = facts.context.parents.get(field)
-    match field.target:
-        case ast.Name(id=name) if isinstance(model, ast.ClassDef):
-            return (
-                name not in _INHERITED_ATTRIBUTES
-                and not name.startswith("model_")
-                and all(facts.qualified(base, base) in MODEL_BASES | SETTINGS_BASES for base in model.bases)
-                and all(isinstance(statement, _PLAIN_CLASS_STATEMENTS) for statement in model.body)
-                and [node for node in walk_ast(model) if _mentions(node, name)] == [field.target]
-            )
-        case _:
-            return False
-
-
-def _mentions(node: ast.AST, name: str) -> bool:
-    match node:
-        case ast.Name(id=found) | ast.FunctionDef(name=found) | ast.AsyncFunctionDef(name=found):
-            return found == name
-        case _:
-            return False
-
-
-def _plain_field_default(annotation: ast.expr, call: ast.Call, lines: Sequence[str]) -> bool:
-    if annotation.end_lineno != call.lineno or annotation.end_col_offset is None:
-        return False
-    return lines[call.lineno - 1].encode("utf-8")[annotation.end_col_offset : call.col_offset].strip() == b"="
-
-
-def _preserve_import_uses(findings: list[Diagnostic], facts: AnnotationOrigins) -> list[Diagnostic]:
-    edits_by_line = _fix_edits_by_line(findings)
-    if not edits_by_line:
-        return findings
-
-    retained_imports: set[ast.alias] = set()
-    first_removed_use: dict[ast.alias, set[int]] = {}
-    for node in facts.context.nodes(ast.Name):
-        if not isinstance(node.ctx, ast.Load) or not isinstance(binding := facts.binding(node.id, node), ast.alias):
-            continue
-        removals = _fixes_removing_load(node, edits_by_line.get(node.lineno, ()))
-        if removals:
-            first_removed_use.setdefault(binding, removals)
-        else:
-            retained_imports.add(binding)
-    blocked = {
-        index for binding, indices in first_removed_use.items() if binding not in retained_imports for index in indices
-    }
-    return [replace(finding, fixes=()) if index in blocked else finding for index, finding in enumerate(findings)]
-
-
-def _fix_edits_by_line(findings: Sequence[Diagnostic]) -> dict[int, list[_FindingEdit]]:
-    edits_by_line: dict[int, list[_FindingEdit]] = defaultdict(list)
-    for index, finding in enumerate(findings):
-        for fix in finding.fixes:
-            for edit in fix.edits:
-                entry = _FindingEdit(index, edit)
-                for line in range(edit.start_line, edit.end_line + 1):
-                    edits_by_line[line].append(entry)
-    return edits_by_line
-
-
-def _fixes_removing_load(node: ast.Name, edits: Sequence[_FindingEdit]) -> set[int]:
-    position = (node.lineno, node.col_offset + 1)
-    return {
-        entry.finding_position
-        for entry in edits
-        if (entry.edit.start_line, entry.edit.start_col) <= position < (entry.edit.end_line, entry.edit.end_col)
-        and entry.edit.replacement.partition(".")[0] != node.id
-    }
 
 
 def _importable_type(preferred: str, owner: ast.stmt, facts: AnnotationOrigins) -> str | None:

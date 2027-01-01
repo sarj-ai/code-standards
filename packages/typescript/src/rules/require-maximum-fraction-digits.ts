@@ -10,7 +10,7 @@ import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isIntl } from "../utils/intl.js";
 import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile } from "../utils/paths.js";
-import { behindConstants, isChangedLater } from "../utils/stable-value-binding.js";
+import { behindConstants, isChangedLater, stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName, staticString, staticValue } from "../utils/static-string.js";
 
 const NAME = "require-maximum-fraction-digits";
@@ -36,7 +36,9 @@ function numberOptions(node: Format, source: SourceCode): Node | null {
 // The minimum in options that leave the maximum to `Intl`, or `null`.
 function openMinimum(options: Node, source: SourceCode): { readonly property: Node; readonly digits: number } | null {
   const value = behindConstants(options, source);
-  if (value.type !== "ObjectExpression") return null;
+  const initial = options.type === "Identifier" ? stableConstInitializer(source, options)?.value : undefined;
+  // Another name for the same object can change it out of sight.
+  if (value.type !== "ObjectExpression" || (initial !== undefined && unwrapExpression(initial).type === "Identifier")) return null;
   const given = new Map<string, ObjectPropertyNode>();
   for (const property of value.properties) {
     const name = property.type === "Property" ? getPropertyName(property) : null;

@@ -79,6 +79,9 @@
     "@sarj/no-per-call-client": {
       "level": "warn"
     },
+    "@sarj/no-json-throw-before-safe-parse": {
+      "level": "warn"
+    },
     "@sarj/no-shared-mutable-zod-default": {
       "level": "error"
     },
@@ -1012,6 +1015,9 @@
     "@sarj/prefer-readonly-record-constant": {
       "level": "error"
     },
+    "@sarj/no-keyless-composite-role": {
+      "level": "warn"
+    },
     "@sarj/no-legacy-viewport-height-class": {
       "level": "error",
       "note": "Prefer dynamic or small viewport height utilities (dvh/svh) over legacy h-screen/100vh."
@@ -1062,6 +1068,9 @@
     "@sarj/no-unguarded-async-transition": {
       "level": "error"
     },
+    "@sarj/no-unguarded-origin-url-parse": {
+      "level": "warn"
+    },
     "@sarj/no-redundant-mock-clear-hook": {
       "level": "error"
     },
@@ -1075,6 +1084,9 @@
       "level": "warn"
     },
     "@sarj/no-server-only-mock": {
+      "level": "warn"
+    },
+    "@sarj/no-redundant-cloudflare-env-read": {
       "level": "warn"
     },
     "@sarj/no-redundant-stub-env": {
@@ -1132,6 +1144,9 @@
     "@sarj/fastify-error-handler-keeps-status": {
       "level": "warn"
     },
+    "@sarj/no-dialog-close-while-saving": {
+      "level": "warn"
+    },
     "@sarj/require-dialog-role": {
       "level": "warn"
     },
@@ -1156,6 +1171,9 @@
     "@sarj/no-repeated-search": {
       "level": "warn"
     },
+    "@sarj/no-rounding-after-unit-choice": {
+      "level": "warn"
+    },
     "@sarj/prefer-form-submit": {
       "level": "warn"
     },
@@ -1166,6 +1184,9 @@
       "level": "warn"
     },
     "@sarj/no-redundant-route-runtime": {
+      "level": "warn"
+    },
+    "@sarj/no-single-value-search-params": {
       "level": "warn"
     },
     "@sarj/no-error-boundary-reset": {
@@ -1202,6 +1223,9 @@
       "level": "warn"
     },
     "@sarj/no-stale-effect-answer": {
+      "level": "warn"
+    },
+    "@sarj/require-announced-action-error": {
       "level": "warn"
     },
     "@sarj/require-field-accessible-name": {
