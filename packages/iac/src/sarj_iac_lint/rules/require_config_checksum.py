@@ -62,6 +62,8 @@ _REFERENCES: Final[Mapping[str, frozenset[str]]] = {
     "secret_key_ref": _SECRETS,
     "secret_ref": _SECRETS,
 }
+_VOLUME_SOURCES = frozenset({"configMap", "projected", "secret"})
+_FIRST_START = re.compile(r'"/docker-entrypoint-initdb\.d(?:/[^"]*)?"')
 _RESTARTERS = frozenset({"kubernetes_annotations", "null_resource", "terraform_data"})
 _CONTENT = ("data", "binary_data", "data_wo", "binary_data_wo")
 _WRITE_ONLY = "_wo"
@@ -117,6 +119,12 @@ class _Read:
     at: Attribute
     optional: bool
     literal: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Mount:
+    volume: str
+    path: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,6 +299,7 @@ class RequireConfigChecksum(Rule):
                 "Objects are skipped when they are immutable, when their content is ignored, when their name holds a hash, a "
                 "random value or a reference to a version, and when they are TLS or service account token Secrets."
             ),
+            "A volume is skipped when it is mounted only at or below /docker-entrypoint-initdb.d: database images run those scripts once, on an empty data directory, so a restart does not apply an edit while the data is kept. A database without persistent storage is skipped too, although each new Pod runs them again.",
             "A program that rereads its mounted file, such as a dashboard server, is reported although it needs no restart.",
             "Modules with an override file are skipped. .tf.json files are not reported.",
         ),
@@ -424,7 +433,8 @@ def _workload(block: Block, module: _Module) -> _Workload | None:
     template = None if spec is None else spec.child("template")
     if template is None:
         return None
-    return _Workload(block, kind, tuple(_template_attributes(template)), tuple(_block_reads(template)))
+    mounts = tuple(_block_mounts(template))
+    return _Workload(block, kind, tuple(_template_attributes(template)), tuple(_block_reads(template, mounts)))
 
 
 def _manifest_workload(block: Block, module: _Module) -> _Workload | None:
@@ -437,9 +447,9 @@ def _manifest_workload(block: Block, module: _Module) -> _Workload | None:
     parts = () if spec is None else spec.get("template", ())
     if object_members(parts) is None:
         return None
-    reads = [
-        read for part in module.parts(_closing_heredocs(parts)) for read in _manifest_reads(tokens(part), attribute)
-    ]
+    sources = [tokens(part) for part in module.parts(_closing_heredocs(parts))]
+    mounts = [mount for source in sources for mount in _manifest_mounts(source)]
+    reads = [read for source in sources for read in _manifest_reads(_without_first_start(source, mounts), attribute)]
     return _Workload(block, kind, tuple(_leaves(parts, attribute)), tuple(reads))
 
 
@@ -471,16 +481,73 @@ def _uses_values(dynamic: Block) -> bool:
     )
 
 
-def _block_reads(block: Block, *, optional: bool = False) -> Iterator[_Read]:
+def _declared_type(block: Block) -> str:
+    return "".join(block.labels[:1]) if block.type == "dynamic" else block.type
+
+
+def _content(block: Block) -> Block | None:
+    return block.child("content") if block.type == "dynamic" else block
+
+
+def _block_mounts(block: Block) -> Iterator[_Mount]:
+    for child in block.blocks:
+        content = _content(child)
+        if _declared_type(child) == "volume_mount" and content is not None:
+            yield _Mount(_written_value(content, "name"), _written_value(content, "mount_path"))
+        yield from _block_mounts(child)
+
+
+def _written_value(block: Block, field: str) -> str:
+    attribute = block.attribute(field)
+    return "" if attribute is None else _joined(attribute.value)
+
+
+def _manifest_mounts(parts: tuple[str, ...]) -> Iterator[_Mount]:
+    for index, part in enumerate(parts):
+        members = (object_members(group_at(parts, index)) or {}) if part == "{" else {}
+        if "mountPath" in members:
+            yield _Mount(_member(members, "name"), _member(members, "mountPath"))
+
+
+def _member(members: Mapping[str, tuple[str, ...]], field: str) -> str:
+    return _joined(_closing_heredocs(members.get(field, ())))
+
+
+def _without_first_start(parts: tuple[str, ...], mounts: Sequence[_Mount]) -> tuple[str, ...]:
+    kept: list[str] = []
+    index = 0
+    while index < len(parts):
+        group = group_at(parts, index) if parts[index] == "{" else parts[index : index + 1]
+        members = object_members(group) or {}
+        if not _VOLUME_SOURCES.isdisjoint(members) and _runs_at_first_start(_member(members, "name"), mounts):
+            index += len(group)
+            continue
+        kept.append(parts[index])
+        index += 1
+    return tuple(kept)
+
+
+def _runs_at_first_start(volume: str, mounts: Sequence[_Mount]) -> bool:
+    paths = [
+        mount.path
+        for mount in mounts
+        if mount.volume == volume or literal_string(mount.volume) is None or literal_string(volume) is None
+    ]
+    return bool(paths) and all(_FIRST_START.fullmatch(path) is not None for path in paths)
+
+
+def _block_reads(block: Block, mounts: Sequence[_Mount], *, optional: bool = False) -> Iterator[_Read]:
     for child in block.blocks:
         dynamic = child.type == "dynamic"
-        content = child.child("content") if dynamic else child
-        declared_by = _REFERENCES.get(child.labels[0] if dynamic and child.labels else child.type)
+        kind, content = _declared_type(child), _content(child)
+        if kind == "volume" and content is not None and _runs_at_first_start(_written_value(content, "name"), mounts):
+            continue
+        declared_by = _REFERENCES.get(kind)
         name = None if content is None else content.attribute("name", "secret_name")
         if declared_by is not None and name is not None:
             literal = literal_string(name.value) is not None
             yield _Read(_joined(name.value), declared_by, name, optional or dynamic, literal)
-        yield from _block_reads(child, optional=optional or dynamic)
+        yield from _block_reads(child, mounts, optional=optional or dynamic)
 
 
 def _manifest_reads(parts: tuple[str, ...], attribute: Attribute) -> Iterator[_Read]:

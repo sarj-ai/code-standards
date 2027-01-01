@@ -183,8 +183,8 @@ function compile(patterns: readonly string[]): RegExp[] {
 
 const DEFAULT_ALLOWED = compile(DEFAULT_ALLOW);
 
-function propertyValue(node: Node | null, name: string): Node | null {
-  if (node?.type !== "ObjectExpression" || node.properties.some((property) => property.type !== "Property" || property.computed)) return null;
+function propertyValue(node: Node, name: string): Node | null {
+  if (node.type !== "ObjectExpression" || node.properties.some((property) => property.type !== "Property" || property.computed)) return null;
   for (const property of [...node.properties].reverse()) {
     if (property.type !== "Property" || property.computed) continue;
     const key = property.key;
@@ -326,23 +326,23 @@ export default defineRule({
       );
     }
 
-    function isInternalApiUrl(node: Node | null): boolean {
-      const resolved = node === null ? null : resolveNode(node);
-      if (resolved?.type === "Literal") {
+    function isInternalApiUrl(node: Node): boolean {
+      const resolved = resolveNode(node);
+      if (resolved.type === "Literal") {
         const value = resolved.value;
         return (
           typeof value === "string" &&
           internalApiPrefixes.some((prefix) => value === prefix || value.startsWith(`${prefix}/`))
         );
       }
-      if (resolved?.type === "TemplateLiteral") {
+      if (resolved.type === "TemplateLiteral") {
         const prefix = resolved.quasis[0]?.value.cooked;
         return typeof prefix === "string" && internalApiPrefixes.some(
           (apiPrefix) => prefix === apiPrefix || prefix.startsWith(`${apiPrefix}/`),
         );
       }
       return (
-        resolved?.type === "BinaryExpression" &&
+        resolved.type === "BinaryExpression" &&
         resolved.operator === "+" &&
         isInternalApiUrl(resolved.left)
       );

@@ -110,9 +110,7 @@ export function staticPropertyName(
   return scopedStaticString(key, sourceCode);
 }
 
-// eslint-disable-next-line @sarj/no-none-passthrough-parameter -- Shared ESTree adapter intentionally accepts absent AST child nodes and returns null.
-function getStringIfConstant(node: Node | null | undefined): string | null {
-  if (node == null) return null;
+function getStringIfConstant(node: Node): string | null {
   if (node.type === "Literal" && node.value === null) {
     const literal = node as { regex?: { pattern: string; flags: string }; bigint?: string };
     if (literal.regex) return `/${literal.regex.pattern}/${literal.regex.flags}`;

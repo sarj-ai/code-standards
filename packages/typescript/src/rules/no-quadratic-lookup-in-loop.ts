@@ -3,10 +3,10 @@
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { forEachAstChild, outerExpression, parentOf, unwrapChain } from "../utils/ast.js";
+import { forEachAstChild, isWrittenOrDeleted, outerExpression, parentOf, unwrapChain } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { stableConstInitializer, writtenMember } from "../utils/stable-value-binding.js";
+import { type StableConstInitializer, stableConstInitializer, writtenMember } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import {
   type TsrsFile,
@@ -39,6 +39,7 @@ const OBJECT_COLLECTION_METHODS: ReadonlySet<string> = new Set(["keys", "values"
 const MUTATING_ARRAY_METHODS: ReadonlySet<string> = new Set([
   "copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift",
 ]);
+const GROWING_METHODS: ReadonlySet<string> = new Set(["add", "push", "set", "unshift"]);
 const STATIC_ITERATION_CALLBACKS: ReadonlyMap<string, string> = new Map([
   ["Array", "from"],
   ["Map", "groupBy"],
@@ -65,12 +66,16 @@ type MessageId =
   | "quadraticFilter"
   | "quadraticInvariantLookup"
   | "quadraticCompositeLookup"
-  | "quadraticCompositeIndex";
+  | "quadraticCompositeIndex"
+  | "quadraticChangingLookup";
 
 interface IterationContext {
   readonly node: Node;
+  readonly body: Node;
   readonly iterable: Node | null;
   readonly isLoopStatement: boolean;
+  /** The value that a `reduce` callback carries from one element to the next. */
+  readonly accumulator: Node | null;
 }
 
 interface LookupCallMatch {
@@ -87,6 +92,7 @@ interface LookupCandidate {
   readonly method: LookupMethod;
   readonly invariantKey: boolean;
   readonly compositeKey: boolean;
+  readonly changing: boolean;
   readonly hoist: QuadraticIncludesFix | null;
 }
 
@@ -94,6 +100,8 @@ interface CandidateVerdict {
   readonly reported: boolean;
   readonly fixable: boolean;
 }
+
+type ArrayChange = "none" | "appended" | "rearranged";
 
 type RootBinding =
   | { readonly kind: "identifier"; readonly id: Identifier }
@@ -143,12 +151,8 @@ function isUnshadowedGlobal(node: Node, name: string, sourceCode: Readonly<Sourc
   return variable === null || variable.defs.length === 0;
 }
 
-function isInsideNode(child: Node, container: Node | null | undefined): boolean {
-  return (
-    container != null &&
-    container.range[0] <= child.range[0] &&
-    child.range[1] <= container.range[1]
-  );
+function isInsideNode(child: Node, container: Node): boolean {
+  return container.range[0] <= child.range[0] && child.range[1] <= container.range[1];
 }
 
 function isFunctionOrLoop(node: Node): boolean {
@@ -183,7 +187,13 @@ function staticNodeArrayLength(node: Node, sourceCode: Readonly<SourceCode>, dep
       return staticArrayLength(value, sourceCode, depth);
     case "Identifier": {
       const local = stableConstInitializer(sourceCode, value);
-      return local !== null ? staticNodeArrayLength(local.value, sourceCode, depth + 1) : null;
+      return local !== null && !growsInIteration(local, sourceCode, depth)
+        ? staticNodeArrayLength(local.value, sourceCode, depth + 1)
+        : null;
+    }
+    case "ConditionalExpression": {
+      const branches = [value.consequent, value.alternate].map((branch) => staticNodeArrayLength(branch, sourceCode, depth + 1));
+      return branches.includes(null) ? null : Math.max(...branches.map(Number));
     }
     case "NewExpression":
       return staticCollectionConstructorLength(value, sourceCode, depth);
@@ -192,6 +202,56 @@ function staticNodeArrayLength(node: Node, sourceCode: Readonly<SourceCode>, dep
     default:
       return null;
   }
+}
+
+/** Whether a loop or a spread adds an unknown number of elements to a collection that starts as a literal. */
+function growsInIteration(
+  { variable, declaration }: StableConstInitializer,
+  sourceCode: Readonly<SourceCode>,
+  depth: number,
+): boolean {
+  return variable.references.some((reference) => {
+    const outer = outerExpression(reference.identifier);
+    const member = parentOf(outer);
+    if (member?.type !== "MemberExpression" || member.object !== outer) return false;
+    const method = getPropertyName(member);
+    const callee = outerExpression(member);
+    const call = parentOf(callee);
+    if (method === null || !GROWING_METHODS.has(method) || call?.type !== "CallExpression" || call.callee !== callee) {
+      return false;
+    }
+    return (
+      call.arguments.some((arg) => arg.type === "SpreadElement" && staticNodeArrayLength(arg.argument, sourceCode, depth + 1) === null) ||
+      isRepeated(call, declaration, sourceCode, depth)
+    );
+  });
+}
+
+function isRepeated(node: Node, declaration: Node, sourceCode: Readonly<SourceCode>, depth: number): boolean {
+  for (
+    let iteration = enclosingIteration(node, sourceCode);
+    iteration !== null && !isInsideNode(declaration, iteration.node);
+    iteration = enclosingIteration(iteration.node, sourceCode)
+  ) {
+    const fewPasses = iteration.iterable === null
+      ? hasSmallBound(iteration.node)
+      : staticNodeArrayLength(iteration.iterable, sourceCode, depth + 1) !== null;
+    if (!fewPasses && !(iteration.isLoopStatement && isUnconditionalLoopExitAfter(node, iteration.node, sourceCode))) return true;
+  }
+  return false;
+}
+
+/** A `for` or `while` loop that counts up to a small literal, such as `i < 3`. */
+function hasSmallBound(loop: Node): boolean {
+  if (loop.type !== "ForStatement" && loop.type !== "WhileStatement" && loop.type !== "DoWhileStatement") return false;
+  const { test } = loop;
+  return (
+    test?.type === "BinaryExpression" &&
+    (test.operator === "<" || test.operator === "<=") &&
+    test.right.type === "Literal" &&
+    typeof test.right.value === "number" &&
+    test.right.value <= SMALL_LITERAL_LIMIT
+  );
 }
 
 function staticCollectionConstructorLength(
@@ -249,7 +309,9 @@ function staticObjectPropertyCount(node: Node, sourceCode: Readonly<SourceCode>,
   }
   if (value.type === "Identifier") {
     const local = stableConstInitializer(sourceCode, value);
-    return local !== null ? staticObjectPropertyCount(local.value, sourceCode, depth + 1) : null;
+    return local !== null && !growsInIteration(local, sourceCode, depth)
+      ? staticObjectPropertyCount(local.value, sourceCode, depth + 1)
+      : null;
   }
   if (value.type === "CallExpression" && !value.optional) {
     const [first, extra] = value.arguments;
@@ -301,28 +363,28 @@ function enclosingIteration(node: Node, sourceCode: Readonly<SourceCode>): Itera
 
 function loopIteration(node: Node, loop: Node): IterationContext | null {
   const body = (loop as { body?: Node }).body;
-  if (!isInsideNode(node, body)) return null;
+  if (body === undefined || !isInsideNode(node, body)) return null;
   const iterable = loop.type === "ForOfStatement" ? loop.right : null;
-  return { node: loop, iterable, isLoopStatement: true };
+  return { node: loop, body, iterable, isLoopStatement: true, accumulator: null };
 }
 
-function callbackIteration(fn: Node, sourceCode: Readonly<SourceCode>): IterationContext | null {
+function callbackIteration(fn: ESTree.ArrowFunctionExpression | ESTree.Function, sourceCode: Readonly<SourceCode>): IterationContext | null {
   const outer = parentOf(fn);
   if (outer?.type !== "CallExpression") return null;
   const callee = unwrapChain(outer.callee);
   if (callee.type !== "MemberExpression") return null;
   const method = getPropertyName(callee);
   if (outer.arguments[0] === fn) {
-    return method !== null && ITERATION_CALLBACK_METHODS.has(method)
-      ? { node: fn, iterable: callee.object, isLoopStatement: false }
-      : null;
+    if (method === null || !ITERATION_CALLBACK_METHODS.has(method)) return null;
+    const accumulator = method === "reduce" || method === "reduceRight" ? (fn.params[0] ?? null) : null;
+    return { node: fn, body: fn, iterable: callee.object, isLoopStatement: false, accumulator };
   }
   if (outer.arguments[1] === fn && method !== null) {
     const [firstArg] = outer.arguments;
     const iterable = firstArg !== undefined && firstArg.type !== "SpreadElement" ? firstArg : null;
     for (const [globalName, expectedMethod] of STATIC_ITERATION_CALLBACKS) {
       if (method === expectedMethod && isUnshadowedGlobal(callee.object, globalName, sourceCode)) {
-        return { node: fn, iterable, isLoopStatement: false };
+        return { node: fn, body: fn, iterable, isLoopStatement: false, accumulator: null };
       }
     }
   }
@@ -658,14 +720,20 @@ function referencesAnyParam(node: Node, paramNames: ReadonlySet<string>, sourceC
   );
 }
 
-function isStableOuterReceiver(receiver: Node, iterationNode: Node, sourceCode: Readonly<SourceCode>): boolean {
+function isStableOuterReceiver(
+  receiver: Node,
+  iterationNode: Node,
+  accumulator: Node | null,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
   const root = rootBinding(receiver);
   if (root === null) return false;
   if (root.kind === "this") return true;
   const binding = findVariable(sourceCode.getScope(root.id), root.id.name);
-  const defNode = binding?.defs[0]?.node;
+  const definition = binding?.defs[0];
+  const isAccumulator = accumulator !== null && definition?.name === accumulator;
   return !(
-    (defNode !== undefined && isInsideNode(defNode, iterationNode)) ||
+    (definition !== undefined && !isAccumulator && isInsideNode(definition.node, iterationNode)) ||
     binding?.references.some((reference) => reference.isWrite() && isInsideNode(reference.identifier, iterationNode)) === true
   );
 }
@@ -693,16 +761,23 @@ function hasWrittenReferenceIn(variable: TsVariable, container: Node): boolean {
   });
 }
 
-function mutatesArrayIn(container: Node, receiver: Node, sourceCode: Readonly<SourceCode>): boolean {
+/** How the code changes the array itself. A write to a field of one element is not a change of the array. */
+function arrayChange(container: Node, receiver: Node, sourceCode: Readonly<SourceCode>): ArrayChange {
   const name = sourceCode.getText(receiver);
-  const isReceiver = (node: Node): boolean => sourceCode.getText(unwrapChain(node)) === name;
-  return forEachAstChild(container, sourceCode.visitorKeys, (child) => {
-    if (child.type === "MemberExpression" && isReceiver(child.object)) {
-      const method = getPropertyName(child);
-      if (writtenMember(child) || (method !== null && MUTATING_ARRAY_METHODS.has(method))) return true;
+  let change: ArrayChange = "none";
+  const visit = (node: Node): boolean => {
+    if (node.type === "MemberExpression" && sourceCode.getText(unwrapChain(node.object)) === name) {
+      const method = getPropertyName(node);
+      if (method === "push") change = "appended";
+      else if (isWrittenOrDeleted(node) || (method !== null && MUTATING_ARRAY_METHODS.has(method))) {
+        change = "rearranged";
+        return true;
+      }
     }
-    return mutatesArrayIn(child, receiver, sourceCode);
-  });
+    return forEachAstChild(node, sourceCode.visitorKeys, visit);
+  };
+  visit(container);
+  return change;
 }
 
 function hasWrittenThisMember(container: Node, sourceCode: Readonly<SourceCode>): boolean {
@@ -866,6 +941,7 @@ function collectConstituents(
 }
 
 function messageFor(candidate: LookupCandidate): MessageId {
+  if (candidate.changing) return "quadraticChangingLookup";
   if (candidate.invariantKey) return "quadraticInvariantLookup";
   if (candidate.compositeKey) {
     return candidate.method === "findIndex" || candidate.method === "findLastIndex"
@@ -916,6 +992,8 @@ export default defineRule({
         "Linear `.{{method}}()` lookup on array `{{name}}` inside an iteration is O(n*m). Group `{{name}}` by a key that changes with the loop, using `Map.groupBy()` before it, then check the other keys within that group.",
       quadraticCompositeIndex:
         "Linear `.{{method}}()` lookup on array `{{name}}` inside an iteration is O(n*m). Before the loop, group `{{name}}.entries()` by a key that changes with it, using `Map.groupBy()`, then check the other keys within that group and read the stored index.",
+      quadraticChangingLookup:
+        "Linear `.{{method}}()` lookup on array `{{name}}` inside an iteration is O(n*m). The iteration also changes `{{name}}`, so an index built before it would go stale. Keep a `Set` or `Map` of the keys beside `{{name}}` and update both together.",
     },
   },
   createOnce(context) {
@@ -936,17 +1014,21 @@ export default defineRule({
       const outerIterable = iteration.iterable !== null ? unwrapNonExpandingIterable(iteration.iterable) : null;
       if (
         isSmallStaticArray(lookup.receiver, sourceCode) ||
-        (outerIterable !== null && isSmallStaticArray(outerIterable, sourceCode)) ||
-        !isStableOuterReceiver(lookup.receiver, iteration.node, sourceCode)
+        (outerIterable === null ? hasSmallBound(iteration.node) : isSmallStaticArray(outerIterable, sourceCode))
       ) {
         return;
       }
+      const change = arrayChange(iteration.body, lookup.receiver, sourceCode);
+      // Neither an index built earlier nor one kept beside the array fits elements that move or leave.
+      if (change === "rearranged") return;
+      const changing = change === "appended";
+      if (!isStableOuterReceiver(lookup.receiver, iteration.node, changing ? iteration.accumulator : null, sourceCode)) return;
       const invariantKey = (lookup.predicateKeys ?? node.arguments).every(
         (key) => key.type !== "SpreadElement" && isPureLoopInvariant(key, iteration.node, sourceCode),
       );
       const compositeKey = (lookup.predicateKeys?.length ?? 0) > 1;
-      // An index built before the loop would be stale, and a lookup that never varies may search for changed elements.
-      if (compositeKey && (invariantKey || mutatesArrayIn(iteration.node, lookup.receiver, sourceCode))) return;
+      // A lookup that never varies may search for elements that the loop changes.
+      if (invariantKey && (compositeKey || changing)) return;
 
       candidates.push({
         call: node,
@@ -955,6 +1037,7 @@ export default defineRule({
         method: lookup.method,
         invariantKey,
         compositeKey,
+        changing,
         hoist: iteration.isLoopStatement || invariantKey ? null : quadraticIncludesFix(sourceCode, node, iteration.node),
       });
     }

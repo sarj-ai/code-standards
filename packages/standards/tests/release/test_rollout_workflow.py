@@ -105,7 +105,7 @@ def test_rollout_worker_uses_validated_per_consumer_hosts_with_the_existing_defa
     job = jobs["rollout"]
     assert _is_object(job)
 
-    assert job["runs-on"] == "${{ matrix.consumer.workflow_runner || 'ubuntu-latest' }}"
+    assert job["runs-on"] == "${{ matrix.consumer.workflow_runner || 'ubuntu-26.04' }}"
     assert "workflow_runner" in _controller_literals()
 
 

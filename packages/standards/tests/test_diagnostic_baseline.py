@@ -289,12 +289,7 @@ def test_baseline_fix_refuses_a_rule_without_a_safe_fix(baselined_fix_workspace:
 
 
 _LOCAL = "python:inline-single-use-local"
-_CHAIN = (
-    "def remember(index, key, item, value):\n"
-    "    bucket = index.setdefault(key, {})\n"
-    "    stored = bucket.setdefault(item, value)\n"
-    "    report(stored)\n"
-)
+_CHAIN = "def remember(value):\n    text = str(value)\n    stored = text.strip()\n    report(stored)\n"
 _SINGLE = "def show(value):\n    stored = str(value)\n    print(stored)\n"
 
 

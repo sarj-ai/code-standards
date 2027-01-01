@@ -22,6 +22,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins, type_parameter_shadow
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._suite_flow import previous_statements
 
 
@@ -51,6 +52,23 @@ class _CounterKind(StrEnum):
 
 
 _LOCALS_OR_VARS: Final = frozenset({"locals", "vars"})
+_DICT_VALUES: Final = frozenset(
+    {
+        "AbstractSet",
+        "Collection",
+        "Iterable",
+        "JsonValue",
+        "Mapping",
+        "MutableMapping",
+        "MutableSequence",
+        "MutableSet",
+        "Sequence",
+        "dict",
+        "list",
+        "object",
+        "set",
+    }
+)
 _SETDEFAULT_ARG_COUNT: Final = 2
 _UNSAFE_KEY_NODES = (ast.Starred, ast.Yield, ast.YieldFrom)
 _UNSAFE_STEP_NODES = (ast.NamedExpr, ast.Yield, ast.YieldFrom)
@@ -151,7 +169,7 @@ class PreferDefaultdict(Rule):
             "Chained setdefault(key, []).append(value) is an error. Split list-bucket updates, setdefault(key, set()) / setdefault(key, {}) grouping, and counts[k] = counts.get(k, 0) + step frequency accumulation are warnings. Extra bucket reads, including in nested scopes, and rebinding abstain.",
             "Returned dictionaries, indexing, get/membership probes, aliases, captures, rebinding and opaque escapes abstain because defaultdict/Counter can change missing-key and concrete-type behavior. Nonempty defaults, custom mappings, grouping outside loops and loop else suites remain allowed.",
             "One finding is emitted per local accumulator. Cardinality and repeated-key frequency are not inferred; this is an organization grouping policy rather than a guaranteed speedup. Tests remain in scope; generated or malformed sources are excluded.",
-            "Safe autofix rewrites grouping accumulators to defaultdict(list|set|dict) and counting accumulators to defaultdict(int|float) with += only when collections.defaultdict is already bound at module runtime scope (outside TYPE_CHECKING) and unshadowed, the target factory builtin is unshadowed without builtin-namespace mutations or frame/locals/vars inspection, all updates on the accumulator share one factory or numeric kind, counter keys are bare names with dict.get(key, 0) on the left of +, a counter step inside a try or with statement is a number and no step reads the accumulator, and no comments appear inside any rewritten span.",
+            "Safe autofix rewrites grouping accumulators to defaultdict(list|set|dict) and counting accumulators to defaultdict(int|float) with += only when collections.defaultdict is already bound at module runtime scope (outside TYPE_CHECKING) and unshadowed, the target factory builtin is unshadowed without builtin-namespace mutations or frame/locals/vars inspection, all updates on the accumulator share one factory or numeric kind, counter keys are bare names with dict.get(key, 0) on the left of +, a counter step inside a try or with statement is a number and no step reads the accumulator, and no comments appear inside any rewritten span. In a function with annotations the accumulator must declare its type, its values must be int or float for a counter and a standard list, set or mapping for a group (not a TypedDict or an alias), because type checkers can't infer the key type of a bare defaultdict.",
         ),
         examples={
             "list-grouping": RuleExample(
@@ -662,13 +680,34 @@ def _build_declaration_fix(
     if (
         (declaration := _safe_empty_dict_declaration(binding, state, code)) is None
         or declaration.value is None
-        or not _factory_builtin_unshadowed(factory_name, declaration, state.facts)
+        or not _keeps_declared_type(declaration, factory_name, state)
         or (defaultdict_expr := _bound_defaultdict_expression(declaration, state.context)) is None
         or (edit := _replace_node_checked(declaration.value, f"{defaultdict_expr}({factory_name})", state.layout))
         is None
     ):
         return None
     return _DeclarationFix(expression=defaultdict_expr, edit=edit)
+
+
+def _keeps_declared_type(declaration: ast.Assign | ast.AnnAssign, factory_name: str, state: _AutofixReady) -> bool:
+    if not _factory_builtin_unshadowed(factory_name, declaration, state.facts):
+        return False
+    match declaration:
+        case ast.Assign():
+            return not _is_annotated(state.facts.provenance.scope(declaration))
+        case ast.AnnAssign(annotation=ast.Subscript(slice=ast.Tuple(elts=[_, value]))):
+            if factory_name not in _CounterKind:
+                return terminal_name(value.value if isinstance(value, ast.Subscript) else value) in _DICT_VALUES
+            return isinstance(value, ast.Name) and value.id in {factory_name, "float"}
+        case _:
+            return False
+
+
+def _is_annotated(scope: ast.AST | None) -> bool:
+    return isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef) and (
+        scope.returns is not None
+        or any(isinstance(node, ast.arg) and node.annotation is not None for node in walk_ast(scope.args))
+    )
 
 
 def _safe_empty_dict_declaration(

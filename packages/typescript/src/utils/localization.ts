@@ -31,7 +31,7 @@ export const LOCALIZATION_PROPERTIES: {
   enabled: { type: "boolean" },
   allowText: { type: "array", items: { type: "string" }, uniqueItems: true },
   translationComponents: COMPONENT_IMPORT_SCHEMA,
-} as const;
+};
 
 export function localizationExcluded(
   filename: FilePath,

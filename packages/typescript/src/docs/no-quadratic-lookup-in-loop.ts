@@ -8,14 +8,15 @@ export const NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION = {
   rationale:
     "Calling `Array.prototype.includes()`, `.indexOf()`, `.lastIndexOf()`, or key-equality `.find()`, `.findIndex()`, `.findLast()`, `.findLastIndex()`, `.some()`, or `.filter()` inside a loop or outer array callback performs a linear scan on every iteration, turning simple joins, grouping, and membership checks into O(n*m) work. Loop-invariant lookups inside an iteration repeat an O(m) scan on every iteration unnecessarily.",
   remediation:
-    "Build `new Set(items)` before the loop for membership checks, index `items` into a `Map` for keyed or index lookups, pre-group `items` with `Map.groupBy()` for keyed `.filter()` buckets, group by one key of a multi-key predicate and check the other keys within that group, or hoist loop-invariant lookup results before the loop.",
+    "Build `new Set(items)` before the loop for membership checks, index `items` into a `Map` for keyed or index lookups, pre-group `items` with `Map.groupBy()` for keyed `.filter()` buckets, group by one key of a multi-key predicate and check the other keys within that group, or hoist loop-invariant lookup results before the loop. When the loop itself pushes to the array, keep a `Set` or `Map` of its keys beside it and update both together, or build the `Map` first and read the array from its values.",
   category: "performance",
   autofix: "safe",
   limitations: [
     "Requires type-aware linting (`tsrs`) to prove the lookup receiver is an unbounded `Array`, `ReadonlyArray`, open tuple, or large tuple (including nullable unions via optional chaining), so `string.includes()`, `string.indexOf()`, and custom collections are never reported.",
     "For predicate methods (`.find()`, `.findIndex()`, `.findLast()`, `.findLastIndex()`, `.some()`, `.filter()`), flags direct key-equality predicates (`(row) => row.id === target`, destructured parameters, static computed keys, and keys with a static string `??` fallback such as `(row.id ?? \"?\") === target`) rather than arbitrary predicate searches.",
-    "A predicate that joins conditions with `&&` is reported when each condition is a key equality and at least one compared value changes with the loop, such as `row.model === model && row.pad === pad`. The lookup stays unreported when a condition is a range check, a computed check, an `||` or a comparison with a literal such as `row.kind === \"text\"`, and when the loop changes the array.",
-    "Small static arrays, fixed-length tuples, `Set`/`Map` literals, and `Object.keys`/`values`/`entries` objects (8 elements or fewer, including non-expanding transforms), arrays created or reassigned inside the loop body, lookups followed unconditionally by loop exit, test files, and generated files are excluded.",
+    "A predicate that joins conditions with `&&` is reported when each condition is a key equality and at least one compared value changes with the loop, such as `row.model === model && row.pad === pad`. The lookup stays unreported when a condition is a range check, a computed check, an `||` or a comparison with a literal such as `row.kind === \"text\"`.",
+    "A lookup in an array that the loop pushes to gets its own message, because an index built before the loop would go stale. This includes a named `reduce` accumulator. A lookup stays unreported when its key never changes, or when the loop also removes, moves or replaces elements. Changes are found by the array's name inside the loop, so a change made by a called function is not seen.",
+    "Small static arrays, fixed-length tuples, `Set`/`Map` literals, and `Object.keys`/`values`/`entries` objects (8 elements or fewer, including non-expanding transforms, and not extended by `push`, `unshift`, `add` or `set` in an unbounded loop or with an unbounded spread), loops that count up to a literal of 8 or less, arrays created or reassigned inside the loop body, lookups followed unconditionally by loop exit, test files, and generated files are excluded.",
     "The autofix covers `.includes()` on a named array inside an inline callback of an array method when only reads run between the new `Set` and the last lookup. Lookups inside loops or nested callbacks, narrowed or reassigned arrays, and statements that call other functions first need a manual change.",
   ],
   examples: [
@@ -103,6 +104,56 @@ export const NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION = {
         },
       ],
       focusPath: "src/prices.ts",
+      expectedCount: 0,
+    },
+    {
+      id: "changing-lookup-before",
+      scenarioId: "changing-lookup",
+      title: "Every row searches the list that the loop is building",
+      outcome: "match",
+      files: [
+        {
+          path: "src/totals.ts",
+          source:
+            "interface Sale { sku: string; cents: number }\n" +
+            "\n" +
+            "export function totals(sales: readonly Sale[]): Sale[] {\n" +
+            "  const result: Sale[] = [];\n" +
+            "  for (const { sku, cents } of sales) {\n" +
+            "    const known = result.find((row) => row.sku === sku);\n" +
+            "    if (known) known.cents += cents;\n" +
+            "    else result.push({ sku, cents });\n" +
+            "  }\n" +
+            "  return result;\n" +
+            "}\n",
+        },
+      ],
+      focusPath: "src/totals.ts",
+      expectedCount: 1,
+    },
+    {
+      id: "changing-lookup-after",
+      scenarioId: "changing-lookup",
+      title: "A Map finds each row and keeps the order",
+      outcome: "no-match",
+      files: [
+        {
+          path: "src/totals.ts",
+          source:
+            "interface Sale { sku: string; cents: number }\n" +
+            "\n" +
+            "export function totals(sales: readonly Sale[]): Sale[] {\n" +
+            "  const bySku = new Map<string, Sale>();\n" +
+            "  for (const { sku, cents } of sales) {\n" +
+            "    const known = bySku.get(sku);\n" +
+            "    if (known) known.cents += cents;\n" +
+            "    else bySku.set(sku, { sku, cents });\n" +
+            "  }\n" +
+            "  return [...bySku.values()];\n" +
+            "}\n",
+        },
+      ],
+      focusPath: "src/totals.ts",
       expectedCount: 0,
     },
   ],

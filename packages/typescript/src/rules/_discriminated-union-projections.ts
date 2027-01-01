@@ -109,7 +109,7 @@ export function projectedBooleanEvidence(file: TsrsFile, candidates: readonly Pr
     primitiveValues(type.isUnionType() ? lists[index++] ?? [] : [type], file));
   const native = nativeTypes(file);
   const constants = new Map<ESTree.Expression, boolean>();
-  function constant(node: ESTree.Expression, value: Primitive | undefined): boolean {
+  function constant(node: ESTree.Expression, value: Primitive): boolean {
     if (node.type === "Literal") return node.value === value;
     let valid = constants.get(node);
     if (valid === undefined) {
