@@ -16820,6 +16820,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-static-motion-click-handler": {
+      "sourceSha256": "535967729a5a9b857b877d8b7fc5a24bce752b0d483d36bfb0f90d080f1dc439",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/item-card.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ItemCard({ onSelect }: { readonly onSelect: () => void }) {\n  return (\n    <motion.div onClick={onSelect} whileHover={{ scale: 1.02 }}>\n      Open item\n    </motion.div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/item-card.tsx",
+          "id": "clickable-motion-div",
+          "outcome": "reject",
+          "scenarioId": "clickable-motion-card",
+          "title": "Report motion.div with onClick and no keyboard handler"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/sheet-backdrop.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function SheetBackdrop({ onClose }: { readonly onClose: () => void }) {\n  return <motion.div className=\"fixed inset-0\" onClick={onClose} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sheet-backdrop.tsx",
+          "id": "empty-motion-backdrop",
+          "outcome": "reject",
+          "scenarioId": "motion-backdrop-scrim",
+          "title": "Report an empty clickable motion.div backdrop missing aria-hidden"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/sheet-backdrop.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function SheetBackdrop({ onClose }: { readonly onClose: () => void }) {\n  return <motion.div aria-hidden=\"true\" className=\"fixed inset-0\" onClick={onClose} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sheet-backdrop.tsx",
+          "id": "hidden-motion-backdrop",
+          "outcome": "accept",
+          "scenarioId": "motion-backdrop-scrim",
+          "title": "Accept an empty backdrop marked aria-hidden"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/item-card.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ItemCard({ onSelect }: { readonly onSelect: () => void }) {\n  return (\n    <motion.button onClick={onSelect} type=\"button\" whileHover={{ scale: 1.02 }}>\n      Open item\n    </motion.button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/item-card.tsx",
+          "id": "motion-button-control",
+          "outcome": "accept",
+          "scenarioId": "clickable-motion-card",
+          "title": "Use motion.button for clickable animated controls"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-storage-in-stateless-modules": {
       "sourceSha256": "784f67f380bbc1a9ea62b1f054cc6ba1315e630e09fc2474caa030038f1a17fb",
       "examples": [

@@ -849,6 +849,7 @@
       "no-static-file-parser-import",
       "no-static-heavy-client-import",
       "no-static-inline-style",
+      "no-static-motion-click-handler",
       "no-storage-in-stateless-modules",
       "no-string-concat-in-loop",
       "no-stuck-busy-flag",

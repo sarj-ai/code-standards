@@ -217,6 +217,7 @@ import noStateUpdateBeforeTransitionAwait from "./rules/no-state-update-before-t
 import noStaticFileParserImport from "./rules/no-static-file-parser-import.js";
 import noStaticHeavyClientImport from "./rules/no-static-heavy-client-import.js";
 import noStaticInlineStyle from "./rules/no-static-inline-style.js";
+import noStaticMotionClickHandler from "./rules/no-static-motion-click-handler.js";
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
@@ -603,6 +604,7 @@ const RULES = {
   "no-static-file-parser-import": noStaticFileParserImport,
   "no-static-heavy-client-import": noStaticHeavyClientImport,
   "no-static-inline-style": noStaticInlineStyle,
+  "no-static-motion-click-handler": noStaticMotionClickHandler,
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
   "no-stuck-busy-flag": noStuckBusyFlag,
