@@ -3276,6 +3276,14 @@
       "outcome": "Stage SARJ532 at WARNING without autofix. At least two directly owned public BaseSettings fields must share a complete Python namespace token; environment aliases alone do not qualify. Forty-four matching groups in the private sample remain API/environment review advisories. Preserve existing loading, aliases, defaults and source precedence when grouping manually."
     },
     {
+      "task": "rule-audit/python/prefer-hashlib-file-digest",
+      "family": "python",
+      "ruleId": "prefer-hashlib-file-digest",
+      "state": "pending",
+      "evidence": "The 297 Python files that mention hashlib in three consumers hold 14 loops that only hash a whole file. Six are reported, all correct. The other eight are in a project that still allows Python 3.10; without its version declaration they are reported too. Loops that also copy, count or frame the chunks, and hashes over several files, give no findings. The fix rewrites 11 of the 14 and a second pass changes nothing; the others have an unproven path or sit inside another with statement. Original and fixed code give the same SHA-256 for five sizes around the chunk size. An independent review found that the first fix could leave the hash undefined when a handler ignores a failed open, and that a later del of the chunk broke; both now withhold the fix.",
+      "outcome": "Introduce at WARNING with a safe fix for the builtin open and proven pathlib paths. Hashing path.read_bytes() stays accepted, because most of those files are small."
+    },
+    {
       "task": "rule-audit/python/prefer-immutable-module-constant",
       "family": "python",
       "ruleId": "prefer-immutable-module-constant",
