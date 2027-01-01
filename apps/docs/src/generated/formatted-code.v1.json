@@ -18164,7 +18164,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-constant-time-secret-compare": {
-      "sourceSha256": "6eecf3ae4f73ae05ac486e19b38c34f35468dd0452c5fc287ad5bb95f204cb42",
+      "sourceSha256": "7a517ed89afb62c785adbba0d7f5d85e32669fa1b2b6a1607a15f2c1ff191654",
       "examples": [
         {
           "expectedCount": 0,
