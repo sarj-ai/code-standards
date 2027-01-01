@@ -290,6 +290,7 @@
 {"code":"SARJ025","family":"python","id":"no-offset-pagination","source":"packages/python/src/sarj_python_lint/rules/no_offset_pagination.py","test":"packages/python/tests/rules/test_no_offset_pagination.py"},
 {"code":"SARJ782","family":"python","id":"no-optional-nominal-rewrap","source":"packages/python/src/sarj_python_lint/rules/no_optional_nominal_rewrap.py","test":"packages/python/tests/rules/test_no_optional_nominal_rewrap.py"},
 {"code":"SARJ682","family":"python","id":"no-optional-status-enum-field","source":"packages/python/src/sarj_python_lint/rules/no_optional_status_enum_field.py","test":"packages/python/tests/rules/test_no_optional_status_enum_field.py"},
+{"code":"SARJ882","family":"python","id":"no-partial-json-guard","source":"packages/python/src/sarj_python_lint/rules/no_partial_json_guard.py","test":"packages/python/tests/rules/test_no_partial_json_guard.py"},
 {"code":"SARJ512","family":"python","id":"no-partial-type-is","source":"packages/python/src/sarj_python_lint/rules/no_partial_type_is.py","test":"packages/python/tests/rules/test_no_partial_type_is.py"},
 {"code":"SARJ745","family":"python","id":"no-partial-zoneinfo-guard","source":"packages/python/src/sarj_python_lint/rules/no_partial_zoneinfo_guard.py","test":"packages/python/tests/rules/test_no_partial_zoneinfo_guard.py"},
 {"code":"SARJ634","family":"python","id":"no-per-call-client","source":"packages/python/src/sarj_python_lint/rules/no_per_call_client.py","test":"packages/python/tests/rules/test_no_per_call_client.py"},

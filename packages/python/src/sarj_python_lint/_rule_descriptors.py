@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-partial-json-guard"),
+        module="sarj_python_lint.rules.no_partial_json_guard",
+        class_name="NoPartialJsonGuard",
+        code="SARJ882",
+        description="A try that reads JSON from bytes catches a syntax error but not bytes that are not UTF-8.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-json-log-envelope-overwrite"),
         module="sarj_python_lint.rules.no_json_log_envelope_overwrite",
         class_name="NoJsonLogEnvelopeOverwrite",

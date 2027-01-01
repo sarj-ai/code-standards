@@ -287,6 +287,14 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-nullable-tenant-scope": RulePrefilter("prod"),
         "no-offset-pagination": RulePrefilter(None, ((True, ("offset", "page")),)),
         "no-optional-status-enum-field": RulePrefilter("prod"),
+        "no-partial-json-guard": RulePrefilter(
+            "prod",
+            (
+                (False, ("try",)),
+                (False, ("JSONDecodeError", "ValidationError")),
+                (False, ("json",)),
+            ),
+        ),
         "no-partial-type-is": RulePrefilter(None, ((False, ("TypeIs",)),)),
         "no-partial-zoneinfo-guard": RulePrefilter(None, ((False, ("ZoneInfo",)), (False, ("try",)))),
         "no-per-call-client": RulePrefilter("prod"),

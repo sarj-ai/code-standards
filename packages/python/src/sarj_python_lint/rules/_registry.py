@@ -405,6 +405,7 @@ from sarj_python_lint.rules.no_nullable_tenant_scope import NoNullableTenantScop
 from sarj_python_lint.rules.no_numbered_row_columns import NoNumberedRowColumns
 from sarj_python_lint.rules.no_optional_nominal_rewrap import NoOptionalNominalRewrap
 from sarj_python_lint.rules.no_optional_status_enum_field import NoOptionalStatusEnumField
+from sarj_python_lint.rules.no_partial_json_guard import NoPartialJsonGuard
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
 from sarj_python_lint.rules.no_per_call_client import NoPerCallClient
 from sarj_python_lint.rules.no_per_call_http_client import NoPerCallHttpClient
@@ -550,6 +551,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoPartialJsonGuard.id: NoPartialJsonGuard,
         NoJsonLogEnvelopeOverwrite.id: NoJsonLogEnvelopeOverwrite,
         NoSplitlinesForJsonLines.id: NoSplitlinesForJsonLines,
         NoUnclosedForwardedAsyncGenerator.id: NoUnclosedForwardedAsyncGenerator,

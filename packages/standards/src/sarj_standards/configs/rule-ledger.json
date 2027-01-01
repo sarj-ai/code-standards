@@ -221,6 +221,7 @@
       "no-offset-pagination",
       "no-optional-nominal-rewrap",
       "no-optional-status-enum-field",
+      "no-partial-json-guard",
       "no-partial-type-is",
       "no-partial-zoneinfo-guard",
       "no-per-call-client",
@@ -1561,6 +1562,7 @@
       "SARJ878",
       "SARJ879",
       "SARJ880",
+      "SARJ882",
       "SARJ884",
       "SARJ886",
       "SARJ887"
