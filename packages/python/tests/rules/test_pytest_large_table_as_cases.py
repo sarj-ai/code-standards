@@ -535,10 +535,38 @@ def test_fixes_beside_a_call_that_makes_no_fixture(tmp_path: Path, call: str) ->
         pytest.param(f"@(pytest.mark.parametrize('value', [{_ROWS}]))\n{_CHECK}", id="parenthesised-decorator"),
         pytest.param(f"@pytest.mark.parametrize('msg', [{_ROWS}])\ndef test_value(msg):\n    assert msg\n", id="msg"),
         pytest.param(f"@pytest.mark.parametrize('value', [{_ROWS}, pytest.param(9)])\n{_CHECK}", id="mixed-rows"),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [0, 1, 2, build()], ids=['a', 'b', 'c', 'd'])\n" + _CHECK,
+            id="four-named-rows-with-construction-at-collection",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('value', ["
+            + ", ".join(f"pytest.param(build({n}), id='n{n}')" for n in range(7))
+            + f"])\n{_CHECK}",
+            id="seven-named-parameters-with-construction-at-collection",
+        ),
     ],
 )
 def test_reports_without_a_fix_when_the_rewrite_could_change_the_test(tmp_path: Path, body: str) -> None:
     assert _fixed(tmp_path, body) is None
+
+
+def test_warning_only_table_preserves_an_annotation_import_for_a_sibling_fix(tmp_path: Path) -> None:
+    source = (
+        "import pytest\nfrom models import Token\n\n"
+        f"@pytest.mark.parametrize('value', [{', '.join(f'build({n})' for n in range(8))}])\n"
+        "def test_long(value: Token) -> None:\n    assert check(value)\n\n"
+        "@pytest.mark.parametrize('value', [build(8), build(9), build(10), build(11)], ids=['a', 'b', 'c', 'd'])\n"
+        "def test_short(value: Token) -> None:\n    assert check(value)\n"
+    )
+    long, short = _diagnostics(tmp_path, source)
+    assert long.fixes
+    assert not short.fixes
+
+    fixed = apply_fixes(source, long.fixes)
+    (remaining,) = _diagnostics(tmp_path, fixed)
+    assert remaining.message == short.message
+    assert not remaining.fixes
 
 
 def test_a_class_fixture_only_exempts_its_own_table(tmp_path: Path) -> None:
@@ -569,6 +597,10 @@ def test_a_class_fixture_only_exempts_its_own_table(tmp_path: Path) -> None:
         pytest.param(
             "@pytest.mark.parametrize('value', [0, 1, build()], ids=['a', 'b', 'c'])\n" + _CHECK,
             id="three-labeled-with-call",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [0, 1, 2, build()], ids=['a', 'b', 'c', 'c'])\n" + _CHECK,
+            id="nonliteral-rows-need-distinct-labels",
         ),
         pytest.param(f"@pytest.mark.parametrize('value', [0, 1, 2, -limit])\n{_CHECK}", id="negated-name"),
         pytest.param(
