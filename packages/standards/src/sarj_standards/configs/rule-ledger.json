@@ -679,6 +679,7 @@
       "no-contradictory-overload-return",
       "no-contradictory-type-predicate",
       "no-copied-generated-enum",
+      "no-copied-zod-enum-members",
       "no-cors-wildcard-with-credentials",
       "no-credential-in-browser-storage",
       "no-cross-request-promise",

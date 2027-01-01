@@ -5504,6 +5504,14 @@
       "outcome": "Promoted no-copied-generated-enum from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-copied-zod-enum-members",
+      "family": "typescript",
+      "ruleId": "no-copied-zod-enum-members",
+      "state": "pending",
+      "evidence": "306 findings in 56 of our apps and 13 in three other codebases. A reviewer who did not write the rule read 30 random ones: 28 right, 1 harmless, 1 wrong. Of the 25 most suspicious, 17 were right, 5 harmless and 3 wrong: unrelated sets with the same three generic members.",
+      "outcome": "Introduce at WARNING without autofix, because the shared list needs a name, and a module that both files can import."
+    },
+    {
       "task": "rule-audit/typescript/no-cors-wildcard-with-credentials",
       "family": "typescript",
       "ruleId": "no-cors-wildcard-with-credentials",

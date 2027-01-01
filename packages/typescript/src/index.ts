@@ -51,6 +51,7 @@ import noContentLengthOnlyBodyLimit from "./rules/no-content-length-only-body-li
 import noContradictoryOverloadReturn from "./rules/no-contradictory-overload-return.js";
 import noContradictoryTypePredicate from "./rules/no-contradictory-type-predicate.js";
 import noCopiedGeneratedEnum from "./rules/no-copied-generated-enum.js";
+import noCopiedZodEnumMembers from "./rules/no-copied-zod-enum-members.js";
 import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credentials.js";
 import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-storage.js";
 import noCrossRequestPromise from "./rules/no-cross-request-promise.js";
@@ -431,6 +432,7 @@ const RULES = {
   "no-contradictory-overload-return": noContradictoryOverloadReturn,
   "no-contradictory-type-predicate": noContradictoryTypePredicate,
   "no-copied-generated-enum": noCopiedGeneratedEnum,
+  "no-copied-zod-enum-members": noCopiedZodEnumMembers,
   "no-cors-wildcard-with-credentials": noCorsWildcardWithCredentials,
   "no-credential-in-browser-storage": noCredentialInBrowserStorage,
   "no-cross-request-promise": noCrossRequestPromise,

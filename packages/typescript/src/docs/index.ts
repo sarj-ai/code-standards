@@ -50,6 +50,7 @@ import { NO_CONTENT_LENGTH_ONLY_BODY_LIMIT_DOCUMENTATION } from "./no-content-le
 import { NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION } from "./no-contradictory-overload-return.js";
 import { NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION } from "./no-contradictory-type-predicate.js";
 import { NO_COPIED_GENERATED_ENUM_DOCUMENTATION } from "./no-copied-generated-enum.js";
+import { NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION } from "./no-copied-zod-enum-members.js";
 import { NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION } from "./no-cors-wildcard-with-credentials.js";
 import { NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION } from "./no-credential-in-browser-storage.js";
 import { NO_CROSS_REQUEST_PROMISE_DOCUMENTATION } from "./no-cross-request-promise.js";
@@ -430,6 +431,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-contradictory-overload-return": NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION,
   "no-contradictory-type-predicate": NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION,
   "no-copied-generated-enum": NO_COPIED_GENERATED_ENUM_DOCUMENTATION,
+  "no-copied-zod-enum-members": NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION,
   "no-cors-wildcard-with-credentials": NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION,
   "no-credential-in-browser-storage": NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION,
   "no-cross-request-promise": NO_CROSS_REQUEST_PROMISE_DOCUMENTATION,

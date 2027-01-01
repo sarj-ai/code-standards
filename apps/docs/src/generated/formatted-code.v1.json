@@ -7462,6 +7462,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-copied-zod-enum-members": {
+      "sourceSha256": "b780fce10ac2a0c911ff8f48290e8f68953ccc848eacb357c7135822999f4191",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/job.ts",
+              "source": "export type JobStatus = \"queued\" | \"running\" | \"done\";\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum([\"queued\", \"running\", \"done\"]),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "copied-union",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The schema writes the members of the type again"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/job.ts",
+              "source": "export const JOB_STATUSES = [\"queued\", \"running\", \"done\"] as const;\nexport type JobStatus = (typeof JOB_STATUSES)[number];\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nimport { JOB_STATUSES } from \"./job\";\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum(JOB_STATUSES),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "shared-list",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The type and the schema read one list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-cors-wildcard-with-credentials": {
       "sourceSha256": "410b769565b3479b9b7b4f1b964b36716a8bf56cc0d3d55edee72445142dbba1",
       "examples": [

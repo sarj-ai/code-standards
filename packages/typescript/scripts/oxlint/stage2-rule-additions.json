@@ -1210,6 +1210,9 @@
     "@sarj/no-inherited-table-handler": {
       "level": "warn"
     },
+    "@sarj/no-copied-zod-enum-members": {
+      "level": "warn"
+    },
     "@sarj/prefer-union-from-list": {
       "level": "warn"
     },
