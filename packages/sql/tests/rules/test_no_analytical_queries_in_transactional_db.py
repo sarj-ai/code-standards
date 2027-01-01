@@ -819,6 +819,7 @@ def test_psql_commands_do_not_hide_the_sql_around_them(subtests: pytest.Subtests
         ("\\echo SELECT COUNT(*) FROM event\nSELECT 1;\n", []),
         ("SELECT E'it\\'s \\\\gset' FROM event;\nSELECT COUNT(*) FROM event;\n", [2]),
         ("SELECT '\\gset', $$\\if$$, COUNT(*) FROM event;\n", [1]),
+        ("DO $$ s/\\d// $$ LANGUAGE plperl;\nSELECT COUNT(*) FROM event;\n", [2]),
         ("SELECT 1\\; SELECT COUNT(*) FROM event;\n", [1]),
         ("BEGIN \\;\nSELECT COUNT(*) FROM event\\; COMMIT;\n", [2]),
         ("\\copy event FROM STDIN\nSELECT COUNT(*) FROM event;\n\\.\nSELECT MAX(id) FROM event;\n", [4]),

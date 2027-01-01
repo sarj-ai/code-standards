@@ -21,6 +21,7 @@ from sarj_sql_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
     declared_dialect,
+    dollar_quoted_spans,
     has_file_comment_match,
     is_dump_file,
     mask_sql,
@@ -119,7 +120,10 @@ def _statements(source: str, dialect: str) -> Iterator[_ParsedStatement]:
 def _blank_psql_commands(source: str) -> str:
     chunks: list[str] = []
     start = 0
+    bodies = dollar_quoted_spans(source)
     for match in _PSQL_COMMAND.finditer(mask_sql(source, mask_dollar_literals=True)):
+        if any(body_start <= match.start() < body_end for body_start, body_end in bodies):
+            continue
         command = match.group()
         ends_statement = command == "\\;" or _PSQL_EXECUTE.search(command) is not None
         blank = _LINE_TEXT.sub(" ", command)
