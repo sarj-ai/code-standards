@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 import re
@@ -46,12 +46,27 @@ class _Override:
     rules: frozenset[str]
 
 
+class HiddenFindings:
+    def __init__(self) -> None:
+        self._paths: dict[str, set[str]] = {}
+
+    def record(self, rule: str, path: str) -> None:
+        self._paths.setdefault(rule, set()).add(path)
+
+    def paths(self, rule: str) -> frozenset[str]:
+        return frozenset(self._paths.get(rule, ()))
+
+
 @dataclass(frozen=True, slots=True)
 class Policy:
     root: Path
     excluded_paths: PathSpec[Pattern]
     excluded_rules: frozenset[str]
     overrides: tuple[_Override, ...]
+    hidden: HiddenFindings | None = field(default=None, compare=False)
+
+    def recording_hidden(self) -> Self:
+        return replace(self, hidden=HiddenFindings())
 
     @classmethod
     def from_manifest(cls, root: Path, manifest: Manifest | None) -> Self:
@@ -110,10 +125,16 @@ class Policy:
         if not selectors.isdisjoint(self.excluded_rules):
             return False
         relative = diagnostic.location.path
-        return not any(
-            override.paths.match_file(relative) and not selectors.isdisjoint(override.rules)
+        hiding = {
+            rule
             for override in self.overrides
-        )
+            if (shared := selectors & override.rules) and override.paths.match_file(relative)
+            for rule in shared
+        }
+        if self.hidden is not None:
+            for rule in hiding:
+                self.hidden.record(rule, relative)
+        return not hiding
 
     def filter_paths(self, paths: Iterable[str]) -> tuple[str, ...]:
         return tuple(path for path in paths if self.allows_path(path))

@@ -86,6 +86,11 @@ class _Property(NamedTuple):
     record: _Record
 
 
+class _ModuleRecords(NamedTuple):
+    properties: Sequence[_Property]
+    places: Sequence[_Place]
+
+
 type _Function = ast.AsyncFunctionDef | ast.FunctionDef
 
 _COPIES: WeakKeyDictionary[ProjectIndexSet, _Copies] = WeakKeyDictionary()
@@ -192,9 +197,9 @@ class NoCopiedRecordExpression(ProjectRule):
             or context.generated
             or not is_reusable_module(context.path)
             or (unit := project.unit(context.path)) is None
+            or (copies := _copies_if_any_in(unit, project)) is None
         ):
             return []
-        copies = _copies(project)
         return [
             Diagnostic(
                 context.path,
@@ -231,21 +236,23 @@ def _listed(names: Sequence[str]) -> str:
     return f"{', '.join(others)} and {last}"
 
 
-def _copies(project: ProjectIndexSet) -> _Copies:
+def _copies_if_any_in(unit: SourceUnit, project: ProjectIndexSet) -> _Copies | None:
     if (cached := _COPIES.get(project)) is not None:
         return cached
+    tree = unit.tree_without_keeping_it()
+    if tree is None or not _module_records(project, unit, tree).places:
+        return None
+    return _project_copies(project)
+
+
+def _project_copies(project: ProjectIndexSet) -> _Copies:
     found: dict[_Record, list[_Place]] = defaultdict(list)
     properties: dict[_Record, str] = {}
     for unit, tree in _application_modules(project):
-        answering: set[_Function] = set()
-        for owner, symbol in _module_classes(unit, tree):
-            answers = tuple(_properties(unit, owner, symbol))
-            for answer in answers:
-                properties.setdefault(answer.record, answer.method.name)
-                answering.add(answer.method)
-            for place in _places_on_self(unit, owner, symbol, answers):
-                found[place.record].append(place)
-        for place in _module_places(project, unit, tree, answering):
+        records = _module_records(project, unit, tree)
+        for answer in records.properties:
+            properties.setdefault(answer.record, answer.method.name)
+        for place in records.places:
             found[place.record].append(place)
     copied: dict[Path, list[_Place]] = defaultdict(list)
     for record, places in found.items():
@@ -255,6 +262,17 @@ def _copies(project: ProjectIndexSet) -> _Copies:
     copies = _Copies({path: list(_outermost(places)) for path, places in copied.items()}, properties)
     _COPIES[project] = copies
     return copies
+
+
+def _module_records(project: ProjectIndexSet, unit: SourceUnit, tree: ast.Module) -> _ModuleRecords:
+    properties: list[_Property] = []
+    places: list[_Place] = []
+    for owner, symbol in _module_classes(unit, tree):
+        answers = tuple(_properties(unit, owner, symbol))
+        properties.extend(answers)
+        places.extend(_places_on_self(unit, owner, symbol, answers))
+    places.extend(_module_places(project, unit, tree, {answer.method for answer in properties}))
+    return _ModuleRecords(properties, places)
 
 
 def _application_modules(project: ProjectIndexSet) -> Iterator[tuple[SourceUnit, ast.Module]]:

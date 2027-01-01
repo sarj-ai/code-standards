@@ -562,6 +562,78 @@ describe("obsolete vendor properties", () => {
   });
 });
 
+describe("one declaration where two say the same", () => {
+  const AXIS = "@sarj/prefer-axis-shorthand";
+  const ALIAS = "color-function-alias-notation";
+
+  async function fix(code: string) {
+    const report = await stylelint.lint({ code, fix: true, configFile: CONFIG, configBasedir: PACKAGE });
+    return { code: report.code, rules: report.results.flatMap((result) => result.warnings.map((w) => w.rule)) };
+  }
+
+  it.each([
+    ["equal ends", "padding-top: 0; padding-bottom: 0", "padding-block: 0"],
+    ["different ends", "margin-top: 0; margin-bottom: 35px", "margin-block: 0 35px"],
+    ["ends in reverse order", "margin-bottom: 35px; margin-top: 0", "margin-block: 0 35px"],
+    ["positions", "top: auto; bottom: calc(100% + 6px)", "inset-block: auto calc(100% + 6px)"],
+    ["equal borders", "border-top: 1px solid var(--line); border-bottom: 1px solid var(--line)", "border-block: 1px solid var(--line)"],
+    ["both axes", "padding-block: 10px; padding-inline: 16px", "padding: 10px 16px"],
+    ["equal axes", "padding-block: 16px; padding-inline: 16px", "padding: 16px"],
+    ["three values", "padding-block: 27px 18px; padding-inline: 18px", "padding: 27px 18px 18px"],
+    ["ends that complete a box", "top: 0; bottom: 0; inset-inline: 0", "inset: 0"],
+    ["a missing property on both ends", "top: var(--gap); bottom: var(--gap)", "inset-block: var(--gap)"],
+    ["unrelated declarations between", "top: 0; color: inherit; bottom: 0", "color: inherit; inset-block: 0"],
+    ["an earlier reset", "margin: 0; margin-top: 1rem; margin-bottom: 2rem", "margin: 0; margin-block: 1rem 2rem"],
+    ["a later side", "padding-block: 4px; padding-inline: 8px; padding-inline-end: 0", "padding: 4px 8px; padding-inline-end: 0"],
+    ["important pairs", "margin-top: 0 !important; margin-bottom: 0 !important", "margin-block: 0 !important"],
+    ["upper case", "PADDING-TOP: 0; padding-bottom: 0", "padding-block: 0"],
+  ])("joins %s and converges", async (_label, before, after) => {
+    const block = (body: string) => `.a { ${body}; }\n`;
+    expect(await warnings(block(before))).toContain(AXIS);
+    const fixed = await fix(block(before));
+    expect(fixed.code).toBe(block(after));
+    expect(fixed.rules).not.toContain(AXIS);
+    expect(await fix(block(after))).toEqual(fixed);
+  });
+
+  it("reports different ends with a custom property but leaves the edit to the author", async () => {
+    const code = ".a { top: var(--gap); bottom: 0; }\n";
+    expect(await fix(code)).toEqual({ code, rules: [AXIS] });
+  });
+
+  it.each([
+    ["one side", ".a { margin-top: 0; }"],
+    ["inline sides that differ", ".a { padding-block: 4px; padding-inline: 6px 8px; }"],
+    ["a property that may hold two values", ".a { padding-block: 4px; padding-inline: var(--pad); }"],
+    ["borders that differ", ".a { border-top: 0; border-bottom: 1px solid; }"],
+    ["a shorthand between", ".a { margin-top: 1px; margin: 0; margin-bottom: 2px; }"],
+    ["a side between", ".a { padding-block: 1px; padding-inline-end: 3px; padding-inline: 2px; }"],
+    ["a border color between", ".a { border-top: 1px solid; border-color: red; border-bottom: 1px solid; }"],
+    ["a nested rule between", ".a { margin-top: 1px; @media (width >= 40rem) { color: inherit; } margin-bottom: 2px; }"],
+    ["only one important side", ".a { margin-top: 0 !important; margin-bottom: 0; }"],
+    ["a fallback value", ".a { top: 0; top: env(safe-area-inset-top); bottom: 0; }"],
+    ["an inherited side", ".a { margin-top: inherit; margin-bottom: 0; }"],
+    ["four sides, which upstream joins", ".a { top: 0; right: 0; bottom: 0; left: 0; }"],
+    ["sides in different rules", ".a { margin-top: 0; } .b { margin-bottom: 0; }"],
+    ["keyframes", "@keyframes a { from { top: 0; bottom: 0; } }"],
+    ["page margins", "@page { margin-top: 1cm; margin-bottom: 1cm; }"],
+    ["vertical text in the file", ".v { writing-mode: vertical-rl; } .a { margin-top: 0; margin-bottom: 0; }"],
+    ["a comment inside a value", ".a { margin-top: 0 /* flush */; margin-bottom: 1px /* gap */ 2px; }"],
+    ["invalid values", ".a { margin-top: 1px 2px; margin-bottom: 0; }"],
+    ["custom properties", ".a { --margin-top: 0; --margin-bottom: 0; }"],
+  ])("accepts %s", async (_label, css) => {
+    expect(await warnings(css)).not.toContain(AXIS);
+  });
+
+  it("turns a legacy color into the modern function in one run", async () => {
+    const before = ":root { --a: rgba(0, 0, 0, 0.5); --b: hsla(120deg, 50%, 50%, 0.2); }\n";
+    const after = ":root { --a: rgb(0 0 0 / 50%); --b: hsl(120deg 50% 50% / 20%); }\n";
+    expect(await warnings(before)).toContain(ALIAS);
+    expect(await fix(before)).toEqual({ code: after, rules: [] });
+    expect(await fix(after)).toEqual({ code: after, rules: [] });
+  });
+});
+
 describe("managed CSS compatibility", () => {
   it.each([
     ["Tailwind plugin before an import", '@import "tailwindcss";\n@plugin "@tailwindcss/typography";\n@import "tw-animate-css";\n'],

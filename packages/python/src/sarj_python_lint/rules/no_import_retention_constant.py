@@ -1,4 +1,5 @@
 import ast
+from collections import Counter
 from dataclasses import dataclass
 from io import StringIO
 import re
@@ -19,6 +20,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._comments import comment_line_numbers
+from sarj_python_lint.rules._constant_uses import is_used_elsewhere
 
 
 if TYPE_CHECKING:
@@ -95,11 +97,12 @@ class NoImportRetentionConstant(Rule):
                 "of all its imports may keep pytest fixtures or registration imports alive and is not reported."
             ),
             "Public names, `_` (see no-unused-value-marker), assignments inside a block, elements with calls, literals or local definitions, and generated files are excluded.",
-            "Imports of the private constant from another module are not seen.",
+            "Imports of the private constant from another module do not stop the finding, but they stop the fix.",
             (
                 "Safe autofix deletes the statement and leaves the imports alone. It is withheld when an import has "
                 "no other read in the module, a comment touches the statement, a string expression follows it, it "
-                "shares a line with another statement, or the module accesses its namespace dynamically."
+                "shares a line with another statement, two plain imports bind the same root package, or the module "
+                "accesses its namespace dynamically."
             ),
         ),
         examples={
@@ -151,7 +154,9 @@ class NoImportRetentionConstant(Rule):
                         "top level."
                     ),
                     severity=Severity.ERROR,
-                    fixes=() if unread else _build_fix(statement, context),
+                    fixes=()
+                    if unread or _shares_a_root(listed, context) or is_used_elsewhere(candidate.name, context)
+                    else _build_fix(statement, context),
                 )
             )
         return findings
@@ -213,6 +218,13 @@ def _read_imports(candidates: Sequence[_Candidate], context: PythonFileContext) 
         for node in context.nodes(ast.Name)
         if node.id in context.imports.bindings and isinstance(node.ctx, ast.Load) and node not in retained
     )
+
+
+def _shares_a_root(names: Collection[str], context: PythonFileContext) -> bool:
+    roots = Counter(
+        alias.name.partition(".")[0] for node in context.nodes(ast.Import) for alias in node.names if not alias.asname
+    )
+    return any(roots[name] > 1 for name in names)
 
 
 def _build_fix(statement: _Assignment, context: PythonFileContext) -> tuple[Fix, ...]:

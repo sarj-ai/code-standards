@@ -595,6 +595,9 @@
     "@sarj/require-draggable-keyboard-alternative": {
       "level": "error"
     },
+    "@sarj/no-default-before-comparison": {
+      "level": "warn"
+    },
     "@sarj/no-default-on-nullable-override": {
       "level": "error"
     },
@@ -1059,6 +1062,9 @@
     "@sarj/no-unguarded-async-transition": {
       "level": "error"
     },
+    "@sarj/no-unguarded-origin-url-parse": {
+      "level": "warn"
+    },
     "@sarj/no-redundant-mock-clear-hook": {
       "level": "error"
     },
@@ -1072,6 +1078,9 @@
       "level": "warn"
     },
     "@sarj/no-server-only-mock": {
+      "level": "warn"
+    },
+    "@sarj/no-redundant-cloudflare-env-read": {
       "level": "warn"
     },
     "@sarj/no-redundant-stub-env": {
@@ -1129,6 +1138,9 @@
     "@sarj/fastify-error-handler-keeps-status": {
       "level": "warn"
     },
+    "@sarj/no-dialog-close-while-saving": {
+      "level": "warn"
+    },
     "@sarj/require-dialog-role": {
       "level": "warn"
     },
@@ -1153,6 +1165,9 @@
     "@sarj/no-repeated-search": {
       "level": "warn"
     },
+    "@sarj/no-rounding-after-unit-choice": {
+      "level": "warn"
+    },
     "@sarj/prefer-form-submit": {
       "level": "warn"
     },
@@ -1175,6 +1190,9 @@
       "level": "warn"
     },
     "@sarj/prefer-buffer-encoding": {
+      "level": "warn"
+    },
+    "@sarj/no-insert-or-ignore": {
       "level": "warn"
     },
     "@sarj/prefer-abort-signal-any": {

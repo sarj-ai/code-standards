@@ -279,6 +279,7 @@
       "no-string-concat-in-loop",
       "no-stringified-nominal-id",
       "no-stringified-optional",
+      "no-super-linear-regex",
       "no-swallowed-asyncio-cancellation",
       "no-swallowed-exception",
       "no-sys-path-mutation",
@@ -683,11 +684,13 @@
       "no-cross-request-promise",
       "no-dangerously-allow-svg",
       "no-declaration-comment-wall",
+      "no-default-before-comparison",
       "no-default-on-nullable-override",
       "no-default-retry-on-post-client",
       "no-delete-from-object-copy",
       "no-deprecated-zod-v3-api",
       "no-detached-global-fetch",
+      "no-dialog-close-while-saving",
       "no-discarded-tagged-outcome",
       "no-discarded-validation-result",
       "no-dropped-load-failure",
@@ -730,6 +733,7 @@
       "no-inherited-table-handler",
       "no-inline-zod-refinement",
       "no-insecure-random-id",
+      "no-insert-or-ignore",
       "no-invalid-typed-mutation",
       "no-invalid-web-resource-hints",
       "no-invalid-zod-custom-parse",
@@ -789,6 +793,7 @@
       "no-readonly-prop-state",
       "no-redeclared-zod-brand",
       "no-reduce-accumulator-copy",
+      "no-redundant-cloudflare-env-read",
       "no-redundant-cn-wrapper",
       "no-redundant-consumer-union",
       "no-redundant-local-alias",
@@ -806,6 +811,7 @@
       "no-restated-jsdoc",
       "no-restricted-library-load",
       "no-return-disposed-resource",
+      "no-rounding-after-unit-choice",
       "no-router-refresh-after-revalidating-action",
       "no-router-refresh-polling",
       "no-rsc-sequential-data-waterfalls",
@@ -854,6 +860,7 @@
       "no-unchecked-numeric-parse",
       "no-unchecked-user-media-ref",
       "no-unguarded-async-transition",
+      "no-unguarded-origin-url-parse",
       "no-unhandled-clipboard-write",
       "no-union-in-comment",
       "no-unlocalized-jsx-attributes",
@@ -1045,6 +1052,7 @@
       "workflow-artifact-missing-files",
       "workflow-artifact-retention",
       "workflow-embedded-program",
+      "workflow-job-outlives-cancel",
       "workflow-job-timeout",
       "workflow-job-wide-secret",
       "workflow-pull-request-concurrency",
@@ -1521,7 +1529,8 @@
       "SARJ870",
       "SARJ872",
       "SARJ873",
-      "SARJ875"
+      "SARJ875",
+      "SARJ879"
     ],
     "sql": [
       "SARJ101",
@@ -1710,7 +1719,8 @@
       "SARJ348",
       "SARJ349",
       "SARJ352",
-      "SARJ354"
+      "SARJ354",
+      "SARJ355"
     ]
   },
   "retired": [

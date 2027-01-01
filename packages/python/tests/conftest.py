@@ -37,6 +37,11 @@ class _TemporaryConfig(Protocol):
     _tmp_path_factory: pytest.TempPathFactory
 
 
+@pytest.fixture
+def outside_this_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+
+
 def _worker_output(
     value: object,
 ) -> (

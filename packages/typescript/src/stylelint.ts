@@ -1,5 +1,5 @@
 import stylelint, { type Rule } from "stylelint";
-import type { AtRule, Declaration, Node as PostcssNode, Root, Rule as PostcssRule } from "postcss";
+import type { AtRule, ChildNode, Declaration, Node as PostcssNode, Root, Rule as PostcssRule } from "postcss";
 import {
   generate,
   ident,
@@ -17,6 +17,7 @@ const UNSAFE_OUTLINE_NAME = "@sarj/no-unsafe-outline-none";
 const REDUCED_MOTION_NAME = "@sarj/require-reduced-motion-guard";
 const LITERAL_COLOR_NAME = "@sarj/no-literal-color-outside-token";
 const DEAD_VENDOR_NAME = "@sarj/no-dead-vendor-property";
+const AXIS_SHORTHAND_NAME = "@sarj/prefer-axis-shorthand";
 const DOCS_URL =
   "https://github.com/sarj-ai/code-standards/tree/main/plugins/sarj-skills/skills/lint-rule-generator/references/modern-web-guidance.md";
 
@@ -723,10 +724,168 @@ deadVendorRule.ruleName = DEAD_VENDOR_NAME;
 deadVendorRule.messages = { dead: "No supported browser reads this vendor property." };
 deadVendorRule.meta = { url: DOCS_URL, fixable: true };
 
+/** Two properties of one block that a single shorthand replaces while lines run horizontally. */
+interface SidePair {
+  readonly first: string;
+  readonly second: string;
+  readonly shorthand: string;
+  /** Other declarations of the same sides; between the two, they make the order matter. */
+  readonly overlap: RegExp;
+  /** Upstream proposes the four-sided shorthand when a block also sets both of these. */
+  readonly rest: readonly string[];
+  readonly merge: (first: readonly string[], second: readonly string[]) => string | undefined;
+}
+
+const WIDE_KEYWORDS: ReadonlySet<string> = new Set([...UNKNOWN, "initial", "unset"]);
+const SUBSTITUTION_RE = /(?:^|[^\w-])(?:var|attr|if|--[\w-]+)\(/iu;
+const VERTICAL_MODE_RE = /^(?:vertical|sideways)-/iu;
+/** These take descriptors or a fixed set of properties, or resolve logical names on their own. */
+const NON_STYLE_AT_RULE_RE = /(?:^|-)(?:keyframes|page|position-try|font-face)$/u;
+
+/** Each top and bottom pair comes before its box: merging it can complete a block and inline pair. */
+const SIDE_PAIRS: readonly SidePair[] = [
+  endPair("margin", "margin-"),
+  axisPair("margin", /^margin(?:-|$)/u),
+  endPair("padding", "padding-"),
+  axisPair("padding", /^padding(?:-|$)/u),
+  endPair("inset", ""),
+  axisPair("inset", /^(?:inset(?:-|$)|(?:top|right|bottom|left)$)/u),
+  {
+    first: "border-top",
+    second: "border-bottom",
+    shorthand: "border-block",
+    overlap: /^border/u,
+    rest: ["border-left", "border-right"],
+    merge: (top, bottom) => (top.join(" ") === bottom.join(" ") ? top.join(" ") : undefined),
+  },
+];
+
+function endPair(box: string, side: string): SidePair {
+  return {
+    first: `${side}top`,
+    second: `${side}bottom`,
+    shorthand: `${box}-block`,
+    overlap: new RegExp(`^${box}(?:-block|$)`, "u"),
+    rest: [`${side}left`, `${side}right`],
+    merge: ([top, ...more], [bottom, ...others]) => {
+      if (top === undefined || bottom === undefined || more.length + others.length > 0) return undefined;
+      return top === bottom ? top : `${top} ${bottom}`;
+    },
+  };
+}
+
+function axisPair(box: string, overlap: RegExp): SidePair {
+  return {
+    first: `${box}-block`,
+    second: `${box}-inline`,
+    shorthand: box,
+    overlap,
+    rest: [],
+    merge: (block, inline) => {
+      const [top, bottom = top] = block;
+      const [start, end = start] = inline;
+      // Different inline sides swap in right-to-left text, and one var() can stand for two values.
+      if (
+        top === undefined || start === undefined || start !== end ||
+        [...block, ...inline].some((part) => SUBSTITUTION_RE.test(part))
+      ) return undefined;
+      if (top !== bottom) return `${top} ${start} ${bottom}`;
+      return top === start ? top : `${top} ${start}`;
+    },
+  };
+}
+
+function inNonStyleAtRule(node: PostcssNode): boolean {
+  let parent = node.parent as PostcssNode | undefined;
+  while (parent !== undefined) {
+    if (parent.type === "atrule" && NON_STYLE_AT_RULE_RE.test(keyword((parent as AtRule).name))) return true;
+    parent = parent.parent;
+  }
+  return false;
+}
+
+interface SideMerge {
+  readonly earlier: Declaration;
+  readonly later: Declaration;
+  readonly value: string;
+  /** A missing custom property would now unset both sides instead of one. */
+  readonly safe: boolean;
+}
+
+function sideMerge(nodes: readonly ChildNode[], pair: SidePair): SideMerge | undefined {
+  const declarations = nodes.filter((node) => node.type === "decl");
+  const named = (name: string) => declarations.filter(({ prop }) => keyword(prop) === name);
+  const [first, ...repeats] = named(pair.first);
+  const [second, ...others] = named(pair.second);
+  if (
+    first === undefined || second === undefined ||
+    repeats.length + others.length + named(pair.shorthand).length > 0 ||
+    Boolean(first.important) !== Boolean(second.important) ||
+    (pair.rest.length > 0 && pair.rest.every((name) => named(name).length > 0))
+  ) return undefined;
+  const firstParts = valueParts(first);
+  const secondParts = valueParts(second);
+  const value = firstParts.length === 0 || secondParts.length === 0 ? undefined : pair.merge(firstParts, secondParts);
+  const ends = [nodes.indexOf(first), nodes.indexOf(second)];
+  const between = nodes.slice(Math.min(...ends) + 1, Math.max(...ends));
+  const independent = between.every(
+    (node) => node.type === "comment" || (node.type === "decl" && !pair.overlap.test(keyword(node.prop))),
+  );
+  if (value === undefined || !independent) return undefined;
+  const [earlier, later] = nodes.indexOf(first) < nodes.indexOf(second) ? [first, second] : [second, first];
+  return { earlier, later, value, safe: first.value === second.value || !SUBSTITUTION_RE.test(value) };
+}
+
+// The space-separated parts of a value; empty when a shorthand cannot repeat them.
+function valueParts({ raws, value }: Declaration): readonly string[] {
+  const nodes = raws.value === undefined ? [...(parsedValue(value)?.children ?? [])] : [];
+  const fixed = nodes.every(
+    (node) => node.type !== "Operator" && !(node.type === "Identifier" && WIDE_KEYWORDS.has(keyword(node.name))),
+  );
+  return fixed ? nodes.flatMap(({ loc }) => (loc ? [value.slice(loc.start.offset, loc.end.offset)] : [])) : [];
+}
+
+const axisShorthandRule: Rule = (enabled) => (root, result) => {
+  if (!stylelint.utils.validateOptions(result, AXIS_SHORTHAND_NAME, { actual: enabled })) return;
+  const blocks = new Set<NonNullable<Declaration["parent"]>>();
+  let vertical = false;
+  root.walkDecls((declaration) => {
+    vertical ||= keyword(declaration.prop).endsWith("writing-mode") && VERTICAL_MODE_RE.test(declaration.value.trim());
+    if (declaration.parent !== undefined && !inNonStyleAtRule(declaration)) blocks.add(declaration.parent);
+  });
+  // The block axis is then no longer top to bottom for some elements.
+  if (vertical) return;
+  for (const block of blocks) {
+    for (const pair of SIDE_PAIRS) {
+      const merge = sideMerge(block.nodes, pair);
+      if (merge === undefined) continue;
+      const { earlier, later, value, safe } = merge;
+      stylelint.utils.report({
+        ruleName: AXIS_SHORTHAND_NAME,
+        result,
+        node: later,
+        word: later.prop,
+        message: `Write '${pair.shorthand}: ${value}' instead of '${pair.first}' and '${pair.second}'.`,
+        ...(safe && {
+          fix: () => {
+            earlier.remove();
+            later.prop = pair.shorthand;
+            later.value = value;
+          },
+        }),
+      });
+    }
+  }
+};
+axisShorthandRule.ruleName = AXIS_SHORTHAND_NAME;
+axisShorthandRule.messages = { pair: "One shorthand replaces these two declarations." };
+axisShorthandRule.meta = { url: DOCS_URL, fixable: true };
+
 export default [
   stylelint.createPlugin(SHORTHAND_RESET_NAME, shorthandResetRule),
   stylelint.createPlugin(UNSAFE_OUTLINE_NAME, unsafeOutlineRule),
   stylelint.createPlugin(REDUCED_MOTION_NAME, reducedMotionRule),
   stylelint.createPlugin(LITERAL_COLOR_NAME, literalColorRule),
   stylelint.createPlugin(DEAD_VENDOR_NAME, deadVendorRule),
+  stylelint.createPlugin(AXIS_SHORTHAND_NAME, axisShorthandRule),
 ];

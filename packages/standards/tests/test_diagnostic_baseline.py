@@ -1139,6 +1139,22 @@ def test_namespace_level_warning_keeps_its_former_fingerprint(git_root: Path) ->
     )
 
 
+def test_unexplained_semgrep_directive_keeps_its_former_fingerprint(git_root: Path) -> None:
+    path = git_root / "storage.tf"
+    path.write_text("# nosemgrep: terraform.gcp.logging\nlocals { value = 1 }\n", encoding="utf-8")
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:no-terraform-comments"])
+        .diagnostics
+    )
+
+    assert " A Semgrep directive " in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(
+        finding, anchor="Terraform comments are prohibited; use clear names, descriptions or the PR."
+    )
+
+
 def test_mocked_terraform_test_can_be_ratcheted_without_hiding_new_files(tmp_path: Path) -> None:
     test_source = """override_module {
   target = module.fixture
