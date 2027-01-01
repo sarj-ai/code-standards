@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING, ClassVar, Final, final, override
+from typing import TYPE_CHECKING, ClassVar, Final, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -20,6 +20,8 @@ from sarj_python_lint.rules._warning_sites import error_diagnostics, is_pydantic
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
+
+type _MemberKind = Literal["none", "bool", ""]
 
 _PARTIAL_SUFFIXES: Final = (
     "Patch",
@@ -168,7 +170,7 @@ def _nullable_bool(annotation: ast.expr, context: PythonFileContext) -> bool:
             return False
 
 
-def _kind(node: ast.expr) -> str:
+def _kind(node: ast.expr) -> _MemberKind:
     match node:
         case ast.Constant(value=None):
             return "none"

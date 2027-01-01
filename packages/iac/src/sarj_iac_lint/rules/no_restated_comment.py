@@ -1,10 +1,18 @@
 from __future__ import annotations
 
-from collections.abc import Sequence, Set as AbstractSet
+from collections.abc import Mapping, Sequence, Set as AbstractSet
+from functools import lru_cache
 import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
-from sarj_iac_lint._hcl import header_comment_lines, heredoc_body_mask, mask_block_comments, physical_lines
+from sarj_iac_lint._hcl import (
+    header_comment_lines,
+    heredoc_body_mask,
+    located_tokens,
+    mask_block_comments,
+    physical_lines,
+)
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -191,7 +199,7 @@ class NoRestatedComment(Rule):
         ):
             normalized_body = _TRAILING_SUPPRESSION_RE.sub("", body).strip()
             if not _eligible(normalized_body, declaration, indent) or _labels_sibling_group(
-                normalized_body, lines, declaration_index, indent
+                normalized_body, source, lines, declaration_index, indent
             ):
                 continue
             findings.append(
@@ -273,17 +281,47 @@ def _word_forms(word: str) -> set[str]:
     return {word, stem, f"{stem}e"}
 
 
-def _labels_sibling_group(body: str, lines: Sequence[str], declaration_index: int, indent: int) -> bool:
+@lru_cache(maxsize=32)
+def _closing_lines_by_opening_line(source: str) -> Mapping[int, int]:
+    try:
+        items = located_tokens(source)
+    except ValueError:
+        return MappingProxyType({})
+    closing: dict[int, int] = {}
+    opened: list[int] = []
+    for item in items:
+        if item.text in {"{", "[", "("}:
+            opened.append(item.line)
+        elif item.text in {"}", "]", ")"} and opened:
+            closing[opened.pop()] = item.line
+        elif item.text.startswith("<<"):
+            closing[item.line] = item.line + item.text.count("\n")
+    return MappingProxyType(closing)
+
+
+def _labels_sibling_group(body: str, source: str, lines: Sequence[str], declaration_index: int, indent: int) -> bool:
     content = [word for match in _WORD_RE.finditer(body) if (word := match.group(0).lower()) not in _STOPWORDS]
     if not content:
         return False
-    cursor = declaration_index + 1
+    declaration_line = declaration_index + 1
+    cursor = _closing_lines_by_opening_line(source).get(declaration_line, declaration_line)
     while cursor < len(lines) and not lines[cursor].strip():
         cursor += 1
     if cursor >= len(lines) or len(lines[cursor]) - len(lines[cursor].lstrip()) != indent:
         return False
-    sibling_words = _declaration_words(lines[cursor].strip())
+    sibling = lines[cursor].strip()
+    if _names_block_kind(body, lines[declaration_index].strip(), sibling):
+        return True
+    sibling_words = _declaration_words(sibling)
     return bool(sibling_words) and all(_word_matches(word, sibling_words) for word in content)
+
+
+def _names_block_kind(body: str, declaration: str, sibling: str) -> bool:
+    block, following = _BLOCK_RE.match(declaration), _BLOCK_RE.match(sibling)
+    if block is None or following is None or block["kind"] != following["kind"]:
+        return False
+    words = _WORD_RE.findall(body.lower())
+    return words[-1:] == [f"{block['kind']}s"] and _STOPWORDS.isdisjoint(words)
 
 
 def _path_is_hcl(path: Path) -> bool:

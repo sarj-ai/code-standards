@@ -35,12 +35,13 @@ _TOOL_FILE: Final[re.Pattern[str]] = re.compile(
     r"https://[\w.-]+(?::\d+)?/(?:\S*/releases/(?:latest/)?download/\S+"
     r"|\S*\.(?:tar|tgz|txz|tbz2?|tar\.\w+|zip|deb|rpm|apk|pkg|dmg|whl|jar|AppImage)(?:\?\S*)?$)"
 )
-_SAVES: Final[re.Pattern[str]] = re.compile(r"--output(?:=.*)?|--remote-name|-[fsSLkgv#0-9]*[oO].*")
+_SAVES: Final[re.Pattern[str]] = re.compile(r"--output(?:=.*)?|--remote-name|-[fisSLkgv#0-9]*[oO].*")
 _NOT_A_SINGLE_DOWNLOAD: Final[re.Pattern[str]] = re.compile(
-    r"--(?:retry|config|head|request|upload-file|data[a-z-]*|json|form)(?:=.*)?|-[fsSLkgv#0-9]*[KIXTdF].*"
-    r"|(?:-[fsSLkgv#0-9]*o|--output=)(?:-|/dev/(?:null|stdout))"
+    r"--(?:retry|config|head|request|upload-file|data[a-z-]*|json|form)(?:=.*)?|-[fisSLkgv#0-9]*[KIXTdF].*"
+    r"|(?:-[fisSLkgv#0-9]*o|--output=)(?:-|/dev/(?:null|stdout))"
 )
-_OUTPUT_FLAG: Final[re.Pattern[str]] = re.compile(r"--output|-[fsSLkgv#0-9]*o")
+_OUTPUT_FLAG: Final[re.Pattern[str]] = re.compile(r"--output|-[fisSLkgv#0-9]*o")
+_UNRESOLVED_MAKE_VARIABLE: Final = "${SARJ_MAKE_UNKNOWN}"
 _STDOUT: Final = frozenset({"-", "/dev/null", "/dev/stdout"})
 _RETRY_NAME: Final[re.Pattern[str]] = re.compile(r"retr(?:y|ies)")
 _EXAMPLE_PATH = "install-tool.sh"
@@ -85,6 +86,7 @@ class RequireDownloadRetry(Rule):
             "Skips output to stdout or a pipe, because a retry would send the first bytes twice, output to /dev/null, HEAD requests, uploads and calls that name a method or send data.",
             "Skips calls whose options come from an array, an unquoted expansion or --config, and calls inside a while or until loop, or a for or while-read loop that sleeps, breaks, or returns or exits without an error.",
             "Skips a script, workflow step or RUN instruction that itself runs a command with retry or retries in its name, since that wrapper may run the download. A function that is called from a retry loop elsewhere is still reported.",
+            "A retry set in .curlrc and a second curl after || are not seen, so those downloads are still reported.",
             "wget is not read: it already repeats a dropped connection by default. Exec-form RUN lines, heredocs in shell scripts and Terraform templates are not read either.",
             "In a RUN instruction or a folded workflow scalar the finding can point to the start of the command.",
         ),
@@ -139,7 +141,9 @@ def _lines(path: Path, source: str) -> Iterator[int]:
         command = (block.runtime_shell or block.interpreter).split(maxsplit=1)
         if not block.argv and command and PurePosixPath(command[0]).name in _SHELLS:
             first = block.source_line or block.line
-            script = WORKFLOW_EXPRESSION_RE.sub("${expression}", block.source)
+            script = WORKFLOW_EXPRESSION_RE.sub("${expression}", block.source).replace(
+                f'"{_UNRESOLVED_MAKE_VARIABLE}"', _UNRESOLVED_MAKE_VARIABLE
+            )
             yield from (first + line - 1 for line in _single_attempts(script))
 
 

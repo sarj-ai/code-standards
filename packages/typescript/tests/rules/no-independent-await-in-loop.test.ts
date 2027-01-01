@@ -106,6 +106,7 @@ ruleTester().run("no-independent-await-in-loop", rule, {
     accepted("one transaction begun by hand", "const client = await pool.connect(); await client.query('BEGIN'); for (const id of ids) { await client.query(sql, [id]); }"),
     accepted("one transaction in a context", "for (const id of ids) { await this.context.tx.save(id); }"),
     accepted("one transaction by the callback that opens it", "await this.database.transaction(async (client) => { for (const id of ids) { await save(client, id); } });"),
+    accepted("one transaction by the callback of begin", "await sql.begin(async (client) => { for (const id of ids) { await save(client, id); } });"),
     accepted("one transaction by its written type", "const save = async (client: PoolClient) => { for (const id of ids) { await client.query(sql, [id]); } };"),
     accepted("one transaction client of another library", "const save = async (client: Readonly<Prisma.TransactionClient>) => { for (const id of ids) { await client.account.update(id); } };"),
     accepted("one transaction by a longer type", "const save = async (store: PgTransaction<Schema>) => { for (const id of ids) { await store.insert(id); } };"),

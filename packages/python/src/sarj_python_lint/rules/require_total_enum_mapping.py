@@ -84,7 +84,7 @@ class RequireTotalEnumMapping(ProjectRule):
         limitations=(
             "Checks direct module and class assignments with a dict display or a resolved read-only wrapper. Test files and generated sources are excluded.",
             "Resolves direct standard enum declarations with static string or integer values, or uniform auto() values, and string Literal domains.",
-            "Skips ambiguous declarations, computed or spread keys, mutable or escaping tables, and tables used only for guarded subscript lookups or enumeration (`.items()`, `.keys()`, `.values()`, membership checks). Sparse enum/Literal mappings read via `.get()` emit an error to narrow the key type or include explicit `None` entries; total enum mappings read via `.get(key, ...)` where `key` is annotated as that exact enum emit an error to prefer total subscript lookup `TABLE[key]`.",
+            "Skips ambiguous declarations, computed or spread keys, mutable or escaping tables, and tables used only for guarded subscript lookups or enumeration (`.items()`, `.keys()`, `.values()`, membership checks). Sparse enum/Literal mappings read via `.get()` emit an error to narrow the key type or include explicit `None` entries; total enum mappings read via `.get(key, ...)` where `key` is annotated as that exact enum emit an error to prefer total subscript lookup `TABLE[key]`. A sparse table from an enum to its own members that is read as `TABLE.get(key, key)` replaces a few members on purpose and is skipped.",
             "Warns when a private module mapping declared with `str` keys is only read by subscript with a parameter, loop value or field of this module's classes that is declared as a string Literal covering every key. Keys read through an imported class, a longer attribute path or an Enum's `.value` are not resolved.",
         ),
         examples={
@@ -739,12 +739,37 @@ def _table_use(read: ast.Name | ast.Attribute, entries: ast.Dict, facts: Annotat
         ) if receiver is read:
             return "sparse"
         case ast.Attribute() as method if method.value is read and method.attr == "get":
-            parent = facts.context.parents.get(method)
-            return "get-read" if isinstance(parent, ast.Call) and parent.func is method else "opaque"
+            return _get_use(method, entries, facts)
         case ast.Attribute() as method if _sparse_method(read, method):
             return "sparse"
         case _:
             return "opaque"
+
+
+def _get_use(method: ast.Attribute, entries: ast.Dict, facts: AnnotationOrigins) -> _TableUse:
+    match facts.context.parents.get(method):
+        case ast.Call(func=func, args=args, keywords=keywords) if func is method:
+            keeps_other_members = not keywords and _falls_back_to_key(args) and _maps_to_own_members(entries)
+            return "sparse" if keeps_other_members else "get-read"
+        case _:
+            return "opaque"
+
+
+def _maps_to_own_members(entries: ast.Dict) -> bool:
+    return all(
+        isinstance(key, ast.Attribute)
+        and isinstance(value, ast.Attribute)
+        and ast.dump(key.value) == ast.dump(value.value)
+        for key, value in zip(entries.keys, entries.values, strict=True)
+    )
+
+
+def _falls_back_to_key(arguments: Sequence[ast.expr]) -> bool:
+    match arguments:
+        case [ast.Name() | ast.Attribute() as key, default]:
+            return ast.dump(key) == ast.dump(default)
+        case _:
+            return False
 
 
 def _sparse_method(read: ast.expr, parent: ast.AST | None) -> bool:

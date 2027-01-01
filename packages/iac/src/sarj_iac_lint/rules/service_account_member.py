@@ -16,6 +16,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_iac_lint.rules._service_account_grant import service_account_attribute
 
 
 if TYPE_CHECKING:
@@ -24,12 +25,9 @@ if TYPE_CHECKING:
 
     from sarj_iac_lint._hcl import Attribute, Token
 
-_BUILT_MEMBER = re.compile(
-    r'"serviceAccount:\$\{\s*(?P<account>(?:data\.)?google_service_account\.[A-Za-z_][\w-]*(?:\[[^\[\]{}*]+\])?)\.email\s*\}"'
-)
+_BUILT_MEMBER = re.compile(r'"serviceAccount:\$\{\s*(?P<email>\S.*\.email)\s*\}"', re.DOTALL)
 _EACH_MEMBER = re.compile(r'"serviceAccount:\$\{\s*each\.value(?:\.email)?\s*\}"')
 _EACH_NOT_KEY = re.compile(r"\beach\b(?!\s*\.\s*key\b)")
-_ACCOUNT = re.compile(r"(?:data\.)?google_service_account\.[A-Za-z_][\w-]*?(?:\[[^\[\]]+\])?(?P<email>\.email)?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,8 +135,12 @@ def _built_members(source: str) -> Iterator[_BuiltMember]:
         return
     found = located_tokens(source)
     for index, token in enumerate(found):
-        if (match := _BUILT_MEMBER.fullmatch(token.text)) is not None and not _is_object_key(found, index):
-            yield _BuiltMember(token, f"{match['account']}.member")
+        if (
+            (match := _BUILT_MEMBER.fullmatch(token.text)) is not None
+            and service_account_attribute(match["email"]) == "email"
+            and not _is_object_key(found, index)
+        ):
+            yield _BuiltMember(token, f"{match['email'].removesuffix('email')}member")
     for block in blocks(source):
         if block.type == "resource" and (loop := block.attribute("for_each")) is not None:
             yield from _looped_members(loop, [token for token in found if block.line <= token.line <= block.end_line])
@@ -152,10 +154,10 @@ def _looped_members(loop: Attribute, body: Sequence[Token]) -> Iterator[_BuiltMe
     emails = _email_tokens(after_name[: len(value) + 1])
     members = [token for index, token in enumerate(body) if _is_each_member(token) and not _is_object_key(body, index)]
     accounts = _accounts(value)
-    if set(accounts) == {None} and not emails:
+    if set(accounts) == {""} and not emails:
         yield from (_BuiltMember(token, "each.value.member") for token in members if ".email" in token.text)
     elif (
-        set(accounts) == {".email"}
+        set(accounts) == {"email"}
         and len(emails) == len(accounts)
         and len(members) == 1
         and ".email" not in members[0].text
@@ -186,9 +188,8 @@ def _accounts(value: tuple[str, ...]) -> list[str | None]:
         case ("merge", "(", *_):
             entries = call_arguments(value) or ()
         case _:
-            account = _ACCOUNT.fullmatch("".join(value))
-            return ["other"] if account is None else [account["email"]]
-    return [account for entry in entries for account in _accounts(entry)] or ["other"]
+            return [service_account_attribute("".join(value))]
+    return [account for entry in entries for account in _accounts(entry)] or [None]
 
 
 def _comprehension_results(value: tuple[str, ...]) -> Iterator[tuple[str, ...]]:

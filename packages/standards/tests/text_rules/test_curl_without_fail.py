@@ -326,6 +326,12 @@ def test_recognizes_docker_http_downloads(rule: CurlWithoutFail, subtests: pytes
             assert [finding.line for finding in rule.check(Path("Dockerfile"), source)] == [2]
 
 
+def test_reads_past_a_docker_command_that_only_looks_like_json(rule: CurlWithoutFail) -> None:
+    source = "FROM scratch\nRUN [invalid\nRUN curl -s https://example.test/data\n"
+
+    assert [finding.line for finding in rule.check(Path("Dockerfile"), source)] == [3]
+
+
 def test_skips_checked_or_unsupported_docker_instructions(rule: CurlWithoutFail, subtests: pytest.Subtests) -> None:
     for instruction in [
         "RUN curl -fsSL https://example.test/config.json -o /tmp/config.json",
@@ -355,7 +361,7 @@ def test_skips_checked_or_unsupported_docker_instructions(rule: CurlWithoutFail,
         "ONBUILD RUN curl -s https://example.test/data",
         "RUN <<'EOF' cat\ncurl -s https://example.test/data\nEOF",
         "RUN <<'EOF'\n#!/usr/bin/env python3\ncurl = 1\nEOF",
-        "RUN [invalid\nRUN curl -s https://example.test/data",
+        "SHELL [invalid\nRUN curl -s https://example.test/data",
         "RUN curl -s 'https://example.test/unterminated",
     ]:
         with subtests.test(instruction=instruction):

@@ -20,8 +20,8 @@ def response_model_fix(
         not isinstance(model, ast.Name)
         or not _omits_the_model(route)
         or not _inspected_by_fastapi(function, context.fastapi)
-        or not ParameterFixes(context, function, (route,)).is_runtime_name(model)
-        or not names_pydantic_model(ScopedType(context.path, context.fastapi.tree, model))
+        or not (fixes := ParameterFixes(context, function, (route,))).is_runtime_name(model)
+        or not (names_pydantic_model(ScopedType(context.path, context.fastapi.tree, model)) or fixes.is_model(model))
     ):
         return ()
     keywords = route.decorator.keywords

@@ -4,6 +4,7 @@ import type { Comment, Fixer } from "@oxlint/plugins";
 
 import { defineRule, type ESTree, type Node, type Scope, type SourceCode, type TsVariable } from "../types.js";
 import { forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { hasCommentInSpan } from "../utils/comment-edits.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { isCommonJsExportReference } from "../utils/runtime-exports.js";
@@ -192,10 +193,6 @@ function isSafePropertyName(
     !RESERVED_IDENTIFIERS.has(propName) &&
     source.getText(access.property) === propName
   );
-}
-
-function hasCommentInSpan(comments: readonly Comment[], start: number, end: number): boolean {
-  return comments.some((comment) => comment.range[0] < end && comment.range[1] > start);
 }
 
 function hasWithStatement(source: SourceCode): boolean {

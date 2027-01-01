@@ -42,6 +42,7 @@ SHELL_DIALECT_BY_SUFFIX: Final = MappingProxyType(
 )
 SHELL_HEADER_LIMIT: Final = 8192
 
+_DOCKERFILE_VARIANT_RE: Final = re.compile(r"Dockerfile[-_][^.]*(?:\.\d[^.]*)*")
 _SHELL_SHEBANG_RE: Final = re.compile(
     rb"^#!\s*(?:/(?:[^ \t\r\n/]+/)*env(?:\s+-S)?\s+|/(?:[^ \t\r\n/]+/)*)"
     rb"(?P<shell>bash|bats|busybox|dash|ksh|sh|zsh)(?:\s|$)"
@@ -50,6 +51,22 @@ _SHELL_DIRECTIVE_RE: Final = re.compile(r"^#[ \t]*shellcheck[ \t]+")
 _SHELL_DIRECTIVE_FIELD_RE: Final = re.compile(
     r"(?P<key>[A-Za-z-]+)=(?:'(?P<single>[^'\r\n]+)'|\"(?P<double>[^\"\r\n]+)\"|(?P<plain>[^'\" \t\r\n]+))(?:[ \t]+|$)"
 )
+
+
+def is_dockerfile_name(name: str) -> bool:
+    folded = name.casefold()
+    return not folded.endswith(".dockerignore") and (
+        folded == "dockerfile"
+        or folded.startswith("dockerfile.")
+        or folded.endswith(".dockerfile")
+        or _DOCKERFILE_VARIANT_RE.fullmatch(name) is not None
+    )
+
+
+def is_dockerfile_path(path: Path) -> bool:
+    return is_dockerfile_name(path.name) and (
+        _DOCKERFILE_VARIANT_RE.fullmatch(path.name) is None or shell_dialect(path) is None
+    )
 
 
 def is_text_path(path: Path) -> bool:
@@ -70,8 +87,8 @@ def _is_named_text_path(path: Path) -> bool:
         path.suffix.lower() in TEXT_SUFFIXES
         or name in TEXT_NAMES
         or name == ".env"
-        or name.startswith(("dockerfile.", ".env."))
-        or name.endswith(".dockerfile")
+        or name.startswith(".env.")
+        or is_dockerfile_name(path.name)
         or (path.suffix.casefold() == ".json" and is_tsconfig_name(path.name))
         or (path.suffix.casefold() == ".json" and ".claude" in path.parts and name.startswith("settings"))
         or (

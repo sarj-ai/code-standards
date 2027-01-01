@@ -136,6 +136,9 @@
     "@sarj/require-branded-id-schema": {
       "level": "error"
     },
+    "@sarj/require-browser-navigation-base-path": {
+      "level": "warn"
+    },
     "@sarj/no-flake-masking": {
       "level": "error"
     },
@@ -952,6 +955,9 @@
     "@sarj/no-erased-zod-literal-union": {
       "level": "error"
     },
+    "@sarj/no-duplicate-module-function": {
+      "level": "warn"
+    },
     "@sarj/no-duplicate-type-declaration": {
       "level": "error"
     },
@@ -1030,10 +1036,16 @@
       "level": "error"
     },
     "@sarj/no-unguarded-async-transition": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-redundant-mock-clear-hook": {
       "level": "error"
+    },
+    "@sarj/no-split-sql-writes": {
+      "level": "warn"
+    },
+    "@sarj/no-spy-outliving-test": {
+      "level": "warn"
     },
     "@sarj/no-form-get-values-in-render": {
       "level": "error"
@@ -1072,10 +1084,34 @@
     "@sarj/no-unchecked-error-status-in-response": {
       "level": "warn"
     },
+    "@sarj/require-fastify-body-limit-unit": {
+      "level": "warn"
+    },
     "@sarj/require-time-unit-in-name": {
       "level": "warn"
     },
+    "@sarj/no-unproven-zod-custom": {
+      "level": "warn"
+    },
+    "@sarj/no-identical-conditional-branches": {
+      "level": "warn"
+    },
+    "@sarj/prefer-safe-parse-data": {
+      "level": "warn"
+    },
+    "@sarj/no-utc-date-as-today": {
+      "level": "warn"
+    },
+    "@sarj/prefer-link-for-navigation": {
+      "level": "warn"
+    },
     "@sarj/no-server-data-in-effect": {
+      "level": "warn"
+    },
+    "@sarj/no-stale-effect-answer": {
+      "level": "warn"
+    },
+    "@sarj/require-field-accessible-name": {
       "level": "warn"
     },
     "@sarj/no-server-data-in-handler": {

@@ -60,7 +60,7 @@ class NoUpsertConflictKeyAssignment(Rule):
     id = "no-upsert-conflict-key-assignment"
     code = "SARJ846"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Leave the conflict key out of the SET list of ON CONFLICT DO UPDATE.",
         rationale=(
             "The conflicting row already has the proposed key, so `SET name = EXCLUDED.name` changes nothing. "
@@ -131,7 +131,7 @@ class NoUpsertConflictKeyAssignment(Rule):
                 f"`SET {column}` assigns the conflict key the value it already has, which makes this upsert block "
                 "inserts of any rows that reference the row; drop it, or assign a column outside every unique index to "
                 "itself.",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for node in string_expressions(context)
             for column in _reassigned_keys(node)

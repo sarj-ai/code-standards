@@ -68,6 +68,7 @@ def test_reports_a_download_that_is_tried_once(command: str) -> None:
         f"curl -fsS -T tool.zip -o reply.json {_ARCHIVE}",
         f"curl -fsS --request DELETE -o reply.json {_ARCHIVE}",
         f"curl -4sI {_ARCHIVE} -o headers",
+        f"curl -isSI {_ARCHIVE} -o headers",
         f"fetch() {{ for i in 1 2 3; do curl -fsSLo tool {_RELEASE} && return 0; done; }}",
         f'echo "curl -fsSLo tool {_RELEASE}"',
         f"until curl -fsSLo tool {_RELEASE}; do sleep 2; done",
@@ -120,6 +121,8 @@ def test_accepts_retried_and_other_requests(command: str) -> None:
             ),
             [7],
         ),
+        ("Makefile", f"tool:\n\tcurl -fsSLo tool {_RELEASE}\n", [2]),
+        ("Makefile", f"include common.mk\ntool:\n\tcurl $(CURL_FLAGS) -fsSLo tool {_RELEASE}\n", []),
         ("notes.md", f"curl -fsSLo tool {_RELEASE}\n", []),
     ],
 )

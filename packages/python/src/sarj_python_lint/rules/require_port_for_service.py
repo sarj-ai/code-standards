@@ -191,7 +191,7 @@ class RequirePortForService(ProjectRule):
             "This advisory uses service-family names, constructor annotations, collaborator calls, and public-method counts as heuristics.",
             "Only direct module classes are checked; tests, generated code, scripts, framework callbacks, Store/Repository persistence dependencies, and external or interface-like bases are excluded.",
             "A suffixless class can also qualify when it retains a locally typed factory-created collaborator driving multiple public operations and production code constructs it directly to call at least two distinct operations. Constructor aliases and explicit module imports are resolved within the bounded project index; package-export indirection, wildcard imports, duplicate module identities, variable-held instances, factory indirection, and ambiguous control flow are not inferred. Top-level functions are analyzed in indexed modules; ordinary function-only modules may be excluded by the shared type index's lexical admission.",
-            "Otherwise, a one-method, suffixless, or store-backed class requires a concrete production type dependency and a test that replaces it with a typed mock or a subclass. Reuse by several consumers is not evidence, and neither is a test subclass whose overrides return only after calling the base operation; one that raises first is a fault around the real implementation. Only `if` statements are split into paths, so another statement that contains the base call counts as calling it. Test subclasses are followed through other module-level test classes, not into function bodies. A port owned in another module may require an exact suppression on the implementation.",
+            "Otherwise, a one-method, suffixless, or store-backed class requires a concrete production type dependency and a test that replaces it with a typed mock or a subclass. Reuse by several consumers is not evidence, and neither is a test subclass whose overrides return only after calling the base operation; one that raises first is a fault around the real implementation. A single conditional return of a literal can replace the operation when the condition is a method parameter, `self` attribute, or literal. Parameter and `self`-attribute values are assumed unknown. Other expressions and statements treat base-method references as evidence of delegation. Test subclasses are followed through other module-level test classes, not into function bodies. A port owned in another module may require an exact suppression on the implementation.",
             "The factory-created path requires stable local runtime classes. Unknown class decorators are not inferred; proven typing final and runtime_checkable decorators preserve class identity. Definition-time defaults and decorator expressions count as enclosing runtime bindings, while nested function bodies do not.",
             "Factory-created collaborator storage and public operations also require original method bodies; unknown method decorators are excluded while canonical typing final and override aliases remain in scope. An unrelated decorated operation does not hide two proven consumed operations.",
         ),
@@ -487,10 +487,30 @@ def _replaces_operation(node: ast.ClassDef, operations: frozenset[str]) -> bool:
 
 
 def _may_skip_base_operation(method: ast.FunctionDef | ast.AsyncFunctionDef, bases: frozenset[str]) -> bool:
-    if not _calls_base_operation(method, method.name, bases):
+    if (
+        len(method.body) == 1
+        and isinstance(statement := method.body[0], ast.Return)
+        and isinstance(statement.value, ast.IfExp)
+        and _conditionally_returns_literal(statement.value, method)
+    ) or not _calls_base_operation(method, method.name, bases):
         return True
     flow = _base_operation_flow(method.body, method.name, bases)
     return flow.returns_without_base or flow.continues_without_base
+
+
+def _conditionally_returns_literal(expression: ast.IfExp, method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    has_literal_arm = isinstance(expression.body, ast.Constant) or isinstance(expression.orelse, ast.Constant)
+    match expression.test:
+        case ast.Constant(value=value):
+            return isinstance(expression.body if value else expression.orelse, ast.Constant)
+        case ast.Name(id=name):
+            return has_literal_arm and any(
+                parameter.arg == name for parameter, _ in parameters_with_defaults(method.args)
+            )
+        case ast.Attribute(value=ast.Name(id="self")):
+            return has_literal_arm
+        case _:
+            return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1333,9 +1353,7 @@ def _boolean_invokes_field(node: ast.BoolOp, fields: frozenset[str]) -> bool:
         if _node_invokes_field(value, fields):
             return True
         truth = _static_truth(value)
-        if isinstance(node.op, ast.And) and truth is False:
-            break
-        if isinstance(node.op, ast.Or) and truth is True:
+        if (isinstance(node.op, ast.And) and truth is False) or (isinstance(node.op, ast.Or) and truth is True):
             break
     return False
 

@@ -345,3 +345,9 @@ def test_only_the_exact_suppression_code_applies(tmp_path: Path, code: str, coun
     )
 
     assert len(analyze(["no-hardcoded-deployment-location"], [path])) == count
+
+
+@pytest.mark.parametrize(("directory", "expected"), [("example", 0), ("examples", 0), ("example-service", 1)])
+def test_example_directories_are_excluded(directory: str, expected: int) -> None:
+    source = 'resource "google_storage_bucket" "this" { location = "us-central1" }\n'
+    assert len(NoHardcodedDeploymentLocation().check(Path(directory, "main.tf"), source)) == expected

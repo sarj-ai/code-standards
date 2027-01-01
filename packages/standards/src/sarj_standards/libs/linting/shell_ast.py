@@ -23,7 +23,7 @@ _MAX_CACHE_ENTRIES = 128
 
 @dataclass(slots=True)
 class _ShellParserState:
-    executable: Path | None = None
+    executable: Path | None
     retained_characters: int = 0
 
 

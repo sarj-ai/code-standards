@@ -10,11 +10,10 @@ import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableValueBinding } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName, isUnshadowedGlobal } from "../utils/static-string.js";
 
 const NAME = "no-router-refresh-polling";
 
-type Identifier = Extract<Node, { type: "Identifier" }>;
 type Callback = ESTree.ArrowFunctionExpression | ESTree.Function;
 
 function enclosingIntervalCallback(sourceCode: SourceCode, node: Node): Callback | null {
@@ -37,11 +36,6 @@ function isIntervalCallee(sourceCode: SourceCode, callee: Node): boolean {
       (node.object.name === "window" || node.object.name === "globalThis") &&
       isUnshadowedGlobal(sourceCode, node.object) &&
       getPropertyName(node) === "setInterval";
-}
-
-function isUnshadowedGlobal(sourceCode: SourceCode, node: Identifier): boolean {
-  const variable = findVariable(sourceCode.getScope(node), node.name);
-  return variable === null || variable.defs.length === 0;
 }
 
 function isUseRouterCall(

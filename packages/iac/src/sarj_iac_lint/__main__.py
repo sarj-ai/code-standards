@@ -134,12 +134,18 @@ def _module_sources(paths: Sequence[Path], *, sources: SourceCatalog | None) -> 
         if path.stat().st_size > _MAX_FILE_BYTES:
             message = f"Terraform module input exceeds the {_MAX_FILE_BYTES:,}-byte analysis limit: {path}"
             raise ValueError(message)
-        texts[path] = (
-            path.read_text(encoding="utf-8-sig")
-            if sources is None
-            else sources.capture(path).decode("utf-8-sig", newlines=NewlinePolicy.UNIVERSAL).text
-        )
+        texts[path] = _module_text(path, sources=sources)
     return texts
+
+
+def _module_text(path: Path, *, sources: SourceCatalog | None) -> str:
+    try:
+        if sources is None:
+            return path.read_text(encoding="utf-8-sig")
+        return sources.capture(path).decode("utf-8-sig", newlines=NewlinePolicy.UNIVERSAL).text
+    except UnicodeDecodeError as exc:
+        reason = f"{exc.reason}: {path}"
+        raise UnicodeDecodeError(exc.encoding, exc.object, exc.start, exc.end, reason) from exc
 
 
 def _source_diagnostics(rules: Sequence[Rule], path: Path, source: str) -> list[Diagnostic]:
@@ -358,7 +364,7 @@ def _contextual_fix(path: Path, source: str, *, rule_ids: Sequence[str]) -> str:
         from sarj_iac_lint.declaration_fixes import observes_source  # ruff: ignore[import-outside-top-level] -- only source-changing operations need the complete-module observation proof.
 
         if observes_source({member: terraform_blocks(member, text) for member, text in texts.items()}):
-            message = "Terraform fixes require review of source-reading functions; no source was changed"
+            message = f"{path} was not fixed: its module may read its own source files, so make this change by hand"
             raise ValueError(message)
     current = _terraform_members(path.parent)
     if (

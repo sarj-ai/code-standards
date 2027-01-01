@@ -57,6 +57,9 @@ def test_reports_programs_used_as_they_arrive(subtests: pytest.Subtests) -> None
         "curl -fsSL https://example.test/install | sudo -E bash -",
         "curl -fsSL https://example.test/install | bash -s -- --yes",
         "curl -fsSL https://example.test/install | python3 -",
+        "curl -fsSL https://example.test/install | php",
+        "curl -fsSL https://example.test/install | php -- --install-dir=/usr/bin",
+        "curl -fsSL https://example.test/install | php 3<&0 < other.php 0<&3",
         "curl -fsSL https://example.test/latest | tar -xz",
         "curl -fsSL https://example.test/install |& sh",
         "curl -fsSL https://example.test:8443/install | sh",
@@ -210,6 +213,14 @@ def test_stays_silent(subtests: pytest.Subtests) -> None:
         "curl -X PATCH https://example.test/tool.zip",
         "curl -fsS --data-binary @tool.zip https://example.test/tool.zip",
         "wget --method=PUT --body-file=tool.zip https://example.test/tool.zip",
+        "curl -fsSL https://example.test/items | php scripts/import.php -- --quiet",
+        "curl -fsSL https://example.test/items | php -",
+        "curl -fsSL https://example.test/items | php -- --quiet < scripts/import.php",
+        "curl -fsSL https://example.test/items | php 0< scripts/import.php",
+        "curl -fsSL https://example.test/items | php -r 'echo 1;' -- --quiet",
+        "curl -fsSL https://example.test/items | node -- scripts/import.js",
+        f"bash <<'EOF'\ncurl -fsSLo tool {_RELEASE}\nEOF",
+        f"<<'EOF' bash\ncurl -fsSLo tool {_RELEASE}\nEOF",
         "curl -fsSL https://example.test/latest | tar -tz",
         "curl -fsSL https://example.test/latest | tar tzv",
         "curl -fsSL https://example.test/latest | tar --gzip --list",
@@ -237,6 +248,38 @@ def test_reads_workflows_dockerfiles_and_makefiles() -> None:
     assert _lines(workflow.replace("set -e", 'echo "${{ github.ref }}"'), ".github/workflows/a.yml") == [8]
     assert _lines(f"FROM scratch\nRUN curl -fsSLo tool {_RELEASE}\n", "app/Dockerfile") == [2]
     assert _lines(f"tool:\n\tcurl -fsSLo tool {_RELEASE}\n", "Makefile") == [2]
+
+
+def test_reads_a_docker_heredoc_that_a_shell_runs(subtests: pytest.Subtests) -> None:
+    for run, expected in [
+        ("RUN <<EOF", [4]),
+        ("RUN <<-'EOF' ", [4]),
+        ("ONBUILD RUN <<EOF", [4]),
+        ("RUN --mount=type=cache,target=/cache \\\n  <<EOF", [5]),
+        ("RUN <<'EOF' bash", [4]),
+        ("RUN <<'EOF' /bin/sh -eux", [4]),
+        ("RUN <<'EOF' bash -eu -o pipefail 2>&1 | tee /build.log", [4]),
+        ("RUN --mount=type=cache,target=/cache \\\n  <<'EOF' env CI=1 bash -s", [5]),
+        ("RUN <<'EOF' bash scripts/setup.sh", []),
+        ("RUN <<'EOF' bash < scripts/setup.sh", []),
+        ("RUN <<'EOF' bash 0< scripts/setup.sh", []),
+        ("RUN <<'EOF' bash 3< scripts/setup.sh", [4]),
+        ("RUN <<'EOF' bash 3<&0 < scripts/setup.sh 0<&3", [4]),
+        ("RUN <<'EOF' python3 -", []),
+        ("RUN <<'EOF' cat > /usr/share/install.txt", []),
+        ("RUN <<'EOF' python3 scripts/render.py", []),
+        ("RUN bash <<'EOF'", []),
+    ]:
+        with subtests.test(run=run):
+            source = f"FROM scratch\n{run}\nset -e\ncurl -fsSL https://example.test/install | sh\nEOF\n"
+            assert _lines(source, "Dockerfile") == expected
+
+
+def test_reads_dockerfiles_named_for_a_variant(subtests: pytest.Subtests) -> None:
+    source = "FROM scratch\nRUN curl -fsSL https://example.test/install | sh\n"
+    for name, expected in [("Dockerfile-arm", [2]), ("Dockerfile_x86", [2]), ("dockerfile-lint", [])]:
+        with subtests.test(name=name):
+            assert _lines(source, name) == expected
 
 
 def test_a_workflow_expression_is_not_a_literal_host(subtests: pytest.Subtests) -> None:

@@ -285,6 +285,21 @@ def test_cached_native_python_report_is_identical(cached_repository: Path, capsy
     assert "sarj-python-lint reused" in capsys.readouterr().err
 
 
+def test_ignoring_a_file_reruns_the_guard_on_it(cached_repository: Path) -> None:
+    path = cached_repository / "app" / "test_limits.py"
+    path.write_text(
+        "from pathlib import Path\nimport pytest\n"
+        "@pytest.mark.skipif(not (Path(__file__).parent / 'limits.json').exists(), reason='missing')\n"
+        "def test_limits() -> None:\n    assert True\n"
+    )
+    rules = ["python:no-skip-for-missing-repository-file"]
+    assert Standards(cached_repository).analyze(["app/test_limits.py"], rules=rules).diagnostics
+
+    (cached_repository / ".gitignore").write_text("limits.json\n")
+
+    assert not Standards(cached_repository).analyze(["app/test_limits.py"], rules=rules).diagnostics
+
+
 class _Clock:
     def __init__(self, instant: datetime) -> None:
         self.instant = instant
