@@ -46150,7 +46150,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-semantic-temporal-types": {
-      "sourceSha256": "9ca11ab872e5b5b22e3bc73416f3f34eb13a5664be0fd91617cd26cb609be133",
+      "sourceSha256": "3caeab990b555ef09b3afb2602d3dd0b787574cac199b5478a5258e8574e4529",
       "examples": [
         {
           "expectedCount": 1,

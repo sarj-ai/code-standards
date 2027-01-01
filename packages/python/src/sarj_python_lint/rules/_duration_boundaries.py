@@ -17,6 +17,7 @@ type Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 _SPANS = frozenset({"cooldown", "delay", "duration", "elapsed", "grace", "interval", "latency", "timeout", "ttl"})
 _TIMEDELTA_UNITS = frozenset({"days", "hours", "microseconds", "milliseconds", "minutes", "seconds", "weeks"})
+_EPOCH_YEAR = 1970
 _DECORATORS_THAT_KEEP_THE_SIGNATURE = frozenset(
     {
         "asynccontextmanager",
@@ -50,7 +51,7 @@ def functions_returning_seconds(context: PythonFileContext) -> Iterator[Function
             function is not None
             and function not in reported
             and not _says_its_unit(function)
-            and not _converts_parameter(statement.value, function)
+            and not (_converts_parameter(statement.value, function) or _counts_from_epoch(statement.value))
             and _chooses_its_signature(function, context)
         ):
             reported.add(function)
@@ -77,7 +78,11 @@ def parameters_made_timedelta(context: PythonFileContext) -> Iterator[NumberPara
             if not isinstance(binding, ast.arg) or binding in reported or _annotation_names_unit(binding.annotation):
                 continue
             function = _function_of(binding, context.parents)
-            if function is not None and _chooses_its_signature(function, context):
+            if (
+                function is not None
+                and "timedelta" not in _annotation_names(function.returns)
+                and _chooses_its_signature(function, context)
+            ):
                 reported.add(binding)
                 yield NumberParameter(binding, function)
 
@@ -97,14 +102,35 @@ def _function_of(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> Function 
 
 
 def _says_its_unit(function: Function) -> bool:
-    return name_has_time_unit(function.name) or _annotation_names_unit(function.returns)
+    return _identifier_names_unit(function.name) or _annotation_names_unit(function.returns)
+
+
+def _identifier_names_unit(identifier: str) -> bool:
+    return name_has_time_unit("_".join(split_identifier(identifier)))
 
 
 def _annotation_names_unit(annotation: ast.expr | None) -> bool:
-    return annotation is not None and any(
-        name_has_time_unit("_".join(split_identifier(name)))
-        for node in walk_ast(annotation)
-        if isinstance(node, ast.expr) and (name := terminal_name(node)) is not None
+    return any(_identifier_names_unit(name) for name in _annotation_names(annotation))
+
+
+def _annotation_names(annotation: ast.expr | None) -> Iterator[str]:
+    for node in () if annotation is None else walk_ast(annotation):
+        match node:
+            case ast.Name(id=name) | ast.Attribute(attr=name) | ast.Constant(value=str() as name):
+                yield name
+            case _:
+                pass
+
+
+def _counts_from_epoch(value: ast.expr) -> bool:
+    return any(
+        (isinstance(node, ast.Constant) and node.value == _EPOCH_YEAR)
+        or (
+            isinstance(node, ast.expr)
+            and (name := terminal_name(node)) is not None
+            and "epoch" in split_identifier(name)
+        )
+        for node in walk_ast(value)
     )
 
 

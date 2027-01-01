@@ -800,6 +800,10 @@ def test_result_in_seconds_needs_a_unit_in_the_name(subtests: pytest.Subtests) -
         ("def age() -> Seconds:\n    return AGE.total_seconds()", []),
         ("def age() -> DurationSeconds:\n    return AGE.total_seconds()", []),
         ("def age():\n    return AGE.total_seconds() / 60", []),
+        ("def getAgeSeconds():\n    return AGE.total_seconds()", []),
+        ("def age() -> 'Seconds':\n    return AGE.total_seconds()", []),
+        ("def stamp(moment):\n    return (moment - UNIX_EPOCH).total_seconds()", []),
+        ("def stamp(moment):\n    return (moment - datetime(1970, 1, 1)).total_seconds()", []),
         ("def to_number(age):\n    return age.total_seconds()", []),
         ("def age():\n    return lambda: AGE.total_seconds()", []),
         ("def outer():\n    def age_seconds(): return AGE.total_seconds()\n    return age_seconds", []),
@@ -825,6 +829,8 @@ def test_parameter_that_becomes_a_timedelta_should_be_one(subtests: pytest.Subte
         ("def expiry(timeout_seconds: str)", "now() + timedelta(seconds=timeout_seconds)", False),
         ("def expiry(timeout)", "now() + timedelta(seconds=timeout)", False),
         ("def expiry(timeout: Seconds)", "now() + timedelta(seconds=timeout)", False),
+        ("def expiry(timeout: int = -1)", "now() + timedelta(seconds=timeout)", False),
+        ("def expiry(timeout: int) -> timedelta", "min(timedelta(seconds=timeout), LIMIT)", False),
         ("def expiry(value: int)", "now() + timedelta(seconds=value)", False),
         ("def expiry(timeout: int | None)", "timedelta(seconds=timeout) if timeout else None", False),
         ("def expiry(timeout: int)", "now() + timedelta(seconds=timeout * 2)", False),
@@ -849,3 +855,10 @@ def test_rebound_parameter_is_not_reported() -> None:
 def test_duration_boundaries_skip_test_code(path: str) -> None:
     source = "from datetime import timedelta\ndef age(delay: int):\n    timedelta(seconds=delay)\n    return AGE.total_seconds()\n"
     assert _constant_lines(source, path) == []
+
+
+@pytest.mark.parametrize(("name", "offered"), [("age", True), ("attempt_timeout", False)])
+def test_result_advice_offers_a_name_only_where_a_name_is_enough(name: str, *, offered: bool) -> None:
+    source = f"def {name}() -> float:\n    return LIMIT.total_seconds()\n"
+    [finding] = PreferSemanticTemporalTypes().check(Path("app/client.py"), source)
+    assert ("seconds in the name" in finding.message) is offered
