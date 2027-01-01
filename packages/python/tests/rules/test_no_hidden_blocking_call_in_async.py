@@ -23,6 +23,14 @@ _IMPORTS: Final = (
     "import anyio\nimport asyncio\nimport httpx\nimport requests\n"
 )
 _HELPER: Final = "def load():\n    return open('a')\n"
+_MKDIR_HELPERS: Final = (
+    "def create(root: Path):\n    root.mkdir()\n"
+    "def jobs(root: Path, names):\n    return (create(root / name) for name in names)\n"
+)
+_MKDIR_THEN_LOAD: Final = (
+    "from pathlib import Path\ndef prepare(root: Path):\n    root.mkdir()\n    return load()\n" + _HELPER
+)
+_PREPARE_CALLER: Final = "async def show(root):\n    return prepare(root)\n"
 _CALLER: Final = "async def show():\n    return load()\n"
 _STORE: Final = (
     "class Store:\n"
@@ -74,6 +82,7 @@ def test_helper_finding(tmp_path: Path) -> None:
         ("Path('a').read_text()", "Path.read_text"),
         ("Path('a').resolve().read_bytes()", "Path.read_bytes"),
         ("Path('a').open()", "Path.open"),
+        ("Path('a').mkdir()", "Path.mkdir"),
         ("Path('a').absolute().read_text()", "Path.read_text"),
         ("Path('a').expanduser().read_text()", "Path.read_text"),
         ("Path('a').with_suffix('.txt').read_text()", "Path.read_text"),
@@ -140,6 +149,9 @@ def test_helper_that_does_not_block(tmp_path: Path, body: str) -> None:
         pytest.param(_HELPER + "@contextlib.asynccontextmanager\n" + _CALLER, id="async-context-manager"),
         pytest.param(_HELPER + "@registry.lifespan\n" + _CALLER, id="lifespan"),
         pytest.param(_HELPER + "@app.on_event('startup')\n" + _CALLER, id="startup-hook"),
+        pytest.param(
+            "@app.on_event('startup')\nasync def show(root: Path):\n    root.parent.mkdir()\n", id="startup-mkdir"
+        ),
         pytest.param(_HELPER + _CALLER + "asyncio.run(show())\n", id="asyncio-program"),
         pytest.param(_HELPER + _CALLER + "anyio.run(show)\n", id="anyio-program"),
         pytest.param(_HELPER + _CALLER + "with asyncio.Runner() as r:\n    r.run(show())\n", id="runner-program"),
@@ -292,6 +304,40 @@ def test_one_finding_for_a_call_that_blocks_twice(tmp_path: Path) -> None:
     assert _found(tmp_path, source) == [(9, "`both` blocks the event loop: it calls `load`, which calls `open`.")]
 
 
+def test_mkdir_does_not_displace_an_existing_helper_finding(tmp_path: Path) -> None:
+    [finding] = _check(tmp_path, _MKDIR_THEN_LOAD + _PREPARE_CALLER)
+
+    assert finding.message.startswith("`prepare` blocks the event loop: it calls `load`, which calls `open`")
+
+
+def test_mkdir_does_not_displace_an_existing_finding_inside_an_imported_helper(tmp_path: Path) -> None:
+    _check(tmp_path, _MKDIR_THEN_LOAD, name="shop/files.py")
+    (tmp_path / "pyproject.toml").touch()
+
+    [finding] = _check(tmp_path, "from shop.files import prepare\n" + _PREPARE_CALLER, name="shop/service.py")
+
+    assert finding.message.startswith("`prepare` blocks the event loop: it calls `load`, which calls `open`")
+
+
+@pytest.mark.parametrize("create", ["root.mkdir()", "make(root)"])
+def test_mkdir_does_not_displace_a_finding_from_an_imported_helper(tmp_path: Path, create: str) -> None:
+    _check(
+        tmp_path,
+        "from pathlib import Path\ndef make(root: Path):\n    root.mkdir()\n" + _HELPER,
+        name="shop/files.py",
+    )
+    (tmp_path / "pyproject.toml").touch()
+    source = (
+        "from pathlib import Path\nfrom shop.files import load, make\n"
+        f"def prepare(root: Path):\n    {create}\n    return load()\n"
+        "async def show(root):\n    return prepare(root)\n"
+    )
+
+    [finding] = _check(tmp_path, source, name="shop/service.py")
+
+    assert finding.message.startswith("`prepare` blocks the event loop: it calls `load`, which calls `open`")
+
+
 @pytest.mark.parametrize(
     ("source", "line"),
     [
@@ -358,13 +404,14 @@ def test_method_near_misses(tmp_path: Path, source: str) -> None:
         ("import shop.files as files", "files.load"),
     ],
 )
-def test_helper_of_another_module(tmp_path: Path, imported: str, called: str) -> None:
-    _check(tmp_path, _HELPER, name="shop/files.py")
+@pytest.mark.parametrize(("body", "primitive"), [("open('a')", "open"), ("Path('a').mkdir()", "Path.mkdir")])
+def test_helper_of_another_module(tmp_path: Path, imported: str, called: str, body: str, primitive: str) -> None:
+    _check(tmp_path, f"from pathlib import Path\ndef load():\n    return {body}\n", name="shop/files.py")
     (tmp_path / "pyproject.toml").touch()
 
     [finding] = _check(tmp_path, f"{imported}\nasync def show():\n    return {called}()\n", name="shop/service.py")
 
-    assert finding.message.startswith(f"`{called}` blocks the event loop: it calls `open` in `files.py`.")
+    assert finding.message.startswith(f"`{called}` blocks the event loop: it calls `{primitive}` in `files.py`.")
 
 
 @pytest.mark.parametrize(
@@ -432,6 +479,11 @@ def test_near_misses_of_another_module(tmp_path: Path, helper: str) -> None:
         pytest.param("self.cache.read_bytes()", "Path.read_bytes", id="assigned-field"),
         pytest.param("Path(__file__).with_name('a').read_bytes()", "Path.read_bytes", id="with-name"),
         pytest.param("root.parent.read_text()", "Path.read_text", id="parent"),
+        pytest.param("path = root / name; path.mkdir()", "Path.mkdir", id="mkdir-derived-local"),
+        pytest.param("self._root.parent.mkdir()", "Path.mkdir", id="mkdir-parent-field"),
+        pytest.param("(root / label_for(root.resolve)).mkdir()", "Path.mkdir", id="mkdir-with-method-reference"),
+        pytest.param("[(root / part).mkdir() for part in name]", "Path.mkdir", id="mkdir-eager-comprehension"),
+        pytest.param("(part for part in ((root / 'cache').mkdir() or name))", "Path.mkdir", id="mkdir-first-iterable"),
         pytest.param("Path(__file__).parents[1].read_bytes()", "Path.read_bytes", id="parents"),
         pytest.param("Path.cwd().read_text()", "Path.read_text", id="cwd"),
         pytest.param("resources.files('app').joinpath('a').read_text()", "Path.read_text", id="resource"),
@@ -477,6 +529,10 @@ def test_direct_call_that_ruff_misses(tmp_path: Path, setup: str, primitive: str
     "setup",
     [
         pytest.param("root.read_text()", id="annotated-parameter"),
+        pytest.param("root.mkdir()", id="mkdir-annotated-parameter"),
+        pytest.param("Path(name).mkdir()", id="mkdir-constructor"),
+        pytest.param("root.resolve().mkdir()", id="mkdir-after-ruff-owned-resolve"),
+        pytest.param("(root.resolve() / name).mkdir()", id="mkdir-derived-after-ruff-owned-resolve"),
         pytest.param("Path(name).read_text()", id="constructor"),
         pytest.param("path = Path(name); path.read_text()", id="constructed-local"),
         pytest.param("path: Path = root / name; path.read_text()", id="annotated-local"),
@@ -508,6 +564,11 @@ def test_direct_call_that_ruff_reports(tmp_path: Path, setup: str) -> None:
         pytest.param("(name or root).read_text()", id="either"),
         pytest.param("root.stat().read_text()", id="not-a-path-method"),
         pytest.param("(anyio.Path('a') / name).read_text()", id="async-path"),
+        pytest.param("(anyio.Path('a') / name).mkdir()", id="mkdir-async-path"),
+        pytest.param("resources.files('app').joinpath('cache').mkdir()", id="mkdir-resource-traversable"),
+        pytest.param("self.mixed.mkdir()", id="mkdir-mixed-field"),
+        pytest.param("await self._root.parent.mkdir()", id="mkdir-awaited"),
+        pytest.param("await asyncio.to_thread(self._root.parent.mkdir)", id="mkdir-in-thread"),
         pytest.param("anywhere(name).read_text()", id="unannotated-return"),
         pytest.param("unknown.read_text()", id="undefined"),
         pytest.param("[path.read_text() for path in paths]", id="element-of-a-collection"),
@@ -520,6 +581,69 @@ def test_direct_call_that_ruff_reports(tmp_path: Path, setup: str) -> None:
 )
 def test_direct_call_on_an_unproven_path(tmp_path: Path, setup: str) -> None:
     assert _found(tmp_path, _direct(setup)) == []
+
+
+def test_mkdir_on_a_path_with_an_aliased_annotation(tmp_path: Path) -> None:
+    source = (
+        "from pathlib import Path as LocalPath\n"
+        "class Store:\n"
+        "    output: LocalPath\n"
+        "    async def create(self):\n"
+        "        self.output.parent.mkdir(parents=True, exist_ok=True)\n"
+    )
+
+    [finding] = _check(tmp_path, source)
+
+    assert (finding.line, finding.col, finding.severity) == (5, 9, Severity.WARNING)
+    assert finding.message.startswith("`Path.mkdir` blocks the event loop here")
+
+
+@pytest.mark.parametrize(
+    ("sorter", "expected"),
+    [
+        pytest.param("", 1, id="builtin"),
+        pytest.param("def sorted(items):\n    return remote_paths()\n", 0, id="shadowed"),
+    ],
+)
+def test_mkdir_after_sorting_paths(tmp_path: Path, sorter: str, expected: int) -> None:
+    source = sorter + (
+        "async def prepare(root: Path, names):\n"
+        "    for folder in sorted(root / name for name in names):\n"
+        "        folder.mkdir()\n"
+    )
+
+    assert len(_found(tmp_path, source)) == expected
+
+
+_DEFERRED_JOBS: Final = pytest.mark.parametrize(
+    "expression",
+    [
+        pytest.param("((root / name).mkdir() for name in names)", id="direct"),
+        pytest.param("(create(root / name) for name in names)", id="call"),
+        pytest.param("jobs(root, names)", id="wrapper"),
+    ],
+)
+
+
+def _in_thread(helpers: str, expression: str) -> str:
+    return (
+        f"import asyncio\nfrom pathlib import Path\n{helpers}"
+        f"async def prepare(root: Path, names):\n    await asyncio.to_thread(list, {expression})\n"
+    )
+
+
+@_DEFERRED_JOBS
+def test_mkdir_deferred_to_a_thread(tmp_path: Path, expression: str) -> None:
+    assert _check(tmp_path, _in_thread(_MKDIR_HELPERS, expression)) == []
+
+
+@_DEFERRED_JOBS
+def test_imported_mkdir_deferred_to_a_thread(tmp_path: Path, expression: str) -> None:
+    _check(tmp_path, "from pathlib import Path\n" + _MKDIR_HELPERS, name="shop/paths.py")
+    (tmp_path / "pyproject.toml").touch()
+    source = _in_thread("from shop.paths import create, jobs\n", expression)
+
+    assert _check(tmp_path, source, name="shop/service.py") == []
 
 
 def _direct(body: str) -> str:

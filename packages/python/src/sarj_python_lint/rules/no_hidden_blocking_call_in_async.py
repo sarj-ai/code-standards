@@ -43,7 +43,8 @@ _BLOCKING = _UNREPORTED_BY_RUFF | {
     *(f"subprocess.{name}" for name in _WAITING),
     *(f"{module}.{verb}" for module in ("httpx", "requests") for verb in _VERBS),
 }
-_PATH_METHODS = frozenset({"open", "read_bytes", "read_text", "write_bytes", "write_text"})
+_PATH_METHODS = frozenset({"mkdir", "open", "read_bytes", "read_text", "write_bytes", "write_text"})
+_PATH_MKDIR = "Path.mkdir"
 _OVERRIDE = frozenset({"typing.override", "typing_extensions.override"})
 _LOOP_OWNERS = frozenset(
     {"anyio.run", "asyncclick.command", "asyncclick.group", "asyncio.Runner", "asyncio.run", "trio.run", "uvloop.run"}
@@ -94,9 +95,9 @@ class NoHiddenBlockingCallInAsync(Rule):
         default_level=Severity.WARNING,
         summary="Keep blocking calls off the event loop when a helper or an inferred path hides them.",
         rationale=(
-            "While a file read, subprocess, HTTP request or sleep runs on the event loop, every other request of the "
-            "process waits. Ruff reports a blocking call written directly in `async def`, but not the same call one "
-            "function away."
+            "Synchronous filesystem operations, subprocesses, HTTP requests and sleeps stall other tasks on the "
+            "same event loop. Ruff covers direct calls it can resolve. This rule follows synchronous helpers and "
+            "inferred paths."
         ),
         remediation=(
             "Await `asyncio.to_thread(helper, ...)`, use an async client, or read the file once at startup and keep "
@@ -105,9 +106,10 @@ class NoHiddenBlockingCallInAsync(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Blocking calls: `time.sleep`, the waiting `subprocess` functions, `os.system`, module-level `requests` and `httpx` functions, `urllib.request.urlopen` and `urlretrieve`, the copying, moving and deleting functions of `shutil`, the builtin `open`, and reading, writing or opening a pathlib path. A path counts only when the file shows it: annotated `Path` or `Path | None`, constructed, or derived from such a path. A path declared `Final` without its type, or a collection annotated `list[Path]`, does not count.",
+            "Blocking calls: `time.sleep`, the waiting `subprocess` functions, `os.system`, module-level `requests` and `httpx` functions, `urllib.request.urlopen` and `urlretrieve`, the copying, moving and deleting functions of `shutil`, the builtin `open`, and reading, writing, opening or calling `mkdir()` on a pathlib path. A path counts only when the file shows it: annotated `Path` or `Path | None`, constructed, or derived from such a path. A path declared `Final` without its type, or a collection annotated `list[Path]`, does not count.",
             "Follows calls to functions and `self` or `cls` methods of the same file, and to functions imported from a local module that block directly or through functions of their own file. It reports one call for each function that blocks; other calls appear once that one is fixed.",
             "A blocking call written directly in `async def` belongs to Ruff's ASYNC rules. This rule adds forms that Ruff 0.17 does not report: paths it cannot infer, such as `(self._root / name).read_text()`, `open()` on an annotated path, `shutil` functions and `urlretrieve`. `httpx.stream` counts only inside a helper. A direct read of an `Annotated[Path, ...]` parameter is not reported. An awaited call never counts.",
+            "Directory creation requires evidence of a concrete `pathlib.Path`. For `mkdir()`, the rule skips deferred generator expressions because iteration can happen later or on another thread.",
             "Abstains for generators, functions with any decorator other than staticmethod, classmethod or override (a cache reads once), methods that a class in the same file overrides or that are assigned, names bound more than once, and functions passed by reference. An override in another file is not seen.",
             "Skips tests, generated files, lifespans and startup or shutdown hooks (by decorator, `add_event_handler`, `on_startup.append`, or an `on_startup=[...]` or `lifespan=` argument), functions that only those await directly, and files that run their own loop through asyncio.run, asyncio.Runner, run_until_complete, anyio.run, trio.run, uvloop.run or an asyncclick command.",
             "Does not see an entry point in another file, a loop in its own thread, or a guard that reads once. A blocking call counts even in a branch that never runs on the loop, such as a debug flag or a check for a running loop, and so do reads of `/proc` and `os.devnull`. Methods called on another object or on a class, inherited methods, constructors and calls through a second module are not followed.",
@@ -209,24 +211,33 @@ class _Module:
 
     def hidden_calls(self) -> Mapping[ast.Call, str]:
         messages: dict[ast.Call, str] = {}
-        for function, blocker in self.roots.items():
-            if (entry := self.first_async_call(self._calls_to(function))) is not None:
-                messages.setdefault(entry.call, _helper_message(entry, blocker, self.context.path))
+        imported_calls = [
+            (blocker, calls)
+            for imported, calls in self._imported_calls().items()
+            if self.first_async_call(calls) is not None and (blocker := self._imported_blocker(imported)) is not None
+        ]
         reported: set[_Blocker] = set()
-        for imported, calls in self._imported_calls().items():
-            entry = self.first_async_call(calls)
-            if entry is None or (blocker := self._imported_blocker(imported)) is None:
-                continue
-            if (root := replace(blocker, helpers=blocker.helpers[-1:])) not in reported:
-                reported.add(root)
-                messages.setdefault(entry.call, _helper_message(entry, blocker, self.context.path))
+        for mkdir, roots in zip((False, True), self.roots, strict=True):
+            for function, blocker in roots.items():
+                if (entry := self.first_async_call(self._calls_to(function), eager_only=mkdir)) is not None:
+                    messages.setdefault(entry.call, _helper_message(entry, blocker, self.context.path))
+            for blocker, calls in imported_calls:
+                if (blocker.primitive == _PATH_MKDIR) is not mkdir or (
+                    entry := self.first_async_call(calls, eager_only=mkdir)
+                ) is None:
+                    continue
+                if (root := replace(blocker, helpers=blocker.helpers[-1:])) not in reported:
+                    reported.add(root)
+                    messages.setdefault(entry.call, _helper_message(entry, blocker, self.context.path))
         return messages
 
-    def first_async_call(self, calls: Sequence[ast.Call]) -> _Entry | None:
+    def first_async_call(self, calls: Sequence[ast.Call], *, eager_only: bool = False) -> _Entry | None:
         pending = deque(_Entry(call, ()) for call in calls)
         seen: set[ast.AST] = set()
         while pending:
             entry = pending.popleft()
+            if eager_only and self._inside_deferred_generator(entry.call):
+                continue
             owner = self.owner(entry.call)
             if self._runs_on_loop(owner):
                 return entry
@@ -237,32 +248,44 @@ class _Module:
         return None
 
     @cached_property
-    def roots(self) -> Mapping[ast.FunctionDef, _Blocker]:
+    def roots(self) -> tuple[Mapping[ast.FunctionDef, _Blocker], ...]:
         roots: dict[ast.FunctionDef, _Blocker] = {}
+        mkdir_roots: dict[ast.FunctionDef, _Blocker] = {}
         for call in self.calls:
             if (primitive := self._primitive(call)) is None:
                 continue
             if isinstance(owner := self.owner(call), ast.FunctionDef) and _runs_when_called(owner, self.names):
-                roots.setdefault(owner, _Blocker(self.context.path, (owner.name,), primitive))
-        return roots
+                group = mkdir_roots if primitive == _PATH_MKDIR else roots
+                group.setdefault(owner, _Blocker(self.context.path, (owner.name,), primitive))
+        return roots, {owner: blocker for owner, blocker in mkdir_roots.items() if owner not in roots}
 
     def module_blockers(self) -> Mapping[str, _Blocker]:
-        blockers = dict(self.roots)
-        pending = deque(blockers)
-        while pending:
-            function = pending.popleft()
-            for owner in map(self.owner, self._calls_to(function)):
-                if owner in blockers or not isinstance(owner, ast.FunctionDef):
-                    continue
-                if _runs_when_called(owner, self.names):
-                    blockers[owner] = replace(blocker := blockers[function], helpers=(owner.name, *blocker.helpers))
-                    pending.append(owner)
+        released, mkdir = self.roots
+        blockers = {**self._spread(mkdir), **self._spread(released)}
         return {
             name: blockers[function]
             for name, declarations in self.names.inventory.bindings.get(self.context.tree, {}).items()
             for function in declarations
             if len(declarations) == 1 and isinstance(function, ast.FunctionDef) and function in blockers
         }
+
+    def _spread(self, roots: Mapping[ast.FunctionDef, _Blocker]) -> Mapping[ast.FunctionDef, _Blocker]:
+        blockers = dict(roots)
+        pending = deque(blockers)
+        while pending:
+            blocker = blockers[function := pending.popleft()]
+            for call in self._calls_to(function):
+                owner = self.owner(call)
+                if (
+                    owner in blockers
+                    or not isinstance(owner, ast.FunctionDef)
+                    or (blocker.primitive == _PATH_MKDIR and self._inside_deferred_generator(call))
+                ):
+                    continue
+                if _runs_when_called(owner, self.names):
+                    blockers[owner] = replace(blocker, helpers=(owner.name, *blocker.helpers))
+                    pending.append(owner)
+        return blockers
 
     def owner(self, call: ast.AST) -> ast.AST | None:
         scope = self.names.inventory.scope(call)
@@ -323,12 +346,21 @@ class _Module:
         match call.func:
             case ast.Name(id="open") as function if self.names.builtin(function):
                 return "open"
-            case ast.Attribute(value=receiver, attr=name) if name in _PATH_METHODS and self.paths.path_sources(
-                receiver
-            ):
-                return f"Path.{name}"
+            case ast.Attribute(value=receiver, attr=name) if name in _PATH_METHODS:
+                if name == "mkdir" and self._inside_deferred_generator(call):
+                    return None
+                return f"Path.{name}" if self.paths.path_sources(receiver, pathlib_only=name == "mkdir") else None
             case _:
                 return qualified if (qualified := self.qualified[call]) in _BLOCKING else None
+
+    def _inside_deferred_generator(self, node: ast.AST) -> bool:
+        eager_iterable = None
+        while (parent := self.context.parents.get(node)) is not None:
+            if isinstance(parent, ast.GeneratorExp) and parent.generators[0] is not eager_iterable:
+                return True
+            eager_iterable = parent if isinstance(parent, ast.comprehension) and parent.iter is node else None
+            node = parent
+        return False
 
     def _calls_to(self, function: ast.FunctionDef) -> Sequence[ast.Call]:
         if (name := function.name) not in self._calls_by_target:
