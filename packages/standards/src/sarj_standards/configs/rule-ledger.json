@@ -911,6 +911,7 @@
       "prefer-total-union-record",
       "prefer-typed-cli",
       "prefer-typed-reflection",
+      "prefer-union-from-list",
       "prefer-url-search-params-for-view-state",
       "prefer-use-over-promise-effect",
       "prefer-whole-object-assertion",
