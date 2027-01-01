@@ -37338,14 +37338,14 @@
       "optionsSchemaSource": null
     },
     "python:no-unimplemented-test-double": {
-      "sourceSha256": "41469b6ed0a19bf4eda6d6f8f2624d5b6264336b782329d54b7dc7a330d32354",
+      "sourceSha256": "154756f9264d3ec616b8118c483d306cda027944795ad9d84a3f2126a40d54c3",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "tests/test_dispatch.py",
-              "source": "from unittest.mock import create_autospec\n\nfrom app.dispatch import CallStore\n\n\ndef test_dispatch() -> None:\n    store = create_autospec(CallStore, instance=True, spec_set=True)\n    store.get.return_value = \"call\"\n"
+              "source": "from unittest.mock import create_autospec\n\nfrom app.dispatch import CallStore, dispatch\n\n\nasync def test_dispatch() -> None:\n    store = create_autospec(CallStore, instance=True, spec_set=True)\n    store.get.return_value = \"call\"\n\n    assert await dispatch(\"call\", store) == \"call\"\n\n    store.upsert.assert_not_awaited()\n    store.delete.assert_not_awaited()\n"
             }
           ],
           "fixedFiles": [],
@@ -37353,14 +37353,33 @@
           "id": "autospec",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The test configures a spec-checked mock"
+          "title": "A spec-checked mock, with the methods that must not run asserted"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/dispatch.py",
+              "source": "from typing import Protocol\n\n\nclass CallReader(Protocol):\n    async def get(self, name: str) -> str: ...\n\n\nasync def dispatch(name: str, calls: CallReader) -> str:\n    return await calls.get(name)\n"
+            },
+            {
+              "path": "tests/test_dispatch.py",
+              "source": "from app.dispatch import CallReader, dispatch\n\n\nclass FakeCallReader(CallReader):\n    async def get(self, name: str) -> str:\n        return name\n\n\nasync def test_dispatch() -> None:\n    assert await dispatch(\"call\", FakeCallReader()) == \"call\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_dispatch.py",
+          "id": "role-protocol",
+          "outcome": "accept",
+          "scenarioId": "narrow-role",
+          "title": "The code under test takes a narrow role that the fake implements completely"
         },
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "tests/test_dispatch.py",
-              "source": "from app.dispatch import CallStore\n\n\nclass FakeCallStore(CallStore):\n    async def get(self, call_id: str) -> str:\n        return call_id\n\n    async def upsert(self, call: str) -> None:\n        raise NotImplementedError\n\n    async def delete(self, call_id: str) -> None:\n        raise NotImplementedError\n"
+              "source": "from app.dispatch import CallStore, dispatch\n\n\nclass FakeCallStore(CallStore):\n    async def get(self, name: str) -> str:\n        return name\n\n    async def upsert(self, call: str) -> None:\n        raise NotImplementedError\n\n    async def delete(self, name: str) -> None:\n        raise NotImplementedError\n\n\nasync def test_dispatch() -> None:\n    assert await dispatch(\"call\", FakeCallStore()) == \"call\"\n"
             }
           ],
           "fixedFiles": [],
@@ -37369,6 +37388,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A fake stubs two contract methods"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_dispatch.py",
+              "source": "from app.dispatch import CallStore, dispatch\n\n\nclass FakeCallStore(CallStore):\n    async def get(self, name: str) -> str:\n        return name\n\n    async def upsert(self, call: str) -> None:\n        raise NotImplementedError\n\n    async def delete(self, name: str) -> None:\n        raise NotImplementedError\n\n\nasync def test_dispatch() -> None:\n    assert await dispatch(\"call\", FakeCallStore()) == \"call\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_dispatch.py",
+          "id": "stubbed-wide-contract",
+          "outcome": "reject",
+          "scenarioId": "narrow-role",
+          "title": "A fake implements one method of a wide contract and stubs the rest"
         }
       ],
       "optionsSchemaSource": null

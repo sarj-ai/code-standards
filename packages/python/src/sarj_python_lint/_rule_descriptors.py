@@ -1549,7 +1549,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_unimplemented_test_double",
         class_name="NoUnimplementedTestDouble",
         code="SARJ753",
-        description="Replace a test double that stubs contract methods with NotImplementedError by a spec-checked mock.",
+        description="Give a test double that stubs contract methods with NotImplementedError a narrower contract.",
         aliases=(),
         enabled_by_default=True,
     ),

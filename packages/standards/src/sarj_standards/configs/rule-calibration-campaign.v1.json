@@ -2791,7 +2791,7 @@
       "ruleId": "no-unimplemented-test-double",
       "state": "pending",
       "evidence": "Platform dev 132ee927 tests have 89 classes with two or more methods raising NotImplementedError, over 65 contracts and 612 stubs; strict all-raising bases are what retired SARJ490 asked authors to share. The rule reports 65; a random sample of 20 was 20 true.",
-      "outcome": "Shipped SARJ753 at WARNING in 9.236.0, replacing retired SARJ490; promoted to ERROR. Platform dev 037758f3 resample: 65 findings, a random 20 all true."
+      "outcome": "Shipped SARJ753 at WARNING in 9.236.0, replacing retired SARJ490; promoted to ERROR. Platform dev 037758f3 resample: 65 findings, a random 20 all true. The advice now keeps the refusal of the stubs: a narrow role, or an autospec whose other methods are asserted unused. Counting stubs that raise a message variable added 8 findings in the consumers; 4 were justified doubles, so that form stays uncounted."
     },
     {
       "task": "rule-audit/python/no-uninspected-speech-handle-await",
