@@ -248,10 +248,11 @@ def _caps_or_injects(call: ast.Call, context: PythonFileContext) -> bool:
 def _may_be_capped(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str, context: PythonFileContext) -> bool:
     local = {node.name for node in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)} | {"min"}
     return any(
-        isinstance(operand, ast.Name) and operand.id == name
+        isinstance(part, ast.Name) and part.id == name
         for statement in function.body
         for node in walk_ast(statement)
         for operand in _capping_operands(node, local)
+        for part in walk_ast(operand)
     )
 
 

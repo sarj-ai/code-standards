@@ -153,6 +153,8 @@ def test_page_size_with_only_a_minimum(rule: Rule, parameter: str) -> None:
         ("get", "limit: PositiveInt = 25", "store.page(min(limit, 100))"),
         ("get", "limit: PositiveInt = 25", "store.page(limit if limit <= 100 else 100)"),
         ("get", "limit: PositiveInt = 25", "store.page(capped(limit))"),
+        ("get", "limit: PositiveInt | None = None", "store.page(min(limit or 25, 100))"),
+        ("get", "limit: PositiveInt | None = None", "store.page(100 if (limit or 25) > 100 else limit)"),
     ],
 )
 def test_capped_page_sizes_and_other_integers(rule: Rule, method: str, parameter: str, body: str) -> None:
