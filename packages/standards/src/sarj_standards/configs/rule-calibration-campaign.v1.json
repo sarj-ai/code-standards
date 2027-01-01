@@ -5581,6 +5581,14 @@
       "outcome": "Retain warning without autofix. Follow stable ambient aliases and defaulted parameters into member storage and wrong explicit receivers; preserve bare calls, callbacks, returns, forwarding wrappers, and compatible global or undefined bind/call/apply receivers. Unknown interprocedural flows remain manual review."
     },
     {
+      "task": "rule-audit/typescript/no-dialog-close-while-saving",
+      "family": "typescript",
+      "ruleId": "no-dialog-close-while-saving",
+      "state": "pending",
+      "evidence": "All four past fixes of this mistake are reported before the fix and none after it. Current code has seven findings in the two product repositories with React code and eleven in eight public applications. All 18 were read: 17 are right and one is debatable, because its dialog drops a late answer on purpose. A review with fresh eyes wrote 45 samples; its crashes and false alarms are fixed or listed as limitations.",
+      "outcome": "Introduce at WARNING without a fixer, because closing may be meant to stop the save. Translated labels, footers in their own component and guards in a parent component stay known limits. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-discarded-tagged-outcome",
       "family": "typescript",
       "ruleId": "no-discarded-tagged-outcome",
