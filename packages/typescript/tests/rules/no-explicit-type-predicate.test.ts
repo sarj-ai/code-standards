@@ -13,6 +13,10 @@ RULE_TESTER.run("no-explicit-type-predicate", rule, withDefaults({ filename: "sr
   { name: "documented example inferred-filter", filename: "./src/scores.ts", code: "export const mean = (scores: readonly (number | null)[]) => average(scores.filter((score) => score !== null));" },
   { name: "callable check", code: "export const isCallable = (value: unknown): value is () => unknown => typeof value === 'function';" },
   { name: "callable check in a block", code: "function isCallable(value: unknown): value is () => unknown { return 'function' === typeof value; }" },
+  { name: "callable check with unknown rest args", code: "function isFunction(value: unknown): value is (...args: unknown[]) => unknown { return typeof value === 'function'; }" },
+  { name: "callable check with readonly unknown rest args", code: "function isFunction(value: unknown): value is (...args: readonly unknown[]) => unknown { return typeof value === 'function'; }" },
+  { name: "callable check with never rest args", code: "function isFunction(value: unknown): value is (...args: never[]) => unknown { return typeof value === 'function'; }" },
+  { name: "callable check with readonly never rest args", code: "function isFunction(value: unknown): value is (...args: readonly never[]) => unknown { return typeof value === 'function'; }" },
   {
     "name": "direct-discriminator",
     "code": "type Job = { kind: 'queued'; queue: string } | { kind: 'done'; result: string }; type Done = Extract<Job, {kind:'done'}>; function render(job: Job) { if (job.kind === 'done') return job.result; return job.queue; }"
@@ -532,6 +536,48 @@ RULE_TESTER.run("no-explicit-type-predicate", rule, withDefaults({ filename: "sr
         "messageId": "noExplicitTypePredicate"
       }
     ]
+  },
+  {
+    "name": "callable-check-typed-rest-args",
+    "code": "function isStringHandler(value: unknown): value is (...args: string[]) => unknown { return typeof value === 'function'; }",
+    "output": null,
+    "errors": [{ "messageId": "noExplicitTypePredicate" }]
+  },
+  {
+    "name": "callable-check-non-rest-unknown-array",
+    "code": "function isArrayHandler(value: unknown): value is (args: unknown[]) => unknown { return typeof value === 'function'; }",
+    "output": null,
+    "errors": [{ "messageId": "noExplicitTypePredicate" }]
+  },
+  {
+    "name": "callable-check-leading-param-and-rest",
+    "code": "function isFirstArgHandler(value: unknown): value is (first: unknown, ...args: unknown[]) => unknown { return typeof value === 'function'; }",
+    "output": null,
+    "errors": [{ "messageId": "noExplicitTypePredicate" }]
+  },
+  {
+    "name": "callable-check-keyof-unknown-array",
+    "code": "function isKeyofHandler(value: unknown): value is (...args: keyof unknown[]) => unknown { return typeof value === 'function'; }",
+    "output": null,
+    "errors": [{ "messageId": "noExplicitTypePredicate" }]
+  },
+  {
+    "name": "callable-check-any-rest-args",
+    "code": "function isAnyHandler(value: unknown): value is (...args: any[]) => unknown { return typeof value === 'function'; }",
+    "output": null,
+    "errors": [{ "messageId": "noExplicitTypePredicate" }]
+  },
+  {
+    "name": "callable-check-tuple-rest-args",
+    "code": "function isTupleHandler(value: unknown): value is (...args: [unknown]) => unknown { return typeof value === 'function'; }",
+    "output": null,
+    "errors": [{ "messageId": "noExplicitTypePredicate" }]
+  },
+  {
+    "name": "callable-check-this-param-and-rest",
+    "code": "interface Foo { id: string } function isThisHandler(value: unknown): value is (this: Foo, ...args: unknown[]) => unknown { return typeof value === 'function'; }",
+    "output": null,
+    "errors": [{ "messageId": "noExplicitTypePredicate" }]
   },
   {
     "name": "ai-authored",

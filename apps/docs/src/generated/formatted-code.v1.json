@@ -9423,7 +9423,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-explicit-type-predicate": {
-      "sourceSha256": "ffe74801568a0526b0410dab232e6ac599b092db86b765cfe06372fcce5d018e",
+      "sourceSha256": "0d82b42e4dcb2888e615f7a6d0a1f5b36bb503bfca131fe8b3e029f67c17eed9",
       "examples": [
         {
           "expectedCount": 0,
