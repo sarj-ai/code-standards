@@ -56589,6 +56589,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-job-outlives-cancel": {
+      "sourceSha256": "5d696bd13ff079b18a272c44ac4e78cf3a6915f5be879ff884b010a3c022cafc",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    needs: [lint, build]\n    if: ${{ !cancelled() && needs.build.result == 'success' }}\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "stops-with-the-run",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A skipped lint job is accepted, a cancelled run is not"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  test:\n    needs: [lint, build]\n    if: always() && needs.build.result == 'success'\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "tests-after-cancel",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A newer push waits for the tests of the run it replaced"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-job-timeout": {
       "sourceSha256": "c92121bb0dbe1c14b8127e858ae08ade59900e58c8ad81909dba689fe47b7476",
       "examples": [

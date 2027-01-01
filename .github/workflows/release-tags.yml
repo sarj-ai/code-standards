@@ -160,13 +160,13 @@ jobs:
   dispatch-rollout:
     needs: [preflight, release-safety, tag]
     if: >-
-      always() &&
+      ${{ !cancelled() &&
       needs.preflight.result == 'success' &&
       needs.preflight.outputs.lane == 'main' &&
       ((needs.preflight.outputs.recovery == 'false') ||
        (needs.preflight.outputs.recovery == 'true' &&
         needs.release-safety.result == 'success' &&
-        needs.tag.result == 'success'))
+        needs.tag.result == 'success')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:

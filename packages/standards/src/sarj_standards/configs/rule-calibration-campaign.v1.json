@@ -5097,6 +5097,14 @@
       "outcome": "Keep SARJ310 at warning and refine its control-flow boundary: one if/else decision is workflow orchestration, while loops, case statements, functions, inline interpreter source, elif chains, and repeated or nested conditionals remain reportable. Preserve direct-workflow path scoping, YAML scalar parsing, quote/comment and heredoc handling, YAML-alias deduplication, one diagnostic per run scalar, and SARJ309 precedence. Workflow topology, ownership, redundancy, long linear command lists, wrapper-indirected behavior, and unrecognized interpreter languages remain explicit review boundaries rather than inferred findings. Rule-quality 2026-12-13: on five consumer snapshots, treating &&, || and | chains and brace groups of plain commands as orchestration removed 96 of 210 findings with none added, a seeded blind label of 68 removed findings was 67 false, and every Make recipe finding now carries its recipe lines instead of a file-level location. SARJ310 stays at error; a blind label of 69 remaining findings was 32 true (46%), mostly command substitutions of simple commands and literal assignments, so the owner should decide whether to narrow those shapes or demote."
     },
     {
+      "task": "rule-audit/text/workflow-job-outlives-cancel",
+      "family": "text",
+      "ruleId": "workflow-job-outlives-cancel",
+      "state": "pending",
+      "evidence": "Read over 187 workflows of this repository and five others: 8 findings, 5 in this repository and 3 in two adopters, all read and true. Six replaced pull request runs of this repository made the newer run wait 59 to 245 seconds, because their jobs had an always() condition; a run that replaces nothing starts after 1 to 2 seconds. GitHub documents that a job whose condition stays true is not cancelled and recommends !cancelled(). A code search for always() gave 1,090 public workflows; 216 of them have 376 findings. Of 30 randomly sampled ones, 29 are work that should stop with the run and one is a required check. An earlier version also reported cleanup, reports, gates, deployments and publications, which may have to finish, and workflows that dist generates; names, environments and the dist header now leave them out. A reviewer's own snippets found negated groups, separators inside string literals and name words inside longer words; all are fixed and tested. Neither actionlint nor zizmor reports the condition.",
+      "outcome": "Ship SARJ355 at warning, without autofix, because the ${{ }} around the condition depends on the YAML style. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/workflow-job-timeout",
       "family": "text",
       "ruleId": "workflow-job-timeout",
