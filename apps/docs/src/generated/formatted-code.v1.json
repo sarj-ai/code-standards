@@ -20456,7 +20456,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-safe-parse-data": {
-      "sourceSha256": "76c4a0fd13f18d872d55fa7ee05be3982a03591ee7f0db8d562a0051b22856f9",
+      "sourceSha256": "6285ac199d0867330760a19f47680c678bbc1624ff0a07a7836c9d3ace84c7a5",
       "examples": [
         {
           "expectedCount": 1,
@@ -20497,6 +20497,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "src/read-balance.ts",
+              "source": "import { z } from \"zod\";\n\nconst AccountSchema = z.object({ balance: z.number() });\n\nexport function readBalance(value: unknown) {\n  const parsed = AccountSchema.safeParse(value);\n  return parsed.success ? parsed.data.balance : 0;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-balance.ts",
+          "id": "money-or-zero",
+          "outcome": "accept",
+          "scenarioId": "nested-field",
+          "title": "Money that failed to parse is not zero"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "src/read-note.ts",
               "source": "import { z } from \"zod\";\n\nconst NoteSchema = z.string().nullable();\n\nexport function readNote(value: unknown) {\n  const parsed = NoteSchema.safeParse(value);\n  return parsed.success ? parsed.data : \"unreadable\";\n}\n"
             }
@@ -20522,6 +20537,26 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Read `data`"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/show-changes.ts",
+              "source": "import { z } from \"zod\";\n\nconst ResultSchema = z.object({ meta: z.object({ changes: z.number() }) }).loose();\n\nexport function showChanges(value: unknown) {\n  const parsed = ResultSchema.safeParse(value);\n  return String(parsed.success ? parsed.data.meta.changes : 0);\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/show-changes.ts",
+              "source": "import { z } from \"zod\";\n\nconst ResultSchema = z.object({ meta: z.object({ changes: z.number() }) }).loose();\n\nexport function showChanges(value: unknown) {\n  const parsed = ResultSchema.safeParse(value);\n  return String(parsed.data?.meta.changes ?? 0);\n}\n"
+            }
+          ],
+          "focusPath": "src/show-changes.ts",
+          "id": "reads-nested-field-in-argument",
+          "outcome": "reject",
+          "scenarioId": "nested-field",
+          "title": "Read a nested field where the value is used"
         },
         {
           "expectedCount": 1,
