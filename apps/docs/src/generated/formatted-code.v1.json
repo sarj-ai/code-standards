@@ -10150,7 +10150,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-inherited-table-handler": {
-      "sourceSha256": "f22716c6bb0fc08310d44652117aa864223a2324c343179bd9f73f7bcda1454f",
+      "sourceSha256": "094c92c9989d189f528de19aed2d4481a7f7eddce7367808211434926a5f9132",
       "examples": [
         {
           "expectedCount": 1,

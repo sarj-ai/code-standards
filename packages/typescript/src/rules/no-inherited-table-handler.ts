@@ -5,7 +5,7 @@
  * of the program. Types then tell whether the key is an open string and the value a function.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
 import { contains, isFunction, outerExpression, parentOf, unconditionallyTerminates, unwrapChain, unwrapExpression } from "../utils/ast.js";
 import { type NativeTypes, nativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
@@ -108,7 +108,7 @@ function isOwnKey(key: Node, source: SourceCode): boolean {
 }
 
 /** The collection that a loop variable or the parameter of a callback takes its value from. */
-function collectionOf(key: ESTree.IdentifierReference, source: SourceCode): Node | null {
+function collectionOf(key: Identifier, source: SourceCode): Node | null {
   const definition = findVariable(source.getScope(key), key.name)?.defs[0]?.node;
   if (definition?.type === "VariableDeclarator") {
     const loop = parentOf(definition.parent);
