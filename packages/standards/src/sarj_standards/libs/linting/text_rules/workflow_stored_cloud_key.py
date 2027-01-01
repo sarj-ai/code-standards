@@ -57,9 +57,17 @@ _FEDERATED = (
 
 _ENV_RE: Final = re.compile(r"(?<![\w.-])env(?:\s*\.\s*([\w-]+)|\['([\w-]+)'\])", re.IGNORECASE)
 _INPUTS_RE: Final = re.compile(r"(?<![\w.-])inputs(?=\s*[.\[])", re.IGNORECASE)
+_EXPRESSION_RE: Final = re.compile(r"\$\{\{.*?\}\}", re.DOTALL)
+_OUTPUT_NAME_RE: Final = re.compile(
+    r"\boutputs\.[\w-]+|(?<![\w-])endpoint[-_]url=.*GITHUB_OUTPUT",
+    re.IGNORECASE,
+)
 _ENDPOINT_RE: Final = re.compile(
-    r"(?<![\w-])(?:--)?endpoint[-_]url(?!\w)"
-    r"|(?<![a-z0-9])(?:aws|b2|minio|r2|s3|spaces|sts)[-_]endpoint(?![a-z0-9])"
+    r"(?:(?<![\w-])(?:--)?endpoint[-_]url(?!\w)"
+    r"|--endpoint(?=[=\s]+[\"']?https?://)"
+    r"|(?<![a-z0-9])(?:aws|b2|minio|r2|s3|spaces|sts)[-_]endpoint(?![a-z0-9])(?:[-_]\w+)*+"
+    r"|(?<!\w)(?!\w*(?:API|APP|CLUSTER|DB|GRAPHQL|OTLP|RDS|SAGEMAKER)_)\w+_ENDPOINT(?:_URL)?(?==))"
+    r"(?![\"'=:\s]*https?://[^\s/\"']*\.amazonaws\.com(?:\.cn)?(?![\w.-]))"
     r"|\.r2\.cloudflarestorage\.com",
     re.IGNORECASE,
 )
@@ -115,7 +123,7 @@ class WorkflowStoredCloudKey(Rule):
         code=_CODE,
         default_level=DefaultLevel.WARNING,
         summary="Sign in to Google Cloud, AWS and Azure with GitHub's OIDC token, not with a stored key.",
-        rationale="A cloud key stored as a GitHub secret works from anywhere until someone replaces it. Whoever gets a copy can use it long after the workflow has finished. With OIDC the cloud gives each job credentials that expire on their own, and only to the repository and branch you name, so there is no key to leak or rotate.",
+        rationale="A cloud key stored as a GitHub secret works from anywhere until it expires or is revoked. Whoever gets a copy can use it long after the workflow has finished. With OIDC the cloud gives each job credentials that expire on their own, and only to the repository and branch you name, so there is no key to leak or rotate.",
         remediation="In the cloud, add GitHub as an identity provider and limit it to the repository and branch. Then give the job permissions: id-token: write and the action its identity inputs: workload_identity_provider and service_account for google-github-actions/auth, role-to-assume for aws-actions/configure-aws-credentials, or client-id, tenant-id and subscription-id for azure/login. Delete the old key in the cloud and in GitHub.",
         category=RuleCategory.SECURITY,
         languages=frozenset({Language.CONFIG}),
@@ -151,11 +159,12 @@ class WorkflowStoredCloudKey(Rule):
         },
         limitations=(
             "Checks only google-github-actions/auth, aws-actions/configure-aws-credentials and azure/login. Forks, other login actions, AWS_* variables in env, and key files that a script passes to gcloud, aws or az are not reported.",
-            "Reports a key that comes from secrets, from an env variable of the step, job or workflow that holds a secret, or from an input of a composite action. Step outputs and variables written to GITHUB_ENV pass, because they can hold temporary credentials.",
+            "Reports a key that comes from secrets, from an env variable of the step, job or workflow that holds a secret, or from an input of a composite action. Step outputs and variables written to GITHUB_ENV pass, because they can hold temporary credentials. An env variable that only repeats another env variable is not followed further.",
             "An AWS step that sets role-to-assume next to a stored key is still reported, because the action then uses the key, not OIDC, to assume the role. A step with aws-session-token passes, because its credentials are temporary.",
             "A Google step that also sets workload_identity_provider passes, and so does an Azure step that sets client-id, tenant-id or subscription-id, because azure/login then ignores creds.",
             "A composite action that signs in to the same cloud with an identity input in any step passes, because its callers choose between the identity and the key.",
-            "Skips AWS keys in a job that sets its own endpoint, such as --endpoint-url, AWS_ENDPOINT_URL, S3_ENDPOINT, sts-endpoint or a Cloudflare R2 address, or the region auto, because S3-compatible stores don't accept GitHub's OIDC token. An endpoint inside a script file is not seen. Skips Azure Stack for the same reason.",
+            "Skips AWS keys in a job that sets its own endpoint, such as --endpoint-url, AWS_ENDPOINT_URL, STORAGE_ENDPOINT, sts-endpoint or a Cloudflare R2 address, or the region auto, because many S3-compatible stores don't accept GitHub's OIDC token. Endpoints of AWS itself and names of outputs don't count. An endpoint that only appears in a script file, a plain endpoint input, a Terraform backend setting or a --host option is not recognized, so the key is reported.",
+            "Skips Azure Stack, whose documented login uses creds.",
         ),
     )
 
@@ -198,8 +207,8 @@ def _job_findings(path: Path, job: _Job) -> Iterator[Finding]:
                     path,
                     uses.start_mark.line + 1,
                     _CODE,
-                    f"{login.action} signs in with a stored key, which anyone who copies it can use until it is "
-                    f"revoked. Use GitHub's OIDC token: set permissions: id-token: write and {login.advice}.",
+                    f"{login.action} signs in with a stored key, which anyone who copies it can use until it "
+                    f"expires or is revoked. Use GitHub's OIDC token: set permissions: id-token: write and {login.advice}.",
                 )
 
 
@@ -233,16 +242,28 @@ def _env_value(name: str, envs: tuple[Node | None, ...]) -> str:
 def _lacks_oidc(step: MappingNode, job: _Job) -> bool:
     return (
         _input(step, "environment").lower() == "azurestack"
-        or _input(step, "aws-region").lower() == "auto"
+        or _region(step, job) == "auto"
         or (bool(_input(step, "aws-access-key-id")) and any(_sets_endpoint(node) for node in (job.node, *job.envs)))
     )
 
 
+def _region(step: MappingNode, job: _Job) -> str:
+    region = _input(step, "aws-region")
+    if (reference := _ENV_RE.search(region)) is not None:
+        region = _env_value(reference[1] or reference[2], (mapping_value(step, "env"), *job.envs))
+    return region.lower()
+
+
 def _sets_endpoint(root: Node | None) -> bool:
-    return any(_ENDPOINT_RE.search(text) for text in _scalars(root))
+    return any(_ENDPOINT_RE.search(_without_output_names(text)) for text in _settings(root))
 
 
-def _scalars(root: Node | None) -> Iterator[str]:
+def _without_output_names(text: str) -> str:
+    joined = _EXPRESSION_RE.sub(lambda expression: "".join(expression[0].split()), text)
+    return _OUTPUT_NAME_RE.sub("", joined)
+
+
+def _settings(root: Node | None) -> Iterator[str]:
     pending = [root]
     seen: set[int] = set()
     while pending:
@@ -254,7 +275,9 @@ def _scalars(root: Node | None) -> Iterator[str]:
             case ScalarNode():
                 yield scalar_text(node)
             case MappingNode():
-                pending.extend(part for item in mapping_items(node) for part in item)
+                items = [(scalar_text(key), value) for key, value in mapping_items(node)]
+                yield from (f"{name}={scalar_text(value)}" for name, value in items)
+                pending.extend(value for name, value in items if name != "outputs")
             case SequenceNode():
                 pending.extend(sequence_items(node))
             case _:

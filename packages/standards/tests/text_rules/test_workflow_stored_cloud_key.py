@@ -45,7 +45,7 @@ def test_documented_examples() -> None:
 
 def test_names_the_action_and_its_identity_inputs(rule: WorkflowStoredCloudKey) -> None:
     findings = rule.check(_WORKFLOW, _workflow(_step(_GOOGLE, _JSON), _step(_AWS, _ID, _KEY), _step(_AZURE, _CREDS)))
-    reason = "signs in with a stored key, which anyone who copies it can use until it is revoked."
+    reason = "signs in with a stored key, which anyone who copies it can use until it expires or is revoked."
     fix = "Use GitHub's OIDC token: set permissions: id-token: write and"
     assert [(finding.line, finding.code, finding.message) for finding in findings] == [
         (
@@ -133,10 +133,42 @@ def test_skips_stores_without_oidc(rule: WorkflowStoredCloudKey, subtests: pytes
         _workflow(login, env=f"HOST: '{account}'"),
         f"env: {{R2_ENDPOINT: store.example.com}}\n{_workflow(login)}",
         _workflow(_step(_AWS, _ID, _KEY, "aws-region: auto")),
+        _workflow(_step(_AWS, _ID, _KEY, "aws-region: ${{ env.REGION }}"), env="REGION: auto"),
+        _workflow(login, "      - run: s5cmd --endpoint https://store.example.com cp . s3://site\n"),
+        _workflow(login, "      - run: aws s3 sync . s3://site --endpoint='https://store.example.com'\n"),
+        _workflow(login, "      - run: aws configure set default.s3.endpoint_url https://store.example.com\n"),
+        _workflow(login, "      - run: aws s3 ls --endpoint-url https://s3.amazonaws.com.example.com\n"),
+        _workflow(login, "      - run: rclone sync dist store\n        env: {HOST: '${{ vars.S3_ENDPOINT }}'}\n"),
+        f"{_workflow(login)}    strategy: {{matrix: {{host: [site.r2.cloudflarestorage.com]}}}}\n",
+        _workflow(login, env="STORAGE_ENDPOINT: https://store.example.com"),
+        _workflow(login, env="BACKUP_ENDPOINT_URL: https://store.example.com"),
         _workflow(_step(_AWS, _ID, _KEY, "sts-endpoint: https://sts.example.com")),
     ):
         with subtests.test(source=source):
             assert _lines(rule, source) == []
+
+
+def test_endpoints_of_aws_and_output_names_do_not_hide_the_key(
+    rule: WorkflowStoredCloudKey, subtests: pytest.Subtests
+) -> None:
+    login = _step(_AWS, _ID, _KEY)
+    for source in (
+        _workflow(login, "      - run: aws s3 ls --endpoint-url https://s3.us-east-1.amazonaws.com\n"),
+        _workflow(login, "      - run: aws s3 ls --endpoint-url=https://s3.${{ env.REGION }}.amazonaws.com/site\n"),
+        _workflow(login, "      - run: aws s3 ls --endpoint https://s3.cn-north-1.amazonaws.com.cn\n"),
+        _workflow(login, env="AWS_ENDPOINT_URL: https://s3.us-east-1.amazonaws.com"),
+        _workflow(login, env="STORAGE_ENDPOINT_URL: https://s3.us-east-1.amazonaws.com"),
+        _workflow(login, env="SAGEMAKER_ENDPOINT_URL: https://model.example.com"),
+        _workflow(login, env="REACT_APP_IMAGES_ENDPOINT: https://images.example.com"),
+        _workflow(login, env="STORAGE_ENDPOINTS: https://store.example.com"),
+        _workflow(login, "      - run: aws sagemaker create-endpoint --endpoint name\n"),
+        _workflow(login, "      - run: curl $URL\n        env: {URL: '${{ steps.url.outputs.endpoint-url }}'}\n"),
+        _workflow(login, '      - run: echo "endpoint-url=$URL" >> $GITHUB_OUTPUT\n'),
+        f"{_workflow(login)}    outputs: {{endpoint_url: '${{{{ steps.url.outputs.value }}}}'}}\n",
+        _workflow(_step(_AWS, _ID, _KEY, "aws-region: ${{ env.REGION }}"), env="REGION: us-east-1"),
+    ):
+        with subtests.test(source=source):
+            assert _lines(rule, source) == [5]
 
 
 def test_endpoint_of_another_job_does_not_hide_the_key(rule: WorkflowStoredCloudKey) -> None:

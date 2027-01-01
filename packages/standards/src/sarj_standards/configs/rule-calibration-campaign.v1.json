@@ -5077,7 +5077,7 @@
       "family": "text",
       "ruleId": "workflow-stored-cloud-key",
       "state": "pending",
-      "evidence": "2,283 workflow and action files of the pinned public repositories give 13 findings in seven repositories. All were read and each signs in with a long-lived key. A GitHub code search for the three actions gave another 219 findings in 174 files. 160 of the 236 findings of a first version were read. Composite actions that also accept an identity were wrong; their 17 findings are gone. Three consumer repositories give none.",
+      "evidence": "2,283 workflow and action files of the pinned public repositories give 13 findings in seven repositories. All were read and each signs in with a long-lived key. A GitHub code search for the three actions gave another 222 findings in 177 files. 160 of the 236 findings of a first version were read. Composite actions that also accept an identity were wrong; their 17 findings are gone. Three AWS keys hidden by an AWS endpoint or an output name were added. Three consumer repositories give none.",
       "outcome": "Ship SARJ353 as a warning. A stored AWS key next to role-to-assume is reported, because the action then uses the key instead of OIDC. Session tokens, step outputs, jobs with their own S3 endpoint, Azure Stack and composite actions that also accept an identity pass. No autofix, because the cloud must trust the repository first."
     },
     {
