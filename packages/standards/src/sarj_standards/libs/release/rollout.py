@@ -49,12 +49,15 @@ from sarj_standards.libs.adoption import (
     transaction as adoption_transaction,
     typescript_migration,
     typescript_tooling,
+    upgrade as adoption_upgrade,
     uvtool as adoption_uvtool,
 )
 from sarj_standards.libs.adoption.configs import (
     BIOME_CONFIG_NAMES,
+    CONFIG_SPECS,
     LEGACY_ESLINT_CONFIG_NAMES,
     LEGACY_ESLINT_SUPPRESSIONS,
+    MOBILE_COMPANION_CONFIGS,
     OXFMT_ENTRYPOINT,
     OXLINT_ENTRYPOINT,
     OXLINT_PRESET,
@@ -75,6 +78,10 @@ from sarj_standards.libs.yaml_boundary import compose_yaml, mapping_items, parse
 __run_by__ = ".github/scripts/rollout-apply.sh"
 
 _FAILURE_PREVIEW_CHARS = 4_000
+_ADVISORY_DIAGNOSTIC = re.compile(
+    r"^(?:(?:[^\s:]+:\d+:\d+|[^\s:]+/[^\s:]+): (?:warning|info) \S+ .*\[[\w.-]+\]|::(?:warning|notice) .*)(?:\n|\Z)",
+    re.MULTILINE,
+)
 _PORCELAIN_PATH_OFFSET = 3
 _BINARY_PROBE_BYTES = 8_192
 
@@ -85,13 +92,17 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
 
 
+_BASELINE_PATH_WORD = "baseline"
+_EXCLUSION_PATH_WORD = "exclusion"
+_PROTECTED_PATH_WORDS = (_BASELINE_PATH_WORD, _EXCLUSION_PATH_WORD)
 _NO_DIRECTIVE_REWRITES: Mapping[str, oxlint_directives.SourcePostimage] = MappingProxyType({})
 
 DEFAULT_REGISTRY = Path(".sarj-standards-rollout.toml")
-DEFAULT_WORKFLOW_RUNNER = "ubuntu-latest"
+DEFAULT_WORKFLOW_RUNNER = "ubuntu-26.04"
 WORKFLOW_RUNNERS = frozenset(
     {
         DEFAULT_WORKFLOW_RUNNER,
+        "ubuntu-latest",
         "ubuntu-24.04",
         "blacksmith-2vcpu-ubuntu-2404",
         "blacksmith-4vcpu-ubuntu-2404",
@@ -1816,14 +1827,20 @@ def reject_unsafe_diff(
         source_is_unsafe = (
             rendered not in allowed_source_paths and rendered not in allowed_paths and path.suffix in SOURCE_SUFFIXES
         )
-        baseline_is_unsafe = "baseline" in lowered and rendered not in allowed_baseline_paths
+        baseline_is_unsafe = _BASELINE_PATH_WORD in lowered and rendered not in allowed_baseline_paths
         path_is_unsafe = (
             rendered not in allowed_paths
             and rendered not in allowed_baseline_paths
             and rendered not in allowed_workflow_paths
             and rendered not in allowed_source_paths
         )
-        if workflow_is_unsafe or source_is_unsafe or baseline_is_unsafe or path_is_unsafe or "exclusion" in lowered:
+        if (
+            workflow_is_unsafe
+            or source_is_unsafe
+            or baseline_is_unsafe
+            or path_is_unsafe
+            or _EXCLUSION_PATH_WORD in lowered
+        ):
             unsafe.append(rendered)
     if unsafe:
         msg = "update touched protected paths: " + ", ".join(unsafe)
@@ -2171,6 +2188,7 @@ def managed_rollout_paths(repo: Path, workflow_paths: frozenset[str]) -> frozens
             (repo / adopted.typescript_dest / name).relative_to(repo).as_posix()
             for name in TYPESCRIPT_ROOT_ROLLOUT_NAMES
         )
+        allowed.update(_adopted_preset_paths(repo, adopted))
         if adopted.hook_manager == "lefthook" and (lefthook := adoption_hooks.lefthook_config(repo)) is not None:
             allowed.add(lefthook.relative_to(repo).as_posix())
     for root in roots:
@@ -2178,6 +2196,23 @@ def managed_rollout_paths(repo: Path, workflow_paths: frozenset[str]) -> frozens
     allowed.update({path.as_posix() for path in MISE_CONFIG_PATHS})
     allowed.add("Makefile")
     return frozenset(allowed)
+
+
+def _adopted_preset_paths(repo: Path, adopted: adoption_manifest.Manifest) -> frozenset[str]:
+    root = repo.resolve()
+    destinations = adoption_upgrade.config_destinations(root, adopted)
+    targets = {
+        destinations[spec.destination_kind] / spec.destination_name
+        for name, spec in CONFIG_SPECS.items()
+        if name in adopted.configs
+    }
+    if not {
+        *adoption_manifest.SWIFT_CONFIGS,
+        *adoption_manifest.KOTLIN_CONFIGS,
+        *adoption_manifest.MOBILE_CONFIGS,
+    }.isdisjoint(adopted.configs):
+        targets.update(root / name for _source, name in MOBILE_COMPANION_CONFIGS.values())
+    return frozenset(target.relative_to(root).as_posix() for target in targets if target.is_relative_to(root))
 
 
 def declared_workflow_tools(repo: Path) -> tuple[str, ...]:
@@ -2377,11 +2412,17 @@ def process_failure_detail(error: subprocess.CalledProcessError) -> str:
 
 def _both_stream_tails(stdout: str, stderr: str) -> str:
     stdout, stderr = (stdout or "").strip(), (stderr or "").strip()
+    if len(stdout) + len(stderr) >= _FAILURE_PREVIEW_CHARS:
+        stdout, stderr = _without_advisories(stdout), _without_advisories(stderr)
     if not stdout or not stderr:
         return (stdout or stderr)[-_FAILURE_PREVIEW_CHARS:]
     room = _FAILURE_PREVIEW_CHARS - 1
     stdout_tail = stdout[-max(_FAILURE_PREVIEW_CHARS // 2, room - len(stderr)) :]
     return f"{stdout_tail}\n{stderr[-(room - len(stdout_tail)) :]}"
+
+
+def _without_advisories(output: str) -> str:
+    return _ADVISORY_DIAGNOSTIC.sub("", output).strip() or output
 
 
 def prepare_branch(
@@ -2665,6 +2706,15 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
                     )
                 else:
                     report("leaving Oxlint directives unchanged: canonical rewrites require POSIX privacy checks")
+                report("removing Python suppressions the new release makes stale")
+                retired_rewrites |= remove_stale_suppressions(
+                    repo,
+                    version,
+                    changed=changed_paths(repo, candidate_runner, deletions=deletions),
+                    managed_paths=allowed_paths | pin_scripts,
+                    retired_rewrites=retired_rewrites,
+                    report=report,
+                )
             assert_baseline_unchanged(baseline_path, expected_baseline)
             assert_baselines_unchanged(repository_baselines)
             report("diagnosing adoption")
@@ -4163,6 +4213,35 @@ def _expected_retirement_rewrites(
         return Success(retirement.expected_rewrites(repo, allowed_paths, target_version=version))
     except ValueError as exc:
         return Failure(str(exc))
+
+
+def remove_stale_suppressions(
+    repo: Path,
+    version: str,
+    *,
+    changed: Sequence[str],
+    managed_paths: frozenset[str],
+    retired_rewrites: Mapping[str, bytes],
+    report: Callable[[str], None],
+) -> dict[str, bytes]:
+    try:
+        unproven = {
+            path
+            for path in {*changed, *retired_rewrites}
+            if (expected := retired_rewrites.get(path)) is None or (repo / path).read_bytes() != expected
+        }
+        planned = retirement.stale_suppression_rewrites(repo, managed_paths | unproven, target_version=version)
+    except (OSError, SyntaxError, TypeError, ValueError) as exc:
+        report(f"leaving stale suppressions: {exc}")
+        return {}
+    rewrites = {
+        relative: contents
+        for relative, contents in planned.items()
+        if not relative.startswith(".github/") and not any(word in relative.lower() for word in _PROTECTED_PATH_WORDS)
+    }
+    for relative, contents in rewrites.items():
+        adoption_transaction.atomic_write_bytes(repo, repo / relative, contents)
+    return rewrites
 
 
 def _validate_rollout_retirements(repo: Path, retired_rewrites: Mapping[str, bytes]) -> Result[frozenset[str], str]:

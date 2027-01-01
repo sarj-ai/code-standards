@@ -21,6 +21,7 @@ _OUTPUT = re.compile(r"\$\{\{\s*steps\.([a-zA-Z_][a-zA-Z_0-9-]*)\.outputs\.([a-z
 _SLACK_ACTION = re.compile(r"slackapi/slack-github-action@[a-zA-Z0-9_./-]+")
 _MAX_SOURCE = 131_072
 _BUILDER_COMMAND_WORDS = 2
+_BASH_RUNNERS = frozenset({"ubuntu-latest", "ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"})
 _PR_EVENTS = frozenset({"pull_request", "pull_request_target"})
 _PR_TRIGGERS = _PR_EVENTS | {"workflow_call"}
 _TRIGGER_PROFILE = _PR_TRIGGERS | {"push", "workflow_dispatch"}
@@ -32,7 +33,7 @@ type _Markup = Literal["mrkdwn", "plain_text"]
 
 def _example(markup: _Markup) -> dict[str, str]:
     workflow = (
-        "name: Notify\non: pull_request\nconcurrency:\n  group: notify-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n"
+        "name: Notify\non: pull_request\nconcurrency:\n  group: notify-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  notify:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n"
         "      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n"
         "        run: bash scripts/slack_payload.sh\n"
         "      - uses: slackapi/slack-github-action@v4\n        with:\n"
@@ -73,7 +74,7 @@ def _program(path: Path, top: Mapping[str, Node], job: Mapping[str, Node], step:
     if "jq" in source:
         shell = _text(step.get("shell") or defaults.get("shell"))
         runner = _text(job.get("runs-on"))
-        if shell in {"bash", "sh"} or (not shell and runner in {"ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"}):
+        if shell in {"bash", "sh"} or (not shell and runner in _BASH_RUNNERS):
             return source
         return None
     argument = _builder_script_argument(source)

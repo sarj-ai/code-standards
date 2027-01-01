@@ -86,7 +86,7 @@ class _Claim(NamedTuple):
     generator: ast.GeneratorExp
     operator: ast.cmpop
     value: ast.expr
-    expected: ast.expr
+    expected: ast.expr | None
 
 
 class _Pos(NamedTuple):
@@ -139,15 +139,17 @@ class NoAssertAllOfPossiblyEmpty(Rule):
         limitations=(
             (
                 "Reports `assert all(value == expected for item in items)`, also with `is`, in a test function of "
-                "a `test_*.py` module when exactly one side reads the loop variable. Other conditions (`!=`, `in`, "
-                "`isinstance`, truthiness), several `for` clauses and `for` statements are not reported."
+                "a `test_*.py` module when exactly one side reads the loop variable. Also reports conditions that say "
+                "what each item is: `item.passed`, `item.path.exists()`, `item[0]` and `'ok' in item.text`. Conditions "
+                "that only rule something out (`!=`, `not`, `not in`) or give a bound, `isinstance`, several `for` "
+                "clauses and `for` statements are not reported."
             ),
             (
                 "Stays silent when the function shows that `items` has elements: an assertion that reads it or "
                 "a name computed from it, `items[0]` with a literal index, an unpacking, `min`, `max` or `next`, "
                 "an unconditional `items.append(...)` preceding the check (outside `if`/`match`/`try`/`with` blocks, "
                 "nested scopes, rebound/multi-target or shrunk targets, or loops that may run zero times or skip via "
-                "`break`/`continue`), a non-empty literal, a comprehension over one, sequence repetition by a positive "
+                "`break`/`continue`), a non-empty literal, a sum with one, a comprehension over one, the `model_fields` of a class, sequence repetition by a positive "
                 "integer literal (`items * n` or `n * items`, excluding booleans), an unshadowed `range(...)` with "
                 "literal or single-assigned integer bounds that yield at least one value (or an imported/unbound "
                 "UPPER_CASE count in `range(COUNT)` or `range(0, COUNT)`), an unshadowed `map(...)` or `.map(...)` on "
@@ -200,7 +202,8 @@ class NoAssertAllOfPossiblyEmpty(Rule):
             ),
             (
                 "The edit is a suggestion: the values may not be hashable, and a test that was empty all along fails "
-                "after it. It is withheld next to comments, for an expected value that is not a constant, name, "
+                "after it. It is withheld for a property or a call, which may answer with another true value than `True`, "
+                "next to comments, for an expected value that is not a constant, name, "
                 "attribute, `str(...)` or tuple of these, for `is` with anything but a constant or an UPPER_CASE member, for "
                 "values that are visibly lists, dictionaries or sets, and for conditional expressions, lambdas and "
                 "walruses. An identity check must also parse unchanged in the suggestion. The set comprehension "
@@ -472,8 +475,30 @@ def _claims(function: _Function) -> Iterator[_Claim]:
                     yield _Claim(function, node, generator, operator, left, right)
                 elif varies == (False, True):
                     yield _Claim(function, node, generator, operator, right, left)
+            case ast.Assert(
+                test=ast.Call(
+                    func=ast.Name(id="all"),
+                    args=[
+                        ast.GeneratorExp(
+                            elt=ast.Attribute() | ast.Call() | ast.Subscript() | ast.Compare(ops=[ast.In()]) as holds,
+                            generators=[clause],
+                        ) as generator
+                    ],
+                    keywords=[],
+                )
+            ) if not (_is_type_check(holds) or _names(clause.target).isdisjoint(_names(holds))):
+                expected = ast.Constant(value=True) if isinstance(holds, ast.Compare) else None
+                yield _Claim(function, node, generator, ast.Is(), holds, expected)
             case _:
                 pass
+
+
+def _is_type_check(expression: ast.expr) -> bool:
+    match expression:
+        case ast.Call(func=ast.Name(id="isinstance")):
+            return True
+        case _:
+            return False
 
 
 def _names(expression: ast.expr) -> frozenset[str]:
@@ -586,6 +611,8 @@ class _Evidence:
         match items:
             case ast.Name():
                 return self._name_has_elements(items, seen, check=check)
+            case ast.Attribute(value=ast.Name(id=owner), attr="model_fields"):
+                return _is_constant_or_class(owner)
             case ast.Attribute(attr=name):
                 return _is_constant_or_class(name)
             case ast.Constant(value=str(text)):
@@ -608,6 +635,8 @@ class _Evidence:
                 ):
                     return self._has_telling_read_after(value, last_prior, check)
                 return ast.dump(value) in self._read
+            case ast.BinOp(left=left, op=ast.Add(), right=right):
+                return any(self._has_elements(side, seen, check=check) for side in (left, right))
             case ast.BinOp(left=left, op=ast.Mult(), right=right):
                 return self._repeated_has_elements(left, right, seen, check=check)
             case ast.Await(value=value):
@@ -1538,6 +1567,8 @@ def _runs_for_many_inputs(definition: _Function | ast.ClassDef) -> bool:
 
 def _replacement(claim: _Claim, source: str) -> str | None:
     [clause] = claim.generator.generators
+    if claim.expected is None:
+        return None
     parts = [claim.value, clause.target, clause.iter, *clause.ifs, claim.expected]
     if (
         clause.is_async

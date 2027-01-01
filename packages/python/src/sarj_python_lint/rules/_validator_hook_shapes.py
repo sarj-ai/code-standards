@@ -36,7 +36,7 @@ def helpers(function: Hook, context: PythonFileContext) -> list[Hook]:
             case ast.Call(func=ast.Name(id=name)) if name in module:
                 found.append(module[name])
             case ast.Call(func=ast.Name() as func):
-                found.extend(_project_functions(func, context))
+                found.extend(imported_functions(func, context))
             case ast.Call(func=ast.Attribute(value=ast.Name(id="self" | "cls"), attr=name)) if name in methods:
                 found.append(methods[name])
             case _:
@@ -48,7 +48,7 @@ def _functions(body: Sequence[ast.stmt]) -> dict[str, Hook]:
     return {node.name: node for node in body if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)}
 
 
-def _project_functions(func: ast.Name, context: PythonFileContext) -> tuple[Hook, ...]:
+def imported_functions(func: ast.Name, context: PythonFileContext) -> tuple[Hook, ...]:
     project = context.session.project
     unit = project.unit(context.path) if project is not None else None
     if (

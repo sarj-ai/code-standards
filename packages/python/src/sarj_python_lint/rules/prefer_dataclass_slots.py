@@ -21,12 +21,12 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import module_rebindings, scope_bound_names
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._ast_names import assigned_values, assignment_names, terminal_name
+from sarj_python_lint.rules._ast_names import assigned_values, assignment_names, expression_root, terminal_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Container, Sequence
+    from collections.abc import Container, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -139,9 +139,12 @@ class PreferDataclassSlots(ProjectRule):
                 "or comment-free multi-line decorators in modules without reflective attribute access "
                 "(`__dict__`, `__orig_class__`, `vars`, `setattr`, `delattr`) or `weakref`. A class is left for review "
                 "when slots could change it: its own `__init__` or `init=False`, a method named like a field, an unknown method "
-                "decorator, a default that may be a descriptor, a field read on the class itself, or a public class with a "
-                "field default, which another file may read as `Name.field`. Only direct forms are "
-                "recognized: check the diff when a class reaches these through an alias or an assignment."
+                "decorator, a default that may be a descriptor, a field read on the class itself, a class with a "
+                "field default that is assigned, returned, stored in a collection or passed to a call, a public class with a field "
+                "default, which another file may read as `Name.field`, or a function that stores an attribute the class "
+                "doesn't declare on a parameter of this class, or on another variable when it has an untyped parameter, "
+                "is defined in the class, or reaches the class through a name, a module variable, a field or a function "
+                "of the file. Other undeclared attributes, such as those stored by another file, are not seen."
             ),
             (
                 "On Python 3.10, calling a frozen slotted generic through a subscript (`Box[int](1)`) raises "
@@ -261,15 +264,25 @@ def _slots_keep_behaviour(node: ast.ClassDef, context: PythonFileContext, origin
         and statement.target.id in slots
     }
     methods = [item for item in node.body if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)]
+    has_defaults = any(_sets_class_attribute(value, node, origins) for value in fields.values())
     return (
         not any(method.name in fields or method.name == "__init__" for method in methods)
         and all(_is_inert_decorator(item, method, origins) for method in methods for item in method.decorator_list)
         and all(_is_plain_default(value, node, tree, origins) for value in fields.values())
-        and (
-            node.name.startswith("_")
-            or not any(_sets_class_attribute(value, node, origins) for value in fields.values())
-        )
+        and (node.name.startswith("_") or not has_defaults)
         and not any(_reads_class_state(child, node.name, fields) for child in walk_ast(tree))
+        and not _is_used_beyond_slots(node, slots, context, has_defaults=has_defaults)
+    )
+
+
+def _is_used_beyond_slots(
+    node: ast.ClassDef, slots: AbstractSet[str], context: PythonFileContext, *, has_defaults: bool
+) -> bool:
+    writable = slots | _property_setter_names(node)
+    return any(
+        _adds_instance_attribute(child, node, writable, context)
+        or (has_defaults and _hands_out_class(child, node.name, context))
+        for child in context.nodes(ast.Attribute, ast.Name)
     )
 
 
@@ -337,6 +350,125 @@ def _reads_class_state(node: ast.AST, class_name: str, fields: Container[str]) -
             return attr in fields
         case ast.Call(func=target):
             return terminal_name(target) == "update_wrapper"
+        case _:
+            return False
+
+
+def _adds_instance_attribute(
+    node: ast.AST, owner: ast.ClassDef, writable: Container[str], context: PythonFileContext
+) -> bool:
+    match node:
+        case ast.Attribute(value=ast.Name(id="self")) if _is_in_class(node, context):
+            return False
+        case ast.Attribute(value=receiver, attr=attr, ctx=ast.Store() | ast.Del()) if attr not in writable:
+            return _may_hold_instance(receiver, owner, context)
+        case _:
+            return False
+
+
+def _is_in_class(node: ast.AST, context: PythonFileContext) -> bool:
+    owner = context.parents.get(node)
+    while owner is not None and not isinstance(owner, ast.ClassDef):
+        owner = context.parents.get(owner)
+    return owner is not None
+
+
+def _may_hold_instance(receiver: ast.expr, owner: ast.ClassDef, context: PythonFileContext) -> bool:
+    function = context.parents.get(receiver)
+    while function is not None and not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+        function = context.parents.get(function)
+    holders = _holders(owner, context)
+    if function is None:
+        return _module_variable_reaches(expression_root(receiver) or "", holders, context)
+    parameters = {node.arg: node.annotation for node in walk_ast(function.args) if isinstance(node, ast.arg)}
+    if isinstance(receiver, ast.Name) and receiver.id in parameters:
+        annotation = parameters[receiver.id]
+        return annotation is None or _names_any(annotation, {owner.name, "object", "Any"})
+    return (
+        any(annotation is None and name not in {"cls", "self"} for name, annotation in parameters.items())
+        or _reaches(function, holders, context)
+        or any(node is function for node in walk_ast(owner))
+    )
+
+
+def _holders(owner: ast.ClassDef, context: PythonFileContext) -> frozenset[str]:
+    fields = (
+        (item.name, field.annotation)
+        for item in context.nodes(ast.ClassDef)
+        for field in item.body
+        if isinstance(field, ast.AnnAssign)
+    )
+    return frozenset({owner.name, *(name for name, annotation in fields if _names_any(annotation, {owner.name}))})
+
+
+def _module_variable_reaches(name: str, holders: AbstractSet[str], context: PythonFileContext) -> bool:
+    bound = context.binding_inventory.bindings.get(context.tree, {}).get(name, ())
+    statements = [context.parents.get(node) for node in bound if not isinstance(node, ast.alias)]
+    return not bound or any(statement is None or _reaches(statement, holders, context) for statement in statements)
+
+
+def _reaches(tree: ast.AST, holders: AbstractSet[str], context: PythonFileContext) -> bool:
+    called = {
+        name for node in walk_ast(tree) if isinstance(node, ast.Call) and (name := terminal_name(node.func)) is not None
+    }
+    module = context.binding_inventory.bindings.get(context.tree, {})
+    loaded = {node.id for node in walk_ast(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
+    globals_read = (
+        statement
+        for name in loaded
+        for node in module.get(name, ())
+        if isinstance(node, ast.Name) and (statement := context.parents.get(node)) is not None
+    )
+    return (
+        _names_any(tree, holders)
+        or any(_names_any(statement, holders) for statement in globals_read)
+        or any(
+            _names_any(node, holders)
+            for node in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+            if node.name in called
+        )
+    )
+
+
+def _names_any(tree: ast.AST, names: AbstractSet[str]) -> bool:
+    for node in walk_ast(tree):
+        match node:
+            case ast.Name(id=name) if name in names:
+                return True
+            case ast.Constant(value=str() as text) if any(name in text for name in names):
+                return True
+            case _:
+                pass
+    return False
+
+
+def _hands_out_class(node: ast.AST, class_name: str, context: PythonFileContext) -> bool:
+    if not isinstance(node, ast.Name) or node.id != class_name or not isinstance(node.ctx, ast.Load):
+        return False
+    parent = context.parents.get(node)
+    while isinstance(parent, ast.Tuple | ast.List | ast.Set | ast.Dict | ast.IfExp | ast.BoolOp | ast.Starred):
+        parent = context.parents.get(parent)
+    match parent:
+        case ast.AnnAssign(value=value):
+            return value is not None and any(child is node for child in walk_ast(value))
+        case ast.Call(func=function, args=arguments):
+            return terminal_name(function) not in {"cast", "isinstance", "issubclass"} and any(
+                child is node for argument in arguments for child in walk_ast(argument)
+            )
+        case ast.keyword(arg=name):
+            return name != "default_factory"
+        case ast.arguments() | (
+            ast.Assign()
+            | ast.AugAssign()
+            | ast.Lambda()
+            | ast.NamedExpr()
+            | ast.Return()
+            | ast.Yield()
+            | ast.For()
+            | ast.comprehension()
+            | ast.DictComp()
+        ):
+            return True
         case _:
             return False
 

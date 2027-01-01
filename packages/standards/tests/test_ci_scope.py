@@ -459,7 +459,7 @@ def test_required_matrix_checks_keep_their_names_when_unaffected() -> None:
     assert typescript.condition == "always()"
     for step in typescript.steps[2:]:
         assert "needs.changes.outputs.typescript != 'false'" in step.condition
-    assert workflow("ci.yml").jobs["portability-smoke"].name == "standards portability (ubuntu-latest)"
+    assert workflow("ci.yml").jobs["portability-smoke"].name == "standards portability (ubuntu-26.04)"
     assert workflow("ci.yml").jobs["npm-audit"].name == "npm-audit (apps/docs)"
 
 
@@ -1335,4 +1335,6 @@ def test_native_tool_setup_passes_github_token_and_complete_guards_reviewed_ci()
         )
         for job_name in ("static-analysis", "adoption-smoke")
     )
-    assert all("needs.changes.outputs.rule-local != 'true'" in step.condition for step in ci.jobs["complete"].steps[2:])
+    assert {
+        "needs.changes.outputs.rule-local != 'true'" in step.condition for step in ci.jobs["complete"].steps[2:]
+    } == {True}

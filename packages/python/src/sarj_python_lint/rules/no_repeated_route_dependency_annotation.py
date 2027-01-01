@@ -35,9 +35,14 @@ if TYPE_CHECKING:
 
 
 _FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
-_TOKENS: Final = ("fastapi", "Annotated", "Depends")
+_TOKENS: Final = ("fastapi", "Annotated")
+_MARKER_TOKENS: Final = ("Depends", "Security")
 _ANNOTATED: Final = frozenset(f"{source}.Annotated" for source in TYPING_SOURCES)
-_DEPENDS: Final = frozenset({"fastapi.Depends", "fastapi.param_functions.Depends", "fastapi.params.Depends"})
+_DEPENDENCIES: Final = frozenset(
+    f"{module}.{marker}"
+    for module in ("fastapi", "fastapi.param_functions", "fastapi.params")
+    for marker in _MARKER_TOKENS
+)
 _MARKERS: Final = frozenset({"Body", "Cookie", "Depends", "File", "Form", "Header", "Path", "Query", "Security"})
 _MIN_HANDLERS: Final = 3
 _MESSAGE: Final = "This dependency annotation repeats across routes. Define and import one shared annotation."
@@ -81,6 +86,7 @@ class _Provider(NamedTuple):
 
 
 class _Contract(NamedTuple):
+    marker: str
     value_type: str
     provider: _Provider
 
@@ -120,14 +126,14 @@ class NoRepeatedRouteDependencyAnnotation(ProjectRule):
         default_level=Severity.WARNING,
         summary="Give an identical FastAPI dependency annotation used by several routes one shared definition.",
         rationale="Copies can drift independently. Changing whether a dependency uses the request cache, for example, can cause one route to call the provider twice while the others reuse its result.",
-        remediation="Define a named Annotated contract beside the provider, or in an API module the routes can import, and use it in the matching parameters. Keep the provider and metadata the same.",
+        remediation="Define a named Annotated contract beside the provider, or in an API module the routes can use, import it by name and use it in the matching parameters. Keep the provider and metadata the same.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Compares three or more distinct handlers within a Python distribution. Recognizes FastAPI decorators on directly constructed routers and direct add_api_route registrations of methods on the same instance.",
             "Requires static paths and router constructor prefixes with every placeholder declared as a direct handler parameter. Moving an annotation that supplies a path parameter itself can hide the parameter from source-based checks.",
             "Compares a called provider factory only when it is undecorated and its body only defines and returns one function without nonlocal variables or calls in its defaults, and with only FastAPI markers called in its annotations. Routes that share another factory result could start to share its state.",
-            "Only compares inline annotations with one Depends call whose sole positional argument is a module-level function defined in the source tree, or a call to one whose arguments are constants, module-level names, or attributes of a class defined in the source tree, such as an enum member. The annotated type must also be defined in the source tree. Named aliases, parameter defaults, other metadata and dependency options are left alone.",
+            "Only compares inline annotations with one Depends or Security call whose sole positional argument is a module-level function defined in the source tree, or a call to one whose arguments are constants, module-level names, or attributes of a class defined in the source tree, such as an enum member. The annotated type must also be defined in the source tree. Named aliases, parameter defaults, other metadata and dependency options, such as security scopes, are left alone. Depends and Security annotations are compared separately.",
         ),
         examples={
             "repeated-annotation": RuleExample(
@@ -201,6 +207,7 @@ def _candidate_unit(project: ProjectIndexSet, unit: SourceUnit) -> bool:
         and not is_test_path(unit.path)
         and not is_test_support_path(unit.path)
         and project.unit_may_contain_all(unit, _TOKENS)
+        and project.unit_may_contain_any(unit, _MARKER_TOKENS)
         and not project.is_generated_unit(unit)
     )
 
@@ -362,14 +369,16 @@ class _RouteAnnotations:
         marker = self.fastapi.marker(parts.metadata[0])
         if (
             marker is None
-            or self._imported_name(marker.call.func, scope) not in _DEPENDS
+            or (dependency := self._imported_name(marker.call.func, scope)) not in _DEPENDENCIES
             or marker.call.keywords
             or len(marker.call.args) != 1
         ):
             return None
         value_type = self._qualified_name(parts.value, scope)
         provider = self._provider(marker.call.args[0], scope)
-        return _Contract(value_type, provider) if value_type is not None and provider is not None else None
+        if dependency is None or value_type is None or provider is None:
+            return None
+        return _Contract(dependency.rpartition(".")[2], value_type, provider)
 
     def _provider(self, expression: ast.expr, scope: ast.AST | None) -> _Provider | None:
         if not isinstance(expression, ast.Call):

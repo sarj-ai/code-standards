@@ -29,6 +29,9 @@ _SERVICE_ACCOUNT_DOMAIN = ".iam.gserviceaccount.com"
 _CONSTRUCTED_EMAIL = re.compile(r"@[^\s\"@;,]*(?:(?<!\$)\$\{|(?<!%)%(?:\[\d+\])?[sv])[^@]*?\.iam\.gserviceaccount\.com")
 _URL = re.compile(r"https?://")
 _GENERATED_SERVICE_URL = re.compile(r"https?://[^/]+\.(?:run\.app|cloudfunctions\.net)(?:[:/?]|$)", re.IGNORECASE)
+_GOOGLE_API_URL = re.compile(
+    r"https://(?:[a-z0-9-]+\.)*googleapis\.com(?:/(?!.*\b(?:namespaces|projects|workforcePools)/)|$)", re.IGNORECASE
+)
 _OPENERS = frozenset({"{", "[", "("})
 _CLOSERS = frozenset({"}", "]", ")"})
 _ENDPOINT_ATTRIBUTES = frozenset({"endpoint", "push_endpoint", "uri", "url"})
@@ -77,7 +80,11 @@ class NoLiteralIdentityInAllowlist(Rule):
                 "`run.app` and `cloudfunctions.net` URLs are still reported."
             ),
             (
-                "An audience of an external service, such as a third-party API, is reported although no resource owns it; "
+                "A Google API's own URL, such as https://oauth2.googleapis.com/token, is not reported, since Google owns it. "
+                "One with a projects/, namespaces/ or workforcePools/ path, such as a workload identity provider, still is."
+            ),
+            (
+                "An audience of another external service, such as a third-party API, is reported although no resource owns it; "
                 "suppress that line with a reason."
             ),
             "Values reached through locals, module outputs or functions are not followed, and `.tfvars` files are not read.",
@@ -210,6 +217,7 @@ def _flagged(parts: tuple[str, ...], key: str, line: int, col: int) -> Iterator[
             and "${" not in part
             and (value := literal_string(part)) is not None
             and _URL.match(value)
+            and not _GOOGLE_API_URL.match(value)
         ):
             yield _Entry(line, col, key, value)
 

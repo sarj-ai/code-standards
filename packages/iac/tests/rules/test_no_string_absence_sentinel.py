@@ -79,6 +79,25 @@ def test_accepts_only_a_launch_template_version_that_ends_coalesce(tmp_path: Pat
             assert len(analyze([NoStringAbsenceSentinel.id], [path])) == expected
 
 
+@pytest.mark.parametrize(
+    ("assignment", "expected"),
+    [
+        ('version = try(secret.value.versions[0], "latest")', 0),
+        ('version = try(google_secret_manager_secret_version.a[0].version, "latest")', 0),
+        ('version = try(data.external.chart[0].result.version, "latest")', 1),
+        ('version = try(try(secret.value.versions[0], ""), "latest")', 1),
+        ('version = try(secret.value.versions[0], "")', 1),
+        ('version = [try(secret.value.versions[0], "latest")]', 1),
+        ('version = try(x.y[0].a, "none") == try(x.y[0].a, "latest")', 1),
+        ('release = try(secret.value.versions[0], "latest")', 1),
+    ],
+)
+def test_accepts_latest_as_the_version_of_a_secret(tmp_path: Path, assignment: str, expected: int) -> None:
+    (tmp_path / "main.tf").write_text(f"locals {{\n  {assignment}\n}}\n")
+
+    assert len(analyze([NoStringAbsenceSentinel.id], [tmp_path / "main.tf"])) == expected
+
+
 def test_names_the_counted_reference_behind_a_string_fallback(tmp_path: Path, subtests: pytest.Subtests) -> None:
     path = tmp_path / "main.tf"
     for argument, reference in (

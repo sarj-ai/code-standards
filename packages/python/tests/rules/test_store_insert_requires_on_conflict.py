@@ -306,3 +306,10 @@ def test_replay_named_callable_keeps_policy_requirement_for_header_variants(quer
     source = f"def ensure_account(connection):\n    connection.execute({query!r}, (1,))\n"
     assert _count(source, "app/account_store.py") == 1
     assert _check(source.replace(" VALUES (%s)", " VALUES (%s) ON CONFLICT DO NOTHING"), "app/account_store.py") == []
+
+
+def test_template_handed_to_a_query_helper_keeps_the_policy_requirement() -> None:
+    source = "async def enqueue_task(self, key):\n    return await fetch_one(self.pool, Row, t'INSERT INTO task (key) VALUES ({key}){policy:q}')\n"
+    assert _count(source.replace("{policy:q}", "")) == 1
+    assert _count(source.replace("{policy:q}", " ON CONFLICT DO NOTHING")) == 0
+    assert _count(source.replace("{policy:q}", "").replace("t'", "query=t'")) == 1

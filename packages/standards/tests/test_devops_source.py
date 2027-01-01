@@ -109,7 +109,21 @@ def test_actionlint_preserves_declared_runners_without_importing_ignores(tmp_pat
         runner=FakeProcessExecutor(runner),
     )
     assert reports[0].completion is Completion.COMPLETE
-    assert configurations == [{"self-hosted-runner": {"labels": ["blacksmith-2vcpu-ubuntu-2404"]}}]
+    assert configurations == [
+        {"self-hosted-runner": {"labels": ["blacksmith-2vcpu-ubuntu-2404", "ubuntu-26.04", "ubuntu-26.04-arm"]}}
+    ]
+
+
+@pytest.mark.parametrize(("runner", "findings"), [("ubuntu-26.04", 0), ("ubuntu-26.04-arm", 0), ("ubuntu-26.05", 1)])
+def test_actionlint_accepts_the_ubuntu_images_github_hosts(tmp_path: Path, runner: str, findings: int) -> None:
+    _file(
+        tmp_path,
+        ".github/workflows/test.yml",
+        f"on: push\njobs:\n  test:\n    runs-on: {runner}\n    steps:\n      - run: 'true'\n",
+    )
+    [report] = analyze_sources(root=tmp_path, paths=(".github/workflows/test.yml",), selected=frozenset({"actionlint"}))
+    assert report.completion is Completion.COMPLETE
+    assert len(report.diagnostics) == findings
 
 
 @pytest.mark.parametrize(("key", "findings"), [("queue", 0), ("queues", 1)])

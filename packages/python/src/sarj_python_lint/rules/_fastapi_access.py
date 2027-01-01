@@ -110,6 +110,18 @@ class _Function:
     node: ast.FunctionDef | ast.AsyncFunctionDef
 
 
+@dataclass(frozen=True, slots=True)
+class _Class:
+    context: PythonFileContext
+    node: ast.ClassDef
+
+
+@dataclass(frozen=True, slots=True)
+class _AttributeAssignment:
+    target: ast.Attribute
+    value: ast.expr
+
+
 @dataclass(frozen=True)
 class _ImportTarget:
     context: PythonFileContext
@@ -189,15 +201,14 @@ class FastapiAccessGraph:
             return None
         match expression:
             case ast.Call(func=function):
-                factory = self.callee(context, function)
-                if factory is None or (key := (factory.context.path, f"returns:{factory.node.lineno}")) in seen:
-                    return None
-                returned = {
-                    self._receiver(factory.context, node.value, seen | {key})
-                    for node in _own_nodes(factory.node)
-                    if isinstance(node, ast.Return) and node.value is not None
-                }
-                return returned.pop() if len(returned) == 1 else None
+                factory = own_method(context, function) or self.callee(context, function, at=at)
+                return None if factory is None else self._returned_receiver(factory, seen)
+            case ast.Attribute(value=owner, attr=name) if (found := self._owner_class(context, owner)) is not None:
+                return self._attribute_receiver(found, name, seen)
+            case ast.Name(id=name):
+                value = _assigned_value(context, name, expression if at is None else at)
+                if value is not None and (key := (context.path, f"{value.lineno}:{name}")) not in seen:
+                    return self._receiver(context, value, seen | {key})
             case _:
                 pass
         target = self._import_target(context, expression, expression if at is None else at, annotation=False)
@@ -205,19 +216,54 @@ class FastapiAccessGraph:
             return None
         return self._receiver(target.context, target.name, seen | {key}, at=target.at)
 
-    def callee(self, context: PythonFileContext, function: ast.expr) -> _Function | None:
-        found = self.definition(context, function, function, annotation=False)
+    def _returned_receiver(self, factory: _Function, seen: frozenset[tuple[Path, str]]) -> tuple[Path, str] | None:
+        if (key := (factory.context.path, f"returns:{factory.node.lineno}")) in seen:
+            return None
+        returned = {
+            self._receiver(factory.context, node.value, seen | {key})
+            for node in _own_nodes(factory.node)
+            if isinstance(node, ast.Return) and node.value is not None
+        }
+        return returned.pop() if len(returned) == 1 else None
+
+    def _attribute_receiver(
+        self, owner: _Class, name: str, seen: frozenset[tuple[Path, str]]
+    ) -> tuple[Path, str] | None:
+        assignment = _attribute_assignment(owner.node, name)
+        if assignment is None or (key := (owner.context.path, f"{owner.node.lineno}:self.{name}")) in seen:
+            return None
+        if (identity := owner.context.fastapi.receiver_identity(assignment.target)) is not None:
+            return owner.context.path.resolve(), identity
+        return self._receiver(owner.context, assignment.value, seen | {key})
+
+    def callee(self, context: PythonFileContext, function: ast.expr, *, at: ast.AST | None = None) -> _Function | None:
+        found = self.definition(context, function, function if at is None else at, annotation=False)
         if found is not None and isinstance(found.binding, _FUNCTIONS):
             return _Function(found.context, found.binding)
         match function:
-            case ast.Attribute(value=ast.Call(func=owner) | owner, attr=name):
-                found = self.definition(context, owner, owner, annotation=False)
+            case ast.Attribute(value=value, attr=name):
+                owner = self._owner_class(context, value)
             case _:
                 return None
-        if found is None or not isinstance(found.binding, ast.ClassDef):
-            return None
-        method = next((item for item in found.binding.body if isinstance(item, _FUNCTIONS) and item.name == name), None)
-        return None if method is None else _Function(found.context, method)
+        return None if owner is None else _method(owner.context, owner.node, name)
+
+    def _owner_class(self, context: PythonFileContext, expression: ast.expr) -> _Class | None:
+        constructor = expression.func if isinstance(expression, ast.Call) else expression
+        found = self.definition(context, constructor, constructor, annotation=False)
+        match found:
+            case _Definition(context=owner, binding=ast.Name(id=name) as binding) if constructor is expression:
+                match _assigned_value(owner, name, binding):
+                    case ast.Call(func=constructed):
+                        found = self.definition(owner, constructed, constructed, annotation=False)
+                    case _:
+                        return None
+            case _:
+                pass
+        match found:
+            case _Definition(context=owner, binding=ast.ClassDef() as node):
+                return _Class(owner, node)
+            case _:
+                return None
 
     def endpoint(self, context: PythonFileContext, registration: ast.Call) -> _Function | None:
         match registration:
@@ -274,7 +320,9 @@ class FastapiAccessGraph:
             return None
         unit = self.project.unit(context.path)
         symbol = _local_import(context, expression, binding) or (
-            None if unit is None else self.project.resolve(unit, expression) or self._submodule(unit, expression)
+            None
+            if unit is None
+            else self.project.resolve(unit, expression) or self._submodule(context, unit, expression)
         )
         target = (
             None if symbol is None else self.project.source_unit(symbol.module) or self._nearby_unit(context, symbol)
@@ -303,13 +351,16 @@ class FastapiAccessGraph:
                     return unit
         return None
 
-    def _submodule(self, unit: SourceUnit, expression: ast.expr) -> SymbolRef | None:
-        if self.project is None or not isinstance(expression, ast.Attribute):
+    def _submodule(self, context: PythonFileContext, unit: SourceUnit, expression: ast.expr) -> SymbolRef | None:
+        if (
+            self.project is None
+            or not isinstance(expression, ast.Attribute)
+            or (package := self.project.resolve(unit, expression.value)) is None
+        ):
             return None
-        package = self.project.resolve(unit, expression.value)
-        if package is None or self.project.source_unit(module := f"{package.module}.{package.name}") is None:
-            return None
-        return SymbolRef(module, expression.attr)
+        submodule = SymbolRef(f"{package.module}.{package.name}", expression.attr)
+        known = self.project.source_unit(submodule.module) or self._nearby_unit(context, submodule)
+        return None if known is None else submodule
 
     def _read_gates(self, context: PythonFileContext) -> None:
         resolver = self.resolver(context)
@@ -346,16 +397,24 @@ class FastapiAccessGraph:
                 continue
             parent = self._receiver(context, call.func.value)
             argument = call.args[0] if call.args else _keyword(call, "router")
-            child = None if argument is None else self._receiver(context, argument)
             dependency = _keyword(call, "dependencies")
             declared = dependency is not None and self.resolver(context).declares(dependency)
-            if child is not None:
-                self.included.add(child)
-            if child is None or (parent is None and not declared):
-                continue
-            self.mounts.setdefault(child, []).append(
-                _Mount(parent, declared, any(keyword.arg is None for keyword in call.keywords))
+            undecided = any(keyword.arg is None for keyword in call.keywords) or (
+                dependency is not None and _varies_per_call(context, dependency)
             )
+            for child in () if argument is None else self._included_receivers(context, argument):
+                self.included.add(child)
+                if parent is not None or declared or undecided:
+                    self.mounts.setdefault(child, []).append(_Mount(parent, declared, undecided))
+
+    def _included_receivers(self, context: PythonFileContext, argument: ast.expr) -> Iterator[tuple[Path, str]]:
+        items = _loop_items(context, argument)
+        receivers = (
+            (self._receiver(context, argument),)
+            if items is None
+            else (self._receiver(context, _with_root(argument, item), at=item) for item in items)
+        )
+        yield from (receiver for receiver in receivers if receiver is not None)
 
     def mutations(self, context: PythonFileContext) -> frozenset[ast.AST]:
         key = context.path.resolve()
@@ -480,10 +539,97 @@ def own_method(context: PythonFileContext, expression: ast.expr) -> _Function | 
             return None
     while owner is not None and not isinstance(owner, ast.ClassDef):
         owner = context.parents.get(owner)
-    if owner is None:
-        return None
+    return None if owner is None else _method(context, owner, name)
+
+
+def _method(context: PythonFileContext, owner: ast.ClassDef, name: str) -> _Function | None:
     method = next((item for item in owner.body if isinstance(item, _FUNCTIONS) and item.name == name), None)
     return None if method is None else _Function(context, method)
+
+
+def _assigned_value(context: PythonFileContext, name: str, at: ast.AST) -> ast.expr | None:
+    binding = context.static_resource_provenance.runtime_binding(name, at)
+    match None if binding is None else context.parents.get(binding):
+        case (
+            ast.Assign(targets=[ast.Name()], value=value) | ast.AnnAssign(target=ast.Name(), value=ast.expr() as value)
+        ):
+            return value
+        case _:
+            return None
+
+
+def _loop_items(context: PythonFileContext, argument: ast.expr) -> list[ast.expr] | None:
+    root = _root(argument)
+    if not isinstance(root, ast.Name) or (loop := _enclosing_loop(context, argument, root.id)) is None:
+        return None
+    name, values = root.id, loop.iter
+    if isinstance(values, ast.Name):
+        values = _assigned_value(context, values.id, values)
+    match loop.target, values:
+        case ast.Name(), ast.Tuple(elts=items) | ast.List(elts=items) if not _rebinds(loop, name):
+            return items
+        case _:
+            return []
+
+
+def _enclosing_loop(context: PythonFileContext, node: ast.AST, name: str) -> ast.For | None:
+    inner, outer = node, context.parents.get(node)
+    while outer is not None and not isinstance(outer, (*_FUNCTIONS, ast.ClassDef, ast.Lambda)):
+        if isinstance(outer, ast.For) and inner in outer.body and _stores(outer.target, name):
+            return outer
+        inner, outer = outer, context.parents.get(outer)
+    return None
+
+
+def _rebinds(loop: ast.For, name: str) -> bool:
+    return any(_stores(statement, name) for statement in loop.body)
+
+
+def _stores(node: ast.AST, name: str) -> bool:
+    return any(
+        isinstance(item, ast.Name) and item.id == name and isinstance(item.ctx, ast.Store) for item in walk_ast(node)
+    )
+
+
+def _root(expression: ast.expr) -> ast.expr:
+    match expression:
+        case ast.Attribute(value=inner) | ast.Call(func=inner):
+            return _root(inner)
+        case _:
+            return expression
+
+
+def _with_root(expression: ast.expr, root: ast.expr) -> ast.expr:
+    match expression:
+        case ast.Attribute(value=inner, attr=name):
+            return ast.Attribute(value=_with_root(inner, root), attr=name, ctx=ast.Load())
+        case ast.Call(func=inner):
+            return ast.Call(func=_with_root(inner, root), args=expression.args, keywords=expression.keywords)
+        case _:
+            return root
+
+
+def _varies_per_call(context: PythonFileContext, dependency: ast.expr) -> bool:
+    match dependency:
+        case ast.Name(id=name):
+            binding = context.static_resource_provenance.runtime_binding(name, dependency)
+            return isinstance(binding, ast.arg) or _enclosing_loop(context, dependency, name) is not None
+        case _:
+            return False
+
+
+def _attribute_assignment(owner: ast.ClassDef, name: str) -> _AttributeAssignment | None:
+    assignments = [
+        _AttributeAssignment(target, node.value)
+        for node in walk_ast(owner)
+        if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        if isinstance(target, ast.Attribute)
+        and isinstance(target.value, ast.Name)
+        and target.value.id == "self"
+        and target.attr == name
+    ]
+    return assignments[0] if len(assignments) == 1 else None
 
 
 def _loopback(host: ast.expr | None) -> bool:
@@ -578,6 +724,8 @@ class SecurityResolver:
             }:
                 parts = annotation.slice.elts if isinstance(annotation.slice, ast.Tuple) else [annotation.slice]
                 return any(self._is_security(item, at, annotation=True) for item in parts[1:])
+            case ast.Attribute() if at is not None:
+                return self._imported_declares(annotation, at, depth)
             case _:
                 pass
         return False
@@ -591,7 +739,7 @@ class SecurityResolver:
             return self._index.is_imported_security_alias(annotation) or self._imported_declares(annotation, at, depth)
         return False
 
-    def _imported_declares(self, annotation: ast.Name, at: ast.AST, depth: int) -> bool:
+    def _imported_declares(self, annotation: ast.Name | ast.Attribute, at: ast.AST, depth: int) -> bool:
         match self._graph.definition(self._context, annotation, at, annotation=True):
             case _Definition(context=context, binding=ast.Name() as binding):
                 return SecurityResolver(context, self._graph, hops=self._hops).binding_declares(binding, depth + 1)
