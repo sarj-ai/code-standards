@@ -65,6 +65,7 @@ from sarj_python_lint.rules.no_duplicate_test_record_factory import NoDuplicateT
 from sarj_python_lint.rules.no_erased_enum_argument import NoErasedEnumArgument
 from sarj_python_lint.rules.no_erased_nominal_argument import NoErasedNominalArgument
 from sarj_python_lint.rules.no_erased_numeric_bound import NoErasedNumericBound
+from sarj_python_lint.rules.no_escaped_json_for_model import NoEscapedJsonForModel
 from sarj_python_lint.rules.no_excessive_cognitive_complexity import NoExcessiveCognitiveComplexity
 from sarj_python_lint.rules.no_fail_open_settings import NoFailOpenSettings
 from sarj_python_lint.rules.no_fastapi_on_event import NoFastapiOnEvent
@@ -239,6 +240,7 @@ from sarj_python_lint.rules.prefer_walrus_comprehension_filter import (
 )
 from sarj_python_lint.rules.prefer_walrus_regex_match import PreferWalrusRegexMatch
 from sarj_python_lint.rules.prefer_walrus_stream_loop import PreferWalrusStreamLoop
+from sarj_python_lint.rules.prefer_whole_model_comparison import PreferWholeModelComparison
 from sarj_python_lint.rules.prefer_whole_outcome_assertion import PreferWholeOutcomeAssertion
 from sarj_python_lint.rules.production_derived_test_cases import ProductionDerivedTestCases
 from sarj_python_lint.rules.psycopg_sql_format_field_mismatch import PsycopgSqlFormatFieldMismatch
@@ -556,6 +558,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,
         PreferLiteralRecordField.id: PreferLiteralRecordField,
         NoUnreadFailureReason.id: NoUnreadFailureReason,
+        PreferWholeModelComparison.id: PreferWholeModelComparison,
         PreferWholeOutcomeAssertion.id: PreferWholeOutcomeAssertion,
         NoSkipForMissingRepositoryFile.id: NoSkipForMissingRepositoryFile,
         NoLoguruDiagnoseDefault.id: NoLoguruDiagnoseDefault,
@@ -640,6 +643,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferOptionalSlotComposite.id: PreferOptionalSlotComposite,
         NoMirrorModel.id: NoMirrorModel,
         NoErasedNumericBound.id: NoErasedNumericBound,
+        NoEscapedJsonForModel.id: NoEscapedJsonForModel,
         NoPlaceholderFieldDefault.id: NoPlaceholderFieldDefault,
         PreferNominalIndexKey.id: PreferNominalIndexKey,
         PreferLiteralOverChoicePattern.id: PreferLiteralOverChoicePattern,

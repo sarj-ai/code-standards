@@ -65,6 +65,7 @@ if TYPE_CHECKING:
 _UNUSED_PROVIDER: Final = re.compile(r"provider '([^']+)' is declared in required_providers but not used")
 SUPPORTED: Final = frozenset({"actionlint", "hadolint", "terraform", "tflint", "compose"})
 _ACTION_FORMAT: Final = "{{json .}}"
+_RUNNERS_NOT_YET_KNOWN_TO_ACTIONLINT: Final = ("ubuntu-26.04", "ubuntu-26.04-arm")
 _QUEUE_KEY_NOT_YET_KNOWN_TO_ACTIONLINT: Final = '^unexpected key "queue" for "concurrency" section'
 _CONFIGS: Final = Path(__file__).resolve().parents[2] / "configs"
 _GOOGLE_PLUGIN: Final = re.compile(r"ruleset.google \(0\.41\.0\)")
@@ -273,7 +274,10 @@ def _actionlint_report(
         labels = _actionlint_runner_labels(root)
         with tempfile.TemporaryDirectory(prefix="sarj-actionlint-") as directory:
             config = Path(directory) / "actionlint.yaml"
-            config.write_text(json.dumps({"self-hosted-runner": {"labels": labels}}), encoding="utf-8")
+            config.write_text(
+                json.dumps({"self-hosted-runner": {"labels": [*labels, *_RUNNERS_NOT_YET_KNOWN_TO_ACTIONLINT]}}),
+                encoding="utf-8",
+            )
             return _json_tool(
                 "actionlint",
                 (

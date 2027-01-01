@@ -21,6 +21,7 @@ type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 _CALLER_ERRORS: Final = frozenset({"AssertionError", "LookupError", "RuntimeError", "TypeError", "ValueError"})
 _MAX_REEXPORTS: Final = 8
+_PROPERTIES: Final = frozenset({"cached_property", "property"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +29,7 @@ class PresenceGuard:
     node: ast.expr
     field: str
     record: str
+    accessor: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,13 +39,21 @@ class _Rejection:
     field: str
 
 
+@dataclass(frozen=True, slots=True)
+class _Owner:
+    symbol: SymbolRef
+    accessor: str | None
+
+
 def repeated_presence_guards(function: _Function, contracts: DeclaredContracts) -> Iterator[PresenceGuard]:
     if (unit := contracts.unit) is None:
         return
     for rejection in _rejections(function, contracts, unit):
-        record = _nullable_owner(rejection, contracts, unit)
-        if record is not None and _rejected_elsewhere(function, rejection.field, record, contracts):
-            yield PresenceGuard(rejection.node, rejection.field, record.name)
+        owner = _nullable_owner(rejection, contracts, unit)
+        if owner is not None and (
+            owner.accessor is not None or _rejected_elsewhere(function, rejection.field, owner.symbol, contracts)
+        ):
+            yield PresenceGuard(rejection.node, rejection.field, owner.symbol.name, owner.accessor)
 
 
 def _rejections(function: _Function, contracts: DeclaredContracts, unit: SourceUnit) -> Iterator[_Rejection]:
@@ -108,7 +118,7 @@ def _none_terms(test: ast.expr, joined_by: type[ast.boolop], operator: type[ast.
     ]
 
 
-def _nullable_owner(rejection: _Rejection, contracts: DeclaredContracts, unit: SourceUnit) -> SymbolRef | None:
+def _nullable_owner(rejection: _Rejection, contracts: DeclaredContracts, unit: SourceUnit) -> _Owner | None:
     symbol = _annotated_class(rejection.parameter, contracts, unit)
     provider = contracts.project.source_unit(symbol.module) if symbol is not None else None
     if symbol is None or provider is None or provider.tree is None:
@@ -125,7 +135,49 @@ def _nullable_owner(rejection: _Rejection, contracts: DeclaredContracts, unit: S
         and statement.target.id == rejection.field
         for member in semantics.transparent_members(statement.annotation)
     )
-    return symbol if nullable else None
+    if not nullable:
+        return None
+    return _Owner(symbol, _accessor(declarations[0], rejection.field, contracts, provider))
+
+
+def _accessor(record: ast.ClassDef, field: str, contracts: DeclaredContracts, unit: SourceUnit) -> str | None:
+    return next(
+        (
+            method.name
+            for method in record.body
+            if isinstance(method, ast.FunctionDef)
+            and all(isinstance(item, ast.Name) and item.id in _PROPERTIES for item in method.decorator_list)
+            and _only_requires(method, field, contracts, unit)
+        ),
+        None,
+    )
+
+
+def _only_requires(method: ast.FunctionDef, field: str, contracts: DeclaredContracts, unit: SourceUnit) -> bool:
+    match method.args, without_docstring(method.body):
+        case (
+            ast.arguments(posonlyargs=[], args=[ast.arg(arg=receiver)], vararg=None, kwonlyargs=[], kwarg=None),
+            [
+                ast.If(test=ast.Compare(left=tested) as test, orelse=[])
+                | ast.Assert(test=ast.Compare(left=tested) as test) as guard,
+                ast.Return(value=ast.expr() as value),
+            ],
+        ):
+            return (
+                _reads(tested, receiver, field)
+                and _reads(value, receiver, field)
+                and _rejecting_terms(guard, contracts, unit) == [test]
+            )
+        case _:
+            return False
+
+
+def _reads(expression: ast.expr, receiver: str, field: str) -> bool:
+    match expression:
+        case ast.Attribute(value=ast.Name(id=name), attr=attribute):
+            return name == receiver and attribute == field
+        case _:
+            return False
 
 
 def _annotated_class(parameter: ast.arg, contracts: DeclaredContracts, unit: SourceUnit) -> SymbolRef | None:

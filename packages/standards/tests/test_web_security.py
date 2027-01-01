@@ -223,7 +223,7 @@ def test_session_cookie_flags_are_checked_without_recording_values(attributes: s
     response = _replace(_response(), "Set-Cookie", "session=private-cookie-value; " + attributes)
     findings = web.evaluate(target, response)
     assert [finding.check for finding in findings] == ["session-cookie"]
-    assert "private-cookie-value" not in json.dumps([finding.model_dump() for finding in findings])
+    assert "private-cookie-value" not in json.dumps([finding.model_dump(mode="json") for finding in findings])
 
 
 def test_cross_site_session_cookies_keep_secure_and_httponly() -> None:

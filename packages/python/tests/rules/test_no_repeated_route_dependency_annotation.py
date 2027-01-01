@@ -119,6 +119,46 @@ def test_skips_different_or_unresolved_contracts(tmp_path: Path, annotation: str
     )
 
 
+_SECURED_PROVIDERS = """\
+from enum import Enum
+from typing import Annotated
+import fastapi as api
+from fastapi import APIRouter, Security
+
+class Scope: ...
+
+class Access(Enum):
+    READ = "read"
+    WRITE = "write"
+
+def allowed() -> Scope: ...
+
+def allow(access: Access):
+    def provider() -> Scope: ...
+    return provider
+
+router = APIRouter()
+"""
+
+
+@pytest.mark.parametrize(
+    ("first", "third", "expected"),
+    [
+        ("Security(allowed)", "api.Security(allowed)", 2),
+        ("Security(allow(Access.READ))", "Security(allow(Access.READ))", 2),
+        ("Security(allow(Access.READ))", "Security(allow(Access.WRITE))", 0),
+        ("Security(allowed)", "api.Depends(allowed)", 0),
+        ("Security(allowed)", 'Security(allowed, scopes=["items"])', 0),
+        ('Security(allowed, scopes=["items"])', 'Security(allowed, scopes=["items"])', 0),
+    ],
+    ids=["function", "factory", "other-permission", "depends", "other-scopes", "scopes"],
+)
+def test_compares_security_declarations(tmp_path: Path, first: str, third: str, expected: int) -> None:
+    annotations = [f"Annotated[Scope, {marker}]" for marker in (first, first, third)]
+    source = _handlers(_SECURED_PROVIDERS, *annotations)
+    assert len(_findings(tmp_path, {"app/items.py": source})) == expected
+
+
 def test_one_handler_counts_once_and_the_router_must_be_resolved(tmp_path: Path) -> None:
     source = (
         _IMPORTS

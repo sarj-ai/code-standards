@@ -573,10 +573,10 @@ function safetySatisfies(safety: ElementSafety, sensitivity: BlindSensitivity): 
 
 function elementSafety(
   native: NativeTypes,
-  type: Type | undefined,
+  type: Type,
   visiting: Set<Type> = new Set(),
 ): ElementSafety {
-  if (type === undefined || visiting.has(type)) return "none";
+  if (visiting.has(type)) return "none";
   visiting.add(type);
   try {
     const flags = native.sync.TypeFlags;

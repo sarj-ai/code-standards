@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._sql import is_statement_template
 from sarj_python_lint.rules._suppression_comments import node_is_suppressed as _node_is_suppressed
 
 
@@ -38,6 +39,8 @@ _CONNECTION_TYPES = frozenset({"AsyncConnection", "Connection"})
 _CURSOR_TYPES = frozenset({"AsyncCursor", "Cursor", "AsyncServerCursor", "ServerCursor", "AsyncRawCursor", "RawCursor"})
 _EXECUTE_METHODS = frozenset({"execute", "executemany"})
 _OWNED_METHODS = _EXECUTE_METHODS | {"copy", "stream"}
+_QUERY_RENDERERS = frozenset({"as_string", "as_bytes"})
+_TEMPLATE_MODULES = frozenset({"string.templatelib"})
 _REFLECTIVE_WRITE_ARG_COUNT = 2
 _LANGUAGE_ROOT_PATH_DEPTH = 2
 _PACKAGE_ROOT_PATH_DEPTH = 3
@@ -90,6 +93,8 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
         limitations=(
             "Only import-proven psycopg connection/cursor and psycopg_pool ConnectionPool or AsyncConnectionPool flows are classified. A free helper receiving an imported Cursor or AsyncCursor retains external execution ownership.",
             "Execution covers execute, executemany, stream, and copy, including on the connection a cursor exposes. Module type aliases are followed, also inside a TYPE_CHECKING block; aliases imported from another module are not.",
+            "A call that hands a pool, connection or cursor together with a t-string that starts with an uppercase SQL verb, a local bound to one, or a parameter annotated as string.templatelib.Template, to a function counts as an execution at the call. Other query types passed to a function are not followed.",
+            "A module function that takes both a database and the Template it runs, and uses no module-level database, is not reported: the call that hands them over is the execution. That call is not reported when its Template comes from another function or a conditional expression, or when its pool comes from another module.",
             "Straightforward constructor injection, connection and cursor context managers, aliases, rebindings, and conservative control-flow joins are followed. A function used as a context manager whose first positional argument is an injected pool, connection or cursor is assumed to lend a connection; what it yields is not checked. Classes, tuple targets, keyword arguments and external pools abstain. Mutated module namespaces and class-local annotation shadows abstain. Cursor parameters of class methods have unknown interprocedural ownership and do not establish an external execution origin.",
             "Collected test modules, conftest.py, migrations, generated files, conventional operational-script roots, and literal SELECT 1 probes are excluded. Shared test-support helpers must use an injected owner.",
         ),
@@ -132,6 +137,7 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
             return []
         source_lines = context.source_lines
         unique = {(call.lineno, call.col_offset): call for call in calls}
+        lent_queries = _lent_queries(context.tree, context) if context.tree is not None else frozenset[ast.arg]()
         return [
             Diagnostic(
                 path=path,
@@ -146,6 +152,7 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
             )
             for call in sorted(unique.values(), key=lambda item: (item.lineno, item.col_offset))
             if not _node_is_suppressed(source_lines, call, self.code)
+            and not _runs_a_parameter(call, lent_queries, context)
         ]
 
 
@@ -154,6 +161,92 @@ def psycopg_execution_calls(
 ) -> list[ast.Call]:
     return _psycopg_operation_calls(
         context, include_injected=include_injected, include_probes=include_probes, operations=_EXECUTE_METHODS
+    )
+
+
+def execution_query(call: ast.Call, context: PythonFileContext) -> ast.expr | None:
+    if (handed := helper_query(call, context)) is not None:
+        return handed
+    return call.args[0] if call.args else next((item.value for item in call.keywords if item.arg == "query"), None)
+
+
+def helper_query(call: ast.Call, context: PythonFileContext) -> ast.expr | None:
+    called = terminal_name(call.func)
+    if (
+        called is None
+        or called in _QUERY_RENDERERS
+        or called.lstrip("_")[:1].isupper()
+        or (called in _OWNED_METHODS and not _names_a_module_function(call.func, context))
+    ):
+        return None
+    return next((argument for argument in _call_arguments(call) if _is_template(argument, context)), None)
+
+
+def _names_a_module_function(function: ast.expr, context: PythonFileContext) -> bool:
+    match function:
+        case ast.Name():
+            return True
+        case ast.Attribute(value=ast.Name(id=module)):
+            return module in context.module_imports.bindings
+        case _:
+            return False
+
+
+def _call_arguments(call: ast.Call) -> tuple[ast.expr, ...]:
+    return (*call.args, *(keyword.value for keyword in call.keywords))
+
+
+def _is_template(argument: ast.expr, context: PythonFileContext) -> bool:
+    match argument:
+        case ast.TemplateStr() | ast.BinOp():
+            return is_statement_template(argument)
+        case ast.Name(id=name):
+            provenance = context.static_resource_provenance
+            return _is_template_parameter(provenance.binding(name, argument), context) or any(
+                is_statement_template(value) for value in provenance.assigned_values(name, argument)
+            )
+        case _:
+            return False
+
+
+def _is_template_parameter(binding: ast.AST | None, context: PythonFileContext) -> bool:
+    return (
+        isinstance(binding, ast.arg)
+        and binding.annotation is not None
+        and context.annotation_imports.resolves(binding.annotation, sources=_TEMPLATE_MODULES, symbol="Template")
+    )
+
+
+def _runs_a_parameter(call: ast.Call, parameters: frozenset[ast.arg], context: PythonFileContext) -> bool:
+    query = execution_query(call, context)
+    return isinstance(query, ast.Name) and context.static_resource_provenance.binding(query.id, query) in parameters
+
+
+def _lent_queries(tree: ast.Module, context: PythonFileContext) -> frozenset[ast.arg]:
+    types = _type_index(tree, context.module_imports, frozenset())
+    return frozenset(
+        argument
+        for function in tree.body
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
+        and any(_database_annotation(argument.annotation, types) for argument in _arguments(function))
+        and not any(
+            (isinstance(node, ast.Name) and node.id in types.globals)
+            or (isinstance(node, ast.Call) and _database_creator(node, types))
+            for node in walk_ast(function)
+        )
+        for argument in _required_arguments(function)
+        if _is_template_parameter(argument, context)
+    )
+
+
+def _required_arguments(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.arg]:
+    arguments = function.args
+    positional = (*arguments.posonlyargs, *arguments.args)
+    yield from positional[: len(positional) - len(arguments.defaults)]
+    yield from (
+        argument
+        for argument, default in zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
+        if default is None
     )
 
 
@@ -169,12 +262,13 @@ def _psycopg_operation_calls(
     tree = context.tree
     if tree is None:
         return []
-    if not any(
-        isinstance(call.func, ast.Attribute) and call.func.attr in operations for call in context.nodes(ast.Call)
-    ):
-        return []
     imports = context.module_imports
     if _PSYCOPG_MODULES.isdisjoint(target.module for target in imports.bindings.values()):
+        return []
+    handed_queries = _calls_handed_a_query(context, operations)
+    if not handed_queries and not any(
+        isinstance(call.func, ast.Attribute) and call.func.attr in operations for call in context.nodes(ast.Call)
+    ):
         return []
 
     mutated_modules: frozenset[str] | None = frozenset()
@@ -198,9 +292,16 @@ def _psycopg_operation_calls(
                 track_cursor_parameters=include_injected or scope.owner is None,
                 constructor=scope.owner is not None and scope.function.name == "__init__",
                 operations=operations,
+                handed_queries=handed_queries,
             ).analyze(scope.function)
         )
     return calls
+
+
+def _calls_handed_a_query(context: PythonFileContext, operations: frozenset[str]) -> frozenset[ast.Call]:
+    if "execute" not in operations:
+        return frozenset()
+    return frozenset(call for call in context.nodes(ast.Call) if helper_query(call, context) is not None)
 
 
 def _type_index(tree: ast.Module, imports: ImportIndex, mutated_modules: frozenset[str] | None) -> _TypeIndex:
@@ -509,6 +610,7 @@ class _FunctionAnalyzer:
         track_cursor_parameters: bool,
         constructor: bool,
         operations: frozenset[str],
+        handed_queries: frozenset[ast.Call],
     ) -> None:
         self._types = types
         self._annotation_types = annotation_types
@@ -518,6 +620,7 @@ class _FunctionAnalyzer:
         self._track_cursor_parameters = track_cursor_parameters
         self._constructor = constructor
         self._operations = operations
+        self._handed_queries = handed_queries
         self._findings: list[ast.Call] = []
         self._shadowed: set[str] = set()
 
@@ -691,12 +794,7 @@ class _FunctionAnalyzer:
         class Visitor(ast.NodeVisitor):
             @override
             def visit_Call(self, node: ast.Call) -> None:
-                if (
-                    isinstance(node.func, ast.Attribute)
-                    and node.func.attr in analyzer._operations
-                    and analyzer._expression_origin(node.func.value, state) in analyzer._allowed_origins
-                    and (analyzer._include_probes or not _is_connection_probe(node))
-                ):
+                if analyzer._operates_on_database(node, state) or analyzer._hands_database_to_helper(node, state):
                     analyzer._findings.append(node)
                 self.generic_visit(node)
 
@@ -758,6 +856,19 @@ class _FunctionAnalyzer:
                 return
 
         Visitor().visit(node)
+
+    def _operates_on_database(self, call: ast.Call, state: Mapping[str, _Origin]) -> bool:
+        return (
+            isinstance(call.func, ast.Attribute)
+            and call.func.attr in self._operations
+            and self._expression_origin(call.func.value, state) in self._allowed_origins
+            and (self._include_probes or not _is_connection_probe(call))
+        )
+
+    def _hands_database_to_helper(self, call: ast.Call, state: Mapping[str, _Origin]) -> bool:
+        return call in self._handed_queries and any(
+            self._expression_origin(argument, state) in self._allowed_origins for argument in _call_arguments(call)
+        )
 
     def _expression_origin(self, node: ast.expr | None, state: Mapping[str, _Origin]) -> _Origin | None:
         match node:

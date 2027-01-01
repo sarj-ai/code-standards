@@ -17,6 +17,7 @@ import duplicateTestBody from "./rules/duplicate-test-body.js";
 import enforceFileStructure from "./rules/enforce-file-structure.js";
 import excessiveCommentary from "./rules/excessive-commentary.js";
 import fakesInSharedLocation from "./rules/fakes-in-shared-location.js";
+import fastifyErrorHandlerKeepsStatus from "./rules/fastify-error-handler-keeps-status.js";
 import iacSourceCoupledTest from "./rules/iac-source-coupled-test.js";
 import inlineSingleUseLocal from "./rules/inline-single-use-local.js";
 import interfaceContractMembersPrivate from "./rules/interface-contract-members-private.js";
@@ -164,6 +165,7 @@ import noRedundantMockClearHook from "./rules/no-redundant-mock-clear-hook.js";
 import noRedundantOptionalArrayDefault from "./rules/no-redundant-optional-array-default.js";
 import noRedundantOrConflictingTailwind from "./rules/no-redundant-or-conflicting-tailwind.js";
 import noRedundantRouteRuntime from "./rules/no-redundant-route-runtime.js";
+import noRedundantStubEnv from "./rules/no-redundant-stub-env.js";
 import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
 import noRenamedZodBrand from "./rules/no-renamed-zod-brand.js";
 import noRepeatedSearch from "./rules/no-repeated-search.js";
@@ -186,6 +188,7 @@ import noServerDataInHandler from "./rules/no-server-data-in-handler.js";
 import noServerEnvInClientComponent from "./rules/no-server-env-in-client-component.js";
 import noServerFileUploads from "./rules/no-server-file-uploads.js";
 import noServerLocalTime from "./rules/no-server-local-time.js";
+import noServerOnlyMock from "./rules/no-server-only-mock.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
@@ -257,6 +260,7 @@ import preferDependencyInterface from "./rules/prefer-dependency-interface.js";
 import preferDiscriminatedUnion from "./rules/prefer-discriminated-union.js";
 import preferEcmascriptPrivateMembers from "./rules/prefer-ecmascript-private-members.js";
 import preferEffectEventOverLatestRef from "./rules/prefer-effect-event-over-latest-ref.js";
+import preferFormSubmit from "./rules/prefer-form-submit.js";
 import preferGroupBy from "./rules/prefer-group-by.js";
 import preferImmutableModuleConstant from "./rules/prefer-immutable-module-constant.js";
 import preferInjectedCollaborator from "./rules/prefer-injected-collaborator.js";
@@ -334,6 +338,7 @@ import requireBrowserNavigationBasePath from "./rules/require-browser-navigation
 import requireButtonAccessibleName from "./rules/require-button-accessible-name.js";
 import requireCamelcaseProperties from "./rules/require-camelcase-properties.js";
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
+import requireDialogRole from "./rules/require-dialog-role.js";
 import requireDisclosureState from "./rules/require-disclosure-state.js";
 import requireDraggableKeyboardAlternative from "./rules/require-draggable-keyboard-alternative.js";
 import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.js";
@@ -379,6 +384,7 @@ const RULES = {
   "enforce-file-structure": enforceFileStructure,
   "excessive-commentary": excessiveCommentary,
   "fakes-in-shared-location": fakesInSharedLocation,
+  "fastify-error-handler-keeps-status": fastifyErrorHandlerKeepsStatus,
   "iac-source-coupled-test": iacSourceCoupledTest,
   "inline-single-use-local": inlineSingleUseLocal,
   "interface-contract-members-private": interfaceContractMembersPrivate,
@@ -526,6 +532,7 @@ const RULES = {
   "no-redundant-optional-array-default": noRedundantOptionalArrayDefault,
   "no-redundant-or-conflicting-tailwind": noRedundantOrConflictingTailwind,
   "no-redundant-route-runtime": noRedundantRouteRuntime,
+  "no-redundant-stub-env": noRedundantStubEnv,
   "no-renamed-default-import": noRenamedDefaultImport,
   "no-renamed-zod-brand": noRenamedZodBrand,
   "no-repeated-search": noRepeatedSearch,
@@ -548,6 +555,7 @@ const RULES = {
   "no-server-env-in-client-component": noServerEnvInClientComponent,
   "no-server-file-uploads": noServerFileUploads,
   "no-server-local-time": noServerLocalTime,
+  "no-server-only-mock": noServerOnlyMock,
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,
@@ -619,6 +627,7 @@ const RULES = {
   "prefer-discriminated-union": preferDiscriminatedUnion,
   "prefer-ecmascript-private-members": preferEcmascriptPrivateMembers,
   "prefer-effect-event-over-latest-ref": preferEffectEventOverLatestRef,
+  "prefer-form-submit": preferFormSubmit,
   "prefer-group-by": preferGroupBy,
   "prefer-immutable-module-constant": preferImmutableModuleConstant,
   "prefer-injected-collaborator": preferInjectedCollaborator,
@@ -696,6 +705,7 @@ const RULES = {
   "require-button-accessible-name": requireButtonAccessibleName,
   "require-camelcase-properties": requireCamelcaseProperties,
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,
+  "require-dialog-role": requireDialogRole,
   "require-disclosure-state": requireDisclosureState,
   "require-draggable-keyboard-alternative": requireDraggableKeyboardAlternative,
   "require-each-title-placeholder": requireEachTitlePlaceholder,

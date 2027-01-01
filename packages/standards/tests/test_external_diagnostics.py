@@ -555,7 +555,7 @@ def test_mobile_analyzers_use_manifest_destinations_and_pinned_mintfile(tmp_path
     assert {report.completion for report in reports} == {Completion.COMPLETE}
     _assert_swift_commands(seen, mintfile, swift_config, format_config)
     assert any(f"--editorconfig={editorconfig}" in command for command in seen if command[0] == "ktlint")
-    assert all("--log-level=none" in command for command in seen if command[0] == "ktlint")
+    assert {"--log-level=none" in command for command in seen if command[0] == "ktlint"} == {True}
     assert any(str(detekt_config) in command for command in seen if command[0] == "detekt")
     detekt_command = next(command for command in seen if command[0] == "detekt")
     assert detekt_command[detekt_command.index("--input") + 1] == str(kotlin)

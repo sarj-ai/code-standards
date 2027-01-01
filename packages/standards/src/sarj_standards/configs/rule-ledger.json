@@ -136,6 +136,7 @@
       "no-erased-nominal-argument",
       "no-erased-nominal-return",
       "no-erased-numeric-bound",
+      "no-escaped-json-for-model",
       "no-exception-text-in-500-detail",
       "no-excessive-cognitive-complexity",
       "no-expired-entry-point",
@@ -425,6 +426,7 @@
       "prefer-walrus-comprehension-filter",
       "prefer-walrus-regex-match",
       "prefer-walrus-stream-loop",
+      "prefer-whole-model-comparison",
       "prefer-whole-outcome-assertion",
       "prefer-zoneinfo-type",
       "preserve-json-merge-patch-nulls",
@@ -641,6 +643,7 @@
       "enforce-file-structure",
       "excessive-commentary",
       "fakes-in-shared-location",
+      "fastify-error-handler-keeps-status",
       "iac-source-coupled-test",
       "inline-single-use-local",
       "interface-contract-members-private",
@@ -788,6 +791,7 @@
       "no-redundant-optional-array-default",
       "no-redundant-or-conflicting-tailwind",
       "no-redundant-route-runtime",
+      "no-redundant-stub-env",
       "no-renamed-default-import",
       "no-renamed-zod-brand",
       "no-repeated-search",
@@ -810,6 +814,7 @@
       "no-server-env-in-client-component",
       "no-server-file-uploads",
       "no-server-local-time",
+      "no-server-only-mock",
       "no-shared-mutable-zod-default",
       "no-silent-promise-catch",
       "no-silent-zod-recovery",
@@ -881,6 +886,7 @@
       "prefer-discriminated-union",
       "prefer-ecmascript-private-members",
       "prefer-effect-event-over-latest-ref",
+      "prefer-form-submit",
       "prefer-group-by",
       "prefer-immutable-module-constant",
       "prefer-injected-collaborator",
@@ -958,6 +964,7 @@
       "require-button-accessible-name",
       "require-camelcase-properties",
       "require-constrained-schema-integer",
+      "require-dialog-role",
       "require-disclosure-state",
       "require-draggable-keyboard-alternative",
       "require-each-title-placeholder",
@@ -1002,6 +1009,7 @@
       "commented-out-config",
       "compose-port-address",
       "config-comment-wall",
+      "cronjob-deadline",
       "curl-without-fail",
       "declarative-deployment-boundary",
       "docker-uv-sync-cache",
@@ -1035,6 +1043,7 @@
       "workflow-job-timeout",
       "workflow-job-wide-secret",
       "workflow-pull-request-concurrency",
+      "workflow-runner-image-version",
       "workflow-setup-terraform-wrapper",
       "workflow-tool-version-matches-mise"
     ]
@@ -1504,7 +1513,9 @@
       "SARJ866",
       "SARJ867",
       "SARJ868",
-      "SARJ870"
+      "SARJ870",
+      "SARJ872",
+      "SARJ873"
     ],
     "sql": [
       "SARJ101",
@@ -1691,7 +1702,9 @@
       "SARJ346",
       "SARJ347",
       "SARJ348",
-      "SARJ349"
+      "SARJ349",
+      "SARJ352",
+      "SARJ354"
     ]
   },
   "retired": [
