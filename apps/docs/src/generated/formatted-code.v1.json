@@ -25123,7 +25123,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:stepdown": {
-      "sourceSha256": "e97609d26d70f70b7e36d0f0b758829e8040d2d1d78c61da47ab6551e3c4592b",
+      "sourceSha256": "b670fd18795e92663b34cf9d865cd8bc328ced44d58c8e3382139933ebc5af22",
       "examples": [
         {
           "expectedCount": 0,
