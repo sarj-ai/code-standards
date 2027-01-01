@@ -163,6 +163,7 @@ import { NO_REACT_FC_DOCUMENTATION } from "./no-react-fc.js";
 import { NO_READONLY_PROP_STATE_DOCUMENTATION } from "./no-readonly-prop-state.js";
 import { NO_REDECLARED_ZOD_BRAND_DOCUMENTATION } from "./no-redeclared-zod-brand.js";
 import { NO_REDUCE_ACCUMULATOR_COPY_DOCUMENTATION } from "./no-reduce-accumulator-copy.js";
+import { NO_REDUNDANT_CLOUDFLARE_ENV_READ_DOCUMENTATION } from "./no-redundant-cloudflare-env-read.js";
 import { NO_REDUNDANT_CN_WRAPPER_DOCUMENTATION } from "./no-redundant-cn-wrapper.js";
 import { NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION } from "./no-redundant-consumer-union.js";
 import { NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION } from "./no-redundant-local-alias.js";
@@ -536,6 +537,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-readonly-prop-state": NO_READONLY_PROP_STATE_DOCUMENTATION,
   "no-redeclared-zod-brand": NO_REDECLARED_ZOD_BRAND_DOCUMENTATION,
   "no-reduce-accumulator-copy": NO_REDUCE_ACCUMULATOR_COPY_DOCUMENTATION,
+  "no-redundant-cloudflare-env-read": NO_REDUNDANT_CLOUDFLARE_ENV_READ_DOCUMENTATION,
   "no-redundant-cn-wrapper": NO_REDUNDANT_CN_WRAPPER_DOCUMENTATION,
   "no-redundant-consumer-union": NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION,
   "no-redundant-local-alias": NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION,

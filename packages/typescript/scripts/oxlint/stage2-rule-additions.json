@@ -1077,6 +1077,9 @@
     "@sarj/no-server-only-mock": {
       "level": "warn"
     },
+    "@sarj/no-redundant-cloudflare-env-read": {
+      "level": "warn"
+    },
     "@sarj/no-redundant-stub-env": {
       "level": "warn"
     },

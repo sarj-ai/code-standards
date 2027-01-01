@@ -342,6 +342,7 @@ const RULES = {
   "@sarj/no-spy-outliving-test": "warn",
   "@sarj/no-server-only-mock": "warn",
   "@sarj/no-redundant-stub-env": "warn",
+  "@sarj/no-redundant-cloudflare-env-read": "warn",
   "@sarj/no-test-method-grafting": "error",
   "@sarj/no-trivial-reexport-module": "error",
   "@sarj/no-type-stated-twice": "warn",

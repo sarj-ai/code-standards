@@ -164,6 +164,7 @@ import noReactFc from "./rules/no-react-fc.js";
 import noReadonlyPropState from "./rules/no-readonly-prop-state.js";
 import noRedeclaredZodBrand from "./rules/no-redeclared-zod-brand.js";
 import noReduceAccumulatorCopy from "./rules/no-reduce-accumulator-copy.js";
+import noRedundantCloudflareEnvRead from "./rules/no-redundant-cloudflare-env-read.js";
 import noRedundantCnWrapper from "./rules/no-redundant-cn-wrapper.js";
 import noRedundantConsumerUnion from "./rules/no-redundant-consumer-union.js";
 import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
@@ -537,6 +538,7 @@ const RULES = {
   "no-readonly-prop-state": noReadonlyPropState,
   "no-redeclared-zod-brand": noRedeclaredZodBrand,
   "no-reduce-accumulator-copy": noReduceAccumulatorCopy,
+  "no-redundant-cloudflare-env-read": noRedundantCloudflareEnvRead,
   "no-redundant-cn-wrapper": noRedundantCnWrapper,
   "no-redundant-consumer-union": noRedundantConsumerUnion,
   "no-redundant-local-alias": noRedundantLocalAlias,

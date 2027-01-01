@@ -792,6 +792,7 @@
       "no-readonly-prop-state",
       "no-redeclared-zod-brand",
       "no-reduce-accumulator-copy",
+      "no-redundant-cloudflare-env-read",
       "no-redundant-cn-wrapper",
       "no-redundant-consumer-union",
       "no-redundant-local-alias",
