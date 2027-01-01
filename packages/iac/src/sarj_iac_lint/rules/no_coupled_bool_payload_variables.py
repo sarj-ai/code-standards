@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import accumulate, dropwhile, takewhile
 import re
 from types import MappingProxyType
@@ -46,7 +47,9 @@ _SKIPPED_TOP_BLOCK_TYPES = frozenset({"variable", "check"})
 _TOP_GATE_ATTRS = frozenset({"count", "for_each"})
 _DYNAMIC_GATE_ATTRS = frozenset({"for_each"})
 _EMPTY_GATES = frozenset({"0", *_EMPTY_DEFAULTS} - {"null"})
-_TESTS = frozenset({"==", "!=", "<", ">", "<=", ">=", "!", "&&", "||", "can", "contains", "length"})
+_TEST_FUNCTIONS = frozenset({"can", "contains", "endswith", "length", "startswith", "strcontains"})
+_TESTS = _TEST_FUNCTIONS | {"==", "!=", "<", ">", "<=", ">=", "!", "&&", "||"}
+_MAX_MEMBER_DEPTH = 16
 _EMPTY_STRS: Final[frozenset[str]] = frozenset()
 _OPENERS: Final = MappingProxyType({"(": ")", "[": "]", "{": "}"})
 _FIRST_ARGUMENT: Final = slice(1)
@@ -122,12 +125,19 @@ class _ModuleContext:
     passed_payload_locals: Mapping[str, frozenset[str]]
 
 
+@dataclass(frozen=True, slots=True)
+class _LocalRead:
+    path: tuple[str, ...]
+    states: frozenset[_FlagState]
+
+
 @dataclass(slots=True)
 class _ModuleScanState:
     ternary_coupled: dict[str, set[str]]
     payload_gates: dict[str, set[str] | None]
     candidates: list[_CandidateBlock]
     payload_states: dict[str, frozenset[_FlagState]]
+    local_reads: dict[_LocalRead, frozenset[tuple[str, ...]]]
 
 
 @dataclass(slots=True)
@@ -364,6 +374,7 @@ def _compute_module_coupled(module_blocks: Sequence[Block]) -> dict[str, tuple[s
         payload_gates=dict.fromkeys(optional_payloads),
         candidates=[],
         payload_states=dict.fromkeys(optional_payloads, frozenset()),
+        local_reads={},
     )
     for block in module_blocks:
         if block.type not in _SKIPPED_TOP_BLOCK_TYPES:
@@ -508,7 +519,7 @@ def _scan_top_block(block: Block, ctx: _ModuleContext, state: _ModuleScanState) 
             _TOP_GATE_ATTRS,
             skip_plain_locals=False,
             block_payloads=block_payloads,
-            flag_states=_gate_flag_states(block, ("count", "for_each"), ctx),
+            flag_states=_gated_states(block, ("count", "for_each"), ctx, frozenset()),
         )
         _walk_block(block, ctx, state, scope)
         if is_candidate and block_payloads is not None:
@@ -591,59 +602,82 @@ def _scan_attribute(
         for payload in ctx.plain_payload_locals[local_name]:
             eff_gates = attr_gates | (extra - always_read.get(payload, _EMPTY_STRS))
             _record_payload_read(state.payload_gates, payload, eff_gates, scope.block_payloads)
-    if scope.block_payloads is not None and not _contradict(scope.flag_states, scope.flag_states):
-        for payload in _used_payloads(safe_tokens(attr.value), ctx, scope.flag_states):
+    if scope.block_payloads is not None and scope.flag_states:
+        for payload in _used_payloads(safe_tokens(attr.value), ctx, scope.flag_states, state.local_reads):
             state.payload_states[payload] |= scope.flag_states
 
 
-def _contradict(first: Iterable[_FlagState], second: frozenset[_FlagState]) -> bool:
-    return any(_FlagState(state.flag, not state.on) in second for state in first)
-
-
-def _used_payloads(parts: tuple[str, ...], ctx: _ModuleContext, states: frozenset[_FlagState]) -> set[str]:
+def _used_payloads(
+    parts: tuple[str, ...],
+    ctx: _ModuleContext,
+    states: frozenset[_FlagState],
+    local_reads: dict[_LocalRead, frozenset[tuple[str, ...]]],
+) -> set[str]:
     used: set[str] = set()
     seen: set[tuple[str, ...]] = set()
-    pending = [parts] if states else []
+    pending = set(_live_reads(parts, ctx, states))
     while pending:
-        if (value := pending.pop()) in seen:
-            continue
-        seen.add(value)
-        for root, name, *members in (read for leaf in _live_leaves(value, ctx, states) for read in _reads(leaf)):
-            if root == "var" and name in ctx.optional_payloads:
-                used.add(name)
-            elif root == "local" and name in ctx.plain_payload_local_names:
-                pending.append(_member_value(ctx.local_values[name], members))
+        path = pending.pop()
+        seen.add(path)
+        root, name, *members = path
+        if root == "var" and name in ctx.optional_payloads:
+            used.add(name)
+        elif root == "local" and name in ctx.plain_payload_local_names and len(members) <= _MAX_MEMBER_DEPTH:
+            read = _LocalRead(path, states)
+            if read not in local_reads:
+                local_reads[read] = frozenset(_live_reads(_member_value(ctx.local_values[name], members), ctx, states))
+            pending |= local_reads[read] - seen
     return used
 
 
-def _live_leaves(
+def _live_reads(
     parts: tuple[str, ...], ctx: _ModuleContext, states: frozenset[_FlagState]
 ) -> Iterator[tuple[str, ...]]:
-    for leaf in _value_leaves(parts):
-        if (ternary := top_level_ternary(leaf)) is not None:
-            if "in" in ternary.condition:
-                continue
-            for branch, holds in ((ternary.then_branch, True), (ternary.else_branch, False)):
-                if not _contradict(_flag_states(ternary.condition, ctx, holds=holds), states):
-                    yield from _live_leaves(branch, ctx, states)
-        elif any(_flag_states((part,), ctx, holds=True) for part in leaf):
-            continue
-        elif leaf[:2] == ("{", "for") and _is_one_group(leaf):
-            yield from _live_leaves(tuple(takewhile(":".__ne__, dropwhile("in".__ne__, leaf)))[1:], ctx, states)
-        else:
-            yield leaf
+    flags = {state.flag for state in states}
+    pending = [parts]
+    while pending:
+        for leaf in _value_leaves(pending.pop()):
+            if (ternary := top_level_ternary(leaf)) is not None:
+                pending.extend(
+                    branch
+                    for branch, holds in ((ternary.then_branch, True), (ternary.else_branch, False))
+                    if _narrowed_states(ternary.condition, ctx, states, holds=holds)
+                )
+            elif flags.isdisjoint(_mentioned_flags(leaf, ctx)):
+                yield from _reads(_passed_tokens(leaf))
 
 
-def _reads(parts: tuple[str, ...]) -> Iterator[list[str]]:
+def _passed_tokens(leaf: tuple[str, ...]) -> tuple[str, ...]:
+    if leaf[:2] == ("{", "for") and _is_one_group(leaf):
+        return tuple(takewhile(":".__ne__, dropwhile("in".__ne__, leaf)))
+    return leaf
+
+
+def _narrowed_states(
+    condition: tuple[str, ...], ctx: _ModuleContext, states: frozenset[_FlagState], *, holds: bool
+) -> frozenset[_FlagState]:
+    derived = _flag_states(condition, ctx, holds=holds)
+    narrowed = states | derived
+    if any(_FlagState(state.flag, not state.on) in narrowed for state in derived):
+        return frozenset()
+    unknown = _mentioned_flags(condition, ctx) - {state.flag for state in derived}
+    return frozenset() if any(state.flag in unknown for state in states) else narrowed
+
+
+def _mentioned_flags(parts: tuple[str, ...], ctx: _ModuleContext) -> frozenset[str]:
+    return _resolved_flags(_refs_in_tokens(parts, ctx.bool_vars, ctx.bool_local_names), ctx)
+
+
+def _reads(parts: tuple[str, ...]) -> Iterator[tuple[str, ...]]:
     if not _TESTS.isdisjoint(parts):
         return
     for index, lexeme in enumerate(parts, start=1):
         if lexeme.startswith(("var.", "local.")):
             match parts[index:]:
                 case ("[", key, "]", *_) if (member := literal_string(key)) is not None:
-                    yield [*lexeme.split("."), member]
+                    yield (*lexeme.split("."), member)
                 case _:
-                    yield lexeme.split(".")
+                    yield tuple(lexeme.split("."))
         for expression in template_expressions(lexeme):
             yield from _reads(safe_tokens(expression))
 
@@ -653,8 +687,13 @@ def _member_value(value: tuple[str, ...], members: Sequence[str]) -> tuple[str, 
         value = strip_outer_parentheses(value)
         if len(value) == 1:
             return (".".join((value[0], *members[index:])),)
-        value = (object_members(value) or {}).get(member, ())
+        value = _object_values(value).get(member, ())
     return value
+
+
+@lru_cache(maxsize=32)
+def _object_values(value: tuple[str, ...]) -> Mapping[str, tuple[str, ...]]:
+    return object_members(value) or {}
 
 
 def _attribute_gates(attr: Attribute, scope: _BlockScope) -> frozenset[str]:
@@ -672,7 +711,7 @@ def _child_scope(child: Block, ctx: _ModuleContext, scope: _BlockScope) -> _Bloc
             _DYNAMIC_GATE_ATTRS,
             skip_plain_locals=False,
             block_payloads=scope.block_payloads,
-            flag_states=scope.flag_states | _gate_flag_states(child, ("for_each",), ctx),
+            flag_states=_gated_states(child, ("for_each",), ctx, scope.flag_states),
         )
     return _BlockScope(
         scope.own_body_gates,
@@ -726,19 +765,19 @@ def _coupled_for_bool(name: str, state: _ModuleScanState) -> set[str]:
 def _gate_vars_of(block: Block, attr_names: tuple[str, ...], ctx: _ModuleContext) -> frozenset[str]:
     if (gate := block.attribute(*attr_names)) is None:
         return _EMPTY_STRS
-    refs = _extract_relevant_refs(gate.value, ctx.bool_vars, ctx.bool_local_names)
-    if not refs.locals:
-        return refs.vars
-    resolved = set(refs.vars)
-    for local_name in refs.locals:
-        resolved.update(ctx.bool_locals[local_name])
-    return frozenset(resolved)
+    return _resolved_flags(_extract_relevant_refs(gate.value, ctx.bool_vars, ctx.bool_local_names), ctx)
 
 
-def _gate_flag_states(block: Block, attr_names: tuple[str, ...], ctx: _ModuleContext) -> frozenset[_FlagState]:
+def _resolved_flags(refs: _RefSet, ctx: _ModuleContext) -> frozenset[str]:
+    return refs.vars.union(*(ctx.bool_locals[name] for name in refs.locals))
+
+
+def _gated_states(
+    block: Block, attr_names: tuple[str, ...], ctx: _ModuleContext, states: frozenset[_FlagState]
+) -> frozenset[_FlagState]:
     if (gate := block.attribute(*attr_names)) is None:
-        return frozenset()
-    return _flag_states(safe_tokens(gate.value), ctx, holds=True)
+        return states
+    return _narrowed_states(safe_tokens(gate.value), ctx, states, holds=True)
 
 
 def _flag_states(condition: tuple[str, ...], ctx: _ModuleContext, *, holds: bool) -> frozenset[_FlagState]:
@@ -767,9 +806,10 @@ def _implied_conditions(parts: tuple[str, ...], *, holds: bool) -> Iterable[_Con
         return ()
     if parts[:1] == ("!",) and _is_one_group(parts[1:]):
         return (_Condition(parts[1:], not holds),)
-    if holds and "||" not in parts and len(terms := split_top_level(parts, "&&")) > 1:
-        return (_Condition(term, holds=True) for term in terms)
-    return ()
+    if holds and len(split_top_level(parts, "||")) > 1:
+        return ()
+    terms = split_top_level(parts, "&&" if holds else "||")
+    return (_Condition(term, holds) for term in terms) if len(terms) > 1 else ()
 
 
 def _is_top_level_conditional(value: str) -> bool:

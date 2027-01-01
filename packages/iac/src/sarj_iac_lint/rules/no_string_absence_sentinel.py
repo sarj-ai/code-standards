@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import call_arguments, conditional_branches, literal_string
@@ -41,6 +42,12 @@ _TRAVERSAL = frozenset({"[", ".", "*"})
 _CHANGE_TOGETHER = 'Change every caller and reader together: "" != null and null != "" are both true.'
 
 _EMPTY_SESSION = TerraformSession({})
+
+
+@dataclass(frozen=True, slots=True)
+class _Call:
+    start: int
+    arguments: tuple[tuple[str, ...], ...]
 
 
 @final
@@ -214,15 +221,15 @@ def _element(items: tuple[str, ...], subject: str) -> bool:
 
 def _fallbacks(own: Sequence[Expression]) -> Iterator[tuple[int, int, str]]:
     for _kind, attribute, parts in own:
-        last_choices = [call_arguments(choices[-1]) for choices in calls(parts, "coalesce") if choices]
+        last_choices = set(_last_choices(parts))
         fallback = next(
             (
                 (reference, sentinel)
-                for args in calls(parts, "try")
-                if len(args) == _TRY_ARGUMENTS
+                for call in _located_calls(parts, "try")
+                if len(args := call.arguments) == _TRY_ARGUMENTS
                 and len(args[1]) == 1
                 and (sentinel := literal_string(args[1][0])) is not None
-                and not (sentinel in _LAUNCH_TEMPLATE_VERSIONS and args in last_choices)
+                and not (sentinel in _LAUNCH_TEMPLATE_VERSIONS and call.start in last_choices)
                 and (reference := _indexed_reference(args[0])) is not None
             ),
             None,
@@ -234,6 +241,18 @@ def _fallbacks(own: Sequence[Expression]) -> Iterator[tuple[int, int, str]]:
                 attribute.col,
                 f'try() turns a missing {reference} element into the string "{sentinel}"; return null instead (one({reference}[*].attr) or a null fallback) so readers test != null.',
             )
+
+
+def _last_choices(parts: tuple[str, ...]) -> Iterator[int]:
+    for call in _located_calls(parts, "coalesce"):
+        if (choices := call.arguments) and call_arguments(choices[-1]) is not None:
+            yield call.start + len(("coalesce", "(")) + sum(len(choice) + 1 for choice in choices[:-1])
+
+
+def _located_calls(parts: tuple[str, ...], name: str) -> Iterator[_Call]:
+    for index in range(len(parts) - 1):
+        if parts[index : index + 2] == (name, "("):
+            yield _Call(index, next(calls(parts[index:], name), ()))
 
 
 def _indexed_reference(parts: tuple[str, ...]) -> str | None:

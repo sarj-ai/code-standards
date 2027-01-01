@@ -65,6 +65,12 @@ def test_accepts_only_a_launch_template_version_that_ends_coalesce(tmp_path: Pat
         ('try(aws_launch_template.node[0].default_version, "$Default")', 1),
         ('[coalesce(), try(aws_launch_template.node[0].default_version, "$Default")]', 1),
         ('[coalesce(var.a, try(aws_launch_template.a[0].v, "$Latest")), try(google_x.y[0].name, "none")]', 1),
+        (
+            '{ a = coalesce(var.v, try(aws_launch_template.a[0].v, "$Latest")), b = try(aws_launch_template.a[0].v, "$Latest") }',
+            1,
+        ),
+        ('coalesce(var.a, var.b, try(aws_launch_template.a[0].v, "$Latest"))', 0),
+        ('coalesce(var.on, try(aws_launch_template.a[0].v, "$Latest") == "$Latest")', 1),
         ('try(var.pins[0], "1.2.3")', 1),
         ('try(var.mirrors[0], "https://charts.example.org")', 1),
     ):

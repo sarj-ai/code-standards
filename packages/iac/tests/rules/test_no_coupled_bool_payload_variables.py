@@ -1,4 +1,7 @@
 from pathlib import Path
+import subprocess
+import sys
+import time
 
 import pytest
 
@@ -634,7 +637,7 @@ def _in_both_states(
     return (
         _FLAG_PAYLOAD_VARS
         + _tf_var("other", "bool", "false")
-        + "locals {\n  is_off = local.not_on\n  not_on = !var.flag\n  loop = local.back\n  back = local.loop && var.flag\n"
+        + "locals {\n  is_on = var.flag == true\n  is_off = local.not_on\n  not_on = !var.flag\n  loop = local.back\n  back = local.loop && var.flag\n"
         + '  hosts = merge({ for key, host in var.payload : key => host if host != "" }, {})\n'
         + '  size = length(var.payload)\n  cfg = { size = 1, host = var.payload, net = { zone = "a" } }\n'
         + "  alias = local.cfg\n  wide = merge({ size = 1 }, { host = var.payload })\n"
@@ -655,6 +658,7 @@ def test_accepts_payload_read_by_resources_of_both_states(tmp_path: Path, subtes
                 "count = (!(var.flag)) ? 1 : 0",
                 "count = var.flag ? 0 : 1",
                 "count = var.other && !var.flag ? 1 : 0",
+                "count = (var.other || var.other) && !var.flag ? 1 : 0",
                 "count = var.other ? (var.flag ? 0 : 1) : 0",
                 "count = var.other ? 0 : (var.flag ? 0 : 1)",
                 "count = local.is_off ? 1 : 0",
@@ -752,11 +756,32 @@ def test_reports_payload_not_used_by_resources_of_both_states(tmp_path: Path, su
                 "hosts = { for key in var.payload : key => key if var.flag }",
                 "hosts = { for key in var.payload : key => key if !local.is_off }",
                 "hosts = [for key in var.flag ? var.payload : [] : key]",
+                "host = var.flag == true ? var.payload : null",
+                "host = local.is_on ? var.payload : null",
+                "host = coalesce(var.flag, false) ? var.payload : null",
+                "host = tobool(var.flag) ? var.payload : null",
+                "host = alltrue([var.flag, var.other]) ? var.payload : null",
+                'host = !var.flag || var.payload == "" ? null : var.payload',
+                "host = !(var.flag || var.other) ? null : var.payload",
+                'on = startswith(var.payload, "a")',
+                'on = endswith(var.payload, "a")',
+                'on = strcontains(var.payload, "a")',
+                *(
+                    f'dynamic "a" {{\n    for_each = {gate}\n    content {{\n      host = var.payload\n    }}\n  }}'
+                    for gate in (
+                        "var.flag == true ? [1] : []",
+                        "local.is_on ? [1] : []",
+                        "toset(var.flag ? [1] : [])",
+                        "range(var.flag ? 1 : 0)",
+                        "[for key in [1] : key if var.flag]",
+                    )
+                ),
                 "lifecycle {\n    precondition {\n      condition = true\n      error_message = var.payload\n    }\n  }",
             )
         ),
         _in_both_states('count = !var.flag && var.payload == "" ? 1 : 0', use="host = 1"),
         _in_both_states(on="count = var.flag ? 0 : 1"),
+        _in_both_states("count = var.flag ? 1 : 0", on="count = var.flag && !var.flag ? 1 : 0"),
         _in_both_states().replace('"example_record" "off"', '"terraform_data" "off"').rstrip("}\n")
         + "\n  lifecycle {\n    precondition {\n      condition = true\n    }\n  }\n}\n",
     ):
@@ -764,6 +789,44 @@ def test_reports_payload_not_used_by_resources_of_both_states(tmp_path: Path, su
             (tmp_path / "main.tf").write_text(main_tf)
             [finding] = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])
             assert '"flag" gates optional payload variable(s) ("payload")' in finding.message
+
+
+def test_stops_at_a_local_that_reads_deeper_into_itself(tmp_path: Path) -> None:
+    main_tf = tmp_path / "main.tf"
+    main_tf.write_text(
+        _in_both_states(use="host = local.own.tls\n  port = local.left.tls")
+        + "locals {\n  own = { host = var.payload, tls = local.own.tls.cert }\n"
+        + "  left = { host = var.payload, tls = local.right.tls.id }\n"
+        + "  right = { host = var.payload, tls = local.left.tls.id }\n}\n"
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-m", "sarj_iac_lint", "check", "--rule", NoCoupledBoolPayloadVariables.id, str(main_tf)],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.stdout.count(NoCoupledBoolPayloadVariables.code) == 1
+
+
+@pytest.mark.parametrize("read", ["local.big", "local.big.k{index}"])
+def test_reads_a_shared_local_once(tmp_path: Path, read: str) -> None:
+    members = "".join(f'    k{index} = "${{var.payload}}-{index}"\n' for index in range(600))
+    uses = "\n".join(f"  h{index} = {read.format(index=index)}" for index in range(600))
+    (tmp_path / "main.tf").write_text(_in_both_states(use=uses) + f"locals {{\n  big = {{\n{members}  }}\n}}\n")
+
+    start = time.process_time()
+    assert analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"]) == []
+    assert time.process_time() - start < 2
+
+
+def test_reads_a_long_conditional_chain(tmp_path: Path) -> None:
+    chain = "".join(f'var.other == "{index}" ? "a" : ' for index in range(1_000))
+    (tmp_path / "main.tf").write_text(_in_both_states(use=f'host = {chain}"z"'))
+
+    assert len(analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])) == 1
 
 
 def test_payload_read_in_both_states_does_not_hide_its_neighbour(tmp_path: Path) -> None:
