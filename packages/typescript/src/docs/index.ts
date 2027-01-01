@@ -333,6 +333,7 @@ import { REPEATED_STATIC_CALL_CASES_DOCUMENTATION } from "./repeated-static-call
 import { REPEATED_TEST_COMPOSITION_DOCUMENTATION } from "./repeated-test-composition.js";
 import { REPEATED_WIDE_OBJECT_ARGUMENT_IN_TEST_DOCUMENTATION } from "./repeated-wide-object-argument-in-test.js";
 import { REQUIRE_ANALYTICS_POSITION_CONTEXT_DOCUMENTATION } from "./require-analytics-position-context.js";
+import { REQUIRE_ANNOUNCED_ACTION_ERROR_DOCUMENTATION } from "./require-announced-action-error.js";
 import { REQUIRE_ASSERT_NEVER_DOCUMENTATION } from "./require-assert-never.js";
 import { REQUIRE_BRANDED_ID_SCHEMA_DOCUMENTATION } from "./require-branded-id-schema.js";
 import { REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION } from "./require-browser-navigation-base-path.js";
@@ -702,6 +703,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "repeated-test-composition": REPEATED_TEST_COMPOSITION_DOCUMENTATION,
   "repeated-wide-object-argument-in-test": REPEATED_WIDE_OBJECT_ARGUMENT_IN_TEST_DOCUMENTATION,
   "require-analytics-position-context": REQUIRE_ANALYTICS_POSITION_CONTEXT_DOCUMENTATION,
+  "require-announced-action-error": REQUIRE_ANNOUNCED_ACTION_ERROR_DOCUMENTATION,
   "require-assert-never": REQUIRE_ASSERT_NEVER_DOCUMENTATION,
   "require-branded-id-schema": REQUIRE_BRANDED_ID_SCHEMA_DOCUMENTATION,
   "require-browser-navigation-base-path": REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION,

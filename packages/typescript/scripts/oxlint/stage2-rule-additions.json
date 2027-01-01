@@ -1189,6 +1189,9 @@
     "@sarj/no-stale-effect-answer": {
       "level": "warn"
     },
+    "@sarj/require-announced-action-error": {
+      "level": "warn"
+    },
     "@sarj/require-field-accessible-name": {
       "level": "warn"
     },

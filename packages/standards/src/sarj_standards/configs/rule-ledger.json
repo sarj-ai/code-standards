@@ -961,6 +961,7 @@
       "repeated-test-composition",
       "repeated-wide-object-argument-in-test",
       "require-analytics-position-context",
+      "require-announced-action-error",
       "require-assert-never",
       "require-branded-id-schema",
       "require-browser-navigation-base-path",
