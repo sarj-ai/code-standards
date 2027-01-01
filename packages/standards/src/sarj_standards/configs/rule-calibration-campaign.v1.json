@@ -2496,6 +2496,14 @@
       "outcome": "Shipped SARJ786 at WARNING in 9.270.0; promoted to ERROR (18/19 meets the error bar). The one false finding already converts at a single boundary function."
     },
     {
+      "task": "rule-audit/python/no-repeated-route-dependency-annotation",
+      "family": "python",
+      "ruleId": "no-repeated-route-dependency-annotation",
+      "state": "pending",
+      "evidence": "An isolated request-cache probe calls the same provider once with matching dependency options and twice when one copy disables caching. Three immutable consumer slices cover 93 Python files. The rule emits 53 warnings for 59 eligible declarations in six groups, with zero duplicate diagnostics and no changes to the comparison rule's findings. The pinned path check loses dependency-only placeholders through aliases, so those routes are excluded. Four paired runs on those slices went from 3.812 to 6.204 seconds cold and from 2.443 to 4.559 seconds in-process. Replacing 39 inline copies with four shared names in one consumer left 20 of its 53 warnings, all for two providers that were not changed.",
+      "outcome": "Introduce a warning without autofix. Keep imports and route registrations unambiguous, require static paths with direct handler parameters, and group within a distribution. Broader calibration remains pending."
+    },
+    {
       "task": "rule-audit/python/no-repeated-structured-string-literal",
       "family": "python",
       "ruleId": "no-repeated-structured-string-literal",

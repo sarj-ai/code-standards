@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-repeated-route-dependency-annotation"),
+        module="sarj_python_lint.rules.no_repeated_route_dependency_annotation",
+        class_name="NoRepeatedRouteDependencyAnnotation",
+        code="SARJ859",
+        description="Give an identical FastAPI dependency annotation used by several routes one shared definition.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-default-server-poll-in-test"),
         module="sarj_python_lint.rules.no_default_server_poll_in_test",
         class_name="NoDefaultServerPollInTest",

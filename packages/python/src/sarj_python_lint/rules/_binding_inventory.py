@@ -7,10 +7,12 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final
 
-from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, parent_map, walk as walk_ast
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -39,13 +41,20 @@ class BindingInventory:
 
     @classmethod
     def from_context(cls, context: PythonFileContext) -> BindingInventory:
-        parents = context.parents
+        return cls._build(context.parents, context.nodes(ast.AST))
+
+    @classmethod
+    def from_tree(cls, tree: ast.Module) -> BindingInventory:
+        return cls._build(parent_map(tree), walk_ast(tree))
+
+    @classmethod
+    def _build(cls, parents: Mapping[ast.AST, ast.AST], nodes: Iterable[ast.AST]) -> BindingInventory:
         bindings: dict[ast.AST | None, dict[str, list[ast.AST]]] = defaultdict(lambda: defaultdict(list))
         reads: dict[str, list[ast.Name]] = defaultdict(list)
         mutated: set[str] = set()
         external_bindings: set[str] = set()
         wildcard = False
-        for node in context.nodes(ast.AST):
+        for node in nodes:
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
                 reads[node.id].append(node)
             for name in binding_names(node):
