@@ -4202,6 +4202,14 @@
       "outcome": "Ship SARJ642 at WARNING without autofix. Same-file request models and their same-file nested and base models only; an empty default requires only max_length. Continue calibration before promotion."
     },
     {
+      "task": "rule-audit/python/require-server-shutdown-timeout",
+      "family": "python",
+      "ruleId": "require-server-shutdown-timeout",
+      "state": "pending",
+      "evidence": "Uvicorn 0.55.0 was run on loopback with one open streaming response and sent SIGTERM. Without timeout_graceful_shutdown it was still waiting after 8 seconds, was killed, and the lifespan cleanup never ran; with a limit of 2 seconds it exited after 2.2 seconds and the cleanup ran. The rule ran on every Python file that mentions Uvicorn in five repositories (60 files): 11 findings, all read, all servers on a non-loopback address without a limit, and no finding on the servers that set one or on loopback tools.",
+      "outcome": "Introduce at WARNING without autofix, because the right number depends on the platform's time between SIGTERM and SIGKILL. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/require-total-enum-mapping",
       "family": "python",
       "ruleId": "require-total-enum-mapping",

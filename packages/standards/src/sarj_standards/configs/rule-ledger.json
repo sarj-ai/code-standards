@@ -461,6 +461,7 @@
       "require-pydantic-for-structured-payload",
       "require-pydantic-ordinal-lower-bound",
       "require-request-model-length-bounds",
+      "require-server-shutdown-timeout",
       "require-total-enum-mapping",
       "restated-test-docstring",
       "server-proxied-file-upload",
@@ -1468,7 +1469,8 @@
       "SARJ856",
       "SARJ857",
       "SARJ858",
-      "SARJ859"
+      "SARJ859",
+      "SARJ863"
     ],
     "sql": [
       "SARJ101",

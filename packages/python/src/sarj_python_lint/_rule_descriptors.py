@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("require-server-shutdown-timeout"),
+        module="sarj_python_lint.rules.require_server_shutdown_timeout",
+        class_name="RequireServerShutdownTimeout",
+        code="SARJ863",
+        description="A Uvicorn server without timeout_graceful_shutdown waits forever for open requests.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-loguru-rendered-template"),
         module="sarj_python_lint.rules.no_loguru_rendered_template",
         class_name="NoLoguruRenderedTemplate",

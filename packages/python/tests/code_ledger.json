@@ -608,5 +608,6 @@
   "SARJ856": "no-default-server-poll-in-test",
   "SARJ857": "prefer-hashlib-file-digest",
   "SARJ858": "no-loguru-rendered-template",
-  "SARJ859": "no-repeated-route-dependency-annotation"
+  "SARJ859": "no-repeated-route-dependency-annotation",
+  "SARJ863": "require-server-shutdown-timeout"
 }

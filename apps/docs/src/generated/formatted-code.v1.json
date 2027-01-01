@@ -49235,6 +49235,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-server-shutdown-timeout": {
+      "sourceSha256": "048ce97ea0fd16292f791df46ad9cea6bd1df9621ecf86321f4bc0b27fcb04e7",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import uvicorn\n\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080, timeout_graceful_shutdown=5)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "bounded-shutdown",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Open requests get five seconds"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "import uvicorn\n\nuvicorn.run(\"app.web:app\", host=\"0.0.0.0\", port=8080)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "unbounded-shutdown",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One open stream blocks the cleanup"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-total-enum-mapping": {
       "sourceSha256": "7e84daabed9a9a876b4c6d611ec5a08f86fad577b8a7cf2311d9b64abb36f534",
       "examples": [
