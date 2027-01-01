@@ -1,4 +1,5 @@
 from pathlib import Path
+import time
 
 import pytest
 
@@ -316,3 +317,114 @@ def test_standalone_rule_reused_across_directories_does_not_leak_state(tmp_path:
     findings_b = rule.check(path_b, source_b)
     assert len(findings_b) == 1
     assert findings_b[0].code == "SARJ254"
+
+
+def _expression(value: str) -> str:
+    return f"locals {{\n  result = {value}\n}}\n"
+
+
+def test_accepts_special_word_beside_an_open_value(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    (tmp_path / "variables.tf").write_text('variable "release" {\n  type = string\n}\n')
+    for value in (
+        'var.release != "latest" ? var.release : local.newest',
+        '"latest" == var.release ? null : (var.release)',
+        'lower(var.release) == "latest" ? null : lower(var.release)',
+        'var.release == null || var.release == "latest" ? null : var.release',
+        'var.release != null && var.release != "latest" ? var.release : null',
+        '(var.release == "" || var.release == "create") && var.create ? local.newest : var.release',
+        'var.release == "latest" ? 1 : var.release == "stable" ? 2 : var.release',
+        'var.pinned ? 1 : var.release == "latest" ? 2 : var.release',
+        'var.release == "latest" ? 1 : (var.release == "stable" ? 2 : var.release)',
+        'var.release == "latest" ? 1 : var.pinned ? var.release : trimprefix(var.release, "v")',
+        '[{ name = var.release == "latest" ? null : var.release, size = 1 }]',
+        '(var.release == "latest" ? null : var.release)',
+        'var.release == "none" ? [] : [var.release]',
+        'var.release == "enabled" ? [] : [{ pool = var.release }]',
+        'var.release == "/" ? "root" : replace(var.release, "/", "")',
+        'try({ small = 614, large = 1740 }[var.release], tonumber(split("-", var.release)[3]))',
+        "try({ small = 1 }[var.release], var.release)",
+        "lookup({ small = 1 }, var.release, var.release)",
+    ):
+        with subtests.test(value):
+            (tmp_path / "main.tf").write_text(_expression(value))
+            assert analyze([RequireClosedStringEnumValidation.id], [tmp_path / "variables.tf"]) == []
+
+
+def test_reports_special_word_without_the_open_value(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    (tmp_path / "variables.tf").write_text('variable "release" {\n  type = string\n}\n')
+    for value in (
+        'var.release == "a" ? 1 : 2',
+        'var.release == "a" ? var.release : 2',
+        'var.release != "a" ? 1 : var.release',
+        'var.release == "a" ? 1 : (var.release == "b" ? 2 : 3)',
+        'var.release == "a" ? 1 : (var.release == "b" ? var.release : 3)',
+        'var.release == "a" ? 1 : (var.pinned ? var.release : 3)',
+        'var.release == "a" ? 1 : (var.pinned ? 3 : var.release)',
+        'var.release != "a" && var.pinned ? var.release : 2',
+        'var.release == "a" || var.pinned ? 1 : var.release',
+        'var.other == "a" ? 1 : var.release == "b" ? 2 : 3',
+        'var.release == "a" ? 1 : "name-${var.release}"',
+        'var.release == "a" ? 1 : format("name-%s", var.release)',
+        'var.release == "a" ? 1 : length(var.release)',
+        'var.release == "a" ? 1 : split("-", var.release)[0] == "b"',
+        'var.release == "a" ? 1 : tonumber(var.release) > 3',
+        'var.release == "a" ? 1 : tonumber(var.release) > var.limits[0]',
+        'var.release == "a" ? 1 : split(var.release, "a-b")[0]',
+        'var.release == "a" ? 1 : split("-")',
+        'var.release == "a" ? 1 : [var.release][0] == "b"',
+        'var.release == "a" ? {} : { mode = var.release, size = 1 }',
+        'var.release == "a" ? [] : [for zone in var.zones : var.release]',
+        'var.release == "a" ? 1 : var.other',
+        'var.release == "a" ? 1 : (var.other == "b" ? 3 : var.release)',
+        'var.pinned ? (var.release == "a" ? 1 : 2) : 3',
+        '[var.release == "a" ? "b" : var.release, 1] == ["b", 1]',
+        '{ mode = var.release == "a" ? "b" : var.release, size = 1 } == {}',
+        '{ for zone in var.zones : zone => var.release == "a" ? 1 : 2 }',
+        'var.release == "a" ? 1 : local.release',
+        '(var.release == "a" ? "b" : var.release) == "b" ? 3 : 1',
+        'lookup({ b = 3 }, var.release == "a" ? "b" : var.release, 1)',
+        '"name-${var.release == "a" ? "b" : var.release}"',
+        '[var.release == "a" ? 1 : var.release, var.release == "b" ? 1 : 2]',
+        "try({ a = 1 }[var.release], 2)",
+        "try({ a = 1 }[var.release], tonumber(var.release), 2)",
+        "try({ a = 1 }[var.release], 2, var.release)",
+        'try(var.release == "a" ? 1 : 2, var.release)',
+        "lookup({ a = 1 }, var.release, 2)",
+    ):
+        with subtests.test(value):
+            (tmp_path / "main.tf").write_text(_expression(value))
+            assert len(analyze([RequireClosedStringEnumValidation.id], [tmp_path / "variables.tf"])) == 1
+
+
+def test_open_value_behind_a_compared_local_is_still_reported(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    (tmp_path / "variables.tf").write_text('variable "mode" {\n  type = string\n}\n')
+    for reader, expected in (
+        ("size = local.mode", 0),
+        ('size = local.mode == "" ? 1 : 3', 0),
+        ('size = local.mode == "zonal" ? 1 : 3', 1),
+        ("size = lookup({ zonal = 1 }, local.mode, 3)", 1),
+        ('size = contains(["zonal"], lower(local.mode)) ? 1 : 3', 1),
+        ('size = local.settings.mode == "zonal" ? 1 : 3', 1),
+        ('size = local.copy == "zonal" ? 1 : 3', 1),
+        ('size = local.other == "zonal" ? local.mode : 3', 0),
+        ('size = local.mode == "zonal" ? null : local.mode', 0),
+        ('size = local.renamed == "small" ? 1 : 3', 1),
+        ('other = var.mode == "default" ? null : var.mode\n  size = local.other == "zonal" ? 1 : 3', 0),
+    ):
+        with subtests.test(reader):
+            (tmp_path / "main.tf").write_text(
+                'locals {\n  mode = var.mode == "default" ? "zonal" : var.mode\n  copy = local.mode\n'
+                "  settings = { mode = local.copy }\n  other = 1\n"
+                '  renamed = local.mode == "zonal" ? "small" : local.mode\n}\n'
+                f'resource "example_cluster" "main" {{\n  {reader}\n}}\n'
+            )
+            assert len(analyze([RequireClosedStringEnumValidation.id], [tmp_path / "variables.tf"])) == expected
+
+
+def test_reports_a_long_chain_of_words(tmp_path: Path) -> None:
+    chain = "".join(f'var.release == "v{index}" ? {index} : ' for index in range(1_500))
+    (tmp_path / "main.tf").write_text('variable "release" {\n  type = string\n}\n' + _expression(f"{chain}var.release"))
+
+    start = time.process_time()
+    assert len(analyze([RequireClosedStringEnumValidation.id], [tmp_path / "main.tf"])) == 1
+    assert time.process_time() - start < 2
