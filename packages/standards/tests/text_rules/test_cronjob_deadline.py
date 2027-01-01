@@ -1,6 +1,6 @@
 from pathlib import Path
 from textwrap import indent
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Never, SupportsIndex, override
 
 import pytest
 from sarj_rule_contracts.examples import verify_examples
@@ -36,6 +36,14 @@ spec:
 _JOB_SPEC_LINE = 10
 
 
+class _Source(str):  # ruff: ignore[subclass-builtin] -- re.split accepts only a real string.
+    __slots__ = ()
+
+    @override
+    def count(self, sub: str, start: SupportsIndex | None = None, end: SupportsIndex | None = None, /) -> Never:
+        pytest.fail("Counting over the whole file for each document takes quadratic time.")
+
+
 @pytest.fixture
 def rule() -> Rule:
     return CronjobDeadline()
@@ -65,9 +73,11 @@ def test_reports_a_missing_deadline(rule: Rule, subtests: pytest.Subtests) -> No
     for old, new in (
         ("batch/v1", "batch/v1beta1"),
         ("kind: CronJob", 'kind: "CronJob"'),
+        ("kind: CronJob", "kind: &kind CronJob"),
+        ("kind: CronJob", "kind: !!str CronJob"),
         ("backoffLimit: 1", "activeDeadlineSeconds: null"),
         ("backoffLimit: 1", "activeDeadlineSeconds:"),
-        ("restartPolicy: Never", "activeDeadlineSeconds: null"),
+        ("Never\n", "Never\n          activeDeadlineSeconds: null\n"),
         ("  concurrencyPolicy: Forbid", "  suspend: false"),
         ("  concurrencyPolicy: Forbid", "  startingDeadlineSeconds: 60"),
         ("name: backup", "name: backup # activeDeadlineSeconds: 60"),
@@ -93,7 +103,8 @@ def test_accepts_bounded_partial_and_other_objects(rule: Rule, subtests: pytest.
     for old, new in (
         ("backoffLimit: 1", "activeDeadlineSeconds: 3600"),
         ("backoffLimit: 1", "activeDeadlineSeconds: ${DEADLINE}"),
-        ("restartPolicy: Never", "activeDeadlineSeconds: 3600"),
+        ("Never\n", "Never\n          activeDeadlineSeconds: 3600\n"),
+        ("restartPolicy: Never", "priority: 0 # restartPolicy is in the base"),
         ("  concurrencyPolicy: Forbid", "  suspend: true"),
         ('  schedule: "0 2 * * *"\n', ""),
         ("              image: example/backup\n", ""),
@@ -113,11 +124,15 @@ def test_reads_every_document_and_list_item(rule: Rule) -> None:
     bounded = _CRONJOB.replace("backoffLimit: 1", "activeDeadlineSeconds: 60")
     items = indent(_CRONJOB, "    ").replace("    apiVersion", "  - apiVersion", 1)
     broken = "kind: CronJob\njobTemplate: {{ x\n"
-    source = f"{broken}---\n{_CRONJOB}--- # bounded\n{bounded}---\napiVersion: v1\nkind: List\nitems:\n{items}"
+    source = f"{broken}---\n{_CRONJOB}--- # bounded\n{bounded}---\t# list\napiVersion: v1\nkind: List\nitems:\n{items}"
     lines = source.splitlines()
     found = _lines(rule, source)
     assert found == [13, 50]
     assert [lines[line - 1].strip() for line in found] == ["backoffLimit: 1"] * 2
+
+
+def test_counts_lines_without_rescanning_the_file(rule: Rule) -> None:
+    assert _lines(rule, _Source(f"{_CRONJOB}---\n" * 3)) == [10, 27, 44]
 
 
 def test_reads_merged_keys(rule: Rule) -> None:
@@ -139,9 +154,9 @@ def test_skips_yaml_without_a_cronjob_before_parsing(
         cronjob_deadline, "compose_documents", parsed.append
     )
     for source in (
-        "kind: Deployment\njobTemplate: {}\n",
+        "kind: Deployment\njobTemplate: {}\nrestartPolicy: Never\n",
         "description: a CronJob has a jobTemplate\n",
-        "resources:\n  - kind: CronJob\n",
+        "resources:\n  - kind: CronJob\n    restartPolicy: Never\n",
     ):
         with subtests.test(source=source):
             assert _lines(rule, source) == []

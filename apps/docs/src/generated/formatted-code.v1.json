@@ -54060,7 +54060,7 @@
       "optionsSchemaSource": null
     },
     "text:cronjob-deadline": {
-      "sourceSha256": "be95610ff4ff95dd49c81ca02cda9715fb475731cba144e524bbabea5aba2309",
+      "sourceSha256": "5f9c647880447a86ea42e954667d87ed5681d2de0af4e0067fe7d00861833212",
       "examples": [
         {
           "expectedCount": 0,

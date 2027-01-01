@@ -1,4 +1,3 @@
-from itertools import pairwise
 import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, final, override
@@ -21,8 +20,8 @@ if TYPE_CHECKING:
 
 _CODE: Final = "SARJ352"
 _MANIFEST: Final = "backup.yaml"
-_DOCUMENT_START: Final = re.compile(r"^---(?=\s|$)", re.MULTILINE)
-_CRONJOB_KIND: Final = re.compile(r"""kind["']?\s*:\s*["']?CronJob\b""")
+_DOCUMENT_START: Final = re.compile(r"^---(?:[ \t]+|$)", re.MULTILINE)
+_REQUIRED_WORDS: Final = ("CronJob", "jobTemplate", "restartPolicy")
 _HUNG_RUN: Final = MappingProxyType(
     {
         "Forbid": "a run that hangs blocks every later run without an error",
@@ -96,8 +95,9 @@ class CronjobDeadline(Rule):
         },
         limitations=(
             (
-                "Checks batch CronJobs that have a schedule and a container with an image, also inside a List. "
-                "Partial objects such as Kustomize patches, and CronJobs with suspend: true, pass."
+                "Checks complete batch CronJobs, also inside a List: schedule, and in the pod's spec restartPolicy and "
+                "a container with an image. Partial objects such as Kustomize patches, and CronJobs with "
+                "suspend: true, pass."
             ),
             (
                 "Each file is read alone. A CronJob is reported even if a Kustomize overlay or an admission policy "
@@ -106,6 +106,10 @@ class CronjobDeadline(Rule):
             (
                 "A document that is not valid YAML is skipped without a message. That covers most Helm templates. "
                 "JSON manifests and Jobs are not checked, and SARJ281 checks Terraform."
+            ),
+            (
+                "A document with more than 100,000 YAML nodes or 64 levels is skipped. CronJobList and OpenShift "
+                "Template objects are not read."
             ),
             (
                 "The value is not judged. A deadline in the pod's own spec passes because it ends a hung command, but "
@@ -119,16 +123,16 @@ class CronjobDeadline(Rule):
     def check(self, path: Path, source: str) -> list[Finding]:
         if path.suffix.lower() not in {".yaml", ".yml"}:
             return []
-        starts = [0, *(match.start() for match in _DOCUMENT_START.finditer(source)), len(source)]
-        return [
-            finding
-            for start, end in pairwise(starts)
-            for finding in _document_findings(path, source[start:end], source.count("\n", 0, start) + 1)
-        ]
+        findings: list[Finding] = []
+        first_line = 1
+        for text in _DOCUMENT_START.split(source):
+            findings.extend(_document_findings(path, text, first_line))
+            first_line += text.count("\n")
+        return findings
 
 
 def _document_findings(path: Path, text: str, first_line: int) -> list[Finding]:
-    if "jobTemplate" not in text or _CRONJOB_KIND.search(text) is None:
+    if any(word not in text for word in _REQUIRED_WORDS):
         return []
     try:
         return [
@@ -153,7 +157,7 @@ def _object_findings(path: Path, node: Node | None, first_line: int) -> Iterator
     job_fields = _fields(job)
     pod = _fields(_fields(job_fields.get("template")).get("spec"))
     has_image = any(scalar_text(_fields(item).get("image")) for item in _items(pod.get("containers")))
-    if job is None or not has_image or _has_deadline(job_fields) or _has_deadline(pod):
+    if job is None or not has_image or "restartPolicy" not in pod or _has_deadline(job_fields) or _has_deadline(pod):
         return
     hung_run = _HUNG_RUN.get(scalar_text(spec.get("concurrencyPolicy")), _HUNG_RUN_DEFAULT)
     yield Finding(

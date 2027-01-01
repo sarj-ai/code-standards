@@ -4807,7 +4807,7 @@
       "family": "text",
       "ruleId": "cronjob-deadline",
       "state": "pending",
-      "evidence": "32,947 YAML files of 154 public repositories give 26 findings in 16 repositories, and a second public set of 5,888 files gives one. All 27 were read and each is a complete CronJob without any deadline. Silent files that name a CronJob were read by class: a deadline is set, Kustomize patches, suspended jobs, Helm templates, and other kinds that refer to a CronJob. Three adopter snapshots hold three CronJobs, all with a deadline, and give no finding.",
+      "evidence": "32,947 YAML files of 154 public repositories give 26 findings in 16 repositories, and a second public set of 5,888 files gives one. All 27 were read: each CronJob lacks a deadline, and some are test fixtures and tutorials. Silent files that name a CronJob were read by class: a deadline is set, Kustomize patches, suspended jobs, Helm templates, and other kinds that refer to a CronJob. Three adopter snapshots hold three CronJobs, all with a deadline, and give no finding.",
       "outcome": "Ship SARJ352 as a warning. Report only complete batch CronJobs. A deadline in the pod's own spec passes although it does not cover a pod that no node accepts. No autofix because only the owner knows the longest normal run."
     },
     {
