@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 from collections.abc import Generator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import partial
 import os
 from pathlib import Path
@@ -13,7 +13,7 @@ import time
 
 from sarj_standards.libs.adoption import transaction
 from sarj_standards.libs.linting import autofix, external, format_only
-from sarj_standards.libs.release.process import run_process_environment
+from sarj_standards.libs.release.process import ProcessFailureError, run_process_environment
 from sarj_standards.libs.repository.commit_index import commit_names_paths, git, git_path, partly_staged
 from sarj_standards.libs.staged_git import isolated_environment
 
@@ -128,8 +128,9 @@ def _remove_abandoned_copies() -> None:
         if not (line.startswith("worktree ") and parent.name.startswith(_COPY_PREFIX)):
             continue
         if not parent.exists() or parent.stat().st_mtime < time.time() - _ABANDONED_AFTER_SECONDS:
-            _git_in(Path.cwd(), "worktree", "remove", "--force", str(copy))
             shutil.rmtree(parent, ignore_errors=True)
+            with suppress(ProcessFailureError):
+                _git_in(Path.cwd(), "worktree", "remove", "--force", "--force", str(copy))
 
 
 def _git_in(directory: Path, *arguments: str) -> None:

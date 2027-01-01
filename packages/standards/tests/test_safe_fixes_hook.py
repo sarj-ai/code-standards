@@ -218,6 +218,26 @@ def test_only_an_old_copy_of_another_run_is_removed(checkout: Path, tmp_path: Pa
     assert parent.exists() == (left == 2)
 
 
+@pytest.mark.parametrize("broken", ["locked", "no-git-file"])
+def test_a_broken_copy_of_a_killed_run_does_not_switch_the_step_off(
+    checkout: Path, tmp_path: Path, broken: str
+) -> None:
+    parent = tmp_path / "sarj-safe-fixes-killed"
+    parent.mkdir()
+    _git(checkout, "worktree", "add", "--quiet", "--detach", str(parent / "copy"))
+    os.utime(parent, (0, 0))
+    if broken == "locked":
+        _git(checkout, "worktree", "lock", str(parent / "copy"))
+    else:
+        (parent / "copy/.git").unlink()
+
+    result = _run(checkout)
+
+    assert result.returncode == 0, result.stderr
+    assert _staged(checkout, "staged.py") == _FIXED
+    assert len(_git(checkout, "worktree", "list").splitlines()) == 1
+
+
 def test_an_edit_just_before_the_write_survives(checkout: Path) -> None:
     edited = checkout / "staged.py"
 
