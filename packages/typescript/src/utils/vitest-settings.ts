@@ -105,10 +105,12 @@ function readText(path: string): string | null {
 }
 
 const ENV_MENTION = /(?<!\b(?:process|import\.meta)\.)\benv\b/gu;
+/** Writes that may replace the settings after the object. */
+const CHANGES_TEST = /\bObject\.assign\(|\btest["'\]]*\s*(?:\|\||&&|\?\?)?=(?![=>])/u;
 const NO_NAMES: ReadonlySet<string> = new Set();
 const TEST_ENV_NAMES = new Map<string, ReadonlySet<string>>();
 
-/** Names that `test.env` of the Vitest configuration in charge of this file surely sets to a plain string; empty when unsure. */
+/** Names that `test.env` of the Vitest configuration in charge of this file surely sets to a plain string that is not empty; empty when unsure. */
 export function configuredTestEnvNames(filename: string): ReadonlySet<string> {
   const directory = dirname(filename);
   let names = TEST_ENV_NAMES.get(directory);
@@ -135,12 +137,13 @@ function closestConfig(directory: string): string | null {
 
 function testEnvNames(path: string): ReadonlySet<string> {
   // A second mention can be a project's own `env` or a later write to this one.
-  if (settingsFile(path).text.match(ENV_MENTION)?.length !== 1) return NO_NAMES;
+  const { text } = settingsFile(path);
+  if (text.match(ENV_MENTION)?.length !== 1 || CHANGES_TEST.test(text)) return NO_NAMES;
   const test = plainProperties(plainProperties(exportedConfig(parsedProjectModule(path)?.body ?? []))?.get("test"));
   const projects = test?.get("projects");
   if (projects !== undefined && (projects.type !== "ArrayExpression" || !projects.elements.every(inheritsSettings))) return NO_NAMES;
   const env = plainProperties(test?.get("env"));
-  return new Set([...env ?? []].flatMap(([name, value]) => staticString(value) === null ? [] : [name]));
+  return new Set([...env ?? []].flatMap(([name, value]) => (staticString(value) ?? "") === "" ? [] : [name]));
 }
 
 function inheritsSettings(project: Node | null): boolean {

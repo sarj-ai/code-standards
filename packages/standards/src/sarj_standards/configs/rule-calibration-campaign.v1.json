@@ -6223,7 +6223,7 @@
       "family": "typescript",
       "ruleId": "no-redundant-stub-env",
       "state": "pending",
-      "evidence": "Run over the 1,298 test files of one consumer web app whose Vitest config had just gained `test.env` values for two settings: 866 findings in 443 files, 844 of them for those two and 22 for a key that the config already set. After most of those were deleted, 62 remain: 40 in test files the cleanup has not reached yet and the same 22. The 80 stubs of these variables left alone use the value or name elsewhere in the file, stand inside a test or nested hook, or build the value at run time; those near misses are tests.",
+      "evidence": "Run over the 1,298 test files of one consumer web app whose Vitest config had just gained `test.env` values for two settings: 833 findings in 439 files, 819 of them for those two and 14 for a key that the config already set. After most of those were deleted, 56 remain: 42 for the two settings and the same 14. The 113 stubs of these variables left alone use the name or a part of the value elsewhere in the file, stand inside a test or nested hook, or build the value at run time; those near misses are tests.",
       "outcome": "Introduce at WARNING without a fixer, because a value that only an imported helper or snapshot compares against is not visible in the file. Promote after consumers upgrade."
     },
     {

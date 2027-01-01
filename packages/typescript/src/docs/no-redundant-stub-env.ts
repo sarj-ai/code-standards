@@ -23,10 +23,11 @@ export const NO_REDUNDANT_STUB_ENV_DOCUMENTATION = {
   limitations: [
     "Only files that Vitest runs by default, such as `user.test.ts`, are inspected, not setup files.",
     "Only `vi.stubEnv` with a fixed name and value is reported, at the top level of the file or directly in the callback of a top-level `vi.hoisted`, `beforeAll` or `beforeEach`.",
-    "A stub is left alone when the file mentions the variable again, or has the value, or the host of a URL value, as a whole word in another string, template, JSX text or regular expression.",
-    "`NODE_ENV`, `TZ`, and the values `true`, `false`, empty and numbers are never reported, because they can change what the code does. Another value that selects a behavior, such as the name of a provider, cannot be told from a made-up one: keep that stub with a disable comment that says so.",
+    "A stub is left alone when the file mentions the variable again, or has a part of the value as a word in another string, template, JSX text, regular expression or object key. Parts are the items of a list and the host and path of a URL. Values of other `vi.stubEnv` calls do not count.",
+    "`APP_ENV`, `MODE`, `NODE_ENV`, `TZ`, and the values `true`, `false`, empty and numbers are never reported, because they can change what the code does. Another value that selects a behavior, such as the name of a provider, cannot be told from a made-up one: keep that stub with a disable comment that says so.",
+    "A setup file that stubs the variable again is not seen: there, the test's stub may still be needed.",
     "A value that only an imported helper, a snapshot file or a string put together from parts compares against is not seen.",
-    "The variable must be a plain string in `test.env` of the closest package's only `vitest.config` or `vite.config` file, in an object passed to `defineConfig` or exported directly. Nothing is reported when that config uses a spread or computed key next to it, mentions another `env`, has a project without `extends: true`, or when a `package.json` script names a config file.",
+    "The variable must be a plain string that is not empty in `test.env` of the closest package's only `vitest.config` or `vite.config` file, in an object passed to `defineConfig` or exported directly. Nothing is reported when that config uses a spread or computed key next to it, mentions another `env`, assigns to `test` or calls `Object.assign`, has a project without `extends: true`, or when a `package.json` script names a config file.",
   ],
   examples: [
     {

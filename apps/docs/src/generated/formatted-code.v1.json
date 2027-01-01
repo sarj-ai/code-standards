@@ -13730,7 +13730,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-redundant-stub-env": {
-      "sourceSha256": "841b1d8ced48f7e9f5f0f0de1ba709f54a21abc2288d7fe4bb6cb61763354c33",
+      "sourceSha256": "9b4d488470c42c277ea2eea6c9220d6832c56248bffa83dbbced09bee107156a",
       "examples": [
         {
           "expectedCount": 0,
