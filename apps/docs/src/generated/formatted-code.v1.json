@@ -31668,7 +31668,7 @@
       "optionsSchemaSource": null
     },
     "python:no-erased-nominal-return": {
-      "sourceSha256": "3b16ae208f36fde32d2feeaab8fb95817bc491db279e8669092af93911c05c6a",
+      "sourceSha256": "b7f8915a5a615a28bf687684e972766f0d2cb9620228d840df7730225ac885c8",
       "examples": [
         {
           "expectedCount": 2,
@@ -32718,7 +32718,7 @@
       "optionsSchemaSource": null
     },
     "python:no-future-annotations-py314": {
-      "sourceSha256": "8cbbb946dc9913a7ee46d6adc4b211cc3a7c48dd5c540723cacdc3b34d19aed3",
+      "sourceSha256": "6bbe6f2c49ee379f9427375d96f011cac1c9f79fa9d532719f3d58dcceec4e1a",
       "examples": [
         {
           "expectedCount": 1,
@@ -33270,7 +33270,7 @@
       "optionsSchemaSource": null
     },
     "python:no-import-retention-constant": {
-      "sourceSha256": "551132b86129b47a449c8307bda53f5782b70e533860a38087e62705d04430f9",
+      "sourceSha256": "7ce4597e3086384e27191e194ef4a310a21a6b4a0d9c3893ffc3f1aa8cd5c47d",
       "examples": [
         {
           "expectedCount": 1,
@@ -34116,7 +34116,7 @@
       "optionsSchemaSource": null
     },
     "python:no-loguru-exc-info": {
-      "sourceSha256": "bfd71199addf896b5830cb60a3015c0151465c728d0697b323c53f00a245d54b",
+      "sourceSha256": "00a71dac543b1d702fee85d238ca91f098f46c004a54220e0d9b65b713ac2bd7",
       "examples": [
         {
           "expectedCount": 0,
@@ -36680,7 +36680,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raising-protocol-method": {
-      "sourceSha256": "a85b1751c6ee18d19dd1d8cc825d35488f3feeda1fc4a259fd39cd7b820adfc9",
+      "sourceSha256": "13239f360c99377b1927494efaeb43009bb1c4b6ed26446f23311ebc3bea7d1e",
       "examples": [
         {
           "expectedCount": 0,
@@ -39692,7 +39692,7 @@
       "optionsSchemaSource": null
     },
     "python:no-type-checking-only-model-annotation": {
-      "sourceSha256": "ac88ae9feb253fa6358b95dadaa73769906dcddcb75849b419f4bd7f6ecdbec4",
+      "sourceSha256": "f7071c13fb0b84501e52601da1659f65d01bfe215ab592901aea92b19d35e45a",
       "examples": [
         {
           "expectedCount": 0,
@@ -41959,7 +41959,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-collection-comprehension": {
-      "sourceSha256": "73ea45461d85b910678bae14415841291278423509924368601d8a016c7b43cc",
+      "sourceSha256": "6539b983f08e32e0e93fd16cade0cf7807bcc7691a16296674ce9d5e33b40998",
       "examples": [
         {
           "expectedCount": 0,
@@ -44938,7 +44938,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-named-literal-alias": {
-      "sourceSha256": "7ecdfdafb0e1e3c6cb179bb68225fabf5bddedbd70cc6587c4d6257c4ca7247f",
+      "sourceSha256": "6f7c1350a6b2a114a05013185bdd2586d23d2a0a92137283efb2f1d8eac883c2",
       "examples": [
         {
           "expectedCount": 2,
@@ -45207,7 +45207,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-next-over-search-loop": {
-      "sourceSha256": "c0f37721de2508a5b28774b78a819024904650428d39ed7a488b4e7993cc630f",
+      "sourceSha256": "9e2245c443a0de0631f253754383585334c31cd30ef5cb749b9f8741feb3fc45",
       "examples": [
         {
           "expectedCount": 1,
@@ -45572,7 +45572,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-nominal-route-parameter": {
-      "sourceSha256": "38eb5190010d1460d2ab29b81425e7745d673d366fc76583a72a4d25e029ffac",
+      "sourceSha256": "0d0f894dfff94c66ccd22fed3d2b8797a683476a636b5821d9c4b1c2b85b41b9",
       "examples": [
         {
           "expectedCount": 0,
@@ -46773,7 +46773,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-container-attribute": {
-      "sourceSha256": "2bff7f2bdff3ce9153b38bc8f91fcab3d9f0b5d177ec25ab8b889a123b9de8a8",
+      "sourceSha256": "beef07d1def08cf5fe57773561fa08a8c2edadd14f1acebfbb4ab2061290aaad",
       "examples": [
         {
           "expectedCount": 0,
@@ -47690,7 +47690,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-shared-nonempty-str": {
-      "sourceSha256": "4c9522264082e80ee19f04427fcb22d3da748212ca8bb4d0321648c8b1fa9358",
+      "sourceSha256": "4f960d41315dae6a90d038e79ec660052a408153b14e9bafa96dfd934e21c7a1",
       "examples": [
         {
           "expectedCount": 1,
@@ -48682,7 +48682,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-walrus-comprehension-filter": {
-      "sourceSha256": "72deb94bedcd2d52860970caea2c8c78ea839a856f48633213e50b39bfb2c5b4",
+      "sourceSha256": "1157733d8b1296e91345f3c9a8992ac3ad6a4e332e0804ade1b1b530d06d58fa",
       "examples": [
         {
           "expectedCount": 0,

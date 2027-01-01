@@ -74,7 +74,7 @@ class PreferNextOverSearchLoop(Rule):
             "Only a synchronous `for` loop without `else`, whose body is exactly one `if` without `else` whose body is exactly one `return <expression>`, immediately followed by `return`, `return None`, or `return` of a constant or a name not bound by the loop target, is checked.",
             "Loop targets must be names or nested tuples of names. Await in the outermost iterable is allowed because it is evaluated eagerly; await in the condition or result, and yield or assignment expressions anywhere, are excluded because a generator expression would change their scope or semantics.",
             "Constant match results are membership tests: boolean pairs belong to Ruff SIM110/SIM111 and other constants read better as `any()`. Comments in the span, multi-line pieces, suggestions over 120 columns, generated files and stub files are excluded.",
-            "Safe autofix rewrites loops only when `next` is an unshadowed builtin without wildcard imports, dynamic namespace access, or frame/metadata observation; the fallback is `None`, a constant, or an unmutated, unrebound parameter of the enclosing function; loop target names are not referenced outside the loop or in its iterable; neither the condition nor result uses `super`, `__class__`, or `next`; the loop is not inside a `try` handling `StopIteration`, `RuntimeError`, or broader exceptions; and no extra tokens share the loop start or fallback end line.",
+            "Safe autofix rewrites loops only when `next` is an unshadowed builtin without wildcard imports, dynamic namespace access, or frame/metadata observation; the fallback is `None`, a constant, or an unmutated, unrebound parameter of the enclosing function; loop target names are not referenced outside the loop or in its iterable; the result is not a lambda; neither the condition nor result uses `super`, `__class__`, or `next`; the loop is not inside a `try` handling `StopIteration`, `RuntimeError`, or broader exceptions; and no extra tokens share the loop start or fallback end line.",
         ),
         examples={
             "first-match-loop": RuleExample(
@@ -463,7 +463,9 @@ def _node_references_any(node: ast.AST, names: frozenset[str]) -> bool:
 
 
 def _has_generator_scope_hazard(condition: ast.expr, found: ast.expr) -> bool:
-    return any(_is_generator_scope_hazard(node) for part in (condition, found) for node in walk_ast(part))
+    return isinstance(found, ast.Lambda) or any(
+        _is_generator_scope_hazard(node) for part in (condition, found) for node in walk_ast(part)
+    )
 
 
 def _is_generator_scope_hazard(node: ast.AST) -> bool:

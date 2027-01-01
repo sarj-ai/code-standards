@@ -1,19 +1,51 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import AutofixPolicy, Fix, TextEdit
+from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._comments import comment_line_numbers
+from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES
 
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rule_base import Diagnostic
+    from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 
 
 _BASE_AND_CONSTRAINT = 2
+_INHERITED_ATTRIBUTES = frozenset(
+    {
+        "construct",
+        "copy",
+        "dict",
+        "from_orm",
+        "json",
+        "mro",
+        "parse_file",
+        "parse_obj",
+        "parse_raw",
+        "register",
+        "schema",
+        "schema_json",
+        "settings_customise_sources",
+        "update_forward_refs",
+        "validate",
+    }
+)
+_PLAIN_CLASS_STATEMENTS = (ast.AnnAssign, ast.Assign, ast.AsyncFunctionDef, ast.Expr, ast.FunctionDef, ast.Pass)
+
+
+@dataclass(frozen=True, slots=True)
+class _FindingEdit:
+    finding_position: int
+    edit: TextEdit
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,3 +150,100 @@ def _span(start: _Point, end: _Point, replacement: str) -> TextEdit:
 
 def _replace(node: ast.expr, replacement: str) -> TextEdit:
     return _span(_start(node), _end(node), replacement)
+
+
+def pydantic_import(owner: ast.stmt, context: PythonFileContext) -> ast.ImportFrom | None:
+    for statement in () if context.tree is None else context.tree.body:
+        match statement:
+            case ast.ImportFrom(module="pydantic", level=0) if statement.lineno < owner.lineno:
+                return statement
+            case _:
+                pass
+    return None
+
+
+def touches_a_comment(fixes: Sequence[Fix], owner: ast.stmt, context: PythonFileContext) -> bool:
+    comments = comment_line_numbers(context.source)
+    statement = pydantic_import(owner, context)
+    imported = (
+        frozenset[int]()
+        if statement is None
+        else frozenset(range(statement.lineno, (statement.end_lineno or statement.lineno) + 1))
+    )
+    for fix in fixes:
+        for edit in fix.edits:
+            lines = frozenset(range(edit.start_line, edit.end_line + 1))
+            if comments.intersection(lines | imported if lines & imported else lines):
+                return True
+    return False
+
+
+def has_no_other_default(field: ast.AnnAssign, facts: AnnotationOrigins) -> bool:
+    model = facts.context.parents.get(field)
+    match field.target:
+        case ast.Name(id=name) if isinstance(model, ast.ClassDef):
+            return (
+                name not in _INHERITED_ATTRIBUTES
+                and not name.startswith("model_")
+                and all(facts.qualified(base, base) in MODEL_BASES | SETTINGS_BASES for base in model.bases)
+                and all(isinstance(statement, _PLAIN_CLASS_STATEMENTS) for statement in model.body)
+                and [node for node in walk_ast(model) if _mentions(node, name)] == [field.target]
+            )
+        case _:
+            return False
+
+
+def _mentions(node: ast.AST, name: str) -> bool:
+    match node:
+        case ast.Name(id=found) | ast.FunctionDef(name=found) | ast.AsyncFunctionDef(name=found):
+            return found == name
+        case _:
+            return False
+
+
+def plain_field_default(annotation: ast.expr, call: ast.Call, lines: Sequence[str]) -> bool:
+    if annotation.end_lineno != call.lineno or annotation.end_col_offset is None:
+        return False
+    return lines[call.lineno - 1].encode("utf-8")[annotation.end_col_offset : call.col_offset].strip() == b"="
+
+
+def preserve_import_uses(findings: list[Diagnostic], facts: AnnotationOrigins) -> list[Diagnostic]:
+    edits_by_line = _fix_edits_by_line(findings)
+    if not edits_by_line:
+        return findings
+
+    retained_imports: set[ast.alias] = set()
+    first_removed_use: dict[ast.alias, set[int]] = {}
+    for node in facts.context.nodes(ast.Name):
+        if not isinstance(node.ctx, ast.Load) or not isinstance(binding := facts.binding(node.id, node), ast.alias):
+            continue
+        removals = _fixes_removing_load(node, edits_by_line.get(node.lineno, ()))
+        if removals:
+            first_removed_use.setdefault(binding, removals)
+        else:
+            retained_imports.add(binding)
+    blocked = {
+        index for binding, indices in first_removed_use.items() if binding not in retained_imports for index in indices
+    }
+    return [replace(finding, fixes=()) if index in blocked else finding for index, finding in enumerate(findings)]
+
+
+def _fix_edits_by_line(findings: Sequence[Diagnostic]) -> dict[int, list[_FindingEdit]]:
+    edits_by_line: dict[int, list[_FindingEdit]] = defaultdict(list)
+    for index, finding in enumerate(findings):
+        for fix in finding.fixes:
+            for edit in fix.edits:
+                entry = _FindingEdit(index, edit)
+                for line in range(edit.start_line, edit.end_line + 1):
+                    edits_by_line[line].append(entry)
+    return edits_by_line
+
+
+def _fixes_removing_load(node: ast.Name, edits: Sequence[_FindingEdit]) -> set[int]:
+    position = (node.lineno, node.col_offset + 1)
+    return {
+        entry.finding_position
+        for entry in edits
+        if (entry.edit.start_line, entry.edit.start_col) <= position < (entry.edit.end_line, entry.edit.end_col)
+        and entry.edit.replacement.partition(".")[0] != node.id
+    }
