@@ -8705,7 +8705,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-every-assertion-on-possibly-empty": {
-      "sourceSha256": "530df8821d01e21e268bcf151d208c9df18dc215f447072353bb8b855011bb07",
+      "sourceSha256": "5ceeb13f23ae18769e851e3e6c3045c995cfce040969f253cbd71e8ab163c8d5",
       "examples": [
         {
           "expectedCount": 1,
