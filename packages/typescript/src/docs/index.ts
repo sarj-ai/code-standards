@@ -217,6 +217,7 @@ import { NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION } from "./no-stat
 import { NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION } from "./no-static-file-parser-import.js";
 import { NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION } from "./no-static-heavy-client-import.js";
 import { NO_STATIC_INLINE_STYLE_DOCUMENTATION } from "./no-static-inline-style.js";
+import { NO_STATIC_MOTION_CLICK_HANDLER_DOCUMENTATION } from "./no-static-motion-click-handler.js";
 import { NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION } from "./no-storage-in-stateless-modules.js";
 import { NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION } from "./no-string-concat-in-loop.js";
 import { NO_STUCK_BUSY_FLAG_DOCUMENTATION } from "./no-stuck-busy-flag.js";
@@ -604,6 +605,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-static-file-parser-import": NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION,
   "no-static-heavy-client-import": NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION,
   "no-static-inline-style": NO_STATIC_INLINE_STYLE_DOCUMENTATION,
+  "no-static-motion-click-handler": NO_STATIC_MOTION_CLICK_HANDLER_DOCUMENTATION,
   "no-storage-in-stateless-modules": NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION,
   "no-string-concat-in-loop": NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION,
   "no-stuck-busy-flag": NO_STUCK_BUSY_FLAG_DOCUMENTATION,

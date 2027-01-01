@@ -1213,6 +1213,9 @@
     "@sarj/require-motion-button-type": {
       "level": "warn"
     },
+    "@sarj/no-static-motion-click-handler": {
+      "level": "warn"
+    },
     "@sarj/prefer-buffer-encoding": {
       "level": "warn"
     },

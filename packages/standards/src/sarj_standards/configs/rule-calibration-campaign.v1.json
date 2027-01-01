@@ -6875,6 +6875,14 @@
       "outcome": "Promoted no-static-inline-style from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-static-motion-click-handler",
+      "family": "typescript",
+      "ruleId": "no-static-motion-click-handler",
+      "state": "pending",
+      "evidence": "Run across all 9,003 TSX files of four consumer repositories in 8.8s: 33 findings across 15 demo applications (18 keyboard-unreachable interactive controls on motion.div/motion.tr/motion.li and 15 empty self-closing overlay scrims missing aria-hidden) and 0 findings across three product repositories, with 0 execution errors. All 33 findings were inspected and confirmed true positives. Modal propagation stoppers (73), backdrop wrappers containing a stopPropagation child (73), self-target backdrop checks (8), aria-hidden backdrops (2), natively interactive tags, spread props, and non-motion imports are accepted.",
+      "outcome": "Introduce at WARNING without an autofix, because resolving each finding requires choosing between `<motion.button type=\"button\">`, a keyboard handler with role/focusability, or `aria-hidden=\"true\"` on a decorative backdrop."
+    },
+    {
       "task": "rule-audit/typescript/no-storage-in-stateless-modules",
       "family": "typescript",
       "ruleId": "no-storage-in-stateless-modules",
