@@ -1150,6 +1150,9 @@
     "@sarj/require-openapi-body-required": {
       "level": "warn"
     },
+    "@sarj/require-openapi-validation-hook": {
+      "level": "warn"
+    },
     "@sarj/require-fastify-body-limit-unit": {
       "level": "warn"
     },

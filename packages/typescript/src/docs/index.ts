@@ -375,6 +375,7 @@ import { REQUIRE_JWT_LIFETIME_DOCUMENTATION } from "./require-jwt-lifetime.js";
 import { REQUIRE_MAXIMUM_FRACTION_DIGITS_DOCUMENTATION } from "./require-maximum-fraction-digits.js";
 import { REQUIRE_MOTION_BUTTON_TYPE_DOCUMENTATION } from "./require-motion-button-type.js";
 import { REQUIRE_OPENAPI_BODY_REQUIRED_DOCUMENTATION } from "./require-openapi-body-required.js";
+import { REQUIRE_OPENAPI_VALIDATION_HOOK_DOCUMENTATION } from "./require-openapi-validation-hook.js";
 import { REQUIRE_PASCAL_CASE_ZOD_SCHEMA_NAME_DOCUMENTATION } from "./require-pascal-case-zod-schema-name.js";
 import { REQUIRE_PG_CLIENT_ERROR_LISTENER_DOCUMENTATION } from "./require-pg-client-error-listener.js";
 import { REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION } from "./require-port-for-service.js";
@@ -767,6 +768,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-maximum-fraction-digits": REQUIRE_MAXIMUM_FRACTION_DIGITS_DOCUMENTATION,
   "require-motion-button-type": REQUIRE_MOTION_BUTTON_TYPE_DOCUMENTATION,
   "require-openapi-body-required": REQUIRE_OPENAPI_BODY_REQUIRED_DOCUMENTATION,
+  "require-openapi-validation-hook": REQUIRE_OPENAPI_VALIDATION_HOOK_DOCUMENTATION,
   "require-pascal-case-zod-schema-name": REQUIRE_PASCAL_CASE_ZOD_SCHEMA_NAME_DOCUMENTATION,
   "require-pg-client-error-listener": REQUIRE_PG_CLIENT_ERROR_LISTENER_DOCUMENTATION,
   "require-port-for-service": REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION,

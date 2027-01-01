@@ -1236,6 +1236,7 @@ const RULES = {
   "@sarj/require-jwt-lifetime": "error",
   "@sarj/require-maximum-fraction-digits": "warn",
   "@sarj/require-openapi-body-required": "warn",
+  "@sarj/require-openapi-validation-hook": "warn",
   "@sarj/require-pascal-case-zod-schema-name": "error",
   "@sarj/require-port-for-service": "error",
   "@sarj/require-schema-for-server-action-input": "error",

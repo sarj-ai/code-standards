@@ -376,6 +376,7 @@ import requireJwtLifetime from "./rules/require-jwt-lifetime.js";
 import requireMaximumFractionDigits from "./rules/require-maximum-fraction-digits.js";
 import requireMotionButtonType from "./rules/require-motion-button-type.js";
 import requireOpenapiBodyRequired from "./rules/require-openapi-body-required.js";
+import requireOpenapiValidationHook from "./rules/require-openapi-validation-hook.js";
 import requirePascalCaseZodSchemaName from "./rules/require-pascal-case-zod-schema-name.js";
 import requirePgClientErrorListener from "./rules/require-pg-client-error-listener.js";
 import requirePortForService from "./rules/require-port-for-service.js";
@@ -768,6 +769,7 @@ const RULES = {
   "require-maximum-fraction-digits": requireMaximumFractionDigits,
   "require-motion-button-type": requireMotionButtonType,
   "require-openapi-body-required": requireOpenapiBodyRequired,
+  "require-openapi-validation-hook": requireOpenapiValidationHook,
   "require-pascal-case-zod-schema-name": requirePascalCaseZodSchemaName,
   "require-pg-client-error-listener": requirePgClientErrorListener,
   "require-port-for-service": requirePortForService,

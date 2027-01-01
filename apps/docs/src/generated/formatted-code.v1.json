@@ -25599,6 +25599,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-openapi-validation-hook": {
+      "sourceSha256": "c38330b8a2e5a34f454d34580a05d4d00255a5a3b9d271edd621849397b666fa",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/reports.ts",
+              "source": "import { createRoute, OpenAPIHono, z } from \"@hono/zod-openapi\";\n\nconst json = (schema: z.ZodType) => ({\n  description: \"\",\n  content: { \"application/json\": { schema } },\n});\nconst reportRoute = createRoute({\n  method: \"get\",\n  path: \"/report\",\n  request: { query: z.object({ date: z.iso.date() }) },\n  responses: {\n    200: json(z.object({ date: z.string() })),\n    400: json(z.object({ error: z.string() })),\n  },\n});\n\nconst app = new OpenAPIHono({\n  defaultHook: (result, c) =>\n    result.success ? undefined : c.json({ error: \"invalid request\" }, 400),\n});\n\napp.openapi(reportRoute, (c) => c.json({ date: c.req.valid(\"query\").date }, 200));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/reports.ts",
+          "id": "documented-error-shape",
+          "outcome": "accept",
+          "scenarioId": "invalid-report-date",
+          "title": "An invalid date gets the documented error"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/reports.ts",
+              "source": "import { createRoute, OpenAPIHono, z } from \"@hono/zod-openapi\";\n\nconst json = (schema: z.ZodType) => ({\n  description: \"\",\n  content: { \"application/json\": { schema } },\n});\nconst reportRoute = createRoute({\n  method: \"get\",\n  path: \"/report\",\n  request: { query: z.object({ date: z.iso.date() }) },\n  responses: {\n    200: json(z.object({ date: z.string() })),\n    400: json(z.object({ error: z.string() })),\n  },\n});\n\nconst app = new OpenAPIHono();\n\napp.openapi(reportRoute, (c) => c.json({ date: c.req.valid(\"query\").date }, 200));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/reports.ts",
+          "id": "library-error-shape",
+          "outcome": "reject",
+          "scenarioId": "invalid-report-date",
+          "title": "An invalid date gets an undocumented body"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-pascal-case-zod-schema-name": {
       "sourceSha256": "1cb5ede31f7ab2f031c0c7bb2e69869782a2dc3ed0eaaa0391d3c32cae9b6c50",
       "examples": [
