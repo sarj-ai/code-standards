@@ -294,11 +294,6 @@
       "count": 1
     }
   },
-  "src/rules/no-ambient-locale-format.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 4
-    }
-  },
   "src/rules/no-arbitrary-tailwind-values.ts": {
     "@sarj/no-frontend-comments": {
       "count": 2
