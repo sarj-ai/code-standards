@@ -8,24 +8,29 @@ from sarj_sql_lint.rule_base import (
     POSTGRES_IDENTIFIER_CONTINUATION,
     POSTGRES_IDENTIFIER_PART,
     AutofixPolicy,
+    DefaultLevel,
     Diagnostic,
     ExampleOutcome,
     Rule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
+    in_dbmate_down_section,
     is_dump_file,
     is_generated_migration,
     is_migration_source,
     is_mysql,
+    is_postgres_migration,
     is_sqlite,
     locate,
     mask_sql,
     mask_sql_literals_and_comments,
     quoted_identifier_spans,
     redirect_to_model,
+    source_location,
     split_statements,
     sql_code_matches,
+    sql_relation_key,
 )
 from sarj_sql_lint.rules._copy_input import sql_before_copy_input
 
@@ -157,20 +162,38 @@ _DROP_GENERATED = re.compile(
     re.ASCII | re.IGNORECASE,
 )
 
+_GUARDED_CONCURRENT_BUILD = re.compile(
+    rf"{_DDL_START}CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+IF\s+NOT\s+EXISTS\s+(?P<name>{_IDENTIFIER})",
+    re.ASCII | re.IGNORECASE,
+)
+_INDEX_REPAIR = re.compile(
+    rf"{_DDL_START}(?:(?P<drop>DROP)\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?"
+    r"|REINDEX\s+(?:\([^()]*\)\s*)?INDEX\s+(?:CONCURRENTLY\s+)?)"
+    rf"(?P<names>{_IDENTIFIER}(?:\s*,\s*{_IDENTIFIER})*)",
+    re.ASCII | re.IGNORECASE,
+)
+_NAME = re.compile(_IDENTIFIER, re.ASCII | re.IGNORECASE)
+_VALIDITY_CHECK = re.compile(rf"{_DDL_START}indisvalid{_DDL_END}", re.ASCII | re.IGNORECASE)
+_HIDDEN_FAILED_BUILD = (
+    "A failed concurrent build can leave an invalid index. `IF NOT EXISTS` then makes the retry skip the build, "
+    "and the migration is recorded as applied. Remove `IF NOT EXISTS` so that the retry fails visibly."
+)
+
 
 @final
 class IdempotentDdl(Rule):
     id = "idempotent-ddl"
     code = "SARJ102"
     documentation = RuleDocumentation(
-        summary="DDL omits a supported IF [NOT] EXISTS guard.",
-        rationale="Supported existence guards help replay DDL after partial application. A transactional migration runner such as dbmate owns version tracking and rollback; this rule does not require every statement to be independently replayable.",
-        remediation="Use the native IF NOT EXISTS or IF EXISTS form where this rule supports it. Keep ADD CONSTRAINT as plain DDL in versioned transactional migrations; do not synthesize catalog-query DO blocks or catch duplicate-object errors solely for replay.",
+        summary="DDL omits a supported IF [NOT] EXISTS guard, or the guard hides a failed concurrent index build.",
+        rationale="Supported existence guards help replay DDL after partial application. A transactional migration runner such as dbmate owns version tracking and rollback; this rule does not require every statement to be independently replayable. CREATE INDEX CONCURRENTLY is the exception: a failed build can leave an INVALID index, and IF NOT EXISTS makes the retry accept it. Queries cannot use that index, and a unique one may not enforce uniqueness.",
+        remediation="Use the native IF NOT EXISTS or IF EXISTS form where this rule supports it. Keep ADD CONSTRAINT as plain DDL in versioned transactional migrations; do not synthesize catalog-query DO blocks or catch duplicate-object errors solely for replay. Build a concurrent index without IF NOT EXISTS so that a retry fails visibly, or run DROP INDEX CONCURRENTLY IF EXISTS for it in an earlier section of the same migration. With dbmate, several sections in one file need version 2.37 or later: older versions run only the first one or record the migration too early.",
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "Checks native guards on table/index/schema/extension/sequence creation, materialized views, foreign tables, statistics, collations, servers and user mappings; PostgreSQL DROP object families; and ADD/DROP COLUMN, DROP CONSTRAINT/ATTRIBUTE and DROP IDENTITY/EXPRESSION.",
-            "CREATE TYPE, CREATE DOMAIN, ADD CONSTRAINT and rename operations have no native replay guard and are excluded. CREATE INDEX CONCURRENTLY is excluded because a failed concurrent build leaves an INVALID index that IF NOT EXISTS would skip on retry; PostgreSQL's recovery is to drop and rebuild it. CREATE OR REPLACE is not required because replacing an existing definition changes behavior. An outer ALTER TABLE IF EXISTS does not guard missing columns and is not required.",
+            "CREATE TYPE, CREATE DOMAIN, ADD CONSTRAINT and rename operations have no native replay guard and are excluded. CREATE INDEX CONCURRENTLY needs no guard. CREATE OR REPLACE is not required because replacing an existing definition changes behavior. An outer ALTER TABLE IF EXISTS does not guard missing columns and is not required.",
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS is a warning without a fix. It is accepted when the same migration drops an index of that name earlier, reindexes it later or reads pg_index.indisvalid for any index; schemas are not compared. dbmate down sections are ignored. A drop in dynamic SQL, REINDEX TABLE, a validity check in a later migration and a runner that repairs invalid indexes are not recognized.",
             "Dialect-specific DDL forms are checked only where the guard syntax is supported. Existence guards do not verify that an existing object's definition matches the intended schema.",
             "Analysis stops at COPY FROM STDIN because raw data framing and commands after its terminator are not modeled.",
             "Safe fixes add only supported PostgreSQL existence guards to parseable authored DDL. They intentionally make an existing or absent object a no-op on replay; stored function and procedure bodies, dumps, generator-owned files, unsupported syntax and other dialects remain unchanged.",
@@ -223,6 +246,35 @@ class IdempotentDdl(Rule):
                 focus_path="migrations/001_orders.sql",
                 expected_count=0,
             ),
+            "guard-hides-failed-concurrent-build": RuleExample(
+                title="A retry that accepts the invalid index of a failed build",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "migrations/001_orders.sql": "-- migrate:up transaction:false\n"
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n\n"
+                    "-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n"
+                },
+                focus_path="migrations/001_orders.sql",
+                expected_count=1,
+                public=True,
+                scenario="concurrent-index-retry",
+            ),
+            "retry-rebuilds-concurrent-index": RuleExample(
+                title="A retry that removes what a failed build left behind",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "migrations/001_orders.sql": "-- migrate:up transaction:false\n"
+                    "DROP INDEX CONCURRENTLY IF EXISTS orders_total;\n\n"
+                    "-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n\n"
+                    "-- migrate:up transaction:false\n"
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n\n"
+                    "-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n"
+                },
+                focus_path="migrations/001_orders.sql",
+                expected_count=0,
+                public=True,
+                scenario="concurrent-index-retry",
+            ),
         },
     )
     description = documentation.summary
@@ -245,7 +297,43 @@ class IdempotentDdl(Rule):
             Diagnostic(path=path, line=location.line, col=location.column, code=self.code, message=message)
             for location, message in findings
         ]
+        if is_postgres_migration(path, source):
+            diags.extend(
+                Diagnostic(
+                    path, location.line, location.column, self.code, _HIDDEN_FAILED_BUILD, severity=DefaultLevel.WARNING
+                )
+                for location in _hidden_failed_builds(source)
+            )
         return redirect_to_model(diags, model_owned=model_owned)
+
+
+def _hidden_failed_builds(source: str) -> list[SourceLocation]:
+    if "CONCURRENTLY" not in source.upper():
+        return []
+    code = mask_sql_literals_and_comments(source, mask_dollar_literals=True)
+    builds = [
+        build
+        for build in sql_code_matches(_GUARDED_CONCURRENT_BUILD, code)
+        if not in_dbmate_down_section(source, build.start())
+    ]
+    if not builds or any(
+        not in_dbmate_down_section(source, check.start())
+        for check in _VALIDITY_CHECK.finditer(mask_sql_literals_and_comments(source))
+    ):
+        return []
+    repairs = [
+        (repair, {sql_relation_key(name.group())[-1] for name in _NAME.finditer(repair["names"])})
+        for repair in sql_code_matches(_INDEX_REPAIR, code)
+        if not in_dbmate_down_section(source, repair.start())
+    ]
+    return [
+        source_location(source, build.start())
+        for build in builds
+        if not any(
+            sql_relation_key(build["name"])[-1] in names and (repair.start() < build.start()) == bool(repair["drop"])
+            for repair, names in repairs
+        )
+    ]
 
 
 def _native_guard_findings(source: str) -> list[tuple[SourceLocation, str]]:
