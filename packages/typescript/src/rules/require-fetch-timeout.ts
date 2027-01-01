@@ -313,7 +313,7 @@ export default defineRule({
         if (use?.type === "MemberExpression") return (getPropertyName(use) !== "signal" && !isWrittenOrDeleted(use)) || writesNonSignalField(identifier);
         if (use?.type === "SpreadElement") return true;
         if (use?.type !== "CallExpression") return false;
-        if (nativeFetchReference(use.callee, sourceCode)) return true;
+        if (nativeFetchReference(use.callee, sourceCode) || isConfiguredFetch(unwrapExpression(use.callee), fetchImports, sourceCode)) return true;
         const helper = followsCalls ? localFunction(use.callee, sourceCode) : null;
         const parameter = helper?.params[use.arguments.findIndex((argument) => argument === identifier)];
         const received = parameter?.type === "Identifier" ? findVariable(sourceCode.getScope(parameter), parameter.name) : null;
