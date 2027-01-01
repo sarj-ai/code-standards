@@ -48281,6 +48281,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-whole-model-comparison": {
+      "sourceSha256": "62750031f1aaf0a766234eb85db89e7dcabc0eb7e2695d032ea510aec2dd24c5",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_users.py",
+              "source": "from pydantic import BaseModel\n\nfrom app.users import UserStore\n\n\nclass User(BaseModel):\n    id: int\n    name: str\n    email: str\n\n\ndef rename(user: User, name: str) -> User: ...\n\n\ndef test_a_new_name_keeps_the_rest(created: User) -> None:\n    renamed = rename(created, \"Sara\")\n\n    assert renamed.name == \"Sara\"\n    assert renamed.id == created.id\n    assert renamed.email == created.email\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_users.py",
+          "id": "field-by-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two fields are compared, the third can change unnoticed"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_users.py",
+              "source": "from pydantic import BaseModel\n\nfrom app.users import UserStore\n\n\nclass User(BaseModel):\n    id: int\n    name: str\n    email: str\n\n\ndef rename(user: User, name: str) -> User: ...\n\n\ndef test_a_new_name_keeps_the_rest(created: User) -> None:\n    renamed = rename(created, \"Sara\")\n\n    assert renamed == created.model_copy(update={\"name\": \"Sara\"})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_users.py",
+          "id": "whole-record",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One comparison names the only change"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-whole-outcome-assertion": {
       "sourceSha256": "ad0f79f4cc63bc00e8f46993018e8e4a8e816e5c59feb341366d9650fc2c11fd",
       "examples": [
