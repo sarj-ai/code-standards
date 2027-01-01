@@ -8433,7 +8433,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-duplicate-type-declaration": {
-      "sourceSha256": "9f5561b7666d8988534d92dc5eb4b44a70f38c2ad5892343b4c3632db5a9f057",
+      "sourceSha256": "96d384c53fd238ba322f70db9b8a29a9f219505f4f5c45961a0b9df7cff242e8",
       "examples": [
         {
           "expectedCount": 1,
