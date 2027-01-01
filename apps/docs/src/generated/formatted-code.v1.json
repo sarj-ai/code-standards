@@ -23583,7 +23583,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-union-from-list": {
-      "sourceSha256": "fba4512f9ac3e06bf18fdb53ad8438a5046e2b8b558984cfb17b6dd50601e299",
+      "sourceSha256": "7621203ff17aff0ffa50b28c091f07400e6f9eebed86096505d5674a2f616f39",
       "examples": [
         {
           "expectedCount": 0,
@@ -23599,6 +23599,44 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Write the members once"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/claim.ts",
+              "source": "export const STATUSES = [\"open\", \"paid\", \"refused\"] as const;\n\nexport interface Claim {\n  id: string;\n  status: (typeof STATUSES)[number];\n}\n"
+            },
+            {
+              "path": "src/parse.ts",
+              "source": "import { STATUSES } from \"./claim\";\n\nexport const statusOf = (text: string) => STATUSES.find((status) => status === text);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/parse.ts",
+          "id": "field-list",
+          "outcome": "accept",
+          "scenarioId": "field-union",
+          "title": "Derive the field from a list beside its type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/claim.ts",
+              "source": "export interface Claim {\n  id: string;\n  status: \"open\" | \"paid\" | \"refused\";\n}\n"
+            },
+            {
+              "path": "src/parse.ts",
+              "source": "import type { Claim } from \"./claim\";\n\nconst STATUSES: readonly Claim[\"status\"][] = [\"open\", \"paid\", \"refused\"];\n\nexport const statusOf = (text: string) => STATUSES.find((status) => status === text);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/parse.ts",
+          "id": "field-union",
+          "outcome": "reject",
+          "scenarioId": "field-union",
+          "title": "The union is written in a field"
         },
         {
           "expectedCount": 0,
