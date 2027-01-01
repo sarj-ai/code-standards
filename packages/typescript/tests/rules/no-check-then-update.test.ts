@@ -30,6 +30,21 @@ ruleTester().run("no-check-then-update", rule, {
     { name: "a condition built elsewhere", code: checked(CHECK, "await db.run(`UPDATE tasks SET status = 'taken' WHERE id = ? AND ${guard}`, id);") },
     { name: "a whole condition built elsewhere", code: checked(CHECK, "await db.run(`UPDATE tasks SET status = 'taken' WHERE ${guard}`, id);") },
     { name: "a condition appended to the WHERE", code: checked(CHECK, "await sql`UPDATE tasks SET status = 'taken' WHERE id = ${id} ${guard}`;") },
+    ...[
+      `db.run("UPDATE tasks SET status = 'taken' WHERE id = ?" + STILL_OPEN, id);`,
+      `let text = "UPDATE tasks SET status = 'taken' WHERE id = ?"; text += STILL_OPEN; await db.run(text, id);`,
+      `let text = "UPDATE tasks SET status = 'taken' WHERE id = ?"; text = text + STILL_OPEN; await db.run(text, id);`,
+      `const text = "UPDATE tasks SET status = 'taken' WHERE id = ?"; await db.run(text + STILL_OPEN, id);`,
+      `const text = "UPDATE tasks SET status = 'taken' WHERE id = ?"; await db.run(\`\${text} \${STILL_OPEN}\`, id);`,
+    ].map((update) => ({ name: `a condition added later: ${update}`, code: checked(CHECK, update) })),
+    ...["owner IS ?", "owner IS NOT DISTINCT FROM ?", "updated_at IS ?", "updated_at IS NOT DISTINCT FROM ?"].map((guard) => (
+      { name: guard, code: checked(CHECK, write(`UPDATE tasks SET status = 'taken', owner = ? WHERE id = ? AND ${guard}`)) }
+    )),
+    { name: "an immediate transaction", code: inFunction("return db.transaction(async () => {", READ, CHECK, TAKE, '}, { behavior: "immediate" });') },
+    { name: "a lease", code: inFunction("await acquireLease(id);", READ, CHECK, TAKE) },
+    { name: "the children of the row", code: checked(CHECK, write("UPDATE tasks SET status = 'taken' WHERE parent_id = ?")) },
+    { name: "a field of a JSON column", code: inFunction('const row = await db.first("SELECT id, payload FROM tasks WHERE id = ?", id);', 'if (row.payload.status !== "open") return;', TAKE) },
+    { name: "a subquery that takes the column's name", code: inFunction('const row = await db.first("SELECT id, (SELECT r.status FROM runs r LIMIT 1) AS status FROM tasks WHERE id = ?", id);', CHECK, TAKE) },
     { name: "a guard on another column it sets", code: checked(CHECK, write("UPDATE tasks SET status = 'taken', taken_at = ? WHERE id = ? AND taken_at IS NULL")) },
     { name: "an old value of another column it sets", code: checked(CHECK, write("UPDATE tasks SET status = 'taken', owner = ? WHERE id = ? AND owner = ?")) },
     { name: "a list of old values of another column it sets", code: checked(CHECK, write("UPDATE tasks SET status = 'taken', stage = 2 WHERE id = ? AND stage IN (0, 1)")) },
@@ -224,7 +239,7 @@ ruleTester().run("no-check-then-update", rule, {
     { name: "a repeated state with another answer", code: checked('if (row.status === "done") return false;', `${FINISH} return true;`), errors },
     { name: "a repeated state where the check throws", code: checked('if (row.status === "done") throw new Error("done");', FINISH), errors },
     { name: "a repeated state with an answer in the branch", code: checked(`if (row.status !== "done") { ${FINISH} return true; }`, "return false;"), errors },
-    { name: "a token hash is only a key", code: checked(CHECK, write("UPDATE tasks SET status = 'taken' WHERE token_hash = ?")), errors },
+    { name: "a token hash is only a key", code: inFunction(READ.replace("id = ?", "token_hash = ?"), CHECK, write("UPDATE tasks SET status = 'taken' WHERE token_hash = ?")), errors },
     { name: "a repeated state, then a value", code: checked(DONE, `${FINISH} return true;`), errors },
     { name: "a repeated state, then work around the branch", code: checked(`if (row.status !== "done") { ${FINISH} }`, "log();"), errors },
     { name: "a repeated state whose result is returned", code: checked(DONE, FINISH.replace("await", "return")), errors },
@@ -245,6 +260,20 @@ ruleTester().run("no-check-then-update", rule, {
     { name: "another state than the rejected one", code: checked(DONE, TAKE), errors },
     { name: "a second state that would be overwritten", code: checked('if (row.status === "done" || row.status === "failed") return;', FINISH), errors },
     { name: "a state from an enum", code: checked("if (row.status === Status.Done) return;", FINISH), errors },
+    ...["owner IS NOT ?", "owner IS DISTINCT FROM ?", "owner IS NOT NULL"].map((other) => (
+      { name: other, code: checked(CHECK, write(`UPDATE tasks SET status = 'taken', owner = ? WHERE id = ? AND ${other}`)), errors }
+    )),
+    { name: "a helper of insurance claims", code: checked(CHECK, `const reference = claimNumber(id); ${TAKE}`), errors },
+    { name: "a word that is no transaction mode", code: checked(CHECK, `notify({ priority: "immediate" }); ${TAKE}`), errors },
+    { name: "a column list joined from a constant", code: inFunction('const row = await db.first("SELECT " + COLUMNS + " FROM tasks WHERE id = ?", id);', CHECK, TAKE), errors },
+    { name: "a row read and written by another key", code: inFunction('const row = await db.first("SELECT status FROM tasks WHERE token = ?", id);', CHECK, write("UPDATE tasks SET status = 'taken' WHERE token = ?")), errors },
+    { name: "a column list from a constant", code: inFunction("const row = await sql`SELECT ${COLUMNS} FROM tasks WHERE id = ${id}`;", CHECK, TAKE), errors },
+    { name: "a flag with a default", code: checked("const { status = null } = row; if (status !== \"open\") return;"), errors },
+    ...["rows.map(toView)", "rows.at(0)", "rows.slice(0, 1)", "view(rows[0])", "rows.map((row) => row.used)"].map((answer) => (
+      { name: `a repeated flag and the answer ${answer}`, code: inFunction(READ_ROWS, `if (!rows[0].used) { ${MARK_USED} }`, `return ${answer};`), errors: reported("used") }
+    )),
+    { name: "a repeated flag of at(0) and of [0]", code: inFunction(READ_ROWS, `if (!rows.at(0).used) { ${MARK_USED} }`, "return rows[0].used;"), errors: reported("used") },
+    { name: "a repeated flag from a nested pattern", code: inFunction(READ_ROWS, "const [{ used = 0 }] = rows;", `if (!used) { ${MARK_USED} }`, "return rows[0].used;"), errors: reported("used") },
     { name: "one report for one check", code: checked(CHECK, `if (input) ${TAKE} else ${TAKE}`), errors },
   ],
 });

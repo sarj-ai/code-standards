@@ -6,7 +6,7 @@
  * same open row, both pass and both act. A condition in the WHERE is decided by the database, for one of them.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable, tsVariable } from "../types.js";
 import { contains, forEachOwnAstChild, isFunction, parentOf, unconditionallyTerminates, unwrapChain } from "../utils/ast.js";
 import { splitIdentifier } from "../utils/comments.js";
 import { docsUrl } from "../utils/docs-url.js";
@@ -20,14 +20,16 @@ const NAME = "no-check-then-update";
 /** One whole UPDATE: its table, its assignments and its condition. */
 const UPDATE = /^\s*UPDATE\s+([\w.]+)(?:\s+(?:AS\s+)?\w+)?\s+SET\s([^;]*?)\sWHERE\s([^;]*?)(?:\sRETURNING\s[^;]*)?;?\s*$/iu;
 const ASSIGNED = /(?:^|,)\s*(\w+)\s*=\s*(?:(NULL|FALSE|0)\b|(\1\s*[+-]))?/giu;
+/** `= ?`, `IN (...)`, and the forms that also match NULL: `IS ?` and `IS NOT DISTINCT FROM ?`. */
+const EQUALS = String.raw`\s*(?:=|IN\b|IS\s+(?:NOT\s+DISTINCT\b|(?!(?:NOT|DISTINCT)\b)))`;
 /** A version, a claim or the time of the last change in the WHERE already lets one caller through. */
-const COMPARE_AND_SET =
-  /version|revision|etag|claim|lease|(?<![bc])lock(?:ed)?_?(?:by|token|until)|(?:\battempt|content_?hash|(?:updated|modified)_?at)\s*=/iu;
+const COMPARE_AND_SET = new RegExp(
+  String.raw`version|revision|etag|claim|lease|(?<![bc])lock(?:ed)?_?(?:by|token|until)|(?:\battempt|content_?hash|(?:updated|modified)_?at)${EQUALS}`, "iu");
 const CHANGE_TIME = /(?:updated|modified)_?at$/iu;
 /** `${...}` that is not compared with anything is SQL that we cannot read. */
 const UNKNOWN_CONDITION = /(?:^|\bAND|\?)\s*\?/iu;
 /** A row lock, an advisory lock, a mutex or a strict isolation level; not `block`, `clock` or a `locked` column. */
-const LOCKED = /for[\s_]*(?:no\s+key\s+)?update|(?<![bc])lock(?!ed)|blockConcurrency|mutex|exclusive|begin\s+immediate|transaction\(\s*["']write|serializable|repeatable[\s_]*read/iu;
+const LOCKED = /for[\s_]*(?:no\s+key\s+)?update|(?<![bc])lock(?!ed)|blockConcurrency|mutex|exclusive|acquire_?lease|begin\s+immediate|behavior:\s*["']immediate|transaction\(\s*["']write|serializable|repeatable[\s_]*read/iu;
 const INSERT_ONCE = /INSERT\s+OR\s+IGNORE|DO\s+NOTHING/iu;
 const LOOP = /^(?:For|While|DoWhile)/u;
 
@@ -35,6 +37,8 @@ const LOOP = /^(?:For|While|DoWhile)/u;
 interface Check {
   readonly column: string;
   readonly row: Node;
+  /** The expression that holds the column's value. */
+  readonly value: Node;
   /** The condition that reads the column. */
   readonly test: Node;
   /** The SQL value that stops the UPDATE; `empty` or `filled` when having no value, or any value, stops it. */
@@ -42,6 +46,7 @@ interface Check {
 }
 
 type Found = Omit<Check, "test">;
+type Column = Omit<Found, "rejects">;
 
 interface Update {
   readonly sql: string;
@@ -71,13 +76,13 @@ export default defineRule({
     schema: [],
     messages: {
       checkThenUpdate:
-        "`{{column}}` is checked in code, but this UPDATE changes it without repeating the condition in its WHERE, so two callers can both pass the check and both act. Repeat it there (`status = 'open'`, `status <> 'cancelled'`, `attempts < 5`) and go on only if a row changed. In a batch, the other statements need the condition too.",
+        "`{{column}}` is checked in code, but this UPDATE changes it without repeating the condition in its WHERE, so two callers can both pass the check and both act. Repeat it there (`status = 'open'`, `status <> 'cancelled'`, `attempts < 5`) and go on only if a row changed. In a batch, put this UPDATE last and give the statements before it the same condition.",
     },
   },
   createOnce(context) {
     let reported = new Set<Node>();
     const listener = createSqlListener((_sql, text, original) => {
-      const update = parseUpdate(original);
+      const update = isFragment(text) ? null : parseUpdate(original);
       if (update === null || comparesAndSets(update) || UNKNOWN_CONDITION.test(update.where)) return;
       for (const use of usesOf(context.sourceCode, text)) checkUpdate(use, update);
     });
@@ -92,7 +97,7 @@ export default defineRule({
         const names = `${update.assignments} ${update.where}`.match(new RegExp(`\\b${column}\\b`, "giu"))?.length;
         const same = checks.filter((candidate) => canonical(candidate.column) === canonical(column));
         const check = names !== (increment === undefined ? 1 : 2) ? undefined : same.find((candidate) =>
-          (candidate.rejects !== "empty" || empty !== undefined) && readsTable(source, candidate, update.table, column));
+          (candidate.rejects !== "empty" || empty !== undefined) && readsTable(source, candidate, update, column));
         if (check === undefined || reported.has(check.row) || isProtected(source, owner, passed, update.table) ||
           repeats(update, column, same) && onlyEffect(source, node, same, literalOf(update, column) !== null)) continue;
         reported.add(check.row);
@@ -121,14 +126,23 @@ function parseUpdate(sql: string): Update | null {
 /** The WHERE asks for a version, or for the old value of a column that this UPDATE sets. */
 function comparesAndSets({ assigned, where }: Update): boolean {
   return COMPARE_AND_SET.test(where) ||
-    assigned.some(([, column]) => new RegExp(`\\b${column}\\s*(?:=|IN\\b|IS\\s+NULL)`, "iu").test(where));
+    assigned.some(([, column]) => new RegExp(`\\b${column}${EQUALS}`, "iu").test(where));
 }
 
-/** The text itself, or each use of the constant that holds it. */
+/** `"UPDATE ..." + guard` and `${BASE} AND ...`: the whole condition is not in this text. */
+function isFragment(text: Node): boolean {
+  const parent = parentOf(text);
+  return parent?.type === "TemplateLiteral" || parent?.type === "BinaryExpression" && parent.operator === "+";
+}
+
+/** The text itself, or each use of the constant that holds it, unless something is added to it. */
 function usesOf(source: SourceCode, text: Node): Node[] {
   const holder = parentOf(text);
   if (holder?.type !== "VariableDeclarator") return [text];
-  return source.getDeclaredVariables(holder).flatMap((variable) => variable.references.map((reference) => reference.identifier as Node));
+  // A variable that is written again holds another text by then.
+  return source.getDeclaredVariables(holder).map(tsVariable).filter((variable) => stableValueBinding(variable))
+    .flatMap((variable) => variable.references.filter((reference) => reference.isRead()).map((reference) => reference.identifier as Node))
+    .filter((use) => !isFragment(use));
 }
 
 /** Every check stops at the very value that this UPDATE sets, and it sets nothing else but the time of the change. */
@@ -165,7 +179,7 @@ function onlyEffect(source: SourceCode, update: Node, checks: readonly Check[], 
   if (statement === null || scope?.body == null) return false;
   const start = Math.min(...tests.map((test) => test.range[0]));
   const answers = new Set(unconditionallyTerminates(scope.body) ? [] : [""]);
-  const columns = checks.map(({ row, column }) => readPath(source, row, [{ name: column }]));
+  const columns = checks.map(({ value }) => readPath(source, value, []));
   // The value that fills a column may have to be looked up first.
   const filled = checks.every(({ rejects }) => rejects === "filled");
   const acts = (node: Node): boolean => {
@@ -189,6 +203,11 @@ function tells(source: SourceCode, input: Node, checked: ReadPath, seen = new Se
   if (seen.has(node)) return false;
   seen.add(node);
   if (node.type === "Property" && !node.computed) return tells(source, node.value, checked, seen);
+  // `rows.map(...)` shows `rows`; the name of a method is no field.
+  if (node.type === "CallExpression" && indexOfAt(node) === null) {
+    const callee = unwrapChain(node.callee);
+    return [callee.type === "MemberExpression" ? callee.object : callee, ...node.arguments].some((part) => tells(source, part, checked, seen));
+  }
   const shown = readPath(source, node, []);
   if (shown.root === checked.root) {
     // A shared prefix can expose the column. Sibling static fields cannot.
@@ -212,15 +231,13 @@ function readPath(source: SourceCode, input: Node, fields: ReadField[]): ReadPat
     fields.unshift(name === null && node.computed ? { name, computed: node.property } : { name });
     return readPath(source, node.object, fields);
   }
+  const index = indexOfAt(node);
+  if (index !== null) return readPath(source, index.list, [index.field, ...fields]);
   if (node.type === "Identifier") {
     const binding = findVariable(source.getScope(node), node.name);
     const initializer = binding === null ? null : earlierInitializer(binding, node);
-    if (initializer !== null) {
-      const { value, pattern, name } = initializer;
-      const field = destructuredField(pattern, name);
-      if (field !== null) fields.unshift(field);
-      if (pattern.type === "Identifier" || field !== null) return readPath(source, value, fields);
-    }
+    const selected = initializer === null ? null : destructuredFields(initializer.pattern, initializer.name);
+    if (initializer !== null && selected !== null) return readPath(source, initializer.value, [...selected, ...fields]);
     return { root: binding ?? node, fields };
   }
   return { root: node, fields };
@@ -233,16 +250,27 @@ function earlierInitializer(binding: TsVariable, use: Node) {
   return init !== null && init.range[1] < use.range[0] ? { value: init, pattern: id, name: definition.name } : null;
 }
 
-/** A direct field selected by an object or array binding. */
-function destructuredField(pattern: ESTree.VariableDeclarator["id"], name: Node): ReadField | null {
-  if (pattern.type === "ArrayPattern") {
-    const index = pattern.elements.findIndex((element) => element === name);
-    return index < 0 ? null : { name: String(index) };
+/** `rows.at(0)` is `rows[0]`. */
+function indexOfAt(node: Node): { readonly list: Node; readonly field: ReadField } | null {
+  const callee = node.type === "CallExpression" ? unwrapChain(node.callee) : null;
+  if (node.type !== "CallExpression" || callee?.type !== "MemberExpression" || getPropertyName(callee) !== "at") return null;
+  const [index] = node.arguments;
+  return index?.type === "Literal" ? { list: callee.object, field: { name: String(index.value) } } : null;
+}
+
+/** The fields that lead to a name in `const [{ used = false }] = rows`; null for a rest element. */
+function destructuredFields(pattern: Node, name: Node): ReadField[] | null {
+  const fields: ReadField[] = [];
+  for (let child = name; child !== pattern;) {
+    const parent = parentOf(child);
+    if (parent?.type === "ArrayPattern") fields.unshift({ name: String(parent.elements.findIndex((element) => element === child)) });
+    else if (parent?.type === "Property") {
+      const field = getPropertyName(parent);
+      fields.unshift(parent.computed ? { name: field, computed: parent.key } : { name: field });
+    } else if (parent?.type !== "ObjectPattern" && parent?.type !== "AssignmentPattern") return null;
+    child = parent;
   }
-  const property = parentOf(name);
-  if (property?.type !== "Property" || parentOf(property) !== pattern || property.value !== name) return null;
-  const fieldName = getPropertyName(property);
-  return property.computed ? { name: fieldName, computed: property.key } : { name: fieldName };
+  return fields;
 }
 
 /** The statement that only runs the UPDATE: not a batch, not `log(await run(sql))`, nothing chained after it. */
@@ -355,40 +383,47 @@ function lookedUp(source: SourceCode, node: Node): Found[] {
 }
 
 /** `row.status`, or a variable that holds it: `const { status } = row`, `const status = row.status`. */
-function columnOf(source: SourceCode, input: Node): Omit<Found, "rejects"> | null {
+function columnOf(source: SourceCode, input: Node): Column | null {
   const node = unwrapChain(input);
   if (node.type === "MemberExpression") {
     const column = getPropertyName(node);
-    return column === null ? null : { column, row: node.object };
+    return column === null ? null : { column, row: node.object, value: node };
   }
   if (node.type !== "Identifier") return null;
   const definition = findVariable(source.getScope(node), node.name)?.defs[0];
   if (definition?.type !== "Variable") return null;
   const { init } = definition.node as ESTree.VariableDeclarator;
   if (init === null) return null;
-  const property = parentOf(definition.name);
+  const holder = parentOf(definition.name);
+  const property = holder?.type === "AssignmentPattern" ? parentOf(holder) : holder;
   if (property?.type === "Property") {
     const column = getPropertyName(property);
-    return column === null ? null : { column, row: init };
+    return column === null ? null : { column, row: init, value: node };
   }
   return unwrapChain(init).type === "MemberExpression" ? columnOf(source, init) : null;
 }
 
 /** The value comes out of an `await` whose query, here or in a function of this file, takes the column from the table. */
-function readsTable(source: SourceCode, check: Check, table: string, column: string): boolean {
+function readsTable(source: SourceCode, check: Check, update: Update, column: string): boolean {
   return awaitedCalls(source, check.row).some((call) => {
     const { functions, texts } = reached(source, call);
-    return texts.some((text) => takesColumn(text, table, column)) && !functions.some((body) => buildsColumn(source, body, check.column));
+    return texts.some((text) => takesColumn(text, update, column)) && !functions.some((body) => buildsColumn(source, body, check.column));
   });
 }
 
-/** The outer query selects from the table, and with a JOIN it names the column as the table's own. */
-function takesColumn(sql: string, table: string, column: string): boolean {
+/** The outer query selects the column from the table, and with a JOIN it names the column as the table's own. */
+function takesColumn(sql: string, { table, where }: Update, column: string): boolean {
   let text = stripSqlNoise(sql.replaceAll('"', ""));
-  for (let next = ""; next !== text;) [text, next] = [text.replaceAll(/\([^()]*\)/gu, " "), text];
+  // `(SELECT ...) AS status` is another table's value.
+  for (let next = ""; next !== text;) [text, next] = [text.replaceAll(/\(\s*SELECT\b[^()]*\)(?:\s+AS\s+\w+)?|\([^()]*\)/giu, " "), text];
   const [, from, alias] = /\bFROM\s+([\w.]+)(?:\s+(?:AS\s+)?(\w+))?/iu.exec(text) ?? [];
+  // A list that is joined from other texts may hold any column.
+  const [, list = "*"] = /\bSELECT\s([^;]*?)\bFROM\b/iu.exec(text) ?? [];
   if (from?.toLowerCase() !== table.toLowerCase()) return false;
-  return !/\bJOIN\b/iu.test(text) || new RegExp(`\\b(?:${table}|${alias})\\.(?:\\*|${column}\\b)`, "iu").test(text);
+  // Read by `id` and written by another key: these are other rows, such as the children of the one that was read.
+  if (/\bWHERE\s[^;]*\bid\s*=/iu.test(text) && !/\bid\b/iu.test(where)) return false;
+  if (!/\bJOIN\b/iu.test(text)) return new RegExp(`[*?]|\\b${column}\\b`, "iu").test(list);
+  return new RegExp(`\\b(?:${table}|${alias})\\.(?:\\*|${column}\\b)`, "iu").test(text);
 }
 
 /** An object in the function gives the column a value that is not the row's own, as in `{ status: "refused" }`. */

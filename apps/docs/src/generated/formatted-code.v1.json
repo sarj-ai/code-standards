@@ -6602,7 +6602,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-check-then-update": {
-      "sourceSha256": "845664e973e0cc6101535787c0b76a3ba7f804355097ca80f3487c9a9e60ab5f",
+      "sourceSha256": "61b18805d5457aa9a32e954c2ba390c9bcb672ae146ff286f2cf592fce3581e3",
       "examples": [
         {
           "expectedCount": 1,
