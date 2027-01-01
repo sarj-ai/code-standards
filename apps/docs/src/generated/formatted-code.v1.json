@@ -11029,6 +11029,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-json-throw-before-safe-parse": {
+      "sourceSha256": "db317ad0d24fc5ebeefcd92e37cdcdd29731a3b381524adda39eaf568466bc99",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/order-schema.ts",
+              "source": "import { z } from \"zod\";\n\nexport const OrderSchema = z.object({ id: z.string() });\n"
+            },
+            {
+              "path": "src/orders.ts",
+              "source": "import { OrderSchema } from \"./order-schema\";\n\nexport async function POST(request: Request): Promise<Response> {\n  const order = OrderSchema.safeParse(await request.json().catch(() => undefined));\n  if (!order.success) return new Response(\"Invalid order\", { status: 400 });\n  return Response.json({ id: order.data.id });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "reaches-branch",
+          "outcome": "accept",
+          "scenarioId": "broken-body",
+          "title": "Send a broken body to the same branch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/order-schema.ts",
+              "source": "import { z } from \"zod\";\n\nexport const OrderSchema = z.object({ id: z.string() });\n"
+            },
+            {
+              "path": "src/orders.ts",
+              "source": "import { OrderSchema } from \"./order-schema\";\n\nexport async function POST(request: Request): Promise<Response> {\n  const order = OrderSchema.safeParse(await request.json());\n  if (!order.success) return new Response(\"Invalid order\", { status: 400 });\n  return Response.json({ id: order.data.id });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "throws-first",
+          "outcome": "reject",
+          "scenarioId": "broken-body",
+          "title": "Do not decode a body where its error skips the branch"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-known-value-widening": {
       "sourceSha256": "d7f58f12632da0a3d0cb8d500138deddccebec98d84a26a560e4c045dd0a48ce",
       "examples": [

@@ -5977,6 +5977,14 @@
       "outcome": "Retain the type-aware warning without autofix. Report direct equality comparisons between two native JSON serialization calls when either operand may contain objects or unknown values, including static computed access. Preserve proven primitive arrays and tuples, shadowed JSON, tests, generated source and one-sided comparisons; reviewed canonical domain equality remains an explicit comparator or narrow suppression. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. Object serialization equality can depend on property order or collapse distinct values; compare a domain projection or deliberately reviewed canonical serialization, preserving intentional JSON-text contracts explicitly. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
     },
     {
+      "task": "rule-audit/typescript/no-json-throw-before-safe-parse",
+      "family": "typescript",
+      "ruleId": "no-json-throw-before-safe-parse",
+      "state": "pending",
+      "evidence": "53 findings in 20,237 private TypeScript files of demo applications, and none in 5,602 files of product repositories. An independent scan listed 93 calls of this form; in the other 40 a catch in the same file receives the error, every failure path throws anyway, or other code reads the value too.",
+      "outcome": "Introduce at WARNING. No autofix, because the fix decides what callers see."
+    },
+    {
       "task": "rule-audit/typescript/no-known-value-widening",
       "family": "typescript",
       "ruleId": "no-known-value-widening",

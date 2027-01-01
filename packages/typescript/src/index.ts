@@ -112,6 +112,7 @@ import noInvalidZodCustomParse from "./rules/no-invalid-zod-custom-parse.js";
 import noInvertedTypePredicate from "./rules/no-inverted-type-predicate.js";
 import noJsonStringifyError from "./rules/no-json-stringify-error.js";
 import noJsonStringifyObjectEquality from "./rules/no-json-stringify-object-equality.js";
+import noJsonThrowBeforeSafeParse from "./rules/no-json-throw-before-safe-parse.js";
 import noKnownValueWidening from "./rules/no-known-value-widening.js";
 import noLayoutCopyInLoading from "./rules/no-layout-copy-in-loading.js";
 import noLegacyViewportHeightClass from "./rules/no-legacy-viewport-height-class.js";
@@ -489,6 +490,7 @@ const RULES = {
   "no-inverted-type-predicate": noInvertedTypePredicate,
   "no-json-stringify-error": noJsonStringifyError,
   "no-json-stringify-object-equality": noJsonStringifyObjectEquality,
+  "no-json-throw-before-safe-parse": noJsonThrowBeforeSafeParse,
   "no-known-value-widening": noKnownValueWidening,
   "no-layout-copy-in-loading": noLayoutCopyInLoading,
   "no-legacy-viewport-height-class": noLegacyViewportHeightClass,
