@@ -21,6 +21,8 @@ ruleTester().run("prefer-named-literal-union", rule, {
     { code: "// @generated\n" + REPEATED },
   ],
   invalid: [
+    { name: "leaves a parenthesized arrow return type", code: "export type Kind = \"alpha\" | \"beta\" | \"gamma\"; export const kindOf = (x: string): (\"alpha\" | \"beta\" | \"gamma\") => (x === \"a\" ? \"alpha\" : \"beta\");", output: null, errors: [{ messageId: "useExistingAlias" }] },
+    { name: "keeps an arrow function's return type on the line of its arrow", code: "export type Kind = \"alpha\" | \"beta\" | \"gamma\";\nexport const kindOf = (x: string):\n  | \"alpha\"\n  | \"beta\"\n  | \"gamma\" => x === \"a\" ? \"alpha\" : \"beta\";", output: "export type Kind = \"alpha\" | \"beta\" | \"gamma\";\nexport const kindOf = (x: string):\n  Kind => x === \"a\" ? \"alpha\" : \"beta\";", errors: [{ messageId: "useExistingAlias" }] },
     {
       name: "reports later three-member uses across distinct type shapes",
       code: "interface A { type: 'boolean' | 'number' | 'text' }\ntype B = { type: 'number' | 'text' | 'boolean' };\ntype C = { type: 'text' | 'boolean' | 'number' };",

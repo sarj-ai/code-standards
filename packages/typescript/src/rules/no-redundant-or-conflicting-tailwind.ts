@@ -391,6 +391,11 @@ function deduplicatedLiteralReplacement(
   return { range: [start, start + value.length], text: `${leading}${kept.join(" ")}${trailing}` };
 }
 
+function isIntrinsicElement(attribute: ESTree.JSXAttribute): boolean {
+  const element = attribute.parent;
+  return element.type === "JSXOpeningElement" && element.name.type === "JSXIdentifier" && /^[a-z]/u.test(element.name.name);
+}
+
 export default defineRule({
   meta: {
     type: "problem",
@@ -538,7 +543,9 @@ export default defineRule({
         return undefined;
       },
       "JSXAttribute[name.name='className']"(node: ESTree.JSXAttribute): void {
-        visitClassExpression(node.value, checkSingleFragment);
+        // A component may merge the list, and then the last copy of a class decides.
+        const duplicateFix = isIntrinsicElement(node) ? "literal" : "composed";
+        visitClassExpression(node.value, (value, fragment) => checkSingleFragment(value, fragment, duplicateFix));
       },
       CallExpression(node: ESTree.CallExpression): void {
         if (!isClassCompositorCall(node)) return;
