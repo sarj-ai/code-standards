@@ -7529,7 +7529,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-copied-zod-enum-members": {
-      "sourceSha256": "bc14d54ba49a2e82ff69495ef2e19022f860f5a8374944728dedf3b1cc91e623",
+      "sourceSha256": "cb1db782cefecd1850f2858db5bfacbd2349566858eaf386cab034d9b93af959",
       "examples": [
         {
           "expectedCount": 1,
@@ -7576,6 +7576,44 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The schema writes the members of the type again"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nexport type JobStatus = \"queued\" | \"running\" | \"done\";\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum([\"queued\", \"running\", \"done\"]),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "same-file-copied-union",
+          "outcome": "reject",
+          "scenarioId": "same-file",
+          "title": "The schema writes the members of a type in the same file again"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nexport const JOB_STATUSES = [\"queued\", \"running\", \"done\"] as const;\nexport type JobStatus = (typeof JOB_STATUSES)[number];\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum(JOB_STATUSES),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "same-file-shared-list",
+          "outcome": "accept",
+          "scenarioId": "same-file",
+          "title": "The type and schema in one file read one list"
         },
         {
           "expectedCount": 0,
