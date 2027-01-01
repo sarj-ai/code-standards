@@ -25558,8 +25558,38 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-jwt-lifetime": {
-      "sourceSha256": "4601dc23e082fc8a882ed1e20d6dbdba99be564907d5188e553ea3595b70ff9f",
+      "sourceSha256": "dbf85685ffb3a310e4e55bd11d1ab3a422098419302b64974f30c037b4eb9e27",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "decrypt.ts",
+              "source": "import { jwtDecrypt } from \"jose\";\nfunction read(token, key) {\n  return jwtDecrypt(token, key, { issuer: \"app\", requiredClaims: [\"exp\"] });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "decrypt.ts",
+          "id": "decrypt-with-expiration",
+          "outcome": "accept",
+          "scenarioId": "decrypt",
+          "title": "Require exp or maxTokenAge on jwtDecrypt"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "decrypt.ts",
+              "source": "import { jwtDecrypt } from \"jose\";\nasync function read(token, key) {\n  const { payload } = await jwtDecrypt(token, key, { issuer: \"app\" });\n  return payload;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "decrypt.ts",
+          "id": "decrypt-without-expiration",
+          "outcome": "reject",
+          "scenarioId": "decrypt",
+          "title": "jwtDecrypt also accepts tokens without exp unless required"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -25572,7 +25602,7 @@
           "focusPath": "auth.ts",
           "id": "optional-expiration",
           "outcome": "reject",
-          "scenarioId": "primary",
+          "scenarioId": "verify",
           "title": "A signature alone does not require expiration"
         },
         {
@@ -25587,7 +25617,7 @@
           "focusPath": "auth.ts",
           "id": "required-expiration",
           "outcome": "accept",
-          "scenarioId": "primary",
+          "scenarioId": "verify",
           "title": "Require the expiration claim"
         }
       ],
