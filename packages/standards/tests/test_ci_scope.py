@@ -428,15 +428,25 @@ def test_routing_failure_cannot_silently_skip_required_jobs() -> None:
     jobs = [job for job in workflow("ci.yml").jobs.values() if job.needs == "changes"]
     assert jobs
     for job in jobs:
-        assert job.condition.startswith("always()")
+        assert job.condition.startswith("${{ !cancelled() ")
         assert (
-            job.condition.startswith("always() && github.event_name")
-            or job.condition == "always()"
+            job.condition.startswith("${{ !cancelled() && github.event_name")
+            or job.condition == "${{ !cancelled() }}"
             or "needs.changes.result != 'success'" in job.condition
         )
         guard = job.steps[1]
         assert guard.condition == "needs.changes.result != 'success'"
         assert guard.run == "exit 1"
+
+
+def test_only_verdict_jobs_keep_running_after_a_newer_push_cancels_the_run() -> None:
+    jobs = workflow("ci.yml").jobs
+    assert {name for name, job in jobs.items() if "always()" in job.condition} == {
+        "standards",
+        "packages-complete",
+        "complete",
+        "audit-report",
+    }
 
 
 def test_required_standards_gate_requires_both_lanes_and_routing() -> None:
@@ -456,7 +466,7 @@ def test_required_standards_gate_requires_both_lanes_and_routing() -> None:
 
 def test_required_matrix_checks_keep_their_names_when_unaffected() -> None:
     typescript = workflow("ci.yml").jobs["typescript"]
-    assert typescript.condition == "always()"
+    assert typescript.condition == "${{ !cancelled() }}"
     for step in typescript.steps[2:]:
         assert "needs.changes.outputs.typescript != 'false'" in step.condition
     assert workflow("ci.yml").jobs["portability-smoke"].name == "standards portability (ubuntu-26.04)"
@@ -491,7 +501,7 @@ def test_minimum_runtime_and_codeql_run_fresh_after_merge_instead_of_on_pull_req
     ci = workflow("ci.yml")
     compatibility = ci.jobs["python-compatibility"]
     assert compatibility.condition.startswith(
-        "always() && github.event_name != 'pull_request' && github.event_name != 'push' && "
+        "${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'push' && "
     )
     assert all("reviewed-ci" not in step.condition for step in compatibility.steps)
     for language in ("python", "javascript-typescript"):
