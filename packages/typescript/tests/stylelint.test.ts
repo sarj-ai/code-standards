@@ -646,3 +646,36 @@ describe("managed CSS compatibility", () => {
     expect(await warnings('.a { color: inherit; }\n@import "late.css";\n')).toContain("no-invalid-position-at-import-rule");
   });
 });
+
+describe("flow-relative value keywords", () => {
+  const LAYOUT_KEYWORDS = "value-keyword-layout-mappings";
+
+  it.each([
+    ["text-align: left", ".a { text-align: left; }"],
+    ["text-align: right", ".a { text-align: right; }"],
+    ["text-align-last: right", ".a { text-align-last: right; }"],
+    ["float: left", ".a { float: left; }"],
+    ["clear: right", ".a { clear: right; }"],
+    ["resize: vertical", ".a { resize: vertical; }"],
+    ["resize: horizontal", ".a { resize: horizontal; }"],
+  ])("reports %s", async (_label, css) => {
+    expect(await warnings(css)).toContain(LAYOUT_KEYWORDS);
+  });
+
+  it.each([
+    ["logical text-align", ".a { text-align: start; } .b { text-align: end; } .c { text-align: center; }"],
+    ["logical text-align-last", ".a { text-align-last: end; }"],
+    ["logical float and clear", ".a { float: inline-start; clear: inline-end; }"],
+    ["logical and neutral resize", ".a { resize: block; } .b { resize: inline; } .c { resize: none; }"],
+    ["offset properties whose logical keywords lack cross-browser support", ".a { offset-anchor: left top; offset-position: right bottom; }"],
+  ])("accepts %s", async (_label, css) => {
+    expect(await warnings(css)).not.toContain(LAYOUT_KEYWORDS);
+  });
+
+  it("leaves direction-dependent fixes to the author", async () => {
+    const code = '[dir="rtl"] { text-align: right; }\n';
+    const report = await stylelint.lint({ code, fix: true, configFile: CONFIG, configBasedir: PACKAGE });
+    expect(report.code).toBe(code);
+    expect(report.results.flatMap((result) => result.warnings.map((w) => w.rule))).toEqual([LAYOUT_KEYWORDS]);
+  });
+});
