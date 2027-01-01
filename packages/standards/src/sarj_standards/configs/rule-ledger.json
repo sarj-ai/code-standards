@@ -1046,6 +1046,7 @@
       "no-tsconfig-strictness-relaxation",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
+      "openapi-operation-id-carries-url",
       "openapi-schema-module-path",
       "pipefail-grep-quiet",
       "poll-read-ends-wait",
@@ -1728,6 +1729,7 @@
       "SARJ348",
       "SARJ349",
       "SARJ350",
+      "SARJ351",
       "SARJ352",
       "SARJ354",
       "SARJ355"
