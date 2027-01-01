@@ -5576,6 +5576,14 @@
       "outcome": "Current 2026-10-27 decision: promote to ERROR for source-proven contract contradictions, as reviewed in packages/standards/benchmarks/comment-contract-reaudit-20261027.json. Canonical verification and exact-head CI remain required before administrative merge. Earlier warning admission retained as history: Retain warning severity without autofix. Preserve every legitimate domain/public state and existing native ownership. Canonical verification and latest exact-head CI remain required before administrative merge; finite calibration does not guarantee universal precision."
     },
     {
+      "task": "rule-audit/typescript/no-copied-before-clipboard-write",
+      "family": "typescript",
+      "ruleId": "no-copied-before-clipboard-write",
+      "state": "pending",
+      "evidence": "117 focused unit and executable documentation tests pass. Consumer snapshot scans across demo applications produced 24 findings in 12 applications, all 24 independently reviewed as true positives (unawaited clipboard writes, swallowed rejections, or unconditional finally notices paired with copied feedback), and zero findings across two product web repositories and 15 adversarial valid controls.",
+      "outcome": "Introduce at warning severity without autofix so authors await the clipboard write inside try before showing copied feedback and handle rejections explicitly."
+    },
+    {
       "task": "rule-audit/typescript/no-copied-generated-enum",
       "family": "typescript",
       "ruleId": "no-copied-generated-enum",

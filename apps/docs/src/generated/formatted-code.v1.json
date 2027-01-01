@@ -7410,6 +7410,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-copied-before-clipboard-write": {
+      "sourceSha256": "43c8225e5f8b405dc4d6afc6ca86fa2f2e847a5fa1ca08f2b34d051eb9f0fdcc",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/copy-button.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function CopyButton({ value }) {\n  const [label, setLabel] = useState(\"Copy\");\n  const copy = async () => {\n    try {\n      await navigator.clipboard.writeText(value);\n      setLabel(\"Copied\");\n    } catch {\n      setLabel(`Copy by hand: ${value}`);\n    }\n  };\n  return (\n    <button\n      onClick={() => {\n        void copy();\n      }}\n    >\n      {label}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/copy-button.tsx",
+          "id": "copied-after-write",
+          "outcome": "accept",
+          "scenarioId": "copy",
+          "title": "Copied appears after the write, and a refusal is shown"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/copy-button.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function CopyButton({ value }) {\n  const [copied, setCopied] = useState(false);\n  const copy = () => {\n    navigator.clipboard.writeText(value);\n    setCopied(true);\n  };\n  return <button onClick={copy}>{copied ? \"Copied\" : \"Copy\"}</button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/copy-button.tsx",
+          "id": "copied-too-early",
+          "outcome": "reject",
+          "scenarioId": "copy",
+          "title": "Copied appears although the write may fail"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-copied-generated-enum": {
       "sourceSha256": "f35ed887f4a0b2e0b18389d14c332017eb0428b5ba0ed861b46d17ca551c6866",
       "examples": [
