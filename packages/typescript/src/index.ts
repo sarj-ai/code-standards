@@ -51,6 +51,7 @@ import noContentLengthOnlyBodyLimit from "./rules/no-content-length-only-body-li
 import noContradictoryOverloadReturn from "./rules/no-contradictory-overload-return.js";
 import noContradictoryTypePredicate from "./rules/no-contradictory-type-predicate.js";
 import noCopiedGeneratedEnum from "./rules/no-copied-generated-enum.js";
+import noCopiedZodEnumMembers from "./rules/no-copied-zod-enum-members.js";
 import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credentials.js";
 import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-storage.js";
 import noCrossRequestPromise from "./rules/no-cross-request-promise.js";
@@ -62,6 +63,7 @@ import noDefaultRetryOnPostClient from "./rules/no-default-retry-on-post-client.
 import noDeleteFromObjectCopy from "./rules/no-delete-from-object-copy.js";
 import noDeprecatedZodV3Api from "./rules/no-deprecated-zod-v3-api.js";
 import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
+import noDialogCloseWhileSaving from "./rules/no-dialog-close-while-saving.js";
 import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
 import noDroppedLoadFailure from "./rules/no-dropped-load-failure.js";
@@ -95,6 +97,7 @@ import noHandRolledSleep from "./rules/no-hand-rolled-sleep.js";
 import noHandRolledSpinner from "./rules/no-hand-rolled-spinner.js";
 import noHardcodedModelIdList from "./rules/no-hardcoded-model-id-list.js";
 import noHardcodedModelRenderCondition from "./rules/no-hardcoded-model-render-condition.js";
+import noHonoHeaderBeforeNext from "./rules/no-hono-header-before-next.js";
 import noIdenticalConditionalBranches from "./rules/no-identical-conditional-branches.js";
 import noIgnoredMaxDuration from "./rules/no-ignored-max-duration.js";
 import noImperativeEnumSubsetRejection from "./rules/no-imperative-enum-subset-rejection.js";
@@ -111,8 +114,11 @@ import noInvalidZodCustomParse from "./rules/no-invalid-zod-custom-parse.js";
 import noInvertedTypePredicate from "./rules/no-inverted-type-predicate.js";
 import noJsonStringifyError from "./rules/no-json-stringify-error.js";
 import noJsonStringifyObjectEquality from "./rules/no-json-stringify-object-equality.js";
+import noJsonThrowBeforeSafeParse from "./rules/no-json-throw-before-safe-parse.js";
+import noKeylessCompositeRole from "./rules/no-keyless-composite-role.js";
 import noKnownValueWidening from "./rules/no-known-value-widening.js";
 import noLayoutCopyInLoading from "./rules/no-layout-copy-in-loading.js";
+import noLeakedCallRoom from "./rules/no-leaked-call-room.js";
 import noLegacyViewportHeightClass from "./rules/no-legacy-viewport-height-class.js";
 import noLengthGuardIndexZero from "./rules/no-length-guard-index-zero.js";
 import noLogOnlyCatch from "./rules/no-log-only-catch.js";
@@ -182,6 +188,7 @@ import noRestatedExtendedSchemaType from "./rules/no-restated-extended-schema-ty
 import noRestatedJsdoc from "./rules/no-restated-jsdoc.js";
 import noRestrictedLibraryLoad from "./rules/no-restricted-library-load.js";
 import noReturnDisposedResource from "./rules/no-return-disposed-resource.js";
+import noRoundingAfterUnitChoice from "./rules/no-rounding-after-unit-choice.js";
 import noRouterRefreshAfterRevalidatingAction from "./rules/no-router-refresh-after-revalidating-action.js";
 import noRouterRefreshPolling from "./rules/no-router-refresh-polling.js";
 import noRscSequentialDataWaterfalls from "./rules/no-rsc-sequential-data-waterfalls.js";
@@ -199,6 +206,7 @@ import noServerOnlyMock from "./rules/no-server-only-mock.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
+import noSingleValueSearchParams from "./rules/no-single-value-search-params.js";
 import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
 import noSpaceBetweenUtilities from "./rules/no-space-between-utilities.js";
 import noSplitSqlWrites from "./rules/no-split-sql-writes.js";
@@ -340,6 +348,7 @@ import repeatedStaticCallCases from "./rules/repeated-static-call-cases.js";
 import repeatedTestComposition from "./rules/repeated-test-composition.js";
 import repeatedWideObjectArgumentInTest from "./rules/repeated-wide-object-argument-in-test.js";
 import requireAnalyticsPositionContext from "./rules/require-analytics-position-context.js";
+import requireAnnouncedActionError from "./rules/require-announced-action-error.js";
 import requireAssertNever from "./rules/require-assert-never.js";
 import requireBrandedIdSchema from "./rules/require-branded-id-schema.js";
 import requireBrowserNavigationBasePath from "./rules/require-browser-navigation-base-path.js";
@@ -358,6 +367,8 @@ import requireFieldAccessibleName from "./rules/require-field-accessible-name.js
 import requireHookMemoJustification from "./rules/require-hook-memo-justification.js";
 import requireImeSafeEnterHandler from "./rules/require-ime-safe-enter-handler.js";
 import requireJwtLifetime from "./rules/require-jwt-lifetime.js";
+import requireMaximumFractionDigits from "./rules/require-maximum-fraction-digits.js";
+import requireMotionButtonType from "./rules/require-motion-button-type.js";
 import requireOpenapiBodyRequired from "./rules/require-openapi-body-required.js";
 import requirePascalCaseZodSchemaName from "./rules/require-pascal-case-zod-schema-name.js";
 import requirePgClientErrorListener from "./rules/require-pg-client-error-listener.js";
@@ -426,6 +437,7 @@ const RULES = {
   "no-contradictory-overload-return": noContradictoryOverloadReturn,
   "no-contradictory-type-predicate": noContradictoryTypePredicate,
   "no-copied-generated-enum": noCopiedGeneratedEnum,
+  "no-copied-zod-enum-members": noCopiedZodEnumMembers,
   "no-cors-wildcard-with-credentials": noCorsWildcardWithCredentials,
   "no-credential-in-browser-storage": noCredentialInBrowserStorage,
   "no-cross-request-promise": noCrossRequestPromise,
@@ -437,6 +449,7 @@ const RULES = {
   "no-delete-from-object-copy": noDeleteFromObjectCopy,
   "no-deprecated-zod-v3-api": noDeprecatedZodV3Api,
   "no-detached-global-fetch": noDetachedGlobalFetch,
+  "no-dialog-close-while-saving": noDialogCloseWhileSaving,
   "no-discarded-tagged-outcome": noDiscardedTaggedOutcome,
   "no-discarded-validation-result": noDiscardedValidationResult,
   "no-dropped-load-failure": noDroppedLoadFailure,
@@ -470,6 +483,7 @@ const RULES = {
   "no-hand-rolled-spinner": noHandRolledSpinner,
   "no-hardcoded-model-id-list": noHardcodedModelIdList,
   "no-hardcoded-model-render-condition": noHardcodedModelRenderCondition,
+  "no-hono-header-before-next": noHonoHeaderBeforeNext,
   "no-identical-conditional-branches": noIdenticalConditionalBranches,
   "no-ignored-max-duration": noIgnoredMaxDuration,
   "no-imperative-enum-subset-rejection": noImperativeEnumSubsetRejection,
@@ -486,8 +500,11 @@ const RULES = {
   "no-inverted-type-predicate": noInvertedTypePredicate,
   "no-json-stringify-error": noJsonStringifyError,
   "no-json-stringify-object-equality": noJsonStringifyObjectEquality,
+  "no-json-throw-before-safe-parse": noJsonThrowBeforeSafeParse,
+  "no-keyless-composite-role": noKeylessCompositeRole,
   "no-known-value-widening": noKnownValueWidening,
   "no-layout-copy-in-loading": noLayoutCopyInLoading,
+  "no-leaked-call-room": noLeakedCallRoom,
   "no-legacy-viewport-height-class": noLegacyViewportHeightClass,
   "no-length-guard-index-zero": noLengthGuardIndexZero,
   "no-log-only-catch": noLogOnlyCatch,
@@ -557,6 +574,7 @@ const RULES = {
   "no-restated-jsdoc": noRestatedJsdoc,
   "no-restricted-library-load": noRestrictedLibraryLoad,
   "no-return-disposed-resource": noReturnDisposedResource,
+  "no-rounding-after-unit-choice": noRoundingAfterUnitChoice,
   "no-router-refresh-after-revalidating-action": noRouterRefreshAfterRevalidatingAction,
   "no-router-refresh-polling": noRouterRefreshPolling,
   "no-rsc-sequential-data-waterfalls": noRscSequentialDataWaterfalls,
@@ -574,6 +592,7 @@ const RULES = {
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,
+  "no-single-value-search-params": noSingleValueSearchParams,
   "no-sleep-in-test-body": noSleepInTestBody,
   "no-space-between-utilities": noSpaceBetweenUtilities,
   "no-split-sql-writes": noSplitSqlWrites,
@@ -715,6 +734,7 @@ const RULES = {
   "repeated-test-composition": repeatedTestComposition,
   "repeated-wide-object-argument-in-test": repeatedWideObjectArgumentInTest,
   "require-analytics-position-context": requireAnalyticsPositionContext,
+  "require-announced-action-error": requireAnnouncedActionError,
   "require-assert-never": requireAssertNever,
   "require-branded-id-schema": requireBrandedIdSchema,
   "require-browser-navigation-base-path": requireBrowserNavigationBasePath,
@@ -733,6 +753,8 @@ const RULES = {
   "require-hook-memo-justification": requireHookMemoJustification,
   "require-ime-safe-enter-handler": requireImeSafeEnterHandler,
   "require-jwt-lifetime": requireJwtLifetime,
+  "require-maximum-fraction-digits": requireMaximumFractionDigits,
+  "require-motion-button-type": requireMotionButtonType,
   "require-openapi-body-required": requireOpenapiBodyRequired,
   "require-pascal-case-zod-schema-name": requirePascalCaseZodSchemaName,
   "require-pg-client-error-listener": requirePgClientErrorListener,

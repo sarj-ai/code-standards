@@ -9,6 +9,27 @@ from sarj_python_lint.__main__ import analyze
 _RULE = "no-super-linear-regex"
 
 
+_PARTS = f"""\
+import re
+
+from app.words import COUNT, START, WORD, WORDS
+
+SPACE = r"\\s*"
+LOOP = LOOP + SPACE
+UNIT = r"\\d+\\s*"
+UNIT += "(?:kg|lb)"
+SIGN = r"\\s*"
+LONG = "{"a" * 3_000}"
+
+
+def reset() -> None:
+    global SIGN
+    SIGN = "-"
+
+
+"""
+
+
 def _findings(tmp_path: Path, source: str, name: str = "app/patterns.py") -> list[str]:
     path = tmp_path / name
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -121,12 +142,47 @@ def test_calls_that_read_a_pattern(tmp_path: Path, call: str, *, reported: bool)
         pytest.param(
             "import re\n\nRESULT = re.compile(r'''a+ b? # a+ a+ $\n''', re.VERBOSE)\n", 0, id="verbose-comment"
         ),
-        pytest.param("import re\n\nRESULT = re.compile(rf'{START}\\s*:?\\s*$')\n", 0, id="f-string"),
         pytest.param("import re\n\nRESULT = re.compile(rb'\\s*:?\\s*$')\n", 0, id="bytes"),
     ],
 )
 def test_how_the_pattern_is_written(tmp_path: Path, source: str, count: int) -> None:
     assert len(_findings(tmp_path, source)) == count
+
+
+@pytest.mark.parametrize(
+    ("pattern", "reported"),
+    [
+        pytest.param(r"rf'{START}\s*:?\s*$'", True, id="unread-start"),
+        pytest.param(r"rf'{SPACE}:?{SPACE}$'", True, id="named-parts"),
+        pytest.param(r"SPACE + ':?' + SPACE + '$'", True, id="joined-with-plus"),
+        pytest.param(r"""rf'\s*:?\s*(?:{"|".join(WORDS)})'""", True, id="unread-words-after"),
+        pytest.param(r"rf'\s*(?:{re.escape(WORD)})?\s*$'", True, id="unread-words-between"),
+        pytest.param(r"rf'\s*{WORD}\s*$'", False, id="unread-text-separates"),
+        pytest.param(r"rf'.*{WORD}.*$'", False, id="unread-text-fits-nothing-known"),
+        pytest.param(r"rf'(?:{WORD}\s*)+$'", False, id="unread-text-in-each-round"),
+        pytest.param(r"rf'[^{WORD}]*\s*$'", False, id="unread-class"),
+        pytest.param(r"rf'\s*:?\s*[{WORD}]'", False, id="unread-class-after"),
+        pytest.param(r"rf'\s*\s*a{{0,{COUNT}}}'", False, id="unread-count"),
+        pytest.param(r"rf'(?P<{WORD}>\s*:?\s*)$'", False, id="unread-group-name"),
+        pytest.param(r"rf'\s*:?{WORD!r}\s*$'", False, id="converted-part"),
+        pytest.param(r"rb'\s*:?' + rb'\s*$'", False, id="joined-bytes"),
+        pytest.param("WORD", False, id="unread-pattern"),
+        pytest.param("UNIT + r'\\s*$'", False, id="name-extended-in-place"),
+        pytest.param("rf'{SIGN}:?{SIGN}$'", False, id="name-rebound-as-a-global"),
+        pytest.param("SPACE + ':?' + SPACE + '$' + '#' * 2 + LONG + LONG", False, id="too-long-when-joined"),
+        pytest.param(r"rf'[{WORD}]\s*:?\s*$'", True, id="repeats-after-an-unread-class"),
+        pytest.param(r"'[\ue000-\uf8ff\\s]*:?[\ue000-\uf8ff\\s]*$'", True, id="private-use-characters"),
+        pytest.param("LOOP", False, id="name-made-from-itself"),
+    ],
+)
+def test_patterns_put_together_from_parts(tmp_path: Path, pattern: str, *, reported: bool) -> None:
+    source = f"{_PARTS}RESULT = re.compile({pattern})\n"
+    assert bool(_findings(tmp_path, source)) is reported
+
+
+def test_an_unread_part_is_shown_as_a_gap(tmp_path: Path) -> None:
+    [message] = _findings(tmp_path, "import re\n\n\ndef build(word):\n    return re.compile(rf'(?:a+|{word})+$')\n")
+    assert "`(?:a+|{...})+`" in message
 
 
 def test_a_lazy_repeat_is_not_advised_to_be_possessive(tmp_path: Path) -> None:

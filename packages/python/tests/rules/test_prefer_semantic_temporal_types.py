@@ -796,6 +796,7 @@ def test_result_in_seconds_needs_a_unit_in_the_name(subtests: pytest.Subtests) -
         ("class Cache(Base):\n    @staticmethod\n    def _age(): return AGE.total_seconds()", [3]),
         ("class Cache:\n    @property\n    def age(self): return self._age.total_seconds()", [3]),
         ("class Base: ...\nclass Cache(Base):\n    def age(self): return self._age.total_seconds()", [3]),
+        ("import typing\nclass Clock(typing.Protocol):\n    def age(self): return AGE.total_seconds()", [3]),
         ("def age_seconds():\n    return AGE.total_seconds()", []),
         ("def age() -> Seconds:\n    return AGE.total_seconds()", []),
         ("def age() -> DurationSeconds:\n    return AGE.total_seconds()", []),
@@ -862,3 +863,55 @@ def test_result_advice_offers_a_name_only_where_a_name_is_enough(name: str, *, o
     source = f"def {name}() -> float:\n    return LIMIT.total_seconds()\n"
     [finding] = PreferSemanticTemporalTypes().check(Path("app/client.py"), source)
     assert ("seconds in the name" in finding.message) is offered
+
+
+def test_deadline_that_is_a_duration_should_be_a_timeout(subtests: pytest.Subtests) -> None:
+    imports = "import abc\nimport datetime as dt\nfrom datetime import datetime, timedelta\nfrom typing import Annotated, Final, Optional, Protocol, Union\nfrom dataclasses import dataclass\nfrom pydantic import dataclasses as wire\n"
+    for source, suggestion in [
+        ("JOB_DEADLINE = timedelta(minutes=5)", "JOB_TIMEOUT"),
+        ("_DEADLINE: Final = dt.timedelta(seconds=5)", "_TIMEOUT"),
+        ("def run(*, call_deadline: timedelta | None = None): ...", "call_timeout"),
+        ("def run(deadline: Optional[timedelta]): ...", "timeout"),
+        ("def run(deadline: 'Annotated[timedelta, Positive]'): ...", "timeout"),
+        ("async def run(deadline: timedelta): ...", "time_limit"),
+        ("async def run(reply_deadline: timedelta): ...", "reply_timeout"),
+        ("class Job:\n    deadline: timedelta", "timeout"),
+        ("class Job:\n    def __init__(self, wait): self._deadline: timedelta = wait", "_timeout"),
+        ("class Store(Protocol):\n    def read(self, deadline: timedelta): ...", "timeout"),
+        ("class Store(abc.ABC):\n    @abc.abstractmethod\n    def read(self, deadline: timedelta): ...", "timeout"),
+        ("class Store(Protocol[T]):\n    def read(self, deadline: timedelta): ...", "timeout"),
+        ("def run(deadline: Union[timedelta, None]): ...", "timeout"),
+        ("def run(timeout: float, deadline: timedelta): ...", "time_limit"),
+        ("UPLOAD_TIMEOUT = 5 * 60\nUPLOAD_DEADLINE = timedelta(minutes=5)", "UPLOAD_TIME_LIMIT"),
+        ("@dataclass(frozen=True)\nclass Job:\n    deadline: timedelta", "timeout"),
+        ("class Job(Library):\n    def __init__(self): self._deadline = timedelta(seconds=5)", "_timeout"),
+        ("class Job(Library):\n    def __init__(self): self.deadline = timedelta(seconds=5)", None),
+        ("client.options.deadline = timedelta(seconds=5)", None),
+        ("@wire.dataclass\nclass Job:\n    deadline: timedelta", None),
+        ("jobDeadline = timedelta(seconds=5)", None),
+        ("deadline = now() + timedelta(seconds=5)", None),
+        ("deadline = other.timedelta(seconds=5)", None),
+        ("def run(deadline: datetime): ...", None),
+        ("def run(deadline: datetime | timedelta): ...", None),
+        ("def run(deadline: None): ...", None),
+        ("def run(deadlines: list[timedelta]): ...", None),
+        ("def run(deadline: Mapping[str, timedelta]): ...", None),
+        ("def run(timeout: timedelta): ...", None),
+        ("def reply_deadline() -> timedelta: ...", None),
+        ("time_to_deadline = timedelta(seconds=5)", None),
+        ("ACK_DEADLINE = timedelta(seconds=600)", None),
+        ("RENEW_BEFORE_DEADLINE = timedelta(seconds=10)", None),
+        ("class Settings(BaseSettings):\n    deadline: timedelta = timedelta(seconds=5)", None),
+        ("class Client(Library):\n    def read(self, deadline: timedelta): ...", None),
+        ("@app.command()\ndef run(deadline: timedelta): ...", None),
+        ("DEADLINE = timedelta(seconds=5)  # sarj-noqa: SARJ573 -- the vendor calls it a deadline", None),
+    ]:
+        with subtests.test(source=source):
+            findings = PreferSemanticTemporalTypes().check(Path("app/client.py"), f"{imports}{source}\n")
+            assert [finding.severity for finding in findings] == ([Severity.WARNING] if suggestion else [])
+            assert all(f"`{suggestion}`" in finding.message for finding in findings)
+
+
+@pytest.mark.parametrize("path", ["tests/client.py", "app/testing/client.py"])
+def test_deadline_duration_skips_test_code(path: str) -> None:
+    assert _constant_lines("from datetime import timedelta\nDEADLINE = timedelta(seconds=5)\n", path) == []

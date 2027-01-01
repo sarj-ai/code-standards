@@ -17,6 +17,7 @@ from sarj_python_lint.rules.docstring_returns_restate_signature import (
 )
 from sarj_python_lint.rules.escape_like_pattern_input import EscapeLikePatternInput
 from sarj_python_lint.rules.excessive_commentary import ExcessiveCommentary
+from sarj_python_lint.rules.failed_close_skips_next import FailedCloseSkipsNext
 from sarj_python_lint.rules.fakes_in_shared_location import FakesInSharedLocation
 from sarj_python_lint.rules.fastapi_class_router_contract import FastapiClassRouterContract
 from sarj_python_lint.rules.fastapi_explicit_openapi_contract import FastapiExplicitOpenapiContract
@@ -434,6 +435,7 @@ from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentN
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
 from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
+from sarj_python_lint.rules.no_unclosed_forwarded_async_generator import NoUnclosedForwardedAsyncGenerator
 from sarj_python_lint.rules.no_ungrouped_currency import NoUngroupedCurrency
 from sarj_python_lint.rules.no_unguarded_min_max import NoUnguardedMinMax
 from sarj_python_lint.rules.no_unguarded_next import NoUnguardedNext
@@ -475,6 +477,7 @@ from sarj_python_lint.rules.prefer_explicit_value_model_construction import Pref
 from sarj_python_lint.rules.prefer_frozen_dataclass import PreferFrozenDataclass
 from sarj_python_lint.rules.prefer_grouped_settings import PreferGroupedSettings
 from sarj_python_lint.rules.prefer_hashlib_file_digest import PreferHashlibFileDigest
+from sarj_python_lint.rules.prefer_isdecimal_before_int import PreferIsdecimalBeforeInt
 from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatched
 from sarj_python_lint.rules.prefer_literal_record_field import PreferLiteralRecordField
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
@@ -494,6 +497,7 @@ from sarj_python_lint.rules.prefer_package_for_module_family import PreferPackag
 from sarj_python_lint.rules.prefer_precise_object_contract import PreferPreciseObjectContract
 from sarj_python_lint.rules.prefer_pydantic_model_assertion import PreferPydanticModelAssertion
 from sarj_python_lint.rules.prefer_pytest_dependency_fixtures import PreferPytestDependencyFixtures
+from sarj_python_lint.rules.prefer_query_parameter_model import PreferQueryParameterModel
 from sarj_python_lint.rules.prefer_required_prerequisite import PreferRequiredPrerequisite
 from sarj_python_lint.rules.prefer_result_over_caught_builtin_error import PreferResultOverCaughtBuiltinError
 from sarj_python_lint.rules.prefer_result_over_nullable_exception import PreferResultOverNullableException
@@ -546,11 +550,15 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoPartialJsonGuard.id: NoPartialJsonGuard,
+        NoUnclosedForwardedAsyncGenerator.id: NoUnclosedForwardedAsyncGenerator,
+        PreferQueryParameterModel.id: PreferQueryParameterModel,
         NoImpossibleRetryEnd.id: NoImpossibleRetryEnd,
+        FailedCloseSkipsNext.id: FailedCloseSkipsNext,
         NoUngroupedCurrency.id: NoUngroupedCurrency,
         NoNonFiniteJsonLogLine.id: NoNonFiniteJsonLogLine,
         AsyncUndoSkipsCancellation.id: AsyncUndoSkipsCancellation,
         NoPydanticPopulateByName.id: NoPydanticPopulateByName,
+        PreferIsdecimalBeforeInt.id: PreferIsdecimalBeforeInt,
         NoLoguruRenderedTemplate.id: NoLoguruRenderedTemplate,
         NoGatheredCancellationAsSuccess.id: NoGatheredCancellationAsSuccess,
         NoRepeatedRouteDependencyAnnotation.id: NoRepeatedRouteDependencyAnnotation,

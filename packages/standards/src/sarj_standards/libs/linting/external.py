@@ -30,7 +30,7 @@ import zipfile
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 from pathspec import PathSpec
-from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictInt, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, RootModel, StrictInt, StringConstraints
 from sarj_rule_contracts import RuleEngine, RuleSelection
 import yaml
 
@@ -202,7 +202,7 @@ _PYTHON_TEST_PATHS: Final = PathSpec.from_lines(
 
 
 class _JsonToolReport(RootModel[dict[str, object]]):
-    pass
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
 
 
 _REACT_RUNTIME_PACKAGES = frozenset(
@@ -277,19 +277,17 @@ _SAFE_ENVIRONMENT_KEYS = frozenset(
 )
 
 
-class _ReactDoctorProtocolModel(BaseModel):
-    """Strictly type every React Doctor field consumed by the adapter."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
+class _ToolOutput(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore", strict=True)
 
 
-class _ReactDoctorSourcePosition(_ReactDoctorProtocolModel):
+class _ReactDoctorSourcePosition(_ToolOutput):
     line: int = Field(ge=0)
     character: int = Field(ge=0)
     byte_offset: int = Field(alias="byteOffset", ge=0)
 
 
-class _ReactDoctorDiagnostic(_ReactDoctorProtocolModel):
+class _ReactDoctorDiagnostic(_ToolOutput):
     file_path: str = Field(alias="filePath", min_length=1)
     plugin: str = Field(min_length=1)
     rule: str = Field(min_length=1)
@@ -298,28 +296,24 @@ class _ReactDoctorDiagnostic(_ReactDoctorProtocolModel):
     line: int = Field(ge=0)
     column: int = Field(ge=0)
     source_position: _ReactDoctorSourcePosition | None = Field(default=None, alias="sourcePosition")
-    end_line: int | None = Field(default=None, alias="endLine", ge=0)
-    end_column: int | None = Field(default=None, alias="endColumn", ge=0)
+    end_line: NonNegativeInt | None = Field(  # sarj-noqa: SARJ541 -- Preserve independent upstream span coordinates.
+        default=None, alias="endLine"
+    )
+    end_column: NonNegativeInt | None = Field(default=None, alias="endColumn")
     url: str | None = None
 
 
-class _BasedPyrightPosition(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-
+class _BasedPyrightPosition(_ToolOutput):
     line: int = Field(ge=0)
     character: int = Field(ge=0)
 
 
-class _BasedPyrightRange(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-
+class _BasedPyrightRange(_ToolOutput):
     start: _BasedPyrightPosition
     end: _BasedPyrightPosition
 
 
-class _BasedPyrightDiagnostic(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-
+class _BasedPyrightDiagnostic(_ToolOutput):
     file: str = Field(min_length=1)
     severity: str = Field(min_length=1)
     message: str = Field(min_length=1)
@@ -327,9 +321,7 @@ class _BasedPyrightDiagnostic(BaseModel):
     range: _BasedPyrightRange | None = None
 
 
-class _BasedPyrightReport(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-
+class _BasedPyrightReport(_ToolOutput):
     general_diagnostics: tuple[_BasedPyrightDiagnostic, ...] = Field(alias="generalDiagnostics")
 
 
@@ -440,9 +432,7 @@ class _ShellCheckLevel(StrEnum):
     STYLE = "style"
 
 
-class _ShellCheckDiagnostic(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-
+class _ShellCheckDiagnostic(_ToolOutput):
     file: str = Field(min_length=1)
     line: int = Field(ge=1)
     end_line: int = Field(alias="endLine", ge=1)
@@ -453,9 +443,7 @@ class _ShellCheckDiagnostic(BaseModel):
     message: str = Field(min_length=1)
 
 
-class _ShellCheckReport(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-
+class _ShellCheckReport(_ToolOutput):
     comments: tuple[_ShellCheckDiagnostic, ...]
 
 
@@ -1828,7 +1816,7 @@ def _exclusion_scan_roots(root: Path, patterns: Sequence[str]) -> list[Path]:
     ]
 
 
-class _NativeReactDoctorReport(_ReactDoctorProtocolModel):
+class _NativeReactDoctorReport(_ToolOutput):
     complete: Literal[True]
     diagnostics: tuple[_ReactDoctorDiagnostic, ...]
 

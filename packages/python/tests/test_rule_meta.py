@@ -40,6 +40,7 @@ _AUTHORED_EXAMPLES = tuple(
 )
 
 _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
+    ("no-nullable-tenant-scope", "tenant-filter-dropped-for-empty-list"): Severity.WARNING,
     ("no-state-dependent-nullable", "repeated-presence-guard"): Severity.WARNING,
     ("prefer-model-validate-json", "request-json-uncaught-decode-error"): Severity.WARNING,
     ("require-constrained-api-integer", "history-limit-without-maximum"): Severity.WARNING,
@@ -85,6 +86,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-semantic-temporal-types", "attribute-drops-the-unit"): Severity.WARNING,
     ("prefer-semantic-temporal-types", "result-hides-its-unit"): Severity.WARNING,
     ("prefer-semantic-temporal-types", "parameter-becomes-timedelta"): Severity.WARNING,
+    ("prefer-semantic-temporal-types", "deadline-is-a-duration"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "sdk-metadata-condition"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "http-header-coercion"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "opaque-get"): Severity.WARNING,

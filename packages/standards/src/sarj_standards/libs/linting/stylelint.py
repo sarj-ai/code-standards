@@ -91,6 +91,7 @@ RULES: Final[Mapping[str, str]] = MappingProxyType(
         "string-no-newline": "Keep strings on one line; an unescaped newline ends them.",
         "syntax-string-no-invalid": "Use valid syntax strings in @property.",
         "unit-no-unknown": "Use only known units.",
+        "value-keyword-layout-mappings": "Prefer logical CSS value keywords (start/end, inline-start/inline-end, block/inline) over physical ones.",
         "value-no-invalid": "Use syntactically valid values.",
         "value-no-vendor-prefix": "Use standard values instead of vendor-prefixed ones.",
     }

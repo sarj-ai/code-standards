@@ -50,6 +50,7 @@ import { NO_CONTENT_LENGTH_ONLY_BODY_LIMIT_DOCUMENTATION } from "./no-content-le
 import { NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION } from "./no-contradictory-overload-return.js";
 import { NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION } from "./no-contradictory-type-predicate.js";
 import { NO_COPIED_GENERATED_ENUM_DOCUMENTATION } from "./no-copied-generated-enum.js";
+import { NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION } from "./no-copied-zod-enum-members.js";
 import { NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION } from "./no-cors-wildcard-with-credentials.js";
 import { NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION } from "./no-credential-in-browser-storage.js";
 import { NO_CROSS_REQUEST_PROMISE_DOCUMENTATION } from "./no-cross-request-promise.js";
@@ -61,6 +62,7 @@ import { NO_DEFAULT_RETRY_ON_POST_CLIENT_DOCUMENTATION } from "./no-default-retr
 import { NO_DELETE_FROM_OBJECT_COPY_DOCUMENTATION } from "./no-delete-from-object-copy.js";
 import { NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION } from "./no-deprecated-zod-v3-api.js";
 import { NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION } from "./no-detached-global-fetch.js";
+import { NO_DIALOG_CLOSE_WHILE_SAVING_DOCUMENTATION } from "./no-dialog-close-while-saving.js";
 import { NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION } from "./no-discarded-tagged-outcome.js";
 import { NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION } from "./no-discarded-validation-result.js";
 import { NO_DROPPED_LOAD_FAILURE_DOCUMENTATION } from "./no-dropped-load-failure.js";
@@ -94,6 +96,7 @@ import { NO_HAND_ROLLED_SLEEP_DOCUMENTATION } from "./no-hand-rolled-sleep.js";
 import { NO_HAND_ROLLED_SPINNER_DOCUMENTATION } from "./no-hand-rolled-spinner.js";
 import { NO_HARDCODED_MODEL_ID_LIST_DOCUMENTATION } from "./no-hardcoded-model-id-list.js";
 import { NO_HARDCODED_MODEL_RENDER_CONDITION_DOCUMENTATION } from "./no-hardcoded-model-render-condition.js";
+import { NO_HONO_HEADER_BEFORE_NEXT_DOCUMENTATION } from "./no-hono-header-before-next.js";
 import { NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION } from "./no-identical-conditional-branches.js";
 import { NO_IGNORED_MAX_DURATION_DOCUMENTATION } from "./no-ignored-max-duration.js";
 import { NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION } from "./no-imperative-enum-subset-rejection.js";
@@ -110,8 +113,11 @@ import { NO_INVALID_ZOD_CUSTOM_PARSE_DOCUMENTATION } from "./no-invalid-zod-cust
 import { NO_INVERTED_TYPE_PREDICATE_DOCUMENTATION } from "./no-inverted-type-predicate.js";
 import { NO_JSON_STRINGIFY_ERROR_DOCUMENTATION } from "./no-json-stringify-error.js";
 import { NO_JSON_STRINGIFY_OBJECT_EQUALITY_DOCUMENTATION } from "./no-json-stringify-object-equality.js";
+import { NO_JSON_THROW_BEFORE_SAFE_PARSE_DOCUMENTATION } from "./no-json-throw-before-safe-parse.js";
+import { NO_KEYLESS_COMPOSITE_ROLE_DOCUMENTATION } from "./no-keyless-composite-role.js";
 import { NO_KNOWN_VALUE_WIDENING_DOCUMENTATION } from "./no-known-value-widening.js";
 import { NO_LAYOUT_COPY_IN_LOADING_DOCUMENTATION } from "./no-layout-copy-in-loading.js";
+import { NO_LEAKED_CALL_ROOM_DOCUMENTATION } from "./no-leaked-call-room.js";
 import { NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION } from "./no-legacy-viewport-height-class.js";
 import { NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION } from "./no-length-guard-index-zero.js";
 import { NO_LOG_ONLY_CATCH_DOCUMENTATION } from "./no-log-only-catch.js";
@@ -181,6 +187,7 @@ import { NO_RESTATED_EXTENDED_SCHEMA_TYPE_DOCUMENTATION } from "./no-restated-ex
 import { NO_RESTATED_JSDOC_DOCUMENTATION } from "./no-restated-jsdoc.js";
 import { NO_RESTRICTED_LIBRARY_LOAD_DOCUMENTATION } from "./no-restricted-library-load.js";
 import { NO_RETURN_DISPOSED_RESOURCE_DOCUMENTATION } from "./no-return-disposed-resource.js";
+import { NO_ROUNDING_AFTER_UNIT_CHOICE_DOCUMENTATION } from "./no-rounding-after-unit-choice.js";
 import { NO_ROUTER_REFRESH_AFTER_REVALIDATING_ACTION_DOCUMENTATION } from "./no-router-refresh-after-revalidating-action.js";
 import { NO_ROUTER_REFRESH_POLLING_DOCUMENTATION } from "./no-router-refresh-polling.js";
 import { NO_RSC_SEQUENTIAL_DATA_WATERFALLS_DOCUMENTATION } from "./no-rsc-sequential-data-waterfalls.js";
@@ -198,6 +205,7 @@ import { NO_SERVER_ONLY_MOCK_DOCUMENTATION } from "./no-server-only-mock.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
+import { NO_SINGLE_VALUE_SEARCH_PARAMS_DOCUMENTATION } from "./no-single-value-search-params.js";
 import { NO_SLEEP_IN_TEST_BODY_DOCUMENTATION } from "./no-sleep-in-test-body.js";
 import { NO_SPACE_BETWEEN_UTILITIES_DOCUMENTATION } from "./no-space-between-utilities.js";
 import { NO_SPLIT_SQL_WRITES_DOCUMENTATION } from "./no-split-sql-writes.js";
@@ -339,6 +347,7 @@ import { REPEATED_STATIC_CALL_CASES_DOCUMENTATION } from "./repeated-static-call
 import { REPEATED_TEST_COMPOSITION_DOCUMENTATION } from "./repeated-test-composition.js";
 import { REPEATED_WIDE_OBJECT_ARGUMENT_IN_TEST_DOCUMENTATION } from "./repeated-wide-object-argument-in-test.js";
 import { REQUIRE_ANALYTICS_POSITION_CONTEXT_DOCUMENTATION } from "./require-analytics-position-context.js";
+import { REQUIRE_ANNOUNCED_ACTION_ERROR_DOCUMENTATION } from "./require-announced-action-error.js";
 import { REQUIRE_ASSERT_NEVER_DOCUMENTATION } from "./require-assert-never.js";
 import { REQUIRE_BRANDED_ID_SCHEMA_DOCUMENTATION } from "./require-branded-id-schema.js";
 import { REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION } from "./require-browser-navigation-base-path.js";
@@ -357,6 +366,8 @@ import { REQUIRE_FIELD_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-field-acc
 import { REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION } from "./require-hook-memo-justification.js";
 import { REQUIRE_IME_SAFE_ENTER_HANDLER_DOCUMENTATION } from "./require-ime-safe-enter-handler.js";
 import { REQUIRE_JWT_LIFETIME_DOCUMENTATION } from "./require-jwt-lifetime.js";
+import { REQUIRE_MAXIMUM_FRACTION_DIGITS_DOCUMENTATION } from "./require-maximum-fraction-digits.js";
+import { REQUIRE_MOTION_BUTTON_TYPE_DOCUMENTATION } from "./require-motion-button-type.js";
 import { REQUIRE_OPENAPI_BODY_REQUIRED_DOCUMENTATION } from "./require-openapi-body-required.js";
 import { REQUIRE_PASCAL_CASE_ZOD_SCHEMA_NAME_DOCUMENTATION } from "./require-pascal-case-zod-schema-name.js";
 import { REQUIRE_PG_CLIENT_ERROR_LISTENER_DOCUMENTATION } from "./require-pg-client-error-listener.js";
@@ -425,6 +436,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-contradictory-overload-return": NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION,
   "no-contradictory-type-predicate": NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION,
   "no-copied-generated-enum": NO_COPIED_GENERATED_ENUM_DOCUMENTATION,
+  "no-copied-zod-enum-members": NO_COPIED_ZOD_ENUM_MEMBERS_DOCUMENTATION,
   "no-cors-wildcard-with-credentials": NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION,
   "no-credential-in-browser-storage": NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION,
   "no-cross-request-promise": NO_CROSS_REQUEST_PROMISE_DOCUMENTATION,
@@ -436,6 +448,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-delete-from-object-copy": NO_DELETE_FROM_OBJECT_COPY_DOCUMENTATION,
   "no-deprecated-zod-v3-api": NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION,
   "no-detached-global-fetch": NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION,
+  "no-dialog-close-while-saving": NO_DIALOG_CLOSE_WHILE_SAVING_DOCUMENTATION,
   "no-discarded-tagged-outcome": NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION,
   "no-discarded-validation-result": NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION,
   "no-dropped-load-failure": NO_DROPPED_LOAD_FAILURE_DOCUMENTATION,
@@ -469,6 +482,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-hand-rolled-spinner": NO_HAND_ROLLED_SPINNER_DOCUMENTATION,
   "no-hardcoded-model-id-list": NO_HARDCODED_MODEL_ID_LIST_DOCUMENTATION,
   "no-hardcoded-model-render-condition": NO_HARDCODED_MODEL_RENDER_CONDITION_DOCUMENTATION,
+  "no-hono-header-before-next": NO_HONO_HEADER_BEFORE_NEXT_DOCUMENTATION,
   "no-identical-conditional-branches": NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION,
   "no-ignored-max-duration": NO_IGNORED_MAX_DURATION_DOCUMENTATION,
   "no-imperative-enum-subset-rejection": NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION,
@@ -485,8 +499,11 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-inverted-type-predicate": NO_INVERTED_TYPE_PREDICATE_DOCUMENTATION,
   "no-json-stringify-error": NO_JSON_STRINGIFY_ERROR_DOCUMENTATION,
   "no-json-stringify-object-equality": NO_JSON_STRINGIFY_OBJECT_EQUALITY_DOCUMENTATION,
+  "no-json-throw-before-safe-parse": NO_JSON_THROW_BEFORE_SAFE_PARSE_DOCUMENTATION,
+  "no-keyless-composite-role": NO_KEYLESS_COMPOSITE_ROLE_DOCUMENTATION,
   "no-known-value-widening": NO_KNOWN_VALUE_WIDENING_DOCUMENTATION,
   "no-layout-copy-in-loading": NO_LAYOUT_COPY_IN_LOADING_DOCUMENTATION,
+  "no-leaked-call-room": NO_LEAKED_CALL_ROOM_DOCUMENTATION,
   "no-legacy-viewport-height-class": NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION,
   "no-length-guard-index-zero": NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION,
   "no-log-only-catch": NO_LOG_ONLY_CATCH_DOCUMENTATION,
@@ -556,6 +573,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-restated-jsdoc": NO_RESTATED_JSDOC_DOCUMENTATION,
   "no-restricted-library-load": NO_RESTRICTED_LIBRARY_LOAD_DOCUMENTATION,
   "no-return-disposed-resource": NO_RETURN_DISPOSED_RESOURCE_DOCUMENTATION,
+  "no-rounding-after-unit-choice": NO_ROUNDING_AFTER_UNIT_CHOICE_DOCUMENTATION,
   "no-router-refresh-after-revalidating-action": NO_ROUTER_REFRESH_AFTER_REVALIDATING_ACTION_DOCUMENTATION,
   "no-router-refresh-polling": NO_ROUTER_REFRESH_POLLING_DOCUMENTATION,
   "no-rsc-sequential-data-waterfalls": NO_RSC_SEQUENTIAL_DATA_WATERFALLS_DOCUMENTATION,
@@ -573,6 +591,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
+  "no-single-value-search-params": NO_SINGLE_VALUE_SEARCH_PARAMS_DOCUMENTATION,
   "no-sleep-in-test-body": NO_SLEEP_IN_TEST_BODY_DOCUMENTATION,
   "no-space-between-utilities": NO_SPACE_BETWEEN_UTILITIES_DOCUMENTATION,
   "no-split-sql-writes": NO_SPLIT_SQL_WRITES_DOCUMENTATION,
@@ -714,6 +733,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "repeated-test-composition": REPEATED_TEST_COMPOSITION_DOCUMENTATION,
   "repeated-wide-object-argument-in-test": REPEATED_WIDE_OBJECT_ARGUMENT_IN_TEST_DOCUMENTATION,
   "require-analytics-position-context": REQUIRE_ANALYTICS_POSITION_CONTEXT_DOCUMENTATION,
+  "require-announced-action-error": REQUIRE_ANNOUNCED_ACTION_ERROR_DOCUMENTATION,
   "require-assert-never": REQUIRE_ASSERT_NEVER_DOCUMENTATION,
   "require-branded-id-schema": REQUIRE_BRANDED_ID_SCHEMA_DOCUMENTATION,
   "require-browser-navigation-base-path": REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION,
@@ -732,6 +752,8 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-hook-memo-justification": REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION,
   "require-ime-safe-enter-handler": REQUIRE_IME_SAFE_ENTER_HANDLER_DOCUMENTATION,
   "require-jwt-lifetime": REQUIRE_JWT_LIFETIME_DOCUMENTATION,
+  "require-maximum-fraction-digits": REQUIRE_MAXIMUM_FRACTION_DIGITS_DOCUMENTATION,
+  "require-motion-button-type": REQUIRE_MOTION_BUTTON_TYPE_DOCUMENTATION,
   "require-openapi-body-required": REQUIRE_OPENAPI_BODY_REQUIRED_DOCUMENTATION,
   "require-pascal-case-zod-schema-name": REQUIRE_PASCAL_CASE_ZOD_SCHEMA_NAME_DOCUMENTATION,
   "require-pg-client-error-listener": REQUIRE_PG_CLIENT_ERROR_LISTENER_DOCUMENTATION,

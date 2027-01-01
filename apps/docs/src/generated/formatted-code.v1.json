@@ -3565,7 +3565,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-zero-dashboard-position": {
-      "sourceSha256": "df0c2b6eb63ab6ddf17627c89694275a57c04973c378bddabd4b4abe3bb65e7d",
+      "sourceSha256": "a9c4faa480c4ae153431d197b0d9fe04cb3e421ffc24c72af49e0bb929ed8abf",
       "examples": [
         {
           "expectedCount": 1,
@@ -4640,7 +4640,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-kubernetes-object-reference": {
-      "sourceSha256": "208472eada0ec1e22395b0d092b6e2e0b01915b9bd3fd33f95d37ca434e3281f",
+      "sourceSha256": "5b353721b50460bf4aa0279e7c9d504f1bc7e87cc8b88449ef3d91cbdd89eac7",
       "examples": [
         {
           "expectedCount": 0,
@@ -5114,7 +5114,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-scheduler-retry-count": {
-      "sourceSha256": "0ebb1b7f0ffd0b0be4fee65c4a181a39060d9e5cffd7dde166fd09dcd2eb476b",
+      "sourceSha256": "c99ed9b05fe8ec220f2342390662208fab6d3db4a0b718453066072635bfbc75",
       "examples": [
         {
           "expectedCount": 0,
@@ -7462,6 +7462,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-copied-zod-enum-members": {
+      "sourceSha256": "b780fce10ac2a0c911ff8f48290e8f68953ccc848eacb357c7135822999f4191",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/job.ts",
+              "source": "export type JobStatus = \"queued\" | \"running\" | \"done\";\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum([\"queued\", \"running\", \"done\"]),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "copied-union",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The schema writes the members of the type again"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/job.ts",
+              "source": "export const JOB_STATUSES = [\"queued\", \"running\", \"done\"] as const;\nexport type JobStatus = (typeof JOB_STATUSES)[number];\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nimport { JOB_STATUSES } from \"./job\";\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum(JOB_STATUSES),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "shared-list",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The type and the schema read one list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-cors-wildcard-with-credentials": {
       "sourceSha256": "410b769565b3479b9b7b4f1b964b36716a8bf56cc0d3d55edee72445142dbba1",
       "examples": [
@@ -7984,8 +8036,44 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-dialog-close-while-saving": {
+      "sourceSha256": "affb5644c419c2e3daf97ea02a4cbfcbaaea2948ebfdacae12047e82fde99c97",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "rename-dialog.tsx",
+              "source": "export function RenameDialog({ open, setOpen, isPending, save }: RenameDialogProps) {\n  return (\n    <Dialog open={open} onOpenChange={setOpen}>\n      <DialogContent>\n        <NameField />\n        <DialogFooter>\n          <Button onClick={() => setOpen(false)}>Cancel</Button>\n          <Button disabled={isPending} onClick={save}>\n            {isPending ? \"Saving...\" : \"Save\"}\n          </Button>\n        </DialogFooter>\n      </DialogContent>\n    </Dialog>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rename-dialog.tsx",
+          "id": "cancel-closes-during-the-save",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Cancel closes the dialog while the save is running"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "rename-dialog.tsx",
+              "source": "export function RenameDialog({ open, setOpen, isPending, save }: RenameDialogProps) {\n  return (\n    <Dialog\n      open={open}\n      onOpenChange={(next) => {\n        if (!isPending) setOpen(next);\n      }}\n    >\n      <DialogContent>\n        <NameField />\n        <DialogFooter>\n          <Button disabled={isPending} onClick={() => setOpen(false)}>\n            Cancel\n          </Button>\n          <Button disabled={isPending} onClick={save}>\n            {isPending ? \"Saving...\" : \"Save\"}\n          </Button>\n        </DialogFooter>\n      </DialogContent>\n    </Dialog>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rename-dialog.tsx",
+          "id": "cancel-waits-for-the-save",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Cancel waits until the save has ended"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-discarded-tagged-outcome": {
-      "sourceSha256": "8be00228b1d2fa648e99a7bf8099201e3ca2eff2d1e32db2467487cc986b3720",
+      "sourceSha256": "b0452ce63628cfcde2decb9104bfc2af0ae2206da9b68170911a8326736a9ae3",
       "examples": [
         {
           "expectedCount": 0,
@@ -8001,6 +8089,25 @@
           "outcome": "accept",
           "scenarioId": "delete-request",
           "title": "The caller hears that the delete was refused"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders-client.ts",
+              "source": "export async function deleteOrder(id: string): Promise<boolean> {\n  try {\n    const response = await fetch(`/api/orders/${id}`, { method: \"DELETE\" });\n    return response.ok;\n  } catch {\n    return false;\n  }\n}\n"
+            },
+            {
+              "path": "src/remove-order.ts",
+              "source": "import { deleteOrder } from \"./orders-client\";\n\nexport async function removeOrder(\n  id: string,\n  hideRow: () => void,\n  showError: (text: string) => void,\n) {\n  const deleted = await deleteOrder(id);\n  if (deleted) hideRow();\n  else showError(\"The order was not deleted. Try again.\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/remove-order.ts",
+          "id": "checked-helper",
+          "outcome": "accept",
+          "scenarioId": "helper-request",
+          "title": "The row stays and the failure is shown"
         },
         {
           "expectedCount": 0,
@@ -8046,6 +8153,25 @@
           "outcome": "reject",
           "scenarioId": "delete-request",
           "title": "A refused delete still clears the row"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders-client.ts",
+              "source": "export async function deleteOrder(id: string): Promise<boolean> {\n  try {\n    const response = await fetch(`/api/orders/${id}`, { method: \"DELETE\" });\n    return response.ok;\n  } catch {\n    return false;\n  }\n}\n"
+            },
+            {
+              "path": "src/remove-order.ts",
+              "source": "import { deleteOrder } from \"./orders-client\";\n\nexport async function removeOrder(id: string, hideRow: () => void) {\n  await deleteOrder(id);\n  hideRow();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/remove-order.ts",
+          "id": "refused-helper",
+          "outcome": "reject",
+          "scenarioId": "helper-request",
+          "title": "The helper says no, and the row disappears anyway"
         }
       ],
       "optionsSchemaSource": null
@@ -8087,7 +8213,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-dropped-load-failure": {
-      "sourceSha256": "47f6dd2fc2bd3158137a770b859142e4ddce7c9a88a0cc15304070801c345f9e",
+      "sourceSha256": "ea41e74ce39fc16053b1ea5ed3321d93b2b81b5d9042e28b2aa2c3ddee40122e",
       "examples": [
         {
           "expectedCount": 0,
@@ -8483,7 +8609,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"ignoreFiles\": {\n      \"description\": \"Additional generated-file globs to ignore; shared generated paths and header markers are always ignored.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-erased-zod-literal-union": {
-      "sourceSha256": "837964347a128cd7b2cd43f7d442e6352a1e33745e6718f470f65c4f7ab3414e",
+      "sourceSha256": "a9525a66e008d0dc098fb984d300e7fd1834e7336ae31143b2c1fd80622e8320",
       "examples": [
         {
           "expectedCount": 1,
@@ -8705,7 +8831,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-every-assertion-on-possibly-empty": {
-      "sourceSha256": "530df8821d01e21e268bcf151d208c9df18dc215f447072353bb8b855011bb07",
+      "sourceSha256": "5ceeb13f23ae18769e851e3e6c3045c995cfce040969f253cbd71e8ab163c8d5",
       "examples": [
         {
           "expectedCount": 1,
@@ -10127,6 +10253,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-hono-header-before-next": {
+      "sourceSha256": "4f1550758989ab1e089191717635a5b91e9f6144737e4513efd8b95c232f180b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\n\nconst app = new Hono();\n\napp.use(\"/admin/*\", async (c, next) => {\n  await next();\n  c.header(\"cache-control\", \"no-store\");\n});\n\napp.get(\"/admin/report\", () => Response.json({ total: 3 }));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "header-after-next",
+          "outcome": "accept",
+          "scenarioId": "private-answers",
+          "title": "Every response gets the header"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\n\nconst app = new Hono();\n\napp.use(\"/admin/*\", async (c, next) => {\n  c.header(\"cache-control\", \"no-store\");\n  await next();\n});\n\napp.get(\"/admin/report\", () => Response.json({ total: 3 }));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "header-before-next",
+          "outcome": "reject",
+          "scenarioId": "private-answers",
+          "title": "The report goes out without the header"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-identical-conditional-branches": {
       "sourceSha256": "28200d04ca5ca26787817f5d0c56f9a6827c5b81aafd8f7cabdc4e86693234be",
       "examples": [
@@ -10993,6 +11155,86 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-json-throw-before-safe-parse": {
+      "sourceSha256": "db317ad0d24fc5ebeefcd92e37cdcdd29731a3b381524adda39eaf568466bc99",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/order-schema.ts",
+              "source": "import { z } from \"zod\";\n\nexport const OrderSchema = z.object({ id: z.string() });\n"
+            },
+            {
+              "path": "src/orders.ts",
+              "source": "import { OrderSchema } from \"./order-schema\";\n\nexport async function POST(request: Request): Promise<Response> {\n  const order = OrderSchema.safeParse(await request.json().catch(() => undefined));\n  if (!order.success) return new Response(\"Invalid order\", { status: 400 });\n  return Response.json({ id: order.data.id });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "reaches-branch",
+          "outcome": "accept",
+          "scenarioId": "broken-body",
+          "title": "Send a broken body to the same branch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/order-schema.ts",
+              "source": "import { z } from \"zod\";\n\nexport const OrderSchema = z.object({ id: z.string() });\n"
+            },
+            {
+              "path": "src/orders.ts",
+              "source": "import { OrderSchema } from \"./order-schema\";\n\nexport async function POST(request: Request): Promise<Response> {\n  const order = OrderSchema.safeParse(await request.json());\n  if (!order.success) return new Response(\"Invalid order\", { status: 400 });\n  return Response.json({ id: order.data.id });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "throws-first",
+          "outcome": "reject",
+          "scenarioId": "broken-body",
+          "title": "Do not decode a body where its error skips the branch"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-keyless-composite-role": {
+      "sourceSha256": "291b5d1030068272853ee2a997be2dfecbca452a27ae15fc137029315e18feed",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/status-filter.tsx",
+              "source": "export function StatusFilter({ items, value, onChange }) {\n  return (\n    <div aria-label=\"Status\" role=\"tablist\">\n      {items.map((item) => (\n        <button\n          aria-selected={item.id === value}\n          key={item.id}\n          onClick={() => onChange(item.id)}\n          role=\"tab\"\n        >\n          {item.label}\n        </button>\n      ))}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status-filter.tsx",
+          "id": "filter-called-tabs",
+          "outcome": "reject",
+          "scenarioId": "filter",
+          "title": "A filter that is announced as tabs"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/status-filter.tsx",
+              "source": "export function StatusFilter({ items, value, onChange }) {\n  return (\n    <fieldset aria-label=\"Status\">\n      {items.map((item) => (\n        <button\n          aria-pressed={item.id === value}\n          key={item.id}\n          onClick={() => onChange(item.id)}\n        >\n          {item.label}\n        </button>\n      ))}\n    </fieldset>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status-filter.tsx",
+          "id": "pressed-buttons",
+          "outcome": "accept",
+          "scenarioId": "filter",
+          "title": "Plain buttons that tell which one is chosen"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-known-value-widening": {
       "sourceSha256": "d7f58f12632da0a3d0cb8d500138deddccebec98d84a26a560e4c045dd0a48ce",
       "examples": [
@@ -11204,6 +11446,42 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"minimumClasses\": {\n      \"description\": \"Number of unique static classes needed in a matching element.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"minimumCopies\": {\n      \"description\": \"Number of matching loading elements before reporting.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-leaked-call-room": {
+      "sourceSha256": "50013c0d2ff6e69db443a8e9173d50f70202bf1fb2aaa363de4fea36688cca90",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "join-call.ts",
+              "source": "import { Room } from \"livekit-client\";\n\nexport async function joinCall(url: string, token: string): Promise<Room> {\n  const room = new Room();\n  try {\n    await room.connect(url, token);\n    await room.localParticipant.setMicrophoneEnabled(true);\n  } catch (error) {\n    await room.disconnect();\n    throw error;\n  }\n  return room;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "join-call.ts",
+          "id": "accepts-disconnect-in-catch",
+          "outcome": "accept",
+          "scenarioId": "join-call",
+          "title": "A refused microphone ends the call"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "join-call.ts",
+              "source": "import { Room } from \"livekit-client\";\n\nexport async function joinCall(url: string, token: string): Promise<Room> {\n  const room = new Room();\n  await room.connect(url, token);\n  await room.localParticipant.setMicrophoneEnabled(true);\n  return room;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "join-call.ts",
+          "id": "rejects-failed-microphone",
+          "outcome": "reject",
+          "scenarioId": "join-call",
+          "title": "A refused microphone leaves the call running"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-legacy-viewport-height-class": {
       "sourceSha256": "a8d810560f2096d1592ea31394610207424796507df65174801b43ee929c40b3",
@@ -14865,6 +15143,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-rounding-after-unit-choice": {
+      "sourceSha256": "1eb2dd238611c81f28a97e40e4edafb8f35b3bba505e5b71d887c506dadad651",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/clock.ts",
+              "source": "export function clock(seconds: number): string {\n  const minutes = Math.floor(seconds / 60);\n  const rest = Math.round(seconds % 60);\n  return `${minutes}:${String(rest).padStart(2, \"0\")}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/clock.ts",
+          "id": "rest-rounded-after-split",
+          "outcome": "reject",
+          "scenarioId": "split",
+          "title": "Round the total before you split it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/clock.ts",
+              "source": "export function clock(seconds: number): string {\n  const total = Math.round(seconds);\n  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, \"0\")}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/clock.ts",
+          "id": "total-rounded-before-split",
+          "outcome": "accept",
+          "scenarioId": "split",
+          "title": "Split the rounded total"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/took.ts",
+              "source": "export function took(ms: number): string {\n  const tenths = Math.round(ms / 100);\n  if (tenths < 600) return `${(tenths / 10).toFixed(1)} s`;\n  return `${(ms / 60_000).toFixed(1)} min`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/took.ts",
+          "id": "unit-chosen-after-rounding",
+          "outcome": "accept",
+          "scenarioId": "threshold",
+          "title": "Choose the unit by the rounded number"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/took.ts",
+              "source": "export function took(ms: number): string {\n  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;\n  return `${(ms / 60_000).toFixed(1)} min`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/took.ts",
+          "id": "unit-chosen-before-rounding",
+          "outcome": "reject",
+          "scenarioId": "threshold",
+          "title": "Choose the unit by the rounded number"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-router-refresh-after-revalidating-action": {
       "sourceSha256": "95cf5c11eda2d219dfa9ffb94e87f0b412010014e210e78aa5ef44779dd1654a",
       "examples": [
@@ -15914,6 +16258,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-single-value-search-params": {
+      "sourceSha256": "64d478388c5d7c685097f74c741288c0a20a8aa973746aeaf75282e2845f897d",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders/page.tsx",
+              "source": "interface OrdersPageProps {\n  readonly searchParams: Promise<{ q?: string }>;\n}\n\nexport default async function OrdersPage({ searchParams }: OrdersPageProps) {\n  const { q } = await searchParams;\n  return <h1>Orders for {q?.trim()}</h1>;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders/page.tsx",
+          "id": "one-string",
+          "outcome": "reject",
+          "scenarioId": "search-page",
+          "title": "A repeated parameter breaks the page"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders/page.tsx",
+              "source": "interface OrdersPageProps {\n  readonly searchParams: Promise<{ q?: string | string[] }>;\n}\n\nexport default async function OrdersPage({ searchParams }: OrdersPageProps) {\n  const { q } = await searchParams;\n  const query = Array.isArray(q) ? q[0] : q;\n  return <h1>Orders for {query?.trim()}</h1>;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders/page.tsx",
+          "id": "string-or-list",
+          "outcome": "accept",
+          "scenarioId": "search-page",
+          "title": "The page chooses one value"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-sleep-in-test-body": {
       "sourceSha256": "960213714fdcd73b8b53e0982197373b8a442b12a1018bce455614bf9da58576",
       "examples": [
@@ -16047,7 +16435,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-split-sql-writes": {
-      "sourceSha256": "83adfc50fd478a6ed900497b935737d9a9bb3e4464833fa2aa2e13801f719a1e",
+      "sourceSha256": "62449b1292ee4a4b64c22d8d911570879263ad4320b19122650e71b5ba72f42f",
       "examples": [
         {
           "expectedCount": 0,
@@ -16063,6 +16451,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Send both writes in one batch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/order-lines.ts",
+              "source": "export async function replaceLines(\n  db: D1Database,\n  orderId: string,\n  skus: readonly string[],\n): Promise<void> {\n  await db.prepare(\"DELETE FROM lines WHERE order_id = ?\").bind(orderId).run();\n  for (const sku of skus) {\n    await db\n      .prepare(\"INSERT INTO lines (order_id, sku) VALUES (?, ?)\")\n      .bind(orderId, sku)\n      .run();\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-lines.ts",
+          "id": "replaced-list",
+          "outcome": "reject",
+          "scenarioId": "list-loop",
+          "title": "Do not clear a list and then insert its rows one by one"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/order-lines.ts",
+              "source": "export async function replaceLines(\n  db: D1Database,\n  orderId: string,\n  skus: readonly string[],\n): Promise<void> {\n  const insert = db.prepare(\"INSERT INTO lines (order_id, sku) VALUES (?, ?)\");\n  await db.batch([\n    db.prepare(\"DELETE FROM lines WHERE order_id = ?\").bind(orderId),\n    ...skus.map((sku) => insert.bind(orderId, sku)),\n  ]);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-lines.ts",
+          "id": "replaced-list-batch",
+          "outcome": "accept",
+          "scenarioId": "list-loop",
+          "title": "Clear the list and insert its rows in one batch"
         },
         {
           "expectedCount": 1,
@@ -19739,7 +20157,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-form-submit": {
-      "sourceSha256": "9157ce210ed4e7aee08830660f11903b74eec62a89a600c20518e833ed21be40",
+      "sourceSha256": "a2239c84aea4cf44f892ab3b23e5baa7d9d65a8d4c50fde31875845cf0b88a30",
       "examples": [
         {
           "expectedCount": 1,
@@ -20446,7 +20864,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"factories\": {\n      \"description\": \"Zod factory names to check. Defaults to the object-like composites; add `array` / `enum` to widen.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"ignoreTestFiles\": {\n      \"description\": \"Skip test files, where a fixture schema belongs next to its assertion.\",\n      \"type\": \"boolean\"\n    },\n    \"memoCallees\": {\n      \"description\": \"Wrappers that construct their callback at most once. Defaults to lazy, memo, once, and useMemo.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"minProperties\": {\n      \"description\": \"Minimum key count before an object-like schema is reported.\",\n      \"minimum\": 0,\n      \"type\": \"number\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-monotonic-for-elapsed-time": {
-      "sourceSha256": "52592c4bd70e74ce90f41d877352303f4c64ca0acf27ce97ae173338b9cf9b5f",
+      "sourceSha256": "077edef3dc5cbd4512f5dac7e153ccf0b5ad8af9647d18ca73fdbda988f80463",
       "examples": [
         {
           "expectedCount": 0,
@@ -20494,6 +20912,21 @@
           "title": "Use elapsed time to bound a polling loop"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "use-reply-delay.ts",
+              "source": "import { useRef } from \"react\";\nexport function useReplyDelay(show: (ms: number) => void) {\n  const sentAt = useRef<number | null>(null);\n  return {\n    sent() {\n      sentAt.current = performance.now();\n    },\n    replied() {\n      if (sentAt.current !== null) show(performance.now() - sentAt.current);\n    },\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-reply-delay.ts",
+          "id": "monotonic-ref-start",
+          "outcome": "accept",
+          "scenarioId": "ref-start",
+          "title": "Keep a monotonic start in the ref"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -20507,6 +20940,21 @@
           "outcome": "reject",
           "scenarioId": "polling-deadline",
           "title": "Detect a polling deadline based on the wall clock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "use-reply-delay.ts",
+              "source": "import { useRef } from \"react\";\nexport function useReplyDelay(show: (ms: number) => void) {\n  const sentAt = useRef<number | null>(null);\n  return {\n    sent() {\n      sentAt.current = Date.now();\n    },\n    replied() {\n      if (sentAt.current !== null) show(Date.now() - sentAt.current);\n    },\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-reply-delay.ts",
+          "id": "ref-start",
+          "outcome": "reject",
+          "scenarioId": "ref-start",
+          "title": "Detect a wall-clock start kept in a ref"
         }
       ],
       "optionsSchemaSource": null
@@ -23610,6 +24058,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"callees\": {\n      \"description\": \"Regular expression matched against the callee name of an analytics call (a function name, or the property of a member call).\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:require-announced-action-error": {
+      "sourceSha256": "3e30bc8d98f4639bb1520763fc9c4a056e02e6eab3bb4fee2bbd0e5857d67790",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/save-number.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function SaveNumber({ save }) {\n  const [error, setError] = useState(null);\n  const submit = async () => {\n    setError(null);\n    const result = await save();\n    if (!result.ok) setError(result.reason);\n  };\n  return (\n    <div>\n      <button onClick={submit}>Save</button>\n      {error ? (\n        <p className=\"text-red-700\" role=\"alert\">\n          {error}\n        </p>\n      ) : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-number.tsx",
+          "id": "announced-error",
+          "outcome": "accept",
+          "scenarioId": "save",
+          "title": "An alert is usually read when it appears"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/save-number.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function SaveNumber({ save }) {\n  const [error, setError] = useState(null);\n  const submit = async () => {\n    setError(null);\n    const result = await save();\n    if (!result.ok) setError(result.reason);\n  };\n  return (\n    <div>\n      <button onClick={submit}>Save</button>\n      {error ? <p className=\"text-red-700\">{error}</p> : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-number.tsx",
+          "id": "silent-error",
+          "outcome": "reject",
+          "scenarioId": "save",
+          "title": "Nothing announces that saving failed"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-assert-never": {
       "sourceSha256": "2c7e52f4e1e7a30e4b81eb0adc2a136ba26150ac62f9ea7c389844d0edc98c68",
       "examples": [
@@ -23761,7 +24245,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"export\": { \"minLength\": 1, \"type\": \"string\" },\n    \"module\": { \"minLength\": 1, \"type\": \"string\" }\n  },\n  \"required\": [\"module\", \"export\"],\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-button-accessible-name": {
-      "sourceSha256": "96853f5477bfd2a72eca4bef10550d737d9e95ca3d901a88eb385142497355b0",
+      "sourceSha256": "6af60b0bb4994ed1c5f1c8d888b50a70b3e3e9e0686c9693b467a4a327699da4",
       "examples": [
         {
           "expectedCount": 0,
@@ -24520,6 +25004,78 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Require the expiration claim"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-maximum-fraction-digits": {
+      "sourceSha256": "eafbfbbdd823accd215b5924e5014d07eb1a7fc52e32dd24af5699ab77389328",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/share.ts",
+              "source": "export function share(total: number, people: number): string {\n  return (total / people).toLocaleString(\"en-US\", {\n    minimumFractionDigits: 2,\n    maximumFractionDigits: 2,\n  });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/share.ts",
+          "id": "both-limits",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Both limits give 33.33 and 10.50"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/share.ts",
+              "source": "export function share(total: number, people: number): string {\n  return (total / people).toLocaleString(\"en-US\", { minimumFractionDigits: 2 });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/share.ts",
+          "id": "minimum-alone",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A third of 100 shows as 33.333"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-motion-button-type": {
+      "sourceSha256": "bae68fa47989926a3c0d22324bbb67f4dce70e9528a89a526ebc91c6522c308b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/action-bar.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ActionBar({ onDismiss }: { readonly onDismiss: () => void }) {\n  return (\n    <motion.button onClick={onDismiss} type=\"button\" whileTap={{ scale: 0.96 }}>\n      Dismiss\n    </motion.button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/action-bar.tsx",
+          "id": "explicit-motion-button-type",
+          "outcome": "accept",
+          "scenarioId": "motion-button-type",
+          "title": "Declare an explicit type on motion.button"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/action-bar.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ActionBar({ onDismiss }: { readonly onDismiss: () => void }) {\n  return (\n    <motion.button onClick={onDismiss} whileTap={{ scale: 0.96 }}>\n      Dismiss\n    </motion.button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/action-bar.tsx",
+          "id": "missing-motion-button-type",
+          "outcome": "reject",
+          "scenarioId": "motion-button-type",
+          "title": "Report motion.button without an explicit type"
         }
       ],
       "optionsSchemaSource": null
@@ -26364,6 +26920,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:failed-close-skips-next": {
+      "sourceSha256": "61ecbb7d30548a88ef189cab7efba1099caf492059a328f76a0f0318c34d1a9f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/session.py",
+              "source": "class Session:\n    async def aclose(self):\n        try:\n            await self.stream.aclose()\n        finally:\n            await self.client.aclose()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/session.py",
+          "id": "close-in-finally",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The client closes even when the stream does not"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/session.py",
+              "source": "class Session:\n    async def aclose(self):\n        await self.stream.aclose()\n        await self.client.aclose()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/session.py",
+          "id": "closes-in-a-row",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A failed stream close leaves the client open"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:failed-probe-zero-threshold": {
       "sourceSha256": "f03cac686f269843c9c473154f3c81699c8aae8dd6fe81adeebf164db0336f32",
       "examples": [
@@ -26702,7 +27294,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-route-declares-security": {
-      "sourceSha256": "f14bd10afe43973d0c002ff0e8b8f05331ffdf7af16779fb149c71b197b914f5",
+      "sourceSha256": "34b78efc8141bb83c0ffe3835cf2c74bcedaf9fa3fac4c05f6a6acf9ca3390ae",
       "examples": [
         {
           "expectedCount": 0,
@@ -35175,7 +35767,7 @@
       "optionsSchemaSource": null
     },
     "python:no-non-finite-json-log-line": {
-      "sourceSha256": "6ed30da236910fd4bb022a7099854ae8797e30dc97654d32625eb4222cd21a61",
+      "sourceSha256": "e4d0630710a1cd50d3310b40fd5c074f5c18392ebe80652c2c45925cf6363b6a",
       "examples": [
         {
           "expectedCount": 0,
@@ -35487,7 +36079,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nullable-tenant-scope": {
-      "sourceSha256": "a6f470c9149a80e2d2a2713668c8d0e403c007d13876c8d1eb77d3cdb09778d5",
+      "sourceSha256": "20cf5253a8f9f3fb428ec4a11137eb03ef686b0b46312c89d925ecbeb74b4b3c",
       "examples": [
         {
           "expectedCount": 0,
@@ -35518,6 +36110,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Store method accepts nullable OrganizationId that fails open across tenants"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/document_filters.py",
+              "source": "def document_filters() -> list[str]:\n    return [\"deleted_at IS NULL\", \"organization_id = ANY(%(organization_ids)s)\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_filters.py",
+          "id": "tenant-filter-always-present",
+          "outcome": "accept",
+          "scenarioId": "empty-list",
+          "title": "An empty list of organizations finds nothing"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/document_filters.py",
+              "source": "def document_filters(organization_ids: list[str]) -> list[str]:\n    conditions = [\"deleted_at IS NULL\"]\n    if organization_ids:\n        conditions.append(\"organization_id = ANY(%(organization_ids)s)\")\n    return conditions\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_filters.py",
+          "id": "tenant-filter-dropped-for-empty-list",
+          "outcome": "reject",
+          "scenarioId": "empty-list",
+          "title": "An empty list of organizations reads the documents of all of them"
         }
       ],
       "optionsSchemaSource": null
@@ -39304,7 +39926,7 @@
       "optionsSchemaSource": null
     },
     "python:no-super-linear-regex": {
-      "sourceSha256": "a5c09bb28d8bc570f49bafa620ab3e387e0ba70acd411d9914ce585581db260d",
+      "sourceSha256": "ff49be12454ad0516c8978080cb802926493bc3c0aea302c4cf55c1fc0363085",
       "examples": [
         {
           "expectedCount": 1,
@@ -39335,6 +39957,36 @@
           "outcome": "accept",
           "scenarioId": "nested-repeat",
           "title": "Each further word needs its own hyphen"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/amounts.py",
+              "source": "import re\n\n_CURRENCIES = (\"SAR\", \"USD\")\n_SPACES = r\"\\s*\"\n_AMOUNT = re.compile(rf\"\\d+{_SPACES}(?:-{_SPACES})?(?:{'|'.join(_CURRENCIES)})\")\n\n\ndef amounts(text: str) -> list[str]:\n    return _AMOUNT.findall(text)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/amounts.py",
+          "id": "spaces-after-the-sign",
+          "outcome": "accept",
+          "scenarioId": "joined-pattern",
+          "title": "The second spaces in the f-string need the sign"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/amounts.py",
+              "source": "import re\n\n_CURRENCIES = (\"SAR\", \"USD\")\n_SPACES = r\"\\s*\"\n_AMOUNT = re.compile(rf\"\\d+{_SPACES}-?{_SPACES}(?:{'|'.join(_CURRENCIES)})\")\n\n\ndef amounts(text: str) -> list[str]:\n    return _AMOUNT.findall(text)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/amounts.py",
+          "id": "spaces-around-an-optional-name",
+          "outcome": "reject",
+          "scenarioId": "joined-pattern",
+          "title": "Spaces in two parts of an f-string meet when the sign is missing"
         },
         {
           "expectedCount": 0,
@@ -39800,6 +40452,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A model field uses a name imported only for type checking"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unclosed-forwarded-async-generator": {
+      "sourceSha256": "6b5a37323c2185108e26a3a69fd2ddfaca088a3053e2915b4f8ee8e7f757edcd",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import AsyncGenerator\n\n\nasync def frames(voice: Voice) -> AsyncGenerator[bytes]:\n    connection = await voice.connect()\n    try:\n        while frame := await connection.read():\n            yield frame\n    finally:\n        await connection.close()\n\n\nasync def louder(voice: Voice) -> AsyncGenerator[bytes]:\n    quiet = frames(voice)\n    try:\n        async for frame in quiet:\n            yield amplify(frame)\n    finally:\n        await quiet.aclose()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "forwarded-generator-is-closed",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Closing the outer generator also closes the voice connection"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import AsyncGenerator\n\n\nasync def frames(voice: Voice) -> AsyncGenerator[bytes]:\n    connection = await voice.connect()\n    try:\n        while frame := await connection.read():\n            yield frame\n    finally:\n        await connection.close()\n\n\nasync def louder(voice: Voice) -> AsyncGenerator[bytes]:\n    async for frame in frames(voice):\n        yield amplify(frame)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "forwarded-generator-stays-open",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The voice connection outlives the closed generator"
         }
       ],
       "optionsSchemaSource": null
@@ -43846,6 +44534,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-isdecimal-before-int": {
+      "sourceSha256": "9acf29377882c2693e4e939ab700f44609437cc272572b2f250f54580b8a156c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "slots.py",
+              "source": "def slot_index(name: str) -> int | None:\n    return int(name) if name.isascii() and name.isdigit() else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "slots.py",
+          "id": "ascii-digits",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "isascii leaves only the digits 0 to 9"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "slots.py",
+              "source": "def slot_index(name: str) -> int | None:\n    return int(name) if name.isdigit() else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "slots.py",
+          "id": "digit-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The check accepts text that int rejects"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-itertools-batched": {
       "sourceSha256": "d8eebb4e6965751921182df62e365d2d617ceea968889fe24deebdece7629cf5",
       "examples": [
@@ -46844,6 +47568,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-query-parameter-model": {
+      "sourceSha256": "05166179a8ef3bcecc942468761e0a1bd0105d571428dfc724eb55f542b05ded",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Query\n\nfrom store import OrderFilters, find_orders\n\n\nrouter = APIRouter()\n\n\n@router.get(\"/orders\", status_code=200)\nasync def list_orders(\n    status: Annotated[str | None, Query()] = None,\n    country: Annotated[str | None, Query()] = None,\n    customer: Annotated[str | None, Query()] = None,\n    search: Annotated[str | None, Query(max_length=100)] = None,\n    limit: Annotated[int, Query(ge=1, le=100)] = 50,\n) -> list[str]:\n    filters = OrderFilters(\n        status=status, country=country, customer=customer, search=search, limit=limit\n    )\n    return await find_orders(filters)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"fastapi>=0.115\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "copied-filters",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Each filter is written three times"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Query\nfrom pydantic import BaseModel, Field\n\nfrom store import find_orders\n\n\nclass OrderFilters(BaseModel):\n    status: str | None = None\n    country: str | None = None\n    customer: str | None = None\n    search: str | None = Field(default=None, max_length=100)\n    limit: int = Field(default=50, ge=1, le=100)\n\n\nrouter = APIRouter()\n\n\n@router.get(\"/orders\", status_code=200)\nasync def list_orders(filters: Annotated[OrderFilters, Query()]) -> list[str]:\n    return await find_orders(filters)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"fastapi>=0.115\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "query-model",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One model is the query string and the filter"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-read-only-container-attribute": {
       "sourceSha256": "beef07d1def08cf5fe57773561fa08a8c2edadd14f1acebfbb4ab2061290aaad",
       "examples": [
@@ -47506,7 +48274,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-semantic-temporal-types": {
-      "sourceSha256": "3caeab990b555ef09b3afb2602d3dd0b787574cac199b5478a5258e8574e4529",
+      "sourceSha256": "925a66cb646621b0c5053161806495b1cfc0a770e0e68674e2bd0619610880d7",
       "examples": [
         {
           "expectedCount": 1,
@@ -47567,6 +48335,21 @@
           "outcome": "accept",
           "scenarioId": "constant-unit",
           "title": "A timedelta, or a name with the unit, tells the reader"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/export.py",
+              "source": "import asyncio\nfrom datetime import timedelta\n\n\nasync def export(deadline: timedelta) -> None:\n    async with asyncio.timeout(deadline.total_seconds()):\n        await upload()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/export.py",
+          "id": "deadline-is-a-duration",
+          "outcome": "reject",
+          "scenarioId": "deadline-duration",
+          "title": "A duration is called a deadline"
         },
         {
           "expectedCount": 2,
@@ -47702,6 +48485,21 @@
           "outcome": "accept",
           "scenarioId": "duration-alias",
           "title": "The durations are timedeltas"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/export.py",
+              "source": "import asyncio\nfrom datetime import timedelta\n\n\nasync def export(time_limit: timedelta) -> None:\n    deadline = asyncio.get_running_loop().time() + time_limit.total_seconds()\n    async with asyncio.timeout_at(deadline):\n        await upload()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/export.py",
+          "id": "timeout-is-a-duration",
+          "outcome": "accept",
+          "scenarioId": "deadline-duration",
+          "title": "The duration is a limit, and the deadline is a point in time"
         },
         {
           "expectedCount": 0,
@@ -50131,7 +50929,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-pydantic-model-config": {
-      "sourceSha256": "9fbecd75eb954bb951a2df60b3b251d5c9d309924a3f43f321d696b7d0ba1638",
+      "sourceSha256": "74312cd52cfa2f35c19430ef3d5ab13b7e65dd9a35f3c90512ff42e3cf984685",
       "examples": [
         {
           "expectedCount": 0,
@@ -56013,7 +56811,7 @@
       "optionsSchemaSource": null
     },
     "text:gcloud-secret-out-file": {
-      "sourceSha256": "12eedd37a2b54a507bbc72c6ea2404708a4f0d623189d3dd7c0656072bba57ae",
+      "sourceSha256": "a8fbebebf61e63ad78118a188517cdb3fa17d7fdadd2e05e4db1ce46b23a2ff0",
       "examples": [
         {
           "expectedCount": 0,
@@ -56567,6 +57365,78 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not preapprove every secret-value read"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:openapi-operation-id-carries-url": {
+      "sourceSha256": "3ec6d5381ff64457f472770d443e6a82e79620f1fb202400fa2713af023944a9",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"paths\": {\n    \"/v1/orders/{order_id}\": {\n      \"get\": { \"operationId\": \"get_order_v1_orders__order_id__get\", \"responses\": {} }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "default-operation-id",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The default ID repeats the path and the method"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"paths\": {\n    \"/v1/orders/{order_id}\": {\n      \"get\": { \"operationId\": \"get_order\", \"responses\": {} }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "handler-operation-id",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The ID is the handler name and stays the same when the path changes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:openapi-schema-module-path": {
+      "sourceSha256": "fcd40fe504aa650d2975eaba902a6ee812830d23e58b9df5036c3451d37899ef",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"OrderStatus\": { \"enum\": [\"open\", \"paid\"], \"type\": \"string\" },\n      \"RefundStatus\": { \"enum\": [\"asked\", \"sent\"], \"type\": \"string\" }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "own-class-names",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each class has its own name, so the schema names are short and stable"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"shop__orders__Status\": { \"enum\": [\"open\", \"paid\"], \"type\": \"string\" },\n      \"shop__refunds__Status\": { \"enum\": [\"asked\", \"sent\"], \"type\": \"string\" }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "shared-class-name",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two classes named `Status` put their module paths into the schema names"
         }
       ],
       "optionsSchemaSource": null

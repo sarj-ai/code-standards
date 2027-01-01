@@ -446,7 +446,7 @@
       "ruleId": "no-zero-dashboard-position",
       "state": "pending",
       "evidence": "One consumer computed tile positions from a loop index and sent xPos = 0; its plan never became empty until the positions were written out. Replayed over all 21 revisions of modules with tile positions since 2026-06, SARJ295 reports that line in the revision that added it and in the last one before the fix, and nothing else. The current sources of three consumers (871 Terraform files) give no findings.",
-      "outcome": "Introduce SARJ295 at WARNING without autofix. Dashboards in JSON files and positions that read other values stay out of scope."
+      "outcome": "Promote SARJ295 to ERROR without autofix: the plan never becomes empty, so a release that checks for that fails until the code changes. Dashboards whose JSON changes are ignored, dashboards in JSON files and positions that read other values stay out of scope."
     },
     {
       "task": "rule-audit/iac/optional-resource-reference",
@@ -619,8 +619,8 @@
       "family": "iac",
       "ruleId": "require-kubernetes-object-reference",
       "state": "pending",
-      "evidence": "Seeded from modules in which ExternalSecrets write out the name of the secret store declared beside them and Deployments write out the name of the Secret an ExternalSecret creates. On three consumer heads SARJ267 reported 25 sites; each was read and all name an object of the same module. Most repeated the relation in depends_on. Skipped on purpose: other namespaces and provider aliases, for_each, optional owners, ExternalSecrets that merge into a foreign Secret, YAML text and Helm values.",
-      "outcome": "Introduce at WARNING without autofix: a reference can close a dependency cycle, and the fix also removes a depends_on entry."
+      "evidence": "Seeded from modules in which ExternalSecrets write out the name of the secret store declared beside them and Deployments write out the name of the Secret an ExternalSecret creates. On three consumer heads SARJ267 reported 25 sites; each was read and all name an object of the same module. Most repeated the relation in depends_on. Skipped on purpose: other namespaces and provider aliases, for_each, optional owners, ExternalSecrets that merge into a foreign Secret, YAML text and Helm values. Those 25 sites are fixed. On 30 public repositories the rule then reported 142 names in 25 modules. All 142 suggestions were applied in a copy: no module got a new dependency cycle, and terraform validate gave the same result before and after in the 14 modules that only need HashiCorp providers.",
+      "outcome": "Promote SARJ267 to ERROR without autofix, because the fix also removes a depends_on entry. Cycles inside the module, token Secrets of a service account, and claims and certificates that Terraform waits for are skipped."
     },
     {
       "task": "rule-audit/iac/require-load-balancing-scheme",
@@ -690,9 +690,9 @@
       "task": "rule-audit/iac/require-scheduler-retry-count",
       "family": "iac",
       "ruleId": "require-scheduler-retry-count",
-      "state": "pending",
-      "evidence": "Nine of 23 Cloud Scheduler jobs in five repositories and 181 of 275 in 189 public Terraform files declare no retry limit. An independent parse found the same 181, and 30 randomly sampled findings were all correct. Tests cover zero, null, expressions, backoff without a limit, delegated settings, dynamic blocks, Terraform JSON, overrides and suppression.",
-      "outcome": "Warn for each job whose retry policy is left to the default of no retry. Whether a handler can safely run twice needs a reviewer, so there is no autofix."
+      "state": "complete",
+      "evidence": "Nine of 23 Cloud Scheduler jobs in five repositories and 181 of 275 in 189 public Terraform files declare no retry limit. An independent parse found the same 181, and 30 randomly sampled findings were all correct. Tests cover zero, null, expressions, backoff without a limit, delegated settings, dynamic blocks, Terraform JSON, overrides and suppression. On nine repository snapshots of 2027-01-01 eight files declare such jobs and the rule reports none.",
+      "outcome": "Promote SARJ297 to error after the warning release. Detection is unchanged. Whether a handler can safely run twice needs a reviewer, so there is no autofix."
     },
     {
       "task": "rule-audit/iac/require-uniform-bucket-level-access",
@@ -917,6 +917,14 @@
       "state": "complete",
       "evidence": "Warning calibration on a 2026-11 application corpus: 37 files mention exit stacks; seven source findings, all reviewed as true positives (ownership-transfer pop_all guards, fixed client sets and per-call stacks). Lifespans, entry-point scripts, yield dependencies and owner classes produced no findings.",
       "outcome": "Promoted to error after consumer corpus calibration (4 findings on platform, 100% parity, 7/7 true positives, 0 false positives)."
+    },
+    {
+      "task": "rule-audit/python/failed-close-skips-next",
+      "family": "python",
+      "ruleId": "failed-close-skips-next",
+      "state": "pending",
+      "evidence": "Replayed four past fixes for resources left open after an earlier close failed. The rule reports each one before its fix and is silent after it. Three consumer source trees give 18 findings. Review found 17 where a later close is skipped when the first one fails or is cancelled, and one judgement call, where a later run repeats the whole cleanup. Earlier versions also reported helpers that handle their own errors, base class closes that do nothing, closes in exclusive branches and domain actions such as closing an order. These shapes are now accepted.",
+      "outcome": "Introduce a warning without autofix, because the right order of the closes depends on which resource uses another. Broader calibration remains pending."
     },
     {
       "task": "rule-audit/python/failed-probe-zero-threshold",
@@ -2872,6 +2880,14 @@
       "outcome": "Promoted SARJ680 to error without autofix after zero-FP calibration across third-party, consumer, and dogfood repositories."
     },
     {
+      "task": "rule-audit/python/no-unclosed-forwarded-async-generator",
+      "family": "python",
+      "ruleId": "no-unclosed-forwarded-async-generator",
+      "state": "pending",
+      "evidence": "Run on the 125 production Python files of three consumer repositories that contain async for: 15 findings, all read, all a voice or model stream whose cleanup was left to the event loop when its reader closed early. The other 35 forwarded calls stay silent: generators without cleanup, functions from other files and iterators of an HTTP response. A CPython test shows that aclose of the outer generator returns before the inner finally runs, and waits for it once the outer one closes it.",
+      "outcome": "Introduce at WARNING without autofix, because the inner function usually needs an AsyncGenerator annotation first. Generators from other files and iterables received as parameters remain open."
+    },
+    {
       "task": "rule-audit/python/no-ungrouped-currency",
       "family": "python",
       "ruleId": "no-ungrouped-currency",
@@ -3412,6 +3428,14 @@
       "outcome": "Introduce SARJ564 at WARNING without autofix. Recommend composition-boundary injection for source-proven behavioral collaborators built from retained dependencies; reviewers choose an appropriate lifetime. Values, factories, lifecycle owners, ambiguous identities, inheritance and state abstain. Reexports and later local-variable use remain coverage gaps. Broader field calibration remains pending; do not promote severity as part of this addition."
     },
     {
+      "task": "rule-audit/python/prefer-isdecimal-before-int",
+      "family": "python",
+      "ruleId": "prefer-isdecimal-before-int",
+      "state": "pending",
+      "evidence": "Thirty-three findings in four first-party repositories were all read and are correct. In 17 open source applications 270 checks are reported; 22 random ones were read and are correct. Checks that also require isascii, conversions whose error is caught and values shown to be bytes stay accepted. Checks made for each character with all or join, and checks on a changed copy, are not reported.",
+      "outcome": "Introduce at WARNING without autofix. A review showed that replacing the check can change which earlier error is raised, and that a value may be of a type without isdecimal, so the author makes the change."
+    },
+    {
       "task": "rule-audit/python/prefer-itertools-batched",
       "family": "python",
       "ruleId": "prefer-itertools-batched",
@@ -3728,6 +3752,14 @@
       "state": "complete",
       "evidence": "Ten proposal reviewers and three additional pytest reviewers informed the narrow advisory scope. All 97 focused tests pass, including 77 labeled cases: 17 true positives, 60 true negatives, zero false positives, false negatives, or duplicate locations. Relative CLI paths and imported-helper mutations have explicit regressions. Pinned read-only evaluation of two already-local private snapshots selects 1,472 tracked files / 15,133,722 bytes in seven fresh subprocess batches capped at 250 files. Every candidate match was inspected: one original manual setup call warns; its fixture-injected correction stays clean. Private identities, source, revisions, and digests remain in owner-readable overlays. Five alternating warm paired runs of all native Python rules on two targeted suites (100 files / 692,543 bytes) have medians 11.46s baseline / 11.66s combined (1.8 percent overhead); candidate-only median 1.22s. Paired first runs take 11.39s / 10.96s. Both remain within the 25 percent budget. Processes are fresh but OS caches were not flushed, and concurrent checks limit timing precision; no speedup is claimed. All native rules report zero diagnostics on the implementation. Public diversity is limited to authored cases and Standards dogfood. Precision follow-up (2026-10-02): 254 focused and neighboring cases pass, including a real pytest subprocess that checks shared fixture identity, caching, unopened allocation and exactly one application-owned open/close cycle. An independent reviewer reproduced successful ancestor-conftest conversion and fixture-not-found from an invisible sibling provider; the latter is now excluded. Full Python type checking, Ruff and all registered native rules pass on the owned source/tests. Follow-up 2026-10-12 additional thirty-pass campaign: Five judge rounds review strict typing and maintainability admission; bounded native WARNING tiers preserve runtime special signatures, source-visible model effects, variance/Self and frame/regex lifetime where relevant. Exact verification, corpus controls, sampling, performance and CI gate evidence is recorded in packages/python/benchmarks/error-promotion-next-30-passes.json.",
       "outcome": "Retain SARJ476 as an explicitly requested fixture-graph and per-test caching preference, warning only and no autofix. Application-owned lifespan remains an intended positive: expose unopened allocation through a visible function-scoped fixture while leaving open/close ownership with the application. Require ancestor-conftest provenance under conventional discovery; skip async constructors unless literal open=False and argument evaluation is statically safe. Required setup order must be expressed through fixture dependencies rather than parameter order. Keep variant/fresh-instance factories and uncertain plugin/discovery/lifecycle contexts excluded. Yield cleanup only when the fixture owns it. The finding does not prove a resource leak, exact setup timing or cross-test reuse. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. Initial collected-test setup calls a source-proven shared conftest pool allocator; use a function-scoped fixture while preserving opening, cleanup, setup ordering and fresh-allocation ownership. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
+    },
+    {
+      "task": "rule-audit/python/prefer-query-parameter-model",
+      "family": "python",
+      "ruleId": "prefer-query-parameter-model",
+      "state": "pending",
+      "evidence": "Three consumers have about 900 FastAPI routes. Nine pass five or more query parameters unchanged to one call, all nine are reported, and a review of each found no false positive. Three more routes copy four. With FastAPI 0.168.3, a route with separate parameters and the same route with one model gave the same OpenAPI document and the same answers to nine requests, four of them invalid. A model next to another query parameter works from FastAPI 0.157; 0.115 to 0.156 answer 422.",
+      "outcome": "Introduce at WARNING without autofix, because the model needs a name and a place."
     },
     {
       "task": "rule-audit/python/prefer-read-only-container-attribute",
@@ -4918,9 +4950,9 @@
       "task": "rule-audit/text/gcloud-secret-out-file",
       "family": "text",
       "ruleId": "gcloud-secret-out-file",
-      "state": "pending",
-      "evidence": "Read over 712 shell scripts and Makefiles of this repository and nine others: three findings in one adopter, all read and right, and the scripts that download to a mktemp file or set umask 077 stay silent. A code search for gcloud secrets versions access gave 518 public scripts and Makefiles with 179 findings, 82 of them distinct. Of 45 distinct ones read, two were harmless: a public key, and a helper that writes to a path it receives as a parameter, which the rule now skips. Against a local stand-in for Secret Manager, a refused read empties the old file with a redirect and keeps it with --out-file, the text is the same, and the mode is 600 instead of 644. No existing rule covers this.",
-      "outcome": "Ship SARJ345 at warning, without autofix, because a file that another user or a container reads then needs a chmod. The three sites are fixed in their own repository. Promote to error after a warning release."
+      "state": "complete",
+      "evidence": "Read over 712 shell scripts and Makefiles of this repository and nine others: three findings in one adopter, all read and right, and the scripts that download to a mktemp file or set umask 077 stay silent. A code search for gcloud secrets versions access gave 518 public scripts and Makefiles with 179 findings, 82 of them distinct. Of 45 distinct ones read, two were harmless: a public key, and a helper that writes to a path it receives as a parameter, which the rule now skips. Against a local stand-in for Secret Manager, a refused read empties the old file with a redirect and keeps it with --out-file, the text is the same, and the mode is 600 instead of 644. No existing rule covers this. On nine repository snapshots of 2027-01-01 the rule reads 705 shell scripts and Makefiles and reports none.",
+      "outcome": "Promote SARJ345 to error after the warning release. Detection is unchanged. No autofix: a file that another user or a container reads then needs a chmod."
     },
     {
       "task": "rule-audit/text/gh-list-filter-without-limit",
@@ -5015,6 +5047,22 @@
       "state": "complete",
       "evidence": "Three independent reviews and 466 focused Python/text cases cover admitted regressions. A bounded frozen eight-source corpus visits 877 files and 7,197,145 bytes in nine fresh-process batches: 91 helper-order policy findings and nine raw command/query interpolation findings remain in both versions. Installed public packages and capped private inventories are not full fleet coverage; zero matches for other owners are not positive detection evidence.",
       "outcome": "Document argument and credential scope. Wrapper names do not establish input validation and this rule does not audit cloud IAM permissions. Preserve existing severity; no promotion or new autofix."
+    },
+    {
+      "task": "rule-audit/text/openapi-operation-id-carries-url",
+      "family": "text",
+      "ruleId": "openapi-operation-id-carries-url",
+      "state": "pending",
+      "evidence": "Three adopter repositories hold 19 OpenAPI JSON files outside tests. In eleven of them all 207 operations have an ID that ends with their own complete path and method. In the other eight none of the operations has one, so no file is mixed.",
+      "outcome": "Ship SARJ351 at warning with one report per file. Most IDs in the file must end with their complete path and method in the spelling of the FastAPI default. There is no automatic fix because callers of a published client have to rename their calls."
+    },
+    {
+      "task": "rule-audit/text/openapi-schema-module-path",
+      "family": "text",
+      "ruleId": "openapi-schema-module-path",
+      "state": "pending",
+      "evidence": "Three adopter repositories hold 19 OpenAPI JSON files outside tests. The rule reported four class names in two of them, each a real pair of Python classes with one name, and nothing in the other 17. All other names with a double underscore there come from path parameters or generic arguments and are accepted.",
+      "outcome": "Ship SARJ350 at warning. Report a class name only when one file holds it under two or more module paths. There is no automatic fix because only the owner knows whether the classes mean the same thing."
     },
     {
       "task": "rule-audit/text/pipefail-grep-quiet",
@@ -5504,6 +5552,14 @@
       "outcome": "Promoted no-copied-generated-enum from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-copied-zod-enum-members",
+      "family": "typescript",
+      "ruleId": "no-copied-zod-enum-members",
+      "state": "pending",
+      "evidence": "306 findings in 56 of our apps and 13 in three other codebases. A reviewer who did not write the rule read 30 random ones: 28 right, 1 harmless, 1 wrong. Of the 25 most suspicious, 17 were right, 5 harmless and 3 wrong: unrelated sets with the same three generic members.",
+      "outcome": "Introduce at WARNING without autofix, because the shared list needs a name, and a module that both files can import."
+    },
+    {
       "task": "rule-audit/typescript/no-cors-wildcard-with-credentials",
       "family": "typescript",
       "ruleId": "no-cors-wildcard-with-credentials",
@@ -5587,6 +5643,14 @@
       "state": "complete",
       "evidence": "Latest-50 adversarial review inspected all 12 findings in a pinned <private-corpus> snapshot. Receiver-flow refinement reduced them to three actionable raw-fetch member-storage paths while removing harmless aliases, declaration keys and proven forwarding patterns. Fifty-three focused cases cover ambient, explicit-global, shadowed, imported, directly called, forwarded, bound, call/apply, alias, default-parameter, member-storage, test, script and generated forms.",
       "outcome": "Retain warning without autofix. Follow stable ambient aliases and defaulted parameters into member storage and wrong explicit receivers; preserve bare calls, callbacks, returns, forwarding wrappers, and compatible global or undefined bind/call/apply receivers. Unknown interprocedural flows remain manual review."
+    },
+    {
+      "task": "rule-audit/typescript/no-dialog-close-while-saving",
+      "family": "typescript",
+      "ruleId": "no-dialog-close-while-saving",
+      "state": "pending",
+      "evidence": "All four past fixes of this mistake are reported before the fix and none after it. Current code has seven findings in the two product repositories with React code and eleven in eight public applications. All 18 were read: 17 are right and one is debatable, because its dialog drops a late answer on purpose. A review with fresh eyes wrote 45 samples; its crashes and false alarms are fixed or listed as limitations.",
+      "outcome": "Introduce at WARNING without a fixer, because closing may be meant to stop the save. Translated labels, footers in their own component and guards in a parent component stay known limits. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/typescript/no-discarded-tagged-outcome",
@@ -5697,7 +5761,7 @@
       "family": "typescript",
       "ruleId": "no-every-assertion-on-possibly-empty",
       "state": "pending",
-      "evidence": "Three consumer repositories were scanned. The rule reported 8 assertions in 6 test files, and all 8 were read. In each one the checked list can be empty without failing the test. A first version without the limit on conditions reported 20. The 12 it dropped only rule something out, are it.each cases where an empty list is right, or have their number asserted through a slice or rowCount.",
+      "evidence": "Three consumer repositories were scanned. The rule reported 8 assertions in 6 test files, and all 8 were read. In each one the checked list can be empty without failing the test. A first version without the limit on conditions reported 20. The 12 it dropped only rule something out, are it.each cases where an empty list is right, or have their number asserted through a slice or rowCount. Loops over the list were added later: in five repositories that form reports 7 loops in 7 test files, all read. Six can be empty without failing the test; in one, the same selector is compared through a helper in another call.",
       "outcome": "Publish as a warning without autofix, because the expected number of elements is not in the code. It matches the Python rule no-assert-all-of-possibly-empty in what counts as proof and in leaving out parametrized tests."
     },
     {
@@ -5851,6 +5915,14 @@
       "outcome": "Promote no-hardcoded-model-render-condition to error. Include model.model in JSX gates and ignore lists containing only blank strings. The capability to read depends on the control, so there is no automatic fix."
     },
     {
+      "task": "rule-audit/typescript/no-hono-header-before-next",
+      "family": "typescript",
+      "ruleId": "no-hono-header-before-next",
+      "state": "pending",
+      "evidence": "Read every place in three consumer repositories with Hono routers that sets a response header in middleware. Ten middleware functions in one application set it before next() and all ten are reported. Two functions in two other applications set it after next() and neither is reported, nor is any handler that sets a header and answers itself. No header is lost there today, because the handlers behind the ten answer with the context; other handlers in the same application return their own Response through a shared helper. With Hono 4.8.5 and 5.0.1 a header set before next() is missing from Response.json, new Response, Response.redirect and fetch results, and a header set after next() is on all of them. The six other rules that use the shared Hono helper report the same findings as before.",
+      "outcome": "Publish as a warning without autofix, because a header set after next() replaces the value that a handler chose. Skip middleware that answers without next(), reads c.res first or names the header again after next()."
+    },
+    {
       "task": "rule-audit/typescript/no-identical-conditional-branches",
       "family": "typescript",
       "ruleId": "no-identical-conditional-branches",
@@ -5977,6 +6049,22 @@
       "outcome": "Retain the type-aware warning without autofix. Report direct equality comparisons between two native JSON serialization calls when either operand may contain objects or unknown values, including static computed access. Preserve proven primitive arrays and tuples, shadowed JSON, tests, generated source and one-sided comparisons; reviewed canonical domain equality remains an explicit comparator or narrow suppression. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. Object serialization equality can depend on property order or collapse distinct values; compare a domain projection or deliberately reviewed canonical serialization, preserving intentional JSON-text contracts explicitly. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
     },
     {
+      "task": "rule-audit/typescript/no-json-throw-before-safe-parse",
+      "family": "typescript",
+      "ruleId": "no-json-throw-before-safe-parse",
+      "state": "pending",
+      "evidence": "53 findings in 20,237 private TypeScript files of demo applications, and none in 5,602 files of product repositories. An independent scan listed 93 calls of this form; in the other 40 a catch in the same file receives the error, every failure path throws anyway, or other code reads the value too.",
+      "outcome": "Introduce at WARNING. No autofix, because the fix decides what callers see."
+    },
+    {
+      "task": "rule-audit/typescript/no-keyless-composite-role",
+      "family": "typescript",
+      "ruleId": "no-keyless-composite-role",
+      "state": "pending",
+      "evidence": "A repository of demo sites has 68 hits, 58 tablists and 10 menus, about a quarter of them copies. One reader judged the designs behind them, and all were right. Two product repositories have none. Another 28 hand-written groups stay silent: 8 handle the arrow keys, 3 copies of one design hand out their element, 14 are in two copies of one pictured page, and 3, all one design, are missed because their tabs come from another file.",
+      "outcome": "Introduce at WARNING without an autofix, because only the author knows whether the buttons are a filter or real tabs."
+    },
+    {
       "task": "rule-audit/typescript/no-known-value-widening",
       "family": "typescript",
       "ruleId": "no-known-value-widening",
@@ -5991,6 +6079,14 @@
       "state": "pending",
       "evidence": "Both readers confirmed 20 of 20 sampled file-level findings. The corpus contains 29 findings at the three-elements and three-classes thresholds.",
       "outcome": "Promote to error after the warning release. The rule matches the same route segment and one direct application import hop."
+    },
+    {
+      "task": "rule-audit/typescript/no-leaked-call-room",
+      "family": "typescript",
+      "ruleId": "no-leaked-call-room",
+      "state": "pending",
+      "evidence": "9 findings in a repository of demo applications with 88 files that make a room, none in three product repositories and none in eight public LiveKit repositories. All 9 were inspected and are real. With livekit-client 2.26.2 and a refused microphone, setMicrophoneEnabled rejects and never calls disconnect.",
+      "outcome": "Introduce at WARNING without an autofix, because the right place for the disconnect depends on who owns the call."
     },
     {
       "task": "rule-audit/typescript/no-legacy-viewport-height-class",
@@ -6541,6 +6637,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Require consumption of proven output-changing validation and preserve resource lifetime across returns. Intentional exceptional contracts need an explained local exception; no call deletion or ownership rewrite is automatic. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/typescript/no-rounding-after-unit-choice",
+      "family": "typescript",
+      "ruleId": "no-rounding-after-unit-choice",
+      "state": "pending",
+      "evidence": "77 findings in 23 of the applications of a repository of demo applications, 7 in one product repository and none in two others. Each reported function or expression was run with the value its message names, and all 84 showed a full unit such as 1:60, 60.0 s, 1000K or 1024 KB. 9 findings are rests rounded after a split and 75 are units chosen before rounding, 6 of them for bytes and 6 for relative times limited by an absolute value. 17 of the 84 are wrong for fractions only, because the number itself is rounded.",
+      "outcome": "Introduce at WARNING without an autofix, because rounding first needs a new name and moves the limit to the next unit. Plain numbers without a unit, limits that already allow for rounding, corrected full units and values that were rounded before are accepted."
+    },
+    {
       "task": "rule-audit/typescript/no-router-refresh-after-revalidating-action",
       "family": "typescript",
       "ruleId": "no-router-refresh-after-revalidating-action",
@@ -6672,6 +6776,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (3 inspected findings, 3 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-silent-zod-recovery from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-single-value-search-params",
+      "family": "typescript",
+      "ruleId": "no-single-value-search-params",
+      "state": "pending",
+      "evidence": "41 findings: 29 in a product application and 12 in a repository of demo applications. All 41 type declarations were read, and the count matches an independent text search. At least seven of the pages hand the value to `trim()` or to a schema that throws for a list.",
+      "outcome": "Introduce at WARNING without an autofix, because each page must decide which of several values counts."
     },
     {
       "task": "rule-audit/typescript/no-sleep-in-test-body",
@@ -7222,7 +7334,7 @@
       "family": "typescript",
       "ruleId": "prefer-form-submit",
       "state": "pending",
-      "evidence": "46 findings: 44 in 26 demo applications, 2 in one product repository and none in two others. All 46 were read beside their button. In at least 19 the button can be disabled and Enter ignores that. The two product findings may sit inside an outer form, where the message asks for preventDefault().",
+      "evidence": "59 findings: 57 in the demo applications, 2 in one product repository and none in two others. All 59 were read beside their button, 13 of them a motion.button or a component with type=button. In at least 19 the button can be disabled and Enter ignores that. The two product findings may sit inside an outer form, where the message asks for preventDefault().",
       "outcome": "Introduce at WARNING without a fixer, because the form becomes a new element in the layout. Equal calls with equal arguments are required, so suggestion buttons, state setters and imported helpers do not count as the same action."
     },
     {
@@ -7780,6 +7892,14 @@
       "outcome": "Ship at WARNING with no autofix. Precision rests on fixtures until a consumer produces live hits."
     },
     {
+      "task": "rule-audit/typescript/require-announced-action-error",
+      "family": "typescript",
+      "ruleId": "require-announced-action-error",
+      "state": "pending",
+      "evidence": "83 findings in 39 demo applications, some of them copies, and 4 in one of the two product repositories that have React code. One reviewer read each distinct design and judged all to be real. The rule was tuned on the same code, so expect less on other code. An independent judge read 34 findings and found none wrong, but 18 of 22 correct snippets written to break the rule were reported. 16 of them were fixed, and two stay, which show data with an error name. A second round found real errors that the first fixes had hidden, and those are reported again. Of 22 labeled flawed samples 20 are reported and 2 are silent on purpose, and none of their 22 correct counterparts is reported.",
+      "outcome": "Introduce at WARNING without a fixer, because the project's own alert component is better where there is one. An error that comes as a prop or from another hook, and a state that an effect also sets, stay known limits. Promote after 30 findings on other code show 95% precision."
+    },
+    {
       "task": "rule-audit/typescript/require-assert-never",
       "family": "typescript",
       "ruleId": "require-assert-never",
@@ -7808,8 +7928,8 @@
       "family": "typescript",
       "ruleId": "require-button-accessible-name",
       "state": "complete",
-      "evidence": "Focused valid/invalid cases, executable public examples and report-disabled mutation checks passed. Three pinned local corpora covered 1623 tracked files in eight isolated batches; candidate locations had no duplicates. All 37 live findings were inspected as unnamed icon actions. Render-prop composition false positives were corrected and regression tested.",
-      "outcome": "Enable as an error by explicit user policy. Check native button and conventional Button elements by default, including Lucide icon children. Keep exact import mappings for aliases and other custom components; retain runtime accessibility testing."
+      "evidence": "Focused valid/invalid cases, executable public examples and report-disabled mutation checks passed. Three pinned local corpora covered 1623 tracked files in eight isolated batches; candidate locations had no duplicates. All 37 live findings were inspected as unnamed icon actions. Including motion.button adds 78 findings in two near-identical demo applications and none in three product repositories; the 39 in one of them were read and are all icon buttons or switches without a name. Render-prop composition false positives were corrected and regression tested.",
+      "outcome": "Enable as an error by explicit user policy. Check native button, motion.button and conventional Button elements by default, including Lucide icon children. Keep exact import mappings for aliases and other custom components; retain runtime accessibility testing."
     },
     {
       "task": "rule-audit/typescript/require-camelcase-properties",
@@ -7920,6 +8040,22 @@
       "state": "pending",
       "evidence": "Executable examples and focused controls are maintained in packages/typescript/tests/rules/require-jwt-lifetime.test.ts. Pinned multi-repository field precision/recall and comparative performance calibration remain pending; focused passing tests do not establish those results. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce an established bounded browser/server security boundary: valid credentialed CORS, private exception details, exact message-origin comparisons, POST password submission and an explicit verified-JWT lifetime. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/typescript/require-maximum-fraction-digits",
+      "family": "typescript",
+      "ruleId": "require-maximum-fraction-digits",
+      "state": "pending",
+      "evidence": "A scan of four consumer repositories covered every TypeScript file that names minimumFractionDigits, without tests. The rule reported thirty places, all read: amounts of money with a minimum of one or two digits and no maximum, in account balances, statements and card text. No place was shown to display a third digit today: one app that was followed further rounds its amounts to cents before. It shows when a divided or converted amount arrives. Options with a minimum chosen at run time name a maximum too, and currency styles were rightly not reported.",
+      "outcome": "Publish as a warning without autofix, because the shown digits change and currencies with three decimals need all of them. Keep the matcher to static minimums below the default maximum of three."
+    },
+    {
+      "task": "rule-audit/typescript/require-motion-button-type",
+      "family": "typescript",
+      "ruleId": "require-motion-button-type",
+      "state": "pending",
+      "evidence": "Run across all 8,994 TSX files of three consumer repositories in 11.8s: 320 findings in 25 demo applications and 0 in two product repositories, with 0 execution errors. Every inspected finding is a Framer Motion `<motion.button>` imported from `framer-motion` omitting `type`, which renders a native HTML `<button>` defaulting to `type=\"submit\"` in forms while bypassing upstream `react/button-has-type`. Non-motion imports, local bindings, spread props, and valid static or dynamic types are accepted.",
+      "outcome": "Introduce at WARNING without an autofix, because a button inside a form may intend `type=\"submit\"` rather than `type=\"button\"`."
     },
     {
       "task": "rule-audit/typescript/require-openapi-body-required",

@@ -35,7 +35,7 @@ import {
 } from "./_zod-tsrs-cache.js";
 
 const NAME = "no-erased-zod-literal-union";
-const MAX_DEPTH = 4;
+const MAX_DEPTH = 6;
 const MAX_PROPERTIES = 128;
 const MAX_VARIANTS = 32;
 
@@ -60,6 +60,9 @@ interface FrontierItem {
   readonly to: Type;
   readonly path: string;
   readonly order: readonly number[];
+  readonly ancestors: ReadonlySet<string>;
+  /** Pairs found inside themselves, shared by the whole walk of one root. */
+  readonly recursive: Set<string>;
 }
 
 interface ObjectPair {
@@ -84,7 +87,16 @@ function resolve(native: NativeTypes, candidates: readonly ZodParseCandidate[]):
   for (const root of roots) {
     if (cache.erasureResults.has(root.pairKey) || uncachedByPair.has(root.pairKey)) continue;
     uncachedByPair.set(root.pairKey, []);
-    frontier.push({ pairKey: root.pairKey, location: root.location, from: root.from, to: root.to, path: "", order: [] });
+    frontier.push({
+      pairKey: root.pairKey,
+      location: root.location,
+      from: root.from,
+      to: root.to,
+      path: "",
+      order: [],
+      ancestors: new Set(),
+      recursive: new Set(),
+    });
   }
 
   for (let depth = 0; depth <= MAX_DEPTH && frontier.length > 0; depth += 1) {
@@ -108,7 +120,6 @@ function resolve(native: NativeTypes, candidates: readonly ZodParseCandidate[]):
 }
 
 function initialRoots(native: NativeTypes, cache: ZodTypeCache, candidates: readonly ZodParseCandidate[]): RootEntry[] {
-  const flags = native.sync.TypeFlags;
   const located = candidates.flatMap((candidate) => {
     const value = native.outerNode(unwrapExpression(candidate.argument));
     const receiver = native.outerNode(candidate.schema);
@@ -116,7 +127,7 @@ function initialRoots(native: NativeTypes, cache: ZodTypeCache, candidates: read
   });
   if (located.length === 0) return [];
 
-  // At depth 0 (empty path), only a non-nullish Object argument can descend into object/array properties.
+  // At depth 0 (empty path), only a non-nullish object argument can descend into object/array properties.
   // Checking argument types first skips all schema._zod.output IPC queries for unknown/any/primitive inputs.
   const sources = getTypesAtLocations(native, cache, located.map(({ value }) => value));
   ensureUnions(native, cache, sources);
@@ -124,7 +135,7 @@ function initialRoots(native: NativeTypes, cache: ZodTypeCache, candidates: read
     const source = sources[i];
     if (source === undefined) return [];
     const origin = presentType(native, cache, source);
-    return origin !== undefined && (origin.flags & flags.Object) !== 0 ? [{ ...entry, source }] : [];
+    return origin !== undefined && isObjectType(native, origin) ? [{ ...entry, source }] : [];
   });
   if (withObjectSource.length === 0) return [];
 
@@ -182,7 +193,12 @@ function collectObjectPairs(
 }
 
 function areObjectVariants(native: NativeTypes, members: readonly Type[]): boolean {
-  return members.length <= MAX_VARIANTS && members.every((member) => (member.flags & native.sync.TypeFlags.Object) !== 0);
+  return members.length <= MAX_VARIANTS && members.every((member) => isObjectType(native, member));
+}
+
+function isObjectType(native: NativeTypes, type: Type): boolean {
+  const parts = type.isIntersectionType() ? type.getTypes() : [type];
+  return parts.every((part) => (part.flags & native.sync.TypeFlags.Object) !== 0);
 }
 
 function recordErasure(
@@ -200,7 +216,6 @@ function recordErasure(
   });
 }
 
-/** Pairs each decoded union variant with the only source variant its string literal tags allow. */
 function matchVariants(native: NativeTypes, cache: ZodTypeCache, pairs: readonly VariantPair[]): ObjectPair[] {
   ensureProperties(native, cache, pairs.flatMap(({ origins, targets }) => [...origins, ...targets]));
   const shared = pairs.map((pair) => {
@@ -271,18 +286,30 @@ function expandObjectPairs(
   const next: FrontierItem[] = [];
   for (const pair of objectPairs) {
     const edges = cache.pairEdges.get(`${String(pair.origin.id)}:${String(pair.target.id)}`) ?? [];
+    const ancestors = new Set(pair.item.ancestors).add(`${String(pair.item.from.id)}:${String(pair.item.to.id)}`);
     for (const edge of edges) {
+      // A pair inside itself is a recursive type, whose fields the outer pair already reports.
+      const key = `${String(edge.from.id)}:${String(edge.to.id)}`;
+      if (ancestors.has(key)) pair.item.recursive.add(key);
+      if (pair.item.recursive.has(key)) continue;
       next.push({
         pairKey: pair.item.pairKey,
         location: pair.item.location,
         from: edge.from,
         to: edge.to,
-        path: edge.isArray ? `${pair.item.path}[]` : pair.item.path === "" ? edge.name : `${pair.item.path}.${edge.name}`,
+        path: edgePath(pair.item.path, edge),
         order: [...pair.item.order, edge.propIndex],
+        ancestors,
+        recursive: pair.item.recursive,
       });
     }
   }
   return next;
+}
+
+function edgePath(parent: string, edge: PairEdge): string {
+  if (edge.isArray) return `${parent}[]`;
+  return parent === "" ? edge.name : `${parent}.${edge.name}`;
 }
 
 interface MissingPairEntry {

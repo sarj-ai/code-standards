@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { ESTree, Node } from "../types.js";
 import { forEachOwnAstChild, isErasedExpression, isFunction, unwrapExpression } from "../utils/ast.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
+import { getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 import { relativeModulePath } from "./_relative-module.js";
 import { fileFingerprint, isWithin, parseModuleSource, readSmallRegularFile, resolveAlias } from "./_shadcn-project.js";
@@ -15,6 +16,7 @@ const MUTATORS: ReadonlySet<string> = new Set([
   "add", "clear", "copyWithin", "delete", "fill", "pop", "push", "reverse", "set", "shift", "sort", "splice", "unshift",
 ]);
 const OBJECT_READERS: ReadonlySet<string> = new Set(["entries", "hasOwn", "keys", "values"]);
+const MAX_REEXPORTS = 4;
 const TYPE_KEYS: ReadonlySet<string> = new Set(["returnType", "typeAnnotation", "typeArguments", "typeParameters"]);
 
 type Binding =
@@ -149,10 +151,56 @@ export function importedFunction(
   from: Pick<ModuleBindings, "packageRoot" | "path">,
   { source, imported }: { readonly source: string; readonly imported: string },
 ): { readonly node: FunctionNode; readonly module: ModuleBindings } | null {
-  const path = importTarget(from, source);
-  const module = isAbsolute(path) && isWithin(from.packageRoot, path) ? readModule(path, from.packageRoot) : null;
+  const module = importedModule(from, source);
   const binding = module?.byName.get(module.exports.get(imported) ?? "");
   return module !== null && binding?.kind === "function" ? { node: binding.node, module } : null;
+}
+
+function importedModule(from: Pick<ModuleBindings, "packageRoot" | "path">, source: string): ModuleBindings | null {
+  const path = importTarget(from, source);
+  return isAbsolute(path) && isWithin(from.packageRoot, path) ? readModule(path, from.packageRoot) : null;
+}
+
+/** A function or constant with the module that declares it; a whole program stands for a namespace import. */
+export interface ModuleValue { readonly node: Node; readonly module: ModuleBindings; }
+
+/** What a name at the top of a module stands for, followed through imports of the same package. */
+export function moduleValue(module: ModuleBindings, name: string, hops = 0): ModuleValue | null {
+  const binding = module.byName.get(name);
+  if (binding?.kind !== "import") return binding === undefined || binding.kind === "other" ? null : { node: binding.node, module };
+  const target = importedModule(module, binding.source);
+  if (binding.imported === "*") return target === null ? null : { node: target.program, module: target };
+  return exportedValue(target, binding.imported, hops + 1);
+}
+
+/** What `name` stands for in a namespace import or in a const object, also a frozen one. */
+export function memberValue({ node, module }: ModuleValue, name: string): ModuleValue | null {
+  if (node.type === "Program") return exportedValue(module, name);
+  const value = unwrapExpression(node);
+  const isFrozen = value.type === "CallExpression" && value.callee.type === "MemberExpression" && isNamed(value.callee.object, "Object") && isNamed(value.callee.property, "freeze");
+  const object = unwrapExpression(isFrozen ? value.arguments[0] ?? value : value);
+  const property = object.type === "ObjectExpression" ? object.properties.find((entry) => getPropertyName(entry) === name) : undefined;
+  return property?.type === "Property" ? { node: property.value, module } : null;
+}
+
+// Follows `export { a as b } from` and `export * from` too.
+function exportedValue(module: ModuleBindings | null, name: string, hops = 0): ModuleValue | null {
+  if (module === null || hops > MAX_REEXPORTS) return null;
+  const local = module.exports.get(name);
+  if (local !== undefined) return moduleValue(module, local, hops);
+  for (const statement of module.program.body) {
+    const original = reexportedName(statement, name);
+    const source = original !== null && "source" in statement ? statement.source : null;
+    const found = original === null || source === null ? null : exportedValue(importedModule(module, source.value), original, hops + 1);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+function reexportedName(statement: ESTree.Statement, name: string): string | null {
+  if (statement.type === "ExportAllDeclaration") return statement.exported === null ? name : null;
+  const specifier = statement.type === "ExportNamedDeclaration" ? statement.specifiers.find(({ exported }) => isNamed(exported, name)) : undefined;
+  return specifier?.local.type === "Identifier" ? specifier.local.name : null;
 }
 
 function readModule(path: string, packageRoot: string): ModuleBindings | null {

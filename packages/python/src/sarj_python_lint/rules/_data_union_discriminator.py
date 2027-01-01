@@ -710,7 +710,7 @@ def _configuration_model_variant(
     provenance: ResourceProvenance,
     classes: Mapping[str, ast.ClassDef],
 ) -> bool:
-    if len(node.bases) != 1 or node.keywords or node.decorator_list:
+    if len(node.bases) != 1 or node.keywords or node.decorator_list or node.type_params:
         return False
     return _configuration_model_base(node.bases[0], context, provenance, classes)
 

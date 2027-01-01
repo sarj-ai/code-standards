@@ -268,3 +268,109 @@ def test_impl_sweeps_with_one_nullable_tenant_are_errors(tmp_path: Path) -> None
         "    def run(self, organization_id: OrganizationId | None) -> None: ...\n"
     )
     assert _run(tmp_path, source, rel="app/sweeps.py") == [(4, "SARJ725")]
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            'if len(organization_ids) > 100:\n        raise ValueError\n    if organization_ids:\n        where.append("organization_id = ANY(%s)")',
+            1,
+        ),
+        (
+            'if organization_ids is None:\n        organization_ids = []\n    if organization_ids:\n        where.append("organization_id = ANY(%s)")',
+            1,
+        ),
+        ('if len(organization_ids) >= 1:\n        where.append("organization_id::text = ANY(%s)")', 1),
+        ('assert organization_ids\n    if organization_ids:\n        where.append("organization_id = ANY(%s)")', 0),
+        (
+            'if organization_ids:\n        await conn.execute("DELETE FROM docs WHERE organization_id = ANY(%s)", organization_ids)',
+            0,
+        ),
+        (
+            'if organization_ids:\n        return await conn.execute(t"SELECT {fields} FROM docs WHERE organization_id = ANY({organization_ids})")',
+            0,
+        ),
+        ('if excluded_organization_ids:\n        where.append("NOT (d.organization_id = ANY(%s))")', 0),
+        ('if excluded_organization_ids:\n        where.append("NOT d.organization_id = ANY(%s)")', 0),
+        ('if args.organization_ids:\n        where.append(t"s.organization_id = ANY({args.organization_ids})")', 1),
+        ('if organization_ids:\n        where.append(SQL("(s.organization_id = ANY(%s) OR s.id = %s)"))', 1),
+        ('if org_ids and active:\n        where.append("org_id IN %(org_ids)s")', 1),
+        ('if len(tenant_ids) > 0:\n        where += " AND tenant_id = ANY(%s)"', 1),
+        ('if ids := args.organization_ids:\n        where.append(f"organization_id = ANY({ids})")', 1),
+        ('where += " AND organization_id = ANY(%s)" if organization_ids else ""', 1),
+        ('if args.call_organization_ids:\n        where.append("c.organization_id = ANY(%s)")', 1),
+        (
+            'allowed = owner in organization_ids\n    if organization_ids:\n        where.append("organization_id = ANY(%s)")',
+            1,
+        ),
+        ('if args.organization_ids is not None:\n        where.append("organization_id = ANY(%s)")', 0),
+        (
+            'if organization_ids:\n        where.append("organization_id = ANY(%s)")\n    else:\n        where.append("FALSE")',
+            0,
+        ),
+        (
+            'if not organization_ids:\n        return\n    if organization_ids:\n        where.append("organization_id = ANY(%s)")',
+            0,
+        ),
+        (
+            'if organization_ids == []:\n        return\n    if organization_ids:\n        where.append("organization_id = ANY(%s)")',
+            0,
+        ),
+        ('where += " AND organization_id = ANY(%s)" if organization_ids else " AND FALSE"', 0),
+        ('if excluded_organization_ids:\n        where.append("organization_id <> ALL(%s)")', 0),
+        ('if excluded_organization_ids:\n        where.append("NOT (organization_id = ANY(%s))")', 0),
+        ('if excluded_organization_ids:\n        where.append("organization_id NOT IN %(ids)s")', 0),
+        (
+            "if outbound_organization_ids:\n        await cur.execute(ADD_ORGANIZATIONS_SQL, outbound_organization_ids)",
+            0,
+        ),
+        ('if statuses:\n        where.append("status = ANY(%s) AND organization_id = %s")', 0),
+        ('if not organization_ids:\n        where.append("organization_id = %s")', 0),
+    ],
+    ids=[
+        "size-cap",
+        "none-becomes-empty",
+        "at-least-one",
+        "asserted",
+        "skips-delete",
+        "skips-template-select",
+        "excluded-alias",
+        "excluded-alias-bare",
+        "template",
+        "composed",
+        "second-condition",
+        "length",
+        "walrus",
+        "conditional-expression",
+        "prefixed-name",
+        "membership-elsewhere",
+        "is-not-none",
+        "else-branch",
+        "returns-early",
+        "compares-with-empty",
+        "else-matches-nothing",
+        "excluded-all",
+        "excluded-not",
+        "excluded-not-in",
+        "insert",
+        "other-list",
+        "negated",
+    ],
+)
+def test_warns_when_an_empty_tenant_list_drops_the_condition(tmp_path: Path, body: str, expected: int) -> None:
+    path = tmp_path / "orders.py"
+    path.write_text(f"async def find(args, where):\n    {body}\n", encoding="utf-8")
+    findings = analyze([_RULE], [path])
+    assert [finding.severity for finding in findings] == [Severity.WARNING] * expected
+
+
+def test_dropped_tenant_condition_can_be_suppressed_and_skips_tests(tmp_path: Path) -> None:
+    source = (
+        "def find(organization_ids, where):\n"
+        "    if organization_ids:{comment}\n"
+        '        where.append("organization_id = ANY(%s)")\n'
+    )
+    assert _run(tmp_path, source.format(comment="")) == [(2, "SARJ725")]
+    assert _run(tmp_path, source.format(comment="  # sarj-noqa: SARJ725 -- staff only")) == []
+    assert _run(tmp_path, source.format(comment=""), rel="tests/test_orders.py") == []

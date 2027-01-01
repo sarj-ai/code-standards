@@ -3,7 +3,7 @@
  */
 
 import type { ESTree, Identifier, Node, SourceCode, TsReference, TsVariable } from "../types.js";
-import { outerExpression, parentOf, unwrapChain } from "./ast.js";
+import { isFunction, outerExpression, parentOf, unwrapChain, unwrapExpression } from "./ast.js";
 import { findVariable } from "./static-string.js";
 
 export function typeOnlyReference(reference: TsReference): boolean {
@@ -71,6 +71,17 @@ export function stableFunctionDeclaration(source: Readonly<SourceCode>, identifi
   return result;
 }
 
+/** The function an expression stands for: written in place, or named by a stable local binding. */
+export function stableFunction(source: Readonly<SourceCode>, expression: Node): ESTree.Function | ESTree.ArrowFunctionExpression | null {
+  const node = unwrapExpression(expression);
+  if (isFunction(node)) return node;
+  if (node.type !== "Identifier") return null;
+  const value = stableConstInitializer(source, node)?.value;
+  if (value === undefined) return stableFunctionDeclaration(source, node);
+  const initializer = unwrapExpression(value);
+  return isFunction(initializer) ? initializer : null;
+}
+
 /** Resolve an earlier local const initializer without treating property writes as binding writes. */
 export function stableConstInitializer(
   source: Readonly<SourceCode>,
@@ -112,6 +123,17 @@ export function behindConstants(node: Node, source: SourceCode): Node {
     value = unwrapChain(initial.value);
   }
   return value;
+}
+
+/** Whether a named object can change after its declaration: `options.calendar = "gregory"`, `Object.assign(options, more)`. */
+export function isChangedLater(source: SourceCode, object: Node): boolean {
+  const name = unwrapExpression(object);
+  const variable = name.type === "Identifier" ? findVariable(source.getScope(name), name.name) : null;
+  return variable?.references.some(({ identifier }) => {
+    const use = outerExpression(identifier);
+    const parent = parentOf(use);
+    return parent?.type === "MemberExpression" || (parent?.type === "CallExpression" && parent.arguments[0] === use);
+  }) === true;
 }
 
 export function isConstDeclaration(node: Node | null): boolean {

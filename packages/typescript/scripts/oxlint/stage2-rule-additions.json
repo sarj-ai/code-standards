@@ -25,6 +25,9 @@
     "@sarj/no-layout-copy-in-loading": {
       "level": "error"
     },
+    "@sarj/no-leaked-call-room": {
+      "level": "warn"
+    },
     "@sarj/require-schema-for-server-action-input": {
       "level": "error"
     },
@@ -77,6 +80,9 @@
       "level": "error"
     },
     "@sarj/no-per-call-client": {
+      "level": "warn"
+    },
+    "@sarj/no-json-throw-before-safe-parse": {
       "level": "warn"
     },
     "@sarj/no-shared-mutable-zod-default": {
@@ -1012,6 +1018,9 @@
     "@sarj/prefer-readonly-record-constant": {
       "level": "error"
     },
+    "@sarj/no-keyless-composite-role": {
+      "level": "warn"
+    },
     "@sarj/no-legacy-viewport-height-class": {
       "level": "error",
       "note": "Prefer dynamic or small viewport height utilities (dvh/svh) over legacy h-screen/100vh."
@@ -1061,6 +1070,9 @@
     },
     "@sarj/no-unguarded-async-transition": {
       "level": "error"
+    },
+    "@sarj/no-hono-header-before-next": {
+      "level": "warn"
     },
     "@sarj/no-unguarded-origin-url-parse": {
       "level": "warn"
@@ -1138,6 +1150,9 @@
     "@sarj/fastify-error-handler-keeps-status": {
       "level": "warn"
     },
+    "@sarj/no-dialog-close-while-saving": {
+      "level": "warn"
+    },
     "@sarj/require-dialog-role": {
       "level": "warn"
     },
@@ -1162,6 +1177,9 @@
     "@sarj/no-repeated-search": {
       "level": "warn"
     },
+    "@sarj/no-rounding-after-unit-choice": {
+      "level": "warn"
+    },
     "@sarj/prefer-form-submit": {
       "level": "warn"
     },
@@ -1174,6 +1192,9 @@
     "@sarj/no-redundant-route-runtime": {
       "level": "warn"
     },
+    "@sarj/no-single-value-search-params": {
+      "level": "warn"
+    },
     "@sarj/no-error-boundary-reset": {
       "level": "warn"
     },
@@ -1181,6 +1202,12 @@
       "level": "warn"
     },
     "@sarj/require-pg-client-error-listener": {
+      "level": "warn"
+    },
+    "@sarj/require-maximum-fraction-digits": {
+      "level": "warn"
+    },
+    "@sarj/require-motion-button-type": {
       "level": "warn"
     },
     "@sarj/prefer-buffer-encoding": {
@@ -1195,6 +1222,9 @@
     "@sarj/no-inherited-table-handler": {
       "level": "warn"
     },
+    "@sarj/no-copied-zod-enum-members": {
+      "level": "warn"
+    },
     "@sarj/prefer-union-from-list": {
       "level": "warn"
     },
@@ -1205,6 +1235,9 @@
       "level": "warn"
     },
     "@sarj/no-stale-effect-answer": {
+      "level": "warn"
+    },
+    "@sarj/require-announced-action-error": {
       "level": "warn"
     },
     "@sarj/require-field-accessible-name": {

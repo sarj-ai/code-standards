@@ -1,25 +1,34 @@
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
-from sarj_python_lint.rules._model_scope import parent_model_nodes
+from sarj_python_lint.rules._model_scope import MODEL_SOURCES, parent_model_nodes
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._model_scope import ModelClass
 
 
 _CONFIG_CALLS: Final = frozenset({"ConfigDict", "SettingsConfigDict"})
+_SHARED_CONFIG_MODELS: Final = 5
 
 
 @dataclass(frozen=True, slots=True)
 class RestatedConfig:
     statement: ast.stmt
     parent: str
+
+
+@dataclass(frozen=True, slots=True)
+class RepeatedConfig:
+    statement: ast.stmt
+    first_model: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +57,18 @@ def restated_config(
     return RestatedConfig(written.statement, parent.name)
 
 
+def repeated_configs(models: Mapping[str, ModelClass], context: PythonFileContext) -> list[RepeatedConfig]:
+    groups: defaultdict[frozenset[str], list[RepeatedConfig]] = defaultdict(list)
+    for model in models.values():
+        if model.settings or not _extends_only_base_model(model.node, context):
+            continue
+        written = _written_config(model.node, {})
+        if written is not None and written.entries:
+            settings = frozenset(f"{name}={value}" for name, value in written.entries.items())
+            groups[settings].append(RepeatedConfig(written.statement, model.node.name))
+    return [group[0] for group in groups.values() if len(group) >= _SHARED_CONFIG_MODELS]
+
+
 def doubled_settings(model: ast.ClassDef, module_configs: Mapping[str, ast.expr]) -> DoubledSettings | None:
     match _config_statements(model):
         case [
@@ -69,6 +90,17 @@ def doubled_settings(model: ast.ClassDef, module_configs: Mapping[str, ast.expr]
     if overridden:
         return DoubledSettings(statement, overridden, differ=True)
     return DoubledSettings(statement, tuple(keywords), differ=False) if keywords else None
+
+
+def _extends_only_base_model(model: ast.ClassDef, context: PythonFileContext) -> bool:
+    match model.bases:
+        case [base]:
+            imports = context.module_imports
+            return not imports.shares_model_config(base) and imports.resolves(
+                base, sources=MODEL_SOURCES, symbol="BaseModel"
+            )
+        case _:
+            return False
 
 
 def _only_parent(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> ast.ClassDef | None:

@@ -184,6 +184,12 @@ _CASES = (
         "read-only-route",
         Language.PYTHON,
         _ROUTER + "@router.get('/items')\ndef items(): ...\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "metadata-only-route",
+        Language.PYTHON,
+        _ROUTER + "@router.head('/items')\n@router.options('/items')\ndef items(): ...\n",
     ),
     EvaluationCase(
         "handler-rejects-unauthorized",
@@ -358,6 +364,28 @@ def test_labeled_route_cases(case: EvaluationCase) -> None:
 )
 def test_public_examples_are_executable(example: RuleExample) -> None:
     assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
+
+
+def test_reads_are_warnings_and_health_checks_are_exempt(subtests: pytest.Subtests) -> None:
+    for prefix, path, severities in (
+        ("", "/runs/{run_id}", [Severity.WARNING]),
+        ("", "/patients/{patient_id}/health", [Severity.WARNING]),
+        ("", "/healthcare", [Severity.WARNING]),
+        ("prefix='/runs'", "/health", [Severity.WARNING]),
+        ("prefix=BASE", "/runs", [Severity.WARNING]),
+        ("dependencies=[Security(public_route)]", "/runs", []),
+        ("", "/health", []),
+        ("", "/health/voice", []),
+        ("", "/api/v1/readyz", []),
+        ("prefix='/health'", "", []),
+    ):
+        with subtests.test(prefix=prefix, path=path):
+            findings = _check(
+                "from fastapi import APIRouter, Security\n"
+                f"router = APIRouter({prefix})\n@router.get('{path}')\ndef read(): ...\n"
+            )
+
+            assert [finding.severity for finding in findings] == severities
 
 
 def test_finding_points_at_the_decorator_and_names_the_route() -> None:
@@ -856,8 +884,8 @@ def test_add_api_route_registrations(subtests: pytest.Subtests) -> None:
         ("'/items', self.create, methods=['POST'], **options", "", "...", 0),
         ("'/items', self.create, methods=['POST']", "", "raise HTTPException(status_code=403)", 0),
         ("'/items', self.create, methods=['POST']", "", "self._admit()", 0),
-        ("'/items', self.create", "", "...", 0),
-        ("'/items', self.create, methods=['GET']", "", "...", 0),
+        ("'/items', self.create", "", "...", 1),
+        ("'/items', self.create, methods=['GET']", "", "...", 1),
         ("'/items', self.create, methods=verbs", "", "...", 0),
         ("'/items', self.inherited, methods=['POST']", "", "...", 0),
         ("'/items', handlers['create'], methods=['POST']", "", "...", 0),
@@ -1083,3 +1111,63 @@ def test_submodule_router_resolves_when_two_services_share_a_package_name(tmp_pa
     findings = analyze([FastapiRouteDeclaresSecurity.id], [tmp_path], jobs=1)
 
     assert len(findings) == (0 if guard else 2)
+
+
+_SCHEMES = (
+    _ANNOTATED + "from fastapi.security import HTTPBearer\n"
+    "optional = HTTPBearer(auto_error=False)\nrequired = HTTPBearer()\nchosen = HTTPBearer(auto_error=FLAG)\n"
+    "documented = Security(optional)\n"
+    "def require_user(): raise HTTPException(status_code=401)\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("dependencies", "expected"),
+    [
+        ("[Security(HTTPBearer(auto_error=False))]", 1),
+        ("[Security(optional)]", 1),
+        ("[Security(dependency=optional)]", 1),
+        ("[Depends(optional)]", 1),
+        ("[documented]", 1),
+        ("[Security(HTTPBearer(auto_error=True))]", 0),
+        ("[Security(required)]", 0),
+        ("[Security(chosen)]", 0),
+        ("[Security(unresolved)]", 0),
+        ("[documented, Security(require_user)]", 0),
+    ],
+)
+@pytest.mark.parametrize("on_router", [True, False])
+def test_optional_scheme_in_a_dependency_list_refuses_nobody(
+    dependencies: str, expected: int, *, on_router: bool
+) -> None:
+    router, route = (dependencies, "[]") if on_router else ("[]", dependencies)
+    source = _SCHEMES + f"items = APIRouter(dependencies={router})\n"
+    source += f"@items.post('/items', dependencies={route})\ndef create(): ...\n"
+
+    findings = _check(source)
+
+    assert len(findings) == expected
+    assert all("only documents its credential" in finding.message for finding in findings)
+
+
+@pytest.mark.parametrize("marker", ["Security", "Depends"])
+def test_optional_scheme_as_a_parameter_can_be_checked_by_its_reader(marker: str) -> None:
+    source = _SCHEMES + "@router.post('/items')\n"
+    source += f"def create(token: Annotated[Token | None, {marker}(HTTPBearer(auto_error=False))]): ...\n"
+
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(("auto_error", "expected"), [(False, 1), (True, 0)])
+def test_imported_scheme_on_an_include_keeps_its_auto_error(tmp_path: Path, *, auto_error: bool, expected: int) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="access-fixture"\nversion="0.0.0"\n')
+    (tmp_path / "schemes.py").write_text(
+        f"from fastapi.security import HTTPBearer\nbearer = HTTPBearer(auto_error={auto_error})\n"
+    )
+    (tmp_path / "routes.py").write_text(
+        _ROUTER + "@router.post('/items')\ndef items(): ...\n"
+        "from fastapi import FastAPI\nfrom schemes import bearer\napp = FastAPI()\n"
+        "app.include_router(router, dependencies=[Security(bearer)])\n"
+    )
+
+    assert len(analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])) == expected

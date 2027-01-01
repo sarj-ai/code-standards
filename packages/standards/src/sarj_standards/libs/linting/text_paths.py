@@ -81,6 +81,11 @@ def is_text_path_with_dialect(path: Path, *, known_dialect: str | None) -> bool:
     return _is_named_text_path(path) or known_dialect is not None
 
 
+def is_openapi_json_name(name: str) -> bool:
+    folded = name.casefold()
+    return folded.endswith(".json") and "openapi" in folded
+
+
 def _is_named_text_path(path: Path) -> bool:
     name = path.name.lower()
     return (
@@ -89,6 +94,7 @@ def _is_named_text_path(path: Path) -> bool:
         or name == ".env"
         or name.startswith(".env.")
         or is_dockerfile_name(path.name)
+        or is_openapi_json_name(path.name)
         or (path.suffix.casefold() == ".json" and is_tsconfig_name(path.name))
         or (path.suffix.casefold() == ".json" and ".claude" in path.parts and name.startswith("settings"))
         or (

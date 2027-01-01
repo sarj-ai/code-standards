@@ -76,7 +76,7 @@
   },
   "src/rules/_discarded-response.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 11
+      "count": 10
     }
   },
   "src/rules/_discriminated-union-accumulators.ts": {
@@ -301,7 +301,7 @@
   },
   "src/rules/no-ambient-locale-format.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 5
+      "count": 4
     }
   },
   "src/rules/no-arbitrary-tailwind-values.ts": {
@@ -426,7 +426,7 @@
   },
   "src/rules/no-dropped-load-failure.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "src/rules/no-duplicate-lifecycle-refresh-listeners.ts": {
@@ -447,11 +447,6 @@
   "src/rules/no-dynamic-sql.ts": {
     "@sarj/no-frontend-comments": {
       "count": 5
-    }
-  },
-  "src/rules/no-erased-zod-literal-union.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 1
     }
   },
   "src/rules/no-erased-zod-number-domain.ts": {
@@ -829,11 +824,6 @@
       "count": 7
     }
   },
-  "src/rules/no-split-sql-writes.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 12
-    }
-  },
   "src/rules/no-spy-outliving-test.ts": {
     "@sarj/no-frontend-comments": {
       "count": 13
@@ -921,7 +911,7 @@
   },
   "src/rules/no-unchecked-user-media-ref.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 30
+      "count": 29
     }
   },
   "src/rules/no-unguarded-async-transition.ts": {
@@ -1306,7 +1296,7 @@
   },
   "src/rules/require-dialog-role.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 7
+      "count": 6
     }
   },
   "src/rules/require-disclosure-state.ts": {

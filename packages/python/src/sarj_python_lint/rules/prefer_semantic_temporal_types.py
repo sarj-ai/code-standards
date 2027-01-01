@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, bit_or_members
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._deadline_durations import deadlines_held_as_durations
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._duration_boundaries import functions_returning_seconds, parameters_made_timedelta
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
@@ -59,7 +60,7 @@ _CLI_REGISTRATIONS = frozenset({"callback", "command"})
 _STRING_TYPE = frozenset({"str"})
 _STRING_INSTANT_SUFFIXES = ("_at", "_timestamp")
 _HEADER = "from pydantic import BaseModel\nclass CacheEntry(BaseModel):\n"
-_SUMMARY = "Use semantic types for temporal fields and function boundaries, and name the unit of a numeric time constant, attribute or result."
+_SUMMARY = "Use semantic types for temporal values, name the unit of a numeric time constant, attribute or result, and call a timedelta a timeout, not a deadline."
 
 
 @final
@@ -78,6 +79,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
             "The rule also warns once at a bare int or float parameter named interval or ending in _interval when it has a positive literal default, its name has no unit token, and its original value goes directly to time.sleep or awaited asyncio.sleep. The call must resolve to the standard library import. Computed defaults, argument conversions, Click and Typer commands, test support files and rebound names are outside this check. A function decorated with any .command or .callback attribute counts as a command, but one registered by a plain call such as app.command()(main) does not. The check stays silent when the file also uses sleep, or asyncio.CancelledError for the asyncio form, as a value, because the function called can then no longer be proven. For an internal parameter, use timedelta and call total_seconds at the sleep boundary.",
             "An attribute that a method sets on its own instance to total_seconds() is a warning when its name has no unit token, because the name then reads like the timedelta it came from. The result may pass through int, float, round, abs, min, max or a conditional expression. Arithmetic is skipped because it can change the unit or build a clock reading. A public attribute of a class with a base is skipped because the base may fix its name; a private name that a base fixes is still reported. Each attribute is reported once per class. Local variables, tuple assignments, functions nested in a method, static and class methods, and test support files are outside this check.",
             "A function that returns total_seconds() is a warning when neither its name nor its return annotation has a unit token. The same conversions as for an attribute are followed, and arithmetic is skipped. A numeric parameter is a warning when its name ends in a span word such as timeout, duration or delay and it goes unchanged into a keyword of datetime.timedelta. A function that returns the total_seconds() of its own parameter, or that returns a timedelta, is the conversion boundary and is skipped. So is a count from a name with epoch or from 1970. Both checks also skip functions with a decorator that may register them with a framework, and public methods that a base outside the file may declare. A plain function whose signature a caller fixes, such as a callback, is still reported.",
+            "A timedelta under a name that ends in deadline is a warning, because readers take a deadline for a point in time: a callee that starts a fresh timeout from it lets nested calls run longer than the limit. The check covers assignments and parameters that are import-proven datetime.timedelta. Return types are not checked, because a function may return a deadline as an offset into a recording. Names that measure from or to a deadline (before, after, past, until) and the Pub/Sub acknowledgement deadline are skipped, as are attributes of other objects, fields and public attributes of a class with a base, fields under a decorator other than the standard dataclass, and methods that a base outside the file may declare. Those names may be a wire format or belong to a library. A value computed from other durations is reported only when it is annotated.",
             "A function that takes a timedelta and returns a number in its named unit is the conversion this rule asks for, so its return type is skipped. Names such as sent_seconds count an amount of time that was sent or received rather than an instant. Pydantic numbers such as NonNegativeInt and PositiveFloat are reported as warnings.",
             "String fields ending in _at or _timestamp receive ISO datetime advice only on import-proven Pydantic models and settings. Names identify candidates for review. The rule supports transparent Optional and Annotated forms and excludes class metadata, generated files, tests, and signed numeric defaults.",
             "Parameters declared as Typer or Click options or arguments are skipped because those parsers read numbers, not timedelta. Numeric durations are errors; numeric instants and ISO string instants are warnings, because their names are weaker evidence. A numeric timestamp in milliseconds is not reported: in practice it counts from the start of a call or recording, not from an epoch. Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The rule has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
@@ -229,6 +231,33 @@ class PreferSemanticTemporalTypes(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "deadline-is-a-duration": RuleExample(
+                scenario="deadline-duration",
+                title="A duration is called a deadline",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/export.py": "import asyncio\nfrom datetime import timedelta\n\n"
+                    "async def export(deadline: timedelta) -> None:\n"
+                    "    async with asyncio.timeout(deadline.total_seconds()):\n        await upload()\n"
+                },
+                focus_path="app/export.py",
+                expected_count=1,
+                public=True,
+            ),
+            "timeout-is-a-duration": RuleExample(
+                scenario="deadline-duration",
+                title="The duration is a limit, and the deadline is a point in time",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/export.py": "import asyncio\nfrom datetime import timedelta\n\n"
+                    "async def export(time_limit: timedelta) -> None:\n"
+                    "    deadline = asyncio.get_running_loop().time() + time_limit.total_seconds()\n"
+                    "    async with asyncio.timeout_at(deadline):\n        await upload()\n"
+                },
+                focus_path="app/export.py",
+                expected_count=0,
+                public=True,
+            ),
             "primitive-temporal-boundaries": RuleExample(
                 scenario="temporal-boundaries",
                 title="A model instant and a function timeout use primitives",
@@ -307,6 +336,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
             *_second_attribute_findings(context, self.code),
             *_second_result_findings(context, self.code),
             *_timedelta_parameter_findings(context, self.code),
+            *_deadline_findings(context, self.code),
         ]
 
     def _constant_findings(self, context: PythonFileContext) -> list[Diagnostic]:
@@ -491,6 +521,21 @@ def _timedelta_parameter_findings(context: PythonFileContext, code: str) -> Iter
             f"`{parameter.arg}` is a number whose unit only the timedelta() call below shows. Take the timedelta as the parameter.",
             severity=Severity.WARNING,
         )
+
+
+def _deadline_findings(context: PythonFileContext, code: str) -> Iterator[Diagnostic]:
+    if is_test_support_path(context.path):
+        return
+    for found in deadlines_held_as_durations(context):
+        if not context.suppressions.is_suppressed(found.node.lineno, code):
+            yield Diagnostic(
+                context.path,
+                found.node.lineno,
+                found.node.col_offset + 1,
+                code,
+                f"`{found.name}` is a timedelta, but a deadline is a point in time. Name the duration `{found.suggestion}`, or pass the time at which the work must end.",
+                severity=Severity.WARNING,
+            )
 
 
 def _sleep_interval_parameters(
