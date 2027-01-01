@@ -300,7 +300,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-per-call-client": RulePrefilter("prod"),
         "no-per-call-http-client": RulePrefilter("prod", ((False, ("httpx", "aiohttp")),)),
         "no-per-call-type-adapter": RulePrefilter("prod"),
-        "no-permissive-pydantic-input-config": RulePrefilter("prod", ((False, ("pydantic",)),)),
+        "no-permissive-pydantic-input-config": RulePrefilter("prod", ((False, ("pydantic", "fastapi")),)),
         "no-placeholder-field-default": RulePrefilter("prod"),
         "no-positional-psycopg-row-escape": RulePrefilter(
             "prod", ((False, ("cursor",)), (False, ("fetchone", "fetchall", "fetchmany")))
