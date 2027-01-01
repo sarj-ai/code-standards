@@ -30415,7 +30415,7 @@
       "optionsSchemaSource": null
     },
     "python:no-escaped-json-for-model": {
-      "sourceSha256": "e9d53d4debad2233f6be22fe157c0f2fd9a4b0a4e0feea8dcf660ed7b4f4d123",
+      "sourceSha256": "6ec36e4b27f5d7e451af9808f96c83ee8f3191406fcdf0a885380b13e2c04971",
       "examples": [
         {
           "expectedCount": 1,

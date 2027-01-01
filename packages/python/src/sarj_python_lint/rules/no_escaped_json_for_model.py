@@ -13,7 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_index import own_scope
 from sarj_python_lint.rules._ast_names import enclosing_scope, terminal_name
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -44,7 +44,8 @@ _TEXT_FIELD_OF_CLASS: Final[Mapping[str, str]] = {
     "ToolMessage": "content",
     "TextContent": "text",
 }
-_PROMPT_ARGUMENTS: Final = frozenset({"prompt", "instructions", "system_prompt", "user_prompt"})
+_PROMPT_ARGUMENTS: Final = frozenset({"system_prompt", "user_prompt"})
+_PROMPT_ARGUMENTS_BESIDE_MODEL: Final = frozenset({"prompt", "instructions"})
 _TOOL_DECORATORS: Final = frozenset({"tool", "function_tool"})
 _SENTENCE: Final = re.compile(r"(?:[^\W\d_]['’\w]*,?[ ]+){3}[^\W\d_]")
 _MARKUP_OR_CODE: Final = re.compile(r"</?[a-z!]|^#!|\$\(|^data: |\b(?:SELECT|INSERT|UPDATE|DELETE)\b", re.MULTILINE)
@@ -85,19 +86,23 @@ class NoEscapedJsonForModel(Rule):
         limitations=(
             (
                 "Text for a model is: `content` beside a chat `role`, the text of a tool result or text part, an "
-                "argument named `prompt`, `instructions`, `system_prompt` or `user_prompt`, what a function decorated "
-                "with `tool` or `function_tool` returns, and a returned f-string that has a sentence of four words or "
-                "more before the JSON."
+                "argument named `system_prompt` or `user_prompt`, `prompt` or `instructions` of an `Agent` or beside "
+                "`model`, what a function decorated with `tool` or `function_tool` returns, and a returned f-string "
+                "with a sentence of four words or more and the JSON on a line after it."
             ),
             (
-                "Follows names that are assigned once in the file, and functions of the same file or of a local module "
-                "that return `json.dumps(...)` directly. Text that goes through a parameter, an attribute or a list "
-                "that is filled later is not followed."
+                "These are recognised by name. A table row or a chat post with the same field names is reported too; "
+                "pass `ensure_ascii=True` to say that the escapes are meant."
+            ),
+            (
+                "Follows names that are assigned once in their scope, and functions of the same file or of a local "
+                "module that return `json.dumps(...)` directly. Text that goes through a parameter, an attribute, "
+                "`str.join` or a list that is filled later is not followed."
             ),
             (
                 "Silent when `ensure_ascii` is given or options are unpacked, when the value is an ASCII literal or a "
-                "JSON schema from `model_json_schema()`, and for the `arguments` of a tool call. Tests, test support "
-                "code and generated files are excluded."
+                "direct `model_json_schema()` call, and for the `arguments` of a tool call. Tests, test support code "
+                "and generated files are excluded."
             ),
         ),
         examples={
@@ -210,7 +215,11 @@ class _ModelTexts:
                 case ast.Constant(value=str() as literal):
                     written += literal
                 case ast.FormattedValue() if any(self.escaped(part, 0)):
-                    return _SENTENCE.search(written) is not None and _MARKUP_OR_CODE.search(written) is None
+                    return (
+                        written.endswith("\n")
+                        and _SENTENCE.search(written) is not None
+                        and _MARKUP_OR_CODE.search(written) is None
+                    )
                 case _:
                     written += "_"
         return False
@@ -227,7 +236,10 @@ def _named_values(mapping: ast.Dict) -> dict[str, ast.expr]:
 def _call_texts(call: ast.Call) -> Iterator[ast.expr]:
     arguments = {keyword.arg: keyword.value for keyword in call.keywords if keyword.arg is not None}
     yield from _message_texts(arguments)
-    yield from (arguments[name] for name in _PROMPT_ARGUMENTS & arguments.keys())
+    prompts = _PROMPT_ARGUMENTS
+    if "model" in arguments or terminal_name(call.func) == "Agent":
+        prompts |= _PROMPT_ARGUMENTS_BESIDE_MODEL
+    yield from (arguments[name] for name in prompts & arguments.keys())
     field = _TEXT_FIELD_OF_CLASS.get(terminal_name(call.func) or "")
     if field is not None and field in arguments:
         yield arguments[field]
@@ -248,7 +260,7 @@ def _message_texts(fields: Mapping[str, ast.expr]) -> Iterator[ast.expr]:
 def _returns_escaped(function: ast.FunctionDef, imports: ImportIndex) -> bool:
     return not function.decorator_list and any(
         isinstance(node, ast.Return) and isinstance(node.value, ast.Call) and _escapes(node.value, imports)
-        for node in walk(function)
+        for node in own_scope(function)
     )
 
 
@@ -269,6 +281,8 @@ def _is_ascii_value(value: ast.expr) -> bool:
             return all(_is_ascii_value(part) for part in parts)
         case ast.Dict(keys=keys, values=values):
             return all(key is not None and _is_ascii_value(key) for key in keys) and all(map(_is_ascii_value, values))
+        case ast.UnaryOp(operand=operand):
+            return _is_ascii_value(operand)
         case ast.Call(func=ast.Attribute(attr="model_json_schema")):
             return True
         case _:
