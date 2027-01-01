@@ -484,3 +484,77 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
     },
   ],
 }));
+
+const IMPORT_TESTER = new RuleTester({
+  eslintCompat: true,
+  cwd: join(import.meta.dirname, "..", "fixtures", "fixed-lists"),
+  languageOptions: { parserOptions: { lang: "ts" } },
+});
+
+const named = (list: string, from = "./lists"): string =>
+  `import { ${list} as list } from "${from}"; export const names = (ids: readonly string[]) => ids.map((id) => list.find((city) => city.id === id)?.name);`;
+
+IMPORT_TESTER.run("no-quadratic-lookup-in-loop on imported lists", rule, typed({
+  valid: [
+    { name: "a short list of another module", code: named("CITIES") },
+    { name: "a short list behind type wrappers", code: named("WRAPPED") },
+    { name: "a list of exactly eight", code: named("EIGHT") },
+    { name: "a short list behind a re-export", code: named("TOWNS", "./index") },
+    {
+      name: "a short imported list as the outer iterable",
+      code: 'import { CITIES } from "./lists"; export const counts = (rows: readonly { city: string }[]) => CITIES.map((city) => rows.filter((row) => row.city === city.id).length);',
+    },
+  ],
+  invalid: [
+    { name: "a list of nine", code: named("NINE"), errors: [{ messageId: "quadraticFind" }] },
+    { name: "a short list that spreads another", code: named("SPREAD"), errors: [{ messageId: "quadraticFind" }] },
+    { name: "a list that its module fills", code: named("GROWN"), errors: [{ messageId: "quadraticFind" }] },
+    { name: "an empty list, which something else must fill", code: named("EMPTY"), errors: [{ messageId: "quadraticFind" }] },
+    { name: "a list read from data", code: named("LOADED"), errors: [{ messageId: "quadraticFind" }] },
+    { name: "a variable that its module replaces", code: named("reassigned"), errors: [{ messageId: "quadraticFind" }] },
+    {
+      name: "a short list that the importing module fills",
+      code: `${named("CITIES")} export const add = (id: string) => list.push({ id, name: id });`,
+      errors: [{ messageId: "quadraticFind" }],
+    },
+  ],
+}));
+
+const PLAN = 'type Plan = "free" | "pro" | "team";';
+const WIDE = `type Plan = ${Array.from({ length: 9 }, (_, index) => `"p${String(index)}"`).join(" | ")};`;
+const allowed = (type: string, method = "includes"): string =>
+  `export const shown = (rows: readonly { plan: Plan }[], allowed: ${type}) => rows.filter((row) => allowed.${method}(row.plan));`;
+
+TYPED_TESTER.run("no-quadratic-lookup-in-loop on lists of a few literals", rule, typed({
+  valid: [
+    { name: "a list of a union of three", code: `${PLAN} ${allowed("readonly Plan[]")}` },
+    { name: "a nullable list of a union of three", code: `${PLAN} ${allowed("Plan[] | undefined").replace("allowed.includes", "allowed?.includes")}` },
+    { name: "a list of a union of numbers", code: 'type Plan = 1 | 2 | 3; ' + allowed("readonly Plan[]", "indexOf") },
+    { name: "the predicate form", code: `${PLAN} export const known = (names: readonly string[], all: readonly Plan[]) => names.filter((name) => all.some((plan) => plan === name));` },
+  ],
+  invalid: [
+    { name: "a union of nine", code: `${WIDE} ${allowed("readonly Plan[]")}`, errors: [{ messageId: "quadraticIncludes" }] },
+    { name: "open texts", code: `type Plan = string; ${allowed("readonly Plan[]")}`, errors: [{ messageId: "quadraticIncludes" }] },
+    {
+      name: "a union with one open member",
+      code: "type Plan = `p${string}` | 1; " + allowed("readonly Plan[]"),
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "counting the repeats of a literal",
+      code: `${PLAN} export const counts = (plans: readonly Plan[], rows: readonly { plan: Plan }[]) => rows.map((row) => plans.filter((plan) => plan === row.plan).length);`,
+      errors: [{ messageId: "quadraticFilter" }],
+    },
+    {
+      name: "the last place of a literal",
+      code: `${PLAN} ${allowed("readonly Plan[]", "lastIndexOf")}`,
+      errors: [{ messageId: "quadraticIndexOf" }],
+    },
+    {
+      name: "a column of a long list",
+      code: `${PLAN} export function unused(all: readonly Plan[], rows: readonly { plan: Plan }[]) { const used = rows.map((row) => row.plan); return all.filter((plan) => !used.includes(plan)); }`,
+      output: `${PLAN} export function unused(all: readonly Plan[], rows: readonly { plan: Plan }[]) { const used = rows.map((row) => row.plan); const usedSet = new Set(used); return all.filter((plan) => !usedSet.has(plan)); }`,
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+  ],
+}));
