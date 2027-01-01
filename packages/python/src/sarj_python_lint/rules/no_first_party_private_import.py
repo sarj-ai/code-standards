@@ -93,7 +93,7 @@ class NoFirstPartyPrivateImport(Rule):
                 *_private_imports(tree, node_index=context.node_index),
                 *_dynamic_private_imports(tree, node_index=context.node_index),
             )
-            if _is_ours(hit.module, path, own_top, facts) and not _is_our_own_internals(hit, path, facts)
+            if _crosses_package_boundary(hit, path, own_top, facts)
         ]
         diags.sort(key=lambda d: (d.line, d.col))
         return diags
@@ -115,6 +115,14 @@ class _ImportModuleBindings:
     functions: frozenset[str]
 
 
+def _crosses_package_boundary(hit: _PrivateImport, path: Path, own_top: str | None, facts: FirstPartyFacts) -> bool:
+    if hit.module.partition(".")[0] == own_top:
+        return False
+    if is_first_party_module(hit.module, path, facts=facts):
+        return not _is_our_own_internals(hit, path, facts)
+    return facts.crosses_namespace_distribution(hit.module, path)
+
+
 def _is_our_own_internals(hit: _PrivateImport, path: Path, facts: FirstPartyFacts) -> bool:
     if not hit.is_segment:
         return False
@@ -130,13 +138,6 @@ def _message(module: str, name: str) -> str:
         f"public behavior, and an internal should be promoted only when it deserves direct reuse. "
         f"(Private imports from third-party packages are never flagged.)"
     )
-
-
-def _is_ours(module: str, path: Path, own_top: str | None, facts: FirstPartyFacts) -> bool:
-    top = module.partition(".")[0]
-    if own_top is not None and top == own_top:
-        return False
-    return is_first_party_module(module, path, facts=facts)
 
 
 def _private_imports(tree: ast.Module, *, node_index: NodeIndex | None) -> list[_PrivateImport]:

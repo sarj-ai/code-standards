@@ -1,8 +1,15 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from itertools import islice
 import sys
+import tomllib
 from typing import TYPE_CHECKING, final
+
+from packaging.utils import canonicalize_name
+
+from sarj_python_lint.json_boundary import is_object_mapping
 
 
 if TYPE_CHECKING:
@@ -41,12 +48,20 @@ _MAX_DIRS_SCANNED = 3000
 _MAX_ANCESTORS = 24
 
 
+@dataclass(frozen=True, slots=True)
+class _NamespacePortion:
+    distribution: str
+    package: Path
+
+
 @final
 class FirstPartyFacts:
     def __init__(self) -> None:
         self._project_roots: dict[Path, Path | None] = {}
         self._roots: dict[Path, frozenset[str]] = {}
         self._packages: dict[Path, tuple[tuple[str, Path], ...]] = {}
+        self._namespace_declarations: dict[Path, _NamespacePortion | None] = {}
+        self._namespace_siblings: dict[Path, tuple[_NamespacePortion, ...]] = {}
 
     def project_root(self, path: Path) -> Path | None:
         if path in self._project_roots:
@@ -83,6 +98,99 @@ class FirstPartyFacts:
         packages = _scan_first_party_packages(root)
         self._packages[root] = packages
         return packages
+
+    def crosses_namespace_distribution(self, module: str, path: Path) -> bool:
+        top, _, rest = module.partition(".")
+        segments = rest.split(".")
+        if top in sys.stdlib_module_names or not all(segment.isidentifier() for segment in segments):
+            return False
+        owner = distribution_root(path, facts=self)
+        if owner is None or owner == self.project_root(path):
+            return False
+        ours = self._namespace_portion(owner)
+        if ours is None or ours.package.name != top:
+            return False
+        providers = [
+            portion
+            for portion in self._sibling_namespace_portions(owner.parent)
+            if portion.package.name == top and _has_namespace_module(portion.package, segments)
+        ]
+        return len(providers) == 1 and providers[0].distribution != ours.distribution
+
+    def _namespace_portion(self, owner: Path) -> _NamespacePortion | None:
+        if owner not in self._namespace_declarations:
+            self._namespace_declarations[owner] = _declared_namespace_portion(owner)
+        return self._namespace_declarations[owner]
+
+    def _sibling_namespace_portions(self, parent: Path) -> tuple[_NamespacePortion, ...]:
+        if (cached := self._namespace_siblings.get(parent)) is not None:
+            return cached
+        try:
+            siblings = tuple(islice(parent.iterdir(), _MAX_DIRS_SCANNED + 1))
+        except OSError:
+            siblings = ()
+        if len(siblings) > _MAX_DIRS_SCANNED:
+            siblings = ()
+        portions: list[_NamespacePortion] = []
+        for sibling in siblings:
+            if (
+                sibling.name.startswith(".")
+                or sibling.name in _SKIP_DIR_NAMES
+                or sibling.is_symlink()
+                or (sibling / _GIT_MARKER).exists()
+            ):
+                continue
+            if (portion := self._namespace_portion(sibling)) is not None:
+                portions.append(portion)
+        result = tuple(portions)
+        self._namespace_siblings[parent] = result
+        return result
+
+
+def _declared_namespace_portion(owner: Path) -> _NamespacePortion | None:
+    try:
+        document: object = tomllib.loads((owner / _PROJECT_MARKER).read_text(encoding="utf-8"))
+    except OSError, UnicodeError, tomllib.TOMLDecodeError:
+        document = None
+    if _manifest_value(document, "build-system", "build-backend") != "uv_build":
+        return None
+    name = _manifest_value(document, "project", "name")
+    backend = _manifest_value(document, "tool", "uv", "build-backend")
+    if not isinstance(name, str) or not name or _manifest_value(backend, "namespace") is not True:
+        return None
+    module = _manifest_value(backend, "module-name")
+    module_root = _manifest_value(backend, "module-root", default="src")
+    if not isinstance(module, str) or not module.isidentifier() or not isinstance(module_root, str):
+        return None
+    package = _resolved(owner / module_root / module)
+    if (
+        package is None
+        or package.name != module
+        or not package.is_relative_to(owner)
+        or not package.is_dir()
+        or (package / "__init__.py").exists()
+    ):
+        return None
+    return _NamespacePortion(canonicalize_name(name), package)
+
+
+def _manifest_value(table: object, *keys: str, default: object = None) -> object:
+    for key in keys:
+        if not is_object_mapping(table):
+            return default
+        table = table.get(key, default)
+    return table
+
+
+def _has_namespace_module(portion: Path, segments: Sequence[str]) -> bool:
+    target = portion.joinpath(*segments)
+    try:
+        return any(
+            source.is_file() and source.resolve().is_relative_to(portion)
+            for source in (target.with_suffix(".py"), target / "__init__.py")
+        )
+    except OSError:
+        return False
 
 
 def _fresh_facts(facts: FirstPartyFacts | None) -> FirstPartyFacts:
