@@ -22330,7 +22330,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"components\": {\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    },\n    \"iconModules\": {\n      \"description\": \"Module names whose imported components count as icons.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-camelcase-properties": {
-      "sourceSha256": "e465cb585ffd6d84501cfbd9779028d176c48e8acc33e2c2fcc2a6fe1990aa84",
+      "sourceSha256": "282adfcb306b31c6d73f3bd440d6621811101f4a320ee8b6ff400fa3f11743d4",
       "examples": [
         {
           "expectedCount": 0,
@@ -22378,6 +22378,21 @@
           "title": "Use application casing on an application return type"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/save-user.ts",
+              "source": "import type { UserRow } from \"./user-row.js\";\nfunction save(row: UserRow) {\n  return row;\n}\nsave({ user_id: \"a\" });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-user.ts",
+          "id": "typed-argument",
+          "outcome": "accept",
+          "scenarioId": "typed-argument",
+          "title": "Leave the names of an argument to the parameter type"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -22391,6 +22406,21 @@
           "outcome": "reject",
           "scenarioId": "wire-type",
           "title": "Leave the name unquoted in the type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/save-user.ts",
+              "source": "import { postJson } from \"./http.js\";\nimport type { UserRow } from \"./user-row.js\";\nexport const saved = postJson<UserRow>(\"/users\", { user_id: \"a\" });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-user.ts",
+          "id": "untyped-argument",
+          "outcome": "reject",
+          "scenarioId": "typed-argument",
+          "title": "Pass an untyped object, where the type argument describes the response"
         }
       ],
       "optionsSchemaSource": null

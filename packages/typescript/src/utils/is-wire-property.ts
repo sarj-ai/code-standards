@@ -1,11 +1,13 @@
 /** @fileoverview Recognize property contracts visible in the file without a TypeScript program. */
 
 import type { ESTree, Node, SourceCode, TsVariable } from "../types.js";
-import { isErasedExpression, parentOf } from "./ast.js";
+import { isErasedExpression, isFunction, parentOf } from "./ast.js";
 import { importSpecifierName } from "./import-specifier-name.js";
 import { nativeFetchReference } from "./native-fetch-reference.js";
 import { isGeneratedFile } from "./paths.js";
-import { enclosingFunction, stableConstInitializer } from "./stable-value-binding.js";
+import { reactHook } from "./react-prop-bindings.js";
+import { hookTupleElement } from "./react-transition.js";
+import { enclosingFunction, localValue, stableConstInitializer } from "./stable-value-binding.js";
 import { findVariable, getPropertyName } from "./static-string.js";
 import { typeBinding } from "./type-binding.js";
 
@@ -34,18 +36,8 @@ function contractObject(source: SourceCode, object: ESTree.ObjectExpression): bo
     if (namesKeys(source, annotation(owner))) return true;
     value = owner;
   }
+  if (namesKeys(source, writtenType(source, owner, value))) return true;
   switch (owner?.type) {
-    case "VariableDeclarator":
-      return namesKeys(source, annotation(owner.id));
-    case "AccessorProperty":
-    case "PropertyDefinition":
-      return namesKeys(source, annotation(owner));
-    case "AssignmentPattern":
-      return namesKeys(source, annotation(owner.left));
-    case "ArrowFunctionExpression":
-    case "ReturnStatement":
-    case "YieldExpression":
-      return namesKeys(source, resultType(owner));
     case "NewExpression":
       return owner.arguments[0] === value && unshadowed(source, owner.callee, "URLSearchParams");
     case "JSXExpressionContainer":
@@ -57,6 +49,68 @@ function contractObject(source: SourceCode, object: ESTree.ObjectExpression): bo
   }
 }
 
+/** The type that this file writes for the position of `value` in `owner`. */
+function writtenType(source: SourceCode, owner: Node | null, value: Node): Node | null | undefined {
+  switch (owner?.type) {
+    case "VariableDeclarator":
+      return annotation(owner.id);
+    case "AccessorProperty":
+    case "PropertyDefinition":
+      return annotation(owner);
+    case "AssignmentPattern":
+      return annotation(owner.left);
+    case "AssignmentExpression":
+      return declaredType(source, owner.left);
+    case "ArrowFunctionExpression":
+    case "ReturnStatement":
+    case "YieldExpression":
+      return resultType(source, owner);
+    case "CallExpression":
+      return argumentType(source, owner, value);
+    default:
+      return undefined;
+  }
+}
+
+function argumentType(source: SourceCode, call: ESTree.CallExpression, value: Node): Node | null | undefined {
+  const index = call.arguments.findIndex((argument) => argument === value);
+  if (call.arguments.slice(0, index + 1).some((argument) => argument.type === "SpreadElement")) return undefined;
+  const { callee } = call;
+  if (callee.type === "MemberExpression" && ["push", "unshift"].includes(getPropertyName(callee) ?? "")) {
+    return arrayType(declaredType(source, callee.object));
+  }
+  const fn = callee.type === "Identifier" ? localValue(source, callee) : null;
+  if (fn === null || !isFunction(fn)) return stateType(source, call);
+  // `save<T extends Row>(row: T)` also accepts names that `Row` doesn't have.
+  if (fn.typeParameters) return undefined;
+  const params = fn.params.filter((param) => param.type !== "Identifier" || param.name !== "this");
+  const last = params.at(-1);
+  const param = params[index] ?? (last?.type === "RestElement" ? last : undefined);
+  return param && annotation(param.type === "AssignmentPattern" ? param.left : param);
+}
+
+/** The `Row` of `useState<Row>(...)`, which also types the calls of its setter. */
+function stateType(source: SourceCode, call: ESTree.CallExpression): Node | undefined {
+  if (reactHook(source, call.callee, "useState")) return call.typeArguments?.params[0];
+  const setter = call.callee.type === "Identifier" ? findVariable(source.getScope(call), call.callee.name) : null;
+  if (setter === null || !hookTupleElement(source, setter, "useState", 1)) return undefined;
+  const declarator = setter.defs[0]?.node;
+  const hook = declarator?.type === "VariableDeclarator" ? declarator.init : null;
+  return hook?.type === "CallExpression" ? hook.typeArguments?.params[0] : undefined;
+}
+
+/** The annotation at the declaration of a variable or parameter. */
+function declaredType(source: SourceCode, node: Node): Node | null | undefined {
+  const name = node.type === "Identifier" ? findVariable(source.getScope(node), node.name)?.defs[0]?.name : undefined;
+  return name && annotation(name);
+}
+
+function arrayType(type: Node | null | undefined): Node | undefined {
+  if (type?.type === "TSTypeAnnotation") return arrayType(type.typeAnnotation);
+  return type?.type === "TSArrayType" || type?.type === "TSTypeReference" && type.typeName.type === "Identifier" &&
+    type.typeName.name === "Array" ? type : undefined;
+}
+
 /** Whether a literal in this position of `parent` becomes part of the value of `parent`. */
 function passesValue(parent: Node, node: Node): boolean {
   if (parent.type === "ConditionalExpression") return parent.test !== node;
@@ -64,9 +118,11 @@ function passesValue(parent: Node, node: Node): boolean {
     parent.type === "Property" || parent.type === "SpreadElement" || isErasedExpression(parent);
 }
 
-function resultType(exit: ESTree.ArrowFunctionExpression | ESTree.ReturnStatement | ESTree.YieldExpression): Node | null | undefined {
+function resultType(source: SourceCode, exit: ESTree.ArrowFunctionExpression | ESTree.ReturnStatement | ESTree.YieldExpression): Node | null | undefined {
   const fn = exit.type === "ArrowFunctionExpression" ? exit : enclosingFunction(exit);
-  const type = fn?.returnType?.typeAnnotation;
+  const caller = fn && parentOf(fn);
+  // `setRow((row) => ({ ...row }))` returns the state.
+  const type = fn?.returnType?.typeAnnotation ?? (caller?.type === "CallExpression" ? stateType(source, caller) : undefined);
   // `Generator<Yielded, Returned>`; the other iterator types say nothing about the returned value.
   return fn?.generator && exit.type === "ReturnStatement" && type?.type === "TSTypeReference" && type.typeArguments
     ? type.typeArguments.params[1] : type;
@@ -92,7 +148,8 @@ function namesKeys(source: SourceCode, type: Node | null | undefined, depth = MA
     case "TSArrayType":
       return namesKeys(source, type.elementType, depth - 1);
     case "TSUnionType":
-      return type.types.some((member) => namesKeys(source, member, depth - 1));
+      return type.types.every((member) => member.type === "TSNullKeyword" || member.type === "TSUndefinedKeyword" ||
+        namesKeys(source, member, depth - 1));
     case "TSTypeReference":
       return referenceNamesKeys(source, type, depth);
     default:
