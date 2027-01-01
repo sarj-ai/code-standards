@@ -1183,6 +1183,9 @@
     "@sarj/no-redundant-route-runtime": {
       "level": "warn"
     },
+    "@sarj/no-single-value-search-params": {
+      "level": "warn"
+    },
     "@sarj/no-error-boundary-reset": {
       "level": "warn"
     },
