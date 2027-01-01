@@ -11,6 +11,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import (
     assigned_names,
     assigned_values,
@@ -131,7 +132,7 @@ def _starts_uvicorn(call: ast.Call, context: PythonFileContext, shadowed: frozen
     name = call.func.id
     match enclosing_scope(context.parents, call, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
         case ast.FunctionDef(args=arguments, body=body) | ast.AsyncFunctionDef(args=arguments, body=body):
-            stored = assigned_names(node for statement in body for node in ast.walk(statement))
+            stored = assigned_names(node for statement in body for node in walk_ast(statement))
             return name not in set(stored) and any(
                 parameter.arg == name and default is not None and _names_one_of(default, _RUN, context, shadowed)
                 for parameter, default in parameters_with_defaults(arguments)
