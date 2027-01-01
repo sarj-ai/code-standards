@@ -1080,6 +1080,9 @@
     "@sarj/no-unguarded-async-transition": {
       "level": "error"
     },
+    "@sarj/no-unguarded-browser-storage": {
+      "level": "warn"
+    },
     "@sarj/no-hono-header-before-next": {
       "level": "warn"
     },
