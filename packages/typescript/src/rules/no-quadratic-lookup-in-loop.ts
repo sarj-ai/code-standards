@@ -238,24 +238,53 @@ function isRepeated(node: Node, declaration: Node, sourceCode: Readonly<SourceCo
     iteration = enclosingIteration(iteration.node, sourceCode)
   ) {
     const fewPasses = iteration.iterable === null
-      ? hasSmallBound(iteration.node)
+      ? hasSmallBound(iteration.node, sourceCode)
       : staticNodeArrayLength(iteration.iterable, sourceCode, depth + 1) !== null;
     if (!fewPasses && !(iteration.isLoopStatement && isUnconditionalLoopExitAfter(node, iteration.node, sourceCode))) return true;
   }
   return false;
 }
 
-/** A `for` or `while` loop that counts up to a small literal, such as `i < 3`. */
-function hasSmallBound(loop: Node): boolean {
+/** A `for` or `while` loop that counts up to a small positive integer literal or stable constant, such as `i < 3` or `i < TICKS`. */
+function hasSmallBound(loop: Node, sourceCode: Readonly<SourceCode>): boolean {
   if (loop.type !== "ForStatement" && loop.type !== "WhileStatement" && loop.type !== "DoWhileStatement") return false;
   const { test } = loop;
-  return (
-    test?.type === "BinaryExpression" &&
-    (test.operator === "<" || test.operator === "<=") &&
-    test.right.type === "Literal" &&
-    typeof test.right.value === "number" &&
-    test.right.value <= SMALL_LITERAL_LIMIT
-  );
+  if (test?.type !== "BinaryExpression" || (test.operator !== "<" && test.operator !== "<=")) return false;
+  const bound = staticNumericBound(test.right, sourceCode, 0);
+  if (bound === null || bound <= 0 || !Number.isInteger(bound) || bound > SMALL_LITERAL_LIMIT) return false;
+  if (loop.type === "ForStatement" && test.left.type === "Identifier") {
+    return isNonNegativeForInit(loop.init, test.left.name, sourceCode) && isPositiveIntegerStep(loop.update, test.left.name, sourceCode);
+  }
+  return true;
+}
+
+function isNonNegativeForInit(init: ESTree.ForStatement["init"], name: string, sourceCode: Readonly<SourceCode>): boolean {
+  if (init?.type !== "VariableDeclaration") return false;
+  const declarator = init.declarations.find((decl) => decl.id.type === "Identifier" && decl.id.name === name);
+  if (declarator?.init == null) return false;
+  const start = staticNumericBound(declarator.init, sourceCode, 0);
+  return start !== null && start >= 0 && Number.isInteger(start);
+}
+
+function isPositiveIntegerStep(update: ESTree.ForStatement["update"], name: string, sourceCode: Readonly<SourceCode>): boolean {
+  if (update === null) return false;
+  if (update.type === "UpdateExpression") {
+    return update.operator === "++" && update.argument.type === "Identifier" && update.argument.name === name;
+  }
+  if (update.type === "AssignmentExpression" && update.operator === "+=" && update.left.type === "Identifier" && update.left.name === name) {
+    const step = staticNumericBound(update.right, sourceCode, 0);
+    return step !== null && step >= 1 && Number.isInteger(step);
+  }
+  return false;
+}
+
+function staticNumericBound(node: Node, sourceCode: Readonly<SourceCode>, depth: number): number | null {
+  if (depth > 3) return null;
+  const value = unwrapChain(node);
+  if (value.type === "Literal" && typeof value.value === "number") return value.value;
+  if (value.type !== "Identifier") return null;
+  const local = stableConstInitializer(sourceCode, value);
+  return local === null ? null : staticNumericBound(local.value, sourceCode, depth + 1);
 }
 
 function staticCollectionConstructorLength(
@@ -1036,7 +1065,7 @@ export default defineRule({
       const outerIterable = iteration.iterable !== null ? unwrapNonExpandingIterable(iteration.iterable) : null;
       if (
         isSmallStaticArray(lookup.receiver, sourceCode) ||
-        (outerIterable === null ? hasSmallBound(iteration.node) : isSmallStaticArray(outerIterable, sourceCode))
+        (outerIterable === null ? hasSmallBound(iteration.node, sourceCode) : isSmallStaticArray(outerIterable, sourceCode))
       ) {
         return;
       }

@@ -111,10 +111,12 @@ function isSortResult(node: Node): boolean {
   return name === "sort" || name === "toSorted";
 }
 
-/** `LABELS[key]` can be missing although its type says otherwise, so `??` is the fix. */
+/** `LABELS[key]` or `items[0]` can be missing although its type says otherwise, so `??` is the fix; static quoted properties like `row["role_id"]` behave like dot access. */
 function isLookup(node: Node): boolean {
   const value = unwrapExpression(node);
-  return value.type === "LogicalExpression" ? isLookup(value.right) : value.type === "MemberExpression" && value.computed;
+  return value.type === "LogicalExpression"
+    ? isLookup(value.right)
+    : value.type === "MemberExpression" && value.computed && staticString(value.property) === null;
 }
 
 /** The type whose only falsy value is this literal. */
