@@ -164,6 +164,7 @@ import noRedundantMockClearHook from "./rules/no-redundant-mock-clear-hook.js";
 import noRedundantOptionalArrayDefault from "./rules/no-redundant-optional-array-default.js";
 import noRedundantOrConflictingTailwind from "./rules/no-redundant-or-conflicting-tailwind.js";
 import noRedundantRouteRuntime from "./rules/no-redundant-route-runtime.js";
+import noRedundantStubEnv from "./rules/no-redundant-stub-env.js";
 import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
 import noRenamedZodBrand from "./rules/no-renamed-zod-brand.js";
 import noRepeatedSearch from "./rules/no-repeated-search.js";
@@ -186,6 +187,7 @@ import noServerDataInHandler from "./rules/no-server-data-in-handler.js";
 import noServerEnvInClientComponent from "./rules/no-server-env-in-client-component.js";
 import noServerFileUploads from "./rules/no-server-file-uploads.js";
 import noServerLocalTime from "./rules/no-server-local-time.js";
+import noServerOnlyMock from "./rules/no-server-only-mock.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
@@ -528,6 +530,7 @@ const RULES = {
   "no-redundant-optional-array-default": noRedundantOptionalArrayDefault,
   "no-redundant-or-conflicting-tailwind": noRedundantOrConflictingTailwind,
   "no-redundant-route-runtime": noRedundantRouteRuntime,
+  "no-redundant-stub-env": noRedundantStubEnv,
   "no-renamed-default-import": noRenamedDefaultImport,
   "no-renamed-zod-brand": noRenamedZodBrand,
   "no-repeated-search": noRepeatedSearch,
@@ -550,6 +553,7 @@ const RULES = {
   "no-server-env-in-client-component": noServerEnvInClientComponent,
   "no-server-file-uploads": noServerFileUploads,
   "no-server-local-time": noServerLocalTime,
+  "no-server-only-mock": noServerOnlyMock,
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,

@@ -336,6 +336,8 @@ const RULES = {
   "@sarj/no-cross-request-promise": "warn",
   "@sarj/no-split-sql-writes": "warn",
   "@sarj/no-spy-outliving-test": "warn",
+  "@sarj/no-server-only-mock": "warn",
+  "@sarj/no-redundant-stub-env": "warn",
   "@sarj/no-test-method-grafting": "error",
   "@sarj/no-trivial-reexport-module": "error",
   "@sarj/no-type-stated-twice": "warn",

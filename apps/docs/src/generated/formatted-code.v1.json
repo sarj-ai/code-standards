@@ -14002,6 +14002,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-redundant-stub-env": {
+      "sourceSha256": "4425388bd323b16826315152f935d573765d9193ea8d7540c4c7f698ef1c3af1",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "client.test.ts",
+              "source": "import { expect, it, vi } from \"vitest\";\n\nvi.hoisted(() => {\n  vi.stubEnv(\"API_URL\", \"https://eu.example.test\");\n});\n\nimport { userUrl } from \"./client\";\n\nit(\"uses the configured host\", () => {\n  expect(userUrl(\"ada\")).toBe(\"https://eu.example.test/users/ada\");\n});\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true }\n"
+            },
+            {
+              "path": "vitest.config.ts",
+              "source": "import { defineConfig } from \"vitest/config\";\n\nexport default defineConfig({\n  test: {\n    env: { API_URL: \"https://api.example.test\" },\n  },\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "client.test.ts",
+          "id": "accepts-used-value",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The test checks the stubbed value"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "name.test.ts",
+              "source": "import { expect, it, vi } from \"vitest\";\n\nvi.hoisted(() => {\n  vi.stubEnv(\"API_URL\", \"https://names.test\");\n});\n\nimport { displayName } from \"./name\";\n\nit(\"joins the names\", () => {\n  expect(displayName({ first: \"Ada\", last: \"Lovelace\" })).toBe(\"Ada Lovelace\");\n});\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true }\n"
+            },
+            {
+              "path": "vitest.config.ts",
+              "source": "import { defineConfig } from \"vitest/config\";\n\nexport default defineConfig({\n  test: {\n    env: { API_URL: \"https://api.example.test\" },\n  },\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "name.test.ts",
+          "id": "rejects-unused-value",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The config sets the variable and the test never uses the value"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-renamed-default-import": {
       "sourceSha256": "c159b1ee50a1fb5c27947d105c8d7a4c24bb5eef1639faa7f6291ce9fc34dd65",
       "examples": [
@@ -15266,6 +15318,46 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The copy is named with the server's time"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-server-only-mock": {
+      "sourceSha256": "8d6ce0177efaf8e23f2ce38ecb1d2b60a3586a1f796d626a7d55930d8fc40316",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "user.test.ts",
+              "source": "import { expect, it } from \"vitest\";\n\nimport { displayName } from \"./user\";\n\nit(\"joins the names\", () => {\n  expect(displayName({ first: \"Ada\", last: \"Lovelace\" })).toBe(\"Ada Lovelace\");\n});\n"
+            },
+            {
+              "path": "vitest.config.ts",
+              "source": "import { fileURLToPath } from \"node:url\";\nimport { defineConfig } from \"vitest/config\";\n\nexport default defineConfig({\n  resolve: {\n    alias: {\n      \"server-only\": fileURLToPath(\n        new URL(\"empty.js\", import.meta.resolve(\"server-only\")),\n      ),\n    },\n  },\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "user.test.ts",
+          "id": "accepts-no-mock",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The Vitest config maps the package, so the test needs no mock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "user.test.ts",
+              "source": "import { expect, it, vi } from \"vitest\";\n\nimport { displayName } from \"./user\";\n\nvi.mock(\"server-only\", () => ({}));\n\nit(\"joins the names\", () => {\n  expect(displayName({ first: \"Ada\", last: \"Lovelace\" })).toBe(\"Ada Lovelace\");\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "user.test.ts",
+          "id": "rejects-mock-in-test",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The test file repeats the mock"
         }
       ],
       "optionsSchemaSource": null

@@ -6341,6 +6341,14 @@
       "outcome": "Introduce at WARNING with an autofix. It removed 1,229 of the 1,230 exports, one line each, and a second run changed nothing. The last one has a comment."
     },
     {
+      "task": "rule-audit/typescript/no-redundant-stub-env",
+      "family": "typescript",
+      "ruleId": "no-redundant-stub-env",
+      "state": "pending",
+      "evidence": "Run over the 1,298 test files of one consumer web app whose Vitest config had just gained `test.env` values for two settings: 820 findings, 806 of them for those two and 14 for a key that the config already set. After most of those were deleted, 56 remain: 42 for the two settings and the same 14. Stubs left alone use the name or value elsewhere in the file, have a port or a richer value, stand inside a test or nested hook, or build the value at run time; those near misses are tests.",
+      "outcome": "Introduce at WARNING without a fixer, because a value that only an imported helper or snapshot compares against is not visible in the file. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-renamed-default-import",
       "family": "typescript",
       "ruleId": "no-renamed-default-import",
@@ -6514,6 +6522,14 @@
       "state": "pending",
       "evidence": "A scan of four consumer repositories covered every TypeScript and JavaScript file that formats with a locale or reads a local date part. 36 of them run only on a server, and 76 of their lines hold such a call. The rule reported 12 places, all read and all correct: a copied record named with the server's time, a payslip month, the year that selects a leave balance, and the year that decides whether a spoken date needs one. The unreported lines were read too: they format numbers, name a zone, or move a date by whole days. Two files hold known misses: one counts business days from stored timestamps with setHours and getDay, and one reads the year from a current moment passed in on a context object.",
       "outcome": "Publish as a warning without autofix, because only the author knows the reader's zone. Keep to modules that run on a server for certain, and report clock parts only for the current moment. Shared helpers, pages, client components and stored dates stay outside the matcher."
+    },
+    {
+      "task": "rule-audit/typescript/no-server-only-mock",
+      "family": "typescript",
+      "ruleId": "no-server-only-mock",
+      "state": "pending",
+      "evidence": "519 findings in the 1,298 test files of one consumer web app, all the identical line `vi.mock(\"server-only\", () => ({}))`. After its Vitest config mapped the package to `empty.js`, 494 of them were deleted and 25 remain. The published `server-only` 0.0.1 throws only from its default entry and ships the `empty.js`. Setup files, `client-only`, sub-paths, jest, a local `vi`, and factories that throw, record or come from a variable stay silent, and those near misses are tests.",
+      "outcome": "Introduce at WARNING without a fixer, because deleting the mock is only safe once the Vitest config has the alias. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/typescript/no-shared-mutable-zod-default",
