@@ -1176,6 +1176,7 @@ const RULES = {
   "@sarj/prefer-total-union-record": "error",
   "@sarj/prefer-typed-cli": "error",
   "@sarj/prefer-typed-reflection": "error",
+  "@sarj/prefer-abort-signal-any": "warn",
   "@sarj/prefer-union-from-list": "warn",
   "@sarj/prefer-whole-object-assertion": "warn",
   "@sarj/prefer-zod-discriminated-union": "error",
