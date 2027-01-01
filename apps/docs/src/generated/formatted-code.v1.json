@@ -19597,7 +19597,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-zod-presence-refinement": {
-      "sourceSha256": "9241ccc2cde63f647af0545055be4813bc88c7ca562e3f071c8ba29f150167ea",
+      "sourceSha256": "1d39ddf84d3d2bbf840cb464a805b4b743bf0093d7db4a4bab429bfd1bee20de",
       "examples": [
         {
           "expectedCount": 1,
@@ -19633,7 +19633,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-zod-state-dependent-nullable": {
-      "sourceSha256": "fec950940caad70fb30049729fc098459fb70259be8ccb0322c8dea177df00b5",
+      "sourceSha256": "e84ebf1e3f6eefbca37db3dabdde3a88cd6d30c20d44268c54cba08c8d00aa3b",
       "examples": [
         {
           "expectedCount": 0,

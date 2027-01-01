@@ -22,6 +22,13 @@ ruleTester().run("no-zod-presence-refinement", rule, {
     "import { z } from 'zod';\nexport const Tool = z.discriminatedUnion('slug', [z.object({ slug: z.literal('keypad'), size: z.number().optional(), least: z.number().optional() }).refine((pad) => pad.size === undefined || pad.least === undefined), z.object({ slug: z.literal('other') })]);\n",
     "import { z } from 'zod';\nexport const Keypad = z.object({ slug: z.literal('keypad'), size: z.number().optional(), least: z.number().optional() }).refine((pad) => pad.size === undefined || pad.least === undefined).refine((pad) => pad.slug.length > 0);\nexport const Tool = z.discriminatedUnion('slug', [Keypad, z.object({ slug: z.literal('other') })]);\n",
     "import { z } from 'zod/v4';\nconst Route = z.object({ slug: z.literal('route'), groupId: z.number().nullable(), userName: z.string().nullable() }).superRefine((route, ctx) => {\n  if (route.groupId !== null && route.userName !== null) ctx.addIssue({ code: 'custom', message: 'Pick one', path: ['userName'] });\n});\nexport const Input = z.discriminatedUnion('slug', [Route, z.object({ slug: z.literal('other') })]);\n",
+    "import { z } from 'zod';\nexport const EarlyReturnSchema = z.object({ a: z.string().optional(), b: z.string().optional(), skip: z.boolean() }).superRefine((v, ctx) => {\n  if (v.skip) return;\n  if (v.a !== undefined && v.b !== undefined) ctx.addIssue({ code: 'custom', message: 'Pick one' });\n});\n",
+    "import { z } from 'zod';\nexport const MutatedArraySchema = z.object({ a: z.number().optional(), b: z.number().optional(), extra: z.number() }).superRefine((v, ctx) => {\n  const fields = [v.a, v.b];\n  if (v.extra > 0) fields.push(v.extra);\n  if (fields.some((x) => x !== undefined) && fields.some((x) => x === undefined)) ctx.addIssue({ code: 'custom', message: 'Together' });\n});\n",
+    "import { z } from 'zod';\nexport const AliasedEqualitySchema = z.object({ a: z.string().optional(), b: z.string().optional() }).refine((v) => {\n  const left = v.a;\n  const right = v.b;\n  return left === right;\n});\n",
+    "import { z } from 'zod';\nexport const NullableArraySchema = z.object({ a: z.string().nullable().array(), b: z.string().nullable().array() }).refine((v) => !(v.a && v.b));\n",
+    "import { z } from 'zod';\nexport const RequiredSchema = z.object({ a: z.string().optional(), b: z.string().optional() }).required().refine((v) => (v.a === undefined) === (v.b === undefined));\n",
+    "import { z } from 'zod';\nconst op = 'array' as const;\nexport const ComputedWrapSchema = z.object({ a: z.string().nullable()[op](), b: z.string().nullable()[op]() }).refine((v) => !(v.a && v.b));\n",
+    "import { z } from 'zod';\nexport const MaskedRequiredSchema = z.object({ a: z.string().optional(), b: z.string().optional() }).required({ a: true }).refine((v) => (v.a === undefined) === (v.b === undefined));\n",
   ],
   invalid: [
     {
@@ -66,6 +73,30 @@ ruleTester().run("no-zod-presence-refinement", rule, {
     },
     {
       code: "import { z } from 'zod';\nexport const Tool = z.discriminatedUnion('slug', [z.object({ slug: z.literal('nested'), pad: z.object({ slug: z.literal('keypad'), size: z.number().optional(), least: z.number().optional() }).refine((pad) => pad.size === undefined || pad.least === undefined) }), z.object({ slug: z.literal('other') })]);\n",
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod';\nconst Base = z.strictObject({ id: z.string() });\nexport const TimedSampleSchema = Base.extend({ latencyMs: z.number().optional(), processingSec: z.number().optional(), attempts: z.number().optional() }).superRefine((sample, ctx) => {\n  const fields = [sample.latencyMs, sample.processingSec, sample.attempts];\n  if (fields.some((v) => v !== undefined) && fields.some((v) => v === undefined)) {\n    ctx.addIssue({ code: 'custom', message: 'Timing fields must appear together' });\n  }\n});\n",
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod';\nexport const InlineArraySchema = z.object({ a: z.number().nullable(), b: z.number().nullable(), c: z.number().nullable() }).refine((v) => [v.a, v.b, v.c].every((x) => x !== null) || [v.a, v.b, v.c].every((x) => x === null));\n",
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod';\nexport const PatchSchema = z.object({ callerNumber: z.string().nullable(), trunkId: z.string().nullable(), label: z.string() }).partial().strict().refine((body) => (body.callerNumber === undefined) === (body.trunkId === undefined));\n",
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod';\nexport const NullableDefaultSchema = z.object({ a: z.string().nullable().default(null), b: z.string().nullable().default(null) }).refine((v) => (v.a === null) === (v.b === null));\n",
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod';\nexport const LocalAliasSchema = z.object({ a: z.string().optional(), b: z.string().optional() }).refine((v) => {\n  const hasA = v.a !== undefined;\n  const hasB = v.b !== undefined;\n  return !(hasA && hasB);\n});\n",
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod';\nexport const PartialMaskSchema = z.object({ a: z.string(), b: z.string(), id: z.string() }).partial({ a: true, b: true }).refine((v) => (v.a === undefined) === (v.b === undefined));\n",
       errors: [error],
     },
   ],
