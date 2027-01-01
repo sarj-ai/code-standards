@@ -1059,7 +1059,10 @@
     "@sarj/no-spy-outliving-test": {
       "level": "warn"
     },
-    "@sarj/no-marker-module-mock": {
+    "@sarj/no-server-only-mock": {
+      "level": "warn"
+    },
+    "@sarj/no-redundant-stub-env": {
       "level": "warn"
     },
     "@sarj/no-form-get-values-in-render": {

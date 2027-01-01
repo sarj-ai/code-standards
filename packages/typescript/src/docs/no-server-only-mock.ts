@@ -1,20 +1,21 @@
-/** @fileoverview no-marker-module-mock — the documentation and executable examples of `@sarj/no-marker-module-mock`. */
+/** @fileoverview no-server-only-mock — the documentation and executable examples of `@sarj/no-server-only-mock`. */
 
 import type { RuleDocumentation } from "../documentation.js";
 
-export const NO_MARKER_MODULE_MOCK_DOCUMENTATION = {
+export const NO_SERVER_ONLY_MOCK_DOCUMENTATION = {
   defaultLevel: "warning",
-  summary: "Map `server-only` and `client-only` to an empty module in the Vitest config instead of mocking them in each test file.",
+  summary: "Map `server-only` to its empty module in the Vitest config instead of mocking it in each test file.",
   rationale:
-    "`server-only` and `client-only` contain no behavior: they only throw when the wrong side of a Next.js app imports them. Vitest loads the throwing file of `server-only`, so each test of server code needs the same mock, and a new test fails until someone copies it. One alias in the Vitest config covers every test.",
+    "`server-only` contains no behavior: it only throws when client code of a Next.js app imports it. Vitest loads the throwing file, so each test of server code needs the same mock, and a new test fails until someone copies it. One alias in the Vitest config covers every test.",
   remediation:
-    "For `server-only`, add `\"server-only\": fileURLToPath(new URL(\"empty.js\", import.meta.resolve(\"server-only\")))` to `resolve.alias` in the Vitest config, with `fileURLToPath` from `node:url`, then delete the mocks. `client-only` already loads its empty `index.js` in Vitest, so its mock can simply go; only a config that sets the `react-server` condition needs an alias to that file.",
+    "Add `\"server-only\": fileURLToPath(new URL(\"empty.js\", import.meta.resolve(\"server-only\")))` to `resolve.alias` in the Vitest config, with `fileURLToPath` from `node:url`, then delete the mocks. A project with a config file of its own, or without `extends: true`, does not inherit the alias: add it there too.",
   category: "testing",
   autofix: "none",
   limitations: [
-    "Only files with a test name, such as `user.test.ts` or `user.spec.tsx`, are inspected. A mock in a setup file is accepted, because it is already in one place.",
+    "Only files that Vitest runs by default, such as `user.test.ts` or `user.spec.tsx`, are inspected. A mock in a setup file is accepted, because it is already in one place.",
+    "Only an empty stub is reported: `vi.mock` or `vi.doMock` without a factory, or with one that just returns `{}`. A factory that throws, records or comes from a variable may test the marker itself.",
     "The Vitest config is not read, so a mock is reported whether or not the alias exists. There is no autofix because a test of server code fails without the mock until the alias is there.",
-    "Only `mock` and `doMock` of Vitest's `vi` with a fixed module name are reported. Jest is not covered.",
+    "Jest is not covered, and neither is `client-only`, which is already empty in Vitest.",
   ],
   examples: [
     {

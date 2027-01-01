@@ -113,7 +113,6 @@ import noMagicArithmetic from "./rules/no-magic-arithmetic.js";
 import noMagicZIndex from "./rules/no-magic-z-index.js";
 import noManualAsyncStateTriplet from "./rules/no-manual-async-state-triplet.js";
 import noMapHasThenGet from "./rules/no-map-has-then-get.js";
-import noMarkerModuleMock from "./rules/no-marker-module-mock.js";
 import noMessageOriginStringMatching from "./rules/no-message-origin-string-matching.js";
 import noMirroringQueryDataInState from "./rules/no-mirroring-query-data-in-state.js";
 import noMissingMoneyAsZero from "./rules/no-missing-money-as-zero.js";
@@ -160,6 +159,7 @@ import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
 import noRedundantMockClearHook from "./rules/no-redundant-mock-clear-hook.js";
 import noRedundantOptionalArrayDefault from "./rules/no-redundant-optional-array-default.js";
 import noRedundantOrConflictingTailwind from "./rules/no-redundant-or-conflicting-tailwind.js";
+import noRedundantStubEnv from "./rules/no-redundant-stub-env.js";
 import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
 import noRenamedZodBrand from "./rules/no-renamed-zod-brand.js";
 import noRepeatedStringLiteral from "./rules/no-repeated-string-literal.js";
@@ -181,6 +181,7 @@ import noServerDataInHandler from "./rules/no-server-data-in-handler.js";
 import noServerEnvInClientComponent from "./rules/no-server-env-in-client-component.js";
 import noServerFileUploads from "./rules/no-server-file-uploads.js";
 import noServerLocalTime from "./rules/no-server-local-time.js";
+import noServerOnlyMock from "./rules/no-server-only-mock.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
@@ -465,7 +466,6 @@ const RULES = {
   "no-magic-z-index": noMagicZIndex,
   "no-manual-async-state-triplet": noManualAsyncStateTriplet,
   "no-map-has-then-get": noMapHasThenGet,
-  "no-marker-module-mock": noMarkerModuleMock,
   "no-message-origin-string-matching": noMessageOriginStringMatching,
   "no-mirroring-query-data-in-state": noMirroringQueryDataInState,
   "no-missing-money-as-zero": noMissingMoneyAsZero,
@@ -512,6 +512,7 @@ const RULES = {
   "no-redundant-mock-clear-hook": noRedundantMockClearHook,
   "no-redundant-optional-array-default": noRedundantOptionalArrayDefault,
   "no-redundant-or-conflicting-tailwind": noRedundantOrConflictingTailwind,
+  "no-redundant-stub-env": noRedundantStubEnv,
   "no-renamed-default-import": noRenamedDefaultImport,
   "no-renamed-zod-brand": noRenamedZodBrand,
   "no-repeated-string-literal": noRepeatedStringLiteral,
@@ -533,6 +534,7 @@ const RULES = {
   "no-server-env-in-client-component": noServerEnvInClientComponent,
   "no-server-file-uploads": noServerFileUploads,
   "no-server-local-time": noServerLocalTime,
+  "no-server-only-mock": noServerOnlyMock,
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,

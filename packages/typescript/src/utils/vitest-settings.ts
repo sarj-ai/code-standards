@@ -1,8 +1,13 @@
-/** @fileoverview vitest-settings — what the Vitest configuration above a test file, and the files it names, may change for mocks. */
+/** @fileoverview vitest-settings — what the Vitest configuration above a test file, and the files it names, set for its tests. */
 
 // eslint-disable-next-line @sarj/prefer-node-fs-promises -- Oxlint calls a rule synchronously, so it cannot await a read.
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+
+import { parsedProjectModule } from "../rules/_shadcn-project.js";
+import type { Node } from "../types.js";
+import { unwrapExpression } from "./ast.js";
+import { getPropertyName, staticString } from "./static-string.js";
 
 interface SettingsFile {
   /** Without comments on lines of their own and aliases; empty for a package.json. */
@@ -97,4 +102,74 @@ function readText(path: string): string | null {
     // eslint-disable-next-line @sarj/no-sentinel-return-on-catch -- Most candidate names of an imported file do not exist.
     return null;
   }
+}
+
+const ENV_MENTION = /(?<!\b(?:process|import\.meta)\.)\benv\b/gu;
+const NO_NAMES: ReadonlySet<string> = new Set();
+const TEST_ENV_NAMES = new Map<string, ReadonlySet<string>>();
+
+/** Names that `test.env` of the Vitest configuration in charge of this file surely sets to a plain string; empty when unsure. */
+export function configuredTestEnvNames(filename: string): ReadonlySet<string> {
+  const directory = dirname(filename);
+  let names = TEST_ENV_NAMES.get(directory);
+  if (names === undefined) {
+    const path = closestConfig(directory);
+    names = path === null ? NO_NAMES : testEnvNames(path);
+    TEST_ENV_NAMES.set(directory, names);
+  }
+  return names;
+}
+
+/** The only configuration file of the closest package; null when a script names another one. */
+function closestConfig(directory: string): string | null {
+  const files = configFiles(directory);
+  const manifest = files.find((path) => path.endsWith(MANIFEST));
+  if (manifest !== undefined && settingsFile(manifest).names.length > 0 || files.some((path) => basename(path).startsWith("vitest.workspace."))) return null;
+  const configs = ["vitest.config.", "vite.config."].map((prefix) => files.filter((path) => basename(path).startsWith(prefix))).find(({ length }) => length > 0);
+  if (configs !== undefined) {
+    const [only, extra] = configs;
+    return only !== undefined && extra === undefined ? only : null;
+  }
+  return manifest !== undefined || dirname(directory) === directory ? null : closestConfig(dirname(directory));
+}
+
+function testEnvNames(path: string): ReadonlySet<string> {
+  // A second mention can be a project's own `env` or a later write to this one.
+  if (settingsFile(path).text.match(ENV_MENTION)?.length !== 1) return NO_NAMES;
+  const test = plainProperties(plainProperties(exportedConfig(parsedProjectModule(path)?.body ?? []))?.get("test"));
+  const projects = test?.get("projects");
+  if (projects !== undefined && (projects.type !== "ArrayExpression" || !projects.elements.every(inheritsSettings))) return NO_NAMES;
+  const env = plainProperties(test?.get("env"));
+  return new Set([...env ?? []].flatMap(([name, value]) => staticString(value) === null ? [] : [name]));
+}
+
+function inheritsSettings(project: Node | null): boolean {
+  const properties = plainProperties(project ?? undefined);
+  const inherits = properties?.get("extends");
+  const test = properties?.get("test");
+  return inherits?.type === "Literal" && inherits.value === true && (test === undefined || plainProperties(test) !== null);
+}
+
+/** The object behind `export default`, through one constant and `defineConfig`. */
+function exportedConfig(statements: readonly Node[]): Node | undefined {
+  const exported = statements.find((statement) => statement.type === "ExportDefaultDeclaration")?.declaration;
+  if (exported === undefined) return undefined;
+  const constants = statements.flatMap((statement) => statement.type === "VariableDeclaration" && statement.kind === "const" ? statement.declarations : []);
+  const config = exported.type === "Identifier"
+    ? constants.find(({ id }) => id.type === "Identifier" && id.name === exported.name)?.init ?? exported : exported;
+  const call = unwrapExpression(config);
+  return call.type === "CallExpression" && call.callee.type === "Identifier" && call.callee.name === "defineConfig" ? call.arguments[0] : call;
+}
+
+/** The properties of an object literal by name; null for anything else, or when a spread or computed key may set more. */
+function plainProperties(node: Node | undefined): ReadonlyMap<string, Node> | null {
+  const object = node === undefined ? undefined : unwrapExpression(node);
+  if (object?.type !== "ObjectExpression") return null;
+  const properties = new Map<string, Node>();
+  for (const property of object.properties) {
+    const name = property.type === "Property" && !property.computed ? getPropertyName(property) : null;
+    if (property.type !== "Property" || name === null) return null;
+    properties.set(name, property.value);
+  }
+  return properties;
 }

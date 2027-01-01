@@ -5854,14 +5854,6 @@
       "outcome": "Promoted no-map-has-then-get from warning to error."
     },
     {
-      "task": "rule-audit/typescript/no-marker-module-mock",
-      "family": "typescript",
-      "ruleId": "no-marker-module-mock",
-      "state": "pending",
-      "evidence": "A text search of one consumer repository found 519 test files with the identical line `vi.mock(\"server-only\", () => ({}))`, and no such mock outside test files. The published `server-only` 0.0.1 throws only from its default entry and ships an `empty.js`; the default entry of `client-only` 0.0.1 is already empty. Setup files, `vi.unmock`, other packages, sub-paths, jest and a local `vi` stay silent, and those near misses are tests.",
-      "outcome": "Introduce at WARNING without a fixer, because deleting the mock is only safe once the Vitest config has the alias. Promote after consumers upgrade."
-    },
-    {
       "task": "rule-audit/typescript/no-message-origin-string-matching",
       "family": "typescript",
       "ruleId": "no-message-origin-string-matching",
@@ -6227,6 +6219,14 @@
       "outcome": "Promoted no-redundant-or-conflicting-tailwind from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-redundant-stub-env",
+      "family": "typescript",
+      "ruleId": "no-redundant-stub-env",
+      "state": "pending",
+      "evidence": "Run over the 1,298 test files of one consumer web app whose Vitest config had just gained `test.env` values for two settings: 866 findings in 443 files, 844 of them for those two and 22 for a key that the config already set. After most of those were deleted, 62 remain: 40 in test files the cleanup has not reached yet and the same 22. The 80 stubs of these variables left alone use the value or name elsewhere in the file, stand inside a test or nested hook, or build the value at run time; those near misses are tests.",
+      "outcome": "Introduce at WARNING without a fixer, because a value that only an imported helper or snapshot compares against is not visible in the file. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-renamed-default-import",
       "family": "typescript",
       "ruleId": "no-renamed-default-import",
@@ -6392,6 +6392,14 @@
       "state": "pending",
       "evidence": "A scan of four consumer repositories covered every TypeScript and JavaScript file that formats with a locale or reads a local date part. 36 of them run only on a server, and 76 of their lines hold such a call. The rule reported 12 places, all read and all correct: a copied record named with the server's time, a payslip month, the year that selects a leave balance, and the year that decides whether a spoken date needs one. The unreported lines were read too: they format numbers, name a zone, or move a date by whole days. Two files hold known misses: one counts business days from stored timestamps with setHours and getDay, and one reads the year from a current moment passed in on a context object.",
       "outcome": "Publish as a warning without autofix, because only the author knows the reader's zone. Keep to modules that run on a server for certain, and report clock parts only for the current moment. Shared helpers, pages, client components and stored dates stay outside the matcher."
+    },
+    {
+      "task": "rule-audit/typescript/no-server-only-mock",
+      "family": "typescript",
+      "ruleId": "no-server-only-mock",
+      "state": "pending",
+      "evidence": "519 findings in the 1,298 test files of one consumer web app, all the identical line `vi.mock(\"server-only\", () => ({}))`. After its Vitest config mapped the package to `empty.js`, 494 of them were deleted and 25 remain. The published `server-only` 0.0.1 throws only from its default entry and ships the `empty.js`. Setup files, `client-only`, sub-paths, jest, a local `vi`, and factories that throw, record or come from a variable stay silent, and those near misses are tests.",
+      "outcome": "Introduce at WARNING without a fixer, because deleting the mock is only safe once the Vitest config has the alias. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/typescript/no-shared-mutable-zod-default",
