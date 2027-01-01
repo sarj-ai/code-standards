@@ -34709,6 +34709,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-pydantic-populate-by-name": {
+      "sourceSha256": "215791a2d5cc2da2400da1a64cdd1b92e3519f0139087a2abff1608f91fbf60a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "models.py",
+              "source": "from pydantic import BaseModel, ConfigDict, Field\n\n\nclass Order(BaseModel):\n    model_config = ConfigDict(frozen=True, populate_by_name=True)\n\n    order_id: str = Field(alias=\"orderId\")\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"pydantic>=2.11\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "models.py",
+          "id": "old-option",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One option switches two behaviors"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "models.py",
+              "source": "from pydantic import BaseModel, ConfigDict, Field\n\n\nclass Order(BaseModel):\n    model_config = ConfigDict(\n        frozen=True, validate_by_name=True, validate_by_alias=True\n    )\n\n    order_id: str = Field(alias=\"orderId\")\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"pydantic>=2.11\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "models.py",
+          "id": "split-options",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each accepted input has its own option"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-pydantic-validation-opt-out": {
       "sourceSha256": "09812cce58552dd73ea26fb2be3c83e03196644de3baf2d5d010051ca47e771d",
       "examples": [

@@ -2360,6 +2360,14 @@
       "outcome": "Current 2026-10-29 decision: retain the existing SARJ415 ERROR policy without autofix; this follow-up does not promote severity. Collected tests retain documented exclusions, while shared test-support helpers require injected ownership. Earlier warning-era admission is preserved as history: Renamed SARJ415 to no-psycopg-execution-outside-injected-owner, retained sql-requires-injected-pool-owner as a migration alias, and staged the rule as a warning with no autofix. The UI now describes import-proven Psycopg execution in a free helper and shows a constructor-injected persistence owner with complete imports. The detector follows proven Connection, AsyncConnection, ConnectionPool, and AsyncConnectionPool annotations and constructors through stable aliases, supported wrappers and generics, assignments, walruses, connection and cursor contexts, module globals, constructor-local aliases, and conservative control-flow joins. It proves constructor storage in source order, revokes ownership after direct or reflective mutation, models non-fallthrough branches, honors exact suppressions, and avoids duplicate nested-scope diagnostics. It abstains on ambiguous unions and aliases, local import or binding shadowing, unknown and interprocedural flows, tests and support code, migrations, generated files, conventional operational-script roots, and literal SELECT 1 probes. Ruff, Pylint, Bandit, and type checkers do not own this persistence-boundary policy."
     },
     {
+      "task": "rule-audit/python/no-pydantic-populate-by-name",
+      "family": "python",
+      "ruleId": "no-pydantic-populate-by-name",
+      "state": "pending",
+      "evidence": "Three consumers hold 28 literal populate_by_name=True options. 23 are reported, all correct. The other five are in files whose Pydantic version is unknown or may be older than 2.11. Running Pydantic 2.14.4 showed that populate_by_name=True still accepts the alias when the model or a subclass sets validate_by_alias=False, and that it does nothing when a base class sets validate_by_name=False.",
+      "outcome": "Introduce at WARNING without autofix, because related models in other files can change what the replacement does."
+    },
+    {
       "task": "rule-audit/python/no-pydantic-validation-opt-out",
       "family": "python",
       "ruleId": "no-pydantic-validation-opt-out",
