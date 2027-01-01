@@ -3,7 +3,7 @@
 import type { Fixer } from "@oxlint/plugins";
 
 import { defineRule, type ESTree, type Node, type SourceCode, tsVariable } from "../types.js";
-import { outerExpression, parentOf } from "../utils/ast.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -107,8 +107,8 @@ function parameterTypeIsFree(parameter: Node, source: SourceCode): boolean {
   const binding = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
   const handsArrayOn = source.getDeclaredVariables(fn)
     .find((variable) => variable.identifiers.includes(binding as ESTree.BindingIdentifier))
-    ?.references.some((reference) => callbackReceivesArray(reference.identifier, source)) ?? true;
-  if (handsArrayOn) return false;
+    ?.references.some((reference) => callbackReceivesArray(reference.identifier, source) || isArrayChecked(reference.identifier)) ?? true;
+  if (handsArrayOn || siblingTakesInferredType(fn)) return false;
   const owner = fn.type === "FunctionDeclaration" ? fn : parentOf(outerExpression(fn));
   if (owner?.type !== "FunctionDeclaration" && owner?.type !== "VariableDeclarator") return true;
   if (owner.type === "VariableDeclarator" && !isConstDeclaration(parentOf(owner))) return false;
@@ -116,6 +116,33 @@ function parameterTypeIsFree(parameter: Node, source: SourceCode): boolean {
   return name?.type !== "Identifier" || !source.getDeclaredVariables(owner)
     .find((variable) => variable.name === name.name)
     ?.references.some((reference) => parentOf(reference.identifier)?.type === "TSTypeQuery");
+}
+
+/** `Array.isArray` narrows a readonly array to `any[]`, and its elements lose their type. */
+function isArrayChecked(identifier: Node): boolean {
+  const value = outerExpression(identifier);
+  const call = parentOf(value);
+  return call?.type === "CallExpression" && call.arguments[0] === value && call.callee.type === "MemberExpression" &&
+    getPropertyName(call.callee) === "isArray";
+}
+
+/** In `run({ load: (ids: string[]) => …, done: (ids) => … })` the second callback gets its type from the first. */
+function siblingTakesInferredType(fn: FunctionNode): boolean {
+  let value = outerExpression(fn);
+  const siblings: Node[] = [];
+  for (let parent = parentOf(value); parent?.type === "Property"; parent = parentOf(value)) {
+    const object = parentOf(parent);
+    if (object?.type !== "ObjectExpression") return false;
+    for (const property of object.properties) if (property.type === "Property") siblings.push(property.value);
+    value = outerExpression(object);
+  }
+  const call = parentOf(value);
+  if (call?.type !== "CallExpression" && call?.type !== "NewExpression") return false;
+  return [...siblings, ...call.arguments].some((sibling) => {
+    const other = unwrapExpression(sibling);
+    return other !== fn && (other.type === "ArrowFunctionExpression" || other.type === "FunctionExpression") &&
+      other.params.some((parameter) => !("typeAnnotation" in parameter) || parameter.typeAnnotation == null);
+  });
 }
 
 /** A function without a name of its own, or a named one that is read without being called or exported. */

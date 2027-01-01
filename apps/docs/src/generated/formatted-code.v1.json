@@ -6714,7 +6714,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-conditional-empty-object-spread": {
-      "sourceSha256": "d9e4e920daac9f05837a6214451310ebb17ce2f48618947a3d6080c6a99a30c4",
+      "sourceSha256": "d31db189347150974e7c17b11fdd2e23ae9ba7ea3b6274f968dd26faf967dad1",
       "examples": [
         {
           "expectedCount": 0,
@@ -7311,7 +7311,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-deprecated-zod-v3-api": {
-      "sourceSha256": "2504471dd3afb8f33861c1fddc3ad48235caf034dc6bb0413233bd5fcd85abcd",
+      "sourceSha256": "16043b2e71d683e122db9c95e2b2676b15cffedebd44a3346e460d9b124ac289",
       "examples": [
         {
           "expectedCount": 3,
@@ -12748,7 +12748,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-redundant-cn-wrapper": {
-      "sourceSha256": "1a39f8cfb09fe288e15181f65954f601c582ee081d6ec91f0d11b748ed82c55b",
+      "sourceSha256": "4b700de252e6326fb298a813ede2bd23a325bb7edd28b7414e7c4bc94301dfbe",
       "examples": [
         {
           "expectedCount": 0,
@@ -13152,7 +13152,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-redundant-or-conflicting-tailwind": {
-      "sourceSha256": "828cfbfb738c51184a4601c8252ac8f8248fe7bceb51df8bd6c145f2f74759eb",
+      "sourceSha256": "7c1b56963b285771b431b119868b0cd048320dcf3d2b7430fb6c27c224b77a2e",
       "examples": [
         {
           "expectedCount": 0,
@@ -17470,7 +17470,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"presentationContracts\": {\n      \"description\": \"Exact type alias names whose failure text is already formatted for display.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-collection-projection": {
-      "sourceSha256": "c49f7383d33640d7f9a14a899b80d74ae6496b6f9b37867232c19422ffa85120",
+      "sourceSha256": "f096d7651c0feb85af2c6ddb5362781506482781844559c733f730052b6327cc",
       "examples": [
         {
           "expectedCount": 0,
@@ -19372,7 +19372,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-readonly-array-parameter": {
-      "sourceSha256": "ec3adbd15b3d34834bd5f6db4c3af725bfa0487b049e256ed06fd46a3c76b943",
+      "sourceSha256": "9305c112ed48e2c72ee7187f3d402b7d8b71af326382798a73abd4ad07c92d5b",
       "examples": [
         {
           "expectedCount": 0,
@@ -19454,7 +19454,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": { \"fixStyle\": { \"enum\": [\"property\", \"private-wrapper\"] } },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-readonly-record-constant": {
-      "sourceSha256": "7eb5fa158d5a0f159251c05d526f11d725719f06d82e13b7b35ef1c43be29252",
+      "sourceSha256": "96ccfabc097e256ebdc95a8ee09ea5c98f9ba3112d39b1411b2df802af103ce2",
       "examples": [
         {
           "expectedCount": 1,
@@ -20644,7 +20644,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-typed-reflection": {
-      "sourceSha256": "ceabdcf622b3f5d6e9f89f5baa95f7eb5b727098e7c5007c2a85052f7cb5d1b3",
+      "sourceSha256": "c9e0f9f16bbb82f2032d41ae590ab57a920d830727c941bd88d592fa24660334",
       "examples": [
         {
           "expectedCount": 0,

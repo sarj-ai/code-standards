@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { RULES } from "../../src/catalog.js";
 import rule from "../../src/rules/prefer-collection-projection.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
-import { RuleTester, ruleTester } from "./_tester.js";
+import { FIXTURES, ruleTester, RuleTester, typed } from "./_tester.js";
 
 ruleTester().run("prefer-collection-projection", rule, {
   valid: [
@@ -363,3 +363,21 @@ it("declares safe autofix metadata and executes the documented examples", async 
   expect(RULES["prefer-collection-projection"].documentation.autofix).toBe("safe");
   await expect(verifyRuleExamples(RULES["prefer-collection-projection"])).resolves.toBeGreaterThan(0);
 });
+
+ruleTester({ cwd: FIXTURES }).run("prefer-collection-projection with types", rule, typed({
+  valid: [],
+  invalid: [
+    {
+      name: "leaves a union of collections that arrives through a property",
+      code: "export function labels(box: { items: string[] | number[] }) { const out = []; for (const item of box.items) { out.push(String(item)); } return out; }",
+      output: null,
+      errors: [{ messageId: "useProjection" }],
+    },
+    {
+      name: "fixes one collection that arrives through a property",
+      code: "export function labels(box: { items: (string | number)[] }) { const out = []; for (const item of box.items) { out.push(String(item)); } return out; }",
+      output: "export function labels(box: { items: (string | number)[] }) { return Array.from(box.items, (item) => String(item)); }",
+      errors: [{ messageId: "useProjection" }],
+    },
+  ],
+}));
