@@ -46,6 +46,7 @@ import { NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION } from "./no-cli
 import { NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION } from "./no-client-side-data-fetching.js";
 import { NO_COMMENT_CRUFT_DOCUMENTATION } from "./no-comment-cruft.js";
 import { NO_CONDITIONAL_EMPTY_OBJECT_SPREAD_DOCUMENTATION } from "./no-conditional-empty-object-spread.js";
+import { NO_CONTENT_LENGTH_ONLY_BODY_LIMIT_DOCUMENTATION } from "./no-content-length-only-body-limit.js";
 import { NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION } from "./no-contradictory-overload-return.js";
 import { NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION } from "./no-contradictory-type-predicate.js";
 import { NO_COPIED_GENERATED_ENUM_DOCUMENTATION } from "./no-copied-generated-enum.js";
@@ -54,6 +55,7 @@ import { NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION } from "./no-credential-
 import { NO_CROSS_REQUEST_PROMISE_DOCUMENTATION } from "./no-cross-request-promise.js";
 import { NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION } from "./no-dangerously-allow-svg.js";
 import { NO_DECLARATION_COMMENT_WALL_DOCUMENTATION } from "./no-declaration-comment-wall.js";
+import { NO_DEFAULT_BEFORE_COMPARISON_DOCUMENTATION } from "./no-default-before-comparison.js";
 import { NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION } from "./no-default-on-nullable-override.js";
 import { NO_DEFAULT_RETRY_ON_POST_CLIENT_DOCUMENTATION } from "./no-default-retry-on-post-client.js";
 import { NO_DELETE_FROM_OBJECT_COPY_DOCUMENTATION } from "./no-delete-from-object-copy.js";
@@ -70,6 +72,7 @@ import { NO_DYNAMIC_SQL_DOCUMENTATION } from "./no-dynamic-sql.js";
 import { NO_ENUM_DOCUMENTATION } from "./no-enum.js";
 import { NO_ERASED_ZOD_LITERAL_UNION_DOCUMENTATION } from "./no-erased-zod-literal-union.js";
 import { NO_ERASED_ZOD_NUMBER_DOMAIN_DOCUMENTATION } from "./no-erased-zod-number-domain.js";
+import { NO_ERROR_BOUNDARY_RESET_DOCUMENTATION } from "./no-error-boundary-reset.js";
 import { NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION } from "./no-error-message-dispatch.js";
 import { NO_EVERY_ASSERTION_ON_POSSIBLY_EMPTY_DOCUMENTATION } from "./no-every-assertion-on-possibly-empty.js";
 import { NO_EXCEPTION_TEXT_IN_5XX_RESPONSE_DOCUMENTATION } from "./no-exception-text-in-5xx-response.js";
@@ -97,8 +100,10 @@ import { NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION } from "./no-imperati
 import { NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION } from "./no-impossible-zod-literal-bounds.js";
 import { NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION } from "./no-in-operator-on-built-in-collections.js";
 import { NO_INDEPENDENT_AWAIT_IN_LOOP_DOCUMENTATION } from "./no-independent-await-in-loop.js";
+import { NO_INHERITED_TABLE_HANDLER_DOCUMENTATION } from "./no-inherited-table-handler.js";
 import { NO_INLINE_ZOD_REFINEMENT_DOCUMENTATION } from "./no-inline-zod-refinement.js";
 import { NO_INSECURE_RANDOM_ID_DOCUMENTATION } from "./no-insecure-random-id.js";
+import { NO_INSERT_OR_IGNORE_DOCUMENTATION } from "./no-insert-or-ignore.js";
 import { NO_INVALID_TYPED_MUTATION_DOCUMENTATION } from "./no-invalid-typed-mutation.js";
 import { NO_INVALID_WEB_RESOURCE_HINTS_DOCUMENTATION } from "./no-invalid-web-resource-hints.js";
 import { NO_INVALID_ZOD_CUSTOM_PARSE_DOCUMENTATION } from "./no-invalid-zod-custom-parse.js";
@@ -120,6 +125,7 @@ import { NO_MAP_HAS_THEN_GET_DOCUMENTATION } from "./no-map-has-then-get.js";
 import { NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION } from "./no-message-origin-string-matching.js";
 import { NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION } from "./no-mirroring-query-data-in-state.js";
 import { NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION } from "./no-missing-money-as-zero.js";
+import { NO_MONTH_SHIFT_OVERFLOW_DOCUMENTATION } from "./no-month-shift-overflow.js";
 import { NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION } from "./no-mutating-container-transform.js";
 import { NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION } from "./no-mutating-input-with-result.js";
 import { NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION } from "./no-negative-only-http-status-assertion.js";
@@ -157,6 +163,7 @@ import { NO_REACT_FC_DOCUMENTATION } from "./no-react-fc.js";
 import { NO_READONLY_PROP_STATE_DOCUMENTATION } from "./no-readonly-prop-state.js";
 import { NO_REDECLARED_ZOD_BRAND_DOCUMENTATION } from "./no-redeclared-zod-brand.js";
 import { NO_REDUCE_ACCUMULATOR_COPY_DOCUMENTATION } from "./no-reduce-accumulator-copy.js";
+import { NO_REDUNDANT_CLOUDFLARE_ENV_READ_DOCUMENTATION } from "./no-redundant-cloudflare-env-read.js";
 import { NO_REDUNDANT_CN_WRAPPER_DOCUMENTATION } from "./no-redundant-cn-wrapper.js";
 import { NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION } from "./no-redundant-consumer-union.js";
 import { NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION } from "./no-redundant-local-alias.js";
@@ -413,6 +420,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-client-side-data-fetching": NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION,
   "no-comment-cruft": NO_COMMENT_CRUFT_DOCUMENTATION,
   "no-conditional-empty-object-spread": NO_CONDITIONAL_EMPTY_OBJECT_SPREAD_DOCUMENTATION,
+  "no-content-length-only-body-limit": NO_CONTENT_LENGTH_ONLY_BODY_LIMIT_DOCUMENTATION,
   "no-contradictory-overload-return": NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION,
   "no-contradictory-type-predicate": NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION,
   "no-copied-generated-enum": NO_COPIED_GENERATED_ENUM_DOCUMENTATION,
@@ -421,6 +429,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-cross-request-promise": NO_CROSS_REQUEST_PROMISE_DOCUMENTATION,
   "no-dangerously-allow-svg": NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION,
   "no-declaration-comment-wall": NO_DECLARATION_COMMENT_WALL_DOCUMENTATION,
+  "no-default-before-comparison": NO_DEFAULT_BEFORE_COMPARISON_DOCUMENTATION,
   "no-default-on-nullable-override": NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION,
   "no-default-retry-on-post-client": NO_DEFAULT_RETRY_ON_POST_CLIENT_DOCUMENTATION,
   "no-delete-from-object-copy": NO_DELETE_FROM_OBJECT_COPY_DOCUMENTATION,
@@ -437,6 +446,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-enum": NO_ENUM_DOCUMENTATION,
   "no-erased-zod-literal-union": NO_ERASED_ZOD_LITERAL_UNION_DOCUMENTATION,
   "no-erased-zod-number-domain": NO_ERASED_ZOD_NUMBER_DOMAIN_DOCUMENTATION,
+  "no-error-boundary-reset": NO_ERROR_BOUNDARY_RESET_DOCUMENTATION,
   "no-error-message-dispatch": NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION,
   "no-every-assertion-on-possibly-empty": NO_EVERY_ASSERTION_ON_POSSIBLY_EMPTY_DOCUMENTATION,
   "no-exception-text-in-5xx-response": NO_EXCEPTION_TEXT_IN_5XX_RESPONSE_DOCUMENTATION,
@@ -464,8 +474,10 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-impossible-zod-literal-bounds": NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION,
   "no-in-operator-on-built-in-collections": NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION,
   "no-independent-await-in-loop": NO_INDEPENDENT_AWAIT_IN_LOOP_DOCUMENTATION,
+  "no-inherited-table-handler": NO_INHERITED_TABLE_HANDLER_DOCUMENTATION,
   "no-inline-zod-refinement": NO_INLINE_ZOD_REFINEMENT_DOCUMENTATION,
   "no-insecure-random-id": NO_INSECURE_RANDOM_ID_DOCUMENTATION,
+  "no-insert-or-ignore": NO_INSERT_OR_IGNORE_DOCUMENTATION,
   "no-invalid-typed-mutation": NO_INVALID_TYPED_MUTATION_DOCUMENTATION,
   "no-invalid-web-resource-hints": NO_INVALID_WEB_RESOURCE_HINTS_DOCUMENTATION,
   "no-invalid-zod-custom-parse": NO_INVALID_ZOD_CUSTOM_PARSE_DOCUMENTATION,
@@ -487,6 +499,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-message-origin-string-matching": NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION,
   "no-mirroring-query-data-in-state": NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION,
   "no-missing-money-as-zero": NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION,
+  "no-month-shift-overflow": NO_MONTH_SHIFT_OVERFLOW_DOCUMENTATION,
   "no-mutating-container-transform": NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION,
   "no-mutating-input-with-result": NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION,
   "no-negative-only-http-status-assertion": NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION,
@@ -524,6 +537,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-readonly-prop-state": NO_READONLY_PROP_STATE_DOCUMENTATION,
   "no-redeclared-zod-brand": NO_REDECLARED_ZOD_BRAND_DOCUMENTATION,
   "no-reduce-accumulator-copy": NO_REDUCE_ACCUMULATOR_COPY_DOCUMENTATION,
+  "no-redundant-cloudflare-env-read": NO_REDUNDANT_CLOUDFLARE_ENV_READ_DOCUMENTATION,
   "no-redundant-cn-wrapper": NO_REDUNDANT_CN_WRAPPER_DOCUMENTATION,
   "no-redundant-consumer-union": NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION,
   "no-redundant-local-alias": NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION,

@@ -23,6 +23,7 @@ from sarj_python_lint.rules._ast_index import children as child_nodes, parent_ma
 from sarj_python_lint.rules._ast_names import root_name as _metadata_root
 from sarj_python_lint.rules._docstrings import docstring_expression
 from sarj_python_lint.rules._imports import ImportIndex
+from sarj_python_lint.rules._published_types import PublishedTypes
 from sarj_python_lint.rules._suppression_comments import comment_lines
 
 
@@ -68,6 +69,24 @@ class Transfer:
     async def decline(self, reason: str) -> None:
         """The person declines to take the call."""
         self.outcome = reason
+'''
+_REFUND_ROUTE = '''\
+from typing import TypedDict
+
+from fastapi import APIRouter
+
+router = APIRouter()
+
+
+class RefundBody(TypedDict):
+    """Amounts are in cents and include tax."""
+
+    amount: int
+
+
+@router.post("/refunds")
+async def refund(body: {body}) -> None:
+    await send(body)
 '''
 _OPENAI_TOOL_DECORATORS = frozenset({"agents.function_tool"})
 _PYDANTIC_DOC_DECORATORS = frozenset({"pydantic.computed_field"})
@@ -144,6 +163,13 @@ class NoUnnecessaryDocstring(ProjectRule):
                 "__doc__/help/getdoc consumers, canonical metadata-copy decorators, and local sarj-noqa suppressions are excluded."
             ),
             "Ordinary class prose is checked even when it is the entire body or dataclass retains it as incidental metadata. Replace an otherwise empty class body with pass; explicit documentation consumers and schema descriptions remain protected.",
+            (
+                "The docstring of a module-level TypedDict or dataclass is kept when the project's type annotations lead from it to a "
+                "FastAPI route, a field of a Pydantic model or a TypeAdapter in a module that calls `json_schema`, because the JSON "
+                "schema repeats it. A TypeAdapter that only validates reads no docstring; every Pydantic model counts as published. Not followed: "
+                "parameters of dependency functions, star imports, fields inherited from another TypedDict or dataclass, computed fields, "
+                '`add_api_route`, `create_model` and `TypedDict("Name", {...})`.'
+            ),
             (
                 "LiveKit builds a tool's text for the model from the docstring, also for `function_tool(self.method)`. "
                 "A method declared once in the same class is followed there; nested functions and inherited methods are not."
@@ -244,6 +270,24 @@ class NoUnnecessaryDocstring(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "typed-dict-in-route": RuleExample(
+                scenario="published-type",
+                title="A route publishes the docstring of its body type in the API schema",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/refunds.py": _REFUND_ROUTE.format(body="RefundBody")},
+                focus_path="app/refunds.py",
+                expected_count=0,
+                public=True,
+            ),
+            "typed-dict-outside-schema": RuleExample(
+                scenario="published-type",
+                title="No schema contains the type, so nothing reads its docstring",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/refunds.py": _REFUND_ROUTE.format(body="int")},
+                focus_path="app/refunds.py",
+                expected_count=1,
+                public=True,
+            ),
             "livekit-tool-built-from-method": RuleExample(
                 scenario="livekit-method",
                 title="LiveKit reads the docstring of a method that becomes a tool",
@@ -329,8 +373,8 @@ class NoUnnecessaryDocstring(ProjectRule):
             | _metadata_docstring_consumers(context, metadata)
             | explicit_consumers.copied_owner_ids
         )
-        source_lines = context.source_lines
         diagnostics: list[Diagnostic] = []
+        published_types = PublishedTypes(context)
         for owner in _docstring_owners(tree, node_index=context.node_index):
             expression = docstring_expression(owner)
             if expression is None:
@@ -342,13 +386,15 @@ class NoUnnecessaryDocstring(ProjectRule):
                 tree, 1 if isinstance(owner, ast.Module) else owner.lineno
             )
             long_help = _long_framework_help(owner, docstring, help_owner_ids, owner_imports)
-            if not long_help and _retains_docstring(
-                owner, docstring, consumed_owner_ids, owner_imports, owner_shadowed
+            if (
+                (
+                    not long_help
+                    and _retains_docstring(owner, docstring, consumed_owner_ids, owner_imports, owner_shadowed)
+                )
+                or owner_keys[id(owner)] in explicit_consumers.names
+                or _suppressed_on_docstring(context.source_lines, expression, self.code)
+                or published_types.includes(owner)
             ):
-                continue
-            if owner_keys[id(owner)] in explicit_consumers.names:
-                continue
-            if _suppressed_on_docstring(source_lines, expression, self.code):
                 continue
             diagnostics.append(
                 Diagnostic(

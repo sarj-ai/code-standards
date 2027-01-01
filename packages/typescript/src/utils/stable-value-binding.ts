@@ -3,7 +3,7 @@
  */
 
 import type { ESTree, Identifier, Node, SourceCode, TsReference, TsVariable } from "../types.js";
-import { outerExpression, parentOf } from "./ast.js";
+import { outerExpression, parentOf, unwrapChain } from "./ast.js";
 import { findVariable } from "./static-string.js";
 
 export function typeOnlyReference(reference: TsReference): boolean {
@@ -99,6 +99,19 @@ export function stableConstInitializer(
   const result = { variable, declaration, value: declaration.init };
   initializers.set(variable, result);
   return declaration.range[1] < identifier.range[0] ? result : null;
+}
+
+const MAX_CONSTANTS = 8;
+
+/** The value behind earlier local constants, without type wrappers and optional chains. */
+export function behindConstants(node: Node, source: SourceCode): Node {
+  let value = unwrapChain(node);
+  for (let depth = 0; value.type === "Identifier" && depth < MAX_CONSTANTS; depth++) {
+    const initial = stableConstInitializer(source, value);
+    if (initial === null) return value;
+    value = unwrapChain(initial.value);
+  }
+  return value;
 }
 
 export function isConstDeclaration(node: Node | null): boolean {

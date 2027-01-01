@@ -47,6 +47,7 @@ import noClientServerActionErrorInspection from "./rules/no-client-server-action
 import noClientSideDataFetching from "./rules/no-client-side-data-fetching.js";
 import noCommentCruft from "./rules/no-comment-cruft.js";
 import noConditionalEmptyObjectSpread from "./rules/no-conditional-empty-object-spread.js";
+import noContentLengthOnlyBodyLimit from "./rules/no-content-length-only-body-limit.js";
 import noContradictoryOverloadReturn from "./rules/no-contradictory-overload-return.js";
 import noContradictoryTypePredicate from "./rules/no-contradictory-type-predicate.js";
 import noCopiedGeneratedEnum from "./rules/no-copied-generated-enum.js";
@@ -55,6 +56,7 @@ import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-stora
 import noCrossRequestPromise from "./rules/no-cross-request-promise.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
 import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
+import noDefaultBeforeComparison from "./rules/no-default-before-comparison.js";
 import noDefaultOnNullableOverride from "./rules/no-default-on-nullable-override.js";
 import noDefaultRetryOnPostClient from "./rules/no-default-retry-on-post-client.js";
 import noDeleteFromObjectCopy from "./rules/no-delete-from-object-copy.js";
@@ -71,6 +73,7 @@ import noDynamicSql from "./rules/no-dynamic-sql.js";
 import noEnum from "./rules/no-enum.js";
 import noErasedZodLiteralUnion from "./rules/no-erased-zod-literal-union.js";
 import noErasedZodNumberDomain from "./rules/no-erased-zod-number-domain.js";
+import noErrorBoundaryReset from "./rules/no-error-boundary-reset.js";
 import noErrorMessageDispatch from "./rules/no-error-message-dispatch.js";
 import noEveryAssertionOnPossiblyEmpty from "./rules/no-every-assertion-on-possibly-empty.js";
 import noExceptionTextIn5xxResponse from "./rules/no-exception-text-in-5xx-response.js";
@@ -98,8 +101,10 @@ import noImperativeEnumSubsetRejection from "./rules/no-imperative-enum-subset-r
 import noImpossibleZodLiteralBounds from "./rules/no-impossible-zod-literal-bounds.js";
 import noInOperatorOnBuiltInCollections from "./rules/no-in-operator-on-built-in-collections.js";
 import noIndependentAwaitInLoop from "./rules/no-independent-await-in-loop.js";
+import noInheritedTableHandler from "./rules/no-inherited-table-handler.js";
 import noInlineZodRefinement from "./rules/no-inline-zod-refinement.js";
 import noInsecureRandomId from "./rules/no-insecure-random-id.js";
+import noInsertOrIgnore from "./rules/no-insert-or-ignore.js";
 import noInvalidTypedMutation from "./rules/no-invalid-typed-mutation.js";
 import noInvalidWebResourceHints from "./rules/no-invalid-web-resource-hints.js";
 import noInvalidZodCustomParse from "./rules/no-invalid-zod-custom-parse.js";
@@ -121,6 +126,7 @@ import noMapHasThenGet from "./rules/no-map-has-then-get.js";
 import noMessageOriginStringMatching from "./rules/no-message-origin-string-matching.js";
 import noMirroringQueryDataInState from "./rules/no-mirroring-query-data-in-state.js";
 import noMissingMoneyAsZero from "./rules/no-missing-money-as-zero.js";
+import noMonthShiftOverflow from "./rules/no-month-shift-overflow.js";
 import noMutatingContainerTransform from "./rules/no-mutating-container-transform.js";
 import noMutatingInputWithResult from "./rules/no-mutating-input-with-result.js";
 import noNegativeOnlyHttpStatusAssertion from "./rules/no-negative-only-http-status-assertion.js";
@@ -158,6 +164,7 @@ import noReactFc from "./rules/no-react-fc.js";
 import noReadonlyPropState from "./rules/no-readonly-prop-state.js";
 import noRedeclaredZodBrand from "./rules/no-redeclared-zod-brand.js";
 import noReduceAccumulatorCopy from "./rules/no-reduce-accumulator-copy.js";
+import noRedundantCloudflareEnvRead from "./rules/no-redundant-cloudflare-env-read.js";
 import noRedundantCnWrapper from "./rules/no-redundant-cn-wrapper.js";
 import noRedundantConsumerUnion from "./rules/no-redundant-consumer-union.js";
 import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
@@ -414,6 +421,7 @@ const RULES = {
   "no-client-side-data-fetching": noClientSideDataFetching,
   "no-comment-cruft": noCommentCruft,
   "no-conditional-empty-object-spread": noConditionalEmptyObjectSpread,
+  "no-content-length-only-body-limit": noContentLengthOnlyBodyLimit,
   "no-contradictory-overload-return": noContradictoryOverloadReturn,
   "no-contradictory-type-predicate": noContradictoryTypePredicate,
   "no-copied-generated-enum": noCopiedGeneratedEnum,
@@ -422,6 +430,7 @@ const RULES = {
   "no-cross-request-promise": noCrossRequestPromise,
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
   "no-declaration-comment-wall": noDeclarationCommentWall,
+  "no-default-before-comparison": noDefaultBeforeComparison,
   "no-default-on-nullable-override": noDefaultOnNullableOverride,
   "no-default-retry-on-post-client": noDefaultRetryOnPostClient,
   "no-delete-from-object-copy": noDeleteFromObjectCopy,
@@ -438,6 +447,7 @@ const RULES = {
   "no-enum": noEnum,
   "no-erased-zod-literal-union": noErasedZodLiteralUnion,
   "no-erased-zod-number-domain": noErasedZodNumberDomain,
+  "no-error-boundary-reset": noErrorBoundaryReset,
   "no-error-message-dispatch": noErrorMessageDispatch,
   "no-every-assertion-on-possibly-empty": noEveryAssertionOnPossiblyEmpty,
   "no-exception-text-in-5xx-response": noExceptionTextIn5xxResponse,
@@ -465,8 +475,10 @@ const RULES = {
   "no-impossible-zod-literal-bounds": noImpossibleZodLiteralBounds,
   "no-in-operator-on-built-in-collections": noInOperatorOnBuiltInCollections,
   "no-independent-await-in-loop": noIndependentAwaitInLoop,
+  "no-inherited-table-handler": noInheritedTableHandler,
   "no-inline-zod-refinement": noInlineZodRefinement,
   "no-insecure-random-id": noInsecureRandomId,
+  "no-insert-or-ignore": noInsertOrIgnore,
   "no-invalid-typed-mutation": noInvalidTypedMutation,
   "no-invalid-web-resource-hints": noInvalidWebResourceHints,
   "no-invalid-zod-custom-parse": noInvalidZodCustomParse,
@@ -488,6 +500,7 @@ const RULES = {
   "no-message-origin-string-matching": noMessageOriginStringMatching,
   "no-mirroring-query-data-in-state": noMirroringQueryDataInState,
   "no-missing-money-as-zero": noMissingMoneyAsZero,
+  "no-month-shift-overflow": noMonthShiftOverflow,
   "no-mutating-container-transform": noMutatingContainerTransform,
   "no-mutating-input-with-result": noMutatingInputWithResult,
   "no-negative-only-http-status-assertion": noNegativeOnlyHttpStatusAssertion,
@@ -525,6 +538,7 @@ const RULES = {
   "no-readonly-prop-state": noReadonlyPropState,
   "no-redeclared-zod-brand": noRedeclaredZodBrand,
   "no-reduce-accumulator-copy": noReduceAccumulatorCopy,
+  "no-redundant-cloudflare-env-read": noRedundantCloudflareEnvRead,
   "no-redundant-cn-wrapper": noRedundantCnWrapper,
   "no-redundant-consumer-union": noRedundantConsumerUnion,
   "no-redundant-local-alias": noRedundantLocalAlias,

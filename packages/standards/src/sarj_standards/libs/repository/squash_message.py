@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from dataclasses import dataclass
 import re
 from typing import Final, NewType
 
@@ -6,11 +7,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 _CLOUD_BUILD_VALUE_BYTES: Final = 4_000
-_SUBJECT_BYTES: Final = 500
+_SUBJECT_BYTES: Final = 400
 MAXIMUM_MESSAGE_BYTES: Final = _CLOUD_BUILD_VALUE_BYTES - _SUBJECT_BYTES
 
 _MINIMUM_PROSE_BYTES: Final = 1_000
-_SHORTENED: Final = "(Shortened: the pull request has the rest.)"
+_NOTICE_BYTES: Final = 150
 
 _RATING: Final = "low|small|medium|good|decent|n/a"
 _CATEGORIES: Final = "alignment|impact|verification|rollback cost|error detection"
@@ -79,15 +80,22 @@ class PullRequestText(_GitHubRecord):
     commits: tuple[_Commit, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class _Section:
+    title: str
+    text: str
+
+
 def squash_message(pull_request: PullRequestText) -> str:
     body = _clean(pull_request.body)
-    prose = "\n\n".join(_sections(body.removesuffix(_footer(body))))
+    sections = tuple(_sections(body.removesuffix(_footer(body))))
+    prose = "\n\n".join(section.text for section in sections)
     if not prose:
         return ""
     trailers = tuple(_unique_trailers((*_commit_trailers(pull_request), *_trailers(body))))
     prose = _without_duplicate_session_link(prose, trailers)
     room = MAXIMUM_MESSAGE_BYTES - len("\n".join(trailers).encode())
-    kept = _whole_paragraphs(prose, max(room, _MINIMUM_PROSE_BYTES))
+    kept = _shortened(prose, sections, max(room, _MINIMUM_PROSE_BYTES))
     missing = "\n".join(trailer for trailer in trailers if f"\n{trailer}\n" not in f"\n{kept}\n")
     return "\n\n".join(part for part in (kept, missing) if part) + "\n"
 
@@ -144,7 +152,7 @@ def _without_fence(match: re.Match[str]) -> str:
     return "" if match["fence"] is not None else match.group()
 
 
-def _sections(body: str) -> Iterator[str]:
+def _sections(body: str) -> Iterator[_Section]:
     title = ""
     lines: list[str] = []
     in_fence = False
@@ -156,10 +164,10 @@ def _sections(body: str) -> Iterator[str]:
             lines.append(line)
             continue
         if rendered := _section(title, "\n".join(lines)):
-            yield rendered
+            yield _Section(title, rendered)
         title, lines = heading["title"].strip("#*_: \t"), []
     if rendered := _section(title, "\n".join(lines)):
-        yield rendered
+        yield _Section(title, rendered)
 
 
 def _section(title: str, content: str) -> str:
@@ -190,13 +198,39 @@ def _unique_trailers(trailers: tuple[str, ...]) -> Iterator[str]:
             yield trailer
 
 
+def _shortened(prose: str, sections: tuple[_Section, ...], maximum_bytes: int) -> str:
+    if len(prose.encode()) <= maximum_bytes:
+        return prose
+    kept = _whole_paragraphs(prose, maximum_bytes - _NOTICE_BYTES)
+    return f"{kept}\n\n{_notice(_cut_titles(sections, kept))}"
+
+
+def _cut_titles(sections: tuple[_Section, ...], kept: str) -> Iterator[str]:
+    end = 0
+    for section in sections:
+        end += len(section.text)
+        if end > len(kept) and section.title and section.title.casefold() not in _LEAD_TITLES:
+            yield section.title
+        end += len("\n\n")
+
+
+def _notice(cut_titles: Iterator[str]) -> str:
+    notice = "(Shortened: the pull request has the rest.)"
+    named = ""
+    for title in dict.fromkeys(cut_titles):
+        names = f"{named}; {title}" if named else title
+        longer = f"(Shortened: the pull request has the rest, including {names}.)"
+        if len(longer.encode()) <= _NOTICE_BYTES - len("\n\n"):
+            notice, named = longer, names
+    return notice
+
+
 def _whole_paragraphs(prose: str, maximum_bytes: int) -> str:
     kept = ""
     for paragraph in prose.split("\n\n"):
         longer = f"{kept}\n\n{paragraph}" if kept else paragraph
         if len(longer.encode()) > maximum_bytes:
             cut = longer.encode()[:maximum_bytes].decode(errors="ignore")
-            kept = kept or cut.rpartition(" ")[0] or cut
-            return f"{kept}\n\n{_SHORTENED}"
+            return kept or cut.rpartition(" ")[0] or cut
         kept = longer
     return kept

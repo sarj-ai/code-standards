@@ -229,10 +229,12 @@ class NoCopiedErrorChecks(ProjectRule):
             or context.generated
             or not is_reusable_module(context.path)
             or _RAISES.search(context.source) is None
-            or (unit := project.unit(context.path)) is None
         ):
             return []
-        index = _project_index(project)
+        unit = project.unit(context.path)
+        index = None if unit is None else _index_if_any_in(unit, project)
+        if unit is None or index is None:
+            return []
         advice: dict[_Place, str] = {}
         for checks in index.checks.get(unit.path, ()):
             if (copy := _first_copy(checks, index, context, project)) is not None:
@@ -303,9 +305,19 @@ def _count_without_names(errors: Collection[_Error]) -> int:
     return len({(error.raised, *(_NAMED_VALUE.sub("", text) for text in error.arguments)) for error in errors})
 
 
-def _project_index(project: ProjectIndexSet) -> _Index:
+def _index_if_any_in(unit: SourceUnit, project: ProjectIndexSet) -> _Index | None:
     if (cached := _INDEXES.get(project)) is not None:
         return cached
+    if (
+        (module := unit.module) is None
+        or (tree := unit.tree_without_keeping_it()) is None
+        or not (any(_checks(tree, unit, module)) or any(_handlers(tree, unit, module)))
+    ):
+        return None
+    return _project_index(project)
+
+
+def _project_index(project: ProjectIndexSet) -> _Index:
     checks: dict[Path, list[_Checks]] = defaultdict(list)
     by_error: dict[_Error, list[_Checks]] = defaultdict(list)
     handlers: dict[Path, list[_Handlers]] = defaultdict(list)

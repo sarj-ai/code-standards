@@ -510,12 +510,12 @@ def test_a_narrowed_run_keeps_the_rule_that_hides_a_finding(tmp_path: Path) -> N
     assert _reported(source, "SARJ530", only=frozenset({RuleId("prefer-typed-settings-field")})) == []
 
 
-_INJECTED_OWNER = "no-psycopg-execution-outside-injected-owner"
+_EXECUTION_IN_LOOP = "no-psycopg-execution-in-loop"
 
 
 @pytest.mark.parametrize(
     "selected",
-    [tuple(DEFAULT_REGISTRY), ("no-unused-suppression", _INJECTED_OWNER)],
+    [tuple(DEFAULT_REGISTRY), ("no-unused-suppression", _EXECUTION_IN_LOOP)],
     ids=("default-rules", "selected-with-unused-suppressions"),
 )
 def test_a_narrowed_run_of_a_single_file_rule_still_reads_the_project(
@@ -527,20 +527,21 @@ def test_a_narrowed_run_of_a_single_file_rule_still_reads_the_project(
         "app/patch.py": "import psycopg_pool\n\npsycopg_pool.AsyncConnectionPool = object\n",
         "app/retry_rows.py": (
             "import app.patch\nfrom psycopg_pool import AsyncConnectionPool\n\n\n"
-            "async def retry_rows(pool: AsyncConnectionPool) -> None:\n"
+            "async def retry_rows(pool: AsyncConnectionPool, ids: list[int]) -> None:\n"
             "    async with pool.connection() as conn:\n"
-            '        await conn.execute("UPDATE jobs SET state = 1")\n'
+            "        for job_id in ids:\n"
+            '            await conn.execute("UPDATE jobs SET state = 1 WHERE id = %s", (job_id,))\n'
         ),
     }
     for name, content in files.items():
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_text(content, encoding="utf-8")
     source = tmp_path / "app/retry_rows.py"
-    only = frozenset({RuleId(_INJECTED_OWNER)})
+    only = frozenset({RuleId(_EXECUTION_IN_LOOP)})
 
     def agreed() -> bool:
-        narrowed = _reported(source, "SARJ415", only=only, selected=selected)
-        assert narrowed == _reported(source, "SARJ415", selected=selected)
+        narrowed = _reported(source, "SARJ560", only=only, selected=selected)
+        assert narrowed == _reported(source, "SARJ560", selected=selected)
         return bool(narrowed)
 
     assert not agreed()
