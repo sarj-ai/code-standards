@@ -2938,6 +2938,14 @@
       "outcome": "Promoted SARJ846 from WARNING to ERROR with unchanged message text once all four repositories reached zero findings. No autofix, because the column to assign instead depends on the schema."
     },
     {
+      "task": "rule-audit/python/no-utc-date-as-today",
+      "family": "python",
+      "ruleId": "no-utc-date-as-today",
+      "state": "pending",
+      "evidence": "Run on the 7,298 Python files of three consumer repositories: 5 findings in one of them, all read, all a local date taken from the UTC clock (two request dates, three current months). 2,329 files of other private repositories: 0 findings. Report file names, backup ages, expiry checks and seed data that use the UTC day stay silent.",
+      "outcome": "Introduce at WARNING without autofix, as for the TypeScript rule of the same name. Dates that are returned, kept as date objects or read from an injected clock remain open."
+    },
+    {
       "task": "rule-audit/python/no-vague-suppression-description",
       "family": "python",
       "ruleId": "no-vague-suppression-description",

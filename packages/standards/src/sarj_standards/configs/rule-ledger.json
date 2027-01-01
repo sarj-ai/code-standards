@@ -301,6 +301,7 @@
       "no-unused-underscored-keyword-parameter",
       "no-unused-value-marker",
       "no-upsert-conflict-key-assignment",
+      "no-utc-date-as-today",
       "no-vague-suppression-description",
       "no-validation-error-text-in-log",
       "no-value-error-forwarder",
@@ -1468,7 +1469,8 @@
       "SARJ856",
       "SARJ857",
       "SARJ858",
-      "SARJ859"
+      "SARJ859",
+      "SARJ862"
     ],
     "sql": [
       "SARJ101",

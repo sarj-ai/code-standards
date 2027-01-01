@@ -60,6 +60,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-utc-date-as-today"),
+        module="sarj_python_lint.rules.no_utc_date_as_today",
+        class_name="NoUtcDateAsToday",
+        code="SARJ862",
+        description="Do not send or show the UTC date as today's date.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-guessed-event-loop-turns"),
         module="sarj_python_lint.rules.no_guessed_event_loop_turns",
         class_name="NoGuessedEventLoopTurns",
