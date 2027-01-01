@@ -290,10 +290,11 @@ def _bound_once_to_computed_attribute(
     if target in parameters or target in scope_bindings(function) or "getattr" in scope_bindings(owner):
         return False
     writes = [node.id for node in walk(owner) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)]
+    unwritten = parameters - set(writes)
     return writes.count(target) == 1 and any(
         isinstance(statement, ast.Assign)
         and ast.unparse(statement.targets[0]) == target
-        and _reads_attribute_named_by(statement.value, parameters - set(writes))
+        and _reads_attribute_named_by(statement.value, unwritten)
         for statement in owner.body
     )
 

@@ -182,7 +182,9 @@ def test_documentation_examples_and_conditional_fix_policy() -> None:
     assert PreferRegexFullmatch.documentation.autofix is AutofixPolicy.SAFE
     dynamic = _guard("re.match(r'^[a-z]+$', value)")
     assert fix_source(Path("app/validation.py"), dynamic, rule_ids=[PreferRegexFullmatch.id]) == dynamic
-    for example in PreferRegexFullmatch.public_examples().values():
+    examples = PreferRegexFullmatch.public_examples()
+    assert examples
+    for example in examples.values():
         findings = PreferRegexFullmatch().check(Path(str(example.focus_path)), example.focus_source)
         assert len(findings) == example.expected_count
 

@@ -452,6 +452,122 @@ def test_alias_read_through_its_module_is_resolved(tmp_path: Path, marker: str, 
     assert len(analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])) == expected
 
 
+@pytest.mark.parametrize(
+    ("definition", "import_line", "dependencies_arg", "expected"),
+    [
+        (
+            "from fastapi import Security\nWRITE_GUARD = Security(require_user)\n",
+            "from app.dependencies import WRITE_GUARD\n",
+            "[WRITE_GUARD]",
+            0,
+        ),
+        (
+            "from fastapi import Security\nWRITE_GUARD = Security(require_user)\n",
+            "from app import dependencies\n",
+            "[dependencies.WRITE_GUARD]",
+            0,
+        ),
+        (
+            "from fastapi import Security\nWRITE_DEPS = (Security(require_user),)\n",
+            "from app.dependencies import WRITE_DEPS\n",
+            "[*WRITE_DEPS]",
+            0,
+        ),
+        (
+            "from fastapi import Depends\nPLAIN_DEP = Depends(require_user)\n",
+            "from app.dependencies import PLAIN_DEP\n",
+            "[PLAIN_DEP]",
+            1,
+        ),
+        (
+            (
+                "from fastapi import Security\nfrom fastapi.security import HTTPBearer\n"
+                "OPTIONAL_GUARD = Security(HTTPBearer(auto_error=False))\n"
+            ),
+            "from app.dependencies import OPTIONAL_GUARD\n",
+            "[OPTIONAL_GUARD]",
+            1,
+        ),
+        (
+            "from fastapi import Security\nMUTABLE_DEPS = [Security(require_user)]\nMUTABLE_DEPS.clear()\n",
+            "from app.dependencies import MUTABLE_DEPS\n",
+            "MUTABLE_DEPS",
+            1,
+        ),
+        (
+            "from fastapi import Security\nMUTABLE_DEPS = [Security(require_user)]\n",
+            "from app.dependencies import MUTABLE_DEPS\nMUTABLE_DEPS.clear()\n",
+            "MUTABLE_DEPS",
+            1,
+        ),
+        (
+            "from fastapi import Security\nMUTABLE_DEPS = [Security(require_user)]\n",
+            "from app import dependencies\ndependencies.MUTABLE_DEPS.clear()\n",
+            "dependencies.MUTABLE_DEPS",
+            1,
+        ),
+    ],
+    ids=[
+        "imported-guard",
+        "module-attr-guard",
+        "imported-starred-tuple",
+        "imported-depends",
+        "optional-scheme",
+        "mutated-in-owner",
+        "mutated-in-importer",
+        "mutated-module-attr-list",
+    ],
+)
+def test_imported_route_dependency_constants_are_resolved(
+    tmp_path: Path, definition: str, import_line: str, dependencies_arg: str, expected: int
+) -> None:
+    package = _package(tmp_path, definition)
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "access-fixture"\nversion = "0.0.0"\n')
+    (package / "routes.py").write_text(
+        _ROUTER + import_line + f"@router.post('/items', dependencies={dependencies_arg})\ndef items(): ...\n"
+        "from fastapi import FastAPI\napp = FastAPI()\napp.include_router(router)\n"
+    )
+
+    assert len(analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])) == expected
+
+
+def test_shared_guard_constant_in_add_api_route_is_not_treated_as_mutated(tmp_path: Path) -> None:
+    package = _package(tmp_path, "from fastapi import Security\nWRITE_GUARD = Security(require_user)\n")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "access-fixture"\nversion = "0.0.0"\n')
+    (package / "routes.py").write_text(
+        "from fastapi import APIRouter, FastAPI\n"
+        "from app.dependencies import WRITE_GUARD\n"
+        "class Items:\n"
+        "    def build(self) -> APIRouter:\n"
+        "        router = APIRouter()\n"
+        "        router.add_api_route('/items', self.create, methods=['POST'], dependencies=[WRITE_GUARD])\n"
+        "        return router\n"
+        "    def create(self): ...\n"
+        "app = FastAPI()\napp.include_router(Items().build())\n"
+    )
+
+    assert analyze([FastapiRouteDeclaresSecurity.id], [tmp_path]) == []
+
+
+def test_local_relative_import_shadow_does_not_fall_back_to_module_guard(tmp_path: Path) -> None:
+    package = _package(tmp_path, "from fastapi import Security\nGUARD = Security(require_user)\n")
+    (package / "unsecured.py").write_text("from fastapi import Depends\nGUARD = Depends(noop)\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "access-fixture"\nversion = "0.0.0"\n')
+    (package / "routes.py").write_text(
+        "from fastapi import APIRouter, FastAPI\n"
+        "from app.dependencies import GUARD\n"
+        "def build() -> APIRouter:\n"
+        "    from .unsecured import GUARD\n"
+        "    router = APIRouter()\n"
+        "    @router.post('/items', dependencies=[GUARD])\n"
+        "    def items(): ...\n"
+        "    return router\n"
+        "app = FastAPI()\napp.include_router(build())\n"
+    )
+
+    assert len(analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])) == 1
+
+
 def test_imported_depends_alias_is_not_security(tmp_path: Path) -> None:
     package = _package(
         tmp_path,

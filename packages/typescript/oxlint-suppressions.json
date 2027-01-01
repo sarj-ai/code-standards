@@ -39,11 +39,6 @@
       "count": 2
     }
   },
-  "src/rules/_class-composition-fix.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 3
-    }
-  },
   "src/rules/_closed-nominal-inheritance-fix.ts": {
     "@sarj/no-frontend-comments": {
       "count": 5
@@ -161,7 +156,7 @@
   },
   "src/rules/_no-row-return.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 10
+      "count": 8
     }
   },
   "src/rules/_owned-sql-projection-fix.ts": {
@@ -424,11 +419,6 @@
       "count": 2
     }
   },
-  "src/rules/no-dropped-load-failure.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 7
-    }
-  },
   "src/rules/no-duplicate-lifecycle-refresh-listeners.ts": {
     "@sarj/no-frontend-comments": {
       "count": 3
@@ -487,11 +477,6 @@
   "src/rules/no-filler-toast.ts": {
     "@sarj/no-frontend-comments": {
       "count": 3
-    }
-  },
-  "src/rules/no-fixed-point-currency.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 4
     }
   },
   "src/rules/no-flake-masking.ts": {
@@ -641,7 +626,7 @@
   },
   "src/rules/no-overlapping-state-reset-timer.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 16
+      "count": 14
     }
   },
   "src/rules/no-partial-type-predicate.ts": {
@@ -701,7 +686,7 @@
   },
   "src/rules/no-redundant-cn-wrapper.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 4
+      "count": 2
     }
   },
   "src/rules/no-redundant-consumer-union.ts": {
@@ -976,7 +961,7 @@
   },
   "src/rules/no-zod-presence-refinement.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 10
+      "count": 8
     }
   },
   "src/rules/prefer-abort-signal-any.ts": {

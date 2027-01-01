@@ -105,7 +105,9 @@ def test_httpx_context_clients_allow_distinct_app_instances() -> None:
 
 
 def test_documentation_examples() -> None:
-    for example in RepeatedTestComposition.public_examples().values():
+    examples = RepeatedTestComposition.public_examples()
+    assert examples
+    for example in examples.values():
         assert example.focus_path == "tests/test_client.py"
         assert (
             len(RepeatedTestComposition().check(Path(str(example.focus_path)), example.focus_source))

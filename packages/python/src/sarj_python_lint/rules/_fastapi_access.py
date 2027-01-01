@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 _MAX_ALIAS_DEPTH = 8
 _MAX_MOUNT_NODES = 4096
-_ROUTER_METHODS = HTTP_METHODS | {"include_router"}
+_ROUTER_METHODS = HTTP_METHODS | {"include_router", "add_api_route"}
 _DEPENDENCY_HOPS = 2
 _DENIED_STATUSES = frozenset({401, 403})
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
@@ -127,6 +127,12 @@ class _ImportTarget:
     context: PythonFileContext
     name: ast.Name
     at: ast.stmt
+
+
+@dataclass(frozen=True, slots=True)
+class _ResolvedMarker:
+    owner: SecurityResolver
+    call: ast.Call
 
 
 class FastapiAccessGraph:
@@ -319,11 +325,15 @@ class FastapiAccessGraph:
         if not isinstance(binding, ast.alias):
             return None
         unit = self.project.unit(context.path)
-        symbol = _local_import(context, expression, binding) or (
-            None
-            if unit is None
-            else self.project.resolve(unit, expression) or self._submodule(context, unit, expression)
-        )
+        statement = context.parents.get(binding)
+        if statement is not None and not isinstance(context.parents.get(statement), ast.Module):
+            symbol = _local_import(context, expression, binding)
+        else:
+            symbol = (
+                None
+                if unit is None
+                else self.project.resolve(unit, expression) or self._submodule(context, unit, expression)
+            )
         target = (
             None if symbol is None else self.project.source_unit(symbol.module) or self._nearby_unit(context, symbol)
         )
@@ -697,12 +707,21 @@ class SecurityResolver:
 
     def route_only_documents_credential(self, route: Route) -> bool:
         return any(
-            self._admits_anyone(marker)
+            resolved.owner.marker_only_documents_credential(resolved.call)
             for node in (route.keywords.get("dependencies"), route.inherited_dependencies)
             if node is not None
-            for marker in self._markers(node, 0)
-            if self._is_security(marker, marker, annotation=False)
+            for resolved in self.resolved_markers(node, 0)
         )
+
+    def marker_declares_security(self, marker: ast.Call) -> bool:
+        return self._is_security(marker, marker, annotation=False) and not self._admits_anyone(marker)
+
+    def marker_only_documents_credential(self, marker: ast.Call) -> bool:
+        return self._is_security(marker, marker, annotation=False) and self._admits_anyone(marker)
+
+    def imported_markers(self, binding: ast.Name, depth: int) -> Iterator[_ResolvedMarker]:
+        if binding not in self._mutated and (value := self._bound_value(binding)) is not None:
+            yield from self.resolved_markers(value, depth + 1, allow_mutable=False)
 
     def declares(self, node: ast.expr) -> bool:
         return self._declares(node, 0)
@@ -847,8 +866,7 @@ class SecurityResolver:
 
     def _declares(self, node: ast.expr, depth: int) -> bool:
         return any(
-            self._is_security(marker, marker, annotation=False) and not self._admits_anyone(marker)
-            for marker in self._markers(node, depth)
+            resolved.owner.marker_declares_security(resolved.call) for resolved in self.resolved_markers(node, depth)
         )
 
     def _admits_anyone(self, marker: ast.Call) -> bool:
@@ -873,25 +891,40 @@ class SecurityResolver:
             case _:
                 return False
 
-    def _markers(self, node: ast.expr, depth: int) -> Iterator[ast.Call]:
+    def resolved_markers(self, node: ast.expr, depth: int, *, allow_mutable: bool = True) -> Iterator[_ResolvedMarker]:
         if depth > _MAX_ALIAS_DEPTH:
             return
         match node:
             case ast.Call():
-                yield node
-            case ast.List(elts=items) | ast.Tuple(elts=items) | ast.Set(elts=items):
+                yield _ResolvedMarker(self, node)
+            case ast.Tuple(elts=items):
                 for item in items:
-                    yield from self._markers(item, depth + 1)
+                    yield from self.resolved_markers(item, depth + 1, allow_mutable=allow_mutable)
+            case ast.List(elts=items) | ast.Set(elts=items) if allow_mutable:
+                for item in items:
+                    yield from self.resolved_markers(item, depth + 1, allow_mutable=allow_mutable)
             case ast.Starred(value=value):
-                yield from self._markers(value, depth + 1)
+                yield from self.resolved_markers(value, depth + 1, allow_mutable=allow_mutable)
             case ast.BinOp(op=ast.Add(), left=left, right=right):
-                yield from self._markers(left, depth + 1)
-                yield from self._markers(right, depth + 1)
+                yield from self.resolved_markers(left, depth + 1, allow_mutable=allow_mutable)
+                yield from self.resolved_markers(right, depth + 1, allow_mutable=allow_mutable)
             case ast.Name(id=name):
                 binding = self._context.static_resource_provenance.runtime_binding(name, node)
-                value = None if binding is None or binding in self._mutated else self._bound_value(binding)
-                if value is not None:
-                    yield from self._markers(value, depth + 1)
+                if binding is None or binding in self._mutated:
+                    return
+                if isinstance(binding, ast.alias):
+                    yield from self._imported_markers(node, depth)
+                elif (value := self._bound_value(binding)) is not None:
+                    yield from self.resolved_markers(value, depth + 1, allow_mutable=allow_mutable)
+            case ast.Attribute():
+                yield from self._imported_markers(node, depth)
+            case _:
+                pass
+
+    def _imported_markers(self, node: ast.Name | ast.Attribute, depth: int) -> Iterator[_ResolvedMarker]:
+        match self._graph.definition(self._context, node, node, annotation=False):
+            case _Definition(context=context, binding=ast.Name() as binding):
+                yield from SecurityResolver(context, self._graph, hops=self._hops).imported_markers(binding, depth)
             case _:
                 pass
 

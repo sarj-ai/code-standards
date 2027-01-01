@@ -88,6 +88,12 @@ export function unconditionallyTerminates(node: Node): boolean {
   }
 }
 
+/** `null` or `undefined`, as written. */
+export function isNullish(node: Node): boolean {
+  const value = unwrapExpression(node);
+  return (value.type === "Literal" && value.raw === "null") || (value.type === "Identifier" && value.name === "undefined");
+}
+
 /** Return the outermost erased wrapper that still denotes this expression. */
 export function outerExpression(node: Node): Node {
   let parent = parentOf(node);

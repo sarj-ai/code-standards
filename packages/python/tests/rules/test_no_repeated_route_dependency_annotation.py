@@ -440,3 +440,178 @@ def build(store):
     def third(key: {_INLINE}): ...
 """
     assert _findings(tmp_path, {"app/local.py": source}) == []
+
+
+_DEP_ONLY_HEADER = """\
+from enum import Enum
+import fastapi as api
+from fastapi import APIRouter, Depends, Security
+
+class Access(Enum):
+    READ = "read"
+    WRITE = "write"
+
+def allowed() -> None: ...
+
+def allow(access: Access):
+    def provider() -> None: ...
+    return provider
+
+router = APIRouter()
+"""
+
+
+def _dep_routes(header: str, *dependencies: str) -> str:
+    return header + "".join(
+        f'\n@router.get("/{index}", dependencies=[{dependency}])\ndef route_{index}(): ...\n'
+        for index, dependency in enumerate(dependencies)
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "third", "expected"),
+    [
+        ("Security(allowed)", "api.Security(allowed)", 2),
+        ("Security(allow(Access.READ))", "Security(allow(Access.READ))", 2),
+        ("Depends(allowed)", "api.Depends(allowed)", 2),
+        ("Security(allow(Access.READ))", "Security(allow(Access.WRITE))", 0),
+        ("Security(allowed)", "api.Depends(allowed)", 0),
+        ("Security(allowed)", 'Security(allowed, scopes=["items"])', 0),
+        ("Depends(allowed)", "Depends(allowed, use_cache=False)", 0),
+    ],
+    ids=["security-fn", "security-factory", "depends-fn", "other-permission", "depends-vs-security", "scopes", "cache"],
+)
+def test_compares_route_decorator_dependencies_without_annotated(
+    tmp_path: Path, first: str, third: str, expected: int
+) -> None:
+    source = _dep_routes(_DEP_ONLY_HEADER, first, first, third)
+    assert len(_findings(tmp_path, {"app/items.py": source})) == expected
+
+
+def test_groups_route_decorator_dependencies_across_modules_and_explicit_registrations(tmp_path: Path) -> None:
+    routes_a = """\
+from fastapi import APIRouter, Security
+from app.params import item_key
+
+router = APIRouter()
+
+@router.get("/a", dependencies=[Security(item_key)])
+def route_a(): ...
+"""
+    routes_b = """\
+from fastapi import APIRouter, Security
+from app.params import item_key
+
+class ItemRouter:
+    def build(self):
+        router = APIRouter()
+        router.add_api_route("/b", self.route_b, dependencies=[Security(item_key)])
+        return router
+
+    def route_b(self): ...
+"""
+    routes_c = """\
+from fastapi import APIRouter, Security
+from app.params import item_key
+
+router = APIRouter()
+
+@router.post("/c", dependencies=(Security(item_key),))
+def route_c(item_key: str = "shadow-param-in-body-only"): ...
+"""
+    warning = Severity.WARNING.value
+    assert _findings(tmp_path, {"app/a.py": routes_a, "app/b.py": routes_b, "app/c.py": routes_c}) == [
+        f"app/b.py:7:{warning}",
+        f"app/c.py:6:{warning}",
+    ]
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        (
+            'SHARED = Security(allowed)\n@router.get("/a", dependencies=[SHARED])\ndef a(): ...\n'
+            '@router.get("/b", dependencies=[SHARED])\ndef b(): ...\n'
+            '@router.get("/c", dependencies=[SHARED])\ndef c(): ...\n'
+        ),
+        (
+            'SHARED = (Security(allowed),)\n@router.get("/a", dependencies=[*SHARED])\ndef a(): ...\n'
+            '@router.get("/b", dependencies=[*SHARED])\ndef b(): ...\n'
+            '@router.get("/c", dependencies=[*SHARED])\ndef c(): ...\n'
+        ),
+        (
+            'sub = APIRouter(dependencies=[Security(allowed)])\n@sub.get("/a")\ndef a(): ...\n'
+            'sub2 = APIRouter(dependencies=[Security(allowed)])\n@sub2.get("/b")\ndef b(): ...\n'
+            'sub3 = APIRouter(dependencies=[Security(allowed)])\n@sub3.get("/c")\ndef c(): ...\n'
+        ),
+        (
+            "def build(allowed):\n    r = APIRouter()\n"
+            '    @r.get("/a", dependencies=[Security(allowed)])\n    def a(): ...\n'
+            '    @r.get("/b", dependencies=[Security(allowed)])\n    def b(): ...\n'
+            '    @r.get("/c", dependencies=[Security(allowed)])\n    def c(): ...\n'
+        ),
+        (
+            "class Fake:\n    def build(self, rec):\n"
+            '        rec.add_api_route("/a", self.a, dependencies=[Security(allowed)])\n'
+            '        rec.add_api_route("/b", self.b, dependencies=[Security(allowed)])\n'
+            '        rec.add_api_route("/c", self.c, dependencies=[Security(allowed)])\n'
+            "    def a(self): ...\n    def b(self): ...\n    def c(self): ...\n"
+        ),
+        (
+            "rec = build_recorder()\nclass FauxRouter:\n    rec = APIRouter()\n    def build(self):\n"
+            '        rec.add_api_route("/a", self.a, dependencies=[Security(allowed)])\n'
+            '        rec.add_api_route("/b", self.b, dependencies=[Security(allowed)])\n'
+            '        rec.add_api_route("/c", self.c, dependencies=[Security(allowed)])\n'
+            "    def a(self): ...\n    def b(self): ...\n    def c(self): ...\n"
+        ),
+        (
+            "class Late:\n    def build(self, rec):\n"
+            '        rec.add_api_route("/a", self.a, dependencies=[Security(allowed)])\n'
+            '        rec.add_api_route("/b", self.b, dependencies=[Security(allowed)])\n'
+            '        rec.add_api_route("/c", self.c, dependencies=[Security(allowed)])\n'
+            "        rec = APIRouter()\n        return rec\n"
+            "    def a(self): ...\n    def b(self): ...\n    def c(self): ...\n"
+        ),
+        (
+            "mut = APIRouter()\nmut.get = build_recorder()\n"
+            '@mut.get("/a", dependencies=[Security(allowed)])\ndef a(): ...\n'
+            '@mut.get("/b", dependencies=[Security(allowed)])\ndef b(): ...\n'
+            '@mut.get("/c", dependencies=[Security(allowed)])\ndef c(): ...\n'
+        ),
+    ],
+    ids=[
+        "named-shared",
+        "starred-shared",
+        "router-level",
+        "outer-shadow",
+        "non-fastapi-add-api-route",
+        "class-body-router-leak",
+        "late-assigned-router",
+        "mutated-router",
+    ],
+)
+def test_skips_shared_router_level_or_unresolved_route_dependencies(tmp_path: Path, snippet: str) -> None:
+    assert _findings(tmp_path, {"app/items.py": _DEP_ONLY_HEADER + "\n" + snippet}) == []
+
+
+def test_decorator_dependency_and_parameter_annotation_stay_separate_groups(tmp_path: Path) -> None:
+    source = """\
+from typing import Annotated
+from fastapi import APIRouter, Security
+from app.params import ItemKey, item_key
+
+router = APIRouter()
+
+@router.get("/a", dependencies=[Security(item_key)])
+def a(): ...
+
+@router.get("/b", dependencies=[Security(item_key)])
+def b(): ...
+
+@router.get("/c")
+def c(key: Annotated[ItemKey, Security(item_key)]): ...
+
+@router.get("/d")
+def d(key: Annotated[ItemKey, Security(item_key)]): ...
+"""
+    assert _findings(tmp_path, {"app/items.py": source}) == []

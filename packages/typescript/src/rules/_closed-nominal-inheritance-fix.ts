@@ -80,9 +80,9 @@ export function closedNominalInheritanceFix(
   function plainClass(node: RemoteNode, modifier: number | null): boolean {
     const all = node["modifiers"] as List ?? [];
     const modifiers = all.filter((item) => item.kind !== k["Decorator"]);
-    const decorators = all.filter((item) => item.kind === k["Decorator"]);
+    const hasDecorator = all.some((item) => item.kind === k["Decorator"]);
     return node["name"] !== undefined && node["typeParameters"] === undefined && node["heritageClauses"] === undefined &&
-      decorators.length === 0 && modifiers.length === (modifier === null ? 0 : 1) &&
+      !hasDecorator && modifiers.length === (modifier === null ? 0 : 1) &&
       (modifier === null || modifiers[0]?.kind === modifier);
   }
 

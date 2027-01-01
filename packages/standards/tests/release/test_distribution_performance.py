@@ -101,7 +101,9 @@ def test_standards_publication_retains_portability_and_sibling_gates() -> None:
 
 
 def test_release_conditions_reference_declared_dependencies() -> None:
-    for name, job in _release_workflow().jobs.items():
+    jobs = _release_workflow().jobs
+    assert jobs
+    for name, job in jobs.items():
         dependencies = (job.needs,) if isinstance(job.needs, str) else job.needs
         referenced = set(re.findall(r"needs\.([a-z-]+)\.", job.condition))
         assert referenced.issubset(dependencies), f"{name}: undeclared needs {referenced.difference(dependencies)}"

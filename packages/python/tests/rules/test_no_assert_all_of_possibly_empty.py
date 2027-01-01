@@ -3270,3 +3270,97 @@ def test_builtin_map_with_sibling_shadowed_patch_alias(parse) -> None:
 def test_reports_runtime_patch_when_sibling_function_rebinds_import_alias(tmp_path: Path, source: str) -> None:
     [finding] = _analyze(tmp_path, source)
     assert finding.code == "SARJ817"
+
+
+_LOOP: Final = "    for row in rows:\n        assert row.state == 'paid'\n"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _LOOP,
+        "    for row in rows:\n        assert row.paid, row\n",
+        "    for row in rows:\n        state = row.state\n        assert 'paid' in state\n",
+        "    for row in rows:\n        for item in row.items:\n            assert item.paid\n",
+        "    for row in rows:\n        assert row.error is None\n        assert row.paid and row.total <= 5\n",
+        "    for row in rows:\n        if row.total:\n            assert row.paid or row.state == 'free'\n",
+        "    with store.open():\n        for row in rows:\n            assert row.paid\n",
+        "    for row in rows:\n        self.assertEqual(row.state, 'paid')\n",
+        "    for row in rows:\n        self.assertTrue(row.paid)\n",
+        "    for row in store.rows():\n        assert row.paid\n",
+        "    assert store.ready\n" + _LOOP,
+        "    assert rows is not None\n" + _LOOP,
+        "    for row in rows:\n        assert row in rows\n",
+        "    first, *rows = store.rows\n" + _LOOP,
+        "    rows = [row for row in store.rows if row.new]\n" + _LOOP,
+        "    for row in rows:\n        seen = row.state\n        assert seen == 'paid'\n    seen = store.seen\n",
+        "    for row, other in zip(rows, store.rows, strict=True):\n        assert row == other\n",
+        "    for row, kind in product(rows, ('a', 'b')):\n        assert row.kind == kind\n",
+        "    if store.ready:\n        rows.append(1)\n" + _LOOP,
+        "    for row in Order.load():\n        assert row.paid\n",
+    ],
+)
+def test_reports_a_loop_that_may_check_nothing(tmp_path: Path, body: str) -> None:
+    [finding] = _analyze(tmp_path, f"{_HEAD}{body}")
+    assert (finding.code, finding.severity, finding.fixes) == ("SARJ817", Severity.WARNING, ())
+    assert finding.message.startswith("this loop checks nothing when `")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    assert len(rows) == 2\n" + _LOOP,
+        _LOOP + "    assert rows\n",
+        "    self.assertGreater(len(rows), 1)\n" + _LOOP,
+        "    self.assertTrue(rows)\n" + _LOOP,
+        "    rows = [store.first, store.second]\n" + _LOOP,
+        "    for row in STATES:\n        assert store.allows(row)\n",
+        "    for row in State:\n        assert store.allows(row)\n",
+        "    for row in STATES - {State.NEW}:\n        assert store.allows(row)\n",
+        "    for row in [state for state in State if state is not State.NEW]:\n        assert store.allows(row)\n",
+        "    for row, kind in product(STATES, ('a', 'b')):\n        assert store.allows(row, kind)\n",
+        "    for row in permutations(rows):\n        assert store.total(row) == 5\n",
+        "    for row, state in zip(rows, ('a', 'b'), strict=True):\n        assert row.state == state\n",
+        "    for name, row in (store.rows | {'late': 1}).items():\n        assert store.allows(name, row)\n",
+        "    for index in range(store.size):\n        assert store.allows(index)\n",
+        "    for row in rows:\n        assert row.error is None\n        assert row.state != 'late'\n        assert not row.late\n",
+        "    for row in rows:\n        assert row.total <= 5\n        assert row.errors == []\n        assert row.late is False\n",
+        "    for row in rows:\n        assert isinstance(row, str)\n        self.assertEqual(row.errors, [])\n",
+        "    for row in rows:\n        assert store.ready\n",
+        "    for row in rows:\n        store.check(row)\n",
+        "    seen = []\n    for row in rows:\n        assert row.paid\n        seen.append(row.id)\n    assert seen == [1, 2]\n",
+        "    total = 0\n    for row in rows:\n        assert row.paid\n        total += row.total\n    assert total == 5\n",
+        "    with store.open():\n        rows = []\n        rows.append(1)\n" + _LOOP,
+        "    def check(found) -> None:\n        for row in found:\n            assert row.paid\n\n    check(rows)\n",
+    ],
+)
+def test_allows_a_loop_over_what_has_elements_or_rules_something_out(tmp_path: Path, body: str) -> None:
+    assert _analyze(tmp_path, f"{_HEAD}{body}") == []
+
+
+@pytest.mark.parametrize(
+    ("helper", "items", "expected"),
+    [
+        ("def paid_rows():\n    return [1, 2]\n", "paid_rows()", 0),
+        ("def paid_rows():\n    rows = {'a': 1}\n    return rows\n", "paid_rows().items()", 0),
+        ("@pytest.fixture\ndef rows():\n    yield [1, 2]\n", "rows", 0),
+        ("class Table:\n    def paid_rows(self):\n        return (1, 2)\n", "store.paid_rows()", 0),
+        ("def paid_rows(ready):\n    if ready:\n        return []\n    return [1, 2]\n", "paid_rows(store)", 1),
+        ("def paid_rows():\n    return [row for row in load() if row.paid]\n", "paid_rows()", 1),
+        ("def paid_rows():\n    return paid_rows()\n", "paid_rows()", 1),
+        (
+            "class A:\n    def all(self):\n        return [1]\nclass B:\n    def all(self):\n        return load()\n",
+            "store.all()",
+            1,
+        ),
+    ],
+)
+def test_reads_the_helper_or_fixture_that_builds_the_list(
+    tmp_path: Path, helper: str, items: str, expected: int
+) -> None:
+    source = f"{helper}\n{_HEAD}    for row in {items}:\n        assert row == store.row\n"
+    assert len(_analyze(tmp_path, source)) == expected
+
+
+def test_leaves_loops_of_parametrized_tests_alone(tmp_path: Path) -> None:
+    assert _analyze(tmp_path, f"@pytest.mark.parametrize('rows', [[], [1]])\n{_HEAD}{_LOOP}") == []

@@ -274,6 +274,7 @@ def _record_has_declared_field_types(
     *,
     node_index: NodeIndex | None = None,
 ) -> bool:
+    expected_fields = set(fields)
     parent = parents.get(call)
     if isinstance(parent, ast.ClassDef):
         annotated = {
@@ -281,14 +282,13 @@ def _record_has_declared_field_types(
             for statement in parent.body
             if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name)
         }
-        return set(fields) <= annotated
+        return expected_fields <= annotated
     for node in walk_ast(tree, index=node_index):
         if not isinstance(node, ast.Assign) or node.lineno < call.lineno or not isinstance(node.value, ast.Dict):
             continue
         if not any(_is_annotations_target(target, name) for target in node.targets):
             continue
-        typed_fields = _non_none_annotation_keys(node.value)
-        if set(fields) <= typed_fields:
+        if expected_fields <= _non_none_annotation_keys(node.value):
             return True
     return False
 

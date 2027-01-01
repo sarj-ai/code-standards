@@ -52,6 +52,15 @@ export function isHonoRouter(node: Node, source: SourceCode): boolean {
   return initializer !== null && routerConstructor(initializer.value, source);
 }
 
+/** Whether a name is a parameter typed `OpenAPIHono`. */
+export function isOpenApiRouterParameter(node: Node, source: SourceCode): boolean {
+  const binding = node.type === "Identifier" ? findVariable(source.getScope(node), node.name) : null;
+  const definition = binding?.defs.length === 1 ? binding.defs[0] : undefined;
+  if (definition?.type !== "Parameter" || definition.name.type !== "Identifier") return false;
+  const type = definition.name.typeAnnotation?.typeAnnotation;
+  return type?.type === "TSTypeReference" && honoImport(type.typeName, source, false) === "OpenAPIHono";
+}
+
 function routerField(node: ESTree.MemberExpression, source: SourceCode): boolean {
   const name = memberName(node);
   if (node.object.type !== "ThisExpression" || name === null) return false;

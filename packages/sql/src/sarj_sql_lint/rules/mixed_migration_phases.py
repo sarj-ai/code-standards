@@ -87,8 +87,9 @@ class MixedMigrationPhases(Rule):
         summary="Review mixed migration phases and PostgreSQL scans under an exclusive schema lock.",
         rationale=(
             "Combining data movement with destructive or enforcing schema changes removes deployment checkpoints and "
-            "makes lock duration, rollback, and compatibility harder to control. PostgreSQL holds an exclusive "
-            "schema lock through an adjacent backfill or CHECK validation in the same dbmate batch."
+            "makes lock duration, rollback, and compatibility harder to control. PostgreSQL holds the strong table "
+            "lock from adding a column or NOT VALID constraint through an adjacent backfill or VALIDATE CONSTRAINT "
+            "in the same dbmate transaction."
         ),
         remediation=(
             "Split expand, backfill, enforcement, and contract work into independently deployable migrations. "
@@ -103,7 +104,7 @@ class MixedMigrationPhases(Rule):
             "Dollar-quoted procedure and anonymous-block bodies and dynamically executed SQL are intentionally ignored.",
             "The general phase check reports BACKFILL plus CONTRACT or three distinct phases.",
             "In a PostgreSQL dbmate up section, the rule also reports a plain UPDATE immediately after adding an unconstrained column to the same existing table when the UPDATE has no WHERE clause or only checks that an added column IS NULL. Joins, CTEs, other predicates and intervening statements are outside this check.",
-            "The rule reports a standalone VALIDATE CONSTRAINT after adding the same named CHECK NOT VALID on an existing table in a PostgreSQL dbmate up section when only ALTER TABLE statements separate them. Sections with SQL-standard BEGIN ATOMIC routine bodies are excluded from this lock check.",
+            "The rule reports VALIDATE CONSTRAINT after adding the same named CHECK, FOREIGN KEY, or NOT NULL constraint NOT VALID on an existing table in the same PostgreSQL dbmate up transaction, even across intervening statements before COMMIT or in a multi-action ALTER TABLE. Sections with SQL-standard BEGIN ATOMIC routine bodies are excluded from this lock check.",
             "dbmate sends a section as a single SQL batch even with transaction:false. Separate sections or files are evaluated separately.",
             "Header comments cannot waive phase findings; operational review belongs in the change description.",
         ),

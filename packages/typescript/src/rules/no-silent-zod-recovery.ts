@@ -3,7 +3,8 @@
  *
  * `z.array(z.unknown())` whose rows are `flatMap`ped through `X.safeParse` with failures mapped to `[]`
  * drops rows the producer sent, and `.catch(value)` on a configuration schema turns a mistyped
- * environment value into the fallback. A callback that reads the parse error is not silent.
+ * environment value into the fallback. `p.success ? p.data : null` on a row read from SQL turns a row that no longer
+ * fits its schema into "no row". A callback that reads the parse error is not silent.
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
@@ -12,10 +13,12 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { safeParseInput, storedRowFlaw } from "./_stored-row.js";
 import { ZOD_PARSE_METHODS, ZOD_STANDALONE_PARSE_FUNCTIONS, zodFactory, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "no-silent-zod-recovery";
 const CONFIG_FILE = /(?:^|[/\\_.-])(?:env|config)\.[cm]?[jt]sx?$/u;
+const SQL_ROWS = /\b(?:RETURNING|SELECT)\b/iu;
 const UNTYPED_ROW_FACTORIES: ReadonlySet<string> = new Set(["unknown", "any", "json"]);
 
 function findNode(root: Node, predicate: (node: Node) => boolean): Node | null {
@@ -59,12 +62,7 @@ function readsRowData(node: Node, param: Identifier, source: Readonly<SourceCode
 }
 
 function isRowSafeParseCall(node: Node, param: Identifier, source: Readonly<SourceCode>): boolean {
-  if (node.type !== "CallExpression" || node.optional) return false;
-  const callee = unwrapExpression(node.callee);
-  const standalone = zodFactory(callee, source) === "safeParse";
-  if (!standalone && (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "safeParse")) return false;
-  const argument = node.arguments[standalone ? 1 : 0];
-  const input = argument !== undefined && argument.type !== "SpreadElement" ? unwrapExpression(argument) : null;
+  const input = safeParseInput(node, source);
   if (input?.type !== "Identifier" || input.name !== param.name) return false;
   const callback = parentOf(param);
   return callback !== null && source.getDeclaredVariables(callback).some((variable) =>
@@ -163,11 +161,13 @@ export default defineRule({
     messages: {
       droppedRows: "Rows that fail this safeParse vanish from the list, so a producer change hides real records. Log the id and issues of each dropped row, or parse with `z.array(RowSchema)` if one bad row should fail the whole list.",
       configCatch: "`.catch(…)` turns a mistyped configuration value into the fallback. Remove the catch so the settings parse fails on an invalid value. Check deployed values first, including empty ones, or log the issues in a `.catch` callback.",
+      hiddenRow: "A stored row that fails this safeParse looks like a missing row, so the caller answers \"not found\" or writes it again, and nothing is logged. Make columns that can be null nullable in the schema, then parse the row with a module constant such as `const MaybeRowSchema = RowSchema.{{absent}}()`: {{missing}} still means no row, and a broken row throws its issues.",
     },
   },
   createOnce(context) {
     let configFile = false;
     let mayReadConfig = false;
+    let mayReadRows = false;
     const isConfigCatch = (node: Node): boolean => configFile || parsesProcessEnv(node, context.sourceCode);
     return {
       before() {
@@ -175,11 +175,17 @@ export default defineRule({
         if (isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
         configFile = CONFIG_FILE.test(context.filename);
         mayReadConfig = configFile || context.sourceCode.text.includes("process.env");
+        mayReadRows = context.sourceCode.text.includes("safeParse") && SQL_ROWS.test(context.sourceCode.text);
         return undefined;
       },
       CallExpression(node: ESTree.CallExpression) {
         if (mayReadConfig && isTopLevelStaticCatch(node, context.sourceCode) && isConfigCatch(node)) {
           context.report({ node: node.callee, messageId: "configCatch" });
+          return;
+        }
+        const flaw = mayReadRows ? storedRowFlaw(node, context.sourceCode) : null;
+        if (flaw !== null) {
+          context.report({ node, ...flaw });
           return;
         }
         const callee = unwrapExpression(node.callee);
