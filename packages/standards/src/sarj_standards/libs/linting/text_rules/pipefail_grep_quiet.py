@@ -9,7 +9,7 @@ import yaml
 from sarj_standards.libs.linting.devops_programs import ProgramProjectionError, execution_blocks
 from sarj_standards.libs.linting.shell_ast import SHELL_SCRIPT_SUFFIXES, ShellSyntaxError, parse_shell, shell_nodes
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
-from sarj_standards.libs.linting.text_rules._workflow_steps import WorkflowTargetKind, target_kind
+from sarj_standards.libs.linting.text_rules._workflow_steps import PIPEFAIL_SHELL, WorkflowTargetKind, target_kind
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
 
@@ -81,7 +81,6 @@ _GREP_CLUSTER = re.compile(r"-([^-ABCDdefm]*)([ABCDdefm]?)(.*)")
 _REBINDERS = frozenset({"mapfile", "read", "readarray"})
 _PARTIAL_EXPANSIONS = frozenset({"Excl", "Index", "Length", "Repl", "Slice", "Width"})
 _PIPEFAIL_FLAGS = re.compile(r"([+-])[a-zA-Z]*o")
-_PIPEFAIL_SHELL = re.compile(r"(?:(?:/usr)?/bin/)?bash(?:\s(?:.*\s)?-[a-zA-Z]*o\s+pipefail\b.*)?")
 _EXPRESSION = re.compile(r"\$\{\{.*?\}\}", re.DOTALL)
 _NOT_NEWLINE = re.compile(r"[^\n]")
 _EXAMPLE_PATH = "check-release.sh"
@@ -194,7 +193,7 @@ def _workflow_lines(source: str) -> Iterator[int]:
     except ProgramProjectionError, yaml.YAMLError:
         return
     for block in blocks:
-        if "grep" not in block.source or not _PIPEFAIL_SHELL.fullmatch(block.runtime_shell or ""):
+        if "grep" not in block.source or not PIPEFAIL_SHELL.fullmatch(block.runtime_shell or ""):
             continue
         script = _EXPRESSION.sub(lambda match: _NOT_NEWLINE.sub("x", match[0]), block.source)
         explicit_shell_adds_pipefail = block.interpreter != "shell"

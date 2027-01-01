@@ -139,6 +139,9 @@
     "@sarj/require-browser-navigation-base-path": {
       "level": "warn"
     },
+    "@sarj/next-component-names-its-role": {
+      "level": "warn"
+    },
     "@sarj/no-server-local-time": {
       "level": "warn"
     },
@@ -1099,6 +1102,9 @@
     "@sarj/no-unchecked-error-status-in-response": {
       "level": "warn"
     },
+    "@sarj/require-openapi-body-required": {
+      "level": "warn"
+    },
     "@sarj/require-fastify-body-limit-unit": {
       "level": "warn"
     },
@@ -1120,7 +1126,13 @@
     "@sarj/no-utc-date-as-today": {
       "level": "warn"
     },
+    "@sarj/no-redundant-route-runtime": {
+      "level": "warn"
+    },
     "@sarj/prefer-buffer-encoding": {
+      "level": "warn"
+    },
+    "@sarj/prefer-abort-signal-any": {
       "level": "warn"
     },
     "@sarj/prefer-union-from-list": {

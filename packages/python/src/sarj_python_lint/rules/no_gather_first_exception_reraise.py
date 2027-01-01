@@ -101,9 +101,9 @@ class NoGatherFirstExceptionReraise(Rule):
                 files={
                     "storage/cleanup.py": _LOOP.format(
                         handling=(
-                            "    failures = [result for result in results if isinstance(result, Exception)]\n"
+                            "    failures = [result for result in results if isinstance(result, BaseException)]\n"
                             "    if failures:\n"
-                            '        raise ExceptionGroup("cleanup failed", failures)'
+                            '        raise BaseExceptionGroup("cleanup failed", failures)'
                         )
                     )
                 },
