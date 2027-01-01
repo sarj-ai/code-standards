@@ -21,6 +21,7 @@ from sarj_python_lint.rules._ast_index import children, walk
 from sarj_python_lint.rules._ast_names import expression_root
 from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
+from sarj_python_lint.rules._loop_grouping import LoopGroupingScan
 from sarj_python_lint.rules._own_item_search import first_answer, own_item_searches
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._runtime_names import RuntimeNames
@@ -127,6 +128,24 @@ _REBUILT_SET_EXAMPLE = """\
 def allowed(items: list[str], names: list[str]) -> list[str]:
     return [item for item in items if item in set(names)]
 """
+_GROUPING_EXAMPLE = """\
+def totals(orders: list[Order], customers: list[Customer]) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for customer in customers:
+        own = [order for order in orders if order.customer_id == customer.id]
+        found[customer.id] = sum(order.amount for order in own)
+    return found
+"""
+_GROUPING_GOOD_EXAMPLE = """\
+from collections import defaultdict
+
+
+def totals(orders: list[Order], customers: list[Customer]) -> dict[str, int]:
+    by_customer: defaultdict[str, list[Order]] = defaultdict(list)
+    for order in orders:
+        by_customer[order.customer_id].append(order)
+    return {customer.id: sum(order.amount for order in by_customer[customer.id]) for customer in customers}
+"""
 
 
 @final
@@ -189,6 +208,14 @@ class NoQuadraticLookupInLoop(Rule):
                 "sequence copy of a parameter, or a parameter annotated as a list, variable-length tuple or standard "
                 "`Sequence`. Skip rebound rankings and single-loop comprehensions over known small displays or ranges. "
                 "Custom sequences may implement a faster `index()`."
+            ),
+            (
+                "A `for` statement that assigns `[row for row in rows if row.key == group.key]` for each of its items is "
+                "a warning. The rows must be a local list, an awaited `fetchall()` or a name annotated as a list, "
+                "variable-length tuple or `Sequence`, and the loop must run over a collection whose size follows the "
+                "data, such as an annotated parameter or a comprehension. Loops over an enum class or a constant, "
+                "filters with a second condition, and loops that use the rows elsewhere or write the key are not "
+                "reported."
             ),
             (
                 "The safe fix reverses a private list copy once and pops from the end. Each item is removed in the "
@@ -276,6 +303,22 @@ class NoQuadraticLookupInLoop(Rule):
                 focus_path="app/queue.py",
                 expected_count=0,
                 scenario="pop-zero",
+            ),
+            "group-filtered-in-loop": RuleExample(
+                title="Each customer filters every order again",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/totals.py": _GROUPING_EXAMPLE},
+                focus_path="app/totals.py",
+                expected_count=1,
+                scenario="grouping",
+            ),
+            "group-built-once": RuleExample(
+                title="One pass groups the orders by customer",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/totals.py": _GROUPING_GOOD_EXAMPLE},
+                focus_path="app/totals.py",
+                expected_count=0,
+                scenario="grouping",
             ),
             "drain-private-copy": RuleExample(
                 title="Draining a private copy shifts all remaining items",
@@ -687,15 +730,20 @@ class _GroupingScan:
                 case _:
                     continue
             if self._group_keys(left, right, item, group) and self._stable_group_inputs(outer, source, keys):
-                yield Diagnostic(
-                    self._names.context.path,
-                    output.lineno,
-                    output.col_offset + 1,
-                    NoQuadraticLookupInLoop.code,
-                    f"`{source.id}` is scanned for every group. For stable, hashable keys, "
-                    "group the items in a dict once before building the results.",
-                    severity=Severity.WARNING,
-                )
+                yield self._warning(output, source.id)
+        for repeated in LoopGroupingScan(self._names).findings():
+            yield self._warning(repeated.collected, repeated.rows)
+
+    def _warning(self, collected: ast.expr, rows: str) -> Diagnostic:
+        return Diagnostic(
+            self._names.context.path,
+            collected.lineno,
+            collected.col_offset + 1,
+            NoQuadraticLookupInLoop.code,
+            f"`{rows}` is scanned for every group. For stable, hashable keys, "
+            "group the items in a dict once before building the results.",
+            severity=Severity.WARNING,
+        )
 
     def _eager_grouping_call(self, generator: ast.GeneratorExp) -> ast.Call | None:
         parent = self._names.context.parents.get(generator)
