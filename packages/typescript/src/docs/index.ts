@@ -23,6 +23,7 @@ import { JSX_NO_FORBIDDEN_NESTING_DOCUMENTATION } from "./jsx-no-forbidden-nesti
 import { MERGE_CONVERGING_ADJACENT_GUARDS_DOCUMENTATION } from "./merge-converging-adjacent-guards.js";
 import { MERGE_IDENTICAL_ADJACENT_CASES_DOCUMENTATION } from "./merge-identical-adjacent-cases.js";
 import { NAMED_CHILD_SCHEMA_TYPE_DOCUMENTATION } from "./named-child-schema-type.js";
+import { NEXT_COMPONENT_NAMES_ITS_ROLE_DOCUMENTATION } from "./next-component-names-its-role.js";
 import { NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION } from "./no-adjacent-boolean-parameters.js";
 import { NO_AMBIENT_LOCALE_FORMAT_DOCUMENTATION } from "./no-ambient-locale-format.js";
 import { NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION } from "./no-arbitrary-tailwind-values.js";
@@ -68,6 +69,7 @@ import { NO_ENUM_DOCUMENTATION } from "./no-enum.js";
 import { NO_ERASED_ZOD_LITERAL_UNION_DOCUMENTATION } from "./no-erased-zod-literal-union.js";
 import { NO_ERASED_ZOD_NUMBER_DOMAIN_DOCUMENTATION } from "./no-erased-zod-number-domain.js";
 import { NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION } from "./no-error-message-dispatch.js";
+import { NO_EVERY_ASSERTION_ON_POSSIBLY_EMPTY_DOCUMENTATION } from "./no-every-assertion-on-possibly-empty.js";
 import { NO_EXCEPTION_TEXT_IN_5XX_RESPONSE_DOCUMENTATION } from "./no-exception-text-in-5xx-response.js";
 import { NO_EXCESS_JSX_PROPS_DOCUMENTATION } from "./no-excess-jsx-props.js";
 import { NO_EXCESSIVE_COGNITIVE_COMPLEXITY_DOCUMENTATION } from "./no-excessive-cognitive-complexity.js";
@@ -235,6 +237,7 @@ import { NO_ZOD_NATIVE_ENUM_DOCUMENTATION } from "./no-zod-native-enum.js";
 import { NO_ZOD_PARSE_TYPED_OBJECT_DOCUMENTATION } from "./no-zod-parse-typed-object.js";
 import { NO_ZOD_PRESENCE_REFINEMENT_DOCUMENTATION } from "./no-zod-presence-refinement.js";
 import { NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION } from "./no-zustand-unselected-store.js";
+import { PREFER_ABORT_SIGNAL_ANY_DOCUMENTATION } from "./prefer-abort-signal-any.js";
 import { PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION } from "./prefer-await-in-async-return.js";
 import { PREFER_AWAIT_USING_DOCUMENTATION } from "./prefer-await-using.js";
 import { PREFER_BUFFER_ENCODING_DOCUMENTATION } from "./prefer-buffer-encoding.js";
@@ -376,6 +379,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "merge-converging-adjacent-guards": MERGE_CONVERGING_ADJACENT_GUARDS_DOCUMENTATION,
   "merge-identical-adjacent-cases": MERGE_IDENTICAL_ADJACENT_CASES_DOCUMENTATION,
   "named-child-schema-type": NAMED_CHILD_SCHEMA_TYPE_DOCUMENTATION,
+  "next-component-names-its-role": NEXT_COMPONENT_NAMES_ITS_ROLE_DOCUMENTATION,
   "no-adjacent-boolean-parameters": NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION,
   "no-ambient-locale-format": NO_AMBIENT_LOCALE_FORMAT_DOCUMENTATION,
   "no-arbitrary-tailwind-values": NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION,
@@ -421,6 +425,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-erased-zod-literal-union": NO_ERASED_ZOD_LITERAL_UNION_DOCUMENTATION,
   "no-erased-zod-number-domain": NO_ERASED_ZOD_NUMBER_DOMAIN_DOCUMENTATION,
   "no-error-message-dispatch": NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION,
+  "no-every-assertion-on-possibly-empty": NO_EVERY_ASSERTION_ON_POSSIBLY_EMPTY_DOCUMENTATION,
   "no-exception-text-in-5xx-response": NO_EXCEPTION_TEXT_IN_5XX_RESPONSE_DOCUMENTATION,
   "no-excess-jsx-props": NO_EXCESS_JSX_PROPS_DOCUMENTATION,
   "no-excessive-cognitive-complexity": NO_EXCESSIVE_COGNITIVE_COMPLEXITY_DOCUMENTATION,
@@ -588,6 +593,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-zod-parse-typed-object": NO_ZOD_PARSE_TYPED_OBJECT_DOCUMENTATION,
   "no-zod-presence-refinement": NO_ZOD_PRESENCE_REFINEMENT_DOCUMENTATION,
   "no-zustand-unselected-store": NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION,
+  "prefer-abort-signal-any": PREFER_ABORT_SIGNAL_ANY_DOCUMENTATION,
   "prefer-await-in-async-return": PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION,
   "prefer-await-using": PREFER_AWAIT_USING_DOCUMENTATION,
   "prefer-buffer-encoding": PREFER_BUFFER_ENCODING_DOCUMENTATION,

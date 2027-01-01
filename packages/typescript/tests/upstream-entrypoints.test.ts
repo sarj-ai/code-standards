@@ -335,6 +335,46 @@ export function Editor({ onChange }) {
   ]);
 });
 
+it("reports callbacks that hand values to a parent, not methods of a prop value", async () => {
+  await writeFile(
+    join(ROOT, "callback.config.mjs"),
+    `export default {plugins:[], categories:{correctness:"off"},
+jsPlugins:[{name:"effects",specifier:"@sarj/eslint-plugin/effects"}],
+rules:{"effects/no-pass-data-to-parent":"error","effects/no-pass-live-state-to-parent":"error"}};`,
+  );
+  const source = `import { useEffect, useState } from "react";
+import { useRow } from "./use-row";
+
+export function Tour({ form, latest, map, onRow, rows }) {
+  const row = useRow();
+  const [step] = useState(0);
+  useEffect(() => { document.title = rows.indexOf(row); }, [row, rows]);
+  useEffect(() => { document.title = rows?.at(step); }, [rows, step]);
+  useEffect(() => { map.extend(row); }, [map, row]);
+  useEffect(() => { onRow(row); }, [onRow, row]); // Direct callback.
+  useEffect(() => { form.setValue("row", row); }, [form, row]); // Setter on a prop.
+  useEffect(() => { latest.current(step); }, [latest, step]); // Callback in a ref.
+}
+export function Save(props) {
+  const row = useRow();
+  useEffect(() => { props.save(row); }, [props, row]); // Method of the props object.
+}
+`;
+  const file = "callback-fixture.tsx";
+  await writeFile(join(ROOT, file), source);
+  const result = spawnSync(
+    process.execPath,
+    ["node_modules/oxlint/bin/oxlint", "-c", "callback.config.mjs", "--format=json", file],
+    { cwd: ROOT, encoding: "utf8", timeout: 30_000 },
+  );
+  expect(result.error).toBeUndefined();
+  const { diagnostics } = JSON.parse(result.stdout) as {
+    diagnostics: { labels: { span: { line: number } }[] }[];
+  };
+  expect(diagnostics.map(({ labels }) => labels[0]!.span.line).toSorted((left, right) => left - right))
+    .toEqual([10, 11, 12, 16]);
+});
+
 it("executes the opt-in Next rule from the fresh package under the ESLint import guard", async () => {
   await writeFile(
     join(ROOT, "next.config.mjs"),

@@ -24,6 +24,7 @@ import jsxNoForbiddenNesting from "./rules/jsx-no-forbidden-nesting.js";
 import mergeConvergingAdjacentGuards from "./rules/merge-converging-adjacent-guards.js";
 import mergeIdenticalAdjacentCases from "./rules/merge-identical-adjacent-cases.js";
 import namedChildSchemaType from "./rules/named-child-schema-type.js";
+import nextComponentNamesItsRole from "./rules/next-component-names-its-role.js";
 import noAdjacentBooleanParameters from "./rules/no-adjacent-boolean-parameters.js";
 import noAmbientLocaleFormat from "./rules/no-ambient-locale-format.js";
 import noArbitraryTailwindValues from "./rules/no-arbitrary-tailwind-values.js";
@@ -69,6 +70,7 @@ import noEnum from "./rules/no-enum.js";
 import noErasedZodLiteralUnion from "./rules/no-erased-zod-literal-union.js";
 import noErasedZodNumberDomain from "./rules/no-erased-zod-number-domain.js";
 import noErrorMessageDispatch from "./rules/no-error-message-dispatch.js";
+import noEveryAssertionOnPossiblyEmpty from "./rules/no-every-assertion-on-possibly-empty.js";
 import noExceptionTextIn5xxResponse from "./rules/no-exception-text-in-5xx-response.js";
 import noExcessJsxProps from "./rules/no-excess-jsx-props.js";
 import noExcessiveCognitiveComplexity from "./rules/no-excessive-cognitive-complexity.js";
@@ -236,6 +238,7 @@ import noZodNativeEnum from "./rules/no-zod-native-enum.js";
 import noZodParseTypedObject from "./rules/no-zod-parse-typed-object.js";
 import noZodPresenceRefinement from "./rules/no-zod-presence-refinement.js";
 import noZustandUnselectedStore from "./rules/no-zustand-unselected-store.js";
+import preferAbortSignalAny from "./rules/prefer-abort-signal-any.js";
 import preferAwaitInAsyncReturn from "./rules/prefer-await-in-async-return.js";
 import preferAwaitUsing from "./rules/prefer-await-using.js";
 import preferBufferEncoding from "./rules/prefer-buffer-encoding.js";
@@ -377,6 +380,7 @@ const RULES = {
   "merge-converging-adjacent-guards": mergeConvergingAdjacentGuards,
   "merge-identical-adjacent-cases": mergeIdenticalAdjacentCases,
   "named-child-schema-type": namedChildSchemaType,
+  "next-component-names-its-role": nextComponentNamesItsRole,
   "no-adjacent-boolean-parameters": noAdjacentBooleanParameters,
   "no-ambient-locale-format": noAmbientLocaleFormat,
   "no-arbitrary-tailwind-values": noArbitraryTailwindValues,
@@ -422,6 +426,7 @@ const RULES = {
   "no-erased-zod-literal-union": noErasedZodLiteralUnion,
   "no-erased-zod-number-domain": noErasedZodNumberDomain,
   "no-error-message-dispatch": noErrorMessageDispatch,
+  "no-every-assertion-on-possibly-empty": noEveryAssertionOnPossiblyEmpty,
   "no-exception-text-in-5xx-response": noExceptionTextIn5xxResponse,
   "no-excess-jsx-props": noExcessJsxProps,
   "no-excessive-cognitive-complexity": noExcessiveCognitiveComplexity,
@@ -589,6 +594,7 @@ const RULES = {
   "no-zod-parse-typed-object": noZodParseTypedObject,
   "no-zod-presence-refinement": noZodPresenceRefinement,
   "no-zustand-unselected-store": noZustandUnselectedStore,
+  "prefer-abort-signal-any": preferAbortSignalAny,
   "prefer-await-in-async-return": preferAwaitInAsyncReturn,
   "prefer-await-using": preferAwaitUsing,
   "prefer-buffer-encoding": preferBufferEncoding,

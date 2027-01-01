@@ -3,7 +3,7 @@ import { PREFER_SAFE_PARSE_DATA_DOCUMENTATION as DOCS } from "../../src/docs/pre
 import rule from "../../src/rules/prefer-safe-parse-data.js";
 import { ruleTester } from "./_tester.js";
 
-const [checksSuccess, readsData, returnsFallback, nullableData, returnsField, nullableField] = DOCS.examples;
+const [checksSuccess, readsData, returnsFallback, nullableData, returnsField, nullableField, nestedField, moneyOrZero] = DOCS.examples;
 
 const read = (schema: string, choice: string, declaration = "const p = S.safeParse(v);"): string =>
   `import { z } from "zod"; const S = ${schema}; export function read(v: unknown) { ${declaration} ${choice} }`;
@@ -13,6 +13,9 @@ const ternary = (schema: string, fallback: string): string => read(schema, `retu
 const fieldChoice = (schema: string, fallback: string): string =>
   read(schema, `return p.success ? p.data.value : ${fallback};`);
 const numberField = "z.object({ value: z.number() })";
+const fieldFix = (schema: string, choice: string, output: string | null, messageId = "useFieldFallback") =>
+  ({ code: read(schema, choice), errors: [{ messageId }], output: output === null ? null : read(schema, output) });
+const nested = "z.object({ meta: z.object({ count: z.number() }) })";
 const imported = (choice: string): string => `import { OrderSchema } from "./schemas"; export function read(v: unknown) { ${choice} }`;
 
 const silent = (schema: string, fallback: string) => ({ name: `${schema} may give what ${fallback} replaces`, code: ternary(schema, fallback) });
@@ -30,6 +33,8 @@ ruleTester().run("prefer-safe-parse-data", rule, {
     nullableData.files[0].source,
     returnsField.fixedFiles[0].source,
     nullableField.files[0].source,
+    nestedField.fixedFiles[0].source,
+    moneyOrZero.files[0].source,
     ...[
       "z.object({ value: z.string().nullable() })",
       "z.object({ value: z.string().optional() })",
@@ -78,12 +83,57 @@ ruleTester().run("prefer-safe-parse-data", rule, {
     read(numberField, "log(p.error); return p.success ? q.data.value : null;"),
     read(numberField, "tweak(S, v); return p.success ? p.data.value : null;"),
     read(numberField, "return p.success && valid ? p.data.value : null;"),
-    read(numberField, "return p.success ? p.data['value'] : null;"),
     read(numberField, "return p.success ? p['data'].value : null;"),
+    ...[
+      "z.string().nullable()", "z.object({ value: z.number() }).nullable()", "z.object({ value: z.number() }).optional()", "z.unknown()",
+      "z.any()", "z.custom<Row>()", "z.string().transform(toRow)", "z.null()",
+    ].map((schema) => fieldChoice(schema, "undefined")),
+    "import type { z } from 'zod'; export function read<T extends Row>(schema: z.ZodType<T>, v: unknown) { const p = schema.safeParse(v); return p.success ? p.data.value : undefined; }",
+    "export function read(v) { const p = parser.safeParse(v); return p.success ? p.data.value : undefined; }",
+    "export async function read() { const result = await api.load(); return result.success ? result.data.value : undefined; }",
+    imported("const p = OrderSchema.shape.row.safeParse(v); return p.success ? p.data.value : undefined;"),
+    read(numberField, "return p.success ? p.data.value : undefined;", "const p: Result = S.safeParse(v);"),
+    read(numberField, "return p.success ? p.data?.value : undefined;"),
+    read(numberField, "return p.success ? p.data.value() : undefined;"),
+    read(numberField, "return p.success ? p.data[v] : undefined;"),
+    read(numberField, "return p.success ? p.data[load()] : undefined;"),
+    read(numberField, "return p.success ? p.data.value! : undefined;"),
     read(numberField, "return p.success ? p[(record(), 'data')].value : null;"),
     read(numberField, "const other = unrelated.success; return p[(record(), 'success')] ? p.data.value : null;"),
-    read(numberField, "return show(p.success ? p.data.value : null);"),
-    read("z.object({ value: z.instanceof(Function) })", "return (p.success ? p.data.value : undefined)?.();"),
+    ...[
+      "z.object({ meta: z.object({ count: z.number() }).optional() })",
+      "z.object({ meta: z.object({ count: z.number() }).nullable() })",
+      "z.object({ meta: z.object({ count: z.number().optional() }) })",
+      "z.object({ meta: z.object({ count: z.number() }).partial() })",
+      "z.object({ meta: z.object({ count: z.number(), ...others }) })",
+      "z.object({ meta: z.object({ get other() { return z.string(); }, count: z.number() }) })",
+      "z.object({ get other() { return z.string(); }, meta: z.object({ count: z.number() }) })",
+      "z.object({ meta: z.object({ count: z.number() }, options) })",
+      "z.object({ meta: z.record(z.string(), z.number()) })",
+      "z.object({ meta: MetaSchema })",
+      "z.object({ meta: z.object({ total: z.number() }) })",
+      "z.object({ other: z.object({ count: z.number() }) })",
+    ].map((schema) => read(schema, "return p.success ? p.data.meta.count : null;")),
+    read(nested, "return p.success ? p.data.meta : null;"),
+    read(nested, "return p.success ? q.data.meta.count : null;"),
+    read(numberField, "return p.success ? p.data.value.length : null;"),
+    ...[
+      "z.object({ value: z.string() }).loose().partial()",
+      "z.object({ value: z.string() }).strict(options)",
+      "z.object({ value: z.string() })[method]()",
+      "z.object({ value: z.string() })[(record(), 'loose')]()",
+      "z.object({ value: z.string() }).catchall(z.string())",
+      "z.object({ value: z.string() }, options).loose()",
+      "z.object({ value: z.string() } as Shape).loose()",
+      "z.object({ value: z.string().optional() }).loose()",
+      "z.object({ ...others, value: z.string() }).loose()",
+      "z[(record(), 'object')]({ value: z.string() }).loose()",
+    ].map((schema) => fieldChoice(schema, "''")),
+    ...["0", "0n", "0.0"].map((zero) =>
+      read("z.object({ balance: z.number() })", `return p.success ? p.data.balance : ${zero};`)),
+    read("z.object({ balance: z.number() })", "if (!p.success) return 0; return p.data.balance;"),
+    read("z.object({ cost: z.object({ total: z.number() }) })", "return p.success ? p.data.cost.total : 0;"),
+    read("z.object({ total: z.number() })", "return invoice.success ? invoice.data.total : 0;", "const invoice = S.safeParse(v);"),
     read(numberField, "return p.success ? p.data.value : null;").replace("const S", "export const S"),
     read(numberField, "return p.success ? p.data.value : null;").replace("export function", "const alias = S; Reflect.set(alias, 'safeParse', mock); export function"),
     imported("const p = OrderSchema.safeParse(v); return p.success ? p.data.value : null;"),
@@ -120,11 +170,12 @@ ruleTester().run("prefer-safe-parse-data", rule, {
     "import { z } from 'zod'; let S = z.string(); S = z.any(); export function read(v) { const p = S.safeParse(v); return p.success ? p.data : null; }",
     read("z.string()", "return p.success ? p.data : p.error;"),
     read("z.string()", "if (!p.success) report(p.error); return p.success ? p.data : undefined;"),
-    read("z.string()", "return p.success ? p.data.length : undefined;"),
     read("z.string()", "return p.success ? q.data : undefined;"),
     read("z.string()", "return p.success ? undefined : p.data;"),
     read("z.string()", "return p.success ? p.value : undefined;"),
     read("z.string()", "return p.success ? p?.data : undefined;"),
+    read("z.string()", "return p.success ? p.data?.length : undefined;"),
+    read("z.object({ rows: z.array(RowSchema) })", "return p.success ? (p.data.rows[0]?.meta).id : undefined;"),
     read("z.string()", "if (p.success) { log(p); return p.data; } return undefined;"),
     read("z.string()", "if (!p.success) { return undefined; log(); } return p.data;"),
     read("z.string()", "return p.error ? undefined : p.data;"),
@@ -166,6 +217,7 @@ ruleTester().run("prefer-safe-parse-data", rule, {
     { code: checksSuccess.files[0].source, errors: [{ messageId: "readData" }], output: checksSuccess.fixedFiles[0].source },
     { code: returnsFallback.files[0].source, errors: [{ messageId: "useFallback" }], output: returnsFallback.fixedFiles[0].source },
     { code: returnsField.files[0].source, errors: [{ messageId: "useFieldFallback" }], output: returnsField.fixedFiles[0].source },
+    { code: nestedField.files[0].source, errors: [{ messageId: "useFieldFallback" }], output: nestedField.fixedFiles[0].source },
     {
       code: fieldChoice("z.looseObject({ value: z.string().min(1) })", "'missing'"),
       errors: [{ messageId: "useFieldFallback" }],
@@ -206,6 +258,68 @@ ruleTester().run("prefer-safe-parse-data", rule, {
       errors: [{ messageId: "useFieldFallback" }],
       output: null,
     },
+    ...[
+      ["return show(p.success ? p.data.value : null);", "return show(p.data?.value ?? null);"],
+      ["return { value: p.success ? p.data.value : 0 };", "return { value: p.data?.value ?? 0 };"],
+      ["return [p.success ? p.data.value : 0];", "return [p.data?.value ?? 0];"],
+      ["return `${p.success ? p.data.value : 0} rows`;", "return `${p.data?.value ?? 0} rows`;"],
+      ["switch (p.success ? p.data.value : 0) { case 1: return 'one'; default: return 'many'; }", "switch (p.data?.value ?? 0) { case 1: return 'one'; default: return 'many'; }"],
+      ["if (p.success ? p.data.value : 0) log(v);", "if (p.data?.value ?? 0) log(v);"],
+      ["return 1 + (p.success ? p.data.value : 0);", "return 1 + (p.data?.value ?? 0);"],
+      ["return (p.success ? p.data.value : 0) || load();", "return (p.data?.value ?? 0) || load();"],
+      ["return (p.success ? p.data.value : 0).toFixed(2);", "return (p.data?.value ?? 0).toFixed(2);"],
+      ["return v ? 1 : p.success ? p.data.value : 0;", "return v ? 1 : p.data?.value ?? 0;"],
+      ["return () => p.success ? p.data.value : 0;", "return () => p.data?.value ?? 0;"],
+      ["const a = load(), b = p.success ? p.data.value : 0; return [a, b];", "const a = load(), b = p.data?.value ?? 0; return [a, b];"],
+      ["return { cost: show(p.success ? p.data.value : 0) };", "return { cost: show(p.data?.value ?? 0) };"],
+      ["const [fee] = [p.success ? p.data.value : 0]; return fee;", "const [fee] = [p.data?.value ?? 0]; return fee;"],
+      ["const fee = p.success ? p.data.value : 0; return fee;", "const fee = p.data?.value ?? 0; return fee;"],
+    ].map(([choice = "", output = ""]) => fieldFix(numberField, choice, output)),
+    fieldFix(numberField, "return show(p.success ? p.data.value : undefined);", "return show(p.data?.value);", "readField"),
+    ...["(p.success ? p.data : undefined)?.()", "(p.success ? p.data : undefined)!()", "(p.success ? p.data : undefined)`a`"].map((call) =>
+      readsUndefined(read("z.instanceof(Function)", `return ${call};`), null)),
+    ...["?.trim()", "?.[0]", "[0]", "!", "!.trim()"].map((rest) => `(p.success ? p.data.value : undefined)${rest}`)
+      .concat("((p.success ? p.data.value : undefined) as string).trim()")
+      .map((choice) => fieldFix("z.object({ value: z.string() })", `return ${choice};`, null, "readField")),
+    fieldFix(numberField, "return v[p.success ? p.data.value : undefined];", "return v[p.data?.value];", "readField"),
+    ...[
+      "z.string().transform((text) => ({ value: text }))", "z.object({ value: z.string().nullish() })", "z.object({ value: z.array(z.unknown()) })",
+      "z.object({ value: z.string().default('a') })", "z.object({ value: FieldSchema })", "z.object(shape)", "z.record(z.string(), z.number())",
+      "z.object({ value: z.string() }).partial()", "z.object({ value: z.string() }).refine(check)",
+      "z.discriminatedUnion('value', [z.object({ value: z.literal('a') }), z.object({ value: z.literal('b') })])",
+    ].map((schema) => fieldFix(schema, "return p.success ? p.data.value : undefined;", "return p.data?.value;", "readField")),
+    fieldFix("z.string()", "return p.success ? p.data.length : undefined;", "return p.data?.length;", "readField"),
+    fieldFix("z.object({ rows: z.array(RowSchema) })", "return p.success ? p.data.rows[0] : undefined;", "return p.data?.rows[0];", "readField"),
+    ...["rows[0]?.id", "rows?.[0].id", "meta?.count"].map((field) =>
+      fieldFix("z.object({ meta: MetaSchema, rows: z.array(RowSchema) })", `return p.success ? p.data.${field} : undefined;`, `return p.data?.${field};`, "readField")),
+    fieldFix("z.object({ 'call-id': RowSchema })", "return p.success ? p.data['call-id'].id : undefined;", "return p.data?.['call-id'].id;", "readField"),
+    fieldFix(nested, "return p.success ? p.data.meta?.count : null;", "return p.data?.meta?.count ?? null;", "useFieldFallback"),
+    fieldFix(nested, "return p.success ? (p.data.meta)['count'] : undefined;", "return p.data?.meta['count'];", "readField"),
+    fieldFix(numberField, "return p.success ? p.data['value'] : null;", "return p.data?.['value'] ?? null;"),
+    fieldFix(nested, "return p.success ? p.data['meta'].count : null;", "return p.data?.['meta'].count ?? null;"),
+    {
+      name: "reads any field of an imported schema",
+      code: imported("const p = OrderSchema.safeParse(v, options); return p.success ? p.data.value : undefined;"),
+      errors: [{ messageId: "readField" }],
+      output: imported("const p = OrderSchema.safeParse(v, options); return p.data?.value;"),
+    },
+    {
+      name: "reports any field of an awaited parse without a fix",
+      code: imported("const p = await OrderSchema.safeParseAsync(v); return p.success ? p.data.value : undefined;").replace("export", "export async"),
+      errors: [{ messageId: "readField" }],
+      output: null,
+    },
+    fieldFix(nested, "return p.success ? p.data.meta.count : 0;", "return p.data?.meta.count ?? 0;"),
+    fieldFix(nested, "if (!p.success) return undefined; return p.data.meta.count;", "return p.data?.meta.count;", "readField"),
+    {
+      name: "names the whole path of a nested field",
+      code: read("z.object({ a: z.object({ b: z.strictObject({ c: z.string() }) }).loose() })", "return p.success ? p.data.a.b.c : '';"),
+      errors: [{ message: "This field is present when the parse succeeds. Write `parsed.data?.a.b.c ?? fallback` instead of checking `success`." }],
+      output: read("z.object({ a: z.object({ b: z.strictObject({ c: z.string() }) }).loose() })", "return p.data?.a.b.c ?? '';"),
+    },
+    ...["loose", "passthrough", "strict", "strip"].map((method) =>
+      fieldFix(`z.object({ value: z.string() }).${method}()`, "return p.success ? p.data.value : null;", "return p.data?.value ?? null;")),
+    fieldFix("z.object({ balance: z.number() })", "return p.success ? p.data.balance : null;", "return p.data?.balance ?? null;"),
     fixed("z.string()", "null"),
     fixed("z.string().trim().min(1)", "''"),
     fixed("z.string().nullable()", "null"),

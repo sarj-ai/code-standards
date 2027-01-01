@@ -24,7 +24,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -67,6 +67,9 @@ _COMPATIBLE_DUMP_KWARGS: Final = frozenset(
     }
 )
 _JSON_DECODE_ERROR_NAMES: Final = frozenset({"JSONDecodeError"})
+_JSON_DECODE_ERROR_BASES: Final = frozenset({"ValueError", "Exception", "BaseException"}) | _JSON_DECODE_ERROR_NAMES
+_REQUESTS: Final = frozenset({"fastapi.Request", "fastapi.requests.Request", "starlette.requests.Request"})
+_VALIDATION_ERRORS: Final = frozenset({"pydantic.ValidationError", "pydantic_core.ValidationError"})
 
 _BAD_DUMP_EXAMPLE = """\
 import json
@@ -120,6 +123,26 @@ def parse_event(raw: str) -> EventPayload:
     return EventPayload.model_validate_json(raw)
 """
 
+_BAD_REQUEST_EXAMPLE = """\
+from fastapi import HTTPException, Request
+from pydantic import BaseModel, ValidationError
+
+
+class EventPayload(BaseModel):
+    event_id: str
+
+
+async def read_event(request: Request) -> EventPayload:
+    try:
+        return EventPayload.model_validate(await request.json())
+    except ValidationError as error:
+        raise HTTPException(status_code=422, detail="Invalid event") from error
+"""
+
+_GOOD_REQUEST_EXAMPLE = _BAD_REQUEST_EXAMPLE.replace(
+    "model_validate(await request.json())", "model_validate_json(await request.body())"
+)
+
 
 @dataclass(frozen=True, slots=True)
 class _OuterPayload:
@@ -161,7 +184,9 @@ class PreferModelValidateJson(Rule):
         remediation=(
             "Replace `model_validate(json.loads(raw))` with `model_validate_json(raw)`, "
             "`validate_python(json.loads(raw))` with `validate_json(raw)`, and "
-            "`json.dumps(model.model_dump(...))` with `model.model_dump_json(...)`."
+            "`json.dumps(model.model_dump(...))` with `model.model_dump_json(...)`. In a handler that reads the request "
+            "itself, replace `model_validate(await request.json())` with `model_validate_json(await request.body())`, or also "
+            "catch `ValueError` where a sender you don't control needs the lenient parser."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.SUGGESTION,
@@ -186,7 +211,18 @@ class PreferModelValidateJson(Rule):
                 "The suggested edit is not applied automatically, because it changes what the program does. "
                 "`model_dump_json` writes compact text, keeps non-ASCII characters where `json.dumps` escapes them, and "
                 "writes NaN and infinity as null. `model_validate_json` raises `ValidationError` for broken JSON, with "
-                "part of the input in its text, and a strict model accepts strings for dates, enums and UUIDs."
+                "part of the input in its text, and a strict model accepts strings for dates, enums and UUIDs. It also "
+                "refuses a byte order mark, half of a surrogate pair such as a cut-off emoji, and nesting deeper than "
+                "about 200 levels, which `json.loads` accepts."
+            ),
+            (
+                "Warns on `model_validate(await request.json())` and the same `validate_python` call when `request` is a "
+                "parameter annotated as a FastAPI or Starlette `Request`, and the enclosing `try` statements catch "
+                "Pydantic's `ValidationError` but not the `JSONDecodeError` that broken JSON raises. A handler for "
+                "`ValueError`, `Exception` or a name this rule cannot resolve counts as catching it, and so does "
+                "`suppress(...)`. An application-wide handler for `JSONDecodeError` is not seen. When the route also declares a "
+                "body parameter, FastAPI itself rejects broken JSON sent as `application/json`, so only requests with another "
+                "or no content type reach the unhandled error."
             ),
             "Tests, test-support modules, and generated files are excluded.",
         ),
@@ -225,6 +261,24 @@ class PreferModelValidateJson(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "request-json-uncaught-decode-error": RuleExample(
+                scenario="request-json",
+                title="Broken JSON escapes the handler for invalid bodies",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/events.py": _BAD_REQUEST_EXAMPLE},
+                focus_path="app/events.py",
+                expected_count=1,
+                public=True,
+            ),
+            "request-body-validate-json": RuleExample(
+                scenario="request-json",
+                title="One handler covers broken JSON and invalid fields",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/events.py": _GOOD_REQUEST_EXAMPLE},
+                focus_path="app/events.py",
+                expected_count=0,
+                public=True,
+            ),
         },
     )
     description = documentation.summary
@@ -256,7 +310,9 @@ def _diagnostic_for_call(
 ) -> Diagnostic | None:
     if context.suppressions.is_suppressed(call.lineno, code):
         return None
-    if (target := _match_target(call, origins)) is not None and id(target.outer_call) not in json_error_guarded:
+    if (target := _match_target(call, origins, _extract_json_loads_arg)) is not None and id(
+        target.outer_call
+    ) not in json_error_guarded:
         return Diagnostic(
             context.path,
             target.outer_call.lineno,
@@ -269,6 +325,22 @@ def _diagnostic_for_call(
             ),
             severity=Severity.ERROR,
             fixes=_build_fix(target, context),
+        )
+    if (target := _match_target(call, origins, _extract_request)) is not None and _misses_decode_error(
+        call, context, origins
+    ):
+        request = ast.unparse(target.raw_arg)
+        return Diagnostic(
+            context.path,
+            call.lineno,
+            call.col_offset + 1,
+            code,
+            (
+                f"This `try` catches ValidationError, but `{request}.json()` raises JSONDecodeError for broken JSON, so "
+                f"the caller gets a 500. Use `.{target.replacement_method}(await {request}.body())`, or also catch "
+                "ValueError where senders need Python's more lenient parser."
+            ),
+            severity=Severity.WARNING,
         )
     if (dump_target := _match_dump_target(call, origins)) is not None:
         return Diagnostic(
@@ -290,12 +362,18 @@ def _should_skip_context(context: PythonFileContext) -> bool:
     if context.generated or is_test_path(context.path) or is_test_support_path(context.path):
         return True
     symbols = context.symbol_source
-    has_validate = "loads" in symbols and ("model_validate" in symbols or "validate_python" in symbols)
+    has_validate = ("loads" in symbols or "Request" in symbols) and (
+        "model_validate" in symbols or "validate_python" in symbols
+    )
     has_dump = "dumps" in symbols and "model_dump" in symbols
     return not (has_validate or has_dump)
 
 
-def _match_target(call: ast.Call, origins: AnnotationOrigins) -> _MatchTarget | None:
+def _match_target(
+    call: ast.Call,
+    origins: AnnotationOrigins,
+    extract: Callable[[ast.expr, AnnotationOrigins], ast.expr | None],
+) -> _MatchTarget | None:
     match call.func:
         case ast.Attribute(attr="model_validate" | "validate_python" as method_name) as outer_attr:
             replacement = _METHOD_REPLACEMENTS[method_name]
@@ -304,7 +382,7 @@ def _match_target(call: ast.Call, origins: AnnotationOrigins) -> _MatchTarget | 
     if (
         (extracted := _extract_outer_payload(call, method_name)) is None
         or not _outer_kwargs_compatible(extracted.other_keywords)
-        or (raw_arg := _extract_json_loads_arg(extracted.payload_expr, origins)) is None
+        or (raw_arg := extract(extracted.payload_expr, origins)) is None
     ):
         return None
     return _MatchTarget(
@@ -345,6 +423,58 @@ def _extract_json_loads_arg(expr: ast.expr, origins: AnnotationOrigins) -> ast.e
             return raw_arg if qualified in _JSON_S_KEYWORD_QUALIFIED else None
         case _:
             return None
+
+
+def _extract_request(expr: ast.expr, origins: AnnotationOrigins) -> ast.expr | None:
+    match expr:
+        case ast.Await(
+            value=ast.Call(func=ast.Attribute(value=ast.Name(id=name) as request, attr="json"), args=[], keywords=[])
+        ):
+            pass
+        case _:
+            return None
+    match origins.binding(name, request):
+        case ast.arg(annotation=ast.expr() as annotation) if origins.qualified(annotation, annotation) in _REQUESTS:
+            return request
+        case _:
+            return None
+
+
+def _misses_decode_error(call: ast.Call, context: PythonFileContext, origins: AnnotationOrigins) -> bool:
+    handlers = tuple(_enclosing_handlers(call, context))
+    return any(
+        origins.qualified(caught, caught) in _VALIDATION_ERRORS for caught in handlers if caught is not None
+    ) and not any(_may_catch_decode_error(caught, origins) for caught in handlers)
+
+
+def _enclosing_handlers(call: ast.Call, context: PythonFileContext) -> Iterator[ast.expr | None]:
+    child: ast.AST = call
+    while (parent := context.parents.get(child)) is not None and not isinstance(
+        parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda
+    ):
+        yield from _caught_around(child, parent)
+        child = parent
+
+
+def _caught_around(child: ast.AST, parent: ast.AST) -> Iterator[ast.expr | None]:
+    match parent:
+        case ast.Try(body=body, handlers=handlers) | ast.TryStar(body=body, handlers=handlers) if child in body:
+            for handler in handlers:
+                yield from handler.type.elts if isinstance(handler.type, ast.Tuple) else (handler.type,)
+        case ast.With(items=items):
+            for item in items:
+                if isinstance(item.context_expr, ast.Call) and terminal_name(item.context_expr.func) == "suppress":
+                    yield from item.context_expr.args
+        case _:
+            pass
+
+
+def _may_catch_decode_error(caught: ast.expr | None, origins: AnnotationOrigins) -> bool:
+    if not isinstance(caught, ast.Name | ast.Attribute):
+        return True
+    return terminal_name(caught) in _JSON_DECODE_ERROR_BASES or (
+        isinstance(caught, ast.Name) and isinstance(origins.binding(caught.id, caught), ast.Name)
+    )
 
 
 def _outer_kwargs_compatible(keywords: Sequence[ast.keyword]) -> bool:

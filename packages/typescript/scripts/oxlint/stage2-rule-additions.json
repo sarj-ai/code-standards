@@ -139,6 +139,9 @@
     "@sarj/require-browser-navigation-base-path": {
       "level": "warn"
     },
+    "@sarj/next-component-names-its-role": {
+      "level": "warn"
+    },
     "@sarj/no-server-local-time": {
       "level": "warn"
     },
@@ -970,6 +973,9 @@
     "@sarj/no-duplicate-type-declaration": {
       "level": "error"
     },
+    "@sarj/no-every-assertion-on-possibly-empty": {
+      "level": "warn"
+    },
     "@sarj/no-erased-zod-number-domain": {
       "level": "error"
     },
@@ -1127,6 +1133,9 @@
       "level": "warn"
     },
     "@sarj/prefer-buffer-encoding": {
+      "level": "warn"
+    },
+    "@sarj/prefer-abort-signal-any": {
       "level": "warn"
     },
     "@sarj/prefer-union-from-list": {
