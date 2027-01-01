@@ -921,7 +921,7 @@
   },
   "src/rules/no-unchecked-user-media-ref.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 30
+      "count": 29
     }
   },
   "src/rules/no-unguarded-async-transition.ts": {

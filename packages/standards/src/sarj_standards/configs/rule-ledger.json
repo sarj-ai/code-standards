@@ -738,6 +738,7 @@
       "no-json-stringify-object-equality",
       "no-known-value-widening",
       "no-layout-copy-in-loading",
+      "no-leaked-livekit-room",
       "no-legacy-viewport-height-class",
       "no-length-guard-index-zero",
       "no-log-only-catch",

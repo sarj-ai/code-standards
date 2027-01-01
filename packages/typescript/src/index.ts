@@ -111,6 +111,7 @@ import noJsonStringifyError from "./rules/no-json-stringify-error.js";
 import noJsonStringifyObjectEquality from "./rules/no-json-stringify-object-equality.js";
 import noKnownValueWidening from "./rules/no-known-value-widening.js";
 import noLayoutCopyInLoading from "./rules/no-layout-copy-in-loading.js";
+import noLeakedLivekitRoom from "./rules/no-leaked-livekit-room.js";
 import noLegacyViewportHeightClass from "./rules/no-legacy-viewport-height-class.js";
 import noLengthGuardIndexZero from "./rules/no-length-guard-index-zero.js";
 import noLogOnlyCatch from "./rules/no-log-only-catch.js";
@@ -482,6 +483,7 @@ const RULES = {
   "no-json-stringify-object-equality": noJsonStringifyObjectEquality,
   "no-known-value-widening": noKnownValueWidening,
   "no-layout-copy-in-loading": noLayoutCopyInLoading,
+  "no-leaked-livekit-room": noLeakedLivekitRoom,
   "no-legacy-viewport-height-class": noLegacyViewportHeightClass,
   "no-length-guard-index-zero": noLengthGuardIndexZero,
   "no-log-only-catch": noLogOnlyCatch,

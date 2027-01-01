@@ -11063,6 +11063,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"minimumClasses\": {\n      \"description\": \"Number of unique static classes needed in a matching element.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"minimumCopies\": {\n      \"description\": \"Number of matching loading elements before reporting.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-leaked-livekit-room": {
+      "sourceSha256": "4e99899e1429e36e63d3ab593225715f906f25f887a6047676c73d5596ad68e4",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "join-call.ts",
+              "source": "import { Room } from \"livekit-client\";\n\nexport async function joinCall(url: string, token: string): Promise<Room> {\n  const room = new Room();\n  try {\n    await room.connect(url, token);\n    await room.localParticipant.setMicrophoneEnabled(true);\n  } catch (error) {\n    await room.disconnect();\n    throw error;\n  }\n  return room;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "join-call.ts",
+          "id": "accepts-disconnect-in-catch",
+          "outcome": "accept",
+          "scenarioId": "join-call",
+          "title": "A refused microphone ends the call"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "join-call.ts",
+              "source": "import { Room } from \"livekit-client\";\n\nexport async function joinCall(url: string, token: string): Promise<Room> {\n  const room = new Room();\n  await room.connect(url, token);\n  await room.localParticipant.setMicrophoneEnabled(true);\n  return room;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "join-call.ts",
+          "id": "rejects-failed-microphone",
+          "outcome": "reject",
+          "scenarioId": "join-call",
+          "title": "A refused microphone leaves the call running"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-legacy-viewport-height-class": {
       "sourceSha256": "a8d810560f2096d1592ea31394610207424796507df65174801b43ee929c40b3",
       "examples": [
