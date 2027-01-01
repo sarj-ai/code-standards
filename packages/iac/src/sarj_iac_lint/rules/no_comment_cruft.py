@@ -122,8 +122,13 @@ class NoCommentCruft(Rule):
                 title="Comment explaining an infrastructure constraint",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "main.tf": "# Keep this bucket in us-central1 for data residency.\n"
-                    'resource "google_storage_bucket" "records" {}\n'
+                    "main.tf": "# Keep this bucket in the customer's region for data residency.\n"
+                    'resource "google_storage_bucket" "records" {\n'
+                    '  name                        = "records"\n'
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
+                    "}\n"
                 },
                 focus_path="main.tf",
                 expected_count=0,

@@ -236,7 +236,7 @@ def _example(annotations: str) -> str:
         '  metadata {\n    name = "proxy"\n  }\n'
         "  spec {\n    template {\n"
         f'      metadata {{\n        labels = {{ app = "proxy" }}\n{annotations}      }}\n'
-        "      spec {\n"
+        "      spec {\n        automount_service_account_token = false\n"
         '        volume {\n          name = "config"\n'
         "          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n"
         "        }\n      }\n    }\n  }\n}\n"

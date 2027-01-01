@@ -216,21 +216,38 @@ class NoEnvironmentConditional(Rule):
                 files={
                     "sandbox.tf": 'resource "google_storage_bucket" "cache" {\n'
                     '  count = var.environment == "sandbox" ? 1 : 0\n'
-                    '  name  = "cache"\n'
-                    "}\n"
+                    "\n"
+                    "  name                        = var.bucket_name\n"
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
+                    "}\n",
+                    "variables.tf": 'variable "environment" { type = string }\n'
+                    'variable "bucket_name" { type = string }\n'
+                    'variable "region" { type = string }\n',
                 },
                 focus_path="sandbox.tf",
                 expected_count=1,
                 public=True,
             ),
             "named-capability-input": RuleExample(
-                title="Resource gated on a named capability input",
+                title="The caller supplies a cache configuration or null to omit the bucket",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
                     "sandbox.tf": 'resource "google_storage_bucket" "cache" {\n'
-                    "  count = var.enable_object_cache ? 1 : 0\n"
-                    '  name  = "cache"\n'
+                    "  count = length(var.object_cache[*])\n"
+                    "\n"
+                    "  name                        = var.object_cache.name\n"
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
+                    "}\n",
+                    "variables.tf": 'variable "object_cache" {\n'
+                    "  type    = object({ name = string })\n"
+                    "  default = null\n"
                     "}\n"
+                    "\n"
+                    'variable "region" { type = string }\n',
                 },
                 focus_path="sandbox.tf",
                 expected_count=0,

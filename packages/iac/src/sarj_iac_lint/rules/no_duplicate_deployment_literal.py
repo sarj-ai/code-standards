@@ -52,7 +52,24 @@ class NoDuplicateDeploymentLiteral(Rule):
                 title="Resources repeat one deployment project",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "main.tf": 'resource "google_storage_bucket" "a" { project = "example-project" }\nresource "google_cloud_run_v2_job" "b" { project = "example-project" }\n'
+                    "main.tf": 'resource "google_storage_bucket" "logs" {\n'
+                    "  name                        = var.logs_bucket_name\n"
+                    '  project                     = "example-project"\n'
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
+                    "}\n"
+                    "\n"
+                    'resource "google_storage_bucket" "exports" {\n'
+                    "  name                        = var.exports_bucket_name\n"
+                    '  project                     = "example-project"\n'
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
+                    "}\n",
+                    "variables.tf": 'variable "logs_bucket_name" { type = string }\n'
+                    'variable "exports_bucket_name" { type = string }\n'
+                    'variable "region" { type = string }\n',
                 },
                 focus_path="main.tf",
                 expected_count=1,
@@ -62,7 +79,25 @@ class NoDuplicateDeploymentLiteral(Rule):
                 title="Resources use their shared deployment input",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "main.tf": 'variable "project_id" { type = string }\nresource "google_storage_bucket" "a" { project = var.project_id }\nresource "google_cloud_run_v2_job" "b" { project = var.project_id }\n'
+                    "main.tf": 'resource "google_storage_bucket" "logs" {\n'
+                    "  name                        = var.logs_bucket_name\n"
+                    "  project                     = var.project_id\n"
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
+                    "}\n"
+                    "\n"
+                    'resource "google_storage_bucket" "exports" {\n'
+                    "  name                        = var.exports_bucket_name\n"
+                    "  project                     = var.project_id\n"
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
+                    "}\n",
+                    "variables.tf": 'variable "logs_bucket_name" { type = string }\n'
+                    'variable "exports_bucket_name" { type = string }\n'
+                    'variable "region" { type = string }\n'
+                    'variable "project_id" { type = string }\n',
                 },
                 focus_path="main.tf",
                 expected_count=0,

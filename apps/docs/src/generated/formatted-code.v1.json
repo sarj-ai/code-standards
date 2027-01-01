@@ -227,7 +227,7 @@
       "optionsSchemaSource": null
     },
     "iac:expression-complexity": {
-      "sourceSha256": "66d8a25e6048377ff7f2ce3fea3ef3e21a762da7a2ba895794d301e8c7a57d56",
+      "sourceSha256": "b1d6b0ecb3ee4542057e957c9e26c8200ecb54b1d5f7e10c9267e618110e2426",
       "examples": [
         {
           "expectedCount": 1,
@@ -284,7 +284,7 @@
           "files": [
             {
               "path": "variables.tf",
-              "source": "variable \"port\" {\n  type = number\n  validation {\n    condition     = var.port > 0 && var.port < 65536\n    error_message = \"Supply a valid port.\"\n  }\n}\n"
+              "source": "variable \"protocol\" {\n  type = string\n  validation {\n    condition     = contains([\"TCP\", \"UDP\"], var.protocol)\n    error_message = \"Supply TCP or UDP.\"\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -292,7 +292,7 @@
           "id": "small-domain-check",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "A small range validation remains readable"
+          "title": "A small closed-set validation remains readable"
         }
       ],
       "optionsSchemaSource": null
@@ -471,7 +471,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-comment-cruft": {
-      "sourceSha256": "3b11bf08cc6a58f8cf8c27a55e8d6b940495333d2eeab99df7b06f2d755fa375",
+      "sourceSha256": "56881fadfe1166dc529da6d02cad9851a640be07c0630e07b4769317ef198204",
       "examples": [
         {
           "expectedCount": 1,
@@ -528,7 +528,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "# Keep this bucket in us-central1 for data residency.\nresource \"google_storage_bucket\" \"records\" {}\n"
+              "source": "# Keep this bucket in the customer's region for data residency.\nresource \"google_storage_bucket\" \"records\" {\n  name                        = \"records\"\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -1031,7 +1031,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-duplicate-deployment-literal": {
-      "sourceSha256": "57eb00109556e902b32b5ab2aa805a91c668764fc3611c3c706dc926d0a9613a",
+      "sourceSha256": "cb2cf0c2fc0d03abd8d9581f0d3c462ab908711c91ba25c21b441ee6bea66f2f",
       "examples": [
         {
           "expectedCount": 1,
@@ -1053,7 +1053,11 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_storage_bucket\" \"a\" { project = \"example-project\" }\nresource \"google_cloud_run_v2_job\" \"b\" { project = \"example-project\" }\n"
+              "source": "resource \"google_storage_bucket\" \"logs\" {\n  name                        = var.logs_bucket_name\n  project                     = \"example-project\"\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n\nresource \"google_storage_bucket\" \"exports\" {\n  name                        = var.exports_bucket_name\n  project                     = \"example-project\"\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"logs_bucket_name\" { type = string }\nvariable \"exports_bucket_name\" { type = string }\nvariable \"region\" { type = string }\n"
             }
           ],
           "fixedFiles": [],
@@ -1083,7 +1087,11 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"project_id\" { type = string }\nresource \"google_storage_bucket\" \"a\" { project = var.project_id }\nresource \"google_cloud_run_v2_job\" \"b\" { project = var.project_id }\n"
+              "source": "resource \"google_storage_bucket\" \"logs\" {\n  name                        = var.logs_bucket_name\n  project                     = var.project_id\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n\nresource \"google_storage_bucket\" \"exports\" {\n  name                        = var.exports_bucket_name\n  project                     = var.project_id\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"logs_bucket_name\" { type = string }\nvariable \"exports_bucket_name\" { type = string }\nvariable \"region\" { type = string }\nvariable \"project_id\" { type = string }\n"
             }
           ],
           "fixedFiles": [],
@@ -1097,7 +1105,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-environment-conditional": {
-      "sourceSha256": "88df996f3d2d423a4626d7750576e7da79e5c22a7194adb9dd5222c8676184da",
+      "sourceSha256": "0c1a7ded06e38c0b207ba423d744385875ebddec515d7282b04fd1569e3e37fa",
       "examples": [
         {
           "expectedCount": 0,
@@ -1149,7 +1157,11 @@
           "files": [
             {
               "path": "sandbox.tf",
-              "source": "resource \"google_storage_bucket\" \"cache\" {\n  count = var.environment == \"sandbox\" ? 1 : 0\n  name  = \"cache\"\n}\n"
+              "source": "resource \"google_storage_bucket\" \"cache\" {\n  count = var.environment == \"sandbox\" ? 1 : 0\n\n  name                        = var.bucket_name\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"environment\" { type = string }\nvariable \"bucket_name\" { type = string }\nvariable \"region\" { type = string }\n"
             }
           ],
           "fixedFiles": [],
@@ -1269,7 +1281,11 @@
           "files": [
             {
               "path": "sandbox.tf",
-              "source": "resource \"google_storage_bucket\" \"cache\" {\n  count = var.enable_object_cache ? 1 : 0\n  name  = \"cache\"\n}\n"
+              "source": "resource \"google_storage_bucket\" \"cache\" {\n  count = length(var.object_cache[*])\n\n  name                        = var.object_cache.name\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"object_cache\" {\n  type    = object({ name = string })\n  default = null\n}\n\nvariable \"region\" { type = string }\n"
             }
           ],
           "fixedFiles": [],
@@ -1277,7 +1293,7 @@
           "id": "named-capability-input",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "Resource gated on a named capability input"
+          "title": "The caller supplies a cache configuration or null to omit the bucket"
         },
         {
           "expectedCount": 1,
@@ -1354,14 +1370,18 @@
       "optionsSchemaSource": null
     },
     "iac:no-hardcoded-deployment-location": {
-      "sourceSha256": "017820d51d7f778796d81dea76bf0502731448f198e63b6b2ef46d3378d8636a",
+      "sourceSha256": "3c43f37e7a852c27c746e8cd15e64fee96d51f3f4530fd0c306c789e6b0c7b1a",
       "examples": [
         {
           "expectedCount": 2,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_storage_bucket\" \"this\" {\n  project  = \"example-project\"\n  location = \"us-central1\"\n}\n"
+              "source": "resource \"google_storage_bucket\" \"this\" {\n  name                        = var.bucket_name\n  project                     = \"example-project\"\n  location                    = \"us-central1\"\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"bucket_name\" { type = string }\n"
             }
           ],
           "fixedFiles": [],
@@ -1376,7 +1396,11 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"region\" { type = string }\nresource \"google_storage_bucket\" \"this\" {\n  location = var.region\n}\n"
+              "source": "resource \"google_storage_bucket\" \"this\" {\n  name                        = var.bucket_name\n  project                     = var.project_id\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"bucket_name\" { type = string }\nvariable \"project_id\" { type = string }\nvariable \"region\" { type = string }\n"
             }
           ],
           "fixedFiles": [],
@@ -1384,7 +1408,7 @@
           "id": "placement-input",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The caller owns placement through a typed input"
+          "title": "The caller supplies the project and region as typed inputs"
         }
       ],
       "optionsSchemaSource": null
@@ -1857,7 +1881,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-nullable-boolean-variable": {
-      "sourceSha256": "7119fa388c55d5c9531f68df803343b9eb25065c80b55556eee621000e37f7c2",
+      "sourceSha256": "b8ffee15f21ec5fa0f1c9c81c1c6fe88f3003f2f0da78dcbfe20c75b86513bff",
       "examples": [
         {
           "expectedCount": 0,
@@ -1898,7 +1922,7 @@
             },
             {
               "path": "variables.tf",
-              "source": "variable \"audio_filter_enabled\" {\n  type     = bool\n  nullable = false\n}\n"
+              "source": "variable \"audio_filter_enabled\" {\n  description = \"Permanent: some audio sources filter noise themselves.\"\n  type        = bool\n  nullable    = false\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -1917,7 +1941,7 @@
             },
             {
               "path": "variables.tf",
-              "source": "variable \"audio_filter_enabled\" {\n  type = bool\n}\n"
+              "source": "variable \"audio_filter_enabled\" {\n  description = \"Permanent: some audio sources filter noise themselves.\"\n  type        = bool\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -3146,22 +3170,22 @@
       "optionsSchemaSource": null
     },
     "iac:no-unreachable-environment-default": {
-      "sourceSha256": "5c514a8c715a9c7c287497a7cc9ca1b1d21f358654ea14760fda3d00f3f3c1ba",
+      "sourceSha256": "fad53b290560cd8007923390d25a8c01b3970ba2238f4feb8b061a0a570396ee",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "env/dev/terraform.tfvars",
-              "source": "api_host = \"api.dev.example.com\"\n"
+              "source": "region   = \"west\"\napi_host = \"api.dev.example.com\"\n"
             },
             {
               "path": "env/prod/terraform.tfvars",
-              "source": "api_host = \"api.example.com\"\n"
+              "source": "region   = \"east\"\napi_host = \"api.example.com\"\n"
             },
             {
               "path": "variables.tf",
-              "source": "variable \"api_host\" {\n  type    = string\n  default = \"\"\n}\n"
+              "source": "variable \"region\" {\n  type = string\n}\n\nvariable \"api_host\" {\n  type    = string\n  default = \"\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -3180,11 +3204,11 @@
             },
             {
               "path": "env/prod/terraform.tfvars",
-              "source": "api_host = \"api.example.com\"\n"
+              "source": "region   = \"east\"\napi_host = \"api.example.com\"\n"
             },
             {
               "path": "variables.tf",
-              "source": "variable \"api_host\" {\n  type    = string\n  default = \"\"\n}\n"
+              "source": "variable \"region\" {\n  type = string\n}\n\nvariable \"api_host\" {\n  type    = string\n  default = \"\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4173,14 +4197,14 @@
       "optionsSchemaSource": null
     },
     "iac:require-config-checksum": {
-      "sourceSha256": "9d39e0e166163a27a4c116398e5561be674d6263b101e620ae02934d558d3e22",
+      "sourceSha256": "5ca0be539e759575a486c3d0819939d98bba728ac37b4ddca8c3d202a8437ff0",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"kubernetes_config_map_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  data = { \"proxy.conf\" = file(\"proxy.conf\") }\n}\n\nresource \"kubernetes_deployment_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  spec {\n    template {\n      metadata {\n        labels = { app = \"proxy\" }\n      }\n      spec {\n        volume {\n          name = \"config\"\n          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n        }\n      }\n    }\n  }\n}\n"
+              "source": "resource \"kubernetes_config_map_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  data = { \"proxy.conf\" = file(\"proxy.conf\") }\n}\n\nresource \"kubernetes_deployment_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  spec {\n    template {\n      metadata {\n        labels = { app = \"proxy\" }\n      }\n      spec {\n        automount_service_account_token = false\n        volume {\n          name = \"config\"\n          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4195,7 +4219,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"kubernetes_config_map_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  data = { \"proxy.conf\" = file(\"proxy.conf\") }\n}\n\nresource \"kubernetes_deployment_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  spec {\n    template {\n      metadata {\n        labels = { app = \"proxy\" }\n        annotations = {\n          \"checksum/proxy\" = sha256(jsonencode(kubernetes_config_map_v1.proxy.data))\n        }\n      }\n      spec {\n        volume {\n          name = \"config\"\n          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n        }\n      }\n    }\n  }\n}\n"
+              "source": "resource \"kubernetes_config_map_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  data = { \"proxy.conf\" = file(\"proxy.conf\") }\n}\n\nresource \"kubernetes_deployment_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  spec {\n    template {\n      metadata {\n        labels = { app = \"proxy\" }\n        annotations = {\n          \"checksum/proxy\" = sha256(jsonencode(kubernetes_config_map_v1.proxy.data))\n        }\n      }\n      spec {\n        automount_service_account_token = false\n        volume {\n          name = \"config\"\n          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4347,14 +4371,14 @@
       "optionsSchemaSource": null
     },
     "iac:require-https-proxy-tls-policy": {
-      "sourceSha256": "8e6e7e1dcee192552b407405fdadfd12f81d64c9e2a5235bc09f3435c128264e",
+      "sourceSha256": "1b6dc50f222ea4d35014712e9f04085ae0f85e63c0c870b64c02e2d0b0c689c7",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "lb.tf",
-              "source": "resource \"google_compute_target_https_proxy\" \"api\" {\n  url_map = google_compute_url_map.api.id\n}\n"
+              "source": "resource \"google_compute_target_https_proxy\" \"api\" {\n  name             = \"api-proxy\"\n  url_map          = google_compute_url_map.api.id\n  ssl_certificates = [google_compute_ssl_certificate.api.id]\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4362,14 +4386,14 @@
           "id": "default-policy",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "HTTPS proxy falls back to the default TLS policy"
+          "title": "Global HTTPS proxy falls back to the default TLS policy"
         },
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "lb.tf",
-              "source": "resource \"google_compute_target_https_proxy\" \"api\" {\n  url_map    = google_compute_url_map.api.id\n  ssl_policy = google_compute_ssl_policy.modern.id\n}\n"
+              "source": "resource \"google_compute_ssl_policy\" \"modern\" {\n  name            = \"api-tls\"\n  profile         = \"MODERN\"\n  min_tls_version = \"TLS_1_2\"\n}\n\nresource \"google_compute_target_https_proxy\" \"api\" {\n  name             = \"api-proxy\"\n  url_map          = google_compute_url_map.api.id\n  ssl_certificates = [google_compute_ssl_certificate.api.id]\n  ssl_policy       = google_compute_ssl_policy.modern.id\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4377,7 +4401,37 @@
           "id": "explicit-policy",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "HTTPS proxy uses an explicit TLS policy"
+          "title": "Attach a global SSL policy to the global HTTPS proxy"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "lb.tf",
+              "source": "resource \"google_compute_region_target_https_proxy\" \"api\" {\n  name             = \"api-proxy\"\n  region           = var.region\n  url_map          = google_compute_region_url_map.api.id\n  ssl_certificates = [google_compute_region_ssl_certificate.api.id]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "lb.tf",
+          "id": "regional-default-policy",
+          "outcome": "reject",
+          "scenarioId": "regional",
+          "title": "Regional HTTPS proxy falls back to the default TLS policy"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "lb.tf",
+              "source": "resource \"google_compute_region_ssl_policy\" \"modern\" {\n  name            = \"api-tls\"\n  region          = var.region\n  profile         = \"MODERN\"\n  min_tls_version = \"TLS_1_2\"\n}\n\nresource \"google_compute_region_target_https_proxy\" \"api\" {\n  name             = \"api-proxy\"\n  region           = var.region\n  url_map          = google_compute_region_url_map.api.id\n  ssl_certificates = [google_compute_region_ssl_certificate.api.id]\n  ssl_policy       = google_compute_region_ssl_policy.modern.id\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "lb.tf",
+          "id": "regional-explicit-policy",
+          "outcome": "accept",
+          "scenarioId": "regional",
+          "title": "Attach an SSL policy in the same region as the HTTPS proxy"
         }
       ],
       "optionsSchemaSource": null
@@ -4761,14 +4815,14 @@
       "optionsSchemaSource": null
     },
     "iac:require-precise-variable-type": {
-      "sourceSha256": "7893701f4331472652a6008a8ae6f9354db5173fa123f39cdf4a75cfc6593a85",
+      "sourceSha256": "4ef055b4319ce71117d7f8da454bacbf7be6d5b33cd1ab2c633579f52c50c17d",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"telemetry_enabled\" {\n  type    = bool\n  default = false\n}\nlocals {\n  mount_key = var.telemetry_enabled\n  env       = tostring(var.telemetry_enabled)\n}\n"
+              "source": "variable \"telemetry_enabled\" {\n  description = \"Permanent: each deployment decides whether it sends telemetry.\"\n  type        = bool\n  default     = false\n}\nlocals {\n  mount_key = var.telemetry_enabled\n  env       = tostring(var.telemetry_enabled)\n}\n"
             }
           ],
           "fixedFiles": [],

@@ -151,17 +151,33 @@ class NoHardcodedDeploymentLocation(Rule):
                 title="The resource ignores caller placement configuration",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "main.tf": 'resource "google_storage_bucket" "this" {\n  project = "example-project"\n  location = "us-central1"\n}\n'
+                    "main.tf": 'resource "google_storage_bucket" "this" {\n'
+                    "  name                        = var.bucket_name\n"
+                    '  project                     = "example-project"\n'
+                    '  location                    = "us-central1"\n'
+                    "  uniform_bucket_level_access = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
+                    "}\n",
+                    "variables.tf": 'variable "bucket_name" { type = string }\n',
                 },
                 focus_path="main.tf",
                 expected_count=2,
                 public=True,
             ),
             "placement-input": RuleExample(
-                title="The caller owns placement through a typed input",
+                title="The caller supplies the project and region as typed inputs",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "main.tf": 'variable "region" { type = string }\nresource "google_storage_bucket" "this" {\n  location = var.region\n}\n'
+                    "main.tf": 'resource "google_storage_bucket" "this" {\n'
+                    "  name                        = var.bucket_name\n"
+                    "  project                     = var.project_id\n"
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
+                    "}\n",
+                    "variables.tf": 'variable "bucket_name" { type = string }\n'
+                    'variable "project_id" { type = string }\n'
+                    'variable "region" { type = string }\n',
                 },
                 focus_path="main.tf",
                 expected_count=0,
