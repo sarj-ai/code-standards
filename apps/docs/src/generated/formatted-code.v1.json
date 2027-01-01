@@ -45759,7 +45759,7 @@
       "optionsSchemaSource": null
     },
     "python:pytest-large-table-as-cases": {
-      "sourceSha256": "cf7cab1fba71b0b5ce4f64ad83783d0b2d358e8e6638b0552d62e3857a68ad40",
+      "sourceSha256": "69728b645ce015789750c717397f2abfbff52c5a456e7ad320e3bf4b3bea5a31",
       "examples": [
         {
           "expectedCount": 1,

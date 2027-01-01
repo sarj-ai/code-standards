@@ -100,13 +100,13 @@ class PytestConfig(NamedTuple):
     parametrize_long_str_id_strategy: str | None = None
     hypothesis_profile_overridden: bool = False
     workspace_dirs: tuple[Path, ...] = ()
-    collection_only: bool = False
 
 
 @final
 class PytestConfigFacts:
     def __init__(self) -> None:
         self._configs: dict[Path, PytestConfig | None] = {}
+        self._collection_only_dirs: dict[Path, bool] = {}
         self._hypothesis_configs: dict[Path, PytestConfig] = {}
         self._pytest_env_overrides: dict[Path, bool] = {}
         self._top_level_names: dict[Path, frozenset[str]] = {}
@@ -124,6 +124,14 @@ class PytestConfigFacts:
             if (config := self._configs[directory]) is not None:
                 return config
         return None
+
+    def has_collection_only_ancestry(self, path: Path) -> bool:
+        for directory in path.absolute().parents:
+            if directory not in self._collection_only_dirs:
+                self._collection_only_dirs[directory] = _directory_has_collection_only_config(directory)
+            if not self._collection_only_dirs[directory]:
+                return False
+        return True
 
     def hypothesis_config(self, path: Path) -> PytestConfig | None:
         if (config := self.nearest(path)) is None or config.hypothesis_profile_overridden:
@@ -240,11 +248,28 @@ def _directory_config(directory: Path) -> PytestConfig | None:
                 parsed_addopts.has_unparsed,
                 _parse_long_str_id_strategy(options, raw_addopts, parsed_addopts),
                 parsed_addopts.overrides_hypothesis_profile or _env_overrides_hypothesis_profile(options),
-                collection_only=options.keys() <= _COLLECTION_ONLY_OPTIONS,
             )
         if name in _DEDICATED_FILES:
             return PytestConfig(directory, asyncio_auto=False)
     return None
+
+
+def _directory_has_collection_only_config(directory: Path) -> bool:
+    if (directory / "conftest.py").exists():
+        return False
+    for name in _FILES_IN_PYTEST_ORDER:
+        path = directory / name
+        if not path.is_file():
+            continue
+        try:
+            options = _options(path)
+        except OSError, UnicodeError, tomllib.TOMLDecodeError, ConfigParserError:
+            return False
+        if options is None and name not in _DEDICATED_FILES:
+            continue
+        if not is_object_mapping(options) or not options.keys() <= _COLLECTION_ONLY_OPTIONS:
+            return False
+    return True
 
 
 def _has_ini_override(parsed: _ParsedAddopts, name: str) -> bool:

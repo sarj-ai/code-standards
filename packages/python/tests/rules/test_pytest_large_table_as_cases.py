@@ -607,6 +607,19 @@ def test_named_nonliteral_table_stays_quiet_with_a_conftest_above_pytest_config(
     assert _diagnostics(project, source) == []
 
 
+def test_named_nonliteral_table_stays_quiet_when_another_pytest_config_requires_fixtures(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    source = "import pytest\n@pytest.mark.parametrize('value', [0, 1, 2, build()], ids=['a', 'b', 'c', 'd'])\n" + _CHECK
+    for name, config_path in [("root invocation", "../pytest.ini"), ("explicit config", "tox.ini")]:
+        with subtests.test(name):
+            project = tmp_path / name / "nested"
+            project.mkdir(parents=True)
+            (project / "pytest.ini").write_text("[pytest]\ntestpaths = tests\n", encoding="utf-8")
+            (project / config_path).write_text("[pytest]\nusefixtures = reset\n", encoding="utf-8")
+            assert _diagnostics(project, source) == []
+
+
 def test_a_class_fixture_only_exempts_its_own_table(tmp_path: Path) -> None:
     source = (
         "import pytest\n\n"
