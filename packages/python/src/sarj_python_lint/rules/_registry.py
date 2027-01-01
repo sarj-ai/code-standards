@@ -493,6 +493,7 @@ from sarj_python_lint.rules.prefer_package_for_module_family import PreferPackag
 from sarj_python_lint.rules.prefer_precise_object_contract import PreferPreciseObjectContract
 from sarj_python_lint.rules.prefer_pydantic_model_assertion import PreferPydanticModelAssertion
 from sarj_python_lint.rules.prefer_pytest_dependency_fixtures import PreferPytestDependencyFixtures
+from sarj_python_lint.rules.prefer_query_parameter_model import PreferQueryParameterModel
 from sarj_python_lint.rules.prefer_required_prerequisite import PreferRequiredPrerequisite
 from sarj_python_lint.rules.prefer_result_over_caught_builtin_error import PreferResultOverCaughtBuiltinError
 from sarj_python_lint.rules.prefer_result_over_nullable_exception import PreferResultOverNullableException
@@ -544,6 +545,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferQueryParameterModel.id: PreferQueryParameterModel,
         NoImpossibleRetryEnd.id: NoImpossibleRetryEnd,
         NoUngroupedCurrency.id: NoUngroupedCurrency,
         NoNonFiniteJsonLogLine.id: NoNonFiniteJsonLogLine,

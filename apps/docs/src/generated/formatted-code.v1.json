@@ -46808,6 +46808,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-query-parameter-model": {
+      "sourceSha256": "05166179a8ef3bcecc942468761e0a1bd0105d571428dfc724eb55f542b05ded",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Query\n\nfrom store import OrderFilters, find_orders\n\n\nrouter = APIRouter()\n\n\n@router.get(\"/orders\", status_code=200)\nasync def list_orders(\n    status: Annotated[str | None, Query()] = None,\n    country: Annotated[str | None, Query()] = None,\n    customer: Annotated[str | None, Query()] = None,\n    search: Annotated[str | None, Query(max_length=100)] = None,\n    limit: Annotated[int, Query(ge=1, le=100)] = 50,\n) -> list[str]:\n    filters = OrderFilters(\n        status=status, country=country, customer=customer, search=search, limit=limit\n    )\n    return await find_orders(filters)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"fastapi>=0.115\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "copied-filters",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Each filter is written three times"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Query\nfrom pydantic import BaseModel, Field\n\nfrom store import find_orders\n\n\nclass OrderFilters(BaseModel):\n    status: str | None = None\n    country: str | None = None\n    customer: str | None = None\n    search: str | None = Field(default=None, max_length=100)\n    limit: int = Field(default=50, ge=1, le=100)\n\n\nrouter = APIRouter()\n\n\n@router.get(\"/orders\", status_code=200)\nasync def list_orders(filters: Annotated[OrderFilters, Query()]) -> list[str]:\n    return await find_orders(filters)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"fastapi>=0.115\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "query-model",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One model is the query string and the filter"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-read-only-container-attribute": {
       "sourceSha256": "beef07d1def08cf5fe57773561fa08a8c2edadd14f1acebfbb4ab2061290aaad",
       "examples": [
