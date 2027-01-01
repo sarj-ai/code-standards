@@ -44343,7 +44343,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-semantic-temporal-types": {
-      "sourceSha256": "ba27a3b9f308cfb8ed4c011cdbf00042770e3343886cb522a1e60d4c02ac36bf",
+      "sourceSha256": "53cf26b2472642f088848bcb9be069122835d5908c43370fed72da0b3735945f",
       "examples": [
         {
           "expectedCount": 1,
@@ -44404,6 +44404,36 @@
           "outcome": "reject",
           "scenarioId": "settings-provider",
           "title": "A native settings model retains an epoch integer"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/poll.py",
+              "source": "import time\n\n\ndef poll(interval: float = 5.0) -> None:\n    time.sleep(interval)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/poll.py",
+          "id": "sleep-parameter-hides-unit",
+          "outcome": "reject",
+          "scenarioId": "sleep-interval",
+          "title": "A sleep call reads an interval whose unit is implicit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/poll.py",
+              "source": "from datetime import timedelta\nimport time\n\n\ndef poll(interval: timedelta = timedelta(seconds=5)) -> None:\n    time.sleep(interval.total_seconds())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/poll.py",
+          "id": "sleep-parameter-is-timedelta",
+          "outcome": "accept",
+          "scenarioId": "sleep-interval",
+          "title": "A sleep call converts an explicit duration to seconds"
         },
         {
           "expectedCount": 0,
