@@ -13,6 +13,9 @@ const OPTIONS = [
 
 RULE_TESTER.run("require-button-accessible-name", rule, {
   valid: [
+    { name: "a named motion button", code: '<><motion.button aria-label="Close"><svg /></motion.button><motion.button>Save</motion.button></>' },
+    { name: "text in a motion element names the button", code: "<button><motion.span>Save</motion.span></button>" },
+    { name: "a button of another library is not assumed to be native", code: "<Primitive.button><svg /></Primitive.button>" },
     "<Trigger render={<button />}>Open</Trigger>",
     "<Trigger render={ready ? <button /> : <span />}>Open</Trigger>",
     '<button children="Save" />',
@@ -68,6 +71,8 @@ RULE_TESTER.run("require-button-accessible-name", rule, {
     { name: "a delegated render owns the name", code: 'import { Check, Copy } from "lucide-react"; const action = <Button render={<a href="/copy" />}>{copied ? <Check /> : <Copy />}</Button>;' },
   ],
   invalid: [
+    { name: "an icon in a motion button", code: 'import { X } from "lucide-react"; const close = <motion.button whileTap={{ scale: 0.9 }} onClick={onClose}><X /></motion.button>;', errors: [{ messageId: "missingName" }] },
+    { name: "a switch whose knob is a motion element", code: "<m.button onClick={onToggle}><m.div animate={{ x: on ? 18 : 2 }} /></m.button>", errors: [{ messageId: "missingName" }] },
     {
       name: "reports conditional icons in either branch order",
       code: 'import { Check, Copy } from "lucide-react"; const actions = <><button>{copied ? <Check /> : <Copy />}</button><Button>{(copied ? <Copy /> : <Check />) as ReactNode}</Button></>;',

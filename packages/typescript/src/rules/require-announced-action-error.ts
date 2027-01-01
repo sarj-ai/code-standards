@@ -5,7 +5,7 @@
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { outerExpression, parentOf, rootIdentifier, unwrapChain, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { attributeText, hasHiddenAncestor, isHidden, staticText } from "../utils/jsx-accessibility.js";
+import { attributeText, hasHiddenAncestor, intrinsicTag, isHidden, staticText } from "../utils/jsx-accessibility.js";
 import { hookTupleElement } from "../utils/react-transition.js";
 import { enclosingFunction, localValue, stableConstInitializer } from "../utils/stable-value-binding.js";
 import { stateForSetter } from "../utils/state-for-setter.js";
@@ -196,21 +196,15 @@ function isHelper(source: SourceCode, fn: FunctionNode): boolean {
 function triggerOf(attribute: Node | null): Trigger {
   const name = attribute?.type === "JSXAttribute" && attribute.name.type === "JSXIdentifier" ? attribute.name.name : "";
   const element = attribute === null ? null : parentOf(attribute);
-  if (element?.type === "JSXOpeningElement" && TYPING.test(name) && tagOf(element) !== "select" && !PICKED_TYPE.test(attributeText(element, "type") ?? "")) return "typing";
+  if (element?.type === "JSXOpeningElement" && TYPING.test(name) && intrinsicTag(element) !== "select" && !PICKED_TYPE.test(attributeText(element, "type") ?? "")) return "typing";
   return ACTION.test(name) ? "action" : "other";
-}
-
-// The tag of a native element or of its `motion` version; null for any other component.
-function tagOf({ name }: ESTree.JSXOpeningElement): string | null {
-  if (name.type === "JSXIdentifier") return /^[a-z]/u.test(name.name) ? name.name : null;
-  return name.type === "JSXMemberExpression" && name.object.type === "JSXIdentifier" && /^(?:motion|m)$/u.test(name.object.name) ? name.property.name : null;
 }
 
 // A spread or a computed value may make the element a live region.
 function isLive(opening: ESTree.JSXOpeningElement): boolean {
   const role = attributeText(opening, "role");
   const live = attributeText(opening, "aria-live");
-  return tagOf(opening) === "output" || role === null || LIVE_ROLE.test(role) || live === null || !/^(?:off)?$/u.test(live);
+  return intrinsicTag(opening) === "output" || role === null || LIVE_ROLE.test(role) || live === null || !/^(?:off)?$/u.test(live);
 }
 
 function hasText(element: ESTree.JSXElement): boolean {
@@ -223,14 +217,14 @@ function hasOtherPart(source: SourceCode, error: ESTree.JSXElement): boolean {
   return some(error, (part) => {
     if (part.type === "JSXAttribute") return part.name.type === "JSXIdentifier" && TIE.test(part.name.name);
     if (part.type !== "JSXOpeningElement") return false;
-    const tag = tagOf(part);
+    const tag = intrinsicTag(part);
     return tag === null ? !part.selfClosing || LIVE_NAME_END.test(source.getText(part.name)) : isLive(part) || (attributeText(part, "role") || tag).includes("dialog");
   });
 }
 
 function isInLiveComponent(source: SourceCode, error: ESTree.JSXElement): boolean {
   return (source.getAncestors(error) as Node[]).some((node) => {
-    if (node.type !== "JSXElement" || tagOf(node.openingElement) !== null) return false;
+    if (node.type !== "JSXElement" || intrinsicTag(node.openingElement) !== null) return false;
     const { name } = node.openingElement;
     const component = name.type === "JSXIdentifier" ? localValue(source, name) : null;
     return LIVE_NAME.test(source.getText(name)) || component !== null && some(component, (part) => part.type === "JSXOpeningElement" && isLive(part));
@@ -240,7 +234,7 @@ function isInLiveComponent(source: SourceCode, error: ESTree.JSXElement): boolea
 // Another live region shows the state, a component with such a name gets it, or a function that uses it moves the focus or shows a toast.
 function isToldElsewhere(source: SourceCode, states: ErrorStates, state: ErrorState, component: FunctionNode): boolean {
   const isTwin = some(component, (part) => part.type === "JSXElement" &&
-    (isLive(part.openingElement) || tagOf(part.openingElement) === null && LIVE_NAME.test(source.getText(part.openingElement.name))) &&
+    (isLive(part.openingElement) || intrinsicTag(part.openingElement) === null && LIVE_NAME.test(source.getText(part.openingElement.name))) &&
     someValue(part, (value) => state.uses.includes(value) || states.behind(value, true) === state));
   return isTwin || state.uses.some((use) => {
     let outer: Node = use;
@@ -271,7 +265,7 @@ export default defineRule({
       const source = context.sourceCode;
       const error = unwrapExpression(view);
       const component = enclosingFunction(gate);
-      if (states === null || error.type !== "JSXElement" || component === null || CONTROL.test(tagOf(error.openingElement) ?? "a") || !isDrawn(gate)) return;
+      if (states === null || error.type !== "JSXElement" || component === null || CONTROL.test(intrinsicTag(error.openingElement) ?? "a") || !isDrawn(gate)) return;
       const state = states.behind(gate.type === "LogicalExpression" ? gate.left : gate.test, outcome);
       if (state?.owner !== component || !hasText(error) || isHidden(error.openingElement, source) || hasHiddenAncestor(error, source) ||
         hasOtherPart(source, error) || isInLiveComponent(source, error) || isToldElsewhere(source, states, state, component)) return;

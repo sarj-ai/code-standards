@@ -12,7 +12,7 @@ export const PREFER_FORM_SUBMIT_DOCUMENTATION = {
   category: "correctness",
   requiresTypeInformation: false,
   limitations: [
-    "Reports an `input` of a text type, or a component named `Input`, whose inline key handler calls a function only when the key is Enter, when a button in the same JSX tree makes the same call on click. A button is a `button` element or a component whose name ends in `Button`.",
+    "Reports an `input` of a text type, or a component named `Input`, whose inline key handler calls a function only when the key is Enter, when a button in the same JSX tree makes the same call on click. A button is a `button` or `motion.button` element, a component whose name ends in `Button`, or a component with `type=\"button\"` or `type=\"submit\"`.",
     "Both calls must have the same arguments. A handler passed by name, a call in a nested function, a state setter and an imported function are not compared.",
     "Silent inside a `form` or a component whose name ends in `Form`, because forms cannot nest, and when the handler calls `preventDefault()`, which usually keeps an outer form from submitting. A form around the component in another file is not seen: there, keep the handler and add `preventDefault()`.",
     "A `textarea` is left out, because there Enter also starts a new line.",

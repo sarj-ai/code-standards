@@ -13,6 +13,7 @@ import {
   type ComponentImport,
   hasHiddenAncestor,
   importedComponent,
+  intrinsicTag,
   isHidden,
   isPassedAsProp,
 } from "../utils/jsx-accessibility.js";
@@ -92,7 +93,7 @@ export default defineRule({
       JSXElement(node) {
         const sourceCode = context.sourceCode;
         const opening = node.openingElement;
-        const native = opening.name.type === "JSXIdentifier" && opening.name.name === "button";
+        const native = intrinsicTag(opening) === "button";
         if (!native && (!isButtonComponent(opening.name) || delegatesRendering(opening)) || isPassedAsProp(node, sourceCode) || hasHiddenAncestor(node, sourceCode) || isHidden(opening, sourceCode) || attributeNameStatus(opening) !== "empty" || childrenNameStatus(node.children, sourceCode, iconModules) !== "empty") return;
         context.report({ node: opening, messageId: "missingName" });
       },
