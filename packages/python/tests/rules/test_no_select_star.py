@@ -354,3 +354,10 @@ def test_qualified_bracket_identifiers_are_not_wildcards(sql: str) -> None:
 
 def test_array_subqueries_keep_real_wildcard_coverage() -> None:
     assert len(_check("query = 'SELECT ARRAY[(SELECT * FROM entries)] FROM wrapper'\n")) == 1
+
+
+def test_template_handed_to_a_query_helper_is_a_query() -> None:
+    assert (
+        len(_check('async def read(self):\n    return await fetch_all(self.pool, Row, t"SELECT * FROM item")\n')) == 1
+    )
+    assert _check('log("SELECT * FROM item")\n') == []

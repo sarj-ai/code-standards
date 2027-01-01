@@ -88,7 +88,8 @@ class StoreInsertRequiresOnConflict(Rule):
         limitations=(
             (
                 "Only SQL literals passed directly, or through a stable local binding, to execute-like calls in "
-                "explicitly replay-named callables in recognized store modules are analyzed."
+                "explicitly replay-named callables in recognized store modules are analyzed. "
+                "A t-string counts as an argument of any call."
             ),
             "Dynamic SQL policy composition and ordinary create, seed, migration, schedule, and upsert methods are excluded.",
             "Target AS aliases and OVERRIDING clauses preserve INSERT detection. Conflict detection remains lexical within one SQL statement; per-CTE ownership is not established by this embedded-SQL rule.",
@@ -262,6 +263,8 @@ def _select_filters_existing_target(statement: str) -> bool:
 
 
 def _is_sql_call_argument(parent: ast.Call, current: ast.AST) -> bool:
+    if isinstance(current, ast.TemplateStr) and current in parent.args:
+        return True
     name = _call_name(parent.func)
     is_query_argument = (bool(parent.args) and current is parent.args[0]) or (
         isinstance(current, ast.keyword) and current in parent.keywords and current.arg in _SQL_KEYWORD

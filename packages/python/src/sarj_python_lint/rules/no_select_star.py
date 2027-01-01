@@ -146,7 +146,7 @@ class NoSelectStar(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Only statically recoverable SQL strings in credible query assignments or execution/composition calls in production source files are analyzed.",
+            "Only statically recoverable SQL strings in credible query assignments or execution/composition calls in production source files are analyzed. A t-string passed to any call counts.",
             "Dynamic SQL and SQLAlchemy expression trees are not analyzed; bounded CTE wildcards may require a documented suppression.",
             "Autofix only expands a complete single-row integer VALUES query with authored quoted column names, directly consumed by a fresh default psycopg Connection in a closed source-owned function. Other projections remain manual.",
         ),
@@ -279,7 +279,7 @@ def _is_query_context(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> boo
             case ast.Assign() | ast.AnnAssign() | ast.NamedExpr():
                 return any(_is_query_binding(target) for target in _assignment_targets(parent))
             case ast.Call():
-                return _call_name(parent.func).lower() in _QUERY_SINKS
+                return isinstance(current, ast.TemplateStr) or _call_name(parent.func).lower() in _QUERY_SINKS
             case ast.Expr() | ast.Return() | ast.Raise():
                 return False
             case _:

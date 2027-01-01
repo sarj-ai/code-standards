@@ -507,3 +507,22 @@ def test_helper_fanout_respects_chunking_and_non_taskgroup_managers(body: str) -
         f"    {body}\n"
     )
     assert NoPsycopgExecutionInLoop().check(P, source) == []
+
+
+def test_query_handed_to_a_helper_per_item(subtests: pytest.Subtests) -> None:
+    for iterable, query, expected in (
+        ("keys", "DELETE FROM item WHERE id = {key}", 1),
+        ("range(3)", "DELETE FROM item WHERE id = {key}", 0),
+        ("keys", "SELECT pg_advisory_lock({key})", 0),
+    ):
+        source = (
+            "from psycopg_pool import AsyncConnectionPool\n"
+            "class Store:\n"
+            "    def __init__(self, pool: AsyncConnectionPool):\n"
+            "        self.pool = pool\n"
+            "    async def remove(self, keys):\n"
+            f"        for key in {iterable}:\n"
+            f'            await fetch_one(self.pool, Row, t"{query}")\n'
+        )
+        with subtests.test(iterable=iterable, query=query):
+            assert len(NoPsycopgExecutionInLoop().check(Path("app/store.py"), source)) == expected
