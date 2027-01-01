@@ -3936,6 +3936,14 @@
       "outcome": "Retained the compatible prefer-walrus-stream-loop selector because Python aliases do not resolve at runtime, but rewrote the UI around the accurate compact producer-and-sentinel shape and staged SARJ077 as a style warning. The matcher now requires a call or awaited call, a nonempty rewritten body, no loop or guard else, physical single-line adjacency, no attached or intervening comments, and a rewrite within 100 columns; tests, generated files, type comments, multiline producers, and non-call expressions are excluded. None and reversed-None guards receive exact is-not-None guidance so falsy non-None values remain valid. A lexical candidate gate reduced broad-scan time by 87.7 percent. Ruff has no owner; Pylint R6103 is adjacent but does not own while-sentinel loops. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. The supported read/termination loop has one binding and preserved termination semantics; legacy targets are excluded. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
     },
     {
+      "task": "rule-audit/python/prefer-whole-model-comparison",
+      "family": "python",
+      "ruleId": "prefer-whole-model-comparison",
+      "state": "pending",
+      "evidence": "On four Sarj repositories the rule reports 16 assertion groups: 13, 3, 0 and 0. All were read, by the author and by an independent reviewer. Each compares two or three fields of a stored or returned record with the same fields of another record of the same model, where one comparison of the records checks more. Some tests check further fields against literals, others none: a refused save was checked on two fields only. One compares two separate captures, where the advice also works but is a matter of taste. The reviewer also found reports next to a whole comparison, after an attribute assignment and on models with their own __eq__; those are silent now. A syntactic probe finds 81 pairs of values compared on two or more equal field names; the rest stay silent, because the values have different models, are dataclasses, are nested attributes or come from an inherited method or a generic helper.",
+      "outcome": "Introduce at WARNING without an edit, because the fields that are meant to change can't be derived. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/prefer-whole-outcome-assertion",
       "family": "python",
       "ruleId": "prefer-whole-outcome-assertion",
