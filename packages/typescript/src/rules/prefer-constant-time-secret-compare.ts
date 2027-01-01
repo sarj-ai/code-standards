@@ -26,6 +26,8 @@ const SENTINEL_WORDS = /(^|_)(SENTINEL|EMPTY|NONE|NULL|UNSET|MISSING|PLACEHOLDER
 const SENTINEL_PREFIX_RE =
   /^(skip|sentinel|empty|none|missing|unset|placeholder|dummy|fake|example|noop)[A-Z]/;
 const AST_NODE_TYPE_RE = /^(?:TS|JSX)?[A-Z][A-Za-z]*(?:Signature|Keyword|Expression|Declaration|Element|Literal|Identifier)$/;
+/** A server-side variable name; bundlers publish the excluded prefixes to the browser. */
+const ENV_KEY_RE = /^(?!(?:NEXT_PUBLIC|PUBLIC|VITE|EXPO_PUBLIC)_)[A-Z][A-Z0-9_]*$/;
 const PASCAL_CASE_RE = /^[A-Z].*[a-z]/;
 
 /**
@@ -156,7 +158,15 @@ export default defineRule({
         const init = constInitializer(soleDefinition(node));
         return init !== null && credentialSource(init, seen);
       }
-      return isCredentialHeaderRead(node);
+      return isCredentialHeaderRead(node) || isSecretEnvRead(node);
+    }
+
+    /** `getEnvVar("OPERATOR_TOKEN")`: every token that a server keeps in its environment is a credential. */
+    function isSecretEnvRead(node: Node): boolean {
+      if (node.type !== "CallExpression" || node.optional || node.arguments.length !== 1) return false;
+      const reader = operandName(node.callee);
+      const key = staticString(node.arguments[0]);
+      return reader !== null && key !== null && tokenize(reader).includes("env") && ENV_KEY_RE.test(key) && isAuthSecretName(key) && !SENTINEL_WORDS.test(key);
     }
 
     /** `get("authorization")` on a native `Headers` value, or on the headers of a native or Next.js request. */
