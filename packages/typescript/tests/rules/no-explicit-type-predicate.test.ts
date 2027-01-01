@@ -1,12 +1,18 @@
 // vitest: shared-module-graph
+import { join } from "node:path";
+
 import rule from "../../src/rules/no-explicit-type-predicate.js";
 import { ruleTester, withDefaults } from "./_tester.js";
 
 const RULE_TESTER = ruleTester();
+const ISOLATED = join(import.meta.dirname, "..", "fixtures", "isolated-declarations", "case.ts");
 RULE_TESTER.run("no-explicit-type-predicate", rule, withDefaults({ filename: "src/source.ts" }, {
   valid: [
   { name: "documented example direct-discriminator", filename: "./src/job.ts", code: "type Job = { kind: 'queued'; queue: string } | { kind: 'done'; result: string }; function render(job: Job) { return job.kind === 'done' ? job.result : job.queue; }" },
   { name: "documented example inferred-predicate", filename: "./src/job.ts", code: "type Job = { kind: 'queued'; queue: string } | { kind: 'done'; result: string }; const isDone = (job: Job) => job.kind === 'done';" },
+  { name: "documented example inferred-filter", filename: "./src/scores.ts", code: "export const mean = (scores: readonly (number | null)[]) => average(scores.filter((score) => score !== null));" },
+  { name: "callable check", code: "export const isCallable = (value: unknown): value is () => unknown => typeof value === 'function';" },
+  { name: "callable check in a block", code: "function isCallable(value: unknown): value is () => unknown { return 'function' === typeof value; }" },
   {
     "name": "direct-discriminator",
     "code": "type Job = { kind: 'queued'; queue: string } | { kind: 'done'; result: string }; type Done = Extract<Job, {kind:'done'}>; function render(job: Job) { if (job.kind === 'done') return job.result; return job.queue; }"
@@ -111,6 +117,65 @@ RULE_TESTER.run("no-explicit-type-predicate", rule, withDefaults({ filename: "sr
   }
 ],
   invalid: [
+  { name: "keeps a local signature under isolatedDeclarations", filename: ISOLATED, code: "const isText = (v: unknown): v is string => typeof v === 'string'; export type Guard = typeof isText;", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a callback under isolatedDeclarations", filename: ISOLATED, code: "const f = (v: (string | null)[]) => v.filter((x): x is string => x !== null);", output: "const f = (v: (string | null)[]) => v.filter((x) => x !== null);", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a condition before the nullish check", code: "const f = (rows: (string | null)[]) => rows.filter((r): r is string => r?.length === 1 && r !== null);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps literals of unknown", code: "declare const us: unknown[]; us.filter((v): v is 'a' | 'b' => typeof v === 'string');", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps an intersection of type parameters", code: "const f = <T, U>(v: ((T & U) | undefined)[]) => v.filter((x): x is T & U => x !== undefined);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes an annotation on its own line", code: "const f = (v: (string | null)[]) => v.filter((x)\n  : x is string => x !== null);", output: "const f = (v: (string | null)[]) => v.filter((x) => x !== null);", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "reports a callable claim behind another typeof check", code: "const isReader = (v: unknown): v is () => unknown => typeof v === 'string';", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a typeof check of a union", code: "const f = (v: (string | number | { a: 1 })[]) => v.filter((x): x is string => typeof x === 'string');", output: "const f = (v: (string | number | { a: 1 })[]) => v.filter((x) => typeof x === 'string');", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a typeof check of any", code: "const f = (v: any[]) => v.filter((x): x is string => typeof x === 'string');", output: "const f = (v: any[]) => v.filter((x) => typeof x === 'string');", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes beside an unrelated ambient function", code: "declare function log(v: unknown): void; function isText(v: unknown): v is string { return typeof v === 'string'; }", output: "declare function log(v: unknown): void; function isText(v: unknown) { return typeof v === 'string'; }", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a callback in a longer chain", code: "const f = (v: (string | null)[]) => v.map((x) => x).filter((x): x is string => (x !== null)).length;", output: "const f = (v: (string | null)[]) => v.map((x) => x).filter((x) => (x !== null)).length;", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a generic element, which inference intersects", code: "function present<T>(values: (T | null)[]) { return values.filter((v): v is T => v !== null); }", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a check behind a cast, which stops inference", code: "const f = (v: (string | number)[]) => v.filter((x): x is string => (typeof x === 'string') as boolean);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a typeof check that rules nothing out", code: "function never(v: string): v is string { return typeof v === 'string'; }", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a typeof check of a branded member", code: "type Id = string & { brand: 1 }; const f = (v: (string | Id | number)[]) => v.filter((x): x is string => typeof x === 'string');", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a typeof check of a generic member", code: "const f = <T,>(v: (T | string)[]) => v.filter((x): x is string => typeof x === 'string');", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps an annotation with void", code: "const f = (v: (string | void | undefined)[]) => v.filter((x): x is string | void => x !== undefined);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps half a boolean", code: "declare const us: unknown[]; us.filter((v): v is true => typeof v === 'boolean');", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps one literal of unknown", code: "declare const us: unknown[]; us.filter((v): v is 'a' => typeof v === 'string');", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "reports a callable check of a typed parameter", code: "const isReader = (v: ((a: string) => void) | null): v is () => unknown => typeof v === 'function';", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "reports a generic callable claim", code: "const isReader = (v: unknown): v is <T>() => unknown => typeof v === 'function';", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a check of the second parameter", code: "const isText = (key: string, v: unknown): v is string => typeof v === 'string';", output: "const isText = (key: string, v: unknown) => typeof v === 'string';", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a boolean check", code: "declare const us: unknown[]; us.filter((v): v is boolean => typeof v === 'boolean');", output: "declare const us: unknown[]; us.filter((v) => typeof v === 'boolean');", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a symbol check", code: "declare const us: unknown[]; us.filter((v): v is symbol => typeof v === 'symbol');", output: "declare const us: unknown[]; us.filter((v) => typeof v === 'symbol');", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a check of a different parameter", code: "const isText = (key: unknown, v: unknown): v is string => typeof key === 'string';", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps another unary operator", code: "declare const us: unknown[]; us.filter((v): v is string => void v === 'string');", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a lying nullish check", code: "const f = (rows: (string | null)[]) => rows.filter((r): r is string => r === null);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a nullish check with a second condition", code: "const f = (rows: (string | null)[]) => rows.filter((r): r is string => r !== null && r.length > 0);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "reports a callable check that claims a typed parameter", code: "const isReader = (v: unknown): v is (key: string) => unknown => typeof v === 'function';", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "documented example written-filter", filename: "./src/scores.ts", code: "export const mean = (scores: readonly (number | null)[]) => average(scores.filter((score): score is number => score !== null));", output: "export const mean = (scores: readonly (number | null)[]) => average(scores.filter((score) => score !== null));", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a typeof check in a callback", code: "declare const us: unknown[]; us.filter((v): v is string => typeof v === 'string');", output: "declare const us: unknown[]; us.filter((v) => typeof v === 'string');", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a mirrored typeof check in a block", code: "declare const us: unknown[]; us.filter(function (v): v is bigint { return 'bigint' == typeof v; });", output: "declare const us: unknown[]; us.filter(function (v) { return 'bigint' == typeof v; });", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a local function", code: "function isText(v: unknown): v is string { return typeof v === 'string'; }", output: "function isText(v: unknown) { return typeof v === 'string'; }", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a local constant", code: "const isCount = (v: unknown): v is number => typeof v === 'number';", output: "const isCount = (v: unknown) => typeof v === 'number';", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a loose check that excludes both", code: "interface Row { id: string } const f = (rows: (Row | null | undefined)[]) => rows.filter((r): r is Row => r != null);", output: "interface Row { id: string } const f = (rows: (Row | null | undefined)[]) => rows.filter((r) => r != null);", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes two strict checks", code: "interface Row { id: string } const f = (rows: (Row | null | undefined)[]) => rows.filter((r): r is Row => r !== null && undefined !== r);", output: "interface Row { id: string } const f = (rows: (Row | null | undefined)[]) => rows.filter((r) => r !== null && undefined !== r);", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "fixes a check that keeps null", code: "interface Row { id: string } const f = (rows: (Row | null | undefined)[]) => rows.filter((r): r is Row | null => r !== undefined);", output: "interface Row { id: string } const f = (rows: (Row | null | undefined)[]) => rows.filter((r) => r !== undefined);", errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps an annotation that hides undefined", code: "const f = (rows: (string | null | undefined)[]) => rows.filter((r): r is string => r !== null);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps an annotation narrower than the check", code: "interface A { a: 1 } interface B { b: 1 } const f = (rows: (A | B | null)[]) => rows.filter((r): r is A => r !== null);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps an annotation with an extra property", code: "const f = (rows: ({ a: 1 } | null)[]) => rows.filter((r): r is { a: 1; b?: 2 } => r !== null);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a nullish annotation without a known element type", code: "values.filter((v): v is string => v !== null);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a check where nothing nullish is left to remove", code: "const f = (rows: string[]) => rows.filter((r): r is string => r !== null);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a check against a local undefined", code: "const f = (rows: (string | null | undefined)[], undefined: null) => rows.filter((r): r is string => r != undefined);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps the opposite check", code: "const f = (rows: (string | null)[]) => rows.filter((r): r is null => r === null);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a typeof check of another type", code: "declare const us: unknown[]; us.filter((v): v is string => typeof v === 'number');", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a negated typeof check", code: "declare const us: unknown[]; us.filter((v): v is string => typeof v !== 'string');", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a typeof check of another value", code: "declare const us: unknown[]; us.filter((v): v is string => typeof other === 'string');", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a longer condition", code: "declare const us: unknown[]; us.filter((v): v is string => typeof v === 'string' && v.length > 0);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps an either-or nullish check", code: "const f = (rows: (string | null | undefined)[]) => rows.filter((r): r is string => r !== null || r !== undefined);", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a body with a second statement", code: "declare const us: unknown[]; us.filter((v): v is string => { log(v); return typeof v === 'string'; });", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a parameter with a default", code: "const isText = (v: unknown = ''): v is string => typeof v === 'string';", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a comment", code: "declare const us: unknown[]; us.filter((v): /* checked */ v is string => typeof v === 'string');", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps an exported signature", code: "export const isText = (v: unknown): v is string => typeof v === 'string';", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a method signature", code: "const guards = { isText: (v: unknown): v is string => typeof v === 'string' };", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps a class method", code: "class Guard { isText(v: unknown): v is string { return typeof v === 'string'; } }", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "keeps overloads", code: "function isText(v: string): true; function isText(v: unknown): boolean; function isText(v: unknown): v is string { return typeof v === 'string'; }", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "reports a callable check that claims parameters", code: "const isWaiter = (v: unknown): v is (work: Promise<unknown>) => void => typeof v === 'function';", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "reports a callable check that claims a result", code: "const isReader = (v: unknown): v is () => string => typeof v === 'function';", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
+  { name: "reports a callable claim without the check", code: "const isReader = (v: unknown): v is () => unknown => v !== null;", output: null, errors: [{ messageId: "noExplicitTypePredicate" }] },
   { name: "documented example manual-predicate", filename: "./src/job.ts", code: "type Job = { kind: 'queued'; queue: string } | { kind: 'done'; result: string }; type Done = Extract<Job, {kind: 'done'}>; function isDone(job: Job): job is Done { return job.kind === 'done'; } function render(job: Job) { return isDone(job) ? job.result : job.queue; }", errors: [{ messageId: "noExplicitTypePredicate" }] },
   { name: "documented example written-predicate", filename: "./src/job.ts", code: "type Job = { kind: 'queued'; queue: string } | { kind: 'done'; result: string }; type Done = Extract<Job, {kind: 'done'}>; const isDone = (job: Job): job is Done => job.kind === 'done';", errors: [{ messageId: "noExplicitTypePredicate" }] },
   { name: "keeps checkout ancestor names outside generated-file ownership", cwd: "/repo/generated/checkout", filename: "/repo/generated/checkout/src/value.ts", code: "function valid(value: unknown): value is string { return true; }", errors: [{ messageId: "noExplicitTypePredicate" }] },
@@ -157,7 +222,7 @@ RULE_TESTER.run("no-explicit-type-predicate", rule, withDefaults({ filename: "sr
   {
     "name": "filter-callback",
     "code": "const result = values.filter((value: string | undefined): value is string => value !== undefined);",
-    "output": null,
+    "output": "const result = values.filter((value: string | undefined) => value !== undefined);",
     "errors": [
       {
         "messageId": "noExplicitTypePredicate"

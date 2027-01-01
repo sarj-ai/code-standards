@@ -8947,7 +8947,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-explicit-type-predicate": {
-      "sourceSha256": "3ab7cfe35d1a1a9862606ae35c4c9c1896c9483985b6fa5ee3fce49563d89972",
+      "sourceSha256": "ffe74801568a0526b0410dab232e6ac599b092db86b765cfe06372fcce5d018e",
       "examples": [
         {
           "expectedCount": 0,
@@ -8963,6 +8963,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Let the compiler narrow the tagged union"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/scores.ts",
+              "source": "export const mean = (scores: readonly (number | null)[]) =>\n  average(scores.filter((score) => score !== null));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/scores.ts",
+          "id": "inferred-filter",
+          "outcome": "accept",
+          "scenarioId": "filter",
+          "title": "The same filter narrows without an annotation"
         },
         {
           "expectedCount": 0,
@@ -8993,6 +9008,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Avoid an unchecked narrowing annotation"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/scores.ts",
+              "source": "export const mean = (scores: readonly (number | null)[]) =>\n  average(scores.filter((score): score is number => score !== null));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/scores.ts",
+          "id": "written-filter",
+          "outcome": "reject",
+          "scenarioId": "filter",
+          "title": "A filter callback repeats what the compiler infers"
         },
         {
           "expectedCount": 1,
