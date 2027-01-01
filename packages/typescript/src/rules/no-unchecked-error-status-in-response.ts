@@ -1,9 +1,11 @@
 /**
- * @fileoverview no-unchecked-error-status-in-response — check a caught error's HTTP status before answering with it.
+ * @fileoverview no-unchecked-error-status-in-response — Answer with an error's HTTP status only when it is a failure status, and not with the status that a provider gave to this server's own key.
  *
  * The fallback in `status: describe(error)?.status ?? fallback` covers an error without a status. HTTP clients also throw
  * errors that carry a success status, when they cannot read the reply. The handler then reports success with an error
  * body.
+ *
+ * `_upstream-status.ts` finds the other unchecked source: the status that a provider gave to this server's own key.
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
@@ -12,6 +14,8 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { isHonoContext } from "./_http-hono-bindings.js";
+import { upstreamStatus } from "./_upstream-status.js";
 
 const NAME = "no-unchecked-error-status-in-response";
 const RESPONSE_NAMES: ReadonlySet<string> = new Set(["Response", "NextResponse"]);
@@ -35,6 +39,14 @@ function statusOption(options: Node): Node | null {
   if (value.type !== "ObjectExpression") return null;
   const last = value.properties.findLast((property) => property.type === "SpreadElement" || getPropertyName(property) === "status");
   return last?.type === "Property" ? last.value : null;
+}
+
+/** The second argument of Hono's `c.json(body, status)`. */
+function honoStatus(node: ESTree.CallExpression | ESTree.NewExpression, source: SourceCode): Node | null {
+  const callee = unwrapExpression(node.callee);
+  if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "json" || callee.object.type !== "Identifier") return null;
+  const context = findVariable(source.getScope(callee.object), callee.object.name);
+  return context !== null && isHonoContext(context, source) ? node.arguments[1] ?? null : null;
 }
 
 /** The variable of the catch clause that `node` names, when nothing assigns to it. */
@@ -70,17 +82,21 @@ function isScreened(error: TsVariable, clause: Node, visitorKeys: SourceCode["vi
 export default defineRule({
   meta: {
     type: "problem",
-    docs: { description: "Check that a caught error's HTTP status is a failure status before answering with it.", url: docsUrl(NAME) },
+    docs: { description: "Answer with an error's HTTP status only when it is a failure status, and not with the status that a provider gave to this server's own key.", url: docsUrl(NAME) },
     schema: [],
     messages: {
       uncheckedStatus: "`{{call}}` can return a success status, for example when a 200 reply cannot be read. This response would then report success with an error body. Answer with the status only when it is from 400 to 599, and with {{fallback}} otherwise.",
+      upstreamStatus: "`{{response}}.status` is the provider's answer to this server's key, so a revoked key reaches the caller as their own 401. Answer 502 (503 for a limit), and pass on only the statuses you list.",
     },
   },
   createOnce(context) {
     function checkResponse(node: ESTree.CallExpression | ESTree.NewExpression): void {
       const options = responseOptions(node, context.sourceCode);
-      const status = options === null ? null : statusOption(options);
-      if (status !== null) check(status);
+      const status = options === null ? honoStatus(node, context.sourceCode) : statusOption(options);
+      if (status === null) return;
+      if (options !== null) check(status);
+      const upstream = upstreamStatus(node, status, context.sourceCode);
+      if (upstream !== null) context.report({ node: status, messageId: "upstreamStatus", data: { response: upstream.name } });
     }
 
     function check(node: Node): void {
@@ -133,7 +149,8 @@ export default defineRule({
     return {
       before(): boolean | void {
         const text = context.sourceCode.text;
-        if (!text.includes("catch") || !text.includes("status") || !text.includes("Response") ||
+        const mayCatch = text.includes("catch") && text.includes("Response");
+        if (!text.includes("status") || !(mayCatch || text.includes("fetch")) ||
           isTestFile({ filename: context.filename, cwd: context.cwd }) ||
           isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
       },

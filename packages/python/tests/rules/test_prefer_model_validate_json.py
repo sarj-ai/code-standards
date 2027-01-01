@@ -349,3 +349,93 @@ def test_the_suggested_edits_change_what_the_program_does() -> None:
     assert "broken input" not in str(decoding.value)
     with pytest.raises(ValidationError, match="broken input"):
         Reading.model_validate_json("broken input")
+
+
+def test_direct_validation_refuses_half_an_emoji() -> None:
+    class Message(BaseModel):
+        sent: object
+
+    half_an_emoji = r'{"sent": "\ud83d"}'
+
+    assert Message.model_validate(json.loads(half_an_emoji)).sent == "\ud83d"
+    with pytest.raises(ValidationError, match="json_invalid"):
+        Message.model_validate_json(half_an_emoji)
+
+
+_REQUEST_HANDLER = """\
+from contextlib import suppress
+import json
+
+from fastapi import HTTPException, Request
+import pydantic
+from pydantic import BaseModel, TypeAdapter, ValidationError
+
+_REFUSED = (ValidationError, ValueError)
+ADAPTER = TypeAdapter(list[int])
+
+
+class Item(BaseModel):
+    x: int
+
+
+async def read(request: Request) -> object:
+    try:
+        return Item.model_validate(await request.json())
+    except ValidationError as error:
+        raise HTTPException(status_code=422) from error
+"""
+_REQUEST_CALL = "Item.model_validate(await request.json())"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("status_code=422", "status_code=400"),
+        ("except ValidationError", "except pydantic.ValidationError"),
+        ("except ValidationError", "except (ValidationError, KeyError)"),
+        (
+            "from fastapi import HTTPException, Request",
+            "from fastapi import HTTPException\nfrom starlette.requests import Request",
+        ),
+        (_REQUEST_CALL, "Item.model_validate(obj=await request.json(), strict=True)"),
+        (_REQUEST_CALL, "ADAPTER.validate_python(await request.json())"),
+    ],
+)
+def test_warns_when_broken_request_json_escapes_the_validation_handler(module: Path, old: str, new: str) -> None:
+    source = _REQUEST_HANDLER.replace(old, new)
+    assert source != _REQUEST_HANDLER
+    module.write_text(source, encoding="utf-8")
+    (finding,) = analyze([_RULE], [module])
+    assert (finding.severity, finding.fixes) == (Severity.WARNING, ())
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("except ValidationError as", "except (ValidationError, ValueError) as"),
+        ("except ValidationError as", "except (ValidationError, json.JSONDecodeError) as"),
+        ("except ValidationError as", "except _REFUSED as"),
+        ("except ValidationError as", "except KeyError as"),
+        ("    except ValidationError as", "    except ValueError:\n        return None\n    except ValidationError as"),
+        (
+            f"        return {_REQUEST_CALL}\n",
+            f"        try:\n            return {_REQUEST_CALL}\n        except Exception:\n            return None\n",
+        ),
+        (
+            f"        return {_REQUEST_CALL}\n",
+            f"        with suppress(ValueError):\n            return {_REQUEST_CALL}\n",
+        ),
+        (f"        return {_REQUEST_CALL}\n", f"        pass\n    except KeyError:\n        return {_REQUEST_CALL}\n"),
+        ("request: Request", "request"),
+        ("from fastapi import HTTPException, Request", "from fastapi import HTTPException\nfrom httpx import Request"),
+        ("    try:\n", "    request = object()\n    try:\n"),
+        (_REQUEST_CALL, "Item.model_validate(await request.form())"),
+        (_REQUEST_CALL, "Item.model_validate(await request.json(), from_attributes=True)"),
+        (_REQUEST_CALL, f"{_REQUEST_CALL}  # sarj-noqa: SARJ713"),
+    ],
+)
+def test_accepts_request_json_whose_decode_error_is_handled_or_unproven(module: Path, old: str, new: str) -> None:
+    source = _REQUEST_HANDLER.replace(old, new)
+    assert source != _REQUEST_HANDLER
+    module.write_text(source, encoding="utf-8")
+    assert analyze([_RULE], [module]) == []

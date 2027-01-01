@@ -297,14 +297,18 @@ def _javascript_install_roots(
     )
 
 
-def _upgrade_config_writes(root: Path, adopted: manifest.Manifest, changes: list[Change]) -> list[tuple[Path, Path]]:
-    destinations: dict[ConfigDestination, Path] = {
+def config_destinations(root: Path, adopted: manifest.Manifest) -> Mapping[ConfigDestination, Path]:
+    return {
         "root": root,
         "python": (root / adopted.python_dest).resolve(),
         "typescript": (root / adopted.typescript_dest).resolve(),
         "swift": (root / adopted.swift_dest).resolve(),
         "kotlin": (root / adopted.kotlin_dest).resolve(),
     }
+
+
+def _upgrade_config_writes(root: Path, adopted: manifest.Manifest, changes: list[Change]) -> list[tuple[Path, Path]]:
+    destinations = config_destinations(root, adopted)
     config_writes: list[tuple[Path, Path]] = []
     for name in adopted.configs:
         spec = CONFIG_SPECS.get(name)

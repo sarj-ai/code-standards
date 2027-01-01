@@ -31,7 +31,7 @@ class WorkflowJobTimeout(Rule):
     id = "workflow-job-timeout"
     documentation = RuleMeta(
         code=_CODE,
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Give every GitHub Actions job that runs on a runner a timeout-minutes bound.",
         rationale="Without timeout-minutes a hung job holds its runner and concurrency group for GitHub's 360-minute default, and a deploy queued behind it waits six hours.",
         remediation="Set job-level timeout-minutes to a small multiple of the job's normal duration.",

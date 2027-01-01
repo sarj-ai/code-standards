@@ -16,18 +16,19 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
-from sarj_python_lint.rules._declared_contracts import DeclaredContracts
+from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import closed_enum_class
 from sarj_python_lint.rules._imports import ambiguous_import_names
 from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._numeric_proof import native_builtin
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
+from sarj_python_lint.rules._project_index import SymbolRef
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._analysis_session import AnalysisSession
@@ -58,14 +59,30 @@ _DERIVED = (
     "        return self.route_id is not None\n"
 )
 _REPLACERS = frozenset({"replace", "_replace", "model_copy", "model_construct", "evolve"})
-_REPLACER_TOKENS = tuple(sorted(_REPLACERS))
+_SETTERS = frozenset({"setattr", "delattr", "__setattr__", "__delattr__"})
+_MUTATORS = frozenset(
+    {"add", "append", "clear", "difference_update", "discard", "extend", "insert", "intersection_update", "pop"}
+    | {"popitem", "remove", "setdefault", "symmetric_difference_update", "update"}
+)
+_LOADERS = frozenset(
+    {"_make", "model_validate", "model_validate_json", "model_validate_strings", "parse_obj", "parse_raw"}
+)
+_CLASS_READERS = frozenset({"cast", "isinstance", "issubclass"})
+_VALIDATORS = frozenset({"field_validator", "model_validator", "root_validator", "validator"})
+_HOOKS = frozenset({"__init__", "__attrs_post_init__", "__new__", "__post_init__", "model_post_init"})
+_TYPED_DICTS = frozenset({"typing.TypedDict", "typing_extensions.TypedDict"})
 _FULL_SCAN_THRESHOLD = 32
+_COLLECTIONS = frozenset({"dict", "frozenset", "list", "set", "tuple"})
 
 
 class _Polarity(Enum):
     PRESENT = "is not None"
     ABSENT = "is None"
     TRUTHY = "bool"
+    EMPTY = "not"
+
+
+_EMPTINESS = frozenset({_Polarity.TRUTHY, _Polarity.EMPTY})
 
 
 @final
@@ -80,6 +97,7 @@ class _Mirror:
 class _PresenceTest:
     expression: ast.expr
     polarity: _Polarity
+    needs_collection: bool = False
 
 
 @final
@@ -98,18 +116,9 @@ class _Construction:
 
 
 @final
-@dataclass(frozen=True, slots=True)
-class _Constructions:
-    calls: Mapping[str, list[_Construction]]
-    replaced: frozenset[str]
-
-
-@final
 @dataclass(slots=True)
 class _Index:
     project: ProjectIndexSet
-    replaced: frozenset[str] | None
-    replaced_checked: dict[str, bool]
     calls: dict[str, list[_Construction]]
     complete: bool
 
@@ -129,7 +138,11 @@ class NoPresenceMirrorFlag(ProjectRule):
         ),
         remediation=(
             "Delete the bool field and read the sibling instead: `record.route_id is not None` at the reader, or a "
-            "`@property` on the record when several readers need the name."
+            "`@property` on the record when several readers need the name. If the record is serialized, keep writing the "
+            "key and accept it in old data. In a Pydantic model, `@computed_field` keeps the key, but only with "
+            '`extra="forbid"` the model then fails to read its own JSON. In that case use a union of one model per '
+            "`has_route: Literal[...]` and narrow `route_id` in each. The union loads old rows that have the key and "
+            "agree with the sibling; rows without the key need a default on the `Literal`."
         ),
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
@@ -144,8 +157,23 @@ class NoPresenceMirrorFlag(ProjectRule):
                 "`<expr> is None` or `bool(<expr>)` while passing the same `<expr>` to one sibling field, every "
                 "such construction names the same sibling with the same test, and every other construction "
                 "passes a bool literal (or omits the flag to take a literal default) that agrees with the "
-                "sibling it passes. A computed flag, positional arguments, `**` arguments, `cls(...)` inside the "
-                "class, or a `replace`/`model_copy`/`model_construct` call naming the flag anywhere in the project (its receiver is not resolved) keeps the rule silent."
+                "sibling it passes. A computed flag, positional arguments, `**` arguments, `cls(...)`, a validator or "
+                "a hook such as `__post_init__` inside the class keep the rule silent. TypedDicts, table models and "
+                "a flag that a base class also declares are skipped."
+            ),
+            (
+                "Stays silent when production code could make the two disagree, matched by name without resolving the "
+                "receiver: a `setattr`, `replace`, `model_copy` or `model_construct` naming the flag, an assignment to "
+                "an attribute of the flag's name (after an emptiness test also any change to the sibling) in a file "
+                "that names the record or a function that builds it, or another way to build the record: an import alias, a subclass, `model_validate`, or the class passed "
+                "to a call, directly or inside an argument such as `response_format=Record`. Not seen: an inherited or `Annotated` validator, an alias made by assignment, a request body parameter, a "
+                "nested model that loads the record, and a collection changed through its own name after the record is built."
+            ),
+            (
+                "`not items`, `len(items) > 0`, `len(items) != 0` and `len(items) == 0` count only when `items` is a name "
+                "whose every binding is a builtin list, tuple, set, frozenset or dict by annotation or value. For such "
+                "a name a sibling may also hold a whole copy, such as `tuple(items)` or `[*items]`, unless a call, "
+                "`await` or `yield` runs between the two arguments."
             ),
             "Test and generated files are skipped and their constructions ignored. There is no automatic fix.",
         ),
@@ -195,16 +223,21 @@ class NoPresenceMirrorFlag(ProjectRule):
         self,
         record: ast.ClassDef,
         fields: Mapping[str, ast.AnnAssign],
-        constructions: _Constructions,
+        constructions: Mapping[str, list[_Construction]],
         context: PythonFileContext,
     ) -> list[Diagnostic]:
         findings: list[Diagnostic] = []
-        calls = constructions.calls.get(record.name, ())
+        calls = constructions.get(record.name, ())
         for flag, field in fields.items():
-            if not _is_bool(field.annotation) or context.suppressions.is_suppressed(field.lineno, self.code):
+            if (
+                not _is_bool(field.annotation)
+                or context.suppressions.is_suppressed(field.lineno, self.code)
+                or (mirror := _mirrored(flag, fields, calls, context)) is None
+            ):
                 continue
-            mirror = _mirrored(flag, fields, calls, context)
-            if mirror is None or self._is_replaced(flag, constructions):
+            contracts = DeclaredContracts(context)
+            project = self.project_indexes or contracts.project
+            if _inherits_contract(record, flag, contracts) or _may_disagree(record.name, flag, mirror, calls, project):
                 continue
             findings.append(
                 Diagnostic(
@@ -216,57 +249,35 @@ class NoPresenceMirrorFlag(ProjectRule):
                     message=(
                         f"Every `{record.name}` is built with `{flag}` set from `{mirror.source}` "
                         f"({_describe(mirror)}), so the record can hold a `{flag}` that disagrees with "
-                        f"`{mirror.source}`; delete the field and derive it from `{mirror.source}`."
+                        f"`{mirror.source}`; {_advice(flag, mirror, record, contracts)}"
                     ),
                 )
             )
         return findings
 
-    def _is_replaced(self, flag: str, constructions: _Constructions) -> bool:
-        project = self.project_indexes
-        if project is None:
-            return flag in constructions.replaced
-        index = self._index
-        if index is None or index.project is not project:
-            return flag in constructions.replaced
-        if index.replaced is not None:
-            return flag in index.replaced
-        if (cached := index.replaced_checked.get(flag)) is not None:
-            return cached
-        if len(index.replaced_checked) >= _FULL_SCAN_THRESHOLD:
-            index.replaced = _collect_replaced(project)
-            return flag in index.replaced
-        found = _is_flag_replaced(project, flag)
-        index.replaced_checked[flag] = found
-        return found
-
-    def _constructions(self, context: PythonFileContext, names: frozenset[str]) -> _Constructions:
+    def _constructions(self, context: PythonFileContext, names: frozenset[str]) -> Mapping[str, list[_Construction]]:
         project = self.project_indexes
         if project is None:
             return _collect([context])
         if self._index is None or self._index.project is not project:
-            self._index = _Index(project, None, {}, {}, complete=False)
+            self._index = _Index(project, {}, complete=False)
         index = self._index
-        if index.complete:
-            return _Constructions(index.calls, index.replaced or frozenset())
         missing = names - index.calls.keys()
-        if not missing:
-            return _Constructions(index.calls, index.replaced or frozenset())
+        if index.complete or not missing:
+            return index.calls
         if len(index.calls) + len(missing) > _FULL_SCAN_THRESHOLD or not all(name.isascii() for name in missing):
             contexts = [
                 PythonFileContext(unit.path, unit.source, context.session)
                 for unit in project.source_units
                 if _production(unit.path, unit.source) and unit.tree is not None
             ]
-            collected = _collect(contexts)
-            index.calls = dict(collected.calls)
-            index.replaced = collected.replaced
+            index.calls = _collect(contexts)
             index.complete = True
-            return collected
+            return index.calls
         found = _collect_calls_for_names(project, context.session, missing)
         for name in missing:
             index.calls[name] = found.get(name, [])
-        return _Constructions(index.calls, index.replaced or frozenset())
+        return index.calls
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,27 +298,57 @@ def _production(path: Path, source: str) -> bool:
     return not (path.suffix == ".pyi" or is_test_path(path) or is_test_support_path(path) or is_generated(path, source))
 
 
+def _advice(flag: str, mirror: _Mirror, record: ast.ClassDef, contracts: DeclaredContracts) -> str:
+    if contracts.unit is None or not contracts.inherits(DeclaredClass(contracts.unit, record), MODEL_BASES):
+        return (
+            f"derive it from `{mirror.source}` instead. "
+            f"If the record is serialized, keep writing the `{flag}` key and accept it in old data."
+        )
+    return (
+        f"derive it from `{mirror.source}` instead. To keep `{flag}` in its JSON, use `@computed_field`; if the model "
+        f"forbids extra keys and reads that JSON, use a union of one model per `{flag}: Literal[...]`, each narrowing "
+        f"`{mirror.source}`."
+    )
+
+
 def _describe(mirror: _Mirror) -> str:
     match mirror.polarity:
         case _Polarity.TRUTHY:
             return f"`bool({mirror.source})`"
+        case _Polarity.EMPTY:
+            return f"`not {mirror.source}`"
         case _Polarity.PRESENT | _Polarity.ABSENT:
             return f"`{mirror.source} {mirror.polarity.value}`"
 
 
 def _fields(record: ast.ClassDef) -> dict[str, ast.AnnAssign] | None:
-    fields: dict[str, ast.AnnAssign] = {}
-    for statement in record.body:
-        match statement:
-            case ast.FunctionDef(name="__init__") | ast.AsyncFunctionDef(name="__init__"):
-                return None
-            case ast.AnnAssign(target=ast.Name(id=name)) if not _is_class_var(statement.annotation):
-                fields[name] = statement
-            case _:
-                pass
-    if any(isinstance(node, ast.Call) and terminal_name(node.func) == "cls" for node in walk_ast(record)):
+    if (
+        any(keyword.arg == "table" for keyword in record.keywords)
+        or any(_shapes_values(statement) for statement in record.body)
+        or any(isinstance(node, ast.Call) and terminal_name(node.func) == "cls" for node in walk_ast(record))
+    ):
         return None
-    return fields or None
+    return _annotated_fields(record) or None
+
+
+def _annotated_fields(record: ast.ClassDef) -> dict[str, ast.AnnAssign]:
+    return {
+        statement.target.id: statement
+        for statement in record.body
+        if isinstance(statement, ast.AnnAssign)
+        and isinstance(statement.target, ast.Name)
+        and not _is_class_var(statement.annotation)
+    }
+
+
+def _shapes_values(statement: ast.stmt) -> bool:
+    return isinstance(statement, ast.FunctionDef) and (
+        statement.name in _HOOKS
+        or any(
+            terminal_name(item.func if isinstance(item, ast.Call) else item) in _VALIDATORS
+            for item in statement.decorator_list
+        )
+    )
 
 
 def _is_class_var(annotation: ast.expr) -> bool:
@@ -334,39 +375,110 @@ def _is_production_path(unit: SourceUnit) -> bool:
     return unit.path.suffix != ".pyi" and not is_test_path(unit.path) and not is_test_support_path(unit.path)
 
 
-def _is_flag_replaced(project: ProjectIndexSet, flag: str) -> bool:
-    replaced: set[str] = set()
+def _inherits_contract(record: ast.ClassDef, flag: str, contracts: DeclaredContracts) -> bool:
+    unit = contracts.unit
+    if unit is None or unit.module is None:
+        return False
+    return contracts.inherits(DeclaredClass(unit, record), _TYPED_DICTS) or any(
+        isinstance(node, ast.ClassDef) and node.name == base.name and flag in _annotated_fields(node)
+        for base in contracts.project.ancestors(SymbolRef(unit.module, record.name))
+        if (source := contracts.project.source_unit(base.module)) is not None and source.tree is not None
+        for node in source.tree.body
+    )
+
+
+def _may_disagree(
+    record: str, flag: str, mirror: _Mirror, builds: Sequence[_Construction], project: ProjectIndexSet
+) -> bool:
+    fields = {flag, mirror.source} if mirror.polarity in _EMPTINESS else {flag}
+    reach = rf"\b(?:{'|'.join(re.escape(name) for name in sorted({record, *_builders(builds)}))})\b"
     for unit in project.source_units:
+        if not _is_production_path(unit):
+            continue
+        reaches = project.unit_may_match_regex(unit, re.compile(reach.encode()), re.compile(reach))
         if (
-            not _is_production_path(unit)
-            or not project.unit_may_contain_all(unit, (flag,))
-            or not project.unit_may_contain_any(unit, _REPLACER_TOKENS)
+            not (reaches or project.unit_may_contain_any(unit, (flag,)))
             or project.is_generated_unit(unit)
             or unit.tree is None
         ):
             continue
-        for node in walk_ast(unit.tree):
-            if isinstance(node, ast.Call) and terminal_name(node.func) in _REPLACERS:
-                _record_replacement(node, replaced)
-                if flag in replaced:
-                    return True
+        if (reaches and _mutates(unit.tree, record, fields)) or any(
+            _builds_elsewhere(node, record) or _rewrites(node, flag) for node in walk_ast(unit.tree)
+        ):
+            return True
     return False
 
 
-def _collect_replaced(project: ProjectIndexSet) -> frozenset[str]:
-    replaced: set[str] = set()
-    for unit in project.source_units:
-        if (
-            not _is_production_path(unit)
-            or not project.unit_may_contain_any(unit, _REPLACER_TOKENS)
-            or project.is_generated_unit(unit)
-            or unit.tree is None
+def _builders(builds: Iterable[_Construction]) -> Iterator[str]:
+    for build in builds:
+        scope = build.context.binding_inventory.scope(build.call)
+        if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+            yield scope.name
+
+
+def _builds_elsewhere(node: ast.AST, record: str) -> bool:
+    match node:
+        case ast.ImportFrom(names=names):
+            return any(alias.name == record and alias.asname not in {None, record} for alias in names)
+        case ast.ClassDef(bases=bases):
+            return any(terminal_name(base) == record for base in bases)
+        case ast.Call(func=ast.Attribute(value=owner, attr=name)) if name in _LOADERS:
+            return terminal_name(owner) == record
+        case ast.Call(func=function, args=arguments, keywords=keywords):
+            return terminal_name(function) not in _CLASS_READERS and any(
+                _hands_over(argument, record) for argument in (*arguments, *(keyword.value for keyword in keywords))
+            )
+        case _:
+            return False
+
+
+def _hands_over(value: ast.AST, record: str) -> bool:
+    match value:
+        case ast.Name() | ast.Attribute():
+            return terminal_name(value) == record
+        case ast.Call() | ast.Lambda():
+            return False
+        case _:
+            return any(_hands_over(child, record) for child in children(value))
+
+
+def _rewrites(node: ast.AST, flag: str) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    name = terminal_name(node.func)
+    if name in _SETTERS:
+        return any(isinstance(argument, ast.Constant) and argument.value == flag for argument in node.args)
+    if name not in _REPLACERS:
+        return False
+    keywords = _named_arguments(node)
+    return flag in keywords or flag in _update_keys(keywords.get("update"))
+
+
+def _mutates(tree: ast.Module, record: str, fields: AbstractSet[str]) -> bool:
+    other_selves = {
+        node
+        for owner in walk_ast(tree)
+        if isinstance(owner, ast.ClassDef) and owner.name != record
+        for node in walk_ast(owner)
+        if isinstance(node, ast.Name) and node.id == "self"
+    }
+    return any(
+        target.attr in fields and target.value not in other_selves
+        for node in walk_ast(tree)
+        if (target := _mutated_attribute(node)) is not None
+    )
+
+
+def _mutated_attribute(node: ast.AST) -> ast.Attribute | None:
+    match node:
+        case (ast.Attribute(ctx=ast.Store() | ast.Del()) as target) | ast.Subscript(
+            value=ast.Attribute() as target, ctx=ast.Store() | ast.Del()
         ):
-            continue
-        for node in walk_ast(unit.tree):
-            if isinstance(node, ast.Call) and terminal_name(node.func) in _REPLACERS:
-                _record_replacement(node, replaced)
-    return frozenset(replaced)
+            return target
+        case ast.Call(func=ast.Attribute(value=ast.Attribute() as target, attr=method)) if method in _MUTATORS:
+            return target
+        case _:
+            return None
 
 
 def _collect_calls_for_names(
@@ -395,21 +507,17 @@ def _collect_calls_for_names(
     return dict(calls)
 
 
-def _collect(contexts: Sequence[PythonFileContext]) -> _Constructions:
+def _collect(contexts: Sequence[PythonFileContext]) -> dict[str, list[_Construction]]:
     records = {name for context in contexts for name in _record_names(context)}
     calls: defaultdict[str, list[_Construction]] = defaultdict(list)
-    replaced: set[str] = set()
     for context in contexts:
         tree = context.tree
         if tree is None:
             continue
         for node in walk_ast(tree):
-            if isinstance(node, ast.Call) and (name := terminal_name(node.func)) is not None:
-                if name in _REPLACERS:
-                    _record_replacement(node, replaced)
-                elif name in records:
-                    calls[name].append(_Construction(node, context))
-    return _Constructions(calls, frozenset(replaced))
+            if isinstance(node, ast.Call) and (name := terminal_name(node.func)) in records:
+                calls[name].append(_Construction(node, context))
+    return dict(calls)
 
 
 def _record_names(context: PythonFileContext) -> Iterator[str]:
@@ -418,12 +526,6 @@ def _record_names(context: PythonFileContext) -> Iterator[str]:
     for record in context.nodes(ast.ClassDef):
         if any(isinstance(field, ast.AnnAssign) and _is_bool(field.annotation) for field in record.body):
             yield record.name
-
-
-def _record_replacement(call: ast.Call, replaced: set[str]) -> None:
-    keywords = _named_arguments(call)
-    replaced.update(keywords)
-    replaced.update(_update_keys(keywords.get("update")))
 
 
 def _named_arguments(call: ast.Call) -> dict[str, ast.expr]:
@@ -452,7 +554,7 @@ def _mirrored(
         if (literal := _literal_flag(keywords.get(flag), default=flag_default)) is not None:
             literal_calls.append(_LiteralBuild(literal, keywords, build.context))
             continue
-        if (mirror := _mirror_of(flag, keywords)) is None:
+        if (mirror := _mirror_of(flag, keywords, build.context)) is None:
             return None
         mirrors.add(mirror)
     if len(mirrors) != 1 or (sibling := fields.get(next(iter(mirrors)).source)) is None:
@@ -483,15 +585,77 @@ def _literal_flag(value: ast.expr | None, *, default: bool | None) -> bool | Non
             return None
 
 
-def _mirror_of(flag: str, keywords: Mapping[str, ast.expr]) -> _Mirror | None:
-    if (tested := _presence_test(keywords.get(flag))) is None:
+def _mirror_of(flag: str, keywords: Mapping[str, ast.expr], context: PythonFileContext) -> _Mirror | None:
+    if (tested := _presence_test(keywords.get(flag), context)) is None:
         return None
+    collection = isinstance(tested.expression, ast.Name) and _is_collection(tested.expression, context)
+    if tested.needs_collection and not collection:
+        return None
+    copies = collection and tested.polarity in _EMPTINESS
     expression = ast.unparse(tested.expression)
-    sources = [name for name, value in keywords.items() if name != flag and ast.unparse(value) == expression]
-    return _Mirror(sources[0], tested.polarity) if len(sources) == 1 else None
+    sources = [
+        name
+        for name, value in keywords.items()
+        if name != flag
+        and (
+            ast.unparse(value) == expression
+            or (copies and (copied := _copied(value, context)) is not None and ast.unparse(copied) == expression)
+        )
+    ]
+    if len(sources) != 1 or (copies and _runs_code_between(flag, sources[0], keywords)):
+        return None
+    return _Mirror(sources[0], tested.polarity)
 
 
-def _presence_test(value: ast.expr | None) -> _PresenceTest | None:
+def _copied(value: ast.expr, context: PythonFileContext) -> ast.expr | None:
+    match value:
+        case ast.Call(func=ast.Name(id=name) as function, args=[argument], keywords=[]) if name in _COLLECTIONS:
+            return argument if _is_builtin(function, name, context) else None
+        case ast.List(elts=[ast.Starred(value=argument)]) | ast.Tuple(elts=[ast.Starred(value=argument)]):
+            return argument
+        case _:
+            return None
+
+
+def _runs_code_between(flag: str, name: str, keywords: Mapping[str, ast.expr]) -> bool:
+    names = list(keywords)
+    first, last = sorted((names.index(flag), names.index(name)))
+    return any(
+        isinstance(node, ast.Call | ast.Await | ast.Yield | ast.YieldFrom)
+        or (isinstance(node, ast.comprehension) and node.is_async)
+        for between in names[first + 1 : last]
+        for node in walk_ast(keywords[between])
+    )
+
+
+def _is_collection(name: ast.Name, context: PythonFileContext) -> bool:
+    bindings = context.runtime_bindings.lookup(context.binding_inventory.scope(name), name.id) or ()
+    sites = [
+        (binding, parent)
+        for binding in bindings
+        if not isinstance(parent := context.parents.get(binding), ast.AugAssign)
+    ]
+    return bool(sites) and all(_binds_collection(binding, parent, context) for binding, parent in sites)
+
+
+def _binds_collection(binding: ast.AST, parent: ast.AST | None, context: PythonFileContext) -> bool:
+    match binding, parent:
+        case (ast.arg(annotation=ast.expr() as annotation), _) | (_, ast.AnnAssign(annotation=annotation)):
+            written = parse_annotation(annotation)
+            return _is_native_collection(written.value if isinstance(written, ast.Subscript) else written, context)
+        case _, ast.Assign(targets=[ast.Name()], value=value):
+            return isinstance(
+                value, ast.List | ast.Tuple | ast.Set | ast.Dict | ast.ListComp | ast.SetComp | ast.DictComp
+            ) or (isinstance(value, ast.Call) and _is_native_collection(value.func, context))
+        case _:
+            return False
+
+
+def _is_native_collection(node: ast.expr | None, context: PythonFileContext) -> bool:
+    return isinstance(node, ast.Name) and node.id in _COLLECTIONS and _is_builtin(node, node.id, context)
+
+
+def _presence_test(value: ast.expr | None, context: PythonFileContext) -> _PresenceTest | None:
     match value:
         case (
             ast.Compare(left=left, ops=[ast.IsNot()], comparators=[ast.Constant(value=None)])
@@ -509,6 +673,15 @@ def _presence_test(value: ast.expr | None) -> _PresenceTest | None:
             keywords=[],
         ):
             return _PresenceTest(argument, _Polarity.TRUTHY)
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            return _PresenceTest(operand, _Polarity.EMPTY, needs_collection=True)
+        case ast.Compare(
+            left=ast.Call(func=function, args=[argument], keywords=[]),
+            ops=[ast.Gt() | ast.NotEq() | ast.Eq() as operator],
+            comparators=[ast.Constant(value=0)],
+        ) if _is_builtin(function, "len", context):
+            polarity = _Polarity.EMPTY if isinstance(operator, ast.Eq) else _Polarity.TRUTHY
+            return _PresenceTest(argument, polarity, needs_collection=True)
         case _:
             return None
 
@@ -528,8 +701,8 @@ def _bool_default(value: ast.expr | None) -> bool | None:
 
 
 def _agrees(*, flag: bool, value: ast.expr | None, polarity: _Polarity, context: PythonFileContext) -> bool:
-    if polarity is _Polarity.TRUTHY:
-        return _falsy_literal(value, context) is (not flag)
+    if polarity in _EMPTINESS:
+        return _falsy_literal(value, context) is (flag if polarity is _Polarity.EMPTY else not flag)
     return _literal_presence(value, context) is (flag if polarity is _Polarity.PRESENT else not flag)
 
 
@@ -574,13 +747,17 @@ def _falsy_literal(value: ast.expr | None, context: PythonFileContext) -> bool |
 def _empty_collection(call: ast.Call, context: PythonFileContext) -> bool:
     match call:
         case ast.Call(func=ast.Name(id="list" | "tuple" | "dict" | "set" | "frozenset" as name), args=[], keywords=[]):
-            return (
-                not context.has_wildcard_import
-                and native_builtin(context, call.func, name)
-                and name not in ambiguous_import_names(context)
-            )
+            return _is_builtin(call.func, name, context)
         case _:
             return False
+
+
+def _is_builtin(node: ast.expr, name: str, context: PythonFileContext) -> bool:
+    return (
+        not context.has_wildcard_import
+        and native_builtin(context, node, name)
+        and name not in ambiguous_import_names(context)
+    )
 
 
 def _enum_value(value: ast.Name | ast.Attribute, context: PythonFileContext) -> bool:
