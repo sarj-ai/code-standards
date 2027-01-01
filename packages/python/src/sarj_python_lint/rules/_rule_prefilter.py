@@ -266,6 +266,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-mirror-model": RulePrefilter("prod"),
         "no-missing-money-as-zero": RulePrefilter("prod"),
         "no-mocked-pydantic-value-object": RulePrefilter("test"),
+        "no-json-log-envelope-overwrite": RulePrefilter("prod", ((False, ("json",)), (False, ("severity",)))),
         "no-non-finite-json-log-line": RulePrefilter("prod", ((False, ("json",)), (False, ("loguru", "logging")))),
         "no-model-dump-json-default": RulePrefilter(None, ((False, ("model_dump",)),)),
         "no-model-dump-revalidate": RulePrefilter("prod", ((False, ("model_dump",)),)),

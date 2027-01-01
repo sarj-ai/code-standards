@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-json-log-envelope-overwrite"),
+        module="sarj_python_lint.rules.no_json_log_envelope_overwrite",
+        class_name="NoJsonLogEnvelopeOverwrite",
+        code="SARJ887",
+        description="Do not let extra fields overwrite JSON log envelope keys.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-unclosed-forwarded-async-generator"),
         module="sarj_python_lint.rules.no_unclosed_forwarded_async_generator",
         class_name="NoUnclosedForwardedAsyncGenerator",
