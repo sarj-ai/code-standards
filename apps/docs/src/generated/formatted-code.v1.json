@@ -10852,7 +10852,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-keyless-composite-role": {
-      "sourceSha256": "dfd2525f4c2c68b349a225b97ac196153df9589f86c1f72e46f2320badf26610",
+      "sourceSha256": "291b5d1030068272853ee2a997be2dfecbca452a27ae15fc137029315e18feed",
       "examples": [
         {
           "expectedCount": 1,
