@@ -53888,7 +53888,7 @@
       "optionsSchemaSource": null
     },
     "text:build-image-digest": {
-      "sourceSha256": "4e2837ed9197730420778b55abf821ab9d661510f9f4ac6190c30d5910b0795d",
+      "sourceSha256": "ae4996a13942730a487dc46eab0c5c97c1e8cd2018c73850f2b356996eaba8a7",
       "examples": [
         {
           "expectedCount": 0,

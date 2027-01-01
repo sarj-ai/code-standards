@@ -113,6 +113,9 @@ def test_reports_images_that_instructions_copy_from(subtests: pytest.Subtests) -
         ("indented", "  COPY --from=node:24 /a /b", ["node:24"]),
         ("later-flag", "COPY --link --from=node:24 --chown=1:1 /a /b", ["node:24"]),
         ("continued", "COPY \\\n  --from=node:24 \\\n  /a /b", ["node:24"]),
+        ("onbuild", "ONBUILD COPY --from=node:24 /a /b", ["node:24"]),
+        ("onbuild-mount", "ONBUILD RUN --mount=from=node:24 true", ["node:24"]),
+        ("comment-between", "COPY \\\n# note\n  --from=node:24 /a /b", ["node:24"]),
         ("quoted", 'COPY --from="node:24" /a /b', ["node:24"]),
         ("mount", "RUN --mount=type=bind,from=node:24,target=/n true", ["node:24"]),
         ("mount-first-option", "RUN --mount=from=node:24,target=/n true", ["node:24"]),
@@ -169,6 +172,14 @@ def test_heredoc_bodies_are_not_instructions(lines: Callable[[str, str], list[in
         ("redirected", "FROM scratch\nRUN cat <<EOF \\\n > /a\nFROM node:24\nEOF\nFROM node:24\n", [6]),
         ("last", "FROM scratch\nCOPY <<EOF /a\nFROM node:24\nEOF\n", []),
         ("backslash", "FROM scratch\nCOPY <<EOF /a\nx \\\nEOF\nFROM node:24\n", [5]),
+        ("add", "FROM scratch\nADD <<EOF /a\nFROM node:24\nEOF\nFROM node:24\n", [5]),
+        ("onbuild", "FROM scratch\nONBUILD RUN <<EOF\nFROM node:24\nEOF\nFROM node:24\n", [5]),
+        ("comment-before", "FROM scratch\nRUN a \\\n # it's\n && cat <<EOF\nFROM node:24\nEOF\nFROM node:24\n", [7]),
+        ("maintainer", "FROM scratch\nMAINTAINER O'Brien <<a@b.c>>\nFROM node:24\nRUN echo 'x'\n", [3]),
+        ("label", "FROM scratch\nLABEL d=it's<<x\nFROM node:24\nRUN echo it's\n", [3]),
+        ("command", "FROM scratch\nCMD cat <<EOF\nFROM node:24\nEOF\n", [3]),
+        ("commented-marker", "FROM scratch\n# RUN cat <<EOF\nFROM node:24\nEOF\n", [3]),
+        ("comment-ending-in-backslash", "FROM scratch\n# note \\\nFROM node:24\n", [3]),
         ("here-string", "FROM scratch\nRUN cat <<<EOF\nFROM node:24\n", [3]),
         ("shift", "FROM scratch\nRUN echo $((1<<3))\nFROM node:24\n", [3]),
     ):
@@ -194,6 +205,7 @@ def test_joins_continued_from_lines(lines: Callable[[str, str], list[int]]) -> N
     [
         pytest.param("conversations-migrations:source", id="local-tag"),
         pytest.param("sarj-kamailio-python:5.8.6", id="local-versioned-tag"),
+        pytest.param("app-runtime", id="build-context"),
         pytest.param("scratch", id="scratch"),
     ],
 )

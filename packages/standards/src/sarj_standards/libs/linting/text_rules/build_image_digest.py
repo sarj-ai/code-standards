@@ -22,7 +22,8 @@ if TYPE_CHECKING:
 _CODE = "SARJ331"
 _DIGEST = "@sha256:"
 _FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*(?P<image>\S+)(?:\s+AS\s+(?P<stage>\S+))?", re.IGNORECASE)
-_IMAGE_COPY = re.compile(r"^\s*(?:COPY|(?P<run>RUN))\s+(?P<flags>(?:--\S+\s+)+)", re.IGNORECASE)
+_IMAGE_COPY = re.compile(r"^\s*(?:ONBUILD\s+)?(?:COPY|(?P<run>RUN))\s+(?P<flags>(?:--\S+\s+)+)", re.IGNORECASE)
+_HEREDOC = re.compile(r"^\s*(?:ONBUILD\s+)?(?:RUN|COPY|ADD)\s.*<<", re.IGNORECASE)
 _COPY_FROM = re.compile(r"(?<!\S)--from=(?P<image>\S+)", re.IGNORECASE)
 _MOUNT_FROM = re.compile(r"""(?<!\S)--mount=["']?(?:[^\s,]+,)*from=(?P<image>[^\s,]+)""", re.IGNORECASE)
 _ARG = re.compile(r"^\s*ARG\s+(?P<declarations>.+)", re.IGNORECASE)
@@ -258,7 +259,7 @@ class BuildImageDigest(Rule):
             "COPY --from and RUN --mount from= are read like FROM, except that one with a variable passes: Docker does not expand variables there.",
             "An untagged or latest gcr.io/cloud-builders step passes: the worker already holds that image, and a digest makes every build pull it. Google can still change it between builds.",
             "A step image passes when an earlier step of the same file names it after -t or --tag, as docker build does. The command itself is not parsed, and common Docker Hub official images are always checked.",
-            "A Dockerfile image without a registry or namespace is checked only for common Docker Hub official images, so a locally built tag such as app-runtime:test or a named build context passes.",
+            "A Dockerfile image without a registry or namespace is checked only for common Docker Hub official images, so a locally built tag or a named build context such as app-runtime passes. One named like an official image, such as node, is still reported: give it another name.",
         ),
     )
 
@@ -358,7 +359,7 @@ def _logical_lines(source: str) -> Iterator[_Located]:
     parts: list[str] = []
     lines = source.splitlines()
     for number, line in enumerate(lines, start=1):
-        if number < resume:
+        if number < resume or line.lstrip().startswith("#"):
             continue
         if not parts:
             start = number
@@ -368,7 +369,7 @@ def _logical_lines(source: str) -> Iterator[_Located]:
         parts.append(line)
         text = " ".join(parts)
         yield _Located(start, text)
-        if "<<" in text:
+        if _HEREDOC.match(text) is not None:
             resume = _line_after_heredocs(lines, start, number)
         parts = []
 
