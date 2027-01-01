@@ -2,7 +2,7 @@ import ast
 from dataclasses import dataclass
 from enum import StrEnum
 import re
-from typing import TYPE_CHECKING, ClassVar, Final, Literal, final, override
+from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -61,7 +61,7 @@ _READ_ONLY_SEQUENCES: Final = frozenset(
 )
 _READ_ONLY_SETS: Final = frozenset(
     {
-        "collections.abc.AbstractSet",
+        "collections.abc.Set",
         "collections.abc.Collection",
         "collections.abc.Iterable",
         "typing.AbstractSet",
@@ -78,7 +78,7 @@ _IMMUTABLE_CONTAINERS: Final = frozenset(
     {
         "builtins.frozenset",
         "builtins.tuple",
-        "collections.abc.AbstractSet",
+        "collections.abc.Set",
         "collections.abc.Collection",
         "collections.abc.Iterable",
         "collections.abc.Mapping",
@@ -257,9 +257,14 @@ class NoMutableFieldOnFrozenModel(Rule):
             (
                 "A suggestion, never applied by a bulk fix, replaces only an empty `list` or `set` default of a "
                 "read-only field with `tuple` or `frozenset`. The author confirms that no caller compares the default "
-                "with a list, adds a list to it, or passes it to a database driver, and that no `exclude_defaults` "
-                "dump must drop a supplied empty list, because `() != []`. A field whose item type this rule "
-                "reads as a mutable container gets no suggestion."
+                "with a list, adds a list to it, or passes it to a database driver, because `() != []`. A field whose "
+                "item type this rule reads as a mutable container gets no suggestion."
+            ),
+            (
+                "Does not check `list` defaults of read-only fields on Pydantic models. For `Sequence`, validation "
+                "stores a supplied list as a list, so an empty tuple default would make a model unequal to its own "
+                "JSON round trip. Such a model is not hashable. A `set` default still warns, because validation "
+                "stores an `AbstractSet` value as a `frozenset`."
             ),
             (
                 "Checks `@dataclass(..., frozen=True)`, `@pydantic.dataclasses.dataclass(..., config=...)`, "
@@ -1067,65 +1072,35 @@ def _mutable_pydantic_default_message(
 ) -> str | None:
     if (
         statement.value is None
-        or (annotation_qname := _read_only_annotation_qname(statement.annotation, context)) is None
-        or (default_kind := _pydantic_mutable_default_kind(statement.value, context)) is None
+        or (annotation_qname := _read_only_annotation_qname(statement.annotation, context)) not in _READ_ONLY_SETS
+        or not _is_mutable_set_default(statement.value, context)
     ):
         return None
     ann_short = annotation_qname.rsplit(".", 1)[-1]
-    if default_kind == "list" and annotation_qname in _READ_ONLY_SEQUENCES:
-        return (
-            f"Frozen model `{class_name}` exposes a mutable `list` default through `{ann_short}` field "
-            f"`{field_name}`. Use an empty tuple default `()` instead."
-        )
-    if default_kind == "set" and annotation_qname in _READ_ONLY_SETS:
-        return (
-            f"Frozen model `{class_name}` exposes a mutable `set` default through `{ann_short}` field "
-            f"`{field_name}`. Use `frozenset()` instead."
-        )
-    return None
+    return (
+        f"Frozen model `{class_name}` exposes a mutable `set` default through `{ann_short}` field "
+        f"`{field_name}`. Use `frozenset()` instead."
+    )
 
 
-type _MutableDefaultKind = Literal["list", "set"]
-
-
-def _pydantic_mutable_default_kind(value: ast.expr, context: PythonFileContext) -> _MutableDefaultKind | None:
-    match value:
-        case ast.List():
-            return "list"
-        case ast.Set():
-            return "set"
-        case ast.Call():
-            return _pydantic_call_mutable_default_kind(value, context)
-        case _:
-            return None
-
-
-def _pydantic_call_mutable_default_kind(call: ast.Call, context: PythonFileContext) -> _MutableDefaultKind | None:
-    callee = _dataclass_qualified_name(call.func, context)
-    if callee == "builtins.list" and not call.args and not call.keywords:
-        return "list"
-    if callee == "builtins.set" and not call.args and not call.keywords:
-        return "set"
+def _is_mutable_set_default(value: ast.expr, context: PythonFileContext) -> bool:
+    if isinstance(value, ast.Set):
+        return True
+    if not isinstance(value, ast.Call):
+        return False
+    callee = _dataclass_qualified_name(value.func, context)
+    if callee == "builtins.set":
+        return not value.args and not value.keywords
     if callee not in _PYDANTIC_FIELD_NAMES:
-        return None
-    if (factory := _keyword_value(call, "default_factory")) is not None:
-        return _factory_mutable_kind(_dataclass_qualified_name(factory, context))
-    default_expr = call.args[0] if call.args else _keyword_value(call, "default")
-    return _pydantic_mutable_default_kind(default_expr, context) if default_expr is not None else None
+        return False
+    if (factory := _keyword_value(value, "default_factory")) is not None:
+        return _dataclass_qualified_name(factory, context) == "builtins.set"
+    default = value.args[0] if value.args else _keyword_value(value, "default")
+    return default is not None and _is_mutable_set_default(default, context)
 
 
 def _keyword_value(call: ast.Call, name: str) -> ast.expr | None:
     return next((keyword.value for keyword in call.keywords if keyword.arg == name), None)
-
-
-def _factory_mutable_kind(qualified_name: str | None) -> _MutableDefaultKind | None:
-    match qualified_name:
-        case "builtins.list":
-            return "list"
-        case "builtins.set":
-            return "set"
-        case _:
-            return None
 
 
 def _read_only_annotation_qname(annotation: ast.expr, context: PythonFileContext) -> str | None:

@@ -24,7 +24,7 @@ def load(raw: str, rows: Rows) -> dict[str, _Record]:
     rows.read(_Record, item=_Record)
     return {raw: _Record.model_validate_json(raw), "": _Record(amount=1)}
 """
-_CONFIG = "from pydantic import BaseModel, Field\n\n\nclass _RetryConfig(BaseModel):\n    attempts: int = Field(gt=0)\n"
+_CONFIG = "from collections.abc import Sequence\nfrom pydantic import BaseModel, Field\n\n\nclass _RetryConfig(BaseModel):\n    attempts: int = Field(gt=0)\n"
 
 
 def _fix(source: str) -> str:
@@ -76,6 +76,14 @@ def _fix(source: str) -> str:
             _RECORD.replace("(extra", "(frozen=True, extra")
             + "\n\nclass Service:\n    def __init__(self) -> None:\n        self.amount = 1\n",
             id="write-in-another-class",
+        ),
+        pytest.param(
+            _CONFIG.replace("    attempts: int = Field(gt=0)", "    hosts: Sequence[str] = []"),
+            _CONFIG.replace("BaseModel, Field\n", "BaseModel, ConfigDict, Field\n").replace(
+                "    attempts: int = Field(gt=0)",
+                "    model_config = ConfigDict(frozen=True)\n    hosts: Sequence[str] = []",
+            ),
+            id="list-default-of-read-only-field",
         ),
         pytest.param(
             _RECORD + _USES,
