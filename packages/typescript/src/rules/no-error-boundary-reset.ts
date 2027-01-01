@@ -56,7 +56,7 @@ function resolveFunction(exported: Node, source: SourceCode): FunctionNode | nul
   return isFunction(initializer) ? initializer : null;
 }
 
-/** Every read of the `reset` prop. A page that also takes `retry` offers both on purpose. */
+// Every read of the `reset` prop. A page that also takes `retry` offers both on purpose.
 function resetUses(component: FunctionNode, source: SourceCode): readonly Node[] {
   const [props] = component.params;
   if (props?.type === "Identifier") {
@@ -73,7 +73,7 @@ function readsOf(name: string, component: FunctionNode, source: SourceCode): rea
   return (variable?.references ?? []).filter((reference) => reference.isRead()).map(({ identifier }) => identifier);
 }
 
-/** The local name of a prop, with or without a default value. */
+// The local name of a prop, with or without a default value.
 function propBinding(props: ESTree.ObjectPattern, name: string): string | null {
   for (const property of props.properties) {
     if (property.type !== "Property" || property.computed || property.key.type !== "Identifier" || property.key.name !== name) continue;
@@ -83,7 +83,7 @@ function propBinding(props: ESTree.ObjectPattern, name: string): string | null {
   return null;
 }
 
-/** `onClick={reset}`, or a handler that does nothing but call it. Any other step could be the one that fetches the page. */
+// `onClick={reset}`, or a handler that does nothing but call it. Any other step could be the one that fetches the page.
 function isWholeEventHandler(use: Node): boolean {
   const value = outerValue(use);
   const parent = parentOf(value);
@@ -104,7 +104,7 @@ function isWholeEventHandler(use: Node): boolean {
   return isEventProp(parentOf(outerExpression(owner)));
 }
 
-/** The expression around `reset?.()` or `props?.reset` that stands for the same value. */
+// The expression around `reset?.()` or `props?.reset` that stands for the same value.
 function outerValue(node: Node): Node {
   const outer = outerExpression(node);
   const parent = parentOf(outer);
