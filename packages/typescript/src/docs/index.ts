@@ -146,6 +146,7 @@ import { NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION } from "./no-none-passthrou
 import { NO_NULL_AND_UNDEFINED_COMPARISON_DOCUMENTATION } from "./no-null-and-undefined-comparison.js";
 import { NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION } from "./no-nullable-dependency-fallback.js";
 import { NO_NUMERIC_SEARCH_PARAM_COERCION_DOCUMENTATION } from "./no-numeric-search-param-coercion.js";
+import { NO_OBSOLETE_SVG_FOCUSABLE_DOCUMENTATION } from "./no-obsolete-svg-focusable.js";
 import { NO_OFFSET_PAGINATION_DOCUMENTATION } from "./no-offset-pagination.js";
 import { NO_ONE_SIDED_NORMALIZED_COMPARISON_DOCUMENTATION } from "./no-one-sided-normalized-comparison.js";
 import { NO_OPEN_RECORD_FIXED_KEY_READ_DOCUMENTATION } from "./no-open-record-fixed-key-read.js";
@@ -544,6 +545,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-null-and-undefined-comparison": NO_NULL_AND_UNDEFINED_COMPARISON_DOCUMENTATION,
   "no-nullable-dependency-fallback": NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION,
   "no-numeric-search-param-coercion": NO_NUMERIC_SEARCH_PARAM_COERCION_DOCUMENTATION,
+  "no-obsolete-svg-focusable": NO_OBSOLETE_SVG_FOCUSABLE_DOCUMENTATION,
   "no-offset-pagination": NO_OFFSET_PAGINATION_DOCUMENTATION,
   "no-one-sided-normalized-comparison": NO_ONE_SIDED_NORMALIZED_COMPARISON_DOCUMENTATION,
   "no-open-record-fixed-key-read": NO_OPEN_RECORD_FIXED_KEY_READ_DOCUMENTATION,

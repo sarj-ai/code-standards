@@ -1243,6 +1243,9 @@
     "@sarj/no-deprecated-tailwind-classes": {
       "level": "warn"
     },
+    "@sarj/no-obsolete-svg-focusable": {
+      "level": "warn"
+    },
     "@sarj/no-zod-state-dependent-nullable": {
       "level": "warn"
     },

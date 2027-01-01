@@ -782,6 +782,7 @@
       "no-null-and-undefined-comparison",
       "no-nullable-dependency-fallback",
       "no-numeric-search-param-coercion",
+      "no-obsolete-svg-focusable",
       "no-offset-pagination",
       "no-one-sided-normalized-comparison",
       "no-open-record-fixed-key-read",

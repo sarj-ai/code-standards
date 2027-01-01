@@ -6336,6 +6336,14 @@
       "outcome": "Keep the rule warning-only without autofix. Page searchParams props and values copied into variables are not followed."
     },
     {
+      "task": "rule-audit/typescript/no-obsolete-svg-focusable",
+      "family": "typescript",
+      "ruleId": "no-obsolete-svg-focusable",
+      "state": "pending",
+      "evidence": "Run across 11,469 TSX/TS files of four consumer repositories in 1.8s (0 errors): 15 findings across 14 files in 6 demo applications (all `<svg ... focusable=\"false\">`) and 0 findings across three product repositories and code-standards dogfood. Single-pass Oxlint --fix cleared all 15 findings to 0 remaining in 128ms with 0 parse errors.",
+      "outcome": "Introduce at WARNING with safe autofix removing `focusable=\"false\"`, `focusable={false}`, and `focusable=\"auto\"` on `<svg>`, `<motion.svg>`, and `<m.svg>`; report `focusable=\"true\"` and dynamic expressions without autofix."
+    },
+    {
       "task": "rule-audit/typescript/no-offset-pagination",
       "family": "typescript",
       "ruleId": "no-offset-pagination",
