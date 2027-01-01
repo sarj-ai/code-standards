@@ -214,6 +214,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-frozen-after-validator-field-write": RulePrefilter("prod", ((False, ("model_validator",)),)),
         "no-future-annotations-py314": RulePrefilter(None, ((False, ("__future__",)), (False, ("annotations",)))),
         "no-gather-first-exception-reraise": RulePrefilter("prod", ((False, ("return_exceptions",)),)),
+        "no-gathered-cancellation-as-success": RulePrefilter("prod", ((False, ("return_exceptions",)),)),
         "no-guarded-flag-pair": RulePrefilter("prod", ((False, ("raise",)),)),
         "no-guessed-event-loop-turns": RulePrefilter(None, ((False, ("sleep", "checkpoint")),)),
         "no-hand-run-coroutine-test": RulePrefilter(

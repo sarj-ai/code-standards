@@ -1801,6 +1801,14 @@
       "outcome": "SARJ598: Introduce WARNING without autofix, one diagnostic per gather at its first raise. Remediation is asyncio.TaskGroup for fail-fast fan-out or an ExceptionGroup of every failure when all operations must finish. No consumer activation or severity promotion is included."
     },
     {
+      "task": "rule-audit/python/no-gathered-cancellation-as-success",
+      "family": "python",
+      "ruleId": "no-gathered-cancellation-as-success",
+      "state": "pending",
+      "evidence": "Run on the 1,798 Python files of three consumer repositories that mention asyncio or threading: 6 findings in one of them, all read, all a cancelled child that was neither logged nor raised. The two Exception-only checks of named tasks, one cancelled on purpose just before, and the checks that also handle BaseException stay silent. A CPython test shows that gather returns the CancelledError of a cancelled child as a value.",
+      "outcome": "Introduce at WARNING without autofix, because the right handling of a cancelled child depends on the caller. Coroutines collected in a named list before the gather remain open."
+    },
+    {
       "task": "rule-audit/python/no-generic-json-parser",
       "family": "python",
       "ruleId": "no-generic-json-parser",

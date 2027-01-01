@@ -156,6 +156,7 @@
       "no-frozen-after-validator-field-write",
       "no-future-annotations-py314",
       "no-gather-first-exception-reraise",
+      "no-gathered-cancellation-as-success",
       "no-generic-json-parser",
       "no-generic-single-export-module",
       "no-guarded-flag-pair",
@@ -1480,6 +1481,7 @@
       "SARJ858",
       "SARJ859",
       "SARJ860",
+      "SARJ861",
       "SARJ862",
       "SARJ863"
     ],
