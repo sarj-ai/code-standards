@@ -50,6 +50,29 @@ def test_reports_string_sentinel_locals_and_fallbacks(tmp_path: Path, source: st
     assert len(analyze([NoStringAbsenceSentinel.id], [tmp_path / "main.tf"])) == expected
 
 
+def test_accepts_only_a_launch_template_version_that_ends_coalesce(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    path = tmp_path / "main.tf"
+    for value, expected in (
+        ('coalesce(var.release, try(aws_launch_template.node[0].default_version, "$Default"))', 0),
+        ('coalesce(var.release, try(aws_launch_template.node[0].latest_version, "$Latest"))', 0),
+        ('{ version = coalesce(var.release, try(module.node[0].version, "$Default")) }', 0),
+        ('coalesce(var.release, try(aws_launch_template.node[0].default_version, "none"))', 1),
+        ('coalesce(var.release, try(aws_launch_template.node[0].default_version, "Default"))', 1),
+        ('coalesce(var.release, try(aws_launch_template.node[0].default_version, ""))', 1),
+        ('coalesce(try(aws_launch_template.node[0].default_version, "$Default"), var.release)', 1),
+        ('coalesce(var.release, upper(try(aws_launch_template.node[0].default_version, "$Default")))', 1),
+        ('coalesce(var.release, try(try(aws_launch_template.node[0].id, ""), "$Default"))', 1),
+        ('try(aws_launch_template.node[0].default_version, "$Default")', 1),
+        ('[coalesce(), try(aws_launch_template.node[0].default_version, "$Default")]', 1),
+        ('[coalesce(var.a, try(aws_launch_template.a[0].v, "$Latest")), try(google_x.y[0].name, "none")]', 1),
+        ('try(var.pins[0], "1.2.3")', 1),
+        ('try(var.mirrors[0], "https://charts.example.org")', 1),
+    ):
+        with subtests.test(value):
+            path.write_text(f"locals {{\n  a = {value}\n}}\n")
+            assert len(analyze([NoStringAbsenceSentinel.id], [path])) == expected
+
+
 def test_names_the_counted_reference_behind_a_string_fallback(tmp_path: Path, subtests: pytest.Subtests) -> None:
     path = tmp_path / "main.tf"
     for argument, reference in (

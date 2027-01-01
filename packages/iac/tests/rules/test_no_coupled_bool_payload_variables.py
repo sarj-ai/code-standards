@@ -628,6 +628,154 @@ def test_accepts_payload_that_is_used_without_the_flag(tmp_path: Path, subtests:
             assert analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"]) == []
 
 
+def _in_both_states(
+    off: str = "count = !var.flag ? 1 : 0", use: str = "host = var.payload", on: str = "count = var.flag ? 1 : 0"
+) -> str:
+    return (
+        _FLAG_PAYLOAD_VARS
+        + _tf_var("other", "bool", "false")
+        + "locals {\n  is_off = local.not_on\n  not_on = !var.flag\n  loop = local.back\n  back = local.loop && var.flag\n"
+        + '  hosts = merge({ for key, host in var.payload : key => host if host != "" }, {})\n'
+        + '  size = length(var.payload)\n  cfg = { size = 1, host = var.payload, net = { zone = "a" } }\n'
+        + "  alias = local.cfg\n  wide = merge({ size = 1 }, { host = var.payload })\n"
+        + "  wrapped = ({ size = 1, host = var.payload })\n"
+        + "  ring = { knot = local.knot, host = var.payload }\n  knot = { ring = local.ring }\n}\n"
+        + 'resource "example_core" "always" {}\n'
+        + f'resource "example_record" "on" {{\n  {on}\n  host = var.payload\n}}\n'
+        + f'resource "example_record" "off" {{\n  {off}\n  {use}\n}}\n'
+    )
+
+
+def test_accepts_payload_read_by_resources_of_both_states(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    for main_tf in (
+        *(
+            _in_both_states(off)
+            for off in (
+                "count = !var.flag ? 1 : 0",
+                "count = (!(var.flag)) ? 1 : 0",
+                "count = var.flag ? 0 : 1",
+                "count = var.other && !var.flag ? 1 : 0",
+                "count = var.other ? (var.flag ? 0 : 1) : 0",
+                "count = var.other ? 0 : (var.flag ? 0 : 1)",
+                "count = local.is_off ? 1 : 0",
+                "count = !(!var.flag && var.other) ? 0 : 1",
+                "for_each = var.flag ? {} : { a = 1 }",
+                "for_each = var.flag ? [] : [1]",
+                "for_each = var.flag ? toset([]) : var.payload",
+            )
+        ),
+        *(
+            _in_both_states(use=use)
+            for use in (
+                "host = var.payload.host",
+                'host = var.payload != "" ? var.payload : "a"',
+                'host = var.payload == "" ? "a" : var.payload',
+                'dynamic "a" {\n    for_each = var.other ? [1] : []\n    content {\n      host = var.payload\n    }\n  }',
+                'host = try(var.payload["a"], null)',
+                "target {\n    host = var.payload\n  }",
+                "hosts = local.hosts",
+                "host = local.cfg.host",
+                'host = local.cfg["host"]',
+                'host = lookup({}, "${(local.alias).host}")',
+                "host = local.alias.host",
+                "cfg = local.cfg",
+                "host = local.wrapped.host",
+                "host = local.knot",
+                'host = lookup(local.cfg, "size", 1)',
+                "host = var.flag ? null : var.payload",
+                "host = !var.flag ? var.payload : null",
+                "host = var.flag || var.other ? null : var.payload",
+                "host = var.other ? var.payload : null",
+                "hosts = { for key, host in var.payload : key => host if host != null }",
+                'host = format("%s", var.payload)',
+                'host = format("%s", "a ${var.payload}")',
+            )
+        ),
+        _in_both_states(on="count = var.flag && var.other ? 1 : 0"),
+        _FLAG_PAYLOAD_VARS
+        + _dynamic_env_app("var.flag ? [1] : []", value="var.payload")
+        + _dynamic_env_app("var.flag ? [] : [1]", value="var.payload"),
+    ):
+        with subtests.test(main_tf):
+            (tmp_path / "main.tf").write_text(main_tf)
+            assert analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"]) == []
+
+
+def test_reports_payload_not_used_by_resources_of_both_states(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    for main_tf in (
+        *(
+            _in_both_states(off)
+            for off in (
+                "count = var.flag ? 2 : 0",
+                "count = var.flag ? 1 : 2",
+                "count = var.flag ? null : 1",
+                "count = var.other || !var.flag ? 1 : 0",
+                "count = var.other || var.other && !var.flag ? 1 : 0",
+                "count = !(var.flag && var.other) ? 1 : 0",
+                "count = !(!var.flag && var.other) ? 1 : 0",
+                "count = !(!(!var.flag && var.other)) ? 0 : 1",
+                "count = !var.flag == var.other ? 1 : 0",
+                "count = var.flag && var.other ? 0 : 1",
+                "count = alltrue([!var.flag && var.other]) ? 1 : 0",
+                "count = local.loop ? 1 : 0",
+                "count = !(var.flag ? 0 : 1) ? 1 : 0",
+            )
+        ),
+        *(
+            _in_both_states(use=use)
+            for use in (
+                'on = var.payload != ""',
+                'off = var.payload == ""',
+                "none = { for key, host in var.payload : key => host } == {}",
+                "size = length(var.payload)",
+                "size = local.size",
+                "size = local.cfg.size",
+                'size = local.cfg["size"]',
+                'size = "a-${local.cfg.size}"',
+                "size = local.alias.size",
+                "size = local.wide.size",
+                "zone = local.cfg.net.zone",
+                "host = var.flag ? var.payload : null",
+                "host = !var.flag ? null : var.payload",
+                "host = var.flag && var.other ? var.payload : null",
+                "host = local.is_off ? null : var.payload",
+                'dynamic "a" {\n    for_each = var.flag ? [1] : []\n    content {\n      host = var.payload\n    }\n  }',
+                'host = var.payload == "" ? "a" : "b"',
+                "hosts = { for key in [1] : key => key if var.payload == key }",
+                "hosts = { for key : var.payload }",
+                'host = format("%s", var.flag ? var.payload : "")',
+                'host = format("%s", "a-${var.flag ? var.payload : ""}")',
+                'host = format("%s", "${length(var.payload)}")',
+                'host = "%{ if var.flag }${var.payload}%{ endif }"',
+                'host = { true = var.payload, false = "" }[var.flag]',
+                "hosts = { for key in var.flag ? var.payload : {} : key => key }",
+                "hosts = { for key in var.payload : key => key if var.flag }",
+                "hosts = { for key in var.payload : key => key if !local.is_off }",
+                "hosts = [for key in var.flag ? var.payload : [] : key]",
+                "lifecycle {\n    precondition {\n      condition = true\n      error_message = var.payload\n    }\n  }",
+            )
+        ),
+        _in_both_states('count = !var.flag && var.payload == "" ? 1 : 0', use="host = 1"),
+        _in_both_states(on="count = var.flag ? 0 : 1"),
+        _in_both_states().replace('"example_record" "off"', '"terraform_data" "off"').rstrip("}\n")
+        + "\n  lifecycle {\n    precondition {\n      condition = true\n    }\n  }\n}\n",
+    ):
+        with subtests.test(main_tf):
+            (tmp_path / "main.tf").write_text(main_tf)
+            [finding] = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])
+            assert '"flag" gates optional payload variable(s) ("payload")' in finding.message
+
+
+def test_payload_read_in_both_states_does_not_hide_its_neighbour(tmp_path: Path) -> None:
+    (tmp_path / "main.tf").write_text(
+        _tf_var("address", "string", '""') + _in_both_states(on="count = var.flag ? 1 : 0\n  address = var.address")
+    )
+
+    [finding] = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])
+
+    assert '"flag" gates optional payload variable(s) ("address")' in finding.message
+
+
 def test_reports_payload_whose_other_reads_need_the_flag(tmp_path: Path, subtests: pytest.Subtests) -> None:
     for name, main_tf in {
         "gated resource": 'resource "example_record" "v4" {\n  count = var.flag ? 1 : 0\n  host = var.payload\n}\n',

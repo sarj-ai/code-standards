@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from itertools import accumulate
+from itertools import accumulate, dropwhile, takewhile
 import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, final, override
@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Final, final, override
 from sarj_iac_lint._hcl import (
     TernaryParts,
     comma_parts,
+    literal_string,
     object_members,
     strip_outer_parentheses,
     template_expressions,
@@ -24,7 +25,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._expressions import variables
+from sarj_iac_lint.rules._expressions import split_top_level, variables
 from sarj_iac_lint.rules._module_readers import authored_hcl, file_top_blocks, safe_tokens
 from sarj_iac_lint.terraform import TerraformSession
 
@@ -44,6 +45,8 @@ _GUARD_BLOCK_TYPES = frozenset({"validation", "precondition", "postcondition"})
 _SKIPPED_TOP_BLOCK_TYPES = frozenset({"variable", "check"})
 _TOP_GATE_ATTRS = frozenset({"count", "for_each"})
 _DYNAMIC_GATE_ATTRS = frozenset({"for_each"})
+_EMPTY_GATES = frozenset({"0", *_EMPTY_DEFAULTS} - {"null"})
+_TESTS = frozenset({"==", "!=", "<", ">", "<=", ">=", "!", "&&", "||", "can", "contains", "length"})
 _EMPTY_STRS: Final[frozenset[str]] = frozenset()
 _OPENERS: Final = MappingProxyType({"(": ")", "[": "]", "{": "}"})
 _FIRST_ARGUMENT: Final = slice(1)
@@ -74,6 +77,18 @@ _REFERENCE_RE = re.compile(r"[A-Za-z_][\w-]*\.[A-Za-z_]")
 
 
 @dataclass(frozen=True, slots=True)
+class _FlagState:
+    flag: str
+    on: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Condition:
+    parts: tuple[str, ...]
+    holds: bool
+
+
+@dataclass(frozen=True, slots=True)
 class _RefSet:
     vars: frozenset[str]
     locals: frozenset[str]
@@ -101,6 +116,7 @@ class _ModuleContext:
     optional_payloads: frozenset[str]
     bool_locals: Mapping[str, frozenset[str]]
     bool_local_names: frozenset[str]
+    local_values: Mapping[str, tuple[str, ...]]
     plain_payload_locals: Mapping[str, frozenset[str]]
     plain_payload_local_names: frozenset[str]
     passed_payload_locals: Mapping[str, frozenset[str]]
@@ -111,6 +127,7 @@ class _ModuleScanState:
     ternary_coupled: dict[str, set[str]]
     payload_gates: dict[str, set[str] | None]
     candidates: list[_CandidateBlock]
+    payload_states: dict[str, frozenset[_FlagState]]
 
 
 @dataclass(slots=True)
@@ -120,6 +137,7 @@ class _BlockScope:
     own_gate_attr_names: frozenset[str]
     skip_plain_locals: bool
     block_payloads: set[str] | None
+    flag_states: frozenset[_FlagState] = frozenset()
 
 
 @final
@@ -159,6 +177,10 @@ class NoCoupledBoolPayloadVariables(Rule):
             (
                 "A payload read only while the boolean is off, where the other ternary branch reads a value of its own "
                 "(var.hosted ? module.app.url : var.external_url), is an alternative source and is not reported."
+            ),
+            (
+                "A payload used by blocks that exist while the boolean is on and by blocks that exist while it is off "
+                "(count = var.f ? 1 : 0 beside count = var.f ? 0 : 1) is not reported."
             ),
         ),
         examples={
@@ -341,6 +363,7 @@ def _compute_module_coupled(module_blocks: Sequence[Block]) -> dict[str, tuple[s
         ternary_coupled={name: set() for name in bool_vars},
         payload_gates=dict.fromkeys(optional_payloads),
         candidates=[],
+        payload_states=dict.fromkeys(optional_payloads, frozenset()),
     )
     for block in module_blocks:
         if block.type not in _SKIPPED_TOP_BLOCK_TYPES:
@@ -377,18 +400,23 @@ def _build_module_context(
         elif p_refs := ref_vars & optional_payloads:
             plain_payload_locals[local_name] = p_refs
     plain_payload_local_names = frozenset(plain_payload_locals)
-    passed_refs = {
-        attr.name: _passed_refs(safe_tokens(attr.value), optional_payloads, plain_payload_local_names)
+    local_values = {
+        attr.name: safe_tokens(attr.value)
         for block in module_blocks
         if block.type == "locals"
         for attr in block.attributes
-        if attr.name in plain_payload_local_names
+        if attr.name in resolved
+    }
+    passed_refs = {
+        name: _passed_refs(local_values[name], optional_payloads, plain_payload_local_names)
+        for name in plain_payload_locals
     }
     return _ModuleContext(
         bool_vars=bool_vars,
         optional_payloads=optional_payloads,
         bool_locals=bool_locals,
         bool_local_names=frozenset(bool_locals),
+        local_values=local_values,
         plain_payload_locals=plain_payload_locals,
         plain_payload_local_names=plain_payload_local_names,
         passed_payload_locals=_resolve_local_vars(passed_refs),
@@ -418,7 +446,8 @@ def _nested_values(parts: tuple[str, ...]) -> Iterable[tuple[str, ...]] | None:
     if len(parts) == 1 and (pieces := template_pieces(parts[0])[1::2]):
         return [safe_tokens(piece[2:-1]) for piece in pieces] if all(p.startswith("${") for p in pieces) else ()
     if parts[:1] == ("{",) and _is_one_group(parts):
-        return (object_members(parts) or {}).values()
+        members = object_members(parts)
+        return None if members is None else members.values()
     if parts[:1] == ("[",) and _is_one_group(parts):
         return comma_parts(parts[1:-1])
     if parts and parts[0] in _VALUE_ARGUMENTS and parts[1:2] == ("(",) and _is_one_group(parts[1:]):
@@ -474,7 +503,12 @@ def _scan_top_block(block: Block, ctx: _ModuleContext, state: _ModuleScanState) 
         is_candidate = not _is_guard_only_terraform_data(block)
         block_payloads: set[str] | None = set() if is_candidate else None
         scope = _BlockScope(
-            _EMPTY_STRS, top_gates, _TOP_GATE_ATTRS, skip_plain_locals=False, block_payloads=block_payloads
+            _EMPTY_STRS,
+            top_gates,
+            _TOP_GATE_ATTRS,
+            skip_plain_locals=False,
+            block_payloads=block_payloads,
+            flag_states=_gate_flag_states(block, ("count", "for_each"), ctx),
         )
         _walk_block(block, ctx, state, scope)
         if is_candidate and block_payloads is not None:
@@ -557,6 +591,70 @@ def _scan_attribute(
         for payload in ctx.plain_payload_locals[local_name]:
             eff_gates = attr_gates | (extra - always_read.get(payload, _EMPTY_STRS))
             _record_payload_read(state.payload_gates, payload, eff_gates, scope.block_payloads)
+    if scope.block_payloads is not None and not _contradict(scope.flag_states, scope.flag_states):
+        for payload in _used_payloads(safe_tokens(attr.value), ctx, scope.flag_states):
+            state.payload_states[payload] |= scope.flag_states
+
+
+def _contradict(first: Iterable[_FlagState], second: frozenset[_FlagState]) -> bool:
+    return any(_FlagState(state.flag, not state.on) in second for state in first)
+
+
+def _used_payloads(parts: tuple[str, ...], ctx: _ModuleContext, states: frozenset[_FlagState]) -> set[str]:
+    used: set[str] = set()
+    seen: set[tuple[str, ...]] = set()
+    pending = [parts] if states else []
+    while pending:
+        if (value := pending.pop()) in seen:
+            continue
+        seen.add(value)
+        for root, name, *members in (read for leaf in _live_leaves(value, ctx, states) for read in _reads(leaf)):
+            if root == "var" and name in ctx.optional_payloads:
+                used.add(name)
+            elif root == "local" and name in ctx.plain_payload_local_names:
+                pending.append(_member_value(ctx.local_values[name], members))
+    return used
+
+
+def _live_leaves(
+    parts: tuple[str, ...], ctx: _ModuleContext, states: frozenset[_FlagState]
+) -> Iterator[tuple[str, ...]]:
+    for leaf in _value_leaves(parts):
+        if (ternary := top_level_ternary(leaf)) is not None:
+            if "in" in ternary.condition:
+                continue
+            for branch, holds in ((ternary.then_branch, True), (ternary.else_branch, False)):
+                if not _contradict(_flag_states(ternary.condition, ctx, holds=holds), states):
+                    yield from _live_leaves(branch, ctx, states)
+        elif any(_flag_states((part,), ctx, holds=True) for part in leaf):
+            continue
+        elif leaf[:2] == ("{", "for") and _is_one_group(leaf):
+            yield from _live_leaves(tuple(takewhile(":".__ne__, dropwhile("in".__ne__, leaf)))[1:], ctx, states)
+        else:
+            yield leaf
+
+
+def _reads(parts: tuple[str, ...]) -> Iterator[list[str]]:
+    if not _TESTS.isdisjoint(parts):
+        return
+    for index, lexeme in enumerate(parts, start=1):
+        if lexeme.startswith(("var.", "local.")):
+            match parts[index:]:
+                case ("[", key, "]", *_) if (member := literal_string(key)) is not None:
+                    yield [*lexeme.split("."), member]
+                case _:
+                    yield lexeme.split(".")
+        for expression in template_expressions(lexeme):
+            yield from _reads(safe_tokens(expression))
+
+
+def _member_value(value: tuple[str, ...], members: Sequence[str]) -> tuple[str, ...]:
+    for index, member in enumerate(members):
+        value = strip_outer_parentheses(value)
+        if len(value) == 1:
+            return (".".join((value[0], *members[index:])),)
+        value = (object_members(value) or {}).get(member, ())
+    return value
 
 
 def _attribute_gates(attr: Attribute, scope: _BlockScope) -> frozenset[str]:
@@ -574,6 +672,7 @@ def _child_scope(child: Block, ctx: _ModuleContext, scope: _BlockScope) -> _Bloc
             _DYNAMIC_GATE_ATTRS,
             skip_plain_locals=False,
             block_payloads=scope.block_payloads,
+            flag_states=scope.flag_states | _gate_flag_states(child, ("for_each",), ctx),
         )
     return _BlockScope(
         scope.own_body_gates,
@@ -581,6 +680,7 @@ def _child_scope(child: Block, ctx: _ModuleContext, scope: _BlockScope) -> _Bloc
         _EMPTY_STRS,
         skip_plain_locals=False,
         block_payloads=scope.block_payloads,
+        flag_states=scope.flag_states,
     )
 
 
@@ -619,7 +719,8 @@ def _coupled_for_bool(name: str, state: _ModuleScanState) -> set[str]:
         coupled.update(
             payload for payload, gates in state.payload_gates.items() if payload != name and gates and name in gates
         )
-    return coupled
+    both_states = {_FlagState(name, on=True), _FlagState(name, on=False)}
+    return {payload for payload in coupled if not both_states <= state.payload_states[payload]}
 
 
 def _gate_vars_of(block: Block, attr_names: tuple[str, ...], ctx: _ModuleContext) -> frozenset[str]:
@@ -632,6 +733,43 @@ def _gate_vars_of(block: Block, attr_names: tuple[str, ...], ctx: _ModuleContext
     for local_name in refs.locals:
         resolved.update(ctx.bool_locals[local_name])
     return frozenset(resolved)
+
+
+def _gate_flag_states(block: Block, attr_names: tuple[str, ...], ctx: _ModuleContext) -> frozenset[_FlagState]:
+    if (gate := block.attribute(*attr_names)) is None:
+        return frozenset()
+    return _flag_states(safe_tokens(gate.value), ctx, holds=True)
+
+
+def _flag_states(condition: tuple[str, ...], ctx: _ModuleContext, *, holds: bool) -> frozenset[_FlagState]:
+    states: set[_FlagState] = set()
+    seen: set[_Condition] = set()
+    pending = [_Condition(condition, holds=holds)]
+    while pending:
+        current = pending.pop()
+        parts = strip_outer_parentheses(current.parts)
+        if len(parts) != 1:
+            pending.extend(_implied_conditions(parts, holds=current.holds))
+        elif (flag := parts[0].removeprefix("var.")) in ctx.bool_vars:
+            states.add(_FlagState(flag, current.holds))
+        elif (alias := _Condition(parts, current.holds)) not in seen:
+            seen.add(alias)
+            pending.append(_Condition(ctx.local_values.get(parts[0].removeprefix("local."), ()), current.holds))
+    return frozenset(states)
+
+
+def _implied_conditions(parts: tuple[str, ...], *, holds: bool) -> Iterable[_Condition]:
+    if holds and (ternary := top_level_ternary(parts)) is not None:
+        if "".join(ternary.else_branch) in _EMPTY_GATES:
+            return (_Condition(ternary.condition, holds=True), _Condition(ternary.then_branch, holds=True))
+        if "".join(ternary.then_branch) in _EMPTY_GATES:
+            return (_Condition(ternary.condition, holds=False), _Condition(ternary.else_branch, holds=True))
+        return ()
+    if parts[:1] == ("!",) and _is_one_group(parts[1:]):
+        return (_Condition(parts[1:], not holds),)
+    if holds and "||" not in parts and len(terms := split_top_level(parts, "&&")) > 1:
+        return (_Condition(term, holds=True) for term in terms)
+    return ()
 
 
 def _is_top_level_conditional(value: str) -> bool:
