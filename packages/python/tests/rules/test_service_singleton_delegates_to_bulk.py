@@ -37,11 +37,10 @@ def test_rejects_singleton_only_crud(operation: str, owner: str) -> None:
     source = _service("return self.backend.execute(key)", operation=operation, bulk_body=None).replace(
         "UserService", owner
     )
-    diagnostics = _check(source)
-    assert len(diagnostics) == 1
-    assert diagnostics[0].severity is Severity.ERROR
-    assert diagnostics[0].line == 2
-    assert f"{operation}_many" in diagnostics[0].message
+    [diagnostic] = _check(source)
+    assert diagnostic.severity is Severity.ERROR
+    assert diagnostic.line == 2
+    assert f"{operation}_many" in diagnostic.message
 
 
 @pytest.mark.parametrize("operation", OPERATIONS)

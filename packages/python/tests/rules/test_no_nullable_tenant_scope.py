@@ -82,10 +82,9 @@ def test_flags_nullable_tenant_scopes(tmp_path: Path, source: str, rel: str) -> 
     path = tmp_path / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
-    findings = analyze([_RULE], [path])
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ725"
-    assert findings[0].severity is Severity.ERROR
+    [finding] = analyze([_RULE], [path])
+    assert finding.code == "SARJ725"
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(

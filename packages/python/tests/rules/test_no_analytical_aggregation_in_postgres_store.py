@@ -922,10 +922,9 @@ def test_qualified_temporary_ctas_preserves_policy_with_real_postgres_store(sql:
 )
 def test_postgres_parameter_casts_do_not_hide_analytics(parameter: str, query: str) -> None:
     sql = query.format(parameter=parameter)
-    findings = _check(f"import psycopg\nQUERY = {sql!r}\n")
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ020"
-    assert findings[0].severity is Severity.ERROR
+    [finding] = _check(f"import psycopg\nQUERY = {sql!r}\n")
+    assert finding.code == "SARJ020"
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize("parameter", ["%s", "%(ids)s", "%b", "%t", "%(ids)b", "%(ids)t"])

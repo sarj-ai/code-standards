@@ -29,10 +29,9 @@ resource "google_redis_instance" "cache" {
   tier = var.environment == "production" ? "STANDARD_HA" : "BASIC"
 }
 """
-    diags = _check(src)
-    assert len(diags) == 1
-    assert 'var.environment == "production"' in diags[0].message
-    assert diags[0].code == "SARJ204"
+    [diag] = _check(src)
+    assert 'var.environment == "production"' in diag.message
+    assert diag.code == "SARJ204"
 
 
 def test_flags_inequality_against_an_environment_literal():

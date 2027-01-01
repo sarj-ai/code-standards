@@ -1587,9 +1587,9 @@ def test_partial_execution_retains_findings_as_an_independent_conclusion(tmp_pat
 
     assert report.completion is Completion.PARTIAL
     assert report.conclusion is Conclusion.FINDINGS
-    assert len(report.diagnostics) == 1
-    assert report.diagnostics[0].code == diagnostic.code
-    assert report.diagnostics[0].fingerprint is not None
+    [retained] = report.diagnostics
+    assert retained.code == diagnostic.code
+    assert retained.fingerprint is not None
     assert report.exit_code == 2
 
 
@@ -1772,9 +1772,9 @@ def test_unknown_native_rule_remains_a_failed_analyzer_report(tmp_path: Path) ->
 
     assert report is not None
     assert report.completion is Completion.FAILED
-    assert len(report.issues) == 1
-    assert report.issues[0].kind == "analyzer-failure"
-    assert "unknown sarj_sql_lint rule(s): unknown-native-rule" in report.issues[0].message
+    [issue] = report.issues
+    assert issue.kind == "analyzer-failure"
+    assert "unknown sarj_sql_lint rule(s): unknown-native-rule" in issue.message
 
 
 def test_python_non_roundtripping_encoding_keeps_finding_without_invented_offset(tmp_path: Path) -> None:

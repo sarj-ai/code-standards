@@ -108,7 +108,7 @@ def test_ignores_correctly_owned_or_unrelated_nested_classes(source: str) -> Non
 
 
 def test_handles_aliased_imports_and_multiple_outer_fields() -> None:
-    findings = _check(
+    [finding] = _check(
         """
         import pydantic as pd
         class Settings(pd.BaseModel):
@@ -121,9 +121,8 @@ def test_handles_aliased_imports_and_multiple_outer_fields() -> None:
                     return value.strip()
         """
     )
-    assert len(findings) == 1
-    assert "language" in findings[0].message
-    assert "timezone" in findings[0].message
+    assert "language" in finding.message
+    assert "timezone" in finding.message
 
 
 @pytest.mark.parametrize(

@@ -63,15 +63,14 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
 
 @pytest.mark.parametrize("label", LABELS)
 def test_flags_a_bare_phase_label(label: str) -> None:
-    diags = _check(f"""
+    [diag] = _check(f"""
         def test_it():
             # {label}
             assert works()
         """)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ089"
-    assert diags[0].severity is Severity.ERROR
-    assert label in diags[0].message
+    assert diag.code == "SARJ089"
+    assert diag.severity is Severity.ERROR
+    assert label in diag.message
 
 
 def test_a_phase_word_carrying_a_sentence_is_left_alone() -> None:

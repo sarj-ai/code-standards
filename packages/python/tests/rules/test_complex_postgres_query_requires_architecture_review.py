@@ -30,13 +30,12 @@ _PUBLIC_EXAMPLES = ComplexPostgresQueryRequiresArchitectureReview.public_example
     ids=("mixed-root", "five-joins", "cte", "exists", "union-branch", "overlapping-derived-stage"),
 )
 def test_multiple_joins_merit_one_review_warning(query: str) -> None:
-    diagnostics = _check(f'import psycopg\ncursor.execute("{query}")\n')
-    assert len(diagnostics) == 1
-    assert diagnostics[0].severity is Severity.WARNING
-    assert "4+ explicit JOINs" in diagnostics[0].message
-    assert "write-time" in diagnostics[0].message
-    assert "read-time reconstruction" in diagnostics[0].message
-    assert "Syntax alone does not establish runtime cost or datastore placement" in diagnostics[0].message
+    [diagnostic] = _check(f'import psycopg\ncursor.execute("{query}")\n')
+    assert diagnostic.severity is Severity.WARNING
+    assert "4+ explicit JOINs" in diagnostic.message
+    assert "write-time" in diagnostic.message
+    assert "read-time reconstruction" in diagnostic.message
+    assert "Syntax alone does not establish runtime cost or datastore placement" in diagnostic.message
 
 
 @pytest.mark.parametrize(
@@ -113,11 +112,10 @@ async def claim(cur, fields):
         """).format(fields=SQL(fields))
     )
 '''
-    diagnostics = _check(source)
-    assert len(diagnostics) == 1
-    assert diagnostics[0].severity is Severity.WARNING
-    assert "derived query" in diagnostics[0].message
-    assert "query-plan" not in diagnostics[0].message.lower()
+    [diagnostic] = _check(source)
+    assert diagnostic.severity is Severity.WARNING
+    assert "derived query" in diagnostic.message
+    assert "query-plan" not in diagnostic.message.lower()
 
 
 def test_flags_derived_select_in_join() -> None:

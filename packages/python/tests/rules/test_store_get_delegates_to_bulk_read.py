@@ -24,10 +24,9 @@ _UPSERTS = """class UserStore:
 
 
 def test_upsert_uses_bulk_as_the_canonical_primitive() -> None:
-    findings = _check(_UPSERTS)
-    assert len(findings) == 1
-    assert findings[0].line == 2
-    assert "upsert_many" in findings[0].message
+    [finding] = _check(_UPSERTS)
+    assert finding.line == 2
+    assert "upsert_many" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -231,12 +230,11 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
 
 
 def test_flags_compatible_async_get_and_get_many() -> None:
-    diagnostics = _check(_user_store())
+    [diagnostic] = _check(_user_store())
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].line == 2
-    assert diagnostics[0].severity is Severity.ERROR
-    assert "signatures suggest" in diagnostics[0].message
+    assert diagnostic.line == 2
+    assert diagnostic.severity is Severity.ERROR
+    assert "signatures suggest" in diagnostic.message
 
 
 def test_flags_compatible_get_by_ids_mapping() -> None:
@@ -452,12 +450,11 @@ def test_flags_independent_singleton_and_exact_many_write_paths() -> None:
         await self._update_many(task_ids, TaskStatus.FAILED)
 """
 
-    diagnostics = _check(source, Path("app/task_store.py"))
+    [diagnostic] = _check(source, Path("app/task_store.py"))
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].line == 2
-    assert "set_to_failed" in diagnostics[0].message
-    assert "set_many_to_failed" in diagnostics[0].message
+    assert diagnostic.line == 2
+    assert "set_to_failed" in diagnostic.message
+    assert "set_many_to_failed" in diagnostic.message
 
 
 def test_flags_independent_specialized_status_write_path() -> None:

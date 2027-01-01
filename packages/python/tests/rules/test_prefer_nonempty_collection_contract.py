@@ -83,10 +83,9 @@ def test_flags_unguarded_index_and_entry_raise(tmp_path: Path, source: str) -> N
     path = tmp_path / "app/batch.py"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
-    findings = analyze([_RULE], [path])
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ726"
-    assert findings[0].severity is Severity.WARNING
+    [finding] = analyze([_RULE], [path])
+    assert finding.code == "SARJ726"
+    assert finding.severity is Severity.WARNING
 
 
 @pytest.mark.parametrize(

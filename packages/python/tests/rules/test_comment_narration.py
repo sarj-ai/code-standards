@@ -115,11 +115,10 @@ def test_exact_action_narration_abstains_on_meaning_or_unowned_behavior(old: str
 
 def test_intervening_comment_has_only_a_manual_budget_finding() -> None:
     source = _FLAT.replace("    load_current", "    # Preserve an independent protocol fact.\n    load_current")
-    findings = ExcessiveCommentary().check(_BUDGETED_PATH, source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ434"
-    assert findings[0].severity is Severity.ERROR
-    assert "two comment lines" in findings[0].message
+    [finding] = ExcessiveCommentary().check(_BUDGETED_PATH, source)
+    assert finding.code == "SARJ434"
+    assert finding.severity is Severity.ERROR
+    assert "two comment lines" in finding.message
     assert fix_source(_BUDGETED_PATH, source, rule_ids=["excessive-commentary"]) == source
 
 

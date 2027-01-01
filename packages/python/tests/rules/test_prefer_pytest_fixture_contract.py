@@ -803,10 +803,9 @@ def test_autofix_rewrites_imported_contracts_when_safe(
     rule: ProjectRule, tmp_path: Path, test_source: str, expected_source: str
 ) -> None:
     findings = _check_project_findings(rule, tmp_path, test_source)
-    error_findings = [finding for finding in findings if finding.severity is Severity.ERROR]
-    assert len(error_findings) == 1
-    assert error_findings[0].fixes
-    assert apply_fixes(test_source, error_findings[0].fixes) == expected_source
+    [error_finding] = [finding for finding in findings if finding.severity is Severity.ERROR]
+    assert error_finding.fixes
+    assert apply_fixes(test_source, error_finding.fixes) == expected_source
 
 
 @pytest.mark.parametrize(
@@ -869,10 +868,9 @@ def test_autofix_rewrites_imported_contracts_when_safe(
 def test_autofix_bails_out_on_local_safety_guards(consumer: str) -> None:
     path = Path("tests/test_store.py")
     source = _CLASSES + consumer
-    findings = PreferPytestFixtureContract().check(path, source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert findings[0].fixes == ()
+    [finding] = PreferPytestFixtureContract().check(path, source)
+    assert finding.severity is Severity.ERROR
+    assert finding.fixes == ()
     assert fix_source(path, source, rule_ids=[_RULE_ID]) == source
 
 

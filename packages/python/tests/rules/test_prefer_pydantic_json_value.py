@@ -27,12 +27,11 @@ def _project(tmp_path: Path, source: str, *, dependency: str = "pydantic>=2") ->
 def test_flags_exact_recursive_alias_in_pydantic_v2_distribution(tmp_path: Path) -> None:
     path = _project(tmp_path, _ALIAS)
 
-    diagnostics = PreferPydanticJsonValue().check(path, path.read_text(encoding="utf-8"))
+    [diagnostic] = PreferPydanticJsonValue().check(path, path.read_text(encoding="utf-8"))
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ454"
-    assert diagnostics[0].line == 1
-    assert "pydantic.JsonValue" in diagnostics[0].message
+    assert diagnostic.code == "SARJ454"
+    assert diagnostic.line == 1
+    assert "pydantic.JsonValue" in diagnostic.message
 
 
 def test_accepts_legacy_type_alias_and_qualified_containers(tmp_path: Path) -> None:

@@ -3439,6 +3439,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-zero-dashboard-position": {
+      "sourceSha256": "df0c2b6eb63ab6ddf17627c89694275a57c04973c378bddabd4b4abe3bb65e7d",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  charts = [\"CPU\", \"Memory\", \"Requests\", \"Errors\"]\n}\n\nresource \"google_monitoring_dashboard\" \"service\" {\n  dashboard_json = jsonencode({\n    displayName = \"Service\"\n    mosaicLayout = {\n      columns = 12\n      tiles   = [for i, title in local.charts : { xPos = i % 2 * 6, yPos = 1 + floor(i / 2) * 4, width = 6, height = 4 }]\n    }\n  })\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "computed-position",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The first tile of each row gets xPos = 0"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  charts = [\"CPU\", \"Memory\", \"Requests\", \"Errors\"]\n}\n\nresource \"google_monitoring_dashboard\" \"service\" {\n  dashboard_json = jsonencode({\n    displayName = \"Service\"\n    mosaicLayout = {\n      columns = 12\n      tiles = [for i, title in local.charts : merge(\n        { yPos = 1 + floor(i / 2) * 4, width = 6, height = 4 },\n        i % 2 == 0 ? {} : { xPos = 6 },\n      )]\n    }\n  })\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "merged-position",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only tiles in the second column get xPos"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:optional-resource-reference": {
       "sourceSha256": "c201cb48c63b15a0875c3e5d01c0038a1fe332347db6e4b34f6b157770afbddc",
       "examples": [
@@ -7095,6 +7131,88 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-cross-request-promise": {
+      "sourceSha256": "fc8bbea82d346a9da32c8c374f2cfbc922351e56e8649116168413f70be9e1d7",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/rates.ts",
+              "source": "const rates = new Map<string, string>();\n\nexport async function rateOf(currency: string): Promise<string> {\n  const known = rates.get(currency);\n  if (known !== undefined) return known;\n  const response = await fetch(`https://rates.example/${currency}`);\n  const rate = await response.text();\n  rates.set(currency, rate);\n  return rate;\n}\n"
+            },
+            {
+              "path": "wrangler.toml",
+              "source": "name = \"rates\"\nmain = \"src/index.ts\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rates.ts",
+          "id": "finished-value",
+          "outcome": "accept",
+          "scenarioId": "fetch",
+          "title": "Share the finished value"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "let schemaReady = false;\n\nexport async function ensureSchema(db: D1Database): Promise<void> {\n  if (schemaReady) return;\n  await db.prepare(\"CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY)\").run();\n  schemaReady = true;\n}\n"
+            },
+            {
+              "path": "wrangler.jsonc",
+              "source": "{\n  \"name\": \"orders\",\n  \"main\": \"src/index.ts\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "flag-after-success",
+          "outcome": "accept",
+          "scenarioId": "schema",
+          "title": "Set a flag after the work succeeded"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/rates.ts",
+              "source": "const running = new Map<string, Promise<string>>();\n\nexport async function rateOf(currency: string): Promise<string> {\n  const known = running.get(currency);\n  if (known !== undefined) return known;\n  const rate = readRate(currency);\n  running.set(currency, rate);\n  return rate;\n}\n\nasync function readRate(currency: string): Promise<string> {\n  const response = await fetch(`https://rates.example/${currency}`);\n  return response.text();\n}\n"
+            },
+            {
+              "path": "wrangler.toml",
+              "source": "name = \"rates\"\nmain = \"src/index.ts\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rates.ts",
+          "id": "shared-fetch",
+          "outcome": "reject",
+          "scenarioId": "fetch",
+          "title": "Do not share a running request"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "let schemaReady: Promise<unknown> | null = null;\n\nexport async function ensureSchema(db: D1Database): Promise<void> {\n  schemaReady ??= db\n    .prepare(\"CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY)\")\n    .run()\n    .catch((error: unknown) => {\n      schemaReady = null;\n      throw error;\n    });\n  await schemaReady;\n}\n"
+            },
+            {
+              "path": "wrangler.jsonc",
+              "source": "{\n  \"name\": \"orders\",\n  \"main\": \"src/index.ts\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "shared-schema-promise",
+          "outcome": "reject",
+          "scenarioId": "schema",
+          "title": "Do not keep the promise for later requests"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-dangerously-allow-svg": {
       "sourceSha256": "2e0e472d796838db87ab1a92dda30d8ce942abc1fd410e62433ea281047d0366",
       "examples": [
@@ -8659,6 +8777,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"additionalModulePrefixes\": {\n      \"description\": \"Additional maintained module prefixes that tests must not mock.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-fixed-point-currency": {
+      "sourceSha256": "30a67e14ef54208eb1b55dd92219e482e77e1f193e5507f956d6010b50a5945e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/total.tsx",
+              "source": "const USD = new Intl.NumberFormat(\"en-US\", { style: \"currency\", currency: \"USD\" });\nexport function Total({ usd }: { usd: number }) {\n  return <p>{USD.format(usd)}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/total.tsx",
+          "id": "currency-formatter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The formatter places the sign and the separators"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/total.tsx",
+              "source": "export function Total({ usd }: { usd: number }) {\n  return <p>{`$${usd.toFixed(2)}`}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/total.tsx",
+          "id": "sign-beside-fixed-point",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A refund reads $-3.20 and a large total has no separators"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-flake-masking": {
       "sourceSha256": "d8842ad7f91b1b26b2206dcc3789298c627b90bef0ce75267d20cc8a139a79b7",
       "examples": [
@@ -8751,6 +8905,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not rerun a failing test"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-forced-scroll-to-end": {
+      "sourceSha256": "dfcf37b726c1bfa893e4f62fe2e46574603847e16cd6ed7dc6f9a86ae720dfef",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/chat.tsx",
+              "source": "\"use client\";\nimport { useEffect, useRef } from \"react\";\n\nimport { useMessages } from \"./use-messages\";\n\nexport function Chat() {\n  const messages = useMessages();\n  const box = useRef<HTMLDivElement>(null);\n  useEffect(() => {\n    box.current?.scrollTo({ behavior: \"smooth\", top: box.current.scrollHeight });\n  }, [messages]);\n  return (\n    <div className=\"overflow-y-auto\" ref={box}>\n      {messages.map((message) => (\n        <p key={message.id}>{message.text}</p>\n      ))}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/chat.tsx",
+          "id": "forced-scroll",
+          "outcome": "reject",
+          "scenarioId": "chat",
+          "title": "Each new message pulls the reader down"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/chat.tsx",
+              "source": "\"use client\";\nimport { useEffect, useRef } from \"react\";\n\nimport { sendMessage, useMessages } from \"./use-messages\";\n\nexport function Chat() {\n  const messages = useMessages();\n  const box = useRef<HTMLDivElement>(null);\n  const pinned = useRef(true);\n  const lastTop = useRef(0);\n  useEffect(() => {\n    if (pinned.current)\n      box.current?.scrollTo({ behavior: \"smooth\", top: box.current.scrollHeight });\n  }, [messages]);\n  return (\n    <>\n      <div\n        className=\"overflow-y-auto\"\n        onScroll={({ currentTarget: el }) => {\n          if (el.scrollHeight - el.scrollTop - el.clientHeight < 80)\n            pinned.current = true;\n          else if (el.scrollTop < lastTop.current) pinned.current = false;\n          lastTop.current = el.scrollTop;\n        }}\n        ref={box}\n      >\n        {messages.map((message) => (\n          <p key={message.id}>{message.text}</p>\n        ))}\n      </div>\n      <button\n        onClick={() => {\n          pinned.current = true;\n          sendMessage(\"Hello\");\n        }}\n        type=\"button\"\n      >\n        Send\n      </button>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/chat.tsx",
+          "id": "pinned-scroll",
+          "outcome": "accept",
+          "scenarioId": "chat",
+          "title": "The chat follows only while the reader is at the end, and again after they send"
         }
       ],
       "optionsSchemaSource": null
@@ -9243,7 +9433,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-identical-conditional-branches": {
-      "sourceSha256": "e3e65570d23de2f320af5c4686b2231f0c2c1a636790f9529abdef578143a654",
+      "sourceSha256": "65877b5837271a1ba8af580d4fdef19364d1d30d1ce3f206f5c0d485082a8e14",
       "examples": [
         {
           "expectedCount": 0,
@@ -9264,6 +9454,36 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "src/documents.ts",
+              "source": "export function missingDocuments(claim: string) {\n  if (claim === \"theft\") return [\"police_report\"];\n  if (claim === \"water\") return [\"photos\"];\n  return [\"photos\"];\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/documents.ts",
+          "id": "guard-with-the-same-return",
+          "outcome": "reject",
+          "scenarioId": "same-return",
+          "title": "Do not guard a return with the same return"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/documents.ts",
+              "source": "export function missingDocuments(claim: string) {\n  if (claim === \"theft\") return [\"police_report\"];\n  return [\"photos\"];\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/documents.ts",
+          "id": "one-return",
+          "outcome": "accept",
+          "scenarioId": "same-return",
+          "title": "Return the common value once"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "src/badge-color.ts",
               "source": "export const badgeColor = (isUrgent: boolean) => (isUrgent ? \"red\" : \"red\");\n"
             }
@@ -9274,6 +9494,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not choose between equal values"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/outcome.ts",
+              "source": "export const outcomeCode = (outcome: string) =>\n  outcome === \"no_answer\" ? \"no_answer\" : outcome;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/outcome.ts",
+          "id": "tested-value",
+          "outcome": "reject",
+          "scenarioId": "tested-value",
+          "title": "Do not test for a value only to give it back"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/outcome.ts",
+              "source": "export const outcomeCode = (outcome: string) => outcome;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/outcome.ts",
+          "id": "value-alone",
+          "outcome": "accept",
+          "scenarioId": "tested-value",
+          "title": "Use the value alone"
         }
       ],
       "optionsSchemaSource": null
@@ -10288,8 +10538,38 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"logFunctions\": { \"items\": { \"type\": \"string\" }, \"type\": \"array\" },\n    \"loggerNames\": { \"items\": { \"type\": \"string\" }, \"type\": \"array\" }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-logical-or-fallback": {
-      "sourceSha256": "48c1cbeced0e95cf2aa99aceb99e3532e8f5232b0a275183f652316fd554cd55",
+      "sourceSha256": "deaff6920cfde85923ab1aa8e6b483ee2f4607d4c08c2f0b15a701055c671310",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/stats.ts",
+              "source": "export function stats(sum: number, rows: number[]) {\n  const count = rows.length || 1;\n  return { count, mean: sum / count };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stats.ts",
+          "id": "displayed-divisor",
+          "outcome": "reject",
+          "scenarioId": "divisor-guard",
+          "title": "Do not show a divisor guard as the count"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/stats.ts",
+              "source": "export function stats(sum: number, rows: number[]) {\n  const divisor = rows.length || 1;\n  return { count: rows.length, mean: sum / divisor };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stats.ts",
+          "id": "divisor-guard",
+          "outcome": "accept",
+          "scenarioId": "divisor-guard",
+          "title": "Guard a value that only divides"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -11986,7 +12266,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "fe052d5f1b527b8bb5783d00fd0fd3bb4ae8e4ff958a5db6d1691a97f4521147",
+      "sourceSha256": "ebee20e6eb00e651af170ec2fbf46559eaa393e99ecc5f3449e3905cb9d3d4e3",
       "examples": [
         {
           "expectedCount": 0,
@@ -27398,7 +27678,7 @@
       "optionsSchemaSource": null
     },
     "python:no-custom-control-flow-exception": {
-      "sourceSha256": "8a0f61f2b8c6dc19e338a1ef13a855b157782ceed77c4723574be8c0111b0da3",
+      "sourceSha256": "c79e6e346c05a661f3692b75dc909470f415c0dcd32c93cbc05dfe4acd8cdda1",
       "examples": [
         {
           "expectedCount": 0,
@@ -31581,7 +31861,7 @@
       "optionsSchemaSource": null
     },
     "python:no-length-assert-before-unpacking": {
-      "sourceSha256": "f60695adcb94b16642170c80e5c02d5d7ee623a9c0280fb90825427f0f016a0f",
+      "sourceSha256": "0972afbdb29b3c76ce6b535a0394042a4ee7447c0660a48714e9648dfa541291",
       "examples": [
         {
           "expectedCount": 0,
@@ -32197,7 +32477,7 @@
       "optionsSchemaSource": null
     },
     "python:no-mutable-field-on-frozen-model": {
-      "sourceSha256": "b9eeee77ec5725e623f7cdce133498c4ec44cac8a8c641dfc04b0ce9c19b9149",
+      "sourceSha256": "0b3f6fa57723942087ae31e172f5be08cb6afc2867e69268f4980bb42c2ec766",
       "examples": [
         {
           "expectedCount": 0,
@@ -50171,7 +50451,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-analytical-queries-in-transactional-db": {
-      "sourceSha256": "a9779c8db8952d8c3536e7c537ddc8caa978bd609df5010e22f3cf7b3b8f6440",
+      "sourceSha256": "1c57eed9feceb4149f01544ca93689f572f5a8fb30ddc9c80444de29439fbcb2",
       "examples": [
         {
           "expectedCount": 0,
@@ -52376,7 +52656,7 @@
       "optionsSchemaSource": null
     },
     "text:docker-uv-sync-cache": {
-      "sourceSha256": "b121e5a0e449824086b6234a3d672ba0276f518754c3e0058d16a18502c9250d",
+      "sourceSha256": "17424e43319f91a9ac145e3b483b4c488357561be123b4c344b3aafdb4dfaae0",
       "examples": [
         {
           "expectedCount": 0,
@@ -53048,14 +53328,14 @@
       "optionsSchemaSource": null
     },
     "text:require-download-checksum": {
-      "sourceSha256": "6e132e8730fb7cf741e66ff2c57cea64357269caa4e955702d2e24cf22c81284",
+      "sourceSha256": "1b6f5947a09694eeaa50f00e9ee32e41c9ff56850c045992f5d10e9b00984f78",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "install-tool.sh",
-              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\nTOOL_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nprintf '%s  %s\\n' \"$TOOL_SHA256\" \"$tool\" | sha256sum --check\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL --retry 5 --retry-all-errors https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\nTOOL_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nprintf '%s  %s\\n' \"$TOOL_SHA256\" \"$tool\" | sha256sum --check\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
             }
           ],
           "fixedFiles": [],
@@ -53070,7 +53350,7 @@
           "files": [
             {
               "path": "install-tool.sh",
-              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL --retry 5 --retry-all-errors https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
             }
           ],
           "fixedFiles": [],
@@ -53079,6 +53359,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The release file is installed as it arrives"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:require-download-retry": {
+      "sourceSha256": "4a1d02449faca51b9e5f055d4db9f7b6e8806bd79b39f368e8ef007584f51252",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL --retry 5 --retry-all-errors https://github.com/example/tool/releases/download/v1.4.0/tool.tar.gz -o tool.tar.gz\necho \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  tool.tar.gz\" | sha256sum --check\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "retried",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "curl repeats a failed or cut-off download"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool.tar.gz -o tool.tar.gz\necho \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  tool.tar.gz\" | sha256sum --check\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "single-attempt",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One failed request ends the script"
         }
       ],
       "optionsSchemaSource": null

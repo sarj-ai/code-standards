@@ -180,11 +180,12 @@ def test_owner_selection_preserves_independent_severity(
     path = tmp_path / "app" / "processes.py"
     path.parent.mkdir()
     path.write_text(source)
-    findings = analyze(["async-subprocess-cancellation-cleanup", "subprocess-kill-without-reap"], [path], root=tmp_path)
-    assert len(findings) == 1
-    assert findings[0].code == expected_code
-    assert findings[0].severity is expected_severity
-    assert not findings[0].fixes
+    [finding] = analyze(
+        ["async-subprocess-cancellation-cleanup", "subprocess-kill-without-reap"], [path], root=tmp_path
+    )
+    assert finding.code == expected_code
+    assert finding.severity is expected_severity
+    assert not finding.fixes
 
 
 @pytest.mark.parametrize(

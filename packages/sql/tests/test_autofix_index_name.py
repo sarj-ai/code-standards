@@ -54,74 +54,49 @@ def test_explicit_same_schema_syntax_repair(source: str, expected: str) -> None:
     assert fix_source(_PATH, fixed, rule_ids=_RULES) == fixed
     assert len(before) == len(after := parse_indexes(fixed)) == 1
     assert before[0].signature == after[0].signature
-    parsed = parse_postgres(fixed)
-    assert len(parsed) == 1
-    assert isinstance(parsed[0], exp.Create)
-    assert parsed[0].args.get("kind") == "INDEX"
-    assert parsed[0].find(exp.Command) is None
+    [item] = parse_postgres(fixed)
+    assert isinstance(item, exp.Create)
+    assert item.args.get("kind") == "INDEX"
+    assert item.find(exp.Command) is None
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        "CREATE INDEX app.item_key ON item(id);",
-        "CREATE INDEX app.item_key ON other.item(id);",
-        'CREATE INDEX "App".item_key ON app.item(id);',
-        "CREATE INDEX catalog.app.item_key ON app.item(id);",
-        "CREATE INDEX app.item_key ON catalog.app.item(id);",
-        "CREATE INDEX app.item_key ON ONLY app.item(id);",
-        "CREATE INDEX app.item_key ON app.item(id); SELECT 1;",
-        "CREATE INDEX app.item_key ON app.item(id); CREATE INDEX app.other_key ON app.item(label);",
-        "CREATE UNIQUE INDEX app.item_key ON app.item USING hash(id);",
-        "CREATE INDEX app.item_key ON app.item(id) INCLUDE(lower(label));",
-        "CREATE INDEX app.item_key ON app.item USING hash(a,b);",
-        "CREATE INDEX app.item_key ON app.item(",
-        "CREATE INDEX app.item_key ON app.item(id) trailing invalid syntax;",
-        "CREATE INDEX app. ON app.item(id);",
-        "ALTER TABLE app.item ADD UNIQUE(id) NOT VALID;",
-        "SELECT 'CREATE INDEX app.item_key ON app.item(id);';",
-        "DO $$ BEGIN CREATE INDEX app.item_key ON app.item(id); END $$;",
-    ],
-    ids=[
-        "unqualified-table",
-        "different-schema",
-        "case-distinction",
-        "catalog-index",
-        "catalog-table",
-        "only-table",
-        "second-statement",
-        "second-index",
-        "unsupported-unique-method",
-        "invalid-include",
-        "invalid-key-count",
-        "malformed",
-        "invalid-suffix",
-        "missing-name",
-        "constraint",
-        "string",
-        "routine",
-    ],
-)
-def test_unproven_or_other_invalid_contract_is_preserved(source: str) -> None:
-    assert fix_source(_PATH, source, rule_ids=_RULES) == source
+def test_unproven_or_other_invalid_contract_is_preserved(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("unqualified-table", "CREATE INDEX app.item_key ON item(id);"),
+        ("different-schema", "CREATE INDEX app.item_key ON other.item(id);"),
+        ("case-distinction", 'CREATE INDEX "App".item_key ON app.item(id);'),
+        ("catalog-index", "CREATE INDEX catalog.app.item_key ON app.item(id);"),
+        ("catalog-table", "CREATE INDEX app.item_key ON catalog.app.item(id);"),
+        ("only-table", "CREATE INDEX app.item_key ON ONLY app.item(id);"),
+        ("second-statement", "CREATE INDEX app.item_key ON app.item(id); SELECT 1;"),
+        ("second-index", "CREATE INDEX app.item_key ON app.item(id); CREATE INDEX app.other_key ON app.item(label);"),
+        ("unsupported-unique-method", "CREATE UNIQUE INDEX app.item_key ON app.item USING hash(id);"),
+        ("invalid-include", "CREATE INDEX app.item_key ON app.item(id) INCLUDE(lower(label));"),
+        ("invalid-key-count", "CREATE INDEX app.item_key ON app.item USING hash(a,b);"),
+        ("malformed", "CREATE INDEX app.item_key ON app.item("),
+        ("invalid-suffix", "CREATE INDEX app.item_key ON app.item(id) trailing invalid syntax;"),
+        ("missing-name", "CREATE INDEX app. ON app.item(id);"),
+        ("constraint", "ALTER TABLE app.item ADD UNIQUE(id) NOT VALID;"),
+        ("string", "SELECT 'CREATE INDEX app.item_key ON app.item(id);';"),
+        ("routine", "DO $$ BEGIN CREATE INDEX app.item_key ON app.item(id); END $$;"),
+    ]:
+        with subtests.test(case):
+            assert fix_source(_PATH, source, rule_ids=_RULES) == source
 
 
-@pytest.mark.parametrize(
-    "prefix",
-    [
-        "-- retain the qualified spelling\n",
-        "/* owned index */ ",
-        "-- sarj-noqa: SARJ126 -- compatible database fork\n",
-        "-- dialect: mysql\n",
-        "-- @generated\n",
-        "-- PostgreSQL database dump\n",
-        "--> statement-breakpoint\n",
-    ],
-    ids=["line-comment", "block-comment", "suppression", "other-dialect", "generated", "dump", "generator"],
-)
-def test_comments_suppressions_and_non_authored_sources_are_preserved(prefix: str) -> None:
-    source = prefix + "CREATE INDEX app.item_key ON app.item(id);"
-    assert fix_source(_PATH, source, rule_ids=_RULES) == source
+def test_comments_suppressions_and_non_authored_sources_are_preserved(subtests: pytest.Subtests) -> None:
+    for case, prefix in [
+        ("line-comment", "-- retain the qualified spelling\n"),
+        ("block-comment", "/* owned index */ "),
+        ("suppression", "-- sarj-noqa: SARJ126 -- compatible database fork\n"),
+        ("other-dialect", "-- dialect: mysql\n"),
+        ("generated", "-- @generated\n"),
+        ("dump", "-- PostgreSQL database dump\n"),
+        ("generator", "--> statement-breakpoint\n"),
+    ]:
+        with subtests.test(case):
+            source = prefix + "CREATE INDEX app.item_key ON app.item(id);"
+            assert fix_source(_PATH, source, rule_ids=_RULES) == source
 
 
 @pytest.mark.parametrize(

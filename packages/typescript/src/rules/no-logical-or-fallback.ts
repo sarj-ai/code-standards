@@ -32,6 +32,7 @@ const FALLBACK = STRING | NUMBER | BIGINT;
 
 const DIFFERENCE: ReadonlySet<string> = new Set(["-", "%"]);
 const ARITHMETIC: ReadonlySet<string> = new Set(["+", "-", "*", "/", "%", "**"]);
+const DIVISION: ReadonlySet<string> = new Set(["/", "%", "/=", "%="]);
 const COMPARATOR = /^(?:compare|cmp)/u;
 
 interface Member {
@@ -85,6 +86,13 @@ function isCalculated(node: Node, isDivisor: boolean): boolean {
 function isOne(node: Node): boolean {
   const value = unwrapExpression(node);
   return value.type === "Literal" && (value.value === 1 || value.value === 1n);
+}
+
+function divides(node: Node): boolean {
+  const value = outerExpression(node);
+  const parent = parentOf(value);
+  return (parent?.type === "BinaryExpression" || parent?.type === "AssignmentExpression") &&
+    DIVISION.has(parent.operator) && parent.right === value;
 }
 
 /** The result of an inline `sort` callback, where 0 means "equal, use the next key". */
@@ -224,6 +232,19 @@ export default defineRule({
       return (findVariable(context.sourceCode.getScope(node), node.name)?.defs.length ?? 0) !== 0;
     }
 
+    /** Whether the value divides here, or initializes an unexported `const` that does nothing else. */
+    function onlyDivides(node: Node): boolean {
+      if (divides(node)) return true;
+      const declarator = parentOf(outerExpression(node));
+      if (declarator?.type !== "VariableDeclarator" || declarator.id.type !== "Identifier") return false;
+      const declaration = parentOf(declarator);
+      if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const" ||
+        parentOf(declaration)?.type === "ExportNamedDeclaration") return false;
+      const variable = findVariable(context.sourceCode.getScope(declarator), declarator.id.name);
+      const uses = variable?.references.filter((reference) => reference.init !== true) ?? [];
+      return uses.length > 0 && uses.every((reference) => divides(reference.identifier));
+    }
+
     function isMissingValue(node: Node): boolean {
       const value = unwrapExpression(node);
       return (value.type === "Literal" && value.raw === "null") ||
@@ -268,8 +289,9 @@ export default defineRule({
         const owner = booleanContext(node);
         if (owner === true) return;
         const replaced = isMissingValue(node.right) ? STRING : repeatedFalsyType(node.right);
+        const orOne = isOne(node.right);
         const exempt = (isLookup(node.left) ? 0 : replaced) |
-          (isCalculated(node.left, isOne(node.right)) || isSortResult(node) ? NUMBER | BIGINT : 0);
+          (isCalculated(node.left, orOne) || isSortResult(node) || (orOne && onlyDivides(node)) ? NUMBER | BIGINT : 0);
         candidates.push({ node, callee: owner === false ? null : owner, exempt });
       },
       AssignmentExpression(node) {

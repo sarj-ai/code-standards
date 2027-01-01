@@ -66,11 +66,10 @@ def _fn(body: str) -> str:
     ],
 )
 def test_flags_constant_only_displays(value: str, kind: str):
-    diags = _check(_fn(f"allowed = {value}\nreturn len(allowed)"))
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ039"
-    assert kind in diags[0].message
-    assert "`allowed`" in diags[0].message
+    [diag] = _check(_fn(f"allowed = {value}\nreturn len(allowed)"))
+    assert diag.code == "SARJ039"
+    assert kind in diag.message
+    assert "`allowed`" in diag.message
 
 
 @pytest.mark.parametrize(
@@ -95,10 +94,9 @@ def test_flags_bound_regex_matcher(method: str) -> None:
         f'matches = re.compile(r"[a-z]+$").{method}\n'
         "for item in payload:\n    if matches(item):\n        return True\nreturn False"
     )
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.WARNING
-    assert "regex-cache lookup on every call" in findings[0].message
+    [finding] = _check(source)
+    assert finding.severity is Severity.WARNING
+    assert "regex-cache lookup on every call" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -176,10 +174,9 @@ def test_dictionary_hoisting_recommends_final_without_claiming_frozen_contents()
     source = _fn(
         "labels = {'a': 1, 'b': 2, 'c': 3, 'd': 4, 'e': 5, 'f': 6, 'g': 7, 'h': 8}\nreturn labels.get(payload)"
     )
-    findings = _check(source)
-    assert len(findings) == 1
-    assert "Final[dict" in findings[0].message
-    assert "does not freeze" in findings[0].message
+    [finding] = _check(source)
+    assert "Final[dict" in finding.message
+    assert "does not freeze" in finding.message
 
 
 def test_public_final_dictionary_example_preserves_lookup_and_satisfies_both_rules() -> None:
@@ -766,11 +763,10 @@ def test_skips_case_insensitive_test_support_paths(path: str) -> None:
     ],
 )
 def test_flags_inline_constant_regex_in_loop(body: str, expected_op: str) -> None:
-    findings = _check("import re\n\n" + _fn(body))
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ039"
-    assert findings[0].severity is Severity.WARNING
-    assert f"`{expected_op}(...)`" in findings[0].message
+    [finding] = _check("import re\n\n" + _fn(body))
+    assert finding.code == "SARJ039"
+    assert finding.severity is Severity.WARNING
+    assert f"`{expected_op}(...)`" in finding.message
 
 
 @pytest.mark.parametrize(

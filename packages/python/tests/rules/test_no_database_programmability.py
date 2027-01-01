@@ -174,9 +174,8 @@ def test_public_examples(example: RuleExample) -> None:
 
 def test_database_owned_invariant_guidance_preserves_atomicity() -> None:
     source = 'conn.execute("CREATE CONSTRAINT TRIGGER tenant_guard AFTER INSERT ON child DEFERRABLE EXECUTE FUNCTION check_tenant()")\n'
-    findings = NoDatabaseProgrammability().check(Path("app/store.py"), source)
-    assert len(findings) == 1
-    assert "atomicity" in findings[0].message
-    assert "database-owned invariant" in findings[0].message
+    [finding] = NoDatabaseProgrammability().check(Path("app/store.py"), source)
+    assert "atomicity" in finding.message
+    assert "database-owned invariant" in finding.message
     approved = f"{source.rstrip()}  # sarj-noqa: SARJ470 -- approved deferred integrity invariant\n"
     assert NoDatabaseProgrammability().check(Path("app/store.py"), approved) == []

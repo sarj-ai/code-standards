@@ -239,7 +239,6 @@ def test_prepared_target_selection_never_claims_missing_target_complete(
     else:
         assert document["exitCode"] == 2
         assert document["completion"] == "failed"
-        issues = tuple(as_table(item) for item in list_field(document, "issues"))
-        assert len(issues) == 1
-        assert issues[0]["kind"] == "invalid-input"
-        assert issues[0]["message"] == "missing prepared targets: other"
+        [issue] = tuple(as_table(item) for item in list_field(document, "issues"))
+        assert issue["kind"] == "invalid-input"
+        assert issue["message"] == "missing prepared targets: other"
