@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 from enum import Flag, auto
 from itertools import pairwise
 from typing import TYPE_CHECKING, ClassVar, final, override
@@ -16,8 +17,12 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, nodes, walk as walk_ast
-from sarj_python_lint.rules._ast_names import root_name
+from sarj_python_lint.rules._ast_names import dotted_name, enclosing_scope, root_name, terminal_name
+from sarj_python_lint.rules._async_lifecycle import AsyncApiProof
+from sarj_python_lint.rules._nonempty_guards import enclosing_function
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._resource_provenance import import_name_for_binding
+from sarj_python_lint.rules._suite_flow import previous_statements
 
 
 if TYPE_CHECKING:
@@ -28,10 +33,16 @@ if TYPE_CHECKING:
 
 
 _ASYNCIO = frozenset({"asyncio", "asyncio.exceptions"})
+_CANCELLATION_TYPES = frozenset({"asyncio.CancelledError", "asyncio.exceptions.CancelledError"})
+_FUTURE_FACTORIES = frozenset({"Future", "create_future", "run_in_executor", "wrap_future"})
 _SIMPLE_STATEMENTS = (ast.Expr, ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Delete, ast.Pass)
 _MESSAGE = (
     "CancelledError handler completes normally; re-raise caller cancellation after cleanup, "
     "or guard intentional child cancellation with the current task's cancellation state."
+)
+_CHILD_JOIN_MESSAGE = (
+    "Suppressing CancelledError while awaiting a task you cancelled also swallows cancellation of the caller; "
+    "use [outcome] = await asyncio.gather(task, return_exceptions=True), then raise any unexpected outcome."
 )
 
 
@@ -50,12 +61,15 @@ class NoSwallowedAsyncioCancellation(Rule):
         remediation=(
             "Re-raise after cleanup. If child cancellation is an expected result, first propagate cancellation "
             "when asyncio.current_task().cancelling() is nonzero. Use an exact suppression for a documented "
-            "boundary that deliberately consumes cancellation."
+            "boundary that deliberately consumes cancellation. To stop a child task, cancel it and await "
+            "asyncio.gather(task, return_exceptions=True), which still raises when the caller is cancelled. "
+            "Put any later cleanup in a finally block so that this raise does not skip it."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only explicit, import-proven asyncio.CancelledError handlers in async functions are inspected; broad handlers, contextlib.suppress, tests, support fixtures, and generated files are excluded.",
+            "Inspects explicit, import-proven asyncio.CancelledError handlers in async functions. Broad handlers, tests, support fixtures, and generated files are excluded.",
+            "Also warns when cancel(), optionally guarded by `if not task.done()`, immediately precedes contextlib.suppress(asyncio.CancelledError) around a single await of the same name or attribute. Local futures visible from a parameter annotation or assignment, handlers that catch CancelledError and end by raising, other completion checks of the task, and explicit cancelling() or uncancel() handling are excluded.",
             "Only straight-line handlers with a return or normal fallthrough are reported. Compound handlers, re-raising, and translated exceptions are excluded. Any attribute call named uncancel is conservatively excluded without proving its receiver, so unrelated methods can hide a finding.",
             "A wait loop may save the caught exception in a local initialized to None and raise it on exit. This exclusion requires the original binding and a proven raise on the normal paths out of the loop.",
             "A single-name task created by asyncio.create_task, immediately cancelled before a try that only awaits it, is intentionally excluded as child cleanup; this does not prove concurrent caller cancellation cannot occur.",
@@ -96,10 +110,133 @@ class NoSwallowedAsyncioCancellation(Rule):
         tree = context.tree
         if tree is None:
             return []
-        diagnostics: list[Diagnostic] = []
+        diagnostics = list(_suppressed_child_joins(context, self.code)) if "suppress" in context.symbol_source else []
         for function in nodes(tree, ast.AsyncFunctionDef, index=context.node_index):
             diagnostics.extend(_function_diagnostics(function, context, self.code))
         return sorted(diagnostics, key=lambda item: (item.line, item.col))
+
+
+def _suppressed_child_joins(context: PythonFileContext, code: str) -> Iterator[Diagnostic]:
+    proof = AsyncApiProof(context)
+    for statement in context.nodes(ast.With):
+        if context.suppressions.is_suppressed(statement.lineno, code):
+            continue
+        join = _suppressed_join(statement, proof)
+        if join is None or _is_already_done_future(join.task, proof) or _reraises_caught_cancellation(statement, proof):
+            continue
+        owner = enclosing_function(statement, context)
+        if not isinstance(owner, ast.AsyncFunctionDef) or _manages_cancellation(owner, join, proof):
+            continue
+        yield Diagnostic(
+            path=context.path,
+            line=statement.lineno,
+            col=statement.col_offset + 1,
+            code=code,
+            message=_CHILD_JOIN_MESSAGE,
+            severity=Severity.WARNING,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _ChildJoin:
+    task: ast.expr
+    name: str
+    guard: ast.expr | None
+
+
+def _suppressed_join(statement: ast.With, proof: AsyncApiProof) -> _ChildJoin | None:
+    match statement:
+        case ast.With(
+            items=[ast.withitem(context_expr=ast.Call(func=suppress, args=[caught], keywords=[]), optional_vars=None)],
+            body=[ast.Expr(value=ast.Await(value=ast.Name() | ast.Attribute() as task))],
+        ):
+            pass
+        case _:
+            return None
+    parent = proof.context.parents.get(statement)
+    name = dotted_name(task)
+    if parent is None or name is None:
+        return None
+    match previous_statements(statement, parent):
+        case [*_, ast.Expr(value=cancel)]:
+            guard = None
+        case [
+            *_,
+            ast.If(
+                test=ast.UnaryOp(op=ast.Not(), operand=ast.Call(func=ast.Attribute(attr="done")) as guard),
+                body=[ast.Expr(value=cancel)],
+                orelse=[],
+            ),
+        ] if _receiver(guard, "done") == name:
+            pass
+        case _:
+            return None
+    if _receiver(cancel, "cancel") != name or not proof.imported(suppress, "contextlib.suppress"):
+        return None
+    return _ChildJoin(task, name, guard) if _is_cancellation_type(caught, proof) else None
+
+
+def _receiver(call: ast.expr, method: str) -> str | None:
+    match call:
+        case ast.Call(func=ast.Attribute(value=receiver, attr=attr)) if attr == method:
+            return dotted_name(receiver)
+        case _:
+            return None
+
+
+def _is_cancellation_type(caught: ast.expr, proof: AsyncApiProof) -> bool:
+    root = root_name(caught)
+    if root is None or root in proof.provenance.mutated or root in proof.provenance.external_bindings:
+        return False
+    binding = proof.provenance.binding(root, caught)
+    return isinstance(binding, ast.alias) and (
+        import_name_for_binding(caught, binding, proof.context.parents.get(binding)) in _CANCELLATION_TYPES
+    )
+
+
+def _is_already_done_future(task: ast.expr, proof: AsyncApiProof) -> bool:
+    if not isinstance(task, ast.Name):
+        return False
+    binding = proof.provenance.binding(task.id, task)
+    if isinstance(binding, ast.arg):
+        return binding.annotation is not None and _mentions_future(binding.annotation)
+    assignment = proof.assignment(task, task)
+    return (
+        assignment is not None
+        and isinstance(assignment.value, ast.Call)
+        and terminal_name(assignment.value.func) in _FUTURE_FACTORIES
+    )
+
+
+def _mentions_future(annotation: ast.expr) -> bool:
+    return any(
+        (isinstance(node, ast.Name | ast.Attribute) and terminal_name(node) == "Future")
+        or (isinstance(node, ast.Constant) and isinstance(node.value, str) and "Future" in node.value)
+        for node in walk_ast(annotation)
+    )
+
+
+def _reraises_caught_cancellation(statement: ast.With, proof: AsyncApiProof) -> bool:
+    handler = enclosing_scope(proof.context.parents, statement, (ast.ExceptHandler, ast.AsyncFunctionDef))
+    return (
+        isinstance(handler, ast.ExceptHandler)
+        and _catches_cancellation(handler.type, proof.context.imports)
+        and isinstance(handler.body[-1], ast.Raise)
+    )
+
+
+def _manages_cancellation(owner: ast.AsyncFunctionDef, join: _ChildJoin, proof: AsyncApiProof) -> bool:
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node is not join.guard
+        and proof.provenance.scope(node) is owner
+        and (
+            node.func.attr in {"cancelling", "uncancel"}
+            or (node.func.attr in {"cancelled", "done"} and dotted_name(node.func.value) == join.name)
+        )
+        for node in walk_ast(owner)
+    )
 
 
 def _function_diagnostics(function: ast.AsyncFunctionDef, context: PythonFileContext, code: str) -> list[Diagnostic]:

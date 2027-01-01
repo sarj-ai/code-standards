@@ -40,6 +40,7 @@ _AUTHORED_EXAMPLES = tuple(
 )
 
 _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
+    ("no-state-dependent-nullable", "repeated-presence-guard"): Severity.WARNING,
     ("no-vague-suppression-description", "edit-story-reason"): Severity.WARNING,
     ("no-nullable-collaborator", "function-always-passed"): Severity.WARNING,
     ("no-unobserved-task-exception", "shielded-inline-coroutine"): Severity.WARNING,
@@ -49,6 +50,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("no-repeated-structured-string-literal", "repeated-sql-across-modules"): Severity.WARNING,
     ("no-repeated-structured-string-literal", "repeated-sql-with-other-spacing"): Severity.WARNING,
     ("no-redeclared-shared-constant", "copied-regex"): Severity.WARNING,
+    ("no-redeclared-shared-constant", "copied-table"): Severity.WARNING,
     ("require-total-enum-mapping", "str-keyed-refusals"): Severity.WARNING,
     ("duplicate-module-helper", "copied-price-label"): Severity.WARNING,
     ("prefer-injected-service", "constructs-contract-implementation"): Severity.WARNING,
@@ -75,6 +77,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-semantic-temporal-types", "numeric-settings-instant"): Severity.WARNING,
     ("prefer-semantic-temporal-types", "constant-hides-its-unit"): Severity.WARNING,
     ("prefer-semantic-temporal-types", "sleep-parameter-hides-unit"): Severity.WARNING,
+    ("prefer-semantic-temporal-types", "attribute-drops-the-unit"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "sdk-metadata-condition"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "http-header-coercion"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "opaque-get"): Severity.WARNING,

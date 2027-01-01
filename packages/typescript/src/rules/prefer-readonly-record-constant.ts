@@ -40,8 +40,12 @@ function referenceMutates(
   sourceCode: Readonly<SourceCode>,
   aliases: (declarator: ESTree.VariableDeclarator) => TsVariable | undefined,
 ): boolean | TsVariable {
-  const value = outerExpression(identifier);
-  const parent = parentOf(value);
+  let value = outerExpression(identifier);
+  let parent = parentOf(value);
+  while (parent?.type === "LogicalExpression" || (parent?.type === "ConditionalExpression" && parent.test !== value)) {
+    value = outerExpression(parent);
+    parent = parentOf(value);
+  }
   if (parent?.type === "MemberExpression" && parent.object === value) return memberChainMutates(parent);
   if (parent?.type === "CallExpression" && parent.arguments[0] === value) {
     const callee = parent.callee;

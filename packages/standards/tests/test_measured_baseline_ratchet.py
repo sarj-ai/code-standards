@@ -614,3 +614,34 @@ def test_reworded_row_column_rule_keeps_rows_written_with_its_former_message() -
 
     assert found.message != former
     assert [item.location.path for item in visible] == ["app/other_store.py"]
+
+
+@pytest.mark.parametrize("baselined", [2, 5])
+def test_reworded_test_double_rule_keeps_rows_written_with_its_former_message(baselined: int) -> None:
+    source = (
+        "class FakeStore(Store):\n"
+        "    def get(self):\n        raise NotImplementedError\n"
+        "    def put(self):\n        raise NotImplementedError\n"
+    )
+    [found] = NoUnimplementedTestDouble().check(Path("tests/test_store.py"), source)
+
+    def finding(message: str, path: str = "tests/test_store.py") -> Diagnostic:
+        return Diagnostic(
+            found.code,
+            message,
+            Severity.ERROR,
+            "sarj-python-lint",
+            Location(path),
+            rule_id="no-unimplemented-test-double",
+        )
+
+    former = (
+        f"`FakeStore` stubs {baselined} methods with NotImplementedError; use create_autospec(Contract, instance=True, "
+        "spec_set=True) and configure the methods the test uses."
+    )
+    kept, added = finding(found.message), finding(found.message, "tests/test_other.py")
+    written = {diagnostic_fingerprint(finding(former), anchor=former): 1}
+
+    visible = api._without_baselined_diagnostics(_report(kept, added), written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert [item.location.path for item in visible] == ["tests/test_other.py"]

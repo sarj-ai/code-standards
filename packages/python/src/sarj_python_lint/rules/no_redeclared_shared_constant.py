@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 from sarj_python_lint.rules._regex_copies import regexes_in_other_modules
+from sarj_python_lint.rules._string_table_copies import tables_in_other_modules
 
 
 if TYPE_CHECKING:
@@ -109,6 +110,31 @@ from app.orders import is_order_code
 def order_codes(text: str) -> list[str]:
     return [word for word in text.split() if is_order_code(word)]
 """
+_CATALOG = """\
+from typing import Final
+
+CATALOG_COLUMNS: Final = ("sku", "title", "imprint", "edition", "binding", "shelf")
+
+
+def catalog_header() -> str:
+    return "\\t".join(CATALOG_COLUMNS)
+"""
+_CATALOG_COPY = """\
+from typing import Final
+
+_CATALOG_COLUMNS: Final = ("sku", "title", "imprint", "edition", "binding", "shelf")
+
+
+def unpack_row(cells: tuple[str, ...]) -> dict[str, str]:
+    return dict(zip(_CATALOG_COLUMNS, cells, strict=True))
+"""
+_CATALOG_USE = """\
+from app.catalog import CATALOG_COLUMNS
+
+
+def unpack_row(cells: tuple[str, ...]) -> dict[str, str]:
+    return dict(zip(CATALOG_COLUMNS, cells, strict=True))
+"""
 _IMPORTED = """\
 from app.clock import now
 from app.constants import MILLISECONDS_PER_SECOND
@@ -143,7 +169,7 @@ class NoRedeclaredSharedConstant(ProjectRule):
             ),
             (
                 "The reported module must belong to the constants module's package or already import from it, so "
-                "a copy in a distribution that cannot depend on that package is not reported. Other literals copied "
+                "a copy in a distribution that cannot depend on that package is not reported. Other scalar literals copied "
                 "between modules, without a shared constants module, are not compared, and neither are modules the "
                 "project index skips because they hold no import, class or dotted name."
             ),
@@ -152,6 +178,16 @@ class NoRedeclaredSharedConstant(ProjectRule):
                 "warning when two module-level `re.compile` constants have the same name after leading underscores are "
                 "dropped, the same flags, and the same literal pattern of at least 16 characters. Shorter patterns, "
                 "copies under another name, `scripts` directories and packages that nothing links are ignored."
+            ),
+            (
+                "A warning also covers module-level tuples and frozensets of at least four distinct literal strings. "
+                "Both modules must read the same uppercase name after removing leading underscores. Tuple order "
+                "matters. The built-in frozenset must wrap a tuple, list or set literal. Lists, sets and mappings are "
+                "not compared. The other module must be in the same directory or be imported at the top level by the "
+                "reported one, as `import app.catalog` or `from app.catalog import name`. Two private frozensets "
+                "always need that import. The rule skips file names that cannot be imported, scripts with inline "
+                "metadata, and test, example, benchmark, `scripts`, `patches`, `alembic` and migration directories. "
+                "Reads are syntactic. Wildcard imports or a second binding of the name anywhere in a module prevent a match."
             ),
         ),
         examples={
@@ -189,15 +225,29 @@ class NoRedeclaredSharedConstant(ProjectRule):
                 public=True,
                 scenario="regex",
             ),
+            "copied-table": RuleExample(
+                title="The row parser repeats the catalog header's column order",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/catalog.py": _CATALOG, "app/reader.py": _CATALOG_COPY},
+                focus_path="app/reader.py",
+                expected_count=1,
+                public=True,
+                scenario="string-table",
+            ),
+            "shared-table": RuleExample(
+                title="The row parser imports the catalog's column order",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/catalog.py": _CATALOG, "app/reader.py": _CATALOG_USE},
+                focus_path="app/reader.py",
+                expected_count=0,
+                public=True,
+                scenario="string-table",
+            ),
         },
     )
     description = documentation.summary
 
-    @override
-    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        project = self.project_indexes
-        if project is None or context.tree is None or not _production(context):
-            return []
+    def _copy_warnings(self, context: PythonFileContext, project: ProjectIndexSet) -> list[Diagnostic]:
         findings = [
             Diagnostic(
                 context.path,
@@ -211,6 +261,27 @@ class NoRedeclaredSharedConstant(ProjectRule):
             for copy in regexes_in_other_modules(context, project)
             if not context.suppressions.is_suppressed(copy.statement.lineno, self.code)
         ]
+        findings.extend(
+            Diagnostic(
+                context.path,
+                copy.statement.lineno,
+                copy.statement.col_offset + 1,
+                self.code,
+                f"`{copy.name}` repeats the string table in `{copy.path.parent.name}/{copy.path.name}`. "
+                "Define the table once and import it so the copies cannot drift.",
+                severity=Severity.WARNING,
+            )
+            for copy in tables_in_other_modules(context, project)
+            if not context.suppressions.is_suppressed(copy.statement.lineno, self.code)
+        )
+        return findings
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        project = self.project_indexes
+        if project is None or context.tree is None or not _production(context):
+            return []
+        findings = self._copy_warnings(context, project)
         if (unit := project.unit(context.path)) is None or unit.module is None:
             return findings
         shared = _project_constants(project)

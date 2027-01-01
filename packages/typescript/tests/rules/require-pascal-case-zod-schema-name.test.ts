@@ -8,6 +8,8 @@ const ERROR = { messageId: "requirePascalSchema" as const };
 
 RULE_TESTER.run("require-pascal-case-zod-schema-name", rule, {
   valid: [
+    { name: "accepts members of an enum and the value of a literal", code: "import { z } from 'zod'; const firstRole = z.enum(['a']).enum.a.toUpperCase(); const modeName = z.literal('x').value.padEnd(3);" },
+    { name: "accepts values computed from parsed input or enum options", code: "import { z } from 'zod'; const apiUrl = z.string().parse(raw).trim(); const roleNames = z.enum(['a']).options.map((role) => role);" },
     {
       name: "documented example screaming-schema-name-dynamic-member: unknown member access does not establish API identity",
       filename: "src/user.ts",

@@ -171,8 +171,8 @@ function rootBinding(node: Node): RootBinding | null {
   return null;
 }
 
-function isSmallStaticArray(node: Node, sourceCode: Readonly<SourceCode>, depth = 0): boolean {
-  return staticNodeArrayLength(node, sourceCode, depth) !== null;
+function isSmallStaticArray(node: Node, sourceCode: Readonly<SourceCode>): boolean {
+  return staticNodeArrayLength(node, sourceCode, 0) !== null;
 }
 
 function staticNodeArrayLength(node: Node, sourceCode: Readonly<SourceCode>, depth: number): number | null {

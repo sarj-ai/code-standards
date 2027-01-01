@@ -1129,6 +1129,9 @@
     "@sarj/no-three-deep-conditional": {
       "level": "warn"
     },
+    "@sarj/prefer-required-private-parameters": {
+      "level": "warn"
+    },
     "@sarj/no-query-error-before-data": {
       "level": "error"
     },
