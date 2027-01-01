@@ -1801,6 +1801,14 @@
       "outcome": "SARJ598: Introduce WARNING without autofix, one diagnostic per gather at its first raise. Remediation is asyncio.TaskGroup for fail-fast fan-out or an ExceptionGroup of every failure when all operations must finish. No consumer activation or severity promotion is included."
     },
     {
+      "task": "rule-audit/python/no-gathered-cancellation-as-success",
+      "family": "python",
+      "ruleId": "no-gathered-cancellation-as-success",
+      "state": "pending",
+      "evidence": "Run on the 1,798 Python files of three consumer repositories that mention asyncio or threading: 6 findings in one of them, all read, all a cancelled child that was neither logged nor raised. The two Exception-only checks of named tasks, one cancelled on purpose just before, and the checks that also handle BaseException stay silent. A CPython test shows that gather returns the CancelledError of a cancelled child as a value.",
+      "outcome": "Introduce at WARNING without autofix, because the right handling of a cancelled child depends on the caller. Coroutines collected in a named list before the gather remain open."
+    },
+    {
       "task": "rule-audit/python/no-generic-json-parser",
       "family": "python",
       "ruleId": "no-generic-json-parser",
@@ -4234,6 +4242,14 @@
       "outcome": "Ship SARJ642 at WARNING without autofix. Same-file request models and their same-file nested and base models only; an empty default requires only max_length. Continue calibration before promotion."
     },
     {
+      "task": "rule-audit/python/require-server-shutdown-timeout",
+      "family": "python",
+      "ruleId": "require-server-shutdown-timeout",
+      "state": "pending",
+      "evidence": "Uvicorn 0.55.0 was run on loopback with one open streaming response and sent SIGTERM. Without timeout_graceful_shutdown it was still waiting after 8 seconds, was killed, and the lifespan cleanup never ran; with a limit of 2 seconds it exited after 2.2 seconds and the cleanup ran. The rule ran on every Python file that mentions Uvicorn in five repositories (60 files): 11 findings, all read, all servers on a non-loopback address without a limit, and no finding on the servers that set one or on loopback tools.",
+      "outcome": "Introduce at WARNING without autofix, because the right number depends on the platform's time between SIGTERM and SIGKILL. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/require-total-enum-mapping",
       "family": "python",
       "ruleId": "require-total-enum-mapping",
@@ -4734,9 +4750,9 @@
       "task": "rule-audit/text/build-image-digest",
       "family": "text",
       "ruleId": "build-image-digest",
-      "state": "pending",
-      "evidence": "On five consumer snapshots the rule reported 53 tag-only images (banking 33 Cloud Build steps and 13 Dockerfile bases, ai 1 step and 6 bases); platform pins all 40 step images and every external base by digest. Two independent readers labelled every ai finding and 25 banking findings true with full agreement. Mutable tags caused platform #11750 (cloud-sdk:slim dropped python3 and broke every Bell deploy build) and ai #651.",
-      "outcome": "Ship SARJ331 at WARNING with 100 % agreed precision in ai and banking. Locally built single-name tags are excluded after two platform false positives. No autofix: resolving a digest needs the registry."
+      "state": "complete",
+      "evidence": "On nine repository snapshots of 2027-01-01 (609 YAML files and Dockerfiles) the rule reported 62 images. 48 were untagged gcr.io/cloud-builders steps and two named an image that an earlier step of the same file builds. In recent builds of one project the untagged docker builder took 0 s to pull (median of 47 steps) and the same builder by digest 15 s (median of 30). The untagged gcloud builder took at most 1 s in 73 steps of two other projects. Without both groups 12 findings remain, all in two adopters and all true. A public sample of 683 files from GitHub code search gave 1,079 findings in 510 repositories. Of 32 read at random one was wrong, a Markdown file named like a Dockerfile, and the rule now skips those, which leaves 1,033 findings in 501 repositories.",
+      "outcome": "Promote SARJ331 to error. Untagged gcr.io/cloud-builders steps and images built by an earlier step pass. No autofix: resolving a digest needs the registry."
     },
     {
       "task": "rule-audit/text/cloudbuild-contract",
@@ -4921,6 +4937,14 @@
       "outcome": "Ship SARJ346 at warning. Report only listings that grow with the host or the repository, and variables that hold them. Format checks of a single value, bounded listings and unknown producers are accepted. There is no automatic fix because the listing needs a variable name."
     },
     {
+      "task": "rule-audit/text/poll-read-ends-wait",
+      "family": "text",
+      "ruleId": "poll-read-ends-wait",
+      "state": "pending",
+      "evidence": "Two past release failures had this shape: one HTTP 504 between two polls ended a wait for required checks. The rule reports the three reads in the revisions before the two fixes and none of them after. In four adopter repositories it read 607 shell scripts and workflows and reported ten reads, each in a loop that waits for a remote state and would stop at the first failed read.",
+      "outcome": "Ship SARJ348 at warning. Report only known read commands in loops that sleep and are bounded by a condition or a count. Any handler other than a bare return or exit is accepted. There is no automatic fix because the value that means not ready depends on the loop."
+    },
+    {
       "task": "rule-audit/text/pytest-strict-mode",
       "family": "text",
       "ruleId": "pytest-strict-mode",
@@ -5004,9 +5028,9 @@
       "task": "rule-audit/text/workflow-job-timeout",
       "family": "text",
       "ruleId": "workflow-job-timeout",
-      "state": "pending",
-      "evidence": "On five consumer snapshots the rule reported 61 runner jobs without job-level timeout-minutes (platform 14, ai 5, banking 1, automations 30, wiki 11), matching an independent YAML census. Two independent readers labelled a seeded sample of 56 (every finding in four consumers, 25 of 30 in automations) true with full agreement. automations #1400 bounded jobs that had inherited the 360-minute default.",
-      "outcome": "Ship SARJ330 at WARNING with 100 % agreed precision in every consumer. No autofix: the bound depends on each job's normal duration. Promotion to error is a separate change."
+      "state": "complete",
+      "evidence": "Two independent readers labelled 56 of the first 61 findings in five consumers true. On nine repository snapshots of 2027-01-01 the rule reported 47 jobs in four adopters and none in the other five; 46 of them are already in those adopters' baselines. A public sample of 475 workflow files from GitHub code search has 1,049 runner jobs, of which the rule reported 620 in 259 repositories. An independent YAML parse agreed on all 620, and 30 read at random were true.",
+      "outcome": "Promote SARJ330 to error. Detection is unchanged. No autofix: the bound depends on each job's normal duration."
     },
     {
       "task": "rule-audit/text/workflow-job-wide-secret",
@@ -5162,6 +5186,14 @@
       "state": "complete",
       "evidence": "On the 2026-12-11 consumer snapshots, pairing z.preprocess and .optional/.nullable/.default/.readonly wrappers with the same ZodPreprocess, ZodOptional, ZodNullable, ZodDefault or ZodReadonly annotation wrappers adds 3 platform findings and removes none; a blind label found all 3 true, and the autofixed file type-checks with no new diagnostics.",
       "outcome": "Keep oxlint:named-child-schema-type at ERROR with its safe autofix, now also inspecting a record wrapped alike in its annotation and initializer."
+    },
+    {
+      "task": "rule-audit/typescript/next-component-names-its-role",
+      "family": "typescript",
+      "ruleId": "next-component-names-its-role",
+      "state": "pending",
+      "evidence": "A scan of five repositories with Next applications covered every App Router page, layout, template, loading, error and not-found file. 948 of them export a named component, and 901 already name its role. The rule reported the other 47, all read and all correct: 46 pages and one error boundary named Error, which hides the built-in class. No layout, template, loading, not-found or access file was reported. Re-exports and components made by a call stayed silent.",
+      "outcome": "Publish as a warning without autofix, because the new name may already belong to an import. Keep to packages that depend on next. Leave default.tsx, anonymous exports and re-exported components outside the matcher."
     },
     {
       "task": "rule-audit/typescript/no-adjacent-boolean-parameters",
@@ -6229,6 +6261,14 @@
       "outcome": "Promoted no-redundant-or-conflicting-tailwind from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-redundant-route-runtime",
+      "family": "typescript",
+      "ruleId": "no-redundant-route-runtime",
+      "state": "pending",
+      "evidence": "1,230 findings in 1,708 route handlers of a repository of demo applications, and none in 48 route handlers of three product repositories. The count matches an independent text search. The Next.js 15 and 16 sources show that a route handler takes no runtime from a layout.",
+      "outcome": "Introduce at WARNING with an autofix. It removed 1,229 of the 1,230 exports, one line each, and a second run changed nothing. The last one has a comment."
+    },
+    {
       "task": "rule-audit/typescript/no-renamed-default-import",
       "family": "typescript",
       "ruleId": "no-renamed-default-import",
@@ -6837,6 +6877,14 @@
       "outcome": "Promoted no-zustand-unselected-store from warning to error."
     },
     {
+      "task": "rule-audit/typescript/prefer-abort-signal-any",
+      "family": "typescript",
+      "ruleId": "prefer-abort-signal-any",
+      "state": "pending",
+      "evidence": "Calibration 2027-01-01 on 27,478 TypeScript and JavaScript files of four codebases: 7 findings in one of them, 5 without copies of the same file. All were read by the author and a reviewer: each can get a signal that is already aborted, after reading a request or on a later attempt. In Node 24 and 26 the forwarded controller then stays active, and AbortSignal.any is aborted from the start. A wider version also reported waits that only listen: none of its 4 further findings in readable code was found to fail today, so it was dropped.",
+      "outcome": "Introduce at WARNING without autofix, because the combined signal does not abort the controller and later reads may need to change."
+    },
+    {
       "task": "rule-audit/typescript/prefer-await-in-async-return",
       "family": "typescript",
       "ruleId": "prefer-await-in-async-return",
@@ -7202,8 +7250,8 @@
       "family": "typescript",
       "ruleId": "prefer-safe-parse-data",
       "state": "pending",
-      "evidence": "775 findings in 146 demo applications and 43 in three product repositories. 30 random findings and all 43 product ones were read, and none is wrong. Applying the fix to 411 files settles in one run and adds no type error in the 74 applications checked. It leaves 10 arrow bodies with a single return, which arrow-body-style then reports and fixes. Of 113 imported schemas reported with a fallback, none accepts null or undefined.",
-      "outcome": "Introduce at WARNING. The fix covers schemas visible in the file; imported schemas and awaited parses are reported without one. An imported schema that accepts null would be a false positive. z.custom, reads of a field of data, and destructured results remain known false negatives."
+      "evidence": "775 findings in 146 demo applications and 43 in three product repositories. 30 random findings and all 43 product ones were read, and none is wrong. Applying the fix to 411 files settles in one run and adds no type error in the 74 applications checked. It leaves 10 arrow bodies with a single return, which arrow-body-style then reports and fixes. Of 113 imported schemas reported with a fallback, none accepts null or undefined. Fields in any expression, nested fields and any field with `undefined` as the fallback added 57 findings in 140 demo applications and 5 in the product repositories; all were read and none is wrong.",
+      "outcome": "Introduce at WARNING. The fix covers schemas visible in the file; imported schemas and awaited parses are reported without one. An imported schema that accepts null would be a false positive. z.custom, fields of imported or named nested schemas with another fallback than undefined, and destructured results remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/prefer-schema-for-api-payload",

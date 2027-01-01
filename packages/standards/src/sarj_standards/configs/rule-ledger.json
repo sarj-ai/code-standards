@@ -156,6 +156,7 @@
       "no-frozen-after-validator-field-write",
       "no-future-annotations-py314",
       "no-gather-first-exception-reraise",
+      "no-gathered-cancellation-as-success",
       "no-generic-json-parser",
       "no-generic-single-export-module",
       "no-guarded-flag-pair",
@@ -464,6 +465,7 @@
       "require-pydantic-for-structured-payload",
       "require-pydantic-ordinal-lower-bound",
       "require-request-model-length-bounds",
+      "require-server-shutdown-timeout",
       "require-total-enum-mapping",
       "restated-test-docstring",
       "server-proxied-file-upload",
@@ -642,6 +644,7 @@
       "merge-converging-adjacent-guards",
       "merge-identical-adjacent-cases",
       "named-child-schema-type",
+      "next-component-names-its-role",
       "no-adjacent-boolean-parameters",
       "no-ambient-locale-format",
       "no-arbitrary-tailwind-values",
@@ -777,6 +780,7 @@
       "no-redundant-mock-clear-hook",
       "no-redundant-optional-array-default",
       "no-redundant-or-conflicting-tailwind",
+      "no-redundant-route-runtime",
       "no-renamed-default-import",
       "no-renamed-zod-brand",
       "no-repeated-string-literal",
@@ -854,6 +858,7 @@
       "no-zod-parse-typed-object",
       "no-zod-presence-refinement",
       "no-zustand-unselected-store",
+      "prefer-abort-signal-any",
       "prefer-await-in-async-return",
       "prefer-await-using",
       "prefer-buffer-encoding",
@@ -1005,6 +1010,7 @@
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
       "pipefail-grep-quiet",
+      "poll-read-ends-wait",
       "pytest-strict-mode",
       "repeated-instruction-text",
       "require-download-checksum",
@@ -1480,8 +1486,10 @@
       "SARJ858",
       "SARJ859",
       "SARJ860",
+      "SARJ861",
       "SARJ862",
-      "SARJ863"
+      "SARJ863",
+      "SARJ864"
     ],
     "sql": [
       "SARJ101",
@@ -1666,7 +1674,8 @@
       "SARJ344",
       "SARJ345",
       "SARJ346",
-      "SARJ347"
+      "SARJ347",
+      "SARJ348"
     ]
   },
   "retired": [

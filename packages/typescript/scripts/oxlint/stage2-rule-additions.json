@@ -139,6 +139,9 @@
     "@sarj/require-browser-navigation-base-path": {
       "level": "warn"
     },
+    "@sarj/next-component-names-its-role": {
+      "level": "warn"
+    },
     "@sarj/no-server-local-time": {
       "level": "warn"
     },
@@ -1114,6 +1117,9 @@
     "@sarj/no-unproven-zod-custom": {
       "level": "warn"
     },
+    "@sarj/no-type-stated-twice": {
+      "level": "warn"
+    },
     "@sarj/no-identical-conditional-branches": {
       "level": "warn"
     },
@@ -1123,10 +1129,13 @@
     "@sarj/no-utc-date-as-today": {
       "level": "warn"
     },
-    "@sarj/no-type-stated-twice": {
+    "@sarj/no-redundant-route-runtime": {
       "level": "warn"
     },
     "@sarj/prefer-buffer-encoding": {
+      "level": "warn"
+    },
+    "@sarj/prefer-abort-signal-any": {
       "level": "warn"
     },
     "@sarj/prefer-union-from-list": {
