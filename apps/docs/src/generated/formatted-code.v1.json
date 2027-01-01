@@ -20864,7 +20864,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"factories\": {\n      \"description\": \"Zod factory names to check. Defaults to the object-like composites; add `array` / `enum` to widen.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"ignoreTestFiles\": {\n      \"description\": \"Skip test files, where a fixture schema belongs next to its assertion.\",\n      \"type\": \"boolean\"\n    },\n    \"memoCallees\": {\n      \"description\": \"Wrappers that construct their callback at most once. Defaults to lazy, memo, once, and useMemo.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"minProperties\": {\n      \"description\": \"Minimum key count before an object-like schema is reported.\",\n      \"minimum\": 0,\n      \"type\": \"number\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-monotonic-for-elapsed-time": {
-      "sourceSha256": "52592c4bd70e74ce90f41d877352303f4c64ca0acf27ce97ae173338b9cf9b5f",
+      "sourceSha256": "077edef3dc5cbd4512f5dac7e153ccf0b5ad8af9647d18ca73fdbda988f80463",
       "examples": [
         {
           "expectedCount": 0,
@@ -20912,6 +20912,21 @@
           "title": "Use elapsed time to bound a polling loop"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "use-reply-delay.ts",
+              "source": "import { useRef } from \"react\";\nexport function useReplyDelay(show: (ms: number) => void) {\n  const sentAt = useRef<number | null>(null);\n  return {\n    sent() {\n      sentAt.current = performance.now();\n    },\n    replied() {\n      if (sentAt.current !== null) show(performance.now() - sentAt.current);\n    },\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-reply-delay.ts",
+          "id": "monotonic-ref-start",
+          "outcome": "accept",
+          "scenarioId": "ref-start",
+          "title": "Keep a monotonic start in the ref"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -20925,6 +20940,21 @@
           "outcome": "reject",
           "scenarioId": "polling-deadline",
           "title": "Detect a polling deadline based on the wall clock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "use-reply-delay.ts",
+              "source": "import { useRef } from \"react\";\nexport function useReplyDelay(show: (ms: number) => void) {\n  const sentAt = useRef<number | null>(null);\n  return {\n    sent() {\n      sentAt.current = Date.now();\n    },\n    replied() {\n      if (sentAt.current !== null) show(Date.now() - sentAt.current);\n    },\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-reply-delay.ts",
+          "id": "ref-start",
+          "outcome": "reject",
+          "scenarioId": "ref-start",
+          "title": "Detect a wall-clock start kept in a ref"
         }
       ],
       "optionsSchemaSource": null
