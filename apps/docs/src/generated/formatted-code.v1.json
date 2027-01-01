@@ -7807,7 +7807,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-discarded-tagged-outcome": {
-      "sourceSha256": "08673fd82b17401a86f0bce520c9efc611ca16ad3d36ca1ae3403f975a7e0aa7",
+      "sourceSha256": "8be00228b1d2fa648e99a7bf8099201e3ca2eff2d1e32db2467487cc986b3720",
       "examples": [
         {
           "expectedCount": 0,
@@ -18741,7 +18741,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-constant-time-secret-compare": {
-      "sourceSha256": "7a517ed89afb62c785adbba0d7f5d85e32669fa1b2b6a1607a15f2c1ff191654",
+      "sourceSha256": "a4af0893fa6c87eb569c77bf07806bd1eaa88eb634a6b069f62dbe4a687b899e",
       "examples": [
         {
           "expectedCount": 0,
