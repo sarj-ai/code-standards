@@ -46348,14 +46348,14 @@
       "optionsSchemaSource": null
     },
     "python:prefer-str-enum": {
-      "sourceSha256": "8a7bfafdfeb125825b111ac217981ba527bfbdb5a0905f7d11ce369464957570",
+      "sourceSha256": "c10c4664ab67b9591d0a9be23a77d25ac35a408b23007239f1df99664b532537",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "app/render.py",
-              "source": "class Frame:\n    interpolation: str\n\n\ndef holds(frame: Frame) -> bool:\n    return frame.interpolation == \"hold\"\n\n\ndef eases(frame: Frame) -> bool:\n    return frame.interpolation == \"cubic\"\n"
+              "source": "class Frame:\n    interpolation: str\n\n\ndef holds(frame: Frame) -> bool:\n    return frame.interpolation == \"hold\"\n\n\ndef eases(frame: Frame) -> bool:\n    return frame.interpolation == \"cubic\"\n\n\nFRAMES = (Frame(\"hold\"), Frame(\"cubic\"))\n"
             }
           ],
           "fixedFiles": [],
@@ -46430,7 +46430,7 @@
           "files": [
             {
               "path": "app/render.py",
-              "source": "from typing import Literal\n\ntype Interpolation = Literal[\"hold\", \"cubic\"]\n\n\nclass Frame:\n    interpolation: Interpolation\n\n\ndef holds(frame: Frame) -> bool:\n    return frame.interpolation == \"hold\"\n\n\ndef eases(frame: Frame) -> bool:\n    return frame.interpolation == \"cubic\"\n"
+              "source": "from typing import Literal\n\ntype Interpolation = Literal[\"hold\", \"cubic\"]\n\n\nclass Frame:\n    interpolation: Interpolation\n\n\ndef holds(frame: Frame) -> bool:\n    return frame.interpolation == \"hold\"\n\n\ndef eases(frame: Frame) -> bool:\n    return frame.interpolation == \"cubic\"\n\n\nFRAMES = (Frame(\"hold\"), Frame(\"cubic\"))\n"
             }
           ],
           "fixedFiles": [],

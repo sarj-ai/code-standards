@@ -373,8 +373,9 @@ def test_literal_returns_follow_an_override_in_another_module(tmp_path: Path) ->
 def test_compared_field_ignores_a_name_shared_with_a_property(member: str, expected: int) -> None:
     source = (
         f"class Reply:\n    text: str\n\nclass Node:\n{member}\n"
-        "def waiting(message):\n    return message.at('status').text == 'pending'\n\n"
-        "def running(message):\n    return message.at('status').text == 'executing'\n"
+        "def waiting(reply: Reply):\n    return reply.text == 'pending'\n\n"
+        "def running(reply: Reply):\n    return reply.text == 'executing'\n\n"
+        "REPLIES = (Reply(text='pending'), Reply(text='executing'))\n"
     )
     assert len(_check(source)) == expected
 
@@ -2816,6 +2817,8 @@ def first(record: Record) -> bool:
 
 def second(record: Record) -> bool:
     return record.{field} != {second!r}
+
+STATES = (Record({first!r}), Record({second!r}))
 """
     diagnostics = _check(source, "app/records.py")
     assert len(diagnostics) == expected
@@ -2840,6 +2843,8 @@ def test_declared_field_membership_respects_suppressions_and_path(
 
 def ready(record: Record) -> bool:
     return record.state in {{'queued', 'done'}}
+
+STATES = (Record('queued'), Record('done'))
 """
     assert len(_check(source, tests_path)) == expected
 
@@ -2870,7 +2875,7 @@ def test_compared_field_abstains_on_conflicting_distribution_annotation(
     )
     source = _write(
         tmp_path / "record.py",
-        "class Record:\n    state: str\ndef ready(record: Record) -> bool:\n    return record.state in ('queued', 'done')\n",
+        "class Record:\n    state: str\ndef ready(record: Record) -> bool:\n    return record.state in ('queued', 'done')\nSTATES = (Record('queued'), Record('done'))\n",
     )
     diagnostics = analyze(["prefer-str-enum"], [source])
     assert len(diagnostics) == int(other_distribution)
@@ -2887,6 +2892,8 @@ class Other:
 
 def ready(record: Record) -> bool:
     return record.state in {'queued', 'done'}
+
+STATES = (Record('queued'), Record('done'))
 """
     assert _check(source, "app/records.py") == []
 
@@ -2902,157 +2909,172 @@ def ready(record: Record) -> bool:
 
 def complete(other: Other) -> bool:
     return other.state == 'done'
+
+STATES = (Record('queued'), Record('done'))
 """
     assert _check(source, "app/records.py") == []
 
 
 @pytest.mark.parametrize(
-    ("guard", "expected"),
+    ("function", "expected"),
     [
-        ("isinstance(call.func, syntax.Name) and ", 0),
-        ("isinstance(call.func, syntax.Name) or ", 1),
-        ("isinstance(call.other, syntax.Name) and ", 1),
+        ("def f(x: Record):\n    return {}", 1),
+        ("def f(x: Record | None):\n    return {}", 1),
+        ("def f(xs: list[Record]):\n    return [x for x in xs if {}]", 1),
+        ("def f(xs: list[Record]):\n    for x in xs:\n        print({})", 1),
+        ("def f():\n    x = Record('a')\n    return {}", 1),
+        ("def f():\n    x: Record = load()\n    return {}", 1),
+        ("    def f(self):\n        x = self\n        return self.kind == 'a' or self.kind == 'b'", 1),
+        ("def f(x):\n    return {}", 0),
+        ("def f(x: Record | Other):\n    return {}", 0),
+        ("def f():\n    x = Other('a')\n    return {}", 0),
+        ("def f():\n    x = load()\n    return {}", 0),
+        ("def f(xs: list[Other]):\n    return [x for x in xs if {}]", 0),
+        ("def f(xs):\n    return [x for x in xs if {}]", 0),
+        ("def f(x: Record):\n    return x.inner.kind == 'a' or x.inner.kind == 'b'", 0),
+        ("def f(n: ast.AST):\n    return isinstance(n, ast.Name) and (n.kind == 'a' or n.kind == 'b')", 0),
+        ("class Other:\n    def f(self):\n        return self.kind == 'a' or self.kind == 'b'", 0),
+        ("def f(x: Record, y):\n    return x.kind == 'a' or y.kind == 'b'", 0),
     ],
-    ids=["same-receiver", "other-arm", "other-receiver"],
 )
-def test_field_comparison_requires_the_syntax_guard_to_apply(guard: str, expected: int) -> None:
-    source = f"""import ast as syntax
+def test_compared_field_counts_only_proven_receivers(function: str, expected: int) -> None:
+    body = function.replace("{}", "(x.kind == 'a' or x.kind == 'b')")
+    source = f"import ast\nclass Record:\n    kind: str\n{body}\nSTATES = (Record('a'), Record('b'))\n"
+    assert len(_check(source, "app/records.py")) == expected
 
-class Rule(syntax.NodeVisitor):
-    id: str
 
-def uses_explicit_format(call: syntax.Call) -> bool:
-    return {guard}call.func.id in {{'str', 'repr'}}
+@pytest.mark.parametrize(
+    ("owner", "origin", "expected"),
+    [
+        ("class Record:", "Record(1, 'a'), Record(1, 'b')", 1),
+        ("class Record:", "Record(1, kind='a'), Record(1, kind='b')", 1),
+        ("class Record(NamedTuple):", "Record(1, 'a'), Record(1, 'b')", 1),
+        ("@dataclass\nclass Record(Base):", "Record(1, 'a'), Record(1, 'b')", 1),
+        ("class Record:", "Record(1, Kind.LONG)", 1),
+        ("class Record:", "Record(1, Kind.LONG.value)", 1),
+        ("class Record:", "load()", 0),
+        ("class Record:", "Record(1)", 0),
+        ("class Record:", "Record(1, 'a')", 0),
+        ("class Record:", "Record(1, None)", 0),
+        ("class Record:", "Record(1, kind)", 0),
+        ("class Record:", "Record(1, Kind.LONG), Record(1, kind)", 0),
+        ("class Record:", "Record(1, other.kind)", 0),
+        ("class Record:", "Record(1, node.value)", 0),
+        ("class Record:", "Record(1, node.left.value)", 0),
+        ("class Record:", "Record('a', kind), Record('b', kind)", 0),
+        ("class Record:", "Record(1, 'a'), Record(1, 'b'), Record(1, data.get('kind'))", 0),
+        ("class Record:", "Record(1, 'a'), Record(1, 'b'), Record(**data)", 0),
+        ("class Record:", "Record(1, 'a'), Record(1, 'b'), Record(*data)", 0),
+        ("class Record(BaseModel):", "Record(1, 'a'), Record(1, 'b')", 0),
+    ],
+)
+def test_compared_field_needs_only_fixed_values(owner: str, origin: str, expected: int) -> None:
+    source = f"""{owner}
+    size: int
+    kind: str
+def f(x: Record):
+    return x.kind in ('a', 'b')
+START = {origin}
 """
     assert len(_check(source, "app/records.py")) == expected
 
 
-def test_field_comparison_keeps_owned_literals_beside_guarded_syntax() -> None:
-    source = """from ast import Call, Name
-
-class Rule:
-    id: str
-
-def check(rule: Rule, call: Call) -> bool:
-    return rule.id in {'queued', 'done'} or (isinstance(call.func, Name) and call.func.id == 'repr')
+@pytest.mark.parametrize(
+    ("parameter", "value", "expected"),
+    [
+        ("kind: Kind", "kind.value", 1),
+        ("kind: Annotated[Kind, 'help']", "kind.value", 1),
+        ("kind: Kind", "kind", 0),
+        ("kind: Kind", "'a'", 0),
+        ("kind: Node", "kind.value", 0),
+        ("kind: Kind, node", "node.value", 0),
+    ],
+)
+def test_compared_field_reads_enum_parameters(parameter: str, value: str, expected: int) -> None:
+    source = f"""class Kind(StrEnum):
+    A = 'a'
+class Node(Base): ...
+class Record:
+    kind: str
+def make({parameter}):
+    return Record({value})
+def f(x: Record):
+    return x.kind == 'a' or x.kind == 'b'
 """
-    [finding] = _check(source, "app/records.py")
-    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
+    assert len(_check(source, "app/records.py")) == expected
 
 
 @pytest.mark.parametrize(
-    "base_declaration",
-    [
-        "class Symbol(ast.Name):",
-        "Base = ast.Name\n\nclass Symbol(Base):",
-        "class Syntax:\n    Base = ast.Name\n\nclass Symbol(Syntax.Base):",
-    ],
-    ids=["direct-base", "aliased-base", "class-qualified-base"],
+    ("other", "expected"),
+    [("summary", 1), ("Terms and conditions apply.", 0)],
 )
-def test_field_comparison_keeps_evidence_for_a_local_syntax_subclass(base_declaration: str) -> None:
-    source = f"""import ast
-
-{base_declaration}
-    pass
-
-class Keyword(Symbol):
-    id: str
-
-def matches(node: Keyword) -> bool:
-    return isinstance(node, ast.Name) and node.id in {{'queued', 'done'}}
+def test_text_compared_on_an_unproven_receiver_leaves_the_field_open(other: str, expected: int) -> None:
+    source = f"""class Record:
+    kind: str
+def f(x: Record):
+    return x.kind in ('a', 'b')
+def g(items):
+    return [item for item in items if item.kind != {other!r}]
+STATES = (Record('a'), Record('b'))
 """
-    [finding] = _check(source, "app/records.py")
-    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
+    assert len(_check(source, "app/records.py")) == expected
 
 
 @pytest.mark.parametrize(
-    "method",
+    ("member", "expected"),
     [
-        ("\ndef matches(rule: Rule) -> bool:\n    return isinstance(rule, ast.Name) and rule.id in {'queued', 'done'}"),
-        (
-            "\n    def matches(self) -> bool:\n"
-            "        return isinstance(self, ast.Name) and self.id in {'queued', 'done'}"
-        ),
+        ("def change(self): self.kind = 'b'", 1),
+        ("def change(self, kind): self.kind = 'b'; self.kind = kind", 0),
+        ("def change(self, size): self.size = size; self.kind = 'b'", 1),
+        ("def change(self, kind): self.kind: str = kind", 0),
+        ("def change(self): self.kind: str = 'b'", 1),
+        ("def change(self, kind): self.kind, self.size = kind, 1", 0),
+        ("@classmethod\n    def make(cls, kind): return cls(kind), cls('b')", 0),
+        ("@classmethod\n    def make(cls): return cls('b')", 1),
     ],
-    ids=["typed-argument", "method-receiver"],
 )
-def test_field_comparison_keeps_proven_ownership_with_an_imported_base(method: str) -> None:
-    source = f"""import ast
-from imported_models import Symbol
-
-class Rule(Symbol):
-    id: str
-{method}
+def test_compared_field_reads_assignments_and_cls(member: str, expected: int) -> None:
+    source = f"""class Record:
+    kind: str
+    {member}
+def f(x: Record):
+    return x.kind in ('a', 'b')
+STATES = (Record('a'), Record('c'))
 """
-    [finding] = _check(source, "app/records.py")
-    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
+    assert len(_check(source, "app/records.py")) == expected
 
 
-@pytest.mark.parametrize("parameter", ["syntax", "isinstance"])
-def test_field_comparison_abstains_from_using_shadowed_syntax_guard(parameter: str) -> None:
-    source = f"""import ast as syntax
-
-class Rule:
-    id: str
-
-def matches(call, {parameter}) -> bool:
-    return isinstance(call.func, syntax.Name) and call.func.id in {{'queued', 'done'}}
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("if x.type not in ('a', 'b'): raise ValueError", 1),
+        ("if x.type == 'a': return 1\n    if x.type != 'b' or x.late: raise ValueError", 1),
+        ("if x.type == 'a': return 1\n    if x.type != 'b' and x.late: raise ValueError", 0),
+        ("if x.type != 'a' and x.type != 'b': raise ValueError", 1),
+        ("if x.type == 'a' or x.type == 'b' or x.late: return 1\n    raise ValueError", 0),
+        ("if not (x.type == 'a' or x.type == 'b' or x.late): raise ValueError", 0),
+        ("if x.type == 'a': return 1\n    if x.type == 'b': return 2\n    raise ValueError", 1),
+        ("if x.type == 'a': return 1\n    elif x.type == 'b': return 2\n    raise ValueError", 1),
+        ("if x.type == 'a': pass\n    elif x.type == 'b': pass\n    else: raise ValueError", 1),
+        ("if not (x.type == 'a' or x.type == 'b'): raise ValueError", 1),
+        ("assert x.type in ('a', 'b')", 1),
+        ("return x.type in ('a', 'b')", 0),
+        ("assert x.type not in ('a', 'b')", 0),
+        ("if x.type in ('a', 'b'): raise ValueError", 0),
+        ("if x.type == 'a': return 1\n    return 2 if x.type == 'b' else 3", 0),
+        ("if x.type != 'a': raise ValueError\ndef g(x: Frame):\n    return x.type == 'b'", 0),
+    ],
+)
+def test_outside_field_needs_a_rejection(body: str, expected: int) -> None:
+    source = f"""from pydantic import BaseModel
+class Frame(BaseModel):
+    type: str
+def parse(raw):
+    return Frame.model_validate_json(raw)
+def f(x: Frame):
+    {body}
 """
-    [finding] = _check(source, "app/records.py")
-    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
-
-
-def test_field_comparison_preserves_a_value_read_through_an_application_property() -> None:
-    source = """import ast
-
-class Rule:
-    id: str
-
-class Slot:
-    @property
-    def current(self) -> ast.Name | Rule: ...
-
-def matches(slot: Slot) -> bool:
-    return isinstance(slot.current, ast.Name) and slot.current.id in {'queued', 'done'}
-"""
-    [finding] = _check(source, "app/records.py")
-    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
-
-
-def test_field_comparison_preserves_evidence_in_a_patched_namespace() -> None:
-    source = """import ast
-from unittest.mock import patch
-
-class Rule:
-    id: str
-
-def matches(node: ast.Call) -> bool:
-    with patch.object(ast, 'Name', Rule):
-        return isinstance(node.func, ast.Name) and node.func.id in {'queued', 'done'}
-"""
-    [finding] = _check(source, "app/records.py")
-    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
-
-
-def test_field_comparison_resolves_syntax_guard_in_the_runtime_scope() -> None:
-    source = """import ast
-
-class Rule:
-    id: str
-
-class Provider:
-    Name = Rule
-
-syntax = Provider()
-
-class Checker:
-    import ast as syntax
-
-    def matches(self, node: ast.Call) -> bool:
-        return isinstance(node.func, syntax.Name) and node.func.id in {'queued', 'done'}
-"""
-    [finding] = _check(source, "app/records.py")
-    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
+    assert len(_check(source, "app/records.py")) == expected
 
 
 @pytest.mark.parametrize(("suppression", "expected_code"), [("", "SARJ006"), ("  # sarj-noqa: SARJ006", "SARJ530")])
@@ -3067,6 +3089,8 @@ class Record:
 
 def ready(record: Record) -> bool:
     return record.state in ('queued', 'done')
+
+STATES = (Record('queued'), Record('done'))
 """,
     )
     diagnostics = analyze(["prefer-str-enum", "prefer-typed-settings-field"], [source])
