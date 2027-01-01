@@ -20328,8 +20328,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-schema-for-api-payload": {
-      "sourceSha256": "e6bb2d2897306b6da999a646b270a61bb0f11738c0c477e89bec002a38419440",
+      "sourceSha256": "63942fc74c6d2a48fa40a3ef4094a0f1df71c08c74461464c6d146f1d7673918",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "interface Market {\n  index: number;\n}\nfetch(\"/api/market\")\n  .then((response) => response.json())\n  .then((market: Market) => {\n    console.log(market.index);\n  });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "annotated-then-handler",
+          "outcome": "reject",
+          "scenarioId": "then-handler",
+          "title": "A handler's parameter type does not validate the payload"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -20443,6 +20458,27 @@
           "outcome": "accept",
           "scenarioId": "promise-fulfillment",
           "title": "Validate the fulfilled payload before cleanup"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "import { z } from \"zod\";\nconst MarketSchema = z.object({ index: z.number() });\nfetch(\"/api/market\")\n  .then((response) => response.json())\n  .then((body: unknown) => {\n    console.log(MarketSchema.parse(body).index);\n  });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "parsed-then-handler",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "then-handler",
+          "title": "Parse the payload inside the handler"
         },
         {
           "expectedCount": 1,
