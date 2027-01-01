@@ -64,7 +64,7 @@ export function storedRowFlaw(call: ESTree.CallExpression, source: SourceCode): 
   const answers = [...follow(reads.success, false, skipped, source, list), ...follow(reads.data, undefined, skipped, source, list)];
   if (answers.length === 0 || hasReason(list ?? call, answers, source)) return null;
   if (list !== null) return answers.every((answer) => dropsRow(answer, list)) && !countsRows(list, source) ? { messageId: "droppedRows", data: {} } : null;
-  // `safeParse(row).success` alone asks whether a write hit a row.
+  // `safeParse(row).success` alone checks whether a write matched a row.
   if (row === null || reads.data.length === 0 || !answers.every(({ value }) => !value || isNoRows(value))) return null;
   const missing = row.type !== "AwaitExpression" || hasUndefinedCheck(row, source) ? undefined : null;
   const matchesAbsence = (absentAnswers: readonly Answer[]): boolean =>
