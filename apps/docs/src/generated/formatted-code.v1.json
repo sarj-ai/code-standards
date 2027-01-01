@@ -36215,7 +36215,7 @@
       "optionsSchemaSource": null
     },
     "python:no-state-dependent-nullable": {
-      "sourceSha256": "952c51d42e7f2937984020e8a3f6dde2020ce6c936e9bae639771881b3df43d6",
+      "sourceSha256": "7f4f32ab28e5276161273ebb539d2302e5025852a8b13d9a717207e9aff66c96",
       "examples": [
         {
           "expectedCount": 0,
@@ -36246,6 +36246,36 @@
           "outcome": "reject",
           "scenarioId": "constructed-state-field",
           "title": "Only constructions with the READY state pass a URL"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/contexts.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass ChatContext:\n    session_id: str\n    user_id: str | None\n\n\ndef deposit_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n        raise ValueError(\"A deposit needs a signed-in customer\")\n    return ctx.user_id\n\n\ndef transfer_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n        raise ValueError(\"A transfer needs a signed-in customer\")\n    return ctx.user_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contexts.py",
+          "id": "repeated-presence-guard",
+          "outcome": "reject",
+          "scenarioId": "required-by-every-reader",
+          "title": "Two functions each refuse a context without a user"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/contexts.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass SignedInContext:\n    session_id: str\n    user_id: str\n\n\ndef deposit_owner(ctx: SignedInContext) -> str:\n    return ctx.user_id\n\n\ndef transfer_owner(ctx: SignedInContext) -> str:\n    return ctx.user_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contexts.py",
+          "id": "required-field",
+          "outcome": "accept",
+          "scenarioId": "required-by-every-reader",
+          "title": "A signed-in context always has its user"
         },
         {
           "expectedCount": 0,
