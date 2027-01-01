@@ -246,6 +246,7 @@ import noUncheckedNumericParse from "./rules/no-unchecked-numeric-parse.js";
 import noUncheckedUserMediaRef from "./rules/no-unchecked-user-media-ref.js";
 import noUnformattedCurrency from "./rules/no-unformatted-currency.js";
 import noUnguardedAsyncTransition from "./rules/no-unguarded-async-transition.js";
+import noUnguardedBrowserStorage from "./rules/no-unguarded-browser-storage.js";
 import noUnguardedOriginUrlParse from "./rules/no-unguarded-origin-url-parse.js";
 import noUnhandledClipboardWrite from "./rules/no-unhandled-clipboard-write.js";
 import noUnionInComment from "./rules/no-union-in-comment.js";
@@ -644,6 +645,7 @@ const RULES = {
   "no-unchecked-user-media-ref": noUncheckedUserMediaRef,
   "no-unformatted-currency": noUnformattedCurrency,
   "no-unguarded-async-transition": noUnguardedAsyncTransition,
+  "no-unguarded-browser-storage": noUnguardedBrowserStorage,
   "no-unguarded-origin-url-parse": noUnguardedOriginUrlParse,
   "no-unhandled-clipboard-write": noUnhandledClipboardWrite,
   "no-union-in-comment": noUnionInComment,

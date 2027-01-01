@@ -7127,6 +7127,14 @@
       "outcome": "Promoted from warning to error, without autofix, because the message shown to the user belongs to the feature. The warning is released and the known sites are fixed. A callback or imported helper that handles its own rejection is still reported; starting the Action through a hook that catches settles it."
     },
     {
+      "task": "rule-audit/typescript/no-unguarded-browser-storage",
+      "family": "typescript",
+      "ruleId": "no-unguarded-browser-storage",
+      "state": "pending",
+      "evidence": "Four past fixes that guarded browser storage were replayed. Three of the four places are reported before their fix; the fourth is in an async function, which the rule skips. Two files are silent after the fix, and the other two still have another unguarded read. A second reader went through 83 findings in three repositories, including all 14 in the two product web apps, and called none of them harmless. It also wrote 117 samples; the likely false alarms and misses it found are fixed or listed as limitations.",
+      "outcome": "Introduce at WARNING without a fixer, because the fallback belongs to the feature. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-unguarded-origin-url-parse",
       "family": "typescript",
       "ruleId": "no-unguarded-origin-url-parse",

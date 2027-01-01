@@ -18455,6 +18455,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unguarded-browser-storage": {
+      "sourceSha256": "206a531119e71f66a328d0705c162fa9f5c4a7dc04e58b02040e8ce82001b537",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "theme.tsx",
+              "source": "export function ThemeName() {\n  const [theme] = useState(() => localStorage.getItem(\"theme\") ?? \"light\");\n  return <p>{theme}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "theme.tsx",
+          "id": "blocked-storage-breaks-the-page",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A blocked read breaks the first render"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "theme.tsx",
+              "source": "function readTheme() {\n  try {\n    return localStorage.getItem(\"theme\") ?? \"light\";\n  } catch {\n    return \"light\";\n  }\n}\n\nexport function ThemeName() {\n  const [theme] = useState(readTheme);\n  return <p>{theme}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "theme.tsx",
+          "id": "blocked-storage-keeps-the-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A blocked read falls back to the default"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unguarded-origin-url-parse": {
       "sourceSha256": "35952216c99764b492912a439d270d4759d52ae2fbc5d12c74fc228b64635468",
       "examples": [
