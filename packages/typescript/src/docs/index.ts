@@ -16,6 +16,7 @@ import { DUPLICATE_TEST_BODY_DOCUMENTATION } from "./duplicate-test-body.js";
 import { ENFORCE_FILE_STRUCTURE_DOCUMENTATION } from "./enforce-file-structure.js";
 import { EXCESSIVE_COMMENTARY_DOCUMENTATION } from "./excessive-commentary.js";
 import { FAKES_IN_SHARED_LOCATION_DOCUMENTATION } from "./fakes-in-shared-location.js";
+import { FASTIFY_ERROR_HANDLER_KEEPS_STATUS_DOCUMENTATION } from "./fastify-error-handler-keeps-status.js";
 import { IAC_SOURCE_COUPLED_TEST_DOCUMENTATION } from "./iac-source-coupled-test.js";
 import { INLINE_SINGLE_USE_LOCAL_DOCUMENTATION } from "./inline-single-use-local.js";
 import { INTERFACE_CONTRACT_MEMBERS_PRIVATE_DOCUMENTATION } from "./interface-contract-members-private.js";
@@ -163,6 +164,7 @@ import { NO_REDUNDANT_MOCK_CLEAR_HOOK_DOCUMENTATION } from "./no-redundant-mock-
 import { NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION } from "./no-redundant-optional-array-default.js";
 import { NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION } from "./no-redundant-or-conflicting-tailwind.js";
 import { NO_REDUNDANT_ROUTE_RUNTIME_DOCUMENTATION } from "./no-redundant-route-runtime.js";
+import { NO_REDUNDANT_STUB_ENV_DOCUMENTATION } from "./no-redundant-stub-env.js";
 import { NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION } from "./no-renamed-default-import.js";
 import { NO_RENAMED_ZOD_BRAND_DOCUMENTATION } from "./no-renamed-zod-brand.js";
 import { NO_REPEATED_SEARCH_DOCUMENTATION } from "./no-repeated-search.js";
@@ -185,6 +187,7 @@ import { NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION } from "./no-server-data-in-han
 import { NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION } from "./no-server-env-in-client-component.js";
 import { NO_SERVER_FILE_UPLOADS_DOCUMENTATION } from "./no-server-file-uploads.js";
 import { NO_SERVER_LOCAL_TIME_DOCUMENTATION } from "./no-server-local-time.js";
+import { NO_SERVER_ONLY_MOCK_DOCUMENTATION } from "./no-server-only-mock.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
@@ -334,6 +337,7 @@ import { REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION } from "./require-br
 import { REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-button-accessible-name.js";
 import { REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION } from "./require-camelcase-properties.js";
 import { REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION } from "./require-constrained-schema-integer.js";
+import { REQUIRE_DIALOG_ROLE_DOCUMENTATION } from "./require-dialog-role.js";
 import { REQUIRE_DISCLOSURE_STATE_DOCUMENTATION } from "./require-disclosure-state.js";
 import { REQUIRE_DRAGGABLE_KEYBOARD_ALTERNATIVE_DOCUMENTATION } from "./require-draggable-keyboard-alternative.js";
 import { REQUIRE_EACH_TITLE_PLACEHOLDER_DOCUMENTATION } from "./require-each-title-placeholder.js";
@@ -379,6 +383,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "enforce-file-structure": ENFORCE_FILE_STRUCTURE_DOCUMENTATION,
   "excessive-commentary": EXCESSIVE_COMMENTARY_DOCUMENTATION,
   "fakes-in-shared-location": FAKES_IN_SHARED_LOCATION_DOCUMENTATION,
+  "fastify-error-handler-keeps-status": FASTIFY_ERROR_HANDLER_KEEPS_STATUS_DOCUMENTATION,
   "iac-source-coupled-test": IAC_SOURCE_COUPLED_TEST_DOCUMENTATION,
   "inline-single-use-local": INLINE_SINGLE_USE_LOCAL_DOCUMENTATION,
   "interface-contract-members-private": INTERFACE_CONTRACT_MEMBERS_PRIVATE_DOCUMENTATION,
@@ -526,6 +531,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-redundant-optional-array-default": NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION,
   "no-redundant-or-conflicting-tailwind": NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION,
   "no-redundant-route-runtime": NO_REDUNDANT_ROUTE_RUNTIME_DOCUMENTATION,
+  "no-redundant-stub-env": NO_REDUNDANT_STUB_ENV_DOCUMENTATION,
   "no-renamed-default-import": NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION,
   "no-renamed-zod-brand": NO_RENAMED_ZOD_BRAND_DOCUMENTATION,
   "no-repeated-search": NO_REPEATED_SEARCH_DOCUMENTATION,
@@ -548,6 +554,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-server-env-in-client-component": NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION,
   "no-server-file-uploads": NO_SERVER_FILE_UPLOADS_DOCUMENTATION,
   "no-server-local-time": NO_SERVER_LOCAL_TIME_DOCUMENTATION,
+  "no-server-only-mock": NO_SERVER_ONLY_MOCK_DOCUMENTATION,
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
@@ -697,6 +704,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-button-accessible-name": REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-camelcase-properties": REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION,
   "require-constrained-schema-integer": REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION,
+  "require-dialog-role": REQUIRE_DIALOG_ROLE_DOCUMENTATION,
   "require-disclosure-state": REQUIRE_DISCLOSURE_STATE_DOCUMENTATION,
   "require-draggable-keyboard-alternative": REQUIRE_DRAGGABLE_KEYBOARD_ALTERNATIVE_DOCUMENTATION,
   "require-each-title-placeholder": REQUIRE_EACH_TITLE_PLACEHOLDER_DOCUMENTATION,

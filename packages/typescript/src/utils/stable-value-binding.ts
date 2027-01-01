@@ -144,7 +144,7 @@ function writes(parent: Node, target: Node): boolean {
 }
 
 /** The function declaration or initializer behind a name that is never reassigned. */
-export function localValue(source: SourceCode, identifier: Identifier): Node | null {
+export function localValue(source: SourceCode, identifier: Identifier | ESTree.JSXIdentifier): Node | null {
   const variable = findVariable(source.getScope(identifier), identifier.name);
   if (variable === null || variable.defs.length !== 1 || !stableValueBinding(variable)) return null;
   // A parameter's definition node is its function, so the definition kind decides.

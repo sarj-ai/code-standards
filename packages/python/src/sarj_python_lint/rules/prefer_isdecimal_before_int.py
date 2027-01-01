@@ -1,19 +1,15 @@
 import ast
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, NamedTuple, final, override
+from typing import TYPE_CHECKING, Final, final, override
 
-from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
-    AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Fix,
     Rule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
-    TextEdit,
 )
 from sarj_python_lint.rules._ast_index import comprehension_results, walk
 from sarj_python_lint.rules._ast_names import terminal_name
@@ -40,16 +36,7 @@ _TEXT_OPTIONS: Final = frozenset({"encoding", "errors", "text", "universal_newli
 _CONVERSION_ERRORS: Final = frozenset(
     {"ArithmeticError", "BaseException", "DecimalException", "Exception", "InvalidOperation", "ValueError"}
 )
-_ALWAYS_EVALUATED: Final = (
-    *(ast.Assign, ast.Expr, ast.Return),
-    *(ast.Attribute, ast.BinOp, ast.Call, ast.Dict, ast.Subscript, ast.Tuple, ast.keyword),
-)
-_MAY_LEAVE: Final = (ast.Call, ast.Await, ast.Yield, ast.YieldFrom)
-
-
-class _Guarded(NamedTuple):
-    conversion: ast.AST
-    is_certain: bool
+_ERROR_CONTEXTS: Final = frozenset({"raises", "suppress"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,12 +61,10 @@ class PreferIsdecimalBeforeInt(Rule):
         ),
         remediation="Write `if text.isdecimal():` before `int(text)`, `float(text)` or `Decimal(text)`.",
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.SAFE,
         limitations=(
-            "The check must decide whether the conversion of the same text, or of a slice of it, runs: in an if, while, conditional expression, comprehension, match guard or `and`/`or` chain, or in a guard that leaves the block. Checks stored in a variable, hidden in a helper, asserted, or made for each character with all, `filter(str.isdigit, text)`, and checks on a changed copy such as `text.lstrip('-').isdigit()` are not reported.",
-            "Not reported when isascii or isdecimal also guards the conversion, or when its error is caught in the same function. Text known to be ASCII for another reason, such as a [0-9] pattern or decode('ascii'), is still reported; isdecimal changes nothing there.",
-            "bytes has no isdecimal, and its isdigit accepts only ASCII digits. Values are not reported when an annotation, a bytes literal, encode, read_bytes or a subprocess without text=True shows that they are bytes. If another value is bytes, keep isdigit.",
-            "The fix needs a declared or inferred str and a conversion of the whole text that always runs after the check. Then only text that failed in the conversion is treated differently.",
+            "The check must decide whether the conversion of the same text, or of a slice of it, runs: in an if, while, conditional expression, comprehension, match guard or `and`/`or` chain, or in a guard that leaves the block. Checks stored in a variable, hidden in a helper, asserted, or made for each character with all or `filter(str.isdigit, text)`, and checks on a changed copy such as `text.lstrip('-').isdigit()` are not reported.",
+            "Not reported when isascii or isdecimal also guards the conversion, or when its error is caught in the same function. Text known to be ASCII for another reason, such as a [0-9] pattern, decode('ascii'), or an isascii check that is asserted or stored in a variable, is still reported; isdecimal changes nothing there.",
+            "bytes has no isdecimal, and its isdigit accepts only ASCII digits. Values are not reported when an annotation, a bytes literal, encode, read_bytes or a subprocess without text=True shows that they are bytes. Other bytes, for example from a file opened with 'rb' or after an isinstance test, are reported; keep isdigit for them.",
             "Like int, isdecimal accepts decimal digits of every script, for example Arabic-Indic digits. Add isascii when only 0 to 9 are allowed.",
             "Generated files are not checked.",
         ),
@@ -90,11 +75,6 @@ class PreferIsdecimalBeforeInt(Rule):
                 files={
                     "slots.py": (
                         "def slot_index(name: str) -> int | None:\n    return int(name) if name.isdigit() else None\n"
-                    )
-                },
-                fixed_files={
-                    "slots.py": (
-                        "def slot_index(name: str) -> int | None:\n    return int(name) if name.isdecimal() else None\n"
                     )
                 },
                 focus_path="slots.py",
@@ -127,10 +107,10 @@ class PreferIsdecimalBeforeInt(Rule):
             return []
         conversions = _Conversions(context)
         proven = {
-            guarded.conversion
+            conversion
             for check in checks
             if check.method.attr in _NARROW_CHECKS
-            for guarded in conversions.guarded_by(check)
+            for conversion in conversions.guarded_by(check)
         }
         findings = (_diagnostic(check, conversions, proven) for check in checks if check.method.attr in _WIDE_CHECKS)
         return [
@@ -142,34 +122,25 @@ class PreferIsdecimalBeforeInt(Rule):
 
 def _diagnostic(check: _Check, conversions: _Conversions, proven: Collection[ast.AST]) -> Diagnostic | None:
     guarded = [
-        item
-        for item in conversions.guarded_by(check)
-        if item.conversion not in proven and not conversions.handles_error(item.conversion)
+        conversion
+        for conversion in conversions.guarded_by(check)
+        if conversion not in proven and not conversions.handles_error(conversion)
     ]
     if not guarded or conversions.may_lack_isdecimal(check.receiver):
         return None
     name = check.method.attr
     line = check.method.end_lineno or check.method.lineno
     end = (check.method.end_col_offset or 0) + 1
-    context = conversions.context
-    fix = Fix(
-        "Check for decimal digits with isdecimal",
-        AutofixPolicy.SAFE,
-        python_source_hash(context.source),
-        (TextEdit(line, end - len(name), line, end, "isdecimal"),),
-    )
-    is_safe = any(item.is_certain for item in guarded) and (name == "isnumeric" or conversions.is_text(check.receiver))
     return Diagnostic(
-        path=context.path,
+        path=conversions.context.path,
         line=line,
         col=end - len(name),
         code=PreferIsdecimalBeforeInt.code,
         message=(
-            f'`{name}()` accepts characters such as "²" that `{ast.unparse(guarded[0].conversion)}` rejects with an '
+            f'`{name}()` accepts characters such as "²" that `{ast.unparse(guarded[0])}` rejects with an '
             f"error; use `{ast.unparse(check.receiver)}.isdecimal()`."
         ),
         severity=Severity.WARNING,
-        fixes=(fix,) if is_safe else (),
     )
 
 
@@ -208,10 +179,6 @@ class _Conversions:
         self.context = context
         self._names = RuntimeNames(context)
         self._types = DeclaredTypes(context)
-
-    def is_text(self, node: ast.expr) -> bool:
-        known = self._types.of(node)
-        return known is not None and known.without_none.head == "str"
 
     def may_lack_isdecimal(self, node: ast.expr) -> bool:
         known = self._types.of(node)
@@ -260,56 +227,42 @@ class _Conversions:
             case _:
                 return None
 
-    def guarded_by(self, check: _Check) -> list[_Guarded]:
+    def guarded_by(self, check: _Check) -> list[ast.AST]:
         parts = frozenset(
             ast.unparse(part)
             for part in walk(check.receiver)
             if isinstance(part, ast.Name | ast.Attribute | ast.Subscript)
         )
-        found: list[_Guarded] = []
-        is_reached = True
+        found: list[ast.AST] = []
         for step in self._guarded_steps(check.call):
             evaluated = step.value if isinstance(step, ast.Assign) else step
             if any(_changes(node, parts, check.key) for node in walk(evaluated)):
                 break
-            found.extend(self._converted_in(step, check.key, is_reached=is_reached))
+            found.extend(self._converted_in(step, check.key))
             if any(_changes(node, parts, check.key) for node in walk(step)):
                 break
-            is_reached &= isinstance(step, ast.Assign | ast.Compare) and not any(
-                isinstance(node, _MAY_LEAVE) for node in walk(step)
-            )
         return found
 
-    def _converted_in(self, step: ast.AST, key: str, *, is_reached: bool) -> Iterator[_Guarded]:
+    def _converted_in(self, step: ast.AST, key: str) -> Iterator[ast.AST]:
         for call in walk(step):
             match self._converted_text(call):
-                case ast.expr() as text if _text_key(text) == key:
-                    yield _Guarded(call, is_reached and self._always_runs(call, step))
                 case ast.Subscript(value=text) if _text_key(text) == key:
-                    yield _Guarded(call, is_certain=False)
+                    yield call
+                case ast.expr() as text if _text_key(text) == key:
+                    yield call
                 case _:
                     pass
-
-    def _always_runs(self, conversion: ast.AST, step: ast.AST) -> bool:
-        involved = set(walk(conversion))
-        node = conversion
-        while node is not step:
-            part, node = node, self.context.parents[node]
-            is_compared = isinstance(node, ast.Compare) and part in {node.left, node.comparators[0]}
-            if not is_compared and not isinstance(node, _ALWAYS_EVALUATED):
-                return False
-            involved.add(node)
-        return not any(isinstance(other, _MAY_LEAVE) and other not in involved for other in walk(step))
 
     def handles_error(self, conversion: ast.AST) -> bool:
         node = conversion
         while (parent := self.context.parents.get(node)) is not None:
-            if any(
-                error is None or not _CONVERSION_ERRORS.isdisjoint(_names_in(error)) for error in _caught(parent, node)
-            ):
+            if any(error is None or self._catches_conversion(error) for error in _caught(parent, node)):
                 return True
             node = parent
         return False
+
+    def _catches_conversion(self, error: ast.expr) -> bool:
+        return any(not _CONVERSION_ERRORS.isdisjoint(_names_in(origin)) for origin in self._origins(error))
 
     def _converted_text(self, call: ast.AST) -> ast.expr | None:
         match call:
@@ -366,10 +319,12 @@ class _Conversions:
 
 def _caught(owner: ast.AST, node: ast.AST) -> Iterator[ast.expr | None]:
     match owner:
-        case ast.Try(body=body, handlers=handlers) if node in body:
+        case ast.Try(body=body, handlers=handlers) | ast.TryStar(body=body, handlers=handlers) if node in body:
             yield from (handler.type for handler in handlers)
         case ast.With(items=items):
-            yield from (item.context_expr for item in items if "suppress" in _names_in(item.context_expr))
+            yield from (
+                item.context_expr for item in items if not _ERROR_CONTEXTS.isdisjoint(_names_in(item.context_expr))
+            )
         case _:
             return
 
@@ -380,9 +335,9 @@ def _names_in(node: ast.AST) -> set[str | None]:
 
 def _changes(node: ast.AST, parts: frozenset[str], key: str) -> bool:
     match node:
-        case ast.Attribute(ctx=ast.Store()):
+        case ast.Attribute(ctx=ast.Store() | ast.Del()):
             return ast.unparse(node) in parts
-        case ast.Subscript(value=value, ctx=ast.Store()):
+        case ast.Subscript(value=value, ctx=ast.Store() | ast.Del()):
             return ast.unparse(value) in parts
         case ast.Call(func=ast.Attribute(value=value, attr=name)) if name not in _REPEATABLE_METHODS:
             return ast.unparse(value) in parts - {key}

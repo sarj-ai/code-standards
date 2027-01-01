@@ -5745,6 +5745,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:fastify-error-handler-keeps-status": {
+      "sourceSha256": "cd9af61560053f2e6b97c5d0ca525e1dc6f14004b4d7115c888b56f45356966f",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nimport { OrderError } from \"./errors.js\";\nimport { createOrder } from \"./orders.js\";\nconst app = fastify();\napp.post(\"/orders\", createOrder);\napp.setErrorHandler((error, request, reply) => {\n  if (error instanceof OrderError)\n    return reply.status(error.statusCode).send({ code: error.code });\n  request.log.error({ err: error }, \"order request failed\");\n  return reply.status(500).send({ code: \"internal_error\" });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "fixed-server-error",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Malformed JSON from the caller becomes a 500"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nimport { z } from \"zod\";\nimport { OrderError } from \"./errors.js\";\nimport { createOrder } from \"./orders.js\";\nconst RequestErrorSchema = z.object({\n  code: z.string().startsWith(\"FST_ERR_\"),\n  statusCode: z.literal([400, 413, 415]),\n});\nconst app = fastify();\napp.post(\"/orders\", createOrder);\napp.setErrorHandler((error, request, reply) => {\n  if (error instanceof OrderError)\n    return reply.status(error.statusCode).send({ code: error.code });\n  const invalid = RequestErrorSchema.safeParse(error);\n  if (invalid.success)\n    return reply.status(invalid.data.statusCode).send({ code: \"invalid_request\" });\n  request.log.error({ err: error }, \"order request failed\");\n  return reply.status(500).send({ code: \"internal_error\" });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "request-errors-first",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Answer Fastify's request errors with their own status"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:iac-source-coupled-test": {
       "sourceSha256": "4ba61f46e0875fe63129025adb232ee784681e9b086cebce7f82961737c680d8",
       "examples": [
@@ -9866,7 +9902,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-identical-conditional-branches": {
-      "sourceSha256": "65877b5837271a1ba8af580d4fdef19364d1d30d1ce3f206f5c0d485082a8e14",
+      "sourceSha256": "28200d04ca5ca26787817f5d0c56f9a6827c5b81aafd8f7cabdc4e86693234be",
       "examples": [
         {
           "expectedCount": 0,
@@ -9882,36 +9918,6 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Choose between different values"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "src/documents.ts",
-              "source": "export function missingDocuments(claim: string) {\n  if (claim === \"theft\") return [\"police_report\"];\n  if (claim === \"water\") return [\"photos\"];\n  return [\"photos\"];\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/documents.ts",
-          "id": "guard-with-the-same-return",
-          "outcome": "reject",
-          "scenarioId": "same-return",
-          "title": "Do not guard a return with the same return"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "src/documents.ts",
-              "source": "export function missingDocuments(claim: string) {\n  if (claim === \"theft\") return [\"police_report\"];\n  return [\"photos\"];\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/documents.ts",
-          "id": "one-return",
-          "outcome": "accept",
-          "scenarioId": "same-return",
-          "title": "Return the common value once"
         },
         {
           "expectedCount": 1,
@@ -14032,6 +14038,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-redundant-stub-env": {
+      "sourceSha256": "4425388bd323b16826315152f935d573765d9193ea8d7540c4c7f698ef1c3af1",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "client.test.ts",
+              "source": "import { expect, it, vi } from \"vitest\";\n\nvi.hoisted(() => {\n  vi.stubEnv(\"API_URL\", \"https://eu.example.test\");\n});\n\nimport { userUrl } from \"./client\";\n\nit(\"uses the configured host\", () => {\n  expect(userUrl(\"ada\")).toBe(\"https://eu.example.test/users/ada\");\n});\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true }\n"
+            },
+            {
+              "path": "vitest.config.ts",
+              "source": "import { defineConfig } from \"vitest/config\";\n\nexport default defineConfig({\n  test: {\n    env: { API_URL: \"https://api.example.test\" },\n  },\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "client.test.ts",
+          "id": "accepts-used-value",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The test checks the stubbed value"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "name.test.ts",
+              "source": "import { expect, it, vi } from \"vitest\";\n\nvi.hoisted(() => {\n  vi.stubEnv(\"API_URL\", \"https://names.test\");\n});\n\nimport { displayName } from \"./name\";\n\nit(\"joins the names\", () => {\n  expect(displayName({ first: \"Ada\", last: \"Lovelace\" })).toBe(\"Ada Lovelace\");\n});\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true }\n"
+            },
+            {
+              "path": "vitest.config.ts",
+              "source": "import { defineConfig } from \"vitest/config\";\n\nexport default defineConfig({\n  test: {\n    env: { API_URL: \"https://api.example.test\" },\n  },\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "name.test.ts",
+          "id": "rejects-unused-value",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The config sets the variable and the test never uses the value"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-renamed-default-import": {
       "sourceSha256": "c159b1ee50a1fb5c27947d105c8d7a4c24bb5eef1639faa7f6291ce9fc34dd65",
       "examples": [
@@ -15296,6 +15354,46 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The copy is named with the server's time"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-server-only-mock": {
+      "sourceSha256": "8d6ce0177efaf8e23f2ce38ecb1d2b60a3586a1f796d626a7d55930d8fc40316",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "user.test.ts",
+              "source": "import { expect, it } from \"vitest\";\n\nimport { displayName } from \"./user\";\n\nit(\"joins the names\", () => {\n  expect(displayName({ first: \"Ada\", last: \"Lovelace\" })).toBe(\"Ada Lovelace\");\n});\n"
+            },
+            {
+              "path": "vitest.config.ts",
+              "source": "import { fileURLToPath } from \"node:url\";\nimport { defineConfig } from \"vitest/config\";\n\nexport default defineConfig({\n  resolve: {\n    alias: {\n      \"server-only\": fileURLToPath(\n        new URL(\"empty.js\", import.meta.resolve(\"server-only\")),\n      ),\n    },\n  },\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "user.test.ts",
+          "id": "accepts-no-mock",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The Vitest config maps the package, so the test needs no mock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "user.test.ts",
+              "source": "import { expect, it, vi } from \"vitest\";\n\nimport { displayName } from \"./user\";\n\nvi.mock(\"server-only\", () => ({}));\n\nit(\"joins the names\", () => {\n  expect(displayName({ first: \"Ada\", last: \"Lovelace\" })).toBe(\"Ada Lovelace\");\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "user.test.ts",
+          "id": "rejects-mock-in-test",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The test file repeats the mock"
         }
       ],
       "optionsSchemaSource": null
@@ -23391,6 +23489,42 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"signedDurationFields\": {\n      \"description\": \"Exact duration field names whose wire contracts allow signed integers.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:require-dialog-role": {
+      "sourceSha256": "e88604637eebfc286b2c7c6f4a7e7a2c34f52bcd8d594634f39cc236c18a1aaa",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/remove-person.tsx",
+              "source": "import {\n  AlertDialog,\n  AlertDialogContent,\n  AlertDialogTitle,\n} from \"@/components/ui/alert-dialog\";\n\nexport function RemovePerson({ onClose, onRemove }) {\n  return (\n    <AlertDialog open onOpenChange={onClose}>\n      <AlertDialogContent>\n        <AlertDialogTitle>Remove this person?</AlertDialogTitle>\n        <button onClick={onRemove}>Remove</button>\n      </AlertDialogContent>\n    </AlertDialog>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/remove-person.tsx",
+          "id": "library-dialog",
+          "outcome": "accept",
+          "scenarioId": "confirm",
+          "title": "The shared dialog brings the role, the name and the focus"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/remove-person.tsx",
+              "source": "export function RemovePerson({ onClose, onRemove }) {\n  return (\n    <div\n      className=\"fixed inset-0 grid place-items-center bg-black/50\"\n      onClick={onClose}\n    >\n      <div\n        className=\"rounded-xl bg-white p-5\"\n        onClick={(event) => event.stopPropagation()}\n      >\n        <h2>Remove this person?</h2>\n        <button onClick={onRemove}>Remove</button>\n      </div>\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/remove-person.tsx",
+          "id": "silent-panel",
+          "outcome": "reject",
+          "scenarioId": "confirm",
+          "title": "Nothing says that the panel is a dialog"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:require-disclosure-state": {
       "sourceSha256": "90e2efc439eec46c0c3529203484bebfaa8e6fc0bc4b65f0897191ee52b2413c",
@@ -35540,7 +35674,7 @@
       "optionsSchemaSource": null
     },
     "python:no-psycopg-execution-in-loop": {
-      "sourceSha256": "fb5f2d15fbb1c1340a702a7ef7d24d423b96d513c1778f427759aa17ce913ece",
+      "sourceSha256": "18925b7061ce66a98e4302c08edd37b85e98b662a327b3640cfef272a0762e99",
       "examples": [
         {
           "expectedCount": 0,
@@ -35606,7 +35740,7 @@
       "optionsSchemaSource": null
     },
     "python:no-psycopg-execution-outside-injected-owner": {
-      "sourceSha256": "182f1794d92fecf554f99d4fb88a978a1de0d0e2248d928ccc19b72bdcfbae7b",
+      "sourceSha256": "fda4732826af8196775680281d49e6149065b8720ff4acebf4f9d2b67c1d5aa3",
       "examples": [
         {
           "expectedCount": 1,
@@ -37539,7 +37673,7 @@
       "optionsSchemaSource": null
     },
     "python:no-select-star": {
-      "sourceSha256": "30334275b0db06503e1eaec8378c2b284ab4d3c690ea6a70690664c769ee0f13",
+      "sourceSha256": "ea0acf27bf7621a354b9d4b147bdba5ab53d8a781552b5f59d643026c864bc10",
       "examples": [
         {
           "expectedCount": 0,
@@ -38226,8 +38360,23 @@
       "optionsSchemaSource": null
     },
     "python:no-state-dependent-nullable": {
-      "sourceSha256": "7f4f32ab28e5276161273ebb539d2302e5025852a8b13d9a717207e9aff66c96",
+      "sourceSha256": "27e765d9e237a763cd2fe7ada4270d51dbbba54b7cf03b4187a0e81d8bbf8aa2",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/contexts.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass ChatContext:\n    session_id: str\n    user_id: str | None\n\n    @property\n    def customer_id(self) -> str:\n        if self.user_id is None:\n            raise ValueError(\"This chat needs a signed-in customer\")\n        return self.user_id\n\n\ndef deposit_owner(ctx: ChatContext) -> str:\n    return ctx.customer_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contexts.py",
+          "id": "accessor-read",
+          "outcome": "accept",
+          "scenarioId": "checked-by-the-record",
+          "title": "The function reads the context's property"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -38257,6 +38406,21 @@
           "outcome": "reject",
           "scenarioId": "constructed-state-field",
           "title": "Only constructions with the READY state pass a URL"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/contexts.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass ChatContext:\n    session_id: str\n    user_id: str | None\n\n    @property\n    def customer_id(self) -> str:\n        if self.user_id is None:\n            raise ValueError(\"This chat needs a signed-in customer\")\n        return self.user_id\n\n\ndef deposit_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n        raise ValueError(\"A deposit needs a signed-in customer\")\n    return ctx.user_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contexts.py",
+          "id": "repeated-accessor",
+          "outcome": "reject",
+          "scenarioId": "checked-by-the-record",
+          "title": "A function checks what the context's own property already checks"
         },
         {
           "expectedCount": 2,
@@ -43003,7 +43167,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-isdecimal-before-int": {
-      "sourceSha256": "1d75d16a09eb6bfc92a5a43922e0c38695cc8e2e20e1cd53460f769d07ed3a87",
+      "sourceSha256": "36f14223d266b1cef03e8e063495057e37e846658ed7efe7f20fe227384bf603",
       "examples": [
         {
           "expectedCount": 0,
@@ -43028,12 +43192,7 @@
               "source": "def slot_index(name: str) -> int | None:\n    return int(name) if name.isdigit() else None\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "slots.py",
-              "source": "def slot_index(name: str) -> int | None:\n    return int(name) if name.isdecimal() else None\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "slots.py",
           "id": "digit-check",
           "outcome": "reject",
@@ -46703,7 +46862,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-semantic-temporal-types": {
-      "sourceSha256": "6c93a02c59ca1e0cdd39e5afbd66de491d907411bb3f504c1d38fb79f05fc1b4",
+      "sourceSha256": "3caeab990b555ef09b3afb2602d3dd0b787574cac199b5478a5258e8574e4529",
       "examples": [
         {
           "expectedCount": 1,
@@ -46794,6 +46953,66 @@
           "outcome": "reject",
           "scenarioId": "settings-provider",
           "title": "A native settings model retains an epoch integer"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "from datetime import timedelta\n\n\ndef expired(age: timedelta, ttl: int) -> bool:\n    return age > timedelta(seconds=ttl)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "parameter-becomes-timedelta",
+          "outcome": "reject",
+          "scenarioId": "timedelta-parameter",
+          "title": "A function builds the timedelta its caller could have passed"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "from datetime import timedelta\n\n\ndef expired(age: timedelta, ttl: timedelta) -> bool:\n    return age > ttl\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "parameter-is-timedelta",
+          "outcome": "accept",
+          "scenarioId": "timedelta-parameter",
+          "title": "The caller passes the duration"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/limits.py",
+              "source": "from datetime import timedelta\n\nSHORT = timedelta(seconds=4)\n\n\ndef attempt_timeout() -> float:\n    return SHORT.total_seconds()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/limits.py",
+          "id": "result-hides-its-unit",
+          "outcome": "reject",
+          "scenarioId": "seconds-result",
+          "title": "A function converts a duration and does not say so"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/limits.py",
+              "source": "from datetime import timedelta\n\nSHORT = timedelta(seconds=4)\n\n\ndef attempt_timeout() -> timedelta:\n    return SHORT\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/limits.py",
+          "id": "result-is-timedelta",
+          "outcome": "accept",
+          "scenarioId": "seconds-result",
+          "title": "The function returns the duration"
         },
         {
           "expectedCount": 1,
@@ -48788,7 +49007,7 @@
       "optionsSchemaSource": null
     },
     "python:replay-contract-insert-requires-duplicate-policy": {
-      "sourceSha256": "e44a046e8b192e27c1c1b5cfb70f9f7f97390b18ec8c7b3c5a5f2b122cbe2eb6",
+      "sourceSha256": "b4b0803c982109bf80241d33f9ae29ed4f28dfd2caa43e26af657173823904fc",
       "examples": [
         {
           "expectedCount": 0,
@@ -48824,7 +49043,7 @@
       "optionsSchemaSource": null
     },
     "python:require-bounded-fetchall": {
-      "sourceSha256": "55a3e9e70f09269d6754edf70edd0bbdb0c0df51e1fc6851d7de3712afd8cac3",
+      "sourceSha256": "e5ae28ce35aec284e0525eee95652de00ae7f66caf09b67de67719faae0c40af",
       "examples": [
         {
           "expectedCount": 1,

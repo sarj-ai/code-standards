@@ -5,16 +5,11 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint._autofix import fix_source
 from sarj_python_lint.rules.prefer_isdecimal_before_int import PreferIsdecimalBeforeInt
 
 
 def _reported(source: str, path: Path = Path("numbers_read.py")) -> int:
     return len(PreferIsdecimalBeforeInt().check(path, source))
-
-
-def _fixed(source: str, path: Path = Path("numbers_read.py")) -> str:
-    return fix_source(path, source, rule_ids=[PreferIsdecimalBeforeInt.id])
 
 
 def _body(body: str, *, parameters: str = "raw: str") -> str:
@@ -26,7 +21,7 @@ def test_documented_examples() -> None:
     verify_native_rule(PreferIsdecimalBeforeInt, analyze)
 
 
-_FIXED: Final = {
+_REPORTED: Final = {
     "conditional-expression": "return int(raw) if raw.isdigit() else None",
     "negated-conditional-expression": "return None if not raw.isdigit() else int(raw)",
     "isnumeric": "return int(raw) if raw.isnumeric() else None",
@@ -65,12 +60,11 @@ _FIXED: Final = {
 }
 
 
-@pytest.mark.parametrize("body", _FIXED.values(), ids=_FIXED.keys())
-def test_only_text_that_failed_in_the_conversion_is_treated_differently(body: str) -> None:
+@pytest.mark.parametrize("body", _REPORTED.values(), ids=_REPORTED.keys())
+def test_isdecimal_changes_only_text_that_failed_in_the_conversion(body: str) -> None:
     source = _body(body)
     assert _reported(source) == 1
-    fixed = _fixed(source)
-    assert fixed == source.replace("isdigit", "isdecimal").replace("isnumeric", "isdecimal")
+    fixed = source.replace("isdigit", "isdecimal").replace("isnumeric", "isdecimal")
     assert _reported(fixed) == 0
     changed = 0
     for raw in ("", "0", "7", "42", "000", "934", "12345", "-5", "1.5", "all", "a1", "1 2", " 7 ", "٣", "²", "9²"):
@@ -84,13 +78,13 @@ def test_only_text_that_failed_in_the_conversion_is_treated_differently(body: st
 def _outcome(source: str, raw: str) -> object:
     namespace: dict[str, object] = {"raw": raw}
     try:
-        exec(f"{source}result = read(raw)\n", namespace)  # ruff: ignore[exec] -- runs the fixed test source
+        exec(f"{source}result = read(raw)\n", namespace)  # ruff: ignore[exec] -- runs the test source
     except (ArithmeticError, TypeError, ValueError) as error:
         return type(error).__name__
     return namespace["result"]
 
 
-_LEFT_TO_THE_AUTHOR: Final = {
+_ALSO_REPORTED: Final = {
     "unknown-type": _body("return int(raw) if raw.isdigit() else None", parameters="raw"),
     "nested-function": _body("if raw.isdigit():\n    def later():\n        return int(raw)\n    return later"),
     "conversion-in-lambda": _body("if raw.isdigit():\n    return lambda: int(raw)"),
@@ -123,11 +117,10 @@ _LEFT_TO_THE_AUTHOR: Final = {
 }
 
 
-def test_a_changed_branch_that_needs_a_decision_is_left_to_the_author(subtests: pytest.Subtests) -> None:
-    for case, source in _LEFT_TO_THE_AUTHOR.items():
+def test_a_check_is_reported_when_the_conversion_may_run(subtests: pytest.Subtests) -> None:
+    for case, source in _ALSO_REPORTED.items():
         with subtests.test(case):
             assert _reported(source) == 1
-            assert _fixed(source) == source
 
 
 _BYTES_ORIGINS: Final = {
@@ -214,6 +207,10 @@ _ACCEPTED: Final = {
     "error-handled-inside": "if raw.isdigit():\n    try:\n        return int(raw)\n    except (KeyError, ValueError):\n        return None",
     "broad-error-handled": "try:\n    return int(raw) if raw.isdigit() else None\nexcept Exception:\n    return None",
     "every-error-handled": "try:\n    return int(raw) if raw.isdigit() else None\nexcept:\n    return None",
+    "named-errors-handled": "errors = (KeyError, ValueError)\ntry:\n    return int(raw) if raw.isdigit() else None\nexcept errors:\n    return None",
+    "error-group-handled": "try:\n    size = int(raw) if raw.isdigit() else None\nexcept* ValueError:\n    size = None\nreturn size",
+    "error-expected": "with pytest.raises(ValueError):\n    return int(raw) if raw.isdigit() else None",
+    "deleted-part": "if parts[0].isdigit():\n    del parts[0]\n    return int(parts[0])",
     "error-suppressed": "if raw.isdigit():\n    with suppress(OSError, ValueError):\n        return int(raw)",
     "decimal-error-handled": "try:\n    return Decimal(raw) if raw.isdigit() else None\nexcept InvalidOperation:\n    return None",
     "not-text-method": "return int(raw) if raw.isdigit('x') else None",
@@ -263,7 +260,6 @@ def test_generated_files_are_accepted() -> None:
 def test_a_guard_may_leave_through_sys_exit() -> None:
     source = "import sys\n" + _body("if not raw.isdigit():\n    sys.exit(2)\nreturn int(raw)")
     assert _reported(source) == 1
-    assert "raw.isdecimal()" in _fixed(source)
 
 
 def test_a_class_with_its_own_isdigit_is_accepted() -> None:
@@ -283,4 +279,3 @@ def test_the_report_points_at_the_method() -> None:
     [finding] = PreferIsdecimalBeforeInt().check(Path("numbers_read.py"), source)
     assert (finding.line, finding.col) == (6, 10)
     assert "int(raw)" in finding.message
-    assert "    .isdecimal()\n" in _fixed(source)

@@ -1065,6 +1065,12 @@
     "@sarj/no-spy-outliving-test": {
       "level": "warn"
     },
+    "@sarj/no-server-only-mock": {
+      "level": "warn"
+    },
+    "@sarj/no-redundant-stub-env": {
+      "level": "warn"
+    },
     "@sarj/no-form-get-values-in-render": {
       "level": "error"
     },
@@ -1112,6 +1118,12 @@
       "level": "warn"
     },
     "@sarj/require-fastify-body-limit-unit": {
+      "level": "warn"
+    },
+    "@sarj/fastify-error-handler-keeps-status": {
+      "level": "warn"
+    },
+    "@sarj/require-dialog-role": {
       "level": "warn"
     },
     "@sarj/require-time-unit-in-name": {
