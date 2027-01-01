@@ -34842,7 +34842,7 @@
       "optionsSchemaSource": null
     },
     "python:no-presence-mirror-flag": {
-      "sourceSha256": "632de31f12a7ce223290bf711d91309cf4ca531085eb206a6a231cd671089ec4",
+      "sourceSha256": "9ea59f0c3d124784472d69e52f0a6cecd0f3613cbd7caf5d8f8ecdff1a25361f",
       "examples": [
         {
           "expectedCount": 0,
