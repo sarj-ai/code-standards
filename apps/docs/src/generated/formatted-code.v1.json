@@ -8116,7 +8116,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-error-message-dispatch": {
-      "sourceSha256": "d3ee0a71c124c954d15351ba8531ec23de0c9cefe5ed23c70a7987a339a5401e",
+      "sourceSha256": "f49ad1f736fc7d17c103402c8819f8469e97a4dac541390f0fa16aea2176a592",
       "examples": [
         {
           "expectedCount": 1,
