@@ -8213,7 +8213,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-dropped-load-failure": {
-      "sourceSha256": "ea41e74ce39fc16053b1ea5ed3321d93b2b81b5d9042e28b2aa2c3ddee40122e",
+      "sourceSha256": "5b8e8eea2f89d07b4596b3f5d37d680a21b8344cae692889237b09f235e5f573",
       "examples": [
         {
           "expectedCount": 0,
@@ -8244,6 +8244,52 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not drop a failed answer"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/order-list.tsx",
+              "source": "import { useEffect, useState } from \"react\";\nimport { fetchOrders, type Order } from \"./orders\";\n\nexport function OrderList() {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [loading, setLoading] = useState(true);\n  const [failed, setFailed] = useState(false);\n  useEffect(() => {\n    const load = async () => {\n      const next = await fetchOrders();\n      setFailed(next === null);\n      if (next !== null) setOrders(next);\n      setLoading(false);\n    };\n    void load();\n  }, []);\n  if (loading) return <p>Loading orders…</p>;\n  if (failed) return <p>The orders didn't load</p>;\n  return orders.length === 0 ? (\n    <p>No orders yet</p>\n  ) : (\n    <ul>\n      {orders.map((order) => (\n        <li key={order.id}>{order.title}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            },
+            {
+              "path": "src/orders.ts",
+              "source": "import { request } from \"./request\";\n\nexport interface Order {\n  readonly id: string;\n  readonly title: string;\n}\nexport async function fetchOrders(): Promise<readonly Order[] | null> {\n  const result = await request(\"/api/orders\");\n  return result.ok ? result.data : null;\n}\n"
+            },
+            {
+              "path": "src/request.ts",
+              "source": "import { z } from \"zod\";\n\nconst OrdersSchema = z.array(z.object({ id: z.string(), title: z.string() }));\n\nexport async function request(url: string) {\n  try {\n    const response = await fetch(url);\n    if (!response.ok) return { ok: false } as const;\n    return { data: OrdersSchema.parse(await response.json()), ok: true } as const;\n  } catch {\n    return { ok: false } as const;\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-list.tsx",
+          "id": "helper-gives-null-for-failure",
+          "outcome": "accept",
+          "scenarioId": "request-helper",
+          "title": "Let a request helper tell a failure from no data"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/order-list.tsx",
+              "source": "import { useEffect, useState } from \"react\";\nimport { fetchOrders, type Order } from \"./orders\";\n\nexport function OrderList() {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [loading, setLoading] = useState(true);\n  useEffect(() => {\n    const load = async () => {\n      const next = await fetchOrders();\n      setOrders(next);\n      setLoading(false);\n    };\n    void load();\n  }, []);\n  if (loading) return <p>Loading orders…</p>;\n  return orders.length === 0 ? (\n    <p>No orders yet</p>\n  ) : (\n    <ul>\n      {orders.map((order) => (\n        <li key={order.id}>{order.title}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            },
+            {
+              "path": "src/orders.ts",
+              "source": "import { request } from \"./request\";\n\nexport interface Order {\n  readonly id: string;\n  readonly title: string;\n}\nexport async function fetchOrders(): Promise<readonly Order[]> {\n  const result = await request(\"/api/orders\");\n  return result.ok ? result.data : [];\n}\n"
+            },
+            {
+              "path": "src/request.ts",
+              "source": "import { z } from \"zod\";\n\nconst OrdersSchema = z.array(z.object({ id: z.string(), title: z.string() }));\n\nexport async function request(url: string) {\n  try {\n    const response = await fetch(url);\n    if (!response.ok) return { ok: false } as const;\n    return { data: OrdersSchema.parse(await response.json()), ok: true } as const;\n  } catch {\n    return { ok: false } as const;\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-list.tsx",
+          "id": "helper-hides-failure",
+          "outcome": "reject",
+          "scenarioId": "request-helper",
+          "title": "Do not answer a failure with an empty list"
         }
       ],
       "optionsSchemaSource": null

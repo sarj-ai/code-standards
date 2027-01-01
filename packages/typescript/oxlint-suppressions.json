@@ -424,11 +424,6 @@
       "count": 2
     }
   },
-  "src/rules/no-dropped-load-failure.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 7
-    }
-  },
   "src/rules/no-duplicate-lifecycle-refresh-listeners.ts": {
     "@sarj/no-frontend-comments": {
       "count": 3

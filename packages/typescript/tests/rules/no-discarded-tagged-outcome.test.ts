@@ -269,6 +269,27 @@ const project = {
     export async function timed(body: unknown) { try { const r = await send(body); const size = new Headers(r.headers); return r.ok; } catch { return false; } }
     export async function bodyVerdict(body: unknown) { try { const res = await send(body); const data = await res.json(); return { ok: data.ok === true }; } catch { return { ok: false }; } }
     export async function bySchema(body: unknown) { try { const res = await send(body); const parsed = Schema.safeParse(await res.json()); return { ok: parsed.success }; } catch { return { ok: false }; } }
+    async function bodyOf(response: Response) { try { return await response.json(); } catch (error) { console.warn(error); return {}; } }
+    async function reportedBody(response: Response) { try { return await response.json(); } catch (error) { report(error); return {}; } }
+    async function noticedBody(response: Response, notice: Notice) { try { return await response.json(); } catch { notice.show("failed"); return {}; } }
+    const notifier = { fail: (msg: string) => { toast.error(msg); return {}; } };
+    const reporter = { get: (status: number) => { toast.error(String(status)); return {}; } };
+    const ERRORS = ["bad", "denied"] as const;
+    function errorOf(raw: unknown) { return ERRORS.find((entry) => entry === raw) ?? "http"; }
+    async function notifyingBody(response: Response) { if (!response.ok) return notifier.fail(await response.text()); return await response.json(); }
+    async function reporterGetBody(response: Response) { if (!response.ok) return reporter.get(response.status); return await response.json(); }
+    async function callbackBody(response: Response, onFail: (r: Response) => Promise<void>) { if (!response.ok) { const _ = await onFail(response); return {}; } return await response.json(); }
+    async function hooksBody(response: Response, hooks: { onError: (r: Response) => unknown }) { if (!response.ok) return hooks.onError(response); return await response.json(); }
+    export async function toldByNotice(body: unknown, notice: Notice) { const r = await send(body); const data = await noticedBody(r, notice); return { ok: r.ok && data.ok }; }
+    export async function toldByNotifier(body: unknown) { const r = await send(body); const _data = await notifyingBody(r); return r.ok; }
+    export async function toldByReporterGet(body: unknown) { const r = await send(body); const _data = await reporterGetBody(r); return r.ok; }
+    export async function toldByCb(body: unknown) { const r = await send(body); const _data = await callbackBody(r, showError); return r.ok; }
+    export async function toldByHooks(body: unknown, hooks: { onError: (r: Response) => unknown }) { const r = await send(body); const _data = await hooksBody(r, hooks); return r.ok; }
+    export async function emptyArrayRefusal(body: unknown) { const r = await send(body); return r.ok ? r.json() : []; }
+    export async function byErrorList(body: unknown) { const r = await send(body); const data = await bodyOf(r); return r.ok ? { ok: true } : { error: errorOf(data), ok: false }; }
+    export async function byBody(body: unknown) { const r = await send(body); const data = Schema.parse(await bodyOf(r)); return { ok: r.ok && data.ok }; }
+    export async function toldByBody(body: unknown) { const r = await send(body); const data = await reportedBody(r); return { ok: r.ok && data.ok }; }
+    export async function shared(body: unknown) { const data = await requestJson("/api", postInit(body)); return data?.id ?? null; }
     export async function selfAnd(body: unknown) { let ok; const r = await send(body); ok = ok && r.ok; return ok ? r.ok : false; }
     export async function selfOr(body: unknown) { let last; const r = await send(body); last = last || !r.ok; return last ? false : r.ok; }
     export async function toldByHandler(body: unknown) { const r = await send(body).catch(report); return r.ok; }
@@ -284,7 +305,7 @@ const project = {
 };
 for (const [path, text] of Object.entries(project)) writeFileSync(join(root, path), text);
 
-const names = "api, beacon, bodyVerdict, bySchema, byStatus, disconnect, injected, nothing, optional, otherRefusal, put, remove, rename, reset, rethrowing, save, selfAnd, selfOr, throwing, timed, told, toldByAssign, toldByCount, toldByHandler, toldByNew, toldByReader, toldByState, toldInside, toldShort, twice, untested, warm, work";
+const names = "api, beacon, bodyVerdict, byBody, byErrorList, bySchema, byStatus, disconnect, emptyArrayRefusal, injected, nothing, optional, otherRefusal, put, remove, rename, reset, rethrowing, save, selfAnd, selfOr, shared, throwing, timed, told, toldByAssign, toldByBody, toldByCb, toldByCount, toldByHandler, toldByHooks, toldByNew, toldByNotice, toldByNotifier, toldByReader, toldByReporterGet, toldByState, toldInside, toldShort, twice, untested, warm, work";
 const screen = (body: string, imports = `import { ${names} } from "./client";`) => ({ code: `${imports} export async function run(id, show) { ${body} }`, filename: join(root, "lib", "screen.ts") });
 const refusal = (test: ReturnType<typeof screen>, helper: string, given: string, messageId = "discardedRefusal") => ({ ...test, errors: [{ messageId, data: { helper, refusal: given } }] });
 
@@ -307,7 +328,7 @@ ruleTester().run("no-discarded-tagged-outcome: refusal given back by a request h
     screen("await optional(id, { method: 'GET' }); show();"),
     screen("await optional(id, { keepalive: true, method: 'POST' }); show();"),
     screen("await put(id, 'GET'); show();"),
-    ...["warm", "throwing", "rethrowing", "told", "toldInside", "toldShort", "toldByState", "toldByCount", "toldByAssign", "toldByNew", "toldByReader", "toldByHandler", "twice", "work", "nothing", "otherRefusal", "byStatus", "beacon", "injected"]
+    ...["warm", "throwing", "rethrowing", "told", "toldInside", "toldShort", "toldByState", "toldByCount", "toldByAssign", "toldByBody", "toldByCb", "toldByHooks", "toldByNew", "toldByNotice", "toldByNotifier", "toldByReader", "toldByReporterGet", "toldByHandler", "twice", "work", "nothing", "otherRefusal", "emptyArrayRefusal", "byStatus", "beacon", "injected"]
       .map((helper) => screen(`await ${helper}(id); show();`)),
     screen("const post = async () => { try { const r = await fetch(id, { method: 'POST' }); return r.ok; } catch (error) { setError(error); return false; } }; await post(); show();"),
     screen("let failed = 0; const post = async () => { const r = await fetch(id, { method: 'POST' }); if (!r.ok) failed++; return r.ok; }; await post(); show(failed);"),
@@ -331,6 +352,9 @@ ruleTester().run("no-discarded-tagged-outcome: refusal given back by a request h
     refusal(screen("await timed(id); show();"), "timed", "`false`"),
     refusal(screen("await bodyVerdict(id); show();"), "bodyVerdict", "`{ ok: false }`"),
     refusal(screen("await bySchema(id); show();"), "bySchema", "`{ ok: false }`", "discardedUntestedAnswer"),
+    refusal(screen("await byBody(id); show();"), "byBody", "`{ ok: false }`"),
+    refusal(screen("await byErrorList(id); show();"), "byErrorList", "`{ ok: false }`"),
+    refusal(screen("await shared(id); show();"), "shared", "`null`"),
     refusal(screen("await selfAnd(id); show();"), "selfAnd", "`false`"),
     refusal(screen("await selfOr(id); show();"), "selfOr", "`false`"),
     refusal(screen(`const post = async () => { const r = await fetch(id, { method: "POST" }); const b0 = r.ok; ${Array.from({ length: 40 }, (_, index) => `const b${index + 1} = b${index} && b${index};`).join(" ")} return b40; }; await post(); show();`), "post", "`false`"),

@@ -22,6 +22,19 @@ const SILENT_CLASSES: ReadonlySet<string> = new Set(["AbortController", "Blob", 
 /** A method, or a mode whose reply shows no status. */
 const METHOD_OR_MODE = /^(?:DELETE|GET|HEAD|OPTIONS|PATCH|POST|PUT|no-cors)$/u;
 
+const SCHEMA_READ = /^(?:parse|safeParse)$/u;
+const BODY_READ = /^(?:arrayBuffer|blob|bytes|formData|json|text)$/u;
+const PURE_READ = /^(?:at|endsWith|entries|every|exec|filter|find|findIndex|get|has|includes|indexOf|join|keys|map|match|slice|some|split|startsWith|test|toLowerCase|toUpperCase|trim|values)$/u;
+const EMPTY_COLLECTION = /^(?:Map|Set)$/u;
+const PURE_CONTAINERS = /^(?:Map|RegExp|Set)$/u;
+const FAILURE_KEY = /^(?:ok|reason|success)$|(?:code|err|fail|status)/iu;
+const NOT_FOUND_TEXT = /\b(?:404|not[_ ]?found)\b/iu;
+const NOT_FOUND_NAME = /not_?found/iu;
+/** The refusals that look like no data, the empty-collection ones, and the falsy ones. */
+const NO_DATA = /^(?:`(?:null|\[\]|\{\})`|an object)/u;
+const EMPTY_REFUSAL = /^(?:`(?:\[\]|\{\})`|an object)/u;
+const FALSY = /^`[fnu]/u;
+
 /** What a name stands for: null when that can't be told, undefined when nothing declares it. */
 type Find = (name: Identifier) => Found | null | undefined;
 /** A value with the lookup for the names in it, when that isn't just its module. */
@@ -34,6 +47,27 @@ interface Helper { readonly node: FunctionNode; readonly module: ModuleBindings;
 export function discardedRefusal(statement: ESTree.ExpressionStatement, awaited: ESTree.CallExpression, filename: string, source: SourceCode) {
   const call = unwrapExpression(caughtRequest(awaited, source) ?? awaited);
   if (call.type !== "CallExpression" || call.optional || enclosingFunction(statement) === null || !goesOn(statement) || isBestEffort(statement)) return null;
+  const find = namesIn(filename, source);
+  const client = calledClient(call.callee, find, new Map());
+  return client === null || EMPTY_REFUSAL.test(client.refusal ?? "") || !sendsChange(client, call, find) ? null : {
+    messageId: client.testsStatus ? "discardedRefusal" as const : "discardedUntestedAnswer" as const,
+    data: { helper: source.getText(call.callee), refusal: client.refusal ?? "" },
+  };
+}
+
+/** Reads what a request helper answers for a failure that it tells nobody: null, or a value without data. */
+export function failureReader(filename: string, source: SourceCode) {
+  const find = namesIn(filename, source);
+  const clients = new Map<FunctionNode, Client | null>();
+  return (request: Node): { readonly answer: string; readonly helper: string } | null => {
+    const call = plain(request);
+    const client = call.type === "CallExpression" ? calledClient(call.callee, find, clients) : null;
+    return call.type !== "CallExpression" || client?.refusal == null || client.knowsMissing || !NO_DATA.test(client.refusal) ? null
+      : { answer: client.refusal, helper: source.getText(call.callee) };
+  };
+}
+
+function namesIn(filename: string, source: SourceCode): Find {
   const packageRoot = findPackageRoot(dirname(filename)) ?? dirname(filename);
   const module = moduleBindings({ path: filename, packageRoot, program: source.ast, text: source.text });
   const find: Find = (name) => {
@@ -41,11 +75,7 @@ export function discardedRefusal(statement: ESTree.ExpressionStatement, awaited:
     const node = localValue(source, name);
     return node !== null ? { node, module, find } : (findVariable(source.getScope(name), name.name)?.defs.length ?? 0) > 0 ? null : undefined;
   };
-  const client = calledClient(call.callee, find, new Map());
-  return client === null || !sendsChange(client, call, find) ? null : {
-    messageId: client.testsStatus ? "discardedRefusal" as const : "discardedUntestedAnswer" as const,
-    data: { helper: source.getText(call.callee), refusal: client.refusal ?? "" },
-  };
+  return find;
 }
 
 function goesOn(statement: Node): boolean {
@@ -136,6 +166,12 @@ class Client {
     return !this.#mayTell && this.refusal !== null && this.#hasOtherAnswer && (isTested || !reads(/^status/u));
   }
 
+  /** Whether it may answer that there is nothing, as after a 404. */
+  get knowsMissing(): boolean {
+    if (!NO_DATA.test(this.refusal ?? "")) return false;
+    return hasMissingSignal(this.helper.node) || this.inner?.knowsMissing === true;
+  }
+
   readonly find: Find = (name) => {
     const node = this.#local(name.name);
     return node !== null ? { node, module: this.helper.module, find: this.find } : this.#locals.has(name.name) ? null : this.helper.find(name);
@@ -157,7 +193,7 @@ class Client {
     this.#mayTell ||= this.request !== null;
     this.request = node;
     this.inner = inner;
-    this.#isVerdict = inner?.refusal != null && !/ok|success/u.test(inner.refusal);
+    this.#isVerdict = FALSY.test(inner?.refusal ?? "");
     return false;
   }
 
@@ -200,7 +236,7 @@ class Client {
     if (node.type !== "CallExpression") return false;
     // `response.json()`, `schema.safeParse(body)`, `String(error)`, or `codeOf(body)` when that function is made of values only.
     const callee = plain(node.callee);
-    if (SILENT_ROOTS.has(rootIdentifier(callee)?.name ?? "") || getPropertyName(callee) === "safeParse") return false;
+    if (SILENT_ROOTS.has(rootIdentifier(callee)?.name ?? "") || SCHEMA_READ.test(getPropertyName(callee) ?? "")) return false;
     if (this.#isTainted(callee)) return /^(?:catch|then)$/u.test(getPropertyName(callee) ?? "") && !node.arguments.every(isFunction);
     const reader = callee.type === "Identifier" && node.arguments.some((argument) => this.#isTainted(argument)) ? calledFunction(callee, this.find) : null;
     return reader === null || !onlyReads(reader);
@@ -213,6 +249,8 @@ class Client {
       return;
     }
     const failure = failureValue(node);
+    // `data?.rows ?? []` gives the empty value for the falsy answer of the inner helper.
+    if (stage !== "saved" && node?.type === "LogicalExpression" && node.operator !== "&&" && this.#proof(rootIdentifier(unwrapChain(node.left)) ?? node.left) === 1) this.refusal ??= failureValue(node.right);
     if (stage === "refused") this.refusal ??= failure;
     if (node === null || failure !== null) return;
     this.#hasOtherAnswer = true;
@@ -288,16 +326,43 @@ function isSilentClass({ callee }: ESTree.NewExpression): boolean {
   return callee.type === "Identifier" && SILENT_CLASSES.has(callee.name);
 }
 
-// A function made of values has no effect, and calls nothing but its own names or a constant of its module, such as a schema.
+// A function made of values has no effect, and calls nothing but silent roots, read-only methods on its locals, or a module constant lookup/schema.
 function onlyReads({ node, module, find }: Helper): boolean {
   const names = localValues(node);
-  const isQuiet = (root: Identifier | null): boolean => {
-    if (root === null || SILENT_ROOTS.has(root.name) || names.has(root.name)) return root !== null;
-    const binding = module.byName.get(root.name);
-    return binding?.kind === "constant" && find(root)?.node === binding.node;
+  const isBodyRead = (input: Node): boolean => {
+    const call = unwrapChain(input);
+    const callee = call.type === "CallExpression" ? unwrapChain(call.callee) : null;
+    const root = callee?.type === "MemberExpression" ? rootIdentifier(callee) : null;
+    return callee?.type === "MemberExpression" && root !== null && names.has(root.name) && BODY_READ.test(getPropertyName(callee) ?? "");
   };
-  return node.body !== null && !canThrow(node.body) && !contains(node.body, (child) => /^(?:AssignmentExpression|AwaitExpression|ExpressionStatement|UpdateExpression)$/u.test(child.type) ||
-    (child.type === "NewExpression" && !isSilentClass(child)) || (child.type === "CallExpression" && !isQuiet(rootIdentifier(child.callee))), "all-functions");
+  const isQuietCall = (call: ESTree.CallExpression): boolean => {
+    const callee = unwrapChain(call.callee);
+    const root = rootIdentifier(callee);
+    if (root === null) return false;
+    if (SILENT_ROOTS.has(root.name)) return true;
+    if (callee.type !== "MemberExpression") return false;
+    const method = getPropertyName(callee) ?? "";
+    if (names.has(root.name)) return BODY_READ.test(method) || PURE_READ.test(method);
+    const binding = module.byName.get(root.name);
+    if (binding?.kind !== "constant" || find(root)?.node !== binding.node) return false;
+    return SCHEMA_READ.test(method) || (PURE_READ.test(method) && isPureContainer(binding.node));
+  };
+  return node.body !== null && !canThrow(node.body) && !contains(node.body, (child) => /^(?:AssignmentExpression|UpdateExpression)$/u.test(child.type) ||
+    (child.type === "AwaitExpression" && !isBodyRead(child.argument)) ||
+    (child.type === "ExpressionStatement" && !SILENT_ROOTS.has(rootIdentifier(child.expression)?.name ?? "")) ||
+    (child.type === "NewExpression" && !isSilentClass(child)) || (child.type === "CallExpression" && !isQuietCall(child)), "all-functions");
+}
+
+function isPureContainer(input: Node): boolean {
+  const node = unwrapExpression(input);
+  return node.type === "ArrayExpression" || (node.type === "Literal" && (typeof node.value === "string" || "regex" in node)) ||
+    (node.type === "NewExpression" && node.callee.type === "Identifier" && PURE_CONTAINERS.test(node.callee.name));
+}
+
+function hasMissingSignal(node: Node): boolean {
+  return contains(node, (child) =>
+    (child.type === "Literal" && (child.value === 404 || (typeof child.value === "string" && NOT_FOUND_TEXT.test(child.value)))) ||
+    (child.type === "Identifier" && NOT_FOUND_NAME.test(child.name)), "all-functions");
 }
 
 // A `throw` in a `try` stops at its `catch`.
@@ -306,13 +371,35 @@ function canThrow(node: Node): boolean {
   return node.type === "ThrowStatement" || forEachOwnAstChild(node, (child) => !isFunction(child) && canThrow(child));
 }
 
-// Nothing, `false`, or an object whose `ok` is false. `isFalse` judges the boolean.
-function failureValue(node: Node | null, isFalse = (value: Node) => value.type === "Literal" && value.value === false): string | null {
+// Nothing, `false`, an empty value, or an object whose `ok` is false. `isFalse` judges the boolean.
+function failureValue(input: Node | null, isFalse = (value: Node) => value.type === "Literal" && value.value === false): string | null {
+  const node = input === null ? null : unwrapExpression(input);
   if (node === null || (node.type === "Identifier" && node.name === "undefined")) return "`undefined`";
   if (node.type === "Literal" && node.raw === "null") return "`null`";
   if (isFalse(node)) return "`false`";
+  if (isEmptyValue(node)) return node.type === "ArrayExpression" ? "`[]`" : "properties" in node && node.properties.length > 0 ? "an object without data" : "`{}`";
   const verdict = node.type === "ObjectExpression" ? node.properties.find((entry) => VERDICT.test(getPropertyName(entry) ?? "")) : undefined;
-  return verdict?.type === "Property" && isFalse(verdict.value) ? `\`{ ${getPropertyName(verdict) ?? ""}: false }\`` : null;
+  return verdict?.type === "Property" && isFalse(unwrapExpression(verdict.value)) ? `\`{ ${getPropertyName(verdict) ?? ""}: false }\`` : null;
+}
+
+// `[]`, `{}`, or an object of these with perhaps a zero, such as `{ rows: [], total: 0 }`.
+function isEmptyValue(input: Node): boolean {
+  const node = unwrapExpression(input);
+  if (node.type !== "ObjectExpression") return node.type === "ArrayExpression" && node.elements.length === 0;
+  if (node.properties.length === 0) return true;
+  let hasEmpty = false;
+  for (const entry of node.properties) {
+    if (entry.type !== "Property" || FAILURE_KEY.test(getPropertyName(entry) ?? "")) return false;
+    const value = unwrapExpression(entry.value);
+    if (isEmptyValue(value)) hasEmpty = true;
+    else if (!isZeroOrEmpty(value)) return false;
+  }
+  return hasEmpty;
+}
+
+function isZeroOrEmpty(value: Node): boolean {
+  return (value.type === "Literal" && (value.value === 0 || value.value === null)) ||
+    (value.type === "NewExpression" && value.arguments.length === 0 && value.callee.type === "Identifier" && EMPTY_COLLECTION.test(value.callee.name));
 }
 
 // `keepalive` means that the page is leaving, so nobody is there to hear of a refusal.
