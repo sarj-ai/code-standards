@@ -19608,7 +19608,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-safe-parse-data": {
-      "sourceSha256": "01deda988cd277cf87e191dcae43db990bf96e655243217c12719eca492f1a7f",
+      "sourceSha256": "76c4a0fd13f18d872d55fa7ee05be3982a03591ee7f0db8d562a0051b22856f9",
       "examples": [
         {
           "expectedCount": 1,
@@ -19629,6 +19629,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not check `success` to get `undefined`"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/read-limit.ts",
+              "source": "import { z } from \"zod\";\n\nconst LimitSchema = z.object({ limit: z.number().nullable() });\n\nexport function readLimit(value: unknown) {\n  const parsed = LimitSchema.safeParse(value);\n  return parsed.success ? parsed.data.limit : 0;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-limit.ts",
+          "id": "keeps-nullable-field",
+          "outcome": "accept",
+          "scenarioId": "field",
+          "title": "Keep the check when a parsed field can be null"
         },
         {
           "expectedCount": 0,
@@ -19679,6 +19694,26 @@
           "outcome": "reject",
           "scenarioId": "fallback",
           "title": "Do not return a fallback from a separate branch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/read-count.ts",
+              "source": "import { z } from \"zod\";\n\nconst CountSchema = z.object({ count: z.number() });\n\nexport function readCount(value: unknown) {\n  const parsed = CountSchema.safeParse(value);\n  return parsed.success ? parsed.data.count : 0;\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/read-count.ts",
+              "source": "import { z } from \"zod\";\n\nconst CountSchema = z.object({ count: z.number() });\n\nexport function readCount(value: unknown) {\n  const parsed = CountSchema.safeParse(value);\n  return parsed.data?.count ?? 0;\n}\n"
+            }
+          ],
+          "focusPath": "src/read-count.ts",
+          "id": "returns-required-field",
+          "outcome": "reject",
+          "scenarioId": "field",
+          "title": "Read a required field through optional chaining"
         }
       ],
       "optionsSchemaSource": null
