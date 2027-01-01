@@ -103,6 +103,88 @@ def test_unresolved_pinned_and_local_references_pass(
             assert lines("Dockerfile", source) == []
 
 
+def test_reports_images_that_instructions_copy_from(subtests: pytest.Subtests) -> None:
+    rule = BuildImageDigest()
+    for name, instruction, images in (
+        ("registry", "COPY --from=ghcr.io/acme/tool:1 /a /b", ["ghcr.io/acme/tool:1"]),
+        ("official", "COPY --from=node:24 /a /b", ["node:24"]),
+        ("untagged-official", "COPY --from=rust /a /b", ["rust"]),
+        ("lowercase", "copy --from=node:24 /a /b", ["node:24"]),
+        ("indented", "  COPY --from=node:24 /a /b", ["node:24"]),
+        ("later-flag", "COPY --link --from=node:24 --chown=1:1 /a /b", ["node:24"]),
+        ("continued", "COPY \\\n  --from=node:24 \\\n  /a /b", ["node:24"]),
+        ("quoted", 'COPY --from="node:24" /a /b', ["node:24"]),
+        ("mount", "RUN --mount=type=bind,from=node:24,target=/n true", ["node:24"]),
+        ("mount-first-option", "RUN --mount=from=node:24,target=/n true", ["node:24"]),
+        ("quoted-mount", 'RUN --mount="type=bind,from=node:24" true', ["node:24"]),
+        ("quoted-mount-first-option", "RUN --mount='from=node:24,target=/n' true", ["node:24"]),
+        ("two-mounts", "RUN --mount=from=node:24 --mount=from=ruby:3 true", ["node:24", "ruby:3"]),
+        ("same-image-twice", "RUN --mount=from=node:24,target=/a --mount=from=node:24,target=/b true", ["node:24"]),
+    ):
+        with subtests.test(name):
+            findings = rule.check(Path("Dockerfile"), f"FROM scratch\n{instruction}\n")
+            assert [(finding.line, finding.message.split("'")[1]) for finding in findings] == [(2, i) for i in images]
+
+
+def test_reports_bases_and_copies_in_file_order(lines: Callable[[str, str], list[int]]) -> None:
+    assert lines("Dockerfile", "FROM node:24\nCOPY --from=ruby:3 /a /b\nFROM php:8\n") == [1, 2, 3]
+
+
+def test_copies_from_stages_contexts_and_variables_pass(
+    lines: Callable[[str, str], list[int]], subtests: pytest.Subtests
+) -> None:
+    for name, source in (
+        ("stage", "FROM scratch AS node\nFROM scratch\nCOPY --from=node /a /b\n"),
+        ("stage-in-other-case", "FROM scratch AS Node\nFROM scratch\nCOPY --from=node /a /b\n"),
+        ("later-stage", "FROM scratch\nCOPY --from=node /a /b\nFROM scratch AS node\n"),
+        ("mounted-stage", "FROM scratch AS node\nFROM scratch\nRUN --mount=from=node true\n"),
+        ("number", "FROM scratch\nFROM scratch\nCOPY --from=0 /a /b\n"),
+        ("build-context", "FROM scratch\nCOPY --from=web-assets /a /b\n"),
+        ("digest", f"FROM scratch\nCOPY --from=node:24{_DIGEST} /a /b\n"),
+        ("global-argument", "ARG V=24\nFROM scratch\nCOPY --from=node:$V /a /b\n"),
+        ("stage-argument", "FROM scratch\nARG V=24\nCOPY --from=node:${V} /a /b\n"),
+        ("fallback", "FROM scratch\nCOPY --from=${IMAGE:-node:24} /a /b\n"),
+        ("no-source-image", "FROM scratch\nCOPY --chown=1:1 /a /b\n"),
+        ("copied-path", "FROM scratch\nCOPY /a --from=node:24 /b\n"),
+        ("other-flag", "FROM scratch\nCOPY --exclude=x--from=node:24 /a /b\n"),
+        ("command-option", "FROM scratch\nRUN docker run --mount=type=bind,from=node:24 x\n"),
+        ("command-copy", "FROM scratch\nRUN --network=none tool --from=node:24\n"),
+        ("run-without-mount", "FROM scratch\nRUN --from=node:24 true\n"),
+        ("other-mount-option", "FROM scratch\nRUN --mount=type=cache,xfrom=node:24 true\n"),
+        ("comment", "FROM scratch\n# COPY --from=node:24 /a /b\n"),
+        ("template", "FROM scratch\nCOPY --from=ghcr.io/acme/tool:%%VERSION%% /a /b\n"),
+    ):
+        with subtests.test(name):
+            assert lines("Dockerfile", source) == []
+
+
+def test_heredoc_bodies_are_not_instructions(lines: Callable[[str, str], list[int]], subtests: pytest.Subtests) -> None:
+    for name, source, expected in (
+        ("copy", "FROM scratch\nCOPY <<EOF /a\nFROM node:24\nEOF\nFROM node:24\n", [5]),
+        ("quoted", "FROM scratch\nCOPY <<'EOF' /a\nFROM node:24\nEOF\nFROM node:24\n", [5]),
+        ("tabs", "FROM scratch\nRUN <<-EOF\n\tFROM node:24\n\tEOF\nFROM node:24\n", [5]),
+        ("two", "FROM scratch\nCOPY <<A <<B /x/\nFROM node:1\nA\nFROM node:2\nB\nFROM node:24\n", [7]),
+        ("apostrophe", "FROM scratch\nCOPY <<EOF /a\nit's\nEOF\nFROM node:24\nRUN echo 'x'\n", [5]),
+        ("continued", "FROM scratch\nRUN cat \\\n <<EOF\nFROM node:24\nEOF\nFROM node:24\n", [6]),
+        ("redirected", "FROM scratch\nRUN cat <<EOF \\\n > /a\nFROM node:24\nEOF\nFROM node:24\n", [6]),
+        ("last", "FROM scratch\nCOPY <<EOF /a\nFROM node:24\nEOF\n", []),
+        ("backslash", "FROM scratch\nCOPY <<EOF /a\nx \\\nEOF\nFROM node:24\n", [5]),
+        ("here-string", "FROM scratch\nRUN cat <<<EOF\nFROM node:24\n", [3]),
+        ("shift", "FROM scratch\nRUN echo $((1<<3))\nFROM node:24\n", [3]),
+    ):
+        with subtests.test(name):
+            assert lines("Dockerfile", source) == expected
+
+
+def test_reports_official_images_without_a_digest(
+    lines: Callable[[str, str], list[int]], subtests: pytest.Subtests
+) -> None:
+    for image in ("php:8.3", "ruby", "maven:3.9", "eclipse-temurin:25-jre", "caddy:2", "mysql:8.4"):
+        with subtests.test(image):
+            assert lines("Dockerfile", f"FROM {image}\n") == [1]
+            assert lines("Dockerfile", f"FROM {image}{_DIGEST}\n") == []
+
+
 def test_joins_continued_from_lines(lines: Callable[[str, str], list[int]]) -> None:
     assert lines("app.Dockerfile", "FROM \\\n  python:3.14-slim\n") == [1]
 
