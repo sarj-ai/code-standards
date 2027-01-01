@@ -195,6 +195,10 @@ def test_reports_a_public_result_no_caller_reads(tmp_path: Path, files: dict[str
         ),
         pytest.param({"app/run.py": "import words\n\nwords.refresh('a')\n"}, id="other-module-beside-it"),
         pytest.param(
+            {"app/__init__.py": "", "app/run.py": "import client\n\nclient.refresh('a')\n"},
+            id="installed-module-named-like-one-in-the-package",
+        ),
+        pytest.param(
             {"app/client.py": "", "app/json.py": _REFRESH, "app/run.py": "import json\n\njson.refresh('a')\n"},
             id="module-named-like-the-standard-library",
         ),

@@ -263,6 +263,7 @@ class ModuleCalls:
             caller.path.parent == self._folder
             and module == self._file_module[-1:]
             and stdlib_module_names.isdisjoint(module)
+            and not (self._folder / "__init__.py").is_file()
         )
 
     def _unshadowed_stdlib(self, module: _Module) -> bool:
