@@ -66,12 +66,12 @@ function originOf({ type }: TypeAliasDeclaration, native: NativeTypes): Source |
   return { name: isZod ? `${name.text}.options` : name.text, declaration };
 }
 
-/** The arrays of a module whose type or `satisfies` names the union. Equal texts alone can be a coincidence. */
+/** The constant arrays of a module whose type or `satisfies` names the union. Equal texts alone can be a coincidence. */
 function listsIn(file: SourceFile, { name }: TypeAliasDeclaration, { ast }: NativeTypes): readonly Source[] {
-  return file.statements.flatMap((statement) => ast.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [])
+  return file.statements.flatMap((statement) => ast.isVariableStatement(statement) && (statement.declarationList.flags & ast.NodeFlags.Const) !== 0 ? [...statement.declarationList.declarations] : [])
     .filter((declaration) => {
       const text = file.text.slice(declaration.name.end, declaration.end).replace(TEXT, "");
-      return /=\s*\[/u.test(text) && text.split(/[^\w$]+/u).includes(name.text);
+      return /=\s*\[/u.test(text) && /\breadonly\b|\bas const\b/iu.test(text) && text.split(/[^\w$]+/u).includes(name.text);
     })
     .map((declaration) => ({ name: declaration.name.getText(file), declaration }));
 }

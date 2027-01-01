@@ -215,6 +215,7 @@ TYPED_TESTER.run("prefer-union-from-list with types", rule, typed({
     { name: "a comment above a list of an imported union", code: `${IMPORTED_VIEW}\n// In the order of the menu.\n${LIST}`, errors: replaced("share", "View") },
     { ...imported("a module with a typed list", "View", "./typed-list"), errors: replaced("reuse", "View", "ALL") },
     { ...imported("a module with a list that satisfies the type", "View", "./const-list"), errors: replaced("reuse", "View", "ALL") },
+    { ...imported("a module with lists that change", "View", "./mutable-lists"), errors: replaced("share", "View") },
     { ...imported("a module with the list of another union", "View", "./other-union"), errors: replaced("share", "View") },
     { ...imported("a module with the list of another union in another order", "View", "./other-ranking"), errors: replaced("share", "View") },
     { ...imported("a module with a list of any texts", "View", "./string-list"), errors: replaced("share", "View") },
