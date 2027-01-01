@@ -12,8 +12,8 @@ const PLAYWRIGHT_CONFIG = "/repo/tests/e2e/playwright.config.ts";
 const PLAYWRIGHT_TEST = "/repo/tests/e2e/login.spec.ts";
 
 const valid = (name: string, code: string, filename = TEST_FILE) => ({ name, code, filename });
-const invalid = (name: string, code: string, messageId: "retry" | "timeout", filename = TEST_FILE, count = 1) => ({
-  name, code, filename, errors: Array.from({ length: count }, () => ({ messageId })),
+const invalid = (name: string, code: string, messageId: "retry" | "timeout", filename = TEST_FILE) => ({
+  name, code, filename, errors: [{ messageId }],
 });
 const restoreDefault = (name: string, code: string, output: string) => ({
   name, code, filename: TEST_FILE, output: null,

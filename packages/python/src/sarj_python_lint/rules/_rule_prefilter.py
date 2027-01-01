@@ -308,6 +308,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-redundant-module-alias-exports": RulePrefilter(None, ((False, ("=",)),)),
         "no-redundant-sql-alias": RulePrefilter(None, ((False, ("import",)),)),
         "no-repeated-isinstance-unwrap": RulePrefilter(None, ((False, ("Unset",)), (False, ("isinstance",)))),
+        "no-repeated-route-dependency-annotation": RulePrefilter(
+            "prod", ((False, ("fastapi",)), (False, ("Annotated",)), (False, ("Depends",)))
+        ),
         "no-repeated-test-body": RulePrefilter("test"),
         "no-repeated-unseeded-stdlib-random-in-test": RulePrefilter("test"),
         "no-restated-closed-domain-description": RulePrefilter("prod"),

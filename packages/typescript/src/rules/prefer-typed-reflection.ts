@@ -50,6 +50,28 @@ function isPlainRead(node: Node): boolean {
     (parent.type === "TaggedTemplateExpression" && parent.tag === outer));
 }
 
+const NEEDS_NO_PARENS: ReadonlySet<string> = new Set(["Identifier", "MemberExpression", "ThisExpression"]);
+const PLAIN_START_RE = /^(?!(?:async|class|function)\b)[\w$]/u;
+const EXPRESSION_START_TOKENS: ReadonlySet<string> = new Set([
+  "&&", "(", ",", ":", ";", "=", "=>", "?", "??", "[", "await", "return", "typeof", "{", "||", "...",
+]);
+
+/** Elsewhere, such as after a line without a semicolon, an opening parenthesis would call the expression before it. */
+function followsExpressionStart(token: string | undefined): boolean {
+  return token === undefined || EXPRESSION_START_TOKENS.has(token);
+}
+
+/** `Reflect.get` reads a private or protected property as `any`, a plain read gives the declared type. */
+function hasPublicProperty(native: NativeTypes, type: Type, name: string): boolean {
+  const property = native.checker.getPropertyOfType(type, name);
+  const { PrivateKeyword, ProtectedKeyword } = native.ast.SyntaxKind;
+  return property !== undefined && property.declarations.every((declaration) => {
+    const node = declaration.resolve();
+    const modifiers = node !== undefined && "modifiers" in node ? node.modifiers as readonly { readonly kind: number }[] | undefined : undefined;
+    return node !== undefined && !(modifiers?.some(({ kind }) => kind === PrivateKeyword || kind === ProtectedKeyword) ?? false);
+  });
+}
+
 interface Candidate {
   readonly node: ESTree.CallExpression;
   readonly method: "get" | "apply";
@@ -216,8 +238,11 @@ export default defineRule({
         context.sourceCode.getCommentsInside(node).length > 0 || !isPlainRead(node)) return null;
       const members = type.isUnionType() ? type.getTypes() : [type];
       const objectFlag = native.sync.TypeFlags.Object;
-      if (!members.every((member) => (member.flags & objectFlag) !== 0 && native.checker.getPropertyOfType(member, name) !== undefined)) return null;
-      return `(${context.sourceCode.getText(target)})[${context.sourceCode.getText(key)}]`;
+      if (!members.every((member) => (member.flags & objectFlag) !== 0 && hasPublicProperty(native, member, name))) return null;
+      const text = context.sourceCode.getText(target);
+      const receiver = NEEDS_NO_PARENS.has(target.type) && PLAIN_START_RE.test(text) ? text : `(${text})`;
+      if (receiver.startsWith("(") && !followsExpressionStart(context.sourceCode.getTokenBefore(node)?.value)) return null;
+      return `${receiver}[${context.sourceCode.getText(key)}]`;
     }
 
     return {

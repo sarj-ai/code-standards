@@ -247,6 +247,7 @@
       "no-redundant-sql-alias",
       "no-repeated-call-arguments",
       "no-repeated-isinstance-unwrap",
+      "no-repeated-route-dependency-annotation",
       "no-repeated-structured-string-literal",
       "no-repeated-test-body",
       "no-repeated-unseeded-stdlib-random-in-test",
@@ -887,6 +888,7 @@
       "prefer-readonly-record-fields",
       "prefer-required-constructor-parameters",
       "prefer-required-prerequisite",
+      "prefer-required-private-parameters",
       "prefer-safe-parse-data",
       "prefer-schema-for-api-payload",
       "prefer-semantic-colors",
@@ -988,6 +990,7 @@
       "no-tsconfig-strictness-relaxation",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
+      "pipefail-grep-quiet",
       "pytest-strict-mode",
       "repeated-instruction-text",
       "require-download-checksum",
@@ -1458,7 +1461,8 @@
       "SARJ854",
       "SARJ855",
       "SARJ856",
-      "SARJ858"
+      "SARJ858",
+      "SARJ859"
     ],
     "sql": [
       "SARJ101",
@@ -1638,7 +1642,8 @@
       "SARJ342",
       "SARJ343",
       "SARJ344",
-      "SARJ345"
+      "SARJ345",
+      "SARJ346"
     ]
   },
   "retired": [
@@ -2158,7 +2163,7 @@
       "kind": "code",
       "status": "removed",
       "replacement": null,
-      "note": "Remove this selector or suppression. Replace handwritten fakes that stub contract methods with create_autospec(Contract, instance=True, spec_set=True); SARJ753 no-unimplemented-test-double now reports them."
+      "note": "Remove this selector or suppression. Where a handwritten fake stubs contract methods, pass a small role Protocol instead, or use create_autospec(Contract, instance=True, spec_set=True) and assert the other methods were not called; SARJ753 no-unimplemented-test-double now reports them."
     },
     {
       "id": "SARJ499",
@@ -2795,7 +2800,7 @@
       "kind": "python",
       "status": "removed",
       "replacement": null,
-      "note": "Remove this selector or suppression. Replace handwritten fakes that stub contract methods with create_autospec(Contract, instance=True, spec_set=True); SARJ753 no-unimplemented-test-double now reports them."
+      "note": "Remove this selector or suppression. Where a handwritten fake stubs contract methods, pass a small role Protocol instead, or use create_autospec(Contract, instance=True, spec_set=True) and assert the other methods were not called; SARJ753 no-unimplemented-test-double now reports them."
     },
     {
       "id": "replay-named-store-insert-requires-duplicate-policy",

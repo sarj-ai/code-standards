@@ -44,7 +44,7 @@ _TEMPORAL_TYPES: Final = frozenset(
 )
 _NUMERIC_TYPES: Final = frozenset({"int", "float", "Decimal"})
 _ORDERED_TYPES: Final = _TEMPORAL_TYPES | _NUMERIC_TYPES
-_HTTP_ROUTE_METHODS: Final = frozenset({"get", "post", "put", "patch", "delete", "options", "head", "api_route"})
+HTTP_ROUTE_METHODS: Final = frozenset({"get", "post", "put", "patch", "delete", "options", "head", "api_route"})
 _MODEL_BASES: Final = frozenset({"BaseModel", "BaseSettings"})
 _ORDER_OPS: Final = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 _CONSTRUCTOR_NAMES: Final = frozenset({"__init__", "__new__", "__post_init__"})
@@ -371,7 +371,7 @@ def _is_http_route_handler(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return any(
         isinstance(decorator, ast.Call)
         and isinstance(decorator.func, ast.Attribute)
-        and decorator.func.attr in _HTTP_ROUTE_METHODS
+        and decorator.func.attr in HTTP_ROUTE_METHODS
         for decorator in fn.decorator_list
     )
 

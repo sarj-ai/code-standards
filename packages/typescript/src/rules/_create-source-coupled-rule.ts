@@ -281,7 +281,7 @@ export function createSourceCoupledRule(name: string, summary: string, sourceSuf
         const definition = binding.defs[0]?.node;
         return definition?.type === "VariableDeclarator" ? definition.init : null;
       };
-      const temporaryDirectory = (node: Node, depth = 0, memberForms = false): boolean => {
+      const temporaryDirectory = (node: Node, depth: number, memberForms: boolean): boolean => {
         if (depth > 8) return false;
         const current = unwrap(node);
         if (current.type === "Identifier") {

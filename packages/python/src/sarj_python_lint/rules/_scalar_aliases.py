@@ -23,7 +23,7 @@ _MAX_DEPTH = 16
 _UNION_WRAPPERS = frozenset({"Optional", "Union"})
 _TRANSPARENT_WRAPPERS = frozenset({"ClassVar", "Final", "NotRequired", "ReadOnly", "Required"})
 _FIELD_PROVIDERS = frozenset({"pydantic.Field", "pydantic.fields.Field"})
-_BOUND_KEYWORDS = frozenset({"gt", "ge", "lt", "le"})
+BOUND_KEYWORDS = frozenset({"gt", "ge", "lt", "le"})
 _ANNOTATED_BOUNDS = frozenset(f"annotated_types.{name}" for name in ("Gt", "Ge", "Lt", "Le", "Interval"))
 
 
@@ -239,4 +239,4 @@ def _bound(item: MetadataItem) -> bool:
     provider = item.imports.resolved_qualified_name(item.expression.func)
     if provider in _ANNOTATED_BOUNDS:
         return True
-    return provider in _FIELD_PROVIDERS and any(keyword.arg in _BOUND_KEYWORDS for keyword in item.expression.keywords)
+    return provider in _FIELD_PROVIDERS and any(keyword.arg in BOUND_KEYWORDS for keyword in item.expression.keywords)

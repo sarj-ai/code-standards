@@ -6750,7 +6750,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-conditional-empty-object-spread": {
-      "sourceSha256": "d9e4e920daac9f05837a6214451310ebb17ce2f48618947a3d6080c6a99a30c4",
+      "sourceSha256": "d31db189347150974e7c17b11fdd2e23ae9ba7ea3b6274f968dd26faf967dad1",
       "examples": [
         {
           "expectedCount": 0,
@@ -7429,7 +7429,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-deprecated-zod-v3-api": {
-      "sourceSha256": "2504471dd3afb8f33861c1fddc3ad48235caf034dc6bb0413233bd5fcd85abcd",
+      "sourceSha256": "16043b2e71d683e122db9c95e2b2676b15cffedebd44a3346e460d9b124ac289",
       "examples": [
         {
           "expectedCount": 3,
@@ -13028,7 +13028,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-redundant-cn-wrapper": {
-      "sourceSha256": "1a39f8cfb09fe288e15181f65954f601c582ee081d6ec91f0d11b748ed82c55b",
+      "sourceSha256": "4b700de252e6326fb298a813ede2bd23a325bb7edd28b7414e7c4bc94301dfbe",
       "examples": [
         {
           "expectedCount": 0,
@@ -13432,7 +13432,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-redundant-or-conflicting-tailwind": {
-      "sourceSha256": "828cfbfb738c51184a4601c8252ac8f8248fe7bceb51df8bd6c145f2f74759eb",
+      "sourceSha256": "7c1b56963b285771b431b119868b0cd048320dcf3d2b7430fb6c27c224b77a2e",
       "examples": [
         {
           "expectedCount": 0,
@@ -14405,7 +14405,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-sentinel-return-on-catch": {
-      "sourceSha256": "32aa62f8b3fb01e1062428c5c4b2ee6afa99dcff0e3cc967391e2893d5edc5c4",
+      "sourceSha256": "bb4affcf877aa95390be5532881085a4bfab3f616ff9f965b6aa8d0b9f3cb144",
       "examples": [
         {
           "expectedCount": 0,
@@ -14421,6 +14421,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Distinguish a missing value from a failed read"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/loan.ts",
+              "source": "export async function paidAt(db: D1Database, loan: string): Promise<string | null> {\n  try {\n    const row = await db\n      .prepare(\"SELECT paid_at FROM loans WHERE id = ?\")\n      .bind(loan)\n      .first<{ paid_at: string }>();\n    return row?.paid_at ?? null;\n  } catch {\n    return null;\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loan.ts",
+          "id": "failed-sql-read",
+          "outcome": "reject",
+          "scenarioId": "sql-read",
+          "title": "Do not answer a failed query like a missing row"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/loan.ts",
+              "source": "export async function paidAt(db: D1Database, loan: string): Promise<string | null> {\n  const row = await db\n    .prepare(\"SELECT paid_at FROM loans WHERE id = ?\")\n    .bind(loan)\n    .first<{ paid_at: string }>();\n  return row?.paid_at ?? null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loan.ts",
+          "id": "failed-sql-read-throws",
+          "outcome": "accept",
+          "scenarioId": "sql-read",
+          "title": "Let the failed query reach the caller"
         },
         {
           "expectedCount": 1,
@@ -17750,7 +17780,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"presentationContracts\": {\n      \"description\": \"Exact type alias names whose failure text is already formatted for display.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-collection-projection": {
-      "sourceSha256": "c49f7383d33640d7f9a14a899b80d74ae6496b6f9b37867232c19422ffa85120",
+      "sourceSha256": "f096d7651c0feb85af2c6ddb5362781506482781844559c733f730052b6327cc",
       "examples": [
         {
           "expectedCount": 0,
@@ -19652,7 +19682,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-readonly-array-parameter": {
-      "sourceSha256": "ec3adbd15b3d34834bd5f6db4c3af725bfa0487b049e256ed06fd46a3c76b943",
+      "sourceSha256": "9305c112ed48e2c72ee7187f3d402b7d8b71af326382798a73abd4ad07c92d5b",
       "examples": [
         {
           "expectedCount": 0,
@@ -19734,7 +19764,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": { \"fixStyle\": { \"enum\": [\"property\", \"private-wrapper\"] } },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-readonly-record-constant": {
-      "sourceSha256": "7eb5fa158d5a0f159251c05d526f11d725719f06d82e13b7b35ef1c43be29252",
+      "sourceSha256": "96ccfabc097e256ebdc95a8ee09ea5c98f9ba3112d39b1411b2df802af103ce2",
       "examples": [
         {
           "expectedCount": 1,
@@ -19883,6 +19913,72 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Require the collaborator in the operation signature"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-required-private-parameters": {
+      "sourceSha256": "287f6cc5e3c4dc1564ef82acd880ea313a239d62240b4cc03fb705695ade37ca",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "greeting.ts",
+              "source": "function greet(name: string, mark = \"!\") {\n  return name + mark;\n}\nexport const greetings = [greet(\"Mona\", \".\"), greet(\"Sara\", \"?\")];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "greeting.ts",
+          "id": "default-no-call-uses",
+          "outcome": "reject",
+          "scenarioId": "unused-default",
+          "title": "Drop a default that never applies"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "badge.tsx",
+              "source": "function Badge({ label }: { readonly label?: string }) {\n  return <span>{label}</span>;\n}\nexport const badges = () => [<Badge label=\"New\" />, <Badge label=\"Paid\" />];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "badge.tsx",
+          "id": "optional-prop-every-element-passes",
+          "outcome": "reject",
+          "scenarioId": "optional-prop",
+          "title": "Require a prop that every element passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "greeting.ts",
+              "source": "function greet(name: string, mark: string) {\n  return name + mark;\n}\nexport const greetings = [greet(\"Mona\", \".\"), greet(\"Sara\", \"?\")];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "greeting.ts",
+          "id": "required-input",
+          "outcome": "accept",
+          "scenarioId": "unused-default",
+          "title": "Require the input every call passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "badge.tsx",
+              "source": "function Badge({ label }: { readonly label: string }) {\n  return <span>{label}</span>;\n}\nexport const badges = () => [<Badge label=\"New\" />, <Badge label=\"Paid\" />];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "badge.tsx",
+          "id": "required-prop",
+          "outcome": "accept",
+          "scenarioId": "optional-prop",
+          "title": "Say that the prop is required"
         }
       ],
       "optionsSchemaSource": null
@@ -20959,7 +21055,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-typed-reflection": {
-      "sourceSha256": "ceabdcf622b3f5d6e9f89f5baa95f7eb5b727098e7c5007c2a85052f7cb5d1b3",
+      "sourceSha256": "c9e0f9f16bbb82f2032d41ae590ab57a920d830727c941bd88d592fa24660334",
       "examples": [
         {
           "expectedCount": 0,
@@ -34868,7 +34964,7 @@
       "optionsSchemaSource": null
     },
     "python:no-redeclared-shared-constant": {
-      "sourceSha256": "cc9605504c6eccdc017ef483972bc7b677424ed99f3f03377313302afcd01511",
+      "sourceSha256": "07f7b756bb5a087d28c141bbc2711280721ac03b48ed5533fa8259cfe0c0c42b",
       "examples": [
         {
           "expectedCount": 1,
@@ -34888,6 +34984,25 @@
           "outcome": "reject",
           "scenarioId": "regex",
           "title": "Two modules compile the same pattern under the same name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/catalog.py",
+              "source": "from typing import Final\n\nCATALOG_COLUMNS: Final = (\"sku\", \"title\", \"imprint\", \"edition\", \"binding\", \"shelf\")\n\n\ndef catalog_header() -> str:\n    return \"\\t\".join(CATALOG_COLUMNS)\n"
+            },
+            {
+              "path": "app/reader.py",
+              "source": "from typing import Final\n\n_CATALOG_COLUMNS: Final = (\"sku\", \"title\", \"imprint\", \"edition\", \"binding\", \"shelf\")\n\n\ndef unpack_row(cells: tuple[str, ...]) -> dict[str, str]:\n    return dict(zip(_CATALOG_COLUMNS, cells, strict=True))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reader.py",
+          "id": "copied-table",
+          "outcome": "reject",
+          "scenarioId": "string-table",
+          "title": "The row parser repeats the catalog header's column order"
         },
         {
           "expectedCount": 0,
@@ -34969,6 +35084,25 @@
           "outcome": "accept",
           "scenarioId": "regex",
           "title": "One module owns the pattern and the other calls it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/catalog.py",
+              "source": "from typing import Final\n\nCATALOG_COLUMNS: Final = (\"sku\", \"title\", \"imprint\", \"edition\", \"binding\", \"shelf\")\n\n\ndef catalog_header() -> str:\n    return \"\\t\".join(CATALOG_COLUMNS)\n"
+            },
+            {
+              "path": "app/reader.py",
+              "source": "from app.catalog import CATALOG_COLUMNS\n\n\ndef unpack_row(cells: tuple[str, ...]) -> dict[str, str]:\n    return dict(zip(CATALOG_COLUMNS, cells, strict=True))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reader.py",
+          "id": "shared-table",
+          "outcome": "accept",
+          "scenarioId": "string-table",
+          "title": "The row parser imports the catalog's column order"
         }
       ],
       "optionsSchemaSource": null
@@ -35481,6 +35615,58 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Retry and cancellation evidence repeatedly unwrap SDK fields"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-repeated-route-dependency-annotation": {
+      "sourceSha256": "ad74ce302b06097e9a23e17311da04f869f9b7761d85bc1e0cd73348cb5045c4",
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/params.py",
+              "source": "class ItemKey: ...\n\n\ndef item_key() -> ItemKey: ...\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends\n\nfrom app.params import ItemKey, item_key\n\nrouter = APIRouter()\n\n\n@router.get(\"/first\")\ndef first(key: Annotated[ItemKey, Depends(item_key)]): ...\n\n\n@router.get(\"/second\")\ndef second(key: Annotated[ItemKey, Depends(item_key)]): ...\n\n\n@router.get(\"/third\")\ndef third(key: Annotated[ItemKey, Depends(item_key)]): ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "repeated-annotation",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three routes repeat the same dependency"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/params.py",
+              "source": "class ItemKey: ...\n\n\ndef item_key() -> ItemKey: ...\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends\n\nfrom app.params import ItemKey, item_key\n\nItemKeyParam = Annotated[ItemKey, Depends(item_key)]\nrouter = APIRouter()\n\n\n@router.get(\"/first\")\ndef first(key: ItemKeyParam): ...\n\n\n@router.get(\"/second\")\ndef second(key: ItemKeyParam): ...\n\n\n@router.get(\"/third\")\ndef third(key: ItemKeyParam): ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "shared-annotation",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Routes use one named dependency annotation"
         }
       ],
       "optionsSchemaSource": null
@@ -36531,7 +36717,7 @@
       "optionsSchemaSource": null
     },
     "python:no-state-dependent-nullable": {
-      "sourceSha256": "952c51d42e7f2937984020e8a3f6dde2020ce6c936e9bae639771881b3df43d6",
+      "sourceSha256": "7f4f32ab28e5276161273ebb539d2302e5025852a8b13d9a717207e9aff66c96",
       "examples": [
         {
           "expectedCount": 0,
@@ -36562,6 +36748,36 @@
           "outcome": "reject",
           "scenarioId": "constructed-state-field",
           "title": "Only constructions with the READY state pass a URL"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/contexts.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass ChatContext:\n    session_id: str\n    user_id: str | None\n\n\ndef deposit_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n        raise ValueError(\"A deposit needs a signed-in customer\")\n    return ctx.user_id\n\n\ndef transfer_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n        raise ValueError(\"A transfer needs a signed-in customer\")\n    return ctx.user_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contexts.py",
+          "id": "repeated-presence-guard",
+          "outcome": "reject",
+          "scenarioId": "required-by-every-reader",
+          "title": "Two functions each refuse a context without a user"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/contexts.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass SignedInContext:\n    session_id: str\n    user_id: str\n\n\ndef deposit_owner(ctx: SignedInContext) -> str:\n    return ctx.user_id\n\n\ndef transfer_owner(ctx: SignedInContext) -> str:\n    return ctx.user_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contexts.py",
+          "id": "required-field",
+          "outcome": "accept",
+          "scenarioId": "required-by-every-reader",
+          "title": "A signed-in context always has its user"
         },
         {
           "expectedCount": 0,
@@ -36831,7 +37047,7 @@
       "optionsSchemaSource": null
     },
     "python:no-swallowed-asyncio-cancellation": {
-      "sourceSha256": "d33cc42e20f6971960031ec179c5390ca7786c7d9a1632685fcae8e96c87575a",
+      "sourceSha256": "4bdd0ada3f5a80afef9a454b63dca514efa4ec767cf5a6e9459105b32e51d51a",
       "examples": [
         {
           "expectedCount": 0,
@@ -37374,14 +37590,14 @@
       "optionsSchemaSource": null
     },
     "python:no-unimplemented-test-double": {
-      "sourceSha256": "41469b6ed0a19bf4eda6d6f8f2624d5b6264336b782329d54b7dc7a330d32354",
+      "sourceSha256": "154756f9264d3ec616b8118c483d306cda027944795ad9d84a3f2126a40d54c3",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "tests/test_dispatch.py",
-              "source": "from unittest.mock import create_autospec\n\nfrom app.dispatch import CallStore\n\n\ndef test_dispatch() -> None:\n    store = create_autospec(CallStore, instance=True, spec_set=True)\n    store.get.return_value = \"call\"\n"
+              "source": "from unittest.mock import create_autospec\n\nfrom app.dispatch import CallStore, dispatch\n\n\nasync def test_dispatch() -> None:\n    store = create_autospec(CallStore, instance=True, spec_set=True)\n    store.get.return_value = \"call\"\n\n    assert await dispatch(\"call\", store) == \"call\"\n\n    store.upsert.assert_not_awaited()\n    store.delete.assert_not_awaited()\n"
             }
           ],
           "fixedFiles": [],
@@ -37389,14 +37605,33 @@
           "id": "autospec",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The test configures a spec-checked mock"
+          "title": "A spec-checked mock, with the methods that must not run asserted"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/dispatch.py",
+              "source": "from typing import Protocol\n\n\nclass CallReader(Protocol):\n    async def get(self, name: str) -> str: ...\n\n\nasync def dispatch(name: str, calls: CallReader) -> str:\n    return await calls.get(name)\n"
+            },
+            {
+              "path": "tests/test_dispatch.py",
+              "source": "from app.dispatch import CallReader, dispatch\n\n\nclass FakeCallReader(CallReader):\n    async def get(self, name: str) -> str:\n        return name\n\n\nasync def test_dispatch() -> None:\n    assert await dispatch(\"call\", FakeCallReader()) == \"call\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_dispatch.py",
+          "id": "role-protocol",
+          "outcome": "accept",
+          "scenarioId": "narrow-role",
+          "title": "The code under test takes a narrow role that the fake implements completely"
         },
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "tests/test_dispatch.py",
-              "source": "from app.dispatch import CallStore\n\n\nclass FakeCallStore(CallStore):\n    async def get(self, call_id: str) -> str:\n        return call_id\n\n    async def upsert(self, call: str) -> None:\n        raise NotImplementedError\n\n    async def delete(self, call_id: str) -> None:\n        raise NotImplementedError\n"
+              "source": "from app.dispatch import CallStore, dispatch\n\n\nclass FakeCallStore(CallStore):\n    async def get(self, name: str) -> str:\n        return name\n\n    async def upsert(self, call: str) -> None:\n        raise NotImplementedError\n\n    async def delete(self, name: str) -> None:\n        raise NotImplementedError\n\n\nasync def test_dispatch() -> None:\n    assert await dispatch(\"call\", FakeCallStore()) == \"call\"\n"
             }
           ],
           "fixedFiles": [],
@@ -37405,6 +37640,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A fake stubs two contract methods"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_dispatch.py",
+              "source": "from app.dispatch import CallStore, dispatch\n\n\nclass FakeCallStore(CallStore):\n    async def get(self, name: str) -> str:\n        return name\n\n    async def upsert(self, call: str) -> None:\n        raise NotImplementedError\n\n    async def delete(self, name: str) -> None:\n        raise NotImplementedError\n\n\nasync def test_dispatch() -> None:\n    assert await dispatch(\"call\", FakeCallStore()) == \"call\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_dispatch.py",
+          "id": "stubbed-wide-contract",
+          "outcome": "reject",
+          "scenarioId": "narrow-role",
+          "title": "A fake implements one method of a wide contract and stubs the rest"
         }
       ],
       "optionsSchemaSource": null
@@ -39326,7 +39576,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-collection-comprehension": {
-      "sourceSha256": "6e2dceb7f2918e21cdfd664ea1c2f5132bd8d41f2ebe200cfca2c94096fab7dc",
+      "sourceSha256": "73ea45461d85b910678bae14415841291278423509924368601d8a016c7b43cc",
       "examples": [
         {
           "expectedCount": 0,
@@ -44730,8 +44980,38 @@
       "optionsSchemaSource": null
     },
     "python:prefer-semantic-temporal-types": {
-      "sourceSha256": "53cf26b2472642f088848bcb9be069122835d5908c43370fed72da0b3735945f",
+      "sourceSha256": "6c93a02c59ca1e0cdd39e5afbd66de491d907411bb3f504c1d38fb79f05fc1b4",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "from datetime import timedelta\n\n\nclass KeyCache:\n    def __init__(self, max_age: timedelta) -> None:\n        self._max_age = max_age.total_seconds()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "attribute-drops-the-unit",
+          "outcome": "reject",
+          "scenarioId": "seconds-attribute",
+          "title": "An attribute keeps the name but loses the unit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "from datetime import timedelta\n\n\nclass KeyCache:\n    def __init__(self, max_age: timedelta) -> None:\n        self._max_age = max_age\n\n    def expired(self, age: timedelta) -> bool:\n        return age > self._max_age\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "attribute-keeps-the-duration",
+          "outcome": "accept",
+          "scenarioId": "seconds-attribute",
+          "title": "The attribute stays a timedelta"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -53293,6 +53573,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not preapprove every secret-value read"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:pipefail-grep-quiet": {
+      "sourceSha256": "a3f457c60f44577d8098e739f73d5d5acfed0d8f1de84b6d9e627b2f2748855a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "check-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncommits=$(git rev-list origin/main)\nif ! grep -qx \"$RELEASE_SHA\" <<< \"$commits\"; then\n  echo \"the release is not on main\" >&2\n  exit 1\nfi\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "check-release.sh",
+          "id": "captured-listing",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The listing is complete before grep reads it"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "check-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nif ! git rev-list origin/main | grep -qx \"$RELEASE_SHA\"; then\n  echo \"the release is not on main\" >&2\n  exit 1\nfi\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "check-release.sh",
+          "id": "piped-listing",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A commit that is on the branch is reported as missing"
         }
       ],
       "optionsSchemaSource": null

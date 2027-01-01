@@ -177,6 +177,13 @@ _FORMER_WORDING: Final[Mapping[str, tuple[str, str]]] = {
         "give each selected expression an alias and read `result.named_results()`.",
         "let the driver match columns by name, for example with `class_row(Model)`.",
     ),
+    "sarj-python-lint:no-unimplemented-test-double": (
+        (
+            "let the code under test take a small role Protocol the double implements fully, or use "
+            "create_autospec(Contract, instance=True, spec_set=True) and assert the other methods were not called."
+        ),
+        "use create_autospec(Contract, instance=True, spec_set=True) and configure the methods the test uses.",
+    ),
 }
 _ADDED_TEXT: Final[Mapping[str, str]] = {
     "oxlint:@sarj/no-silent-zod-recovery": " Check deployed values first",
@@ -585,7 +592,9 @@ def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
         name = diagnostic.message.partition("`")[2].partition("`")[0]
         yield diagnostic_fingerprint(diagnostic, anchor=former.replace("{name}", name))
     if (reworded := _FORMER_WORDING.get(rule)) is not None and reworded[0] in diagnostic.message:
-        yield diagnostic_fingerprint(diagnostic, anchor=diagnostic.message.replace(*reworded))
+        worded = replace(diagnostic, message=diagnostic.message.replace(*reworded))
+        yield diagnostic_fingerprint(worded, anchor=worded.message)
+        yield from baseline_alternates(worded)
     if rule == "sarj-python-lint:require-port-for-service" and _REPLACED_PORT_EVIDENCE in diagnostic.message:
         doubles = range(_MAX_FORMER_PORT_DOUBLES + 1)
         for consumers, subclasses, mocks in product(range(1, _MAX_FORMER_PORT_CONSUMERS + 1), doubles, doubles):
