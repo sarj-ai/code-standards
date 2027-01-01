@@ -182,6 +182,58 @@ def test_fixers_that_end_halfway_change_nothing(checkout: Path, ending: str) -> 
     assert (checkout / "staged.py").read_text(encoding="utf-8") == _WRITTEN
 
 
+def test_an_import_that_sorts_differently_beside_an_ignored_module_is_left_alone(checkout: Path) -> None:
+    (checkout / "pyproject.toml").write_text("[tool.ruff.lint]\nselect = ['I']\n", encoding="utf-8")
+    (checkout / ".gitignore").write_text("generated/\n", encoding="utf-8")
+    (checkout / "generated").mkdir()
+    (checkout / "generated/__init__.py").touch()
+    source = "from typer import Typer\n\nfrom generated import VALUE\n\n\nprint(Typer, VALUE)\n"
+    (checkout / "staged.py").write_text(source, encoding="utf-8")
+    _git(checkout, "add", "pyproject.toml", ".gitignore", "staged.py")
+
+    result = _run(checkout)
+
+    assert result.returncode == 0, result.stderr
+    assert "files outside Git change how imports sort" in result.stderr
+    assert _staged(checkout, "staged.py") == source
+
+
+def test_a_terminated_run_removes_its_copy(checkout: Path) -> None:
+    result = _run(checkout, before="import os, signal; os.kill(os.getpid(), signal.SIGTERM)")
+
+    assert result.returncode == 128 + 15
+    assert len(_git(checkout, "worktree", "list").splitlines()) == 1
+
+
+@pytest.mark.parametrize(("age", "left"), [(7200, 1), (0, 2)], ids=["abandoned", "in-use"])
+def test_only_an_old_copy_of_another_run_is_removed(checkout: Path, tmp_path: Path, age: int, left: int) -> None:
+    parent = tmp_path / "sarj-safe-fixes-killed"
+    parent.mkdir()
+    _git(checkout, "worktree", "add", "--quiet", "--detach", str(parent / "copy"))
+    written = parent.stat().st_mtime - age
+    os.utime(parent, (written, written))
+
+    assert _run(checkout).returncode == 0
+    assert len(_git(checkout, "worktree", "list").splitlines()) == left
+    assert parent.exists() == (left == 2)
+
+
+def test_an_edit_just_before_the_write_survives(checkout: Path) -> None:
+    edited = checkout / "staged.py"
+
+    result = _run(
+        checkout,
+        before=(
+            "from sarj_standards.libs.adoption import transaction; write = transaction.atomic_write_bytes; "
+            f"transaction.atomic_write_bytes = lambda *a, **k: (write(*a, **k), Path({str(edited)!r}).write_text('live'))"
+        ),
+    )
+
+    assert result.returncode == 1
+    assert edited.read_text(encoding="utf-8") == "live"
+    assert _staged(checkout, "staged.py") == _WRITTEN
+
+
 def test_a_new_reason_for_a_suppression_brings_no_other_change(checkout: Path) -> None:
     source = "import json\n\nvalue = 1  # type: ignore[assignment] -- {reason}\n"
     (checkout / "staged.py").write_text(source.format(reason="old"), encoding="utf-8")
