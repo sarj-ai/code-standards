@@ -2,7 +2,7 @@
  * @fileoverview fastify-error-handler-keeps-status — keep the status of Fastify's own request errors in a custom error handler.
  *
  * `setErrorHandler` replaces the default handler, which answers a malformed, oversized or unsupported body with the
- * error's own `statusCode`. A handler that knows only the application's error classes turns those replies into 500.
+ * error's own `statusCode`. A handler that knows only the application's error classes reports them as server failures.
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsReference, type TsVariable } from "../types.js";
@@ -157,7 +157,7 @@ function receivesNoBody(receiver: Node, source: SourceCode): boolean {
   }) && readsOnly;
 }
 
-/** The literal 5xx in `reply.status(500)` or `reply.header(...).code(500)`. */
+/** The literal server error status that a chain of reply calls sets. */
 function fixedServerError(identifier: Node, source: SourceCode): Node | null {
   let node = outerExpression(identifier);
   for (;;) {
