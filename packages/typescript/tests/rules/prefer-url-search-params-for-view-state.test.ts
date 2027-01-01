@@ -69,8 +69,19 @@ export const Insights = ({ children, rows }) => <ul>{Children.map(children, () =
       code: `import { useState } from 'react'; import { useForm } from 'react-hook-form';
 export function ScenarioForm() { const [activeTab, setActiveTab] = useState('scenario'); const form = useForm(); return <form onSubmit={form.handleSubmit(save)}><Tabs value={activeTab} onValueChange={setActiveTab} /></form>; }`,
     },
+    {
+      name: "a loaded page of data is not a page number",
+      filename: "src/components/views/records-view.tsx",
+      code: "import { useState } from 'react'; export function RecordsView() { const [page] = useState<RecordsPage | null>(null); const [currentPage] = useState<RecordsPage>(); return <List items={page?.records ?? currentPage?.records} />; }",
+    },
   ],
   invalid: [
+    {
+      name: "a page number, and a tab that starts empty, are flagged",
+      filename: "src/components/views/claims-view.tsx",
+      code: "import { useState } from 'react'; export function ClaimsView() { const [page] = useState(1); const [currentPage] = useState(0); const [tab] = useState<Tab | null>(null); return <List page={page} first={currentPage} tab={tab} />; }",
+      errors: [{ messageId: "preferUrlSearchParams" }, { messageId: "preferUrlSearchParams" }, { messageId: "preferUrlSearchParams" }],
+    },
     {
       name: "tab, currentTab, currentPage, and pageIndex are view state",
       filename: "src/app/admin/organizations/page.tsx",

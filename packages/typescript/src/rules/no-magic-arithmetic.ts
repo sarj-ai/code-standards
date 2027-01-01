@@ -2,6 +2,7 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { splitIdentifier } from "../utils/comments.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
@@ -10,12 +11,56 @@ import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-magic-arithmetic";
 const SUMMARY = "Name nontrivial numeric factors and timing limits.";
-const TRIVIAL: ReadonlySet<number> = new Set([-2, -1, 0, 1, 2]);
+const TRIVIAL: ReadonlySet<unknown> = new Set([-2, -1, 0, 1, 2]);
 const NAMED_CONSTANT = /^_?[A-Z][A-Z0-9_]*$/u;
 const TIMER_NAMES: ReadonlySet<string> = new Set(["setTimeout", "setInterval"]);
 const MILLISECONDS_PER_DAY = 86_400_000;
+const UNIT_FACTORS: ReadonlySet<unknown> = new Set([24, 60, 1000, 3600, 60_000, 86_400, 3_600_000, MILLISECONDS_PER_DAY]);
+const UNIT_WORD = /(?:^|_)(?:secs|seconds|mins|minutes|hrs|hours|days|weeks)(?:_|$)/u;
+const UNIT_SUFFIX = /_(?:S|SEC|MIN|H|HR)$/u;
+/** `SECONDS` and `MINUTES_PER_HOUR` name a unit, not an amount. */
+const UNIT_CONSTANT = /^[A-Z]+$|(?:_|[a-z])(?:PER|IN|Per|In)(?:_|[A-Z])/u;
+/** `days - 30` still holds an amount without a name. */
+const OTHER_NUMBER = /(?<![\w$.])(?![012](?![\w.]))\d/u;
+const NUMERIC_CALL = /^(?:Number|Math\.\w+)$/u;
 
-function timingExpression(expression: Node, factor: number, source: Readonly<SourceCode>): boolean {
+/** The operands of a whole product, without signs. */
+function factors(input: Node): readonly Node[] {
+  const node = unwrapExpression(input);
+  if (node.type === "UnaryExpression" && !multiplication(unwrapExpression(node.argument))) return factors(node.argument);
+  return node.type === "BinaryExpression" && node.operator === "*" ? [...factors(node.left), ...factors(node.right)] : [node];
+}
+
+/** Whether the product names its amount, or has another number to report. */
+function isExplainedUnit(unit: Node, product: readonly Node[], source: Readonly<SourceCode>): boolean {
+  const literals = product.flatMap((factor) => factor.type === "Literal" && !TRIVIAL.has(factor.value) ? [factor] : []);
+  return literals[0] !== unit || literals.some(({ value }) => !UNIT_FACTORS.has(value)) ||
+    product.some((factor) => !OTHER_NUMBER.test(source.getText(factor)) && namesUnit(factor, source));
+}
+
+function namesUnit(input: Node, source: Readonly<SourceCode>): boolean {
+  const node = unwrapExpression(input);
+  const name = node.type === "Identifier" ? node.name : getPropertyName(node);
+  if (name !== null) {
+    return !UNIT_CONSTANT.test(name) && (UNIT_SUFFIX.test(name) || UNIT_WORD.test(splitIdentifier(name).join("_")));
+  }
+  switch (node.type) {
+    case "ChainExpression":
+      return namesUnit(node.expression, source);
+    case "MemberExpression":
+      return namesUnit(node.object, source);
+    case "BinaryExpression":
+    case "LogicalExpression":
+      return namesUnit(node.left, source) || namesUnit(node.right, source);
+    case "CallExpression":
+      return namesUnit(node.callee, source) ||
+        NUMERIC_CALL.test(source.getText(node.callee)) && node.arguments.some((argument) => namesUnit(argument, source));
+    default:
+      return false;
+  }
+}
+
+function timingExpression(expression: Node, product: readonly Node[], source: Readonly<SourceCode>): boolean {
   let value = expression;
   let parent = parentOf(value);
   let conditional = false;
@@ -32,7 +77,8 @@ function timingExpression(expression: Node, factor: number, source: Readonly<Sou
     return timerDelay(parent, source) === value;
   }
   if (conditional || parent?.type !== "BinaryExpression") return false;
-  if (factor === MILLISECONDS_PER_DAY && dayConversion(expression, value, parent, source)) return true;
+  if (product.some((factor) => factor.type === "Literal" && factor.value === MILLISECONDS_PER_DAY) &&
+    dayConversion(expression, value, parent, source)) return true;
   if (value.type !== "BinaryExpression" ||
     !(multiplication(unwrapExpression(value.left)) || multiplication(unwrapExpression(value.right))) ||
     (parent.operator !== "+" && parent.operator !== "-")) return false;
@@ -154,7 +200,11 @@ export default defineRule({
         let expression = outerExpression(node);
         const unary = parentOf(expression);
         if (unary?.type === "UnaryExpression" && (unary.operator === "+" || unary.operator === "-")) expression = outerExpression(unary);
-        if (timingExpression(expression, node.value, context.sourceCode) && runtimeUse(expression)) {
+        let whole = expression;
+        for (let parent = parentOf(whole); parent !== null && multiplication(parent); parent = parentOf(whole)) whole = outerExpression(parent);
+        const product = factors(whole);
+        if (UNIT_FACTORS.has(node.value) && isExplainedUnit(node, product, context.sourceCode)) return;
+        if (timingExpression(expression, product, context.sourceCode) && runtimeUse(expression)) {
           context.report({ node: expression, messageId: "nameNumericFactor" });
         }
       },

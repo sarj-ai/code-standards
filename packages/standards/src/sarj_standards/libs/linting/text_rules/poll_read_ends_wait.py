@@ -114,7 +114,7 @@ class _Script(NamedTuple):
 class PollReadEndsWait(Rule):
     id = "poll-read-ends-wait"
     documentation = RuleMeta(
-        code="SARJ347",
+        code="SARJ348",
         default_level=DefaultLevel.WARNING,
         summary="Keep waiting when one read in a poll loop fails.",
         rationale=(

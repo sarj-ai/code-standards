@@ -23,7 +23,7 @@ type Identifier = ESTree.IdentifierReference | ESTree.BindingIdentifier | ESTree
 
 const CONSTANT_NAME = /^_?[A-Z][A-Z0-9_]*$/;
 const JAVASCRIPT_FILE_RE = /\.[cm]?jsx?$/i;
-const MUTATING_METHODS: ReadonlySet<string> = new Set([
+export const MUTATING_METHODS: ReadonlySet<string> = new Set([
   "add",
   "clear",
   "copyWithin",

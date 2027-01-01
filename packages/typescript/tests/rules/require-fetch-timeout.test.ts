@@ -617,6 +617,44 @@ RULE_TESTER.run("require-fetch-timeout", rule, {
   ],
 });
 
+const fetchImports = [{ module: "@example/http", export: "request" }];
+const configured = [{ fetchImports }];
+const clientImport = 'import { request } from "@example/http";';
+const missingClientSignal = [{ messageId: "missingClientSignal" as const }];
+
+RULE_TESTER.run("require-fetch-timeout configured imports", rule, {
+  valid: [
+    { name: "requires opt-in", code: `${clientImport} request("/items");` },
+    { name: "ignores the same name from another module", code: 'import { request } from "@example/cache"; request("/items");', options: configured },
+    { name: "ignores a different export from the configured module", code: 'import { cached as request } from "@example/http"; request("/items");', options: configured },
+    { name: "ignores a shadowed import", code: `${clientImport} function load(request: Client) { request("/items"); }`, options: configured },
+    { name: "ignores a shadowed namespace", code: 'import * as http from "@example/http"; function load(http: Client) { http.request("/items"); }', options: configured },
+    { name: "distinguishes quoted exports from namespace imports", code: 'import { "*" as facade } from "@example/http"; facade.request("/items");', options: configured },
+    { name: "ignores a default object's property", code: 'import http from "@example/http"; http.request("/items");', options: configured },
+    { name: "ignores a type-only import", code: 'import { type request } from "@example/http"; request("/items");', options: configured },
+    { name: "accepts an owner signal", code: `${clientImport} request("/items", { signal: controller.signal });`, options: configured },
+    { name: "leaves dynamic signals alone", code: `${clientImport} request("/items", { signal: signal ?? null });`, options: configured },
+    { name: "leaves unknown spreads alone", code: `${clientImport} request("/items", { signal: null, ...init });`, options: configured },
+    { name: "leaves spread arguments alone", code: `${clientImport} request("/items", ...options);`, options: configured },
+    { name: "leaves forwarded Request objects alone", code: `${clientImport} request(new Request("/items"), {});`, options: configured },
+    { name: "leaves a lone ambiguous input alone", code: `${clientImport} function load(input: RequestInfo) { request(input); }`, options: configured },
+    { name: "leaves a lone URL from an opaque helper alone", code: `${clientImport} import { build } from "./build"; request(build("42"));`, options: configured },
+    { name: "leaves an opaque init alone", code: `${clientImport} import { build } from "./build"; request(build("42"), options);`, options: configured },
+    { name: "leaves a configured client's response lifetime to the client", code: `${clientImport} ${withHeaderDeadline('const res = await request("/items", { signal: c.signal }); clearTimeout(t); return await res.json();')}`, options: configured },
+    { name: "honors wrapper path exemptions with imports enabled", code: `${clientImport} request("/items");`, filename: "/repo/src/cached-client.ts", options: [{ fetchImports, allowIn: ["**/cached-client.ts"] }] },
+  ],
+  invalid: [
+    { name: "flags omitted init on an aliased named import", code: 'import { request as send } from "@example/http"; send("/items");', options: configured, errors: missingClientSignal },
+    { name: "flags an explicitly configured quoted export", code: 'import { "*" as send } from "@example/http"; send("/items");', options: [{ fetchImports: [{ module: "@example/http", export: "*" }] }], errors: missingClientSignal },
+    { name: "flags an empty namespace call init", code: 'import * as http from "@example/http"; http["request"]("/items", {});', options: configured, errors: missingClientSignal },
+    { name: "flags an explicit empty init on a configured default import", code: 'import send from "@example/other-http"; send("/items", void 0);', options: [{ fetchImports: [...fetchImports, { module: "@example/other-http", export: "default" }] }], errors: missingClientSignal },
+    { name: "flags literal null on a string input", code: `${clientImport} function load(path: string) { request(path, { signal: null }); }`, options: configured, errors: missingClientSignal },
+    { name: "flags an init without a signal when a helper builds the URL", code: `${clientImport} import { itemPath } from "./paths"; request(itemPath("42"), { method: "DELETE" });`, options: configured, errors: missingClientSignal },
+    { name: "flags an immutable init with an empty signal", code: `${clientImport} const init = { signal: undefined }; request("/items", init);`, options: configured, errors: missingClientSignal },
+    { name: "continues to report unbounded native fetch", code: 'fetch("/items");', options: configured, errors: [{ messageId: "missingSignal" }] },
+  ],
+});
+
 it("distinguishes Request signal reset from signal inheritance", () => {
   const controller = new AbortController();
   const initial = new Request("https://example.com", {

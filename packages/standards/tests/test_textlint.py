@@ -1732,6 +1732,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "require-download-retry",
         "workflow-artifact-missing-files",
         "workflow-artifact-retention",
+        "workflow-job-wide-secret",
         "workflow-pull-request-concurrency",
         "workflow-setup-terraform-wrapper",
         "hidden-markdown-heading",

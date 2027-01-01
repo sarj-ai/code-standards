@@ -76,6 +76,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "async-subprocess-cancellation-cleanup": RulePrefilter(
             None, ((False, ("create_subprocess_exec", "create_subprocess_shell")),)
         ),
+        "async-undo-skips-cancellation": RulePrefilter("prod", ((False, ("await",)), (False, ("Exception",)))),
         "cancel-owned-task-without-join": RulePrefilter(None, ((False, ("cancel",)),)),
         "complex-postgres-query-requires-architecture-review": RulePrefilter(
             "prod",
@@ -290,6 +291,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-psycopg-execution-outside-injected-owner": RulePrefilter(
             None, ((False, ("psycopg",)), (False, ("execute", "executemany", "stream", "copy")))
         ),
+        "no-pydantic-populate-by-name": RulePrefilter(None, ((False, ("populate_by_name",)),)),
         "no-pydantic-validation-opt-out": RulePrefilter("prod"),
         "no-pydantic-validator-decorator": RulePrefilter(None, ((False, ("pydantic",)),)),
         "no-raise-in-result-function": RulePrefilter("prod", ((False, ("raise",)),)),

@@ -102,6 +102,33 @@ function annotationText(pattern: Node, sourceCode: Readonly<SourceCode>): string
   return sourceCode.getText(declaration ?? type);
 }
 
+const COMPARISON_RE = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
+const SIMPLE_TYPES: ReadonlySet<string> = new Set(["CallExpression", "ChainExpression", "Identifier", "MemberExpression"]);
+
+/** The test, or its opposite, as a boolean on the left of `&&`. */
+function conditionText(test: Node, negated: boolean, sourceCode: Readonly<SourceCode>): string {
+  const value = unwrapExpression(test);
+  const text = sourceCode.getText(value);
+  if (value.type === "UnaryExpression" && value.operator === "!") return conditionText(value.argument, !negated, sourceCode);
+  if (negated && value.type === "BinaryExpression" && /^[!=]==?$/u.test(value.operator)) {
+    const operator = sourceCode.getTokenAfter(value.left, (token) => token.value === value.operator);
+    if (operator !== null) {
+      const at = operator.range[0] - value.range[0];
+      return `${text.slice(0, at)}${value.operator.startsWith("!") ? "=" : "!"}${text.slice(at + 1)}`;
+    }
+  }
+  if (!negated && isBoolean(value)) return value.type === "LogicalExpression" && value.operator !== "&&" ? `(${text})` : text;
+  // An assertion stays, because the value may not have another type that `&&` accepts.
+  return `${negated ? "!" : "!!"}${SIMPLE_TYPES.has(test.type) ? text : `(${sourceCode.getText(test)})`}`;
+}
+
+function isBoolean(input: Node): boolean {
+  const value = unwrapExpression(input);
+  return value.type === "BinaryExpression" && COMPARISON_RE.test(value.operator) ||
+    value.type === "UnaryExpression" && value.operator === "!" ||
+    value.type === "LogicalExpression" && isBoolean(value.left) && isBoolean(value.right);
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -135,7 +162,7 @@ export default defineRule({
           messageId: "avoid",
           ...(canFix && {
             fix: (fixer) => fixer.replaceText(conditional,
-              `${emptyConsequent ? "!" : "!!"}(${sourceCode.getText(conditional.test)}) && (${sourceCode.getText(populated)})`),
+              `${conditionText(conditional.test, emptyConsequent, sourceCode)} && ${sourceCode.getText(populated)}`),
           }),
         });
       },
