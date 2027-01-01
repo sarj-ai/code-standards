@@ -16298,7 +16298,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unchecked-user-media-ref": {
-      "sourceSha256": "3e8e18dc646d6263949b1b385233308b3409be6e61f293615c6a0752f047662e",
+      "sourceSha256": "616e2e858ae42c87dc7b8305f3ef9a519c17a9d78d09f645e314dc1c6a45d6ec",
       "examples": [
         {
           "expectedCount": 0,
@@ -16316,6 +16316,21 @@
           "title": "Compare an attempt token before storing the stream"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "use-call.ts",
+              "source": "import { createLocalAudioTrack, type LocalAudioTrack, Room } from \"livekit-client\";\nimport { useEffect, useRef } from \"react\";\n\nexport function useCall(\n  requestCall: () => Promise<{ ok: boolean; token: string; url: string }>,\n) {\n  const roomRef = useRef<Room | null>(null);\n  const micRef = useRef<LocalAudioTrack | null>(null);\n  const attempt = useRef(0);\n  useEffect(\n    () => () => {\n      attempt.current += 1;\n      micRef.current?.stop();\n      void roomRef.current?.disconnect();\n    },\n    [],\n  );\n  return async function start() {\n    attempt.current += 1;\n    const mine = attempt.current;\n    const call = await requestCall();\n    if (!call.ok || attempt.current !== mine) return;\n    const room = new Room();\n    roomRef.current = room;\n    await room.connect(call.url, call.token);\n    const track = await createLocalAudioTrack();\n    if (attempt.current !== mine) {\n      track.stop();\n      return;\n    }\n    micRef.current = track;\n    await room.localParticipant.publishTrack(track);\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-call.ts",
+          "id": "accepts-token-before-room",
+          "outcome": "accept",
+          "scenarioId": "livekit-call",
+          "title": "Compare the token before creating the room, and again before storing the track"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -16329,6 +16344,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Store a late stream after unmount cleanup has run"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "use-call.ts",
+              "source": "import { createLocalAudioTrack, type LocalAudioTrack, Room } from \"livekit-client\";\nimport { useEffect, useRef } from \"react\";\n\nexport function useCall(\n  requestCall: () => Promise<{ ok: boolean; token: string; url: string }>,\n) {\n  const roomRef = useRef<Room | null>(null);\n  const micRef = useRef<LocalAudioTrack | null>(null);\n  useEffect(\n    () => () => {\n      micRef.current?.stop();\n      void roomRef.current?.disconnect();\n    },\n    [],\n  );\n  return async function start() {\n    const call = await requestCall();\n    if (!call.ok) return;\n    const room = new Room();\n    roomRef.current = room;\n    await room.connect(call.url, call.token);\n    const track = await createLocalAudioTrack();\n    micRef.current = track;\n    await room.localParticipant.publishTrack(track);\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-call.ts",
+          "id": "rejects-unchecked-room-and-track",
+          "outcome": "reject",
+          "scenarioId": "livekit-call",
+          "title": "Test only the awaited reply, then store the room and the microphone track"
         }
       ],
       "optionsSchemaSource": null
