@@ -10,10 +10,12 @@
 
 import type { Fixer } from "@oxlint/plugins";
 
-import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node, type TsVariable } from "../types.js";
+import { isConstAssertion } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { readonlyCollectionFix } from "../utils/readonly-collection-fix.js";
 import { findVariable } from "../utils/static-string.js";
 import { isUnusedPrivateBinding } from "../utils/unused-private-binding.js";
 
@@ -39,12 +41,14 @@ export const MUTATING_METHODS: ReadonlySet<string> = new Set([
   "unshift",
 ]);
 
-function isAsConst(node: Node, sourceCode: SourceCode): boolean {
-  if (node.type === "TSSatisfiesExpression" || node.type === "TSNonNullExpression") {
-    return isAsConst(node.expression, sourceCode);
-  }
-  if (node.type !== "TSAsExpression") return false;
-  return sourceCode.getText(node.typeAnnotation).trim() === "const";
+/** Whether the initializer is an `as const` literal that stays readonly: TypeScript keeps an array mutable where `satisfies` names a mutable one. */
+function isReadonlyLiteral(node: Node, isMutableArrayType: (type: Node) => boolean): boolean {
+  if (node.type === "TSNonNullExpression") return isReadonlyLiteral(node.expression, isMutableArrayType);
+  if (node.type !== "TSSatisfiesExpression") return isConstAssertion(node);
+  let value: Node = node.expression;
+  while (value.type === "TSNonNullExpression") value = value.expression;
+  return isReadonlyLiteral(value, isMutableArrayType) &&
+    !(isConstAssertion(value) && isMutableArrayType(node.typeAnnotation));
 }
 
 /** Strip type-only wrappers without treating a mutable assertion as readonly. */
@@ -52,7 +56,8 @@ function unwrapExpression(node: Node): Node {
   if (
     node.type === "TSAsExpression" ||
     node.type === "TSSatisfiesExpression" ||
-    node.type === "TSNonNullExpression"
+    node.type === "TSNonNullExpression" ||
+    (node.type === "TSTypeAssertion" && isConstAssertion(node))
   ) {
     return unwrapExpression(node.expression);
   }
@@ -295,6 +300,18 @@ export default defineRule({
       return declaration?.type === "TSTypeAliasDeclaration" || declaration?.type === "TSTypeParameter"
         ? declaration : undefined;
     };
+    const isMutableArrayType = (type: Node): boolean => {
+      const seen = new Set<Node>();
+      for (let current = type; !seen.has(current);) {
+        seen.add(current);
+        if (current.type === "TSArrayType" || current.type === "TSTupleType") return true;
+        if (current.type !== "TSTypeReference" || current.typeName.type !== "Identifier") return false;
+        const declaration = resolveLocalType(current.typeName);
+        if (declaration?.type !== "TSTypeAliasDeclaration") return current.typeName.name === "Array" && isUnshadowedType(current.typeName);
+        current = declaration.typeAnnotation;
+      }
+      return false;
+    };
     const exportedNames = new Set<string>();
     const mutatesThroughAlias = (root: TsVariable): boolean => {
       const pending = [root];
@@ -365,17 +382,19 @@ export default defineRule({
         if (candidate === null) return;
         const { id, init } = candidate;
         const exported = candidate.directlyExported || exportedNames.has(id.name);
-        if (!CONSTANT_NAME.test(id.name) && !exported || isAsConst(init, sourceCode) || isObjectFreeze(init, isUnshadowedGlobal)) return;
+        if (!CONSTANT_NAME.test(id.name) && !exported || (id.typeAnnotation == null && isReadonlyLiteral(init, isMutableArrayType)) || isObjectFreeze(init, isUnshadowedGlobal)) return;
         const kind = mutableCollectionKind(node, init);
         if (kind === null) return;
         const variable = sourceCode.getDeclaredVariables(node)[0];
         if (!exported && variable !== undefined && mutatesThroughAlias(variable as TsVariable)) return;
-        const fixable = kind === "literal" && isUnannotatedLiteral(id, init) && isUnusedPrivateBinding(sourceCode, node, id, context.filename);
+        const fix = exported ? null : kind === "literal" && isUnannotatedLiteral(id, init) && isUnusedPrivateBinding(sourceCode, node, id, context.filename)
+          ? (fixer: Fixer) => fixer.insertTextAfter(init, " as const")
+          : readonlyCollectionFix(context, node);
         context.report({
           node: id,
           messageId: kind === "literal" ? "preferAsConst" : "preferReadonlyCollection",
           data: { name: id.name, kind },
-          ...(fixable && { fix: (fixer: Fixer) => fixer.insertTextAfter(init, " as const") }),
+          ...(fix !== null && { fix }),
         });
       },
     };
