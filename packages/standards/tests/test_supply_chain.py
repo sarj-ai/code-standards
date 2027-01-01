@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -207,6 +208,54 @@ def test_release_tag_jobs_use_the_published_projects_uv_pin(job: str) -> None:
     assert uv_step["with"] == {"version-file": "packages/standards/uv.toml"}
     assert steps.index(checkout) < steps.index(uv_step)
     assert all(steps.index(uv_step) < index for index, step in enumerate(steps) if "run" in step)
+
+
+def _steps_before_full_checkouts(filename: str) -> dict[str, dict[object, object]]:
+    document: object = yaml.safe_load((REPO_ROOT / ".github/workflows" / filename).read_text())  # pyright: ignore[reportAny] -- narrow workflow YAML at its parser boundary.
+    assert is_object_mapping(document)
+    jobs = document["jobs"]
+    assert is_object_mapping(jobs)
+    return {
+        str(name): previous
+        for name, job in jobs.items()
+        if is_object_mapping(job) and "steps" in job and "event_name != 'pull_request'" not in str(job.get("if", ""))
+        for previous, step in itertools.pairwise(_ci_steps(str(name), filename))
+        if str(step.get("uses", "")).startswith("actions/checkout@")
+        and is_object_mapping(options := step.get("with"))
+        and str(options.get("fetch-depth", 1)).endswith(("0", "|| 0 }}"))
+        and "filter" not in options
+    }
+
+
+_HISTORY_NOT_RESTORED = {
+    "gitleaks": "scans only what it downloads itself",
+    "portability-smoke": "all its steps share one condition",
+    "bootstrap-portability": "runs on macOS and Windows, and the cache is written on Linux",
+}
+
+
+@pytest.mark.parametrize("filename", ["ci.yml", "repo-ci.yml"])
+def test_pull_request_jobs_restore_git_history_before_a_full_checkout(filename: str) -> None:
+    steps = _steps_before_full_checkouts(filename)
+    assert steps
+    assert {
+        job for job, step in steps.items() if not str(step.get("uses", "")).startswith("actions/cache/restore@")
+    } == steps.keys() & _HISTORY_NOT_RESTORED.keys()
+
+
+def test_every_git_history_restore_reads_the_saved_cache_on_pull_requests_only() -> None:
+    saved = _ci_steps("save", "git-history-cache.yml")[-1]["with"]
+    assert is_object_mapping(saved)
+    expected = {**saved, "restore-keys": str(saved["key"]).removesuffix("${{ github.sha }}")}
+    restores = [
+        step
+        for filename in ("ci.yml", "repo-ci.yml")
+        for job, step in _steps_before_full_checkouts(filename).items()
+        if job not in _HISTORY_NOT_RESTORED
+    ]
+    assert [step["with"] for step in restores] == [expected] * len(restores)
+    assert all(str(step["if"]).startswith("github.event_name == 'pull_request'") for step in restores)
+    assert all(step["continue-on-error"] is True for step in restores)
 
 
 def test_read_only_workflows_do_not_persist_checkout_credentials() -> None:
