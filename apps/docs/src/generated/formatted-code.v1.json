@@ -7411,7 +7411,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-copied-generated-enum": {
-      "sourceSha256": "6fe04a8597a50a1d70de8d0e1aa92cd29937a34d03ac9c398e8659bcbae7371e",
+      "sourceSha256": "e4578bad6f3611b5990bc3bb456dea0b21c184eaa642a717db2086ed37070175",
       "examples": [
         {
           "expectedCount": 1,

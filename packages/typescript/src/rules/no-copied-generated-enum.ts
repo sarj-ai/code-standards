@@ -264,14 +264,14 @@ export default defineRule({
         const members = unionMembers(node);
         if (members === null || members.length < 2 || selectsKeys(node)) return;
         const parent = parentOf(node);
-        candidates.push({ node: parent?.type === "TSTypeAliasDeclaration" ? parent : node, members });
+        if (parent?.type === "TSTypeAliasDeclaration") candidates.push({ node: parent, members });
+        else if (!members.every((member) => HTTP_METHODS.has(member))) candidates.push({ node, members });
       },
       "Program:exit"() {
         if (candidates.length === 0) return;
         const enums = packageGeneratedEnums(context.filename);
         if (enums.size === 0) return;
         for (const { node, members } of candidates) {
-          if (members.every((member) => HTTP_METHODS.has(member.toUpperCase()))) continue;
           const name = enums.get(memberKey(members));
           if (name !== undefined) context.report({ node, messageId: "copiedEnum", data: { generated: name } });
         }

@@ -26,6 +26,7 @@ ruleTester({ cwd: root }).run("no-copied-generated-enum", rule, {
   invalid: [
     { filename: at, code: "export interface Row {\n  language: 'ar' | 'en' | 'ur';\n  spoken?: 'ur' | 'en' | 'ar' | null;\n}\n", errors: [{ messageId: "copiedEnum", line: 2 }, { messageId: "copiedEnum", line: 3 }] },
     { filename: at, code: "export function greet(language: 'ar' | 'en' | 'ur' | undefined, others: ReadonlyArray<'ar' | 'en' | 'ur'>) {}\n", errors: [{ messageId: "copiedEnum" }, { messageId: "copiedEnum" }] },
+    { filename: at, code: "type RouteMethod = 'GET' | 'POST';\n", errors: [{ messageId: "copiedEnum" }] },
     { filename: at, code: "type Picked = Pick<Record<'ar' | 'en' | 'ur', string>, 'ar'>;\n", errors: [{ messageId: "copiedEnum" }] },
     { filename: at, code: "export type Language =\n  | 'ar'\n  | 'en'\n  | 'ur'\n  | null;\n", errors: [{ messageId: "copiedEnum", line: 1 }] },
     { filename: at, code: "import { z } from 'zod';\nexport const LanguageSchema = z.enum(['ur', 'en', 'ar']);\n", errors: [{ messageId: "copiedEnum" }] },

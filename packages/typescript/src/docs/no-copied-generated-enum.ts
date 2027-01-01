@@ -12,7 +12,7 @@ export const NO_COPIED_GENERATED_ENUM_DOCUMENTATION = {
   limitations: [
     "Reads `*.gen.ts` files under the package's `src` and under the `src` of installed dependencies listed in its `package.json`, and collects PascalCase string-literal unions (`export type X = 'a' | 'b';` or a `X: \"a\" | \"b\";` schema entry).",
     "Reports a `z.enum([...])`, an untyped `[...] as const` array, a string-literal union (a type alias, or written inline in a property, parameter or type argument; `null` and `undefined` are ignored), or an object typed `Record<string, V>` whose member or key set equals one of them. Subsets, supersets and sets tied by `satisfies` or a type annotation are not reported.",
-    "Does not report a union that selects keys or members of another type (`Pick<Row, 'ar' | 'en'>`, `Omit`, `Extract`, `Exclude`, `Row['ar' | 'en']`), or a set of HTTP methods.",
+    "Does not report a union that selects keys or members of another type (`Pick<Row, 'ar' | 'en'>`, `Omit`, `Extract`, `Exclude`, `Row['ar' | 'en']`), or an inline union of HTTP methods (`'GET' | 'POST'`).",
   ],
   examples: [
     { id: "imported-enum", title: "Import the generated enum", outcome: "no-match", files: [{ path: "package.json", source: "{ \"name\": \"web\" }\n" }, { path: "src/api/schema.gen.ts", source: "export type MeasurementComponent = 'llm' | 'stt' | 'tts';\n" }, { path: "src/labels.ts", source: "import type { MeasurementComponent } from './api/schema.gen';\nexport const COMPONENTS = { llm: 'Model', stt: 'Speech to text', tts: 'Speech' } satisfies Record<MeasurementComponent, string>;\n" }], focusPath: "src/labels.ts", expectedCount: 0, public: true },
