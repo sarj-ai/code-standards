@@ -1,8 +1,8 @@
 /**
  * @fileoverview no-explicit-type-predicate — narrow owned unions without handwritten type promises.
  *
- * The findings need no types. The fix does: it is offered only when tsrs shows that the annotation
- * names exactly the members that the check keeps.
+ * Reporting needs no types. Fixing does: tsrs has to show that the annotation names exactly the
+ * members that the check keeps.
  */
 
 import type { Type } from "tsrs/sync";
