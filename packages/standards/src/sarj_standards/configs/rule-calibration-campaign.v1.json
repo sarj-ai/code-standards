@@ -5897,6 +5897,14 @@
       "outcome": "Retain existing severity. Resolve native Math before diagnosing Math.random, and stop enclosing-name inference at unrelated declarations, branch tests and function boundaries. Names remain a documented sensitivity heuristic, not interprocedural proof. No automatic replacement."
     },
     {
+      "task": "rule-audit/typescript/no-insert-or-ignore",
+      "family": "typescript",
+      "ruleId": "no-insert-or-ignore",
+      "state": "pending",
+      "evidence": "Calibration 2027-01-01 on the TypeScript and JavaScript of seven codebases: 217 findings in four of them, with no false match in the 33 that a reviewer sampled. About 115 write to a table with a NOT NULL or CHECK constraint outside its key and 42 to a table with NOT NULL key columns only. In the other 60 or so both forms do the same. At least 12 read the number of changes or the returned row to tell new rows from duplicates. SQLite was run to confirm that INSERT OR IGNORE skips rows that break NOT NULL and CHECK without an error and that ON CONFLICT DO NOTHING fails for them. No row lost this way was found in stored data, which was not read.",
+      "outcome": "Introduce at WARNING without autofix, because a broken row then fails the statement and the batch around it."
+    },
+    {
       "task": "rule-audit/typescript/no-invalid-typed-mutation",
       "family": "typescript",
       "ruleId": "no-invalid-typed-mutation",

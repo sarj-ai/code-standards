@@ -10383,6 +10383,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-insert-or-ignore": {
+      "sourceSha256": "2e6e01c4f2d0a842fe47f5eaddd9f88e34a3686c4797d794399c260564ee0e6c",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/events.ts",
+              "source": "export async function saveEvent(db: D1Database, id: string, kind: string) {\n  const saved = await db\n    .prepare(\"INSERT OR IGNORE INTO events (id, kind) VALUES (?, ?)\")\n    .bind(id, kind)\n    .run();\n  return saved.meta.changes === 0 ? \"duplicate\" : \"saved\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/events.ts",
+          "id": "insert-or-ignore",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A missing `kind` is counted as a duplicate"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/events.ts",
+              "source": "export async function saveEvent(db: D1Database, id: string, kind: string) {\n  const saved = await db\n    .prepare(\"INSERT INTO events (id, kind) VALUES (?, ?) ON CONFLICT (id) DO NOTHING\")\n    .bind(id, kind)\n    .run();\n  return saved.meta.changes === 0 ? \"duplicate\" : \"saved\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/events.ts",
+          "id": "on-conflict-do-nothing",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only a stored `id` is a duplicate"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-invalid-typed-mutation": {
       "sourceSha256": "6e071b22f93f4405835e5934f313414ad6c8ccbea0f18ad386b146dec45759ba",
       "examples": [
