@@ -38262,8 +38262,23 @@
       "optionsSchemaSource": null
     },
     "python:no-state-dependent-nullable": {
-      "sourceSha256": "7f4f32ab28e5276161273ebb539d2302e5025852a8b13d9a717207e9aff66c96",
+      "sourceSha256": "27e765d9e237a763cd2fe7ada4270d51dbbba54b7cf03b4187a0e81d8bbf8aa2",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/contexts.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass ChatContext:\n    session_id: str\n    user_id: str | None\n\n    @property\n    def customer_id(self) -> str:\n        if self.user_id is None:\n            raise ValueError(\"This chat needs a signed-in customer\")\n        return self.user_id\n\n\ndef deposit_owner(ctx: ChatContext) -> str:\n    return ctx.customer_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contexts.py",
+          "id": "accessor-read",
+          "outcome": "accept",
+          "scenarioId": "checked-by-the-record",
+          "title": "The function reads the context's property"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -38293,6 +38308,21 @@
           "outcome": "reject",
           "scenarioId": "constructed-state-field",
           "title": "Only constructions with the READY state pass a URL"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/contexts.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass ChatContext:\n    session_id: str\n    user_id: str | None\n\n    @property\n    def customer_id(self) -> str:\n        if self.user_id is None:\n            raise ValueError(\"This chat needs a signed-in customer\")\n        return self.user_id\n\n\ndef deposit_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n        raise ValueError(\"A deposit needs a signed-in customer\")\n    return ctx.user_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contexts.py",
+          "id": "repeated-accessor",
+          "outcome": "reject",
+          "scenarioId": "checked-by-the-record",
+          "title": "A function checks what the context's own property already checks"
         },
         {
           "expectedCount": 2,
