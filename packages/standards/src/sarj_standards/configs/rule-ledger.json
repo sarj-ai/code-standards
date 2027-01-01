@@ -827,6 +827,7 @@
       "no-shared-mutable-zod-default",
       "no-silent-promise-catch",
       "no-silent-zod-recovery",
+      "no-single-value-search-params",
       "no-sleep-in-test-body",
       "no-space-between-utilities",
       "no-split-sql-writes",

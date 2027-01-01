@@ -15914,6 +15914,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-single-value-search-params": {
+      "sourceSha256": "64d478388c5d7c685097f74c741288c0a20a8aa973746aeaf75282e2845f897d",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders/page.tsx",
+              "source": "interface OrdersPageProps {\n  readonly searchParams: Promise<{ q?: string }>;\n}\n\nexport default async function OrdersPage({ searchParams }: OrdersPageProps) {\n  const { q } = await searchParams;\n  return <h1>Orders for {q?.trim()}</h1>;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders/page.tsx",
+          "id": "one-string",
+          "outcome": "reject",
+          "scenarioId": "search-page",
+          "title": "A repeated parameter breaks the page"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders/page.tsx",
+              "source": "interface OrdersPageProps {\n  readonly searchParams: Promise<{ q?: string | string[] }>;\n}\n\nexport default async function OrdersPage({ searchParams }: OrdersPageProps) {\n  const { q } = await searchParams;\n  const query = Array.isArray(q) ? q[0] : q;\n  return <h1>Orders for {query?.trim()}</h1>;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders/page.tsx",
+          "id": "string-or-list",
+          "outcome": "accept",
+          "scenarioId": "search-page",
+          "title": "The page chooses one value"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-sleep-in-test-body": {
       "sourceSha256": "960213714fdcd73b8b53e0982197373b8a442b12a1018bce455614bf9da58576",
       "examples": [

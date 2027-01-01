@@ -199,6 +199,7 @@ import noServerOnlyMock from "./rules/no-server-only-mock.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
+import noSingleValueSearchParams from "./rules/no-single-value-search-params.js";
 import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
 import noSpaceBetweenUtilities from "./rules/no-space-between-utilities.js";
 import noSplitSqlWrites from "./rules/no-split-sql-writes.js";
@@ -574,6 +575,7 @@ const RULES = {
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,
+  "no-single-value-search-params": noSingleValueSearchParams,
   "no-sleep-in-test-body": noSleepInTestBody,
   "no-space-between-utilities": noSpaceBetweenUtilities,
   "no-split-sql-writes": noSplitSqlWrites,

@@ -6666,6 +6666,14 @@
       "outcome": "Promoted no-silent-zod-recovery from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-single-value-search-params",
+      "family": "typescript",
+      "ruleId": "no-single-value-search-params",
+      "state": "pending",
+      "evidence": "41 findings: 29 in a product application and 12 in a repository of demo applications. All 41 type declarations were read, and the count matches an independent text search. At least seven of the pages hand the value to `trim()` or to a schema that throws for a list.",
+      "outcome": "Introduce at WARNING without an autofix, because each page must decide which of several values counts."
+    },
+    {
       "task": "rule-audit/typescript/no-sleep-in-test-body",
       "family": "typescript",
       "ruleId": "no-sleep-in-test-body",
