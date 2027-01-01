@@ -40784,7 +40784,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-discriminated-model-union": {
-      "sourceSha256": "b749f4f2a93a66766972f476490ebcbb774d981083f5f37cd53f82648dea595e",
+      "sourceSha256": "33898206682c54fa76f3c2a734e4f7cfa0b3d30d5142343808228c6974d3507b",
       "examples": [
         {
           "expectedCount": 1,
