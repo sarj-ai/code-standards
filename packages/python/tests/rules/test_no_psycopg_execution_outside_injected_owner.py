@@ -1321,16 +1321,39 @@ def test_free_function_may_not_hand_its_pool_to_a_query_helper(subtests: pytest.
     for call, expected in (
         ('fetch_all(pool, Row, t"SELECT id FROM item")', 1),
         ('fetch_all(pool, row=Row, query=t"SELECT id FROM item")', 1),
-        ("fetch_all(pool, Row, query)", 1),
+        ("fetch_all(pool, Row, query)", 0),
         ('fetch_all(Row, t"SELECT id FROM item")', 0),
         ("fetch_all(pool, Row, statement)", 0),
+        ("fetch_all(pool, Row, local)", 1),
         ('Store(pool, t"SELECT id FROM item")', 0),
+    ):
+        source = "\n".join(
+            (
+                "from string.templatelib import Template",
+                "from psycopg_pool import AsyncConnectionPool",
+                "async def read(pool: AsyncConnectionPool, query: Template, statement):",
+                "    local = t'SELECT id FROM item'",
+                f"    return await {call}",
+            )
+        )
+        with subtests.test(call=call):
+            assert len(_check(source)) == expected
+
+
+def test_a_helper_that_runs_its_callers_template_leaves_ownership_to_the_call(subtests: pytest.Subtests) -> None:
+    for parameters, statement, expected in (
+        ("pool: AsyncConnectionPool, query: Template", "query", 0),
+        ("pool: AsyncConnectionPool, query: str", "query", 1),
+        ("pool: AsyncConnectionPool, query: Template", 't"SELECT id FROM item"', 1),
+        ("query: Template", "query", 1),
     ):
         source = (
             "from string.templatelib import Template\n"
             "from psycopg_pool import AsyncConnectionPool\n"
-            "async def read(pool: AsyncConnectionPool, query: Template, statement):\n"
-            f"    return await {call}\n"
+            "shared = AsyncConnectionPool('')\n"
+            f"async def fetch_all({parameters}):\n"
+            f"    async with {'pool' if 'pool' in parameters else 'shared'}.connection() as connection:\n"
+            f"        return await (await connection.execute({statement})).fetchall()\n"
         )
-        with subtests.test(call=call):
+        with subtests.test(parameters=parameters, statement=statement):
             assert len(_check(source)) == expected

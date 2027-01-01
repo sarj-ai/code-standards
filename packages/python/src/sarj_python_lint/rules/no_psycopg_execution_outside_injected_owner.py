@@ -91,7 +91,8 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
         limitations=(
             "Only import-proven psycopg connection/cursor and psycopg_pool ConnectionPool or AsyncConnectionPool flows are classified. A free helper receiving an imported Cursor or AsyncCursor retains external execution ownership.",
             "Execution covers execute, executemany, stream, and copy, including on the connection a cursor exposes. Module type aliases are followed, also inside a TYPE_CHECKING block; aliases imported from another module are not.",
-            "A call that hands a pool, connection or cursor together with a t-string, or a parameter annotated as string.templatelib.Template, to a function counts as an execution at the call. Other query types passed to a function are not followed.",
+            "A call that hands a pool, connection or cursor together with a t-string, a local bound to one, or a parameter annotated as string.templatelib.Template, to a function counts as an execution at the call. Other query types passed to a function are not followed.",
+            "A module function that takes both the database and the Template it runs is not reported: the call that hands them over is the execution.",
             "Straightforward constructor injection, connection and cursor context managers, aliases, rebindings, and conservative control-flow joins are followed. A function used as a context manager whose first positional argument is an injected pool, connection or cursor is assumed to lend a connection; what it yields is not checked. Classes, tuple targets, keyword arguments and external pools abstain. Mutated module namespaces and class-local annotation shadows abstain. Cursor parameters of class methods have unknown interprocedural ownership and do not establish an external execution origin.",
             "Collected test modules, conftest.py, migrations, generated files, conventional operational-script roots, and literal SELECT 1 probes are excluded. Shared test-support helpers must use an injected owner.",
         ),
@@ -147,7 +148,7 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
                 ),
             )
             for call in sorted(unique.values(), key=lambda item: (item.lineno, item.col_offset))
-            if not _node_is_suppressed(source_lines, call, self.code)
+            if not _node_is_suppressed(source_lines, call, self.code) and not _runs_its_callers_query(call, context)
         ]
 
 
@@ -181,16 +182,40 @@ def _is_template(argument: ast.expr, context: PythonFileContext) -> bool:
         case ast.TemplateStr():
             return True
         case ast.Name(id=name):
-            binding = context.static_resource_provenance.binding(name, argument)
-            return (
-                isinstance(binding, ast.arg)
-                and binding.annotation is not None
-                and context.annotation_imports.resolves(
-                    binding.annotation, sources=_TEMPLATE_MODULES, symbol="Template"
-                )
-            )
+            provenance = context.static_resource_provenance
+            binding = provenance.binding(name, argument)
+            if isinstance(binding, ast.Name):
+                return isinstance(provenance.assignment_value(binding, argument), ast.TemplateStr)
+            return _is_template_parameter(binding, context)
         case _:
             return False
+
+
+def _is_template_parameter(binding: ast.AST | None, context: PythonFileContext) -> bool:
+    return (
+        isinstance(binding, ast.arg)
+        and binding.annotation is not None
+        and context.annotation_imports.resolves(binding.annotation, sources=_TEMPLATE_MODULES, symbol="Template")
+    )
+
+
+def _runs_its_callers_query(call: ast.Call, context: PythonFileContext) -> bool:
+    query = execution_query(call, context)
+    if not isinstance(query, ast.Name) or context.tree is None:
+        return False
+    binding = context.static_resource_provenance.binding(query.id, query)
+    helper = next(
+        (
+            node
+            for node in context.tree.body
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and binding in _arguments(node)
+        ),
+        None,
+    )
+    if helper is None or not _is_template_parameter(binding, context):
+        return False
+    types = _type_index(context.tree, context.module_imports, frozenset())
+    return any(_database_annotation(argument.annotation, types) for argument in _arguments(helper))
 
 
 def psycopg_cursor_calls(context: PythonFileContext) -> list[ast.Call]:
