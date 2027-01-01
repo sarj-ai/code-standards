@@ -1050,6 +1050,7 @@
       "workflow-artifact-missing-files",
       "workflow-artifact-retention",
       "workflow-embedded-program",
+      "workflow-job-outlives-cancel",
       "workflow-job-timeout",
       "workflow-job-wide-secret",
       "workflow-pull-request-concurrency",
@@ -1716,7 +1717,8 @@
       "SARJ348",
       "SARJ349",
       "SARJ352",
-      "SARJ354"
+      "SARJ354",
+      "SARJ355"
     ]
   },
   "retired": [
