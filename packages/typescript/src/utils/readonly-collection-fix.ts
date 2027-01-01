@@ -95,7 +95,7 @@ function annotatedSurface(annotation: ESTree.TSType, source: SourceCode, isGloba
   return { collection: "Array", fix: (fixer) => fixer.replaceText(annotation, `readonly ${POSTFIX_SAFE_TYPE.test(element.type) ? text : `(${text})`}[]`) };
 }
 
-/** The uses that need types, or null when one of them needs a mutable collection or gives its type to other code. */
+// The uses that need types, or null when one of them needs a mutable collection or gives its type to other code.
 function openQuestions(root: TsVariable, collection: CollectionName, source: SourceCode): readonly TypeQuestion[] | null {
   const questions: TypeQuestion[] = [];
   const pending = [root];
@@ -152,7 +152,7 @@ function memberUse(member: ESTree.MemberExpression, collection: CollectionName):
   return position === undefined || takesAtMost(call.arguments[0], position) ? "reads" : "escapes";
 }
 
-/** Whether an inline callback leaves out the collection, which it would get as its next parameter. */
+// Whether an inline callback leaves out the collection, which it would get as its next parameter.
 function takesAtMost(callback: Node | undefined, count: number): boolean {
   return (callback?.type === "ArrowFunctionExpression" || callback?.type === "FunctionExpression") &&
     callback.params.length <= count && !callback.params.some((parameter) => parameter.type === "RestElement");
@@ -173,7 +173,7 @@ function isReadonlySurface(type: Type, { file, sync }: NativeTypes): boolean {
   return symbol !== undefined && READONLY_SURFACES.has(symbol.name) && file.isDefaultLibrarySymbol(symbol);
 }
 
-/** Whether a generic call may infer a mutable collection, which would become readonly or lose its methods. */
+// Whether a generic call may infer a mutable collection, which would become readonly or lose its methods.
 function infersCollection(node: Extract<TypeQuestion, { kind: "argument" }>["call"], native: NativeTypes): boolean {
   const call = native.node(node);
   if (call === undefined) return true;

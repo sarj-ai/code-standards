@@ -41,7 +41,7 @@ export const MUTATING_METHODS: ReadonlySet<string> = new Set([
   "unshift",
 ]);
 
-/** Whether the initializer is an `as const` literal that stays readonly: TypeScript keeps an array mutable where `satisfies` names a mutable one. */
+// Whether the initializer is an `as const` literal that stays readonly: TypeScript keeps an array mutable where `satisfies` names a mutable one.
 function isReadonlyLiteral(node: Node, isMutableArrayType: (type: Node) => boolean): boolean {
   if (node.type === "TSNonNullExpression") return isReadonlyLiteral(node.expression, isMutableArrayType);
   if (node.type !== "TSSatisfiesExpression") return isConstAssertion(node);
