@@ -270,17 +270,17 @@ function statementBlocks(sourceCode: SourceCode, scope: DeclarationScope): State
   const blocks: StatementBlock[] = [];
   for (const [index, statement] of statements.entries()) {
     const previousEnd = blocks.at(-1)?.range[1];
-    const above = sourceCode.getCommentsBefore(statement).filter((comment) => comment.range[0] >= (previousEnd ?? 0));
+    const firstAbove = sourceCode.getCommentsBefore(statement).find((comment) => comment.range[0] >= (previousEnd ?? 0));
     const sameLine = sourceCode.getCommentsAfter(statement).filter((comment) =>
       comment.loc.start.line === statement.loc.end.line);
-    const start = (previousEnd === undefined ? statement : above[0] ?? statement).range[0];
+    const start = (previousEnd === undefined ? statement : firstAbove ?? statement).range[0];
     const gap = previousEnd === undefined ? "" : sourceCode.text.slice(previousEnd, start);
     if (/\S/u.test(gap)) return null;
     blocks.push({
       statement,
       range: [start, (sameLine.at(-1) ?? statement).range[1]],
       gap,
-      movable: statement.type === "FunctionDeclaration" && above.length === 0 && sameLine.length === 0 &&
+      movable: statement.type === "FunctionDeclaration" && firstAbove === undefined && sameLine.length === 0 &&
         (index === 0 || gap.includes("\n")),
     });
   }

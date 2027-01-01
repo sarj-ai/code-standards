@@ -7702,6 +7702,14 @@
       "outcome": "Retain warning. Report only exact repeated same-order finite domains without customization arguments and prefer an existing module-level named schema when available. Equal values still do not establish one business domain; customized errors and ownership remain manual review."
     },
     {
+      "task": "rule-audit/typescript/prefer-some-or-find-over-filter",
+      "family": "typescript",
+      "ruleId": "prefer-some-or-find-over-filter",
+      "state": "pending",
+      "evidence": "50 findings: 43 in a repository of demo applications, 1 in its gateway, 6 in one product repository and none in two others. 31 are variables read only for emptiness, 14 are variables read only for the first match, and 5 are direct tests for none. All 50 were read with their surroundings and none was wrong. 7 are in tests. The strict preset reported none of the 50 before: unicorn/prefer-array-some sees only a direct test with > 0 or !== 0, and typescript/prefer-find only a direct read of the first match.",
+      "outcome": "Introduce at WARNING without an autofix, because the variable needs a new name. A list with any other read, a callback with visible effects and a comparison of an optional list are accepted."
+    },
+    {
       "task": "rule-audit/typescript/prefer-strict-request-schema",
       "family": "typescript",
       "ruleId": "prefer-strict-request-schema",

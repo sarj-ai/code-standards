@@ -1198,6 +1198,7 @@ const RULES = {
   "@sarj/prefer-shadcn-primitives": ["error", {}],
   "@sarj/prefer-shadcn-surfaces": "error",
   "@sarj/prefer-shared-zod-enum": "error",
+  "@sarj/prefer-some-or-find-over-filter": "warn",
   "@sarj/prefer-switch-for-repeated-equality": "error",
   "@sarj/prefer-test-fixture-reuse": "error",
   "@sarj/prefer-total-union-record": "error",
