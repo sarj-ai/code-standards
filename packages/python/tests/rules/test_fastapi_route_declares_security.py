@@ -984,3 +984,27 @@ def test_routers_held_by_an_instance_or_a_name_are_mounted(
     findings = analyze([FastapiRouteDeclaresSecurity.id], [package], jobs=1)
 
     assert [finding.line for finding in findings] == ([] if guard or line is None else [line])
+
+
+@pytest.mark.parametrize("guard", ["", "dependencies=[Security(require_user)]"], ids=["open", "guarded"])
+def test_submodule_router_resolves_when_two_services_share_a_package_name(tmp_path: Path, guard: str) -> None:
+    for service in ("first", "second"):
+        package = tmp_path / service / "src"
+        (package / "routers").mkdir(parents=True)
+        (tmp_path / service / "pyproject.toml").write_text(
+            f'[project]\nname = "{service}"\nversion = "0"\n', encoding="utf-8"
+        )
+        for init in (package / "__init__.py", package / "routers" / "__init__.py"):
+            init.write_text("", encoding="utf-8")
+        (package / "routers" / "items.py").write_text(
+            _ROUTER + "@router.post('/items')\ndef create(): ...\n", encoding="utf-8"
+        )
+        (package / "app.py").write_text(
+            "from fastapi import FastAPI, Security\nfrom .routers import items\n"
+            f"app = FastAPI({guard})\napp.include_router(items.router)\n",
+            encoding="utf-8",
+        )
+
+    findings = analyze([FastapiRouteDeclaresSecurity.id], [tmp_path], jobs=1)
+
+    assert len(findings) == (0 if guard else 2)

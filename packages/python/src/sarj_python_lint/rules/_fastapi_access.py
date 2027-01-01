@@ -320,7 +320,9 @@ class FastapiAccessGraph:
             return None
         unit = self.project.unit(context.path)
         symbol = _local_import(context, expression, binding) or (
-            None if unit is None else self.project.resolve(unit, expression) or self._submodule(unit, expression)
+            None
+            if unit is None
+            else self.project.resolve(unit, expression) or self._submodule(context, unit, expression)
         )
         target = (
             None if symbol is None else self.project.source_unit(symbol.module) or self._nearby_unit(context, symbol)
@@ -349,13 +351,16 @@ class FastapiAccessGraph:
                     return unit
         return None
 
-    def _submodule(self, unit: SourceUnit, expression: ast.expr) -> SymbolRef | None:
-        if self.project is None or not isinstance(expression, ast.Attribute):
+    def _submodule(self, context: PythonFileContext, unit: SourceUnit, expression: ast.expr) -> SymbolRef | None:
+        if (
+            self.project is None
+            or not isinstance(expression, ast.Attribute)
+            or (package := self.project.resolve(unit, expression.value)) is None
+        ):
             return None
-        package = self.project.resolve(unit, expression.value)
-        if package is None or self.project.source_unit(module := f"{package.module}.{package.name}") is None:
-            return None
-        return SymbolRef(module, expression.attr)
+        submodule = SymbolRef(f"{package.module}.{package.name}", expression.attr)
+        known = self.project.source_unit(submodule.module) or self._nearby_unit(context, submodule)
+        return None if known is None else submodule
 
     def _read_gates(self, context: PythonFileContext) -> None:
         resolver = self.resolver(context)
