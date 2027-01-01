@@ -123,6 +123,7 @@ import noLeakedCallRoom from "./rules/no-leaked-call-room.js";
 import noLeakedMediaTrack from "./rules/no-leaked-media-track.js";
 import noLegacyViewportHeightClass from "./rules/no-legacy-viewport-height-class.js";
 import noLengthGuardIndexZero from "./rules/no-length-guard-index-zero.js";
+import noLetterSpacingOnArabic from "./rules/no-letter-spacing-on-arabic.js";
 import noLogOnlyCatch from "./rules/no-log-only-catch.js";
 import noLogicalOrFallback from "./rules/no-logical-or-fallback.js";
 import noLongComment from "./rules/no-long-comment.js";
@@ -519,6 +520,7 @@ const RULES = {
   "no-leaked-media-track": noLeakedMediaTrack,
   "no-legacy-viewport-height-class": noLegacyViewportHeightClass,
   "no-length-guard-index-zero": noLengthGuardIndexZero,
+  "no-letter-spacing-on-arabic": noLetterSpacingOnArabic,
   "no-log-only-catch": noLogOnlyCatch,
   "no-logical-or-fallback": noLogicalOrFallback,
   "no-long-comment": noLongComment,

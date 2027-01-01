@@ -11724,6 +11724,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-letter-spacing-on-arabic": {
+      "sourceSha256": "da1f94786248d8f32110fd1a251ff71aefd6c74722add61afdcbe3d5fc44c71b",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/call-label.tsx",
+              "source": "export function CallLabel({ isAr }) {\n  return <p className=\"text-xs tracking-wider\">{isAr ? \"مكالمة\" : \"Call\"}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/call-label.tsx",
+          "id": "spaced-arabic",
+          "outcome": "reject",
+          "scenarioId": "label",
+          "title": "The spacing also reaches the Arabic label"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/call-label.tsx",
+              "source": "export function CallLabel({ isAr }) {\n  return (\n    <p dir={isAr ? \"rtl\" : \"ltr\"} className=\"text-xs ltr:tracking-wider\">\n      {isAr ? \"مكالمة\" : \"Call\"}\n    </p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/call-label.tsx",
+          "id": "spaced-english-only",
+          "outcome": "accept",
+          "scenarioId": "label",
+          "title": "Only left-to-right text is spaced"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-log-only-catch": {
       "sourceSha256": "2dd3422f82874ed15a7dcceac36f7174e64c4984cbcd34fce7865582c1439e65",
       "examples": [

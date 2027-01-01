@@ -6145,6 +6145,14 @@
       "outcome": "Promoted no-length-guard-index-zero from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-letter-spacing-on-arabic",
+      "family": "typescript",
+      "ruleId": "no-letter-spacing-on-arabic",
+      "state": "pending",
+      "evidence": "546 findings across 33 demo applications and 0 in the two product web repositories. An independent judge audited 30 random findings and confirmed 30/30 true positives (0 false positives), and all 15 adversarial correct snippets stayed silent. Survived 3 rounds of adversarial attacks covering local component props/children, mapped arrays, const records, bilingual helpers, reset ordering, and language guards; 19/20 labeled corpus attacks match expectation (1 SVG attribute form with 0 real sites left out). 165 unit and example tests pass.",
+      "outcome": "Introduce at WARNING without autofix because ltr:tracking-* requires an explicit dir ancestor. Promote after adoption and verification on external repositories."
+    },
+    {
       "task": "rule-audit/typescript/no-log-only-catch",
       "family": "typescript",
       "ruleId": "no-log-only-catch",
