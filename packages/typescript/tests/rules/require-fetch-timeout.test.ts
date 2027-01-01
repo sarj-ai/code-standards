@@ -641,6 +641,10 @@ RULE_TESTER.run("require-fetch-timeout configured imports", rule, {
     { name: "leaves a lone URL from an opaque helper alone", code: `${clientImport} import { build } from "./build"; request(build("42"));`, options: configured },
     { name: "leaves an opaque init alone", code: `${clientImport} import { build } from "./build"; request(build("42"), options);`, options: configured },
     { name: "leaves a configured client's response lifetime to the client", code: `${clientImport} ${withHeaderDeadline('const res = await request("/items", { signal: c.signal }); clearTimeout(t); return await res.json();')}`, options: configured },
+    { name: "leaves a helper's init alone when one caller passes a signal", code: `${clientImport} async function send(path: string, init: RequestInit) { return request(path, init); } send("/a", { method: "PUT" }); send("/b", { signal: c.signal });`, options: configured },
+    { name: "leaves an exported helper's init alone", code: `${clientImport} export async function send(path: string, init: RequestInit) { return request(path, init); } send("/a", { method: "PUT" });`, options: configured },
+    { name: "leaves a helper that hands its init to another import alone", code: `${clientImport} import { withDeadline } from "./deadline"; async function send(path: string, init: RequestInit) { withDeadline(init); return request(path, init); } send("/a", { method: "PUT" });`, options: configured },
+    { name: "leaves a helper that adds the signal after the spread alone", code: `${clientImport} async function send(path: string, init: RequestInit) { return request(path, { ...init, signal: AbortSignal.timeout(5000) }); } send("/a", { method: "PUT" });`, options: configured },
     { name: "honors wrapper path exemptions with imports enabled", code: `${clientImport} request("/items");`, filename: "/repo/src/cached-client.ts", options: [{ fetchImports, allowIn: ["**/cached-client.ts"] }] },
   ],
   invalid: [
@@ -651,6 +655,9 @@ RULE_TESTER.run("require-fetch-timeout configured imports", rule, {
     { name: "flags literal null on a string input", code: `${clientImport} function load(path: string) { request(path, { signal: null }); }`, options: configured, errors: missingClientSignal },
     { name: "flags an init without a signal when a helper builds the URL", code: `${clientImport} import { itemPath } from "./paths"; request(itemPath("42"), { method: "DELETE" });`, options: configured, errors: missingClientSignal },
     { name: "flags an immutable init with an empty signal", code: `${clientImport} const init = { signal: undefined }; request("/items", init);`, options: configured, errors: missingClientSignal },
+    { name: "follows an init through private helpers that no caller bounds", code: `${clientImport} async function send(path: string, init: RequestInit) { return request(path, init); } async function sendTwice(path: string, init: RequestInit) { await send(path, init); return send(path, init); } export async function save(id: string) { return sendTwice(itemPath(id), { method: "PUT" }); }`, options: configured, errors: missingClientSignal },
+    { name: "follows an init through a namespace client", code: 'import * as http from "@example/http"; async function send(path: string, init: RequestInit) { return http.request(path, init); } send("/a", { method: "PUT" });', options: configured, errors: missingClientSignal },
+    { name: "follows an init that a private helper spreads", code: `${clientImport} async function send(path: string, init: RequestInit) { return request(path, { ...init, method: "PUT" }); } send("/a", { body });`, options: configured, errors: missingClientSignal },
     { name: "continues to report unbounded native fetch", code: 'fetch("/items");', options: configured, errors: [{ messageId: "missingSignal" }] },
   ],
 });

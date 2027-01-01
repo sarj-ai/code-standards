@@ -25288,7 +25288,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-fetch-timeout": {
-      "sourceSha256": "b147aa0bd21e2f9fb2a91b549bf4971f7015d83dbe0e41b9d4d71166bda2b6f1",
+      "sourceSha256": "3ac4901bbea9d6fd43baa6c363372ed682e7907e1b42ed6b9a63fed25dc158fb",
       "examples": [
         {
           "expectedCount": 0,
