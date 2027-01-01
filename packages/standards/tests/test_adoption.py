@@ -461,6 +461,14 @@ def test_generated_workflow_reuses_results_written_only_by_default_branch_pushes
     assert str(restore["with"]["key"]).startswith(str(restore["with"]["restore-keys"]))
 
 
+def test_an_explicit_ubuntu_latest_runner_changes_only_the_label(tmp_path: Path) -> None:
+    _typescript_repo(tmp_path)
+    default = scaffold.github_ci_workflow(tmp_path)
+    _write(tmp_path / manifest.MANIFEST_NAME, 'schema = 4\nbundle = "1.2.3"\n[ci]\nrunner = "ubuntu-latest"\n')
+
+    assert scaffold.github_ci_workflow(tmp_path) == default.replace("ubuntu-26.04", "ubuntu-latest")
+
+
 def test_generated_workflows_on_blacksmith_start_at_checkout(tmp_path: Path) -> None:
     _python_repo(tmp_path)
     runner = "blacksmith-2vcpu-ubuntu-2404"
