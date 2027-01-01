@@ -4268,7 +4268,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-config-checksum": {
-      "sourceSha256": "5ca0be539e759575a486c3d0819939d98bba728ac37b4ddca8c3d202a8437ff0",
+      "sourceSha256": "263b074cb7b048eb2d5113c989d3815dd68a81dadc0c0fb972292b688abd1dbf",
       "examples": [
         {
           "expectedCount": 1,
@@ -4610,7 +4610,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-kubernetes-object-reference": {
-      "sourceSha256": "857ec7bbc4d5c454d575af4c1ef2786c68af0c1c66f9903a04d4ac99d8bdf54e",
+      "sourceSha256": "208472eada0ec1e22395b0d092b6e2e0b01915b9bd3fd33f95d37ca434e3281f",
       "examples": [
         {
           "expectedCount": 0,
