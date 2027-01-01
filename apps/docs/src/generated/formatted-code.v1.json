@@ -54717,6 +54717,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:poll-read-ends-wait": {
+      "sourceSha256": "82d256dd394c005904fb0f04cfc24222eae08b31b690297d8433e42aa8de2e5a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "wait-for-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nfor _ in $(seq 1 60); do\n  state=$(gh run view \"$RUN_ID\" --json status --jq .status)\n  [ \"$state\" != completed ] || exit 0\n  sleep 10\ndone\necho \"the release did not finish\" >&2\nexit 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "wait-for-release.sh",
+          "id": "failed-read-stops-the-wait",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One failed read stops a wait of ten minutes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "wait-for-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nfor _ in $(seq 1 60); do\n  state=$(gh run view \"$RUN_ID\" --json status --jq .status) || state=pending\n  [ \"$state\" != completed ] || exit 0\n  sleep 10\ndone\necho \"the release did not finish\" >&2\nexit 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "wait-for-release.sh",
+          "id": "failed-read-waits-again",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A failed read counts as one more attempt"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:pytest-strict-mode": {
       "sourceSha256": "85408765acb5434d643858a1c22370fba1532a83f1c7db6cf226aec4300b6584",
       "examples": [

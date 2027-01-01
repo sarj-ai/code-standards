@@ -1,4 +1,5 @@
 from enum import StrEnum
+import re
 from typing import TYPE_CHECKING
 
 import yaml
@@ -10,6 +11,9 @@ from sarj_standards.libs.yaml_boundary import compose_yaml, mapping_items, scala
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+
+PIPEFAIL_SHELL = re.compile(r"(?:(?:/usr)?/bin/)?bash(?:\s(?:.*\s)?-[a-zA-Z]*o\s+pipefail\b.*)?")
 
 
 class WorkflowTargetKind(StrEnum):
