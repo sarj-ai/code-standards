@@ -17,14 +17,14 @@ import {
   type TsReference,
   type TsVariable,
 } from "../types.js";
-import { forEachOwnAstChild, isWrittenOrDeleted, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { isWrittenOrDeleted, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import { findTypeBinding } from "../utils/type-binding.js";
-import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
+import { hasIdentifierNamed, hasWithStatement } from "../utils/unused-private-binding.js";
 
 const NAME = "no-barrel-icon-import";
 const EXACT_ICON_PACKAGES: ReadonlySet<string> = new Set([
@@ -242,20 +242,6 @@ function buildNamespaceFix(
     fixer.replaceText(specifier, `{ ${sortedNames.join(", ")} }`),
     ...replacements.map(({ node: target, name }) => fixer.replaceText(target, name)),
   ];
-}
-
-function hasWithStatement(sourceCode: SourceCode): boolean {
-  if (!sourceCode.text.includes("with")) return false;
-  const pending: Node[] = [sourceCode.ast];
-  const seen = new WeakSet<Node>();
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (current === undefined || seen.has(current)) continue;
-    seen.add(current);
-    if (current.type === "WithStatement") return true;
-    forEachOwnAstChild(current, (child) => { pending.push(child); }, (key) => key !== "tokens" && key !== "comments");
-  }
-  return false;
 }
 
 function extractMemberReplacement(reference: TsReference, sourceCode: SourceCode): MemberReplacement | null {

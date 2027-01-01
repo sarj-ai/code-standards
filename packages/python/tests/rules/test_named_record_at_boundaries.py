@@ -42,11 +42,10 @@ from typing import Any
 def build_payload(call) -> dict[str, Any]:
     return {"id": call.id}
 """
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "dict[str, Any]" in diags[0].message
-    assert "TypedDict" in diags[0].message
-    assert diags[0].code == "SARJ008"
+    [diag] = _check(src)
+    assert "dict[str, Any]" in diag.message
+    assert "TypedDict" in diag.message
+    assert diag.code == "SARJ008"
 
 
 def test_flags_dict_str_object_return():
@@ -487,18 +486,16 @@ def test_property_returning_dict_flagged():
 
 def test_reports_line_and_col_for_top_level_function():
     src = "\n\ndef f() -> dict[str, Any]:\n    return {'id': 1}\n"
-    diags = _check(src)
-    assert len(diags) == 1
-    assert diags[0].line == 3
-    assert diags[0].col == 1
+    [diag] = _check(src)
+    assert diag.line == 3
+    assert diag.col == 1
 
 
 def test_reports_line_and_col_for_indented_method():
     src = "class C:\n    def m(self) -> dict[str, Any]:\n        return {'id': 1}\n"
-    diags = _check(src)
-    assert len(diags) == 1
-    assert diags[0].line == 2
-    assert diags[0].col == 5
+    [diag] = _check(src)
+    assert diag.line == 2
+    assert diag.col == 5
 
 
 def test_reports_decorated_function_line():
@@ -1349,8 +1346,7 @@ def test_unparseable_nested_annotation_does_not_abort_other_record_findings(anno
     assert _check(source) == []
 
     source += '\ndef known() -> dict[str, int]:\n    return {"id": 1}\n'
-    findings = _check(source)
+    [finding] = _check(source)
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ008"
-    assert findings[0].line >= 4
+    assert finding.code == "SARJ008"
+    assert finding.line >= 4

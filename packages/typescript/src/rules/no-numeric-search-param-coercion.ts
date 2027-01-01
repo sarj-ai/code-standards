@@ -14,7 +14,7 @@ import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { findVariable } from "../utils/static-string.js";
+import { isUnshadowedGlobal } from "../utils/static-string.js";
 import type { TsrsFile, TsrsRequest, TsrsServices, TsrsType } from "../utils/tsrs-services.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 import type { TypeSymbols } from "./no-unchecked-numeric-parse.js";
@@ -41,11 +41,6 @@ function isNumericParser(sourceCode: SourceCode, callee: Node): boolean {
     object.object.type === "Identifier" && GLOBAL_RECEIVERS.has(object.object.name) &&
     object.property.type === "Identifier" && object.property.name === "Number" &&
     NUMBER_PARSERS.has(callee.property.name) && isUnshadowedGlobal(sourceCode, object.object);
-}
-
-function isUnshadowedGlobal(sourceCode: SourceCode, node: Node & { readonly name: string }): boolean {
-  const variable = findVariable(sourceCode.getScope(node), node.name);
-  return variable === null || variable.defs.length === 0;
 }
 
 function searchParamGetCall(argument: Node): ESTree.CallExpression | null {

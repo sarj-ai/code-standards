@@ -7,19 +7,19 @@
  * from another file's declaration of the same name.
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { defineRule, type ESTree } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { readSmallFile } from "./_shadcn-project.js";
 
 const NAME = "no-redeclared-zod-brand";
 const SOURCE_FILE = /\.[cm]?tsx?$/u;
 const SKIPPED_DIRECTORY = /^(?:node_modules|dist|build|coverage|out|\.\w.*)$/u;
 const BRAND_CALL = /\.brand<\s*(["'])(\w+)\1\s*>\(\s*\)/gu;
-const MAX_FILE_BYTES = 1_048_576;
 
 export interface Declaration {
   readonly path: string;
@@ -126,14 +126,6 @@ function brandSources(root: string, directory: string): [string, string][] {
     if (text?.includes(".brand<") === true) sources.push([path, text]);
   }
   return sources;
-}
-
-function readSmallFile(path: string): string | null {
-  try {
-    return statSync(path).size > MAX_FILE_BYTES ? null : readFileSync(path, "utf8");
-  } catch {
-    return null;
-  }
 }
 
 /** `export { local as exported, name }` pairs of a module, without re-exports from other modules. */

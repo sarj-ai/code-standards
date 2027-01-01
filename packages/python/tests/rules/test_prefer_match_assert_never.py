@@ -67,13 +67,12 @@ def _enum_if(
 
 @pytest.mark.parametrize("fallthrough", ["pass", "return", "return None", "...", "'ignored'", "0"])
 def test_flags_noop_match_catch_all(fallthrough: str) -> None:
-    diagnostics = _check(_enum_match(fallthrough))
+    [diagnostic] = _check(_enum_match(fallthrough))
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ032"
-    assert diagnostics[0].severity.value == "error"
-    assert diagnostics[0].line == 15
-    assert "typed `Status` match" in diagnostics[0].message
+    assert diagnostic.code == "SARJ032"
+    assert diagnostic.severity.value == "error"
+    assert diagnostic.line == 15
+    assert "typed `Status` match" in diagnostic.message
 
 
 def test_flags_named_capture_catch_all() -> None:
@@ -687,11 +686,10 @@ def test_trivial_or_invalid_source_is_ignored(source: str) -> None:
 def test_warns_when_exhaustiveness_argument_check_is_suppressed(comment: str) -> None:
     source = f"from typing import assert_never\nassert_never(value)  # {comment}\n"
 
-    findings = _check(source)
+    [finding] = _check(source)
 
-    assert len(findings) == 1
-    assert findings[0].severity.value == "warning"
-    assert findings[0].line == 2
+    assert finding.severity.value == "warning"
+    assert finding.line == 2
 
 
 @pytest.mark.parametrize(

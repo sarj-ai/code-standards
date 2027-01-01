@@ -4,7 +4,7 @@ import ast
 from dataclasses import dataclass, field
 from functools import cached_property
 from types import MappingProxyType
-from typing import TYPE_CHECKING, final
+from typing import TYPE_CHECKING, Literal, final
 from weakref import ReferenceType, ref
 
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
+type _FieldKind = Literal["descriptor", "field"]
 
 _MOCK_FACTORIES = frozenset({"Mock", "MagicMock", "AsyncMock", "NonCallableMock", "NonCallableMagicMock"})
 _MOCK_CONTROLS = frozenset({"spec", "spec_set", "wraps", "name", "unsafe", "return_value", "side_effect"})
@@ -627,7 +628,7 @@ def _declared_member(node: ast.ClassDef, name: str, imports: ImportIndex) -> str
     return member
 
 
-def _declared_field(statement: ast.stmt, name: str, imports: ImportIndex) -> str | None:
+def _declared_field(statement: ast.stmt, name: str, imports: ImportIndex) -> _FieldKind | None:
     match statement:
         case ast.AnnAssign(target=ast.Name(id=target), annotation=annotation) if target == name:
             head = annotation.value if isinstance(annotation, ast.Subscript) else annotation

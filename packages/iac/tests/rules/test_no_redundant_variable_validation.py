@@ -65,11 +65,10 @@ def test_flags_conversion_already_guaranteed_by_declared_type(
         "}\n"
     )
 
-    diagnostics = _check(tmp_path, source)
+    [diagnostic] = _check(tmp_path, source)
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ209"
-    assert diagnostics[0].line == 4
+    assert diagnostic.code == "SARJ209"
+    assert diagnostic.line == 4
 
 
 def test_flags_direct_can_of_declared_variable(tmp_path: Path) -> None:

@@ -31,13 +31,12 @@ def _check(source: str, path: str = "diagnostics/__init__.py") -> list[Diagnosti
     ],
 )
 def test_reports_the_later_exact_duplicate_in_static_export_literals(declaration: str) -> None:
-    findings = _check(declaration)
+    [finding] = _check(declaration)
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ098"
-    assert findings[0].severity is Severity.ERROR
-    assert findings[0].col > 1
-    assert "line 1" in findings[0].message
+    assert finding.code == "SARJ098"
+    assert finding.severity is Severity.ERROR
+    assert finding.col > 1
+    assert "line 1" in finding.message
 
 
 def test_reports_duplicate_in_regular_module() -> None:

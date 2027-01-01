@@ -9,7 +9,7 @@ import type { Fix, Fixer } from "@oxlint/plugins";
 
 import { defineRule, type Context, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { tsVariable } from "../types.js";
-import { forEachAstChild, parentOf, type VisitorKeys } from "../utils/ast.js";
+import { forEachAstChild, isFunction, parentOf, type VisitorKeys } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
@@ -53,12 +53,6 @@ interface FileState {
 interface AliasChain {
   readonly variables: readonly TsVariable[];
   readonly end: Node | null;
-}
-
-// eslint-disable-next-line @sarj/no-explicit-type-predicate -- Oxlint's ESTree `Function` node types FunctionDeclaration, FunctionExpression and TSDeclareFunction as one interface, so TypeScript cannot infer this `type`-discriminator narrowing as it does for TSESTree's split node types.
-function isFunction(node: Node): node is FunctionNode {
-  return node.type === "ArrowFunctionExpression" || node.type === "FunctionDeclaration" ||
-    node.type === "FunctionExpression";
 }
 
 // The original also erases instantiation expressions, unlike the shared helper.

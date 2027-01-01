@@ -12,20 +12,28 @@
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
-import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { isFunction, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import type { TsrsFile, TsrsServices, TsrsSymbol, TsrsType, TsrsTypeFlags } from "../utils/tsrs-services.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "no-logical-or-fallback";
 const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "window", "self"]);
 
-// View of a type: string/number/bigint/boolean-like, string/number/bigint-like, type parameter.
+// View of a type: string/number/bigint/boolean-like, type parameter, and which of the three fallback types it is.
 const PRIMITIVE = 1;
-const FALLBACK = 2;
-const TYPE_PARAMETER = 4;
+const TYPE_PARAMETER = 2;
+const STRING = 4;
+const NUMBER = 8;
+const BIGINT = 16;
+const FALLBACK = STRING | NUMBER | BIGINT;
+
+const DIFFERENCE: ReadonlySet<string> = new Set(["-", "%"]);
+const ARITHMETIC: ReadonlySet<string> = new Set(["+", "-", "*", "/", "%", "**"]);
+const DIVISION: ReadonlySet<string> = new Set(["/", "%", "/=", "%="]);
+const COMPARATOR = /^(?:compare|cmp)/u;
 
 interface Member {
   readonly bits: number;
@@ -59,11 +67,68 @@ interface Candidate {
   readonly node: ESTree.LogicalExpression | ESTree.AssignmentExpression;
   /** Set when the expression is the first argument of a call that may be the native `Boolean`. */
   readonly callee: BooleanCallee | null;
+  /** Left-hand types whose falsy value this `||` replaces on purpose, as in `text || ""` or `(high - low) || 1`. */
+  readonly exempt: number;
 }
 
-function bitsOf(flags: number, table: { readonly primitive: number; readonly fallback: number; readonly typeParameter: number }): number {
-  return ((flags & table.primitive) !== 0 ? PRIMITIVE : 0) | ((flags & table.fallback) !== 0 ? FALLBACK : 0) |
-    ((flags & table.typeParameter) !== 0 ? TYPE_PARAMETER : 0);
+/** A difference, remainder or comparison, where 0 means "the same", or with a fallback of 1 any other calculated divisor. */
+function isCalculated(node: Node, isDivisor: boolean): boolean {
+  const value = unwrapExpression(node);
+  if (value.type === "BinaryExpression") return (isDivisor ? ARITHMETIC : DIFFERENCE).has(value.operator);
+  if (value.type === "LogicalExpression") return isCalculated(value.left, isDivisor) && isCalculated(value.right, isDivisor);
+  if (value.type !== "CallExpression") return false;
+  const { callee } = value;
+  const name = (callee.type === "Identifier" ? callee.name : getPropertyName(callee)) ?? "";
+  return name === "localeCompare" || (value.arguments.length >= 2 && COMPARATOR.test(name)) ||
+    (isDivisor && callee.type === "MemberExpression" && callee.object.type === "Identifier" && callee.object.name === "Math");
+}
+
+function isOne(node: Node): boolean {
+  const value = unwrapExpression(node);
+  return value.type === "Literal" && (value.value === 1 || value.value === 1n);
+}
+
+function divides(node: Node): boolean {
+  const value = outerExpression(node);
+  const parent = parentOf(value);
+  return (parent?.type === "BinaryExpression" || parent?.type === "AssignmentExpression") &&
+    DIVISION.has(parent.operator) && parent.right === value;
+}
+
+/** The result of an inline `sort` callback, where 0 means "equal, use the next key". */
+function isSortResult(node: Node): boolean {
+  let current = outerExpression(node);
+  let parent = parentOf(current);
+  while (parent?.type === "LogicalExpression" && parent.operator === "||") {
+    current = outerExpression(parent);
+    parent = parentOf(current);
+  }
+  if (parent?.type === "ReturnStatement") {
+    while (parent !== null && !isFunction(parent)) parent = parentOf(parent);
+  }
+  const call = parent !== null && isFunction(parent) ? parentOf(parent) : null;
+  const name = call?.type === "CallExpression" && call.arguments[0] === parent ? getPropertyName(call.callee) : null;
+  return name === "sort" || name === "toSorted";
+}
+
+/** `LABELS[key]` can be missing although its type says otherwise, so `??` is the fix. */
+function isLookup(node: Node): boolean {
+  const value = unwrapExpression(node);
+  return value.type === "LogicalExpression" ? isLookup(value.right) : value.type === "MemberExpression" && value.computed;
+}
+
+/** The type whose only falsy value is this literal. */
+function repeatedFalsyType(node: Node): number {
+  const value = unwrapExpression(node);
+  if (staticString(value) === "") return STRING;
+  if (value.type !== "Literal") return 0;
+  return value.value === 0 ? NUMBER : value.value === 0n ? BIGINT : 0;
+}
+
+function bitsOf(flags: number, table: ReturnType<typeof tsrsTable>): number {
+  return ((flags & table.primitive) !== 0 ? PRIMITIVE : 0) | ((flags & table.typeParameter) !== 0 ? TYPE_PARAMETER : 0) |
+    ((flags & table.string) !== 0 ? STRING : 0) | ((flags & table.number) !== 0 ? NUMBER : 0) |
+    ((flags & table.bigint) !== 0 ? BIGINT : 0);
 }
 
 /** Left-hand union members (or the type itself) for every node, in at most three batched tsrs requests. */
@@ -95,8 +160,10 @@ function tsrsMembers(file: TsrsFile, nodes: readonly Node[]): (readonly Member[]
 function tsrsTable(flags: TsrsTypeFlags) {
   return {
     primitive: flags.StringLike | flags.NumberLike | flags.BigIntLike | flags.BooleanLike,
-    fallback: flags.StringLike | flags.NumberLike | flags.BigIntLike,
     typeParameter: flags.TypeParameter,
+    string: flags.StringLike,
+    number: flags.NumberLike,
+    bigint: flags.BigIntLike,
     booleanLiteral: flags.BooleanLiteral,
     bigIntLiteral: flags.BigIntLiteral,
   };
@@ -165,10 +232,30 @@ export default defineRule({
       return (findVariable(context.sourceCode.getScope(node), node.name)?.defs.length ?? 0) !== 0;
     }
 
+    /** Whether the value divides here, or initializes an unexported `const` that does nothing else. */
+    function onlyDivides(node: Node): boolean {
+      if (divides(node)) return true;
+      const declarator = parentOf(outerExpression(node));
+      if (declarator?.type !== "VariableDeclarator" || declarator.id.type !== "Identifier") return false;
+      const declaration = parentOf(declarator);
+      if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const" ||
+        parentOf(declaration)?.type === "ExportNamedDeclaration") return false;
+      const variable = findVariable(context.sourceCode.getScope(declarator), declarator.id.name);
+      const uses = variable?.references.filter((reference) => reference.init !== true) ?? [];
+      return uses.length > 0 && uses.every((reference) => divides(reference.identifier));
+    }
+
+    function isMissingValue(node: Node): boolean {
+      const value = unwrapExpression(node);
+      return (value.type === "Literal" && value.raw === "null") ||
+        (value.type === "Identifier" && value.name === "undefined" && !shadowed(value));
+    }
+
     /** Whether each candidate reports. */
     function resolve(file: TsrsFile): boolean[] {
       const members = tsrsMembers(file, candidates.map((candidate) => candidate.node.left));
-      const typed = members.map((view) => view !== undefined && fallbackType(view));
+      const typed = members.map((view, i) => view !== undefined && fallbackType(view) &&
+        !view.every((member) => ((primitivePart(member)?.bits ?? 0) & candidates[i]!.exempt) !== 0));
       // Only candidates the type check keeps need the native Boolean check.
       const pending = candidates.flatMap((candidate, i) => typed[i] === true && candidate.callee !== null ? [i] : []);
       const identifiers = pending.flatMap((i) => candidates[i]!.callee!.identifier ?? []);
@@ -200,11 +287,16 @@ export default defineRule({
       LogicalExpression(node) {
         if (node.operator !== "||") return;
         const owner = booleanContext(node);
-        if (owner !== true) candidates.push({ node, callee: owner === false ? null : owner });
+        if (owner === true) return;
+        const replaced = isMissingValue(node.right) ? STRING : repeatedFalsyType(node.right);
+        const orOne = isOne(node.right);
+        const exempt = (isLookup(node.left) ? 0 : replaced) |
+          (isCalculated(node.left, orOne) || isSortResult(node) || (orOne && onlyDivides(node)) ? NUMBER | BIGINT : 0);
+        candidates.push({ node, callee: owner === false ? null : owner, exempt });
       },
       AssignmentExpression(node) {
         // Even in a boolean context the assignment may overwrite a meaningful value.
-        if (node.operator === "||=") candidates.push({ node, callee: null });
+        if (node.operator === "||=") candidates.push({ node, callee: null, exempt: 0 });
       },
       "Program:exit"() {
         if (tsrs === null || candidates.length === 0) return;

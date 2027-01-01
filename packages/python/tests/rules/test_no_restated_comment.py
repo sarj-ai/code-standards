@@ -47,11 +47,10 @@ RESTATEMENTS = [
 
 @pytest.mark.parametrize(("comment", "code"), RESTATEMENTS)
 def test_flags_zero_information_comment(comment: str, code: str):
-    diags = _pair(comment, code)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ049"
-    assert diags[0].severity is Severity.ERROR
-    assert (diags[0].line, diags[0].col) == (2, 5)
+    [diag] = _pair(comment, code)
+    assert diag.code == "SARJ049"
+    assert diag.severity is Severity.ERROR
+    assert (diag.line, diag.col) == (2, 5)
 
 
 def test_one_unmatched_word_keeps_the_comment():

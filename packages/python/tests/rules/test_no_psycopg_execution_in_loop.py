@@ -182,12 +182,11 @@ def _executemany_findings(
 
 
 def test_flags_invariant_parameterized_execute_loop() -> None:
-    findings = _executemany_findings(
+    [finding] = _executemany_findings(
         '    for row in rows:\n        await cursor.execute("INSERT INTO users (id) VALUES (%s)", (row.id,))\n'
     )
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ560"
-    assert "executemany" in findings[0].message
+    assert finding.code == "SARJ560"
+    assert "executemany" in finding.message
 
 
 @pytest.mark.parametrize(

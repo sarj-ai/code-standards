@@ -4,20 +4,30 @@
  * Port of the 18.x `require-fetch-timeout` rule. Untyped.
  */
 
-import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
-import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode, type TsVariable } from "../types.js";
+import { isWrittenOrDeleted, parentOf, unwrapExpression } from "../utils/ast.js";
+import { splitIdentifier } from "../utils/comments.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { nativeFetchReference } from "../utils/native-fetch-reference.js";
 import { hasNodeRuntimeProof, isScriptFile, isTestFile, matchesAnyPattern } from "../utils/paths.js";
-import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
+import { isConstDeclaration, stableConstInitializer } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName, leadingText, staticPropertyName } from "../utils/static-string.js";
+import { deadlineEndsBeforeBody } from "./_deadline-ends-before-body.js";
+import { privateCalls } from "./_type-shapes-closed-callers.js";
 
 const NAME = "require-fetch-timeout";
 
 type Identifier = Extract<Node, { type: "Identifier" }>;
 type EmptySignal = "null" | "undefined";
 type SignalState = EmptySignal | "absent" | "unknown";
+type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 type Options = readonly [{ allowIn?: readonly string[] }?];
 
+/** Helpers that call each other would otherwise be followed along every path. */
+const MAX_FORWARDS = 3;
+const URL_START = /^(?:\/|https?:)/;
+/** An imported helper can return a Request, so only a name that promises a URL counts. */
+const URL_BUILDER = /^(?!.*\breq).*\b(?:base|endpoint|href|path|ur[il])\b/;
 
 function emptySignal(
   expression: Node,
@@ -47,13 +57,15 @@ function initSignalState(
   argument: Node,
   resolvesToGlobal: (identifier: Identifier) => boolean,
   sourceCode: SourceCode,
+  spreadState: (value: Node) => SignalState,
 ): SignalState {
   const init = unwrapExpression(argument);
   if (init.type !== "ObjectExpression") return "unknown";
   let state: SignalState = "absent";
   for (const prop of init.properties) {
     if (prop.type === "SpreadElement") {
-      state = "unknown";
+      const spread = spreadState(prop.argument);
+      if (spread !== "absent") state = spread;
       continue;
     }
     if (prop.kind !== "init" || hasUnprovedPrototype(prop)) return "unknown";
@@ -96,20 +108,68 @@ function hasUnprovedPrototype(property: ObjectPropertyNode): boolean {
   );
 }
 
-/** True for a URL spelled inline rather than a forwarded Request. */
-function isInlineUrl(
+/** A string or URL object, which cannot carry a signal as a forwarded Request can. */
+function isUrl(
   argument: Node,
   resolvesToGlobal: (identifier: Identifier) => boolean,
+  sourceCode: SourceCode,
 ): boolean {
   const node = unwrapExpression(argument);
-  return (
-    (node.type === "Literal" && typeof node.value === "string") ||
-    node.type === "TemplateLiteral" ||
-    (node.type === "NewExpression" &&
-      node.callee.type === "Identifier" &&
-      node.callee.name === "URL" &&
-      resolvesToGlobal(node.callee))
-  );
+  switch (node.type) {
+    case "Literal":
+      return typeof node.value === "string";
+    case "TemplateLiteral":
+    case "BinaryExpression":
+      return true;
+    case "MemberExpression":
+      return getPropertyName(node) === "href";
+    case "NewExpression":
+      return node.callee.type === "Identifier" && node.callee.name === "URL" && resolvesToGlobal(node.callee);
+    case "Identifier": {
+      const name = findVariable(sourceCode.getScope(node), node.name)?.defs[0]?.name;
+      if (name?.type === "Identifier" && isUrlType(name.typeAnnotation?.typeAnnotation, resolvesToGlobal)) return true;
+      const value = stableConstInitializer(sourceCode, node)?.value;
+      return value !== undefined && isUrl(value, resolvesToGlobal, sourceCode);
+    }
+    case "CallExpression":
+      return returnsUrl(node, resolvesToGlobal, sourceCode);
+    default:
+      return false;
+  }
+}
+
+/** `string`, `URL` or both. */
+function isUrlType(type: ESTree.TSType | undefined, resolvesToGlobal: (identifier: Identifier) => boolean): boolean {
+  if (type?.type === "TSUnionType") return type.types.every((part) => isUrlType(part, resolvesToGlobal));
+  return type?.type === "TSStringKeyword" || (type?.type === "TSTypeReference" &&
+    type.typeName.type === "Identifier" && type.typeName.name === "URL" && resolvesToGlobal(type.typeName));
+}
+
+function returnsUrl(
+  call: ESTree.CallExpression,
+  resolvesToGlobal: (identifier: Identifier) => boolean,
+  sourceCode: SourceCode,
+): boolean {
+  const { callee } = call;
+  if (callee.type === "Identifier" && callee.name === "String" && resolvesToGlobal(callee)) return true;
+  const local = localFunction(callee, sourceCode);
+  if (local !== null) return local.returnType?.typeAnnotation.type === "TSStringKeyword";
+  const [path] = call.arguments;
+  return getPropertyName(callee) === "toString" ||
+    (call.arguments.length === 1 && path !== undefined && isUrlBuilder(call) && URL_START.test(leadingText(path)));
+}
+
+function isUrlBuilder({ callee }: ESTree.CallExpression): boolean {
+  const name = callee.type === "Identifier" ? callee.name : getPropertyName(callee);
+  return URL_BUILDER.test(splitIdentifier(name ?? "").join(" "));
+}
+
+function localFunction(callee: Node, sourceCode: SourceCode): FunctionNode | null {
+  const definition = callee.type === "Identifier" ? findVariable(sourceCode.getScope(callee), callee.name)?.defs[0] : null;
+  const value = definition?.type === "FunctionName" ? definition.node
+    : definition?.type === "Variable" && isConstDeclaration(definition.parent) ? (definition.node as ESTree.VariableDeclarator).init : null;
+  return value?.type === "FunctionDeclaration" || value?.type === "ArrowFunctionExpression" || value?.type === "FunctionExpression"
+    ? value : null;
 }
 
 /** `ref.name = …` for a statically named field other than `signal` and `__proto__`. */
@@ -150,6 +210,8 @@ export default defineRule({
     messages: {
       missingSignal:
         "This `fetch()` has no explicit abort signal. Pass `AbortSignal.timeout(ms)` for a deadline, or an owner-managed signal for cancellation.",
+      deadlineEndsEarly:
+        "This deadline is cleared before the body is read, so a stalled response can hang forever. Pass `AbortSignal.timeout(ms)`, which covers the body too.",
     },
   },
   createOnce(context) {
@@ -162,9 +224,29 @@ export default defineRule({
       return variable === null || variable.defs.length === 0;
     }
 
+    /** The signal in an init, also when it is a parameter that only calls in this file fill. */
+    function signalState(value: Node, input: Node | undefined, seen: readonly TsVariable[] = []): SignalState {
+      const init = unwrapExpression(value);
+      const spreadState = (spread: Node): SignalState => signalState(spread, input, seen);
+      if (init.type !== "Identifier") return initSignalState(init, resolvesToGlobal, sourceCode, spreadState);
+      const variable = findVariable(sourceCode.getScope(init), init.name);
+      const definition = variable?.defs[0];
+      if (variable === null || definition?.type !== "Parameter") return localConstInitSignalState(init, spreadState);
+      if (seen.includes(variable)) return "absent";
+      if (seen.length >= MAX_FORWARDS) return "unknown";
+      const owner = definition.node as FunctionNode;
+      const parameters = owner.params.filter((parameter) => parameter.type !== "Identifier" || parameter.name !== "this");
+      const index = parameters.findIndex((parameter) => parameter === definition.name);
+      const calls = index < 0 || !isTextInput(input) || !onlyReadsInit(variable) ? [] : privateCalls(owner, sourceCode);
+      const isUnsigned = calls.length > 0 && calls.every(({ arguments: { [index]: passed } }) => passed === undefined ||
+        emptySignal(passed, resolvesToGlobal) !== null || signalState(passed, input, [...seen, variable]) === "absent");
+      return isUnsigned ? "absent" : "unknown";
+    }
+
     /** Prove a same-scope const object cannot acquire a signal before use. */
     function localConstInitSignalState(
       identifier: Identifier,
+      spreadState: (value: Node) => SignalState,
     ): SignalState {
       const variable = findVariable(
         sourceCode.getScope(identifier),
@@ -185,7 +267,28 @@ export default defineRule({
       for (const { identifier: ref } of variable.references) {
         if (ref !== identifier && ref !== definition.name && !writesNonSignalField(ref)) return "unknown";
       }
-      return initSignalState(init, resolvesToGlobal, sourceCode);
+      return initSignalState(init, resolvesToGlobal, sourceCode, spreadState);
+    }
+
+    /** Without an init, a forwarded Request keeps its own signal, so the input has to be text. */
+    function isTextInput(input: Node | undefined): boolean {
+      return input !== undefined && (isUrl(input, resolvesToGlobal, sourceCode) ||
+        (input.type === "CallExpression" && isUrlBuilder(input) && localFunction(input.callee, sourceCode) === null));
+    }
+
+    /** Reads of other fields than the signal, spreads, fetch calls and one level of helpers in this file add no deadline. */
+    function onlyReadsInit(variable: TsVariable, { followsCalls } = { followsCalls: true }): boolean {
+      return variable.references.every(({ identifier }) => {
+        const use = parentOf(identifier);
+        if (use?.type === "MemberExpression") return (getPropertyName(use) !== "signal" && !isWrittenOrDeleted(use)) || writesNonSignalField(identifier);
+        if (use?.type === "SpreadElement") return true;
+        if (use?.type !== "CallExpression") return false;
+        if (nativeFetchReference(use.callee, sourceCode)) return true;
+        const helper = followsCalls ? localFunction(use.callee, sourceCode) : null;
+        const parameter = helper?.params[use.arguments.findIndex((argument) => argument === identifier)];
+        const received = parameter?.type === "Identifier" ? findVariable(sourceCode.getScope(parameter), parameter.name) : null;
+        return received !== null && onlyReadsInit(received, { followsCalls: false });
+      });
     }
 
     function isForwardedRequest(
@@ -245,13 +348,11 @@ export default defineRule({
         const state =
           init === undefined
             ? "unknown"
-            : init.type === "Identifier"
-              ? localConstInitSignalState(init)
-              : initSignalState(init, resolvesToGlobal, sourceCode);
+            : signalState(init, first);
         if (
           first !== undefined &&
           ((node.arguments.length === 1 &&
-            !isInlineUrl(first, resolvesToGlobal)) ||
+            !isUrl(first, resolvesToGlobal, sourceCode)) ||
             (isForwardedRequest(first) && state !== "null"))
         ) {
           return;
@@ -261,11 +362,16 @@ export default defineRule({
           init === undefined ||
           state !== "unknown" ||
           (first !== undefined &&
-            isInlineUrl(first, resolvesToGlobal) &&
+            isUrl(first, resolvesToGlobal, sourceCode) &&
             emptySignal(init, resolvesToGlobal) !== null)
         ) {
           context.report({ node, messageId: "missingSignal" });
+          return;
         }
+        const signal = init.type === "ObjectExpression"
+          ? init.properties.findLast((prop) => prop.type === "SpreadElement" || staticPropertyName(prop, sourceCode) === "signal") : undefined;
+        if (signal?.type === "Property" && deadlineEndsBeforeBody(node, signal.value, sourceCode))
+          context.report({ node, messageId: "deadlineEndsEarly" });
       },
     };
   },

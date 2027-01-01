@@ -114,8 +114,7 @@ def test_postgres_dumps_are_excluded(path: Path) -> None:
 def test_transactional_enum_evolution_retains_the_architecture_advisory() -> None:
     source = "BEGIN;\nALTER TYPE call_status ADD VALUE 'archived';\nCOMMIT;"
 
-    diagnostics = _check(source)
+    [diagnostic] = _check(source)
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].line == 2
-    assert "application changes" in diagnostics[0].message
+    assert diagnostic.line == 2
+    assert "application changes" in diagnostic.message

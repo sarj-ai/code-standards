@@ -1160,10 +1160,9 @@ def test_terraform_kubernetes_digest_findings_never_use_yaml_template_classifica
     _write(path, source)
     report = _checkov(path, code="CKV_K8S_43", resource="kubernetes_deployment.app")
     report["check_type"] = "terraform"
-    findings = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.WARNING
-    assert findings[0].notes == ()
+    [finding] = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
+    assert finding.severity is Severity.WARNING
+    assert finding.notes == ()
 
 
 def test_security_routing_uses_actual_selected_source_and_offline_managed_config(tmp_path: Path) -> None:

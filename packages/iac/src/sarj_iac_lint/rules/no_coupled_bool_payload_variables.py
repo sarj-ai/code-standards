@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 _EMPTY_SESSION = TerraformSession({})
 _EMPTY_DEFAULTS = frozenset({"null", "[]", "{}", "toset([])", "tolist([])", "tomap({})"})
 _GATED_BLOCK_TYPES = frozenset({"resource", "module", "data"})
+_APPLIED_BLOCK_TYPES = frozenset({"resource", "module"})
 _GUARD_BLOCK_TYPES = frozenset({"validation", "precondition", "postcondition"})
 _SKIPPED_TOP_BLOCK_TYPES = frozenset({"variable", "check"})
 _TOP_GATE_ATTRS = frozenset({"count", "for_each"})
@@ -50,12 +51,15 @@ _AFTER_FIRST_ARGUMENT: Final = slice(1, None)
 _VALUE_ARGUMENTS: Final = MappingProxyType(
     {
         "coalesce": slice(None),
+        "concat": slice(None),
         "format": _AFTER_FIRST_ARGUMENT,
         "join": _AFTER_FIRST_ARGUMENT,
         "jsonencode": _FIRST_ARGUMENT,
         "lower": _FIRST_ARGUMENT,
+        "merge": slice(None),
         "replace": _FIRST_ARGUMENT,
         "substr": _FIRST_ARGUMENT,
+        "toset": _FIRST_ARGUMENT,
         "trimspace": _FIRST_ARGUMENT,
         "trimsuffix": _FIRST_ARGUMENT,
         "try": _FIRST_ARGUMENT,
@@ -341,6 +345,10 @@ def _compute_module_coupled(module_blocks: Sequence[Block]) -> dict[str, tuple[s
     for block in module_blocks:
         if block.type not in _SKIPPED_TOP_BLOCK_TYPES:
             _scan_top_block(block, ctx, state)
+    if any(state.ternary_coupled.values()):
+        reads = _module_reads(module_blocks, ctx)
+        for flag, payloads in state.ternary_coupled.items():
+            payloads -= {name for name in payloads if _is_used_without_flag(flag, name, reads)}
     return _collect_coupled_map(bool_vars, state)
 
 
@@ -773,8 +781,149 @@ def _flag_branches(ternary: TernaryParts, bool_vars: frozenset[str]) -> _FlagBra
 
 
 def _references(parts: tuple[str, ...]) -> frozenset[str]:
+    return frozenset(_reference_lexemes(parts))
+
+
+def _reference_lexemes(parts: tuple[str, ...]) -> Iterator[str]:
     embedded = (inner for lexeme in parts for expr in template_expressions(lexeme) for inner in safe_tokens(expr))
-    return frozenset(lexeme for lexeme in (*parts, *embedded) if _REFERENCE_RE.match(lexeme))
+    return (lexeme for lexeme in (*parts, *embedded) if _REFERENCE_RE.match(lexeme))
+
+
+def _addresses(parts: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(
+        ".".join(lexeme.split(".")[: 3 if lexeme.startswith("data.") else 2]) for lexeme in _reference_lexemes(parts)
+    )
+
+
+def _body_attributes(block: Block) -> Iterator[Attribute]:
+    yield from block.attributes
+    for child in block.blocks:
+        if child.type not in _GUARD_BLOCK_TYPES:
+            yield from _body_attributes(child)
+
+
+@dataclass(frozen=True, slots=True)
+class _TernaryReads:
+    condition: tuple[str, ...]
+    branches: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _AttributeReads:
+    is_gate: bool
+    values: tuple[str, ...]
+    addresses: tuple[str, ...]
+    ternaries: tuple[_TernaryReads, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _ModuleReads:
+    nodes: Mapping[str, tuple[_AttributeReads, ...]]
+    applied_blocks: tuple[tuple[_AttributeReads, ...], ...]
+
+
+def _module_reads(module_blocks: Sequence[Block], ctx: _ModuleContext) -> _ModuleReads:
+    nodes: dict[str, tuple[_AttributeReads, ...]] = {}
+    for block in module_blocks:
+        if block.type == "locals":
+            nodes.update({f"local.{attr.name}": (_attribute_reads(attr, ctx),) for attr in block.attributes})
+        elif block.type in _GATED_BLOCK_TYPES:
+            gates = (attr for attr in block.attributes if attr.name in _TOP_GATE_ATTRS)
+            nodes[_block_address(block)] = _all_reads(gates, ctx)
+    applied_blocks = tuple(
+        _all_reads(_body_attributes(block), ctx)
+        for block in module_blocks
+        if block.type in _APPLIED_BLOCK_TYPES and not _is_guard_only_terraform_data(block)
+    )
+    return _ModuleReads(_in_dependency_order(nodes), applied_blocks)
+
+
+def _block_address(block: Block) -> str:
+    return ".".join(block.labels if block.type == "resource" else (block.type, *block.labels))
+
+
+def _all_reads(attributes: Iterable[Attribute], ctx: _ModuleContext) -> tuple[_AttributeReads, ...]:
+    return tuple(_attribute_reads(attr, ctx) for attr in attributes)
+
+
+def _attribute_reads(attr: Attribute, ctx: _ModuleContext) -> _AttributeReads:
+    parts = safe_tokens(attr.value)
+    return _AttributeReads(
+        is_gate=attr.name in _TOP_GATE_ATTRS,
+        values=tuple(_unconditional_values(parts, ctx)),
+        addresses=_addresses(parts),
+        ternaries=tuple(
+            _TernaryReads(_addresses(ternary.condition), _addresses(ternary.then_branch + ternary.else_branch))
+            for ternary in _value_ternaries(attr.value, ctx)
+        ),
+    )
+
+
+def _unconditional_values(parts: tuple[str, ...], ctx: _ModuleContext) -> Iterator[str]:
+    for leaf in _value_leaves(parts):
+        if len(leaf) == 1:
+            yield leaf[0]
+        elif (ternary := top_level_ternary(leaf)) and not _tests_a_flag(ternary.condition, ctx):
+            yield from _unconditional_values(ternary.then_branch, ctx)
+            yield from _unconditional_values(ternary.else_branch, ctx)
+
+
+def _tests_a_flag(condition: tuple[str, ...], ctx: _ModuleContext) -> bool:
+    refs = _refs_in_tokens(condition, ctx.bool_vars, ctx.bool_local_names)
+    return bool(refs.vars or refs.locals)
+
+
+def _in_dependency_order(nodes: Mapping[str, tuple[_AttributeReads, ...]]) -> dict[str, tuple[_AttributeReads, ...]]:
+    ordered: dict[str, tuple[_AttributeReads, ...]] = {}
+    seen: set[str] = set()
+    stack = [(name, False) for name in nodes]
+    while stack:
+        name, is_ready = stack.pop()
+        if is_ready:
+            ordered[name] = nodes[name]
+        elif name not in seen:
+            seen.add(name)
+            stack.append((name, True))
+            stack.extend((address, False) for attr in nodes[name] for address in attr.addresses if address in nodes)
+    return ordered
+
+
+def _is_used_without_flag(flag: str, payload: str, reads: _ModuleReads) -> bool:
+    use = _PayloadUse(f"var.{flag}", payloads={f"var.{payload}"}, followers={f"var.{flag}"})
+    for address, attributes in reads.nodes.items():
+        if any(use.passes(attr) and not use.signals_flag(attr) for attr in attributes):
+            use.payloads.add(address)
+        elif any(use.mentions_flag(attr) for attr in attributes):
+            use.followers.add(address)
+    return any(use.is_direct(attributes) for attributes in reads.applied_blocks)
+
+
+@dataclass(slots=True)
+class _PayloadUse:
+    flag: str
+    payloads: set[str]
+    followers: set[str]
+
+    def is_direct(self, attributes: tuple[_AttributeReads, ...]) -> bool:
+        return any(self.passes(attr) for attr in attributes) and not any(
+            self.mentions_flag(attr) if attr.is_gate else self.signals_flag(attr) for attr in attributes
+        )
+
+    def passes(self, attr: _AttributeReads) -> bool:
+        return not self.payloads.isdisjoint(attr.values)
+
+    def mentions_flag(self, attr: _AttributeReads) -> bool:
+        return not self.followers.isdisjoint(attr.addresses)
+
+    def signals_flag(self, attr: _AttributeReads) -> bool:
+        if not self.mentions_flag(attr):
+            return False
+        own_gates = sum(
+            ternary.condition.count(self.flag)
+            for ternary in attr.ternaries
+            if not self.payloads.isdisjoint(ternary.branches)
+        )
+        return sum(address in self.followers for address in attr.addresses) > own_gates
 
 
 def _iter_ternaries(parts: tuple[str, ...]) -> Iterator[TernaryParts]:

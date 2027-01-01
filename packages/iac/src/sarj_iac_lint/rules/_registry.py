@@ -29,6 +29,7 @@ from sarj_iac_lint.rules.no_literal_secret_version import NoLiteralSecretVersion
 from sarj_iac_lint.rules.no_managed_service_account_key import NoManagedServiceAccountKey
 from sarj_iac_lint.rules.no_missing_data_without_duration import NoMissingDataWithoutDuration
 from sarj_iac_lint.rules.no_mocked_terraform_test_oracle import NoMockedTerraformTestOracle
+from sarj_iac_lint.rules.no_namespace_wide_external_egress import NoNamespaceWideExternalEgress
 from sarj_iac_lint.rules.no_nested_conditional import NoNestedConditional
 from sarj_iac_lint.rules.no_nullable_boolean_variable import NoNullableBooleanVariable
 from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
@@ -54,6 +55,7 @@ from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
 from sarj_iac_lint.rules.no_validation_of_new_log_metric import NoValidationOfNewLogMetric
+from sarj_iac_lint.rules.no_zero_dashboard_position import NoZeroDashboardPosition
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_ephemeral_google_token import PreferEphemeralGoogleToken
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
@@ -68,6 +70,7 @@ from sarj_iac_lint.rules.require_cloud_run_job_retries import RequireCloudRunJob
 from sarj_iac_lint.rules.require_cloud_run_service_settings import RequireCloudRunServiceSettings
 from sarj_iac_lint.rules.require_cloud_sql_encrypted_connections import RequireCloudSqlEncryptedConnections
 from sarj_iac_lint.rules.require_computed_pod_template_annotations import RequireComputedPodTemplateAnnotations
+from sarj_iac_lint.rules.require_config_checksum import RequireConfigChecksum
 from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProtection
 from sarj_iac_lint.rules.require_explicit_service_account_token_mount import RequireExplicitServiceAccountTokenMount
 from sarj_iac_lint.rules.require_helm_chart_version import RequireHelmChartVersion
@@ -100,6 +103,9 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoZeroDashboardPosition.id: NoZeroDashboardPosition,
+        NoNamespaceWideExternalEgress.id: NoNamespaceWideExternalEgress,
+        RequireConfigChecksum.id: RequireConfigChecksum,
         RequireCloudRunJobRetries.id: RequireCloudRunJobRetries,
         RequireArtifactRegistryCleanupMode.id: RequireArtifactRegistryCleanupMode,
         RequirePubsubSubscriptionExpirationPolicy.id: RequirePubsubSubscriptionExpirationPolicy,

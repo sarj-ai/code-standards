@@ -6,6 +6,7 @@ from sarj_rule_contracts.headings import heading_words, is_plain_heading
 
 from sarj_iac_lint._hcl import (
     comment_locations,
+    comment_texts,
     document,
     heredoc_body_mask,
     literal_string,
@@ -30,7 +31,7 @@ _MAX_FIX_PASSES = 4
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Block
@@ -278,10 +279,9 @@ def _comment_edits(
         else {}
     )
     code_words = heading_words("\n".join(line for line in lines if _COMMENT.fullmatch(line.rstrip("\r\n")) is None))
-    for diagnostic in diagnostics:
-        candidate = _diagnosed_comment_edit(
-            lines, diagnostic.line, candidates, code_words=None if restated else code_words
-        )
+    first_lines = (line for diagnostic in diagnostics for line in _banner_run(lines, diagnostic.line))
+    for first in first_lines:
+        candidate = _diagnosed_comment_edit(lines, first, candidates, code_words=None if restated else code_words)
         if candidate is None:
             continue
         removed = source[candidate.start : candidate.end]
@@ -292,6 +292,16 @@ def _comment_edits(
             continue
         edits.append(candidate)
     return edits
+
+
+def _banner_run(lines: Sequence[str], first: int) -> Iterator[int]:
+    yield first
+    for number, line in enumerate(lines[first:], start=first + 1):
+        match = _COMMENT.fullmatch(line.rstrip("\r\n"))
+        if match is None:
+            return
+        if is_decorative_banner(match.group(1).strip()):
+            yield number
 
 
 def _diagnosed_comment_edit(
@@ -328,7 +338,7 @@ def _disabled_hcl_edit(lines: Sequence[str], first: int) -> TextEdit | None:
     if any(is_comment_directive(body.strip()) for body in bodies):
         return None
     payload = "\n".join(bodies)
-    if _PRESERVED_COMMENT.search(payload) or not _balanced(payload):
+    if _PRESERVED_COMMENT.search(payload) or not _balanced(payload) or comment_texts(payload):
         return None
     parsed = document(payload)
     if (not parsed.attributes and not parsed.blocks) or any(

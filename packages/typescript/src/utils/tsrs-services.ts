@@ -677,3 +677,7 @@ export function nullTolerantAst<Ast>(file: TsrsFile): Ast {
   }
   return wrapped as Ast;
 }
+
+export function finiteCaseFlags(flags: TsrsTypeFlags): number {
+  return flags.StringLiteral | flags.NumberLiteral | flags.EnumLiteral | flags.BigIntLiteral | flags.UniqueESSymbol;
+}

@@ -35,10 +35,9 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ids=["startup", "shutdown", "keyword-on-event", "add-event-handler-pos", "add-event-handler-kw"],
 )
 def test_reports_fastapi_lifecycle_events(source: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ427"
-    assert findings[0].line == 4
+    [finding] = _check(source)
+    assert finding.code == "SARJ427"
+    assert finding.line == 4
 
 
 def test_reports_aliased_starlette_application() -> None:

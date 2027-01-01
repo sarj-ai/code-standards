@@ -92,11 +92,10 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
 )
 def test_reports_raw_splitter_without_nodecode(source: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ424"
-    assert findings[0].severity == "error"
-    assert "split_" in findings[0].message
+    [finding] = _check(source)
+    assert finding.code == "SARJ424"
+    assert finding.severity == "error"
+    assert "split_" in finding.message
 
 
 @pytest.mark.parametrize(

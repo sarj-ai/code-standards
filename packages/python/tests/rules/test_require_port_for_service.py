@@ -135,12 +135,11 @@ _SERVICE = textwrap.dedent(
 
 
 def test_flags_concrete_service_with_injected_collaborator() -> None:
-    diags = _check(_SERVICE)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ071"
-    assert diags[0].line == 2
-    assert diags[0].col == 1
-    assert diags[0].severity is Severity.WARNING
+    [diag] = _check(_SERVICE)
+    assert diag.code == "SARJ071"
+    assert diag.line == 2
+    assert diag.col == 1
+    assert diag.severity is Severity.WARNING
 
 
 @pytest.mark.parametrize(
@@ -172,7 +171,7 @@ def test_unrelated_aliased_base_does_not_manufacture_a_local_port() -> None:
 
 
 def test_one_method_service_with_production_consumer_and_test_subclass_needs_port(tmp_path: Path) -> None:
-    diagnostics = _check_project(
+    [diagnostic] = _check_project(
         tmp_path / "project",
         {
             "app/extraction.py": (
@@ -197,9 +196,8 @@ def test_one_method_service_with_production_consumer_and_test_subclass_needs_por
         "app/extraction.py",
     )
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ071"
-    assert "replaced in tests by a subclass or mock spec" in diagnostics[0].message
+    assert diagnostic.code == "SARJ071"
+    assert "replaced in tests by a subclass or mock spec" in diagnostic.message
 
 
 def test_one_method_service_without_test_substitution_does_not_need_port(tmp_path: Path) -> None:
@@ -240,7 +238,7 @@ def test_one_method_service_without_test_substitution_does_not_need_port(tmp_pat
 def test_proven_concrete_service_substitution_needs_port(
     tmp_path: Path, consumer_body: str, substitute_body: str
 ) -> None:
-    diagnostics = _check_project(
+    [diagnostic] = _check_project(
         tmp_path / "project",
         {
             "app/crm.py": (
@@ -256,9 +254,8 @@ def test_proven_concrete_service_substitution_needs_port(
         "app/crm.py",
     )
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ071"
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostic.code == "SARJ071"
+    assert diagnostic.severity is Severity.WARNING
 
 
 @pytest.mark.parametrize(
@@ -273,6 +270,81 @@ def test_proven_concrete_service_substitution_needs_port(
             "        return await super().settle()\n",
             0,
             id="spy-runs-the-real-operation",
+        ),
+        pytest.param(
+            "class Spy(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        delegate = super().settle\n"
+            "        return await delegate()\n",
+            0,
+            id="spy-delegates-through-bound-method-alias",
+        ),
+        pytest.param(
+            "class Canned(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return await super().settle() if self.live else True\n",
+            1,
+            id="conditional-expression-skips-base",
+        ),
+        pytest.param(
+            "class Spy(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return await super().settle() if self.live else await Settlement.settle(self)\n",
+            0,
+            id="conditional-expression-delegates-on-both-branches",
+        ),
+        pytest.param(
+            "class Spy(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return True if {**{}} else await super().settle()\n",
+            0,
+            id="conditional-expression-with-unpacked-guard",
+        ),
+        pytest.param(
+            "class Flaky(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        if not (await super().settle() if self.live else False):\n"
+            "            raise RuntimeError\n"
+            "        return True\n",
+            0,
+            id="conditional-guard-that-raises-without-the-base",
+        ),
+        pytest.param(
+            "import pytest\n\n"
+            "class Flaky(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return await super().settle() if self.live else pytest.fail('fault injected')\n",
+            0,
+            id="conditional-expression-with-fault-helper",
+        ),
+        pytest.param(
+            "class Canned(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return True if True else await super().settle()\n",
+            1,
+            id="constant-condition-skips-the-base",
+        ),
+        pytest.param(
+            "class Canned(Settlement):\n"
+            "    async def settle(self, use_base: bool = True) -> bool:\n"
+            "        return await super().settle() if use_base else True\n",
+            1,
+            id="parameter-condition-skips-the-base",
+        ),
+        pytest.param(
+            "from typing import TYPE_CHECKING\n\n"
+            "class Spy(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return True if TYPE_CHECKING else await super().settle()\n",
+            0,
+            id="conditional-expression-with-module-constant",
+        ),
+        pytest.param(
+            "class Spy(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return await super().settle() if True.real else False\n",
+            0,
+            id="conditional-expression-with-non-self-attribute",
         ),
         pytest.param(
             "class Labelled(Settlement):\n    def __init__(self) -> None:\n        self.label = 'x'\n",

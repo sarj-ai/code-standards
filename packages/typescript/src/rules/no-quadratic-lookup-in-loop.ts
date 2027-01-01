@@ -3,7 +3,7 @@
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { forEachAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachAstChild, outerExpression, parentOf, unwrapChain } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer, writtenMember } from "../utils/stable-value-binding.js";
@@ -36,6 +36,9 @@ const NON_EXPANDING_ARRAY_METHODS: ReadonlySet<string> = new Set([
   "filter", "map", "slice", "toSorted", "toReversed", "sort", "reverse", "with",
 ]);
 const OBJECT_COLLECTION_METHODS: ReadonlySet<string> = new Set(["keys", "values", "entries"]);
+const MUTATING_ARRAY_METHODS: ReadonlySet<string> = new Set([
+  "copyWithin", "fill", "pop", "push", "reverse", "shift", "sort", "splice", "unshift",
+]);
 const STATIC_ITERATION_CALLBACKS: ReadonlyMap<string, string> = new Map([
   ["Array", "from"],
   ["Map", "groupBy"],
@@ -60,7 +63,9 @@ type MessageId =
   | "quadraticFindIndex"
   | "quadraticSome"
   | "quadraticFilter"
-  | "quadraticInvariantLookup";
+  | "quadraticInvariantLookup"
+  | "quadraticCompositeLookup"
+  | "quadraticCompositeIndex";
 
 interface IterationContext {
   readonly node: Node;
@@ -71,8 +76,8 @@ interface IterationContext {
 interface LookupCallMatch {
   readonly receiver: Node;
   readonly method: LookupMethod;
-  readonly isValueLookup: boolean;
-  readonly predicateKeyExpr: Node | null;
+  /** The value each condition of the predicate compares with a key of the element; null for a value lookup. */
+  readonly predicateKeys: readonly Node[] | null;
 }
 
 interface LookupCandidate {
@@ -81,6 +86,7 @@ interface LookupCandidate {
   readonly iterable: Node | null;
   readonly method: LookupMethod;
   readonly invariantKey: boolean;
+  readonly compositeKey: boolean;
   readonly hoist: QuadraticIncludesFix | null;
 }
 
@@ -115,14 +121,6 @@ interface CandidateTypes {
 interface ConstituentKinds {
   readonly isArrayMap: ReadonlyMap<number, boolean>;
   readonly tupleKindMap: ReadonlyMap<number, "small" | "large">;
-}
-
-function unwrapChain(node: Node): Node {
-  let current = unwrapExpression(node);
-  while (current.type === "ChainExpression") {
-    current = unwrapExpression(current.expression);
-  }
-  return current;
 }
 
 function unwrapNonExpandingIterable(node: Node): Node {
@@ -526,17 +524,16 @@ function resolveLookupCall(node: ESTree.CallExpression, sourceCode: Readonly<Sou
   if (!isValueLookup && !isPredicateLookup) return null;
   const [firstArg] = node.arguments;
   if (firstArg === undefined || firstArg.type === "SpreadElement") return null;
-  const predicateMatch = isPredicateLookup ? equalityPredicate(firstArg, sourceCode) : null;
-  if (isPredicateLookup && predicateMatch === null) return null;
+  const predicateKeys = isPredicateLookup ? comparedKeys(firstArg, sourceCode) : null;
+  if (isPredicateLookup && predicateKeys === null) return null;
   return {
     receiver: unwrapChain(callee.object),
     method: method as LookupMethod,
-    isValueLookup,
-    predicateKeyExpr: predicateMatch?.keyExpr ?? null,
+    predicateKeys,
   };
 }
 
-function equalityPredicate(argument: Node, sourceCode: Readonly<SourceCode>): { readonly keyExpr: Node } | null {
+function comparedKeys(argument: Node, sourceCode: Readonly<SourceCode>): readonly Node[] | null {
   const fn = unwrapChain(argument);
   if (
     (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") ||
@@ -557,15 +554,26 @@ function equalityPredicate(argument: Node, sourceCode: Readonly<SourceCode>): { 
     body = body.body[0].argument;
   }
   if (body === null) return null;
-  const operands = equalityOperands(unwrapChain(body), sourceCode);
+  const conditions = conjuncts(body);
+  const keys = conditions.flatMap((condition) => comparedKey(condition, paramNames, sourceCode) ?? []);
+  if (keys.length !== conditions.length) return null;
+  // A literal beside another key usually selects one member of a union, and a group would lose that narrowing.
+  return keys.length > 1 && keys.some((key) => unwrapChain(key).type === "Literal") ? null : keys;
+}
+
+function conjuncts(expr: Node): readonly Node[] {
+  const value = unwrapChain(expr);
+  return value.type === "LogicalExpression" && value.operator === "&&"
+    ? [...conjuncts(value.left), ...conjuncts(value.right)]
+    : [value];
+}
+
+function comparedKey(condition: Node, paramNames: ReadonlySet<string>, sourceCode: Readonly<SourceCode>): Node | null {
+  const operands = equalityOperands(condition, sourceCode);
   if (operands === null) return null;
   const { left, right } = operands;
-  if (isParamKeyAccess(left, paramNames) && !referencesAnyParam(right, paramNames, sourceCode)) {
-    return { keyExpr: right };
-  }
-  if (isParamKeyAccess(right, paramNames) && !referencesAnyParam(left, paramNames, sourceCode)) {
-    return { keyExpr: left };
-  }
+  if (isParamKeyAccess(left, paramNames) && !referencesAnyParam(right, paramNames, sourceCode)) return right;
+  if (isParamKeyAccess(right, paramNames) && !referencesAnyParam(left, paramNames, sourceCode)) return left;
   return null;
 }
 
@@ -682,6 +690,18 @@ function hasWrittenReferenceIn(variable: TsVariable, container: Node): boolean {
     const outer = outerExpression(reference.identifier);
     const parent = parentOf(outer);
     return parent?.type === "MemberExpression" && parent.object === outer && writtenMember(parent);
+  });
+}
+
+function mutatesArrayIn(container: Node, receiver: Node, sourceCode: Readonly<SourceCode>): boolean {
+  const name = sourceCode.getText(receiver);
+  const isReceiver = (node: Node): boolean => sourceCode.getText(unwrapChain(node)) === name;
+  return forEachAstChild(container, sourceCode.visitorKeys, (child) => {
+    if (child.type === "MemberExpression" && isReceiver(child.object)) {
+      const method = getPropertyName(child);
+      if (writtenMember(child) || (method !== null && MUTATING_ARRAY_METHODS.has(method))) return true;
+    }
+    return mutatesArrayIn(child, receiver, sourceCode);
   });
 }
 
@@ -847,6 +867,11 @@ function collectConstituents(
 
 function messageFor(candidate: LookupCandidate): MessageId {
   if (candidate.invariantKey) return "quadraticInvariantLookup";
+  if (candidate.compositeKey) {
+    return candidate.method === "findIndex" || candidate.method === "findLastIndex"
+      ? "quadraticCompositeIndex"
+      : "quadraticCompositeLookup";
+  }
   switch (candidate.method) {
     case "includes":
       return "quadraticIncludes";
@@ -887,6 +912,10 @@ export default defineRule({
         "Linear `.filter()` key lookup on array `{{name}}` inside an iteration is O(n*m). Pre-group `{{name}}` with `Map.groupBy()` before the loop for O(1) bucket lookups.",
       quadraticInvariantLookup:
         "Loop-invariant `.{{method}}()` lookup on array `{{name}}` repeats an O(m) scan on every iteration. Hoist the lookup result before the loop.",
+      quadraticCompositeLookup:
+        "Linear `.{{method}}()` lookup on array `{{name}}` inside an iteration is O(n*m). Group `{{name}}` by a key that changes with the loop, using `Map.groupBy()` before it, then check the other keys within that group.",
+      quadraticCompositeIndex:
+        "Linear `.{{method}}()` lookup on array `{{name}}` inside an iteration is O(n*m). Before the loop, group `{{name}}.entries()` by a key that changes with it, using `Map.groupBy()`, then check the other keys within that group and read the stored index.",
     },
   },
   createOnce(context) {
@@ -912,9 +941,12 @@ export default defineRule({
       ) {
         return;
       }
-      const invariantKey = lookup.isValueLookup
-        ? node.arguments.every((arg) => arg.type !== "SpreadElement" && isPureLoopInvariant(arg, iteration.node, sourceCode))
-        : lookup.predicateKeyExpr !== null && isPureLoopInvariant(lookup.predicateKeyExpr, iteration.node, sourceCode);
+      const invariantKey = (lookup.predicateKeys ?? node.arguments).every(
+        (key) => key.type !== "SpreadElement" && isPureLoopInvariant(key, iteration.node, sourceCode),
+      );
+      const compositeKey = (lookup.predicateKeys?.length ?? 0) > 1;
+      // An index built before the loop would be stale, and a lookup that never varies may search for changed elements.
+      if (compositeKey && (invariantKey || mutatesArrayIn(iteration.node, lookup.receiver, sourceCode))) return;
 
       candidates.push({
         call: node,
@@ -922,6 +954,7 @@ export default defineRule({
         iterable: outerIterable,
         method: lookup.method,
         invariantKey,
+        compositeKey,
         hoist: iteration.isLoopStatement || invariantKey ? null : quadraticIncludesFix(sourceCode, node, iteration.node),
       });
     }

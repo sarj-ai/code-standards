@@ -244,11 +244,10 @@ def test_forwarding_nullable_parameter_preserves_other_required_fields() -> None
         "    return Issue(Step.KEEP, None, None)\n"
     )
 
-    messages = _check(body)
+    [message] = _check(body)
 
-    assert len(messages) == 1
-    assert "`reason` only for Step.REFUSE" in messages[0]
-    assert "`field`" not in messages[0]
+    assert "`reason` only for Step.REFUSE" in message
+    assert "`field`" not in message
 
 
 @pytest.mark.parametrize("text", ["(name := name or 'size')", "required_reason(name)"])

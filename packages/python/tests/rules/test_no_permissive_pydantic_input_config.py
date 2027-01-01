@@ -10,10 +10,9 @@ def test_reports_error_severity() -> None:
         "class Settings(BaseModel):\n"
         "    model_config = ConfigDict(use_enum_values=True)\n"
     )
-    findings = NoPermissivePydanticInputConfig().check(Path("app/settings.py"), source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ708"
-    assert findings[0].severity is Severity.ERROR
+    [finding] = NoPermissivePydanticInputConfig().check(Path("app/settings.py"), source)
+    assert finding.code == "SARJ708"
+    assert finding.severity is Severity.ERROR
 
 
 def test_resolves_module_config_constants_and_spread_overrides() -> None:

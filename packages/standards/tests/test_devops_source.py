@@ -183,7 +183,11 @@ def test_native_reports_keep_per_file_positions_and_refresh_changed_sources(tmp_
         pytest.param("python/integration/Dockerfile.migrate", True, id="dockerfile-variant"),
         pytest.param("containers/release.dockerfile", True, id="dockerfile-extension"),
         pytest.param("containers/DOCKERFILE.Debug", True, id="case-insensitive-variant"),
+        pytest.param("Dockerfile-arm", True, id="dash-variant"),
+        pytest.param("containers/Dockerfile_ubuntu22.04-slim", True, id="versioned-variant"),
+        pytest.param("tools/dockerfile-lint", False, id="script-name"),
         pytest.param(".dockerignore", False, id="root-ignore"),
+        pytest.param("Dockerfile-arm.dockerignore", False, id="dash-variant-ignore"),
         pytest.param("python/integration/Dockerfile.migrate.dockerignore", False, id="variant-ignore"),
         pytest.param("Dockerfile.dockerignore", False, id="canonical-ignore"),
         pytest.param("dockerfile-example.txt", False, id="unrelated-name"),
@@ -494,17 +498,16 @@ def test_terraform_formats_variables_and_tests_without_validating_them_as_module
         assert tuple(argv) == ("terraform", "fmt", "-check", "-list=true", *map(str, paths[:2]))
         return ProcessOutput(3, f"{paths[0]}\n{paths[1]}\n", "")
 
-    reports = analyze_sources(
+    [report] = analyze_sources(
         root=tmp_path,
         paths=names,
         selected=frozenset({"terraform", "tflint"}),
         trust_repository_code=True,
         runner=FakeProcessExecutor(runner),
     )
-    assert len(reports) == 1
-    assert reports[0].completion is Completion.COMPLETE
-    assert reports[0].file_count == 2
-    assert [diagnostic.location.path for diagnostic in reports[0].diagnostics] == list(names[:2])
+    assert report.completion is Completion.COMPLETE
+    assert report.file_count == 2
+    assert [diagnostic.location.path for diagnostic in report.diagnostics] == list(names[:2])
     assert len(calls) == 2
 
 

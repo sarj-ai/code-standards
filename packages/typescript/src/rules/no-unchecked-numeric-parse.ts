@@ -3,10 +3,10 @@
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
+import { isFunction, outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { findVariable, getPropertyName, staticValue } from "../utils/static-string.js";
+import { findVariable, getPropertyName, isUnshadowedGlobal, staticValue } from "../utils/static-string.js";
 import {
   type TsrsFile,
   type TsrsRequest,
@@ -395,7 +395,7 @@ function isGuardedByRegexForTarget(
     ) {
       return true;
     }
-    if (isFunctionNode(parent)) break;
+    if (isFunction(parent)) break;
     current = parent;
   }
   return false;
@@ -1019,7 +1019,7 @@ function isPassedToSchemaValidator(subject: Node, source: SourceCode): boolean {
   let current: Node = subject;
   for (let hop = 0; hop <= MAX_WRAPPER_HOPS; hop++) {
     const parent = parentOf(current);
-    if (parent === null || isFunctionNode(parent)) return false;
+    if (parent === null || isFunction(parent)) return false;
     if (parent.type === "CallExpression" && parent.arguments.includes(current as ESTree.Expression)) {
       if (isSchemaValidationCall(parent)) return true;
       if (isNanPreservingMathCall(parent, source)) {
@@ -1398,17 +1398,4 @@ function stripNullishFallback(node: Node): Node {
 function unwrapChain(node: Node): Node {
   const expr = unwrapExpression(node);
   return expr.type === "ChainExpression" ? unwrapExpression(expr.expression) : expr;
-}
-
-function isFunctionNode(node: Node): boolean {
-  return (
-    node.type === "FunctionDeclaration" ||
-    node.type === "FunctionExpression" ||
-    node.type === "ArrowFunctionExpression"
-  );
-}
-
-function isUnshadowedGlobal(source: SourceCode, node: Identifier): boolean {
-  const variable = findVariable(source.getScope(node), node.name);
-  return variable === null || variable.defs.length === 0;
 }

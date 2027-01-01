@@ -57,11 +57,10 @@ def test_documented_examples() -> None:
     ],
 )
 def test_flags_reference_without_delete_action(source: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ133"
-    assert findings[0].severity is DefaultLevel.ERROR
-    assert "ON DELETE" in findings[0].message
+    [finding] = _check(source)
+    assert finding.code == "SARJ133"
+    assert finding.severity is DefaultLevel.ERROR
+    assert "ON DELETE" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -99,24 +98,19 @@ def test_reports_each_reference_separately() -> None:
     assert [(finding.line, finding.col) for finding in _check(source)] == [(4, 21), (5, 20)]
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        pytest.param("GRANT REFERENCES ON parent TO app_role;", id="grant-privilege"),
-        pytest.param("REVOKE REFERENCES ON parent FROM app_role;", id="revoke-privilege"),
-        pytest.param("COMMENT ON COLUMN child.parent_id IS 'REFERENCES parent';", id="string-literal"),
-        pytest.param("-- REFERENCES parent\nSELECT 1;", id="comment"),
-        pytest.param('CREATE TABLE child ("references" TEXT);', id="quoted-column-name"),
-        pytest.param(
-            "DO $$ BEGIN EXECUTE 'ALTER TABLE child ADD FOREIGN KEY (p) REFERENCES parent'; END $$;",
-            id="dynamic-sql",
-        ),
-        pytest.param("ALTER TABLE child DROP CONSTRAINT child_parent_fk;", id="drop-constraint"),
-        pytest.param("ALTER TABLE child VALIDATE CONSTRAINT child_parent_fk;", id="validate-constraint"),
-    ],
-)
-def test_ignores_non_foreign_key_references(source: str) -> None:
-    assert _check(source) == []
+def test_ignores_non_foreign_key_references(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("grant-privilege", "GRANT REFERENCES ON parent TO app_role;"),
+        ("revoke-privilege", "REVOKE REFERENCES ON parent FROM app_role;"),
+        ("string-literal", "COMMENT ON COLUMN child.parent_id IS 'REFERENCES parent';"),
+        ("comment", "-- REFERENCES parent\nSELECT 1;"),
+        ("quoted-column-name", 'CREATE TABLE child ("references" TEXT);'),
+        ("dynamic-sql", "DO $$ BEGIN EXECUTE 'ALTER TABLE child ADD FOREIGN KEY (p) REFERENCES parent'; END $$;"),
+        ("drop-constraint", "ALTER TABLE child DROP CONSTRAINT child_parent_fk;"),
+        ("validate-constraint", "ALTER TABLE child VALIDATE CONSTRAINT child_parent_fk;"),
+    ]:
+        with subtests.test(case):
+            assert _check(source) == []
 
 
 @pytest.mark.parametrize(

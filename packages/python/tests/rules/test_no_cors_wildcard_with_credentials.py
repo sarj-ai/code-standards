@@ -249,15 +249,13 @@ def test_mixed_flagged_and_clean_calls():
 
 
 def test_line_and_col_module_level():
-    diags = _check('app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)\n')
-    assert len(diags) == 1
-    assert diags[0].line == 2
-    assert diags[0].col == 1
+    [diag] = _check('app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)\n')
+    assert diag.line == 2
+    assert diag.col == 1
 
 
 def test_line_and_col_indented_call():
     src = 'def build():\n    return app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True)\n'
-    diags = _check(src)
-    assert len(diags) == 1
-    assert diags[0].line == 3
-    assert diags[0].col == 12
+    [diag] = _check(src)
+    assert diag.line == 3
+    assert diag.col == 12

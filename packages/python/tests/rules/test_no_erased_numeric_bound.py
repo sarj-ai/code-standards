@@ -735,10 +735,9 @@ def test_reports_bare_source_across_modules(tmp_path: Path) -> None:
             + "def report(tally: Tally) -> Report:\n    return Report(share=tally.share)\n"
         ),
     }
-    messages = _messages(tmp_path, files, Severity.ERROR)
-    assert len(messages) == 1
-    assert "`Tally.share`" in messages[0]
-    assert "`Report.share`" in messages[0]
+    [message] = _messages(tmp_path, files, Severity.ERROR)
+    assert "`Tally.share`" in message
+    assert "`Report.share`" in message
 
 
 @pytest.mark.parametrize(

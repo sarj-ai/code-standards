@@ -33,10 +33,9 @@ def test_junk_drawer_single_function_flagged():
     src = """
 def snake_case_text(value: str) -> str: ...
 """
-    diags = _check(src, path="utils.py")
-    assert len(diags) == 1
-    assert "snake_case_text" in diags[0].message
-    assert "responsibility-bearing" in diags[0].message
+    [diag] = _check(src, path="utils.py")
+    assert "snake_case_text" in diag.message
+    assert "responsibility-bearing" in diag.message
 
 
 def test_informative_stem_not_flagged():
@@ -182,10 +181,9 @@ def test_diagnostic_names_the_definition_without_prescribing_a_filename(name: st
     src = f"""
 class {name}: ...
 """
-    diags = _check(src, path="utils.py")
-    assert len(diags) == 1
-    assert f"`{name}`" in diags[0].message
-    assert "rename the file to" not in diags[0].message
+    [diag] = _check(src, path="utils.py")
+    assert f"`{name}`" in diag.message
+    assert "rename the file to" not in diag.message
 
 
 def test_oauth_stem_matching_accepted_form_not_flagged():

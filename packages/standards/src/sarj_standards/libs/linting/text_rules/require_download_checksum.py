@@ -12,8 +12,16 @@ from sarj_standards.libs.linting.devops_programs import (
     WORKFLOW_EXPRESSION_RE,
     ProgramProjectionError,
     execution_blocks,
+    stdin_reads_source,
 )
-from sarj_standards.libs.linting.shell_ast import SHELL_SCRIPT_SUFFIXES, ShellSyntaxError, parse_shell, shell_nodes
+from sarj_standards.libs.linting.shell_ast import (
+    SHELL_SCRIPT_SUFFIXES,
+    ShellSyntaxError,
+    parse_shell,
+    shell_nodes,
+    word_text,
+)
+from sarj_standards.libs.linting.text_paths import is_dockerfile_name
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
@@ -71,7 +79,7 @@ _DOWNLOAD = """#!/usr/bin/env bash
 set -euo pipefail
 tool=$(mktemp)
 trap 'rm -f -- "$tool"' EXIT
-curl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o "$tool"
+curl -fsSL --retry 5 --retry-all-errors https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o "$tool"
 """
 _VERIFY = r"""TOOL_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 printf '%s  %s\n' "$TOOL_SHA256" "$tool" | sha256sum --check
@@ -176,10 +184,10 @@ def _lines(path: Path, source: str) -> Iterator[_Download]:
         if not block.argv and command and PurePosixPath(command[0]).name in {*_SHELLS, "shell"}:
             first = block.source_line or block.line
             script = WORKFLOW_EXPRESSION_RE.sub("expression", _EXPRESSION_HOST.sub(r"\1${expression}", block.source))
-            yield from _shifted(_script_lines(script), first)
+            yield from _shifted(_script_lines(script, leading_docker_heredoc=is_dockerfile_name(path.name)), first)
 
 
-def _script_lines(source: str) -> Iterator[_Download]:
+def _script_lines(source: str, *, leading_docker_heredoc: bool = False) -> Iterator[_Download]:
     if not any(name in source for name in _SENDS_OR_ASKS):
         return
     try:
@@ -195,10 +203,21 @@ def _script_lines(source: str) -> Iterator[_Download]:
                 yield from _downloads(node, _PROGRAM_URL)
                 yield from _loaded(words)
                 yield from _shifted(_script_lines(_payload(words)), line)
-            case {"Hdoc": {"Pos": {"Line": int(line)}} as body} if _HEREDOC_SCRIPT.match(script := _text(body)):
+            case {"Hdoc": {"Pos": {"Line": int(line)}} as body} if _HEREDOC_SCRIPT.match(script := word_text(body)):
                 yield from _shifted(_script_lines(script), line)
+            case {
+                "Cmd": {"Type": "CallExpr", "Args": list() as words},
+                "Redirs": [{"Hdoc": {"Pos": {"Line": int(start)}, "End": {"Line": int(end)}}} as redirection, *_],
+            } if leading_docker_heredoc and source.startswith("<<") and _is_shell_reading_stdin(words):
+                if stdin_reads_source(_redirections(node), heredoc=redirection):
+                    yield from _shifted(_script_lines("\n".join(source.split("\n")[start - 1 : end - 1])), start)
             case _:
                 continue
+
+
+def _is_shell_reading_stdin(arguments: Sequence[JsonValue]) -> bool:
+    words = _words(arguments)
+    return bool(words) and PurePosixPath(words[0]).name in _SHELLS and classify_interpreter(words).kind == "stdin"
 
 
 def _shifted(found: Iterator[_Download], first: int) -> Iterator[_Download]:
@@ -270,7 +289,17 @@ def _runs_input(consumer: Mapping[str, JsonValue]) -> bool:
         return _TAR_LIST.fullmatch(f"-{words[1]}" if len(words) > 1 else "") is None and not any(
             map(_TAR_LIST.fullmatch, words[1:])
         )
+    if program == "php":
+        return words[1:2] in {(), ("--",)} and stdin_reads_source(_redirections(consumer))
     return program in _INTERPRETERS and (words[1:2] in {(), ("-",)} or (program in _SHELLS and _reads_stdin(words[1:])))
+
+
+def _redirections(statement: Mapping[str, JsonValue]) -> tuple[dict[str, JsonValue], ...]:
+    match statement.get("Redirs"):
+        case list() as redirections:
+            return tuple(redirection for redirection in redirections if isinstance(redirection, dict))
+        case _:
+            return ()
 
 
 def _reads_stdin(options: Sequence[str]) -> bool:
@@ -279,7 +308,7 @@ def _reads_stdin(options: Sequence[str]) -> bool:
 
 
 def _words(arguments: Sequence[JsonValue]) -> tuple[str, ...]:
-    words = tuple(_text(argument) for argument in arguments)
+    words = tuple(word_text(argument) for argument in arguments)
     try:
         return tuple(unwrap_command(words))
     except UnprovableCommandError:
@@ -291,15 +320,3 @@ def _payload(arguments: Sequence[JsonValue]) -> str:
     if not words or PurePosixPath(words[0]).name not in _SHELLS:
         return ""
     return classify_interpreter(words).payload or ""
-
-
-def _text(word: JsonValue) -> str:
-    match word:
-        case {"Type": "Lit" | "SglQuoted", "Value": str(value)}:
-            return value
-        case {"Type": "ParamExp" | "CmdSubst" | "ArithmExp" | "ProcSubst"}:
-            return "$"
-        case {"Parts": list() as parts}:
-            return "".join(map(_text, parts))
-        case _:
-            return ""

@@ -2,12 +2,13 @@
  * @fileoverview prefer-monotonic-for-elapsed-time — Measure elapsed time with a monotonic clock rather than wall-clock timestamps.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { directArgumentCall, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { defineRule, type ESTree, type Node, type SourceCode, type TsReference } from "../types.js";
+import { directArgumentCall, isFunction, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { isLoop, type Loop } from "../utils/loop-flow.js";
 import { nativeRuntimeUnchanged } from "../utils/native-runtime-unchanged.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
+import { enclosingFunction, stableConstInitializer, stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import { importedTestMockNamespace, runtimeNamedImport } from "../utils/test-mock-provenance.js";
 
@@ -21,6 +22,83 @@ function wallClock(input: Node, source: SourceCode): boolean {
   const owner = unwrapExpression(callee.object);
   return owner.type === "Identifier" && owner.name === "Date" &&
     !findVariable(source.getScope(owner), owner.name)?.defs.length;
+}
+
+function wallClockDeadline(input: Node, source: SourceCode): boolean {
+  const node = unwrapExpression(input);
+  return node.type === "BinaryExpression" && node.operator === "+" && (
+    wallClock(node.left, source) && numericDuration(node.right, source) ||
+    wallClock(node.right, source) && numericDuration(node.left, source)
+  );
+}
+
+function numericDuration(input: Node, source: SourceCode): boolean {
+  const node = unwrapExpression(input);
+  if (numericLiteral(node)) return true;
+  if (node.type !== "Identifier") return false;
+  const initializer = stableConstInitializer(source, node);
+  if (initializer !== null) return numericLiteral(initializer.value);
+  const binding = findVariable(source.getScope(node), node.name);
+  const definition = binding?.defs[0];
+  return binding !== null && binding.defs.length === 1 && definition?.type === "Parameter" &&
+    definition.name.type === "Identifier" && !definition.name.optional &&
+    definition.name.typeAnnotation?.typeAnnotation.type === "TSNumberKeyword" && stableValueBinding(binding);
+}
+
+function numericLiteral(input: Node): boolean {
+  const node = unwrapExpression(input);
+  return node.type === "Literal" && typeof node.value === "number";
+}
+
+function deadlineReads(
+  declaration: ESTree.VariableDeclarator,
+  reads: readonly TsReference[],
+  source: SourceCode,
+): boolean {
+  const owner = enclosingFunction(declaration);
+  if (owner === null) return false;
+  let boundsLoop = false;
+  for (const { identifier } of reads) {
+    if (enclosingFunction(identifier) !== owner) return false;
+    const value = outerExpression(identifier);
+    const read = parentOf(value);
+    if (read?.type !== "BinaryExpression") return false;
+    if (read.operator === "-" && read.left === value && wallClock(read.right, source)) continue;
+    const other = read.left === value ? read.right : read.left;
+    if (!(read.operator === "<" || read.operator === "<=" || read.operator === ">" || read.operator === ">=") ||
+      !wallClock(other, source)) return false;
+    const loop = boundedLoop(read);
+    if (loop === null || !(declaration.range[1] <= loop.range[0] ||
+      loop.type === "ForStatement" && loop.init === parentOf(declaration))) return false;
+    boundsLoop = true;
+  }
+  return boundsLoop;
+}
+
+function boundedLoop(comparison: ESTree.BinaryExpression): Loop | null {
+  let condition = outerExpression(comparison);
+  let owner = parentOf(condition);
+  while (owner?.type === "LogicalExpression" && owner.operator !== "??") {
+    condition = outerExpression(owner);
+    owner = parentOf(condition);
+  }
+  if (owner?.type === "IfStatement" && owner.test === condition) return exitedLoop(owner);
+  if ((owner?.type === "WhileStatement" || owner?.type === "DoWhileStatement" || owner?.type === "ForStatement") &&
+    owner.test === condition) return owner;
+  return null;
+}
+
+function exitedLoop(statement: ESTree.IfStatement): Loop | null {
+  const branch = statement.consequent;
+  const exit = branch.type === "BlockStatement" && branch.body.length === 1 ? branch.body[0] : branch;
+  const breaks = exit?.type === "BreakStatement" && exit.label === null;
+  if (exit?.type !== "ReturnStatement" && !breaks) return null;
+  for (let owner = parentOf(statement); owner !== null; owner = parentOf(owner)) {
+    if (isFunction(owner) || breaks && owner.type === "SwitchStatement" ||
+      owner.type === "TryStatement" && owner.finalizer !== null) return null;
+    if (isLoop(owner)) return owner.type === "ForInStatement" || owner.type === "ForOfStatement" ? null : owner;
+  }
+  return null;
 }
 
 function isVitestTestCallback(node: Node, source: SourceCode): boolean {
@@ -86,18 +164,21 @@ export default defineRule({
       VariableDeclarator(node: ESTree.VariableDeclarator) {
         const declaration = parentOf(node);
         if (node.id.type !== "Identifier" || node.init === null || declaration?.type !== "VariableDeclaration" ||
-          declaration.kind !== "const" || parentOf(declaration)?.type === "ExportNamedDeclaration" ||
-          !wallClock(node.init, context.sourceCode)) return;
-        const binding = findVariable(context.sourceCode.getScope(node.id), node.id.name);
+          declaration.kind !== "const" || parentOf(declaration)?.type === "ExportNamedDeclaration") return;
+        const source = context.sourceCode;
+        const isStart = wallClock(node.init, source);
+        if (!isStart && !wallClockDeadline(node.init, source)) return;
+        const binding = findVariable(source.getScope(node.id), node.id.name);
         if (binding === null || binding.defs.length !== 1 || !stableValueBinding(binding)) return;
         const reads = binding.references.filter(reference => reference.isRead() && !typeOnlyReference(reference));
-        if (reads.length === 0 || !reads.every(reference => {
+        const elapsedOnly = isStart ? reads.length > 0 && reads.every(reference => {
           const value = outerExpression(reference.identifier);
           const parent = parentOf(value);
           return parent?.type === "BinaryExpression" && parent.operator === "-" && parent.right === value &&
-            wallClock(parent.left, context.sourceCode);
-        }) || !nativeRuntimeUnchanged(context.sourceCode, "Date") ||
-          isVitestTestCallback(node, context.sourceCode) && (usesFakeDate ??= fileFakesDate(context.sourceCode))) return;
+            wallClock(parent.left, source);
+        }) : deadlineReads(node, reads, source);
+        if (!elapsedOnly || !nativeRuntimeUnchanged(source, "Date") ||
+          isVitestTestCallback(node, source) && (usesFakeDate ??= fileFakesDate(source))) return;
         context.report({ node: node.init, messageId: "preferMonotonicForElapsedTime" });
       },
     };

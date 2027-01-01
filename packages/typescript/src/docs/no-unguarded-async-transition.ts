@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Handle a rejected `await` inside an async React Transition Action.",
   rationale:
     "A Server Action rejects when the connection drops or a deploy replaced it, even if it returns its own errors as values. React rethrows a rejection from a `useTransition()` Action while rendering, so the nearest error boundary replaces the page and the text typed on it is lost. A rejection from the standalone `startTransition` only reaches the global error handler, so the page says nothing.",

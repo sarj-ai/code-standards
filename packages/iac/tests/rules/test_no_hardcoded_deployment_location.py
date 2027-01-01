@@ -26,11 +26,10 @@ from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDepl
 )
 def test_reports_provable_literal_placement(expression: str) -> None:
     source = f'resource "google_storage_bucket" "this" {{\n  location = {expression}\n}}\n'
-    findings = NoHardcodedDeploymentLocation().check(Path("main.tf"), source)
+    [finding] = NoHardcodedDeploymentLocation().check(Path("main.tf"), source)
 
-    assert len(findings) == 1
-    assert (findings[0].line, findings[0].col) == (2, 3)
-    assert findings[0].severity is DefaultLevel.ERROR
+    assert (finding.line, finding.col) == (2, 3)
+    assert finding.severity is DefaultLevel.ERROR
 
 
 @pytest.mark.parametrize(
@@ -345,3 +344,9 @@ def test_only_the_exact_suppression_code_applies(tmp_path: Path, code: str, coun
     )
 
     assert len(analyze(["no-hardcoded-deployment-location"], [path])) == count
+
+
+@pytest.mark.parametrize(("directory", "expected"), [("example", 0), ("examples", 0), ("example-service", 1)])
+def test_example_directories_are_excluded(directory: str, expected: int) -> None:
+    source = 'resource "google_storage_bucket" "this" { location = "us-central1" }\n'
+    assert len(NoHardcodedDeploymentLocation().check(Path(directory, "main.tf"), source)) == expected

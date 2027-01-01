@@ -3,7 +3,15 @@ from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
-from sarj_iac_lint._hcl import blocks, literal_string, nested_attributes, object_members, template_expressions, tokens
+from sarj_iac_lint._hcl import (
+    blocks,
+    group_at,
+    literal_string,
+    nested_attributes,
+    object_members,
+    template_expressions,
+    tokens,
+)
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -28,6 +36,8 @@ if TYPE_CHECKING:
 _EMPTY_SESSION = TerraformSession({})
 _MANIFEST = "kubernetes_manifest"
 _ADDRESS_PARTS = 2
+_INPUT_NAMESPACE = re.compile(r"var\.[\w-]+")
+_DEPENDENCY = re.compile(r"(?<![\w.-])(?:resource\.)?((?:(?:data|ephemeral)\.)?[\w-]+\.[\w-]+)(?![\w-])")
 _PER_INSTANCE = re.compile(r"\b(?:each|count)\.")
 _CERT_MANAGER = "cert-manager.io"
 _GATEWAY_API = "gateway.networking.k8s.io"
@@ -151,7 +161,7 @@ class RequireKubernetesObjectReference(Rule):
         limitations=(
             (
                 "Only plain string names are compared, and only with an object of the same kind in the same module directory whose "
-                "provider alias and namespace match. Namespace expressions must match exactly unless a local resolves to a string literal. "
+                "provider alias and namespace match. Namespace expressions must match exactly unless a local resolves to a string literal or a direct input variable. "
                 "A name that two resources declare is skipped, and so "
                 "are a namespace that reads each or count and metadata that is not a plain object. A reference with a namespace of its own is "
                 "compared by that namespace in Gateway API fields and skipped elsewhere."
@@ -165,7 +175,7 @@ class RequireKubernetesObjectReference(Rule):
             "A Secret counts as declared by a Secret, by an ExternalSecret that owns its target, or by a Certificate. The last two are skipped when their spec or target is not a plain object.",
             "In a google_ resource, a member that spells out namespace/name in svc.id.goog[...] is compared with service accounts declared as typed resources; the namespace is followed through locals, namespace resources and Helm releases. The project of the identity pool is not compared. A members list, a name read from a local and an account declared as a manifest are not.",
             "A declaration with count is matched only by a resource with the same count expression. Those with for_each are skipped.",
-            "Direct references from the declaring resource back to the reader are skipped. Indirect cycles are not detected. The parentRefs of an issuer's HTTP solver are skipped, because the Gateway usually waits for its certificate.",
+            "References back to the reader are skipped, including paths through locals, resources, data sources and ephemeral resources in this module. A loop variable that shadows an address can hide a safe suggestion. Dependencies through child modules, provider configurations and variable validations are not followed. The parentRefs of an issuer's HTTP solver are skipped, because the Gateway usually waits for its certificate.",
             "Modules with an override file are skipped. .tf.json files are not reported.",
         ),
         examples={
@@ -242,7 +252,7 @@ class RequireKubernetesObjectReference(Rule):
             and (owner := owners.get(target)) is not None
             and owner.block.labels != block.labels
             and owner.count in {None, _text(block.attribute("count"))}
-            and not _reads(owner.block, block)
+            and not _reads(owner.block, block, module_blocks)
         ]
 
 
@@ -260,7 +270,7 @@ def _account(module_blocks: Sequence[Block], reader: Block, written: re.Match[st
     if len(found) != 1 or found[0].attribute("for_each") is not None or _PER_INSTANCE.search(namespace) is not None:
         return None
     count = _text(found[0].attribute("count"))
-    if count not in {None, _text(reader.attribute("count"))} or _reads(found[0], reader):
+    if count not in {None, _text(reader.attribute("count"))} or _reads(found[0], reader, module_blocks):
         return None
     return ".".join(found[0].labels) + ("" if count is None else "[0]")
 
@@ -312,14 +322,35 @@ def _name(parts: Sequence[str]) -> str | None:
     return literal_string("".join(parts))
 
 
-def _reads(owner: Block, reader: Block) -> bool:
-    address = re.escape(".".join(reader.labels))
-    reference = re.compile(rf"(?<![\w.-])(?:resource\.)?{address}(?![\w-])")
-    return any(
-        reference.search(_traversals(expression, attribute.name))
-        for attribute in nested_attributes(owner)
-        for expression in (attribute.value, *template_expressions(attribute.value))
+def _reads(owner: Block, reader: Block, module_blocks: Sequence[Block]) -> bool:
+    target = ".".join(reader.labels)
+    remaining = {
+        ("" if block.type == "resource" else f"{block.type}.") + ".".join(block.labels): _block_dependencies(block)
+        for block in module_blocks
+        if block.type in {"resource", "data", "ephemeral"}
+    }
+    remaining.update(
+        {f"local.{name}": _dependencies(value) for name, value in local_collections(tuple(module_blocks)).items()}
     )
+    pending = list(_block_dependencies(owner))
+    while pending:
+        address = pending.pop()
+        if address == target:
+            return True
+        if (dependencies := remaining.pop(address, None)) is not None:
+            pending.extend(dependencies)
+    return False
+
+
+def _block_dependencies(block: Block) -> Iterator[str]:
+    for attribute in nested_attributes(block):
+        yield from _dependencies(attribute.value, attribute.name)
+
+
+def _dependencies(value: str, field: str = "") -> Iterator[str]:
+    for expression in (value, *template_expressions(value)):
+        for match in _DEPENDENCY.finditer(_traversals(expression, field)):
+            yield match[1]
 
 
 def _traversals(expression: str, field: str) -> str:
@@ -335,7 +366,11 @@ def _object(
         return None
     if namespace.startswith("local."):
         resolved = resolve_local_tokens((namespace,), local_values)
-        if resolved and len(resolved) == 1 and literal_string(resolved[0]) is not None:
+        if (
+            resolved
+            and len(resolved) == 1
+            and (literal_string(resolved[0]) is not None or _INPUT_NAMESPACE.fullmatch(resolved[0]))
+        ):
             namespace = resolved[0]
     return _Object(kind, name, namespace, _text(block.attribute("provider")) or "")
 
@@ -451,9 +486,9 @@ def _manifest_references(attribute: Attribute) -> Iterator[_Reference]:
         elif (default := _GATEWAY_DEFAULT_KINDS.get(key)) is not None:
             if key == "parentRefs" and _name(_members(parts).get("kind", ())) in {None, *_ISSUERS}:
                 continue
-            yield from _gateway_references(key, default, _group(parts, index + 2), attribute)
+            yield from _gateway_references(key, default, group_at(parts, index + 2), attribute)
         elif key in _MANIFEST_REFERENCES or key in _KIND_REFERENCES:
-            yield from _object_reference(key, _members(_group(parts, index + 2)), attribute)
+            yield from _object_reference(key, _members(group_at(parts, index + 2)), attribute)
 
 
 def _object_reference(key: str, members: Mapping[str, tuple[str, ...]], attribute: Attribute) -> Iterator[_Reference]:
@@ -465,7 +500,7 @@ def _object_reference(key: str, members: Mapping[str, tuple[str, ...]], attribut
 
 def _gateway_references(key: str, default: str, value: tuple[str, ...], attribute: Attribute) -> Iterator[_Reference]:
     for start in _object_starts(value):
-        members = _members(_group(value, start))
+        members = _members(group_at(value, start))
         kind = _name(members["kind"]) if "kind" in members else default
         name = _name(members.get("name", ()))
         foreign = not _in_expected_group(kind, members)
@@ -497,12 +532,3 @@ def _object_starts(value: tuple[str, ...]) -> tuple[int, ...]:
 
 def _referenced_name(members: Mapping[str, tuple[str, ...]], fields: Sequence[str]) -> str | None:
     return next((_name(members[field]) for field in fields if field in members), None)
-
-
-def _group(parts: tuple[str, ...], start: int) -> tuple[str, ...]:
-    depth = 0
-    for end in range(start, len(parts)):
-        depth += (parts[end] in _OPEN) - (parts[end] in _CLOSE)
-        if depth <= 0:
-            return parts[start : end + 1]
-    return ()

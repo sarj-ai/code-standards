@@ -48,7 +48,7 @@ function nativeZodDeclaration(declaration: TsrsNodeHandle | undefined): boolean 
   return DECLARATION_FILE_RE.test(path) && path.includes("/node_modules/zod/v4/");
 }
 
-function inlineCustom(node: ESTree.CallExpression): ESTree.CallExpression | undefined {
+export function inlineCustom(node: ESTree.CallExpression): ESTree.CallExpression | undefined {
   const callee = unwrapExpression(node.callee);
   if (node.optional || node.arguments.length !== 1 || callee.type !== "MemberExpression" || callee.optional ||
     getPropertyName(callee) !== "parse") return undefined;
@@ -99,7 +99,7 @@ function directCustomUse(identifier: Node, kind: ImportKind): boolean {
   return call?.type === "CallExpression" && call.callee === callee && !call.optional;
 }
 
-function primitiveLiteral(node: Node): Primitive | undefined {
+export function primitiveLiteral(node: Node): Primitive | undefined {
   const value = unwrapExpression(node);
   if (value.type === "Literal" && (value.value === null || typeof value.value === "string" ||
     typeof value.value === "number" || typeof value.value === "bigint" || typeof value.value === "boolean")) return value.value;

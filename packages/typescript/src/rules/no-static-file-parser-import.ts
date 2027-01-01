@@ -8,6 +8,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { declaresPackage, FRONTEND_PACKAGES } from "../utils/is-frontend-source.js";
 import { isGeneratedFile, isScriptFile, isTestFile, scopedFilename } from "../utils/paths.js";
 import { findVariable, staticString } from "../utils/static-string.js";
+import { hasServerBoundary, isTypeOnlyExportNamed, isTypeOnlyImport } from "./_import-binding.js";
 
 const NAME = "no-static-file-parser-import";
 
@@ -31,28 +32,6 @@ function matchHeavyParser(source: string): string | null {
 /** A package that ships the parser without any frontend framework has no route bundle to protect. */
 function isServerPackage(filename: string, parser: string): boolean {
   return declaresPackage(filename, new Set([parser])) && !declaresPackage(filename, FRONTEND_PACKAGES);
-}
-
-function hasServerBoundary(program: ESTree.Program): boolean {
-  return program.body.some(
-    (statement) =>
-      (statement.type === "ExpressionStatement" && statement.directive === "use server") ||
-      (statement.type === "ImportDeclaration" && statement.source.value === "server-only"),
-  );
-}
-
-function isTypeOnlyImport(node: ESTree.ImportDeclaration): boolean {
-  if (node.importKind === "type") return true;
-  if (node.specifiers.length === 0) return false;
-  return node.specifiers.every(
-    (specifier) => specifier.type === "ImportSpecifier" && specifier.importKind === "type",
-  );
-}
-
-function isTypeOnlyExportNamed(node: ESTree.ExportNamedDeclaration): boolean {
-  if (node.exportKind === "type") return true;
-  if (node.specifiers.length === 0) return false;
-  return node.specifiers.every((specifier) => specifier.exportKind === "type");
 }
 
 export default defineRule({

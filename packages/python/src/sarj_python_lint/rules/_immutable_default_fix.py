@@ -23,10 +23,6 @@ def immutable_default_fixes(value: ast.expr, context: PythonFileContext) -> tupl
 
 def _immutable_default_edits(value: ast.expr, context: PythonFileContext) -> tuple[TextEdit, ...] | None:
     match value:
-        case ast.List(elts=[]):
-            return _empty_tuple_edits(value)
-        case ast.Call(func=ast.Name(id="list"), args=[], keywords=[]):
-            return _empty_tuple_edits(value) if _is_unbound_builtin("list", context) else None
         case ast.Call(func=ast.Name(id="set") as factory, args=[], keywords=[]):
             return _immutable_factory_edits(factory, context)
         case ast.Call():
@@ -36,10 +32,6 @@ def _immutable_default_edits(value: ast.expr, context: PythonFileContext) -> tup
             return None if default is None else _immutable_default_edits(default, context)
         case _:
             return None
-
-
-def _empty_tuple_edits(value: ast.expr) -> tuple[TextEdit, ...] | None:
-    return (_replace(value, "()"),) if value.lineno == value.end_lineno else None
 
 
 def _immutable_factory_edits(factory: ast.expr, context: PythonFileContext) -> tuple[TextEdit, ...] | None:

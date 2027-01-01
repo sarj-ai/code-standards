@@ -42,16 +42,14 @@ _PATH = Path("supabase/migrations/001_users.sql")
     ],
 )
 def test_flags_unscoped_unique_on_soft_delete_table(ddl: str, expected_key: str) -> None:
-    findings = NoUnscopedUniqueOnSoftDeleteTable().check(_PATH, ddl)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ148"
-    assert findings[0].severity is DefaultLevel.WARNING
-    assert f"UNIQUE ({expected_key})" in findings[0].message
+    [finding] = NoUnscopedUniqueOnSoftDeleteTable().check(_PATH, ddl)
+    assert finding.code == "SARJ148"
+    assert finding.severity is DefaultLevel.WARNING
+    assert f"UNIQUE ({expected_key})" in finding.message
 
 
-@pytest.mark.parametrize(
-    "ddl",
-    [
+def test_accepts_partial_index_scoped_pk_superkey_or_non_soft_delete_tables(subtests: pytest.Subtests) -> None:
+    for ddl in [
         (
             "CREATE TABLE app_user (\n"
             "  id UUID PRIMARY KEY,\n"
@@ -84,10 +82,9 @@ def test_flags_unscoped_unique_on_soft_delete_table(ddl: str, expected_key: str)
             ");"
         ),
         "CREATE TABLE app_user (id UUID PRIMARY KEY, email TEXT NOT NULL UNIQUE);",
-    ],
-)
-def test_accepts_partial_index_scoped_pk_superkey_or_non_soft_delete_tables(ddl: str) -> None:
-    assert NoUnscopedUniqueOnSoftDeleteTable().check(_PATH, ddl) == []
+    ]:
+        with subtests.test(ddl=ddl):
+            assert NoUnscopedUniqueOnSoftDeleteTable().check(_PATH, ddl) == []
 
 
 def test_excludes_clickhouse_and_down_migrations() -> None:

@@ -45,7 +45,8 @@ function lexicalFetchReference(
       findVariable(sourceCode.getScope(property.value), property.value.name) === binding);
 }
 
-function globalReceiver(node: Node, sourceCode: Readonly<SourceCode>): boolean {
+/** `globalThis`, `self` or `window`, unless a local binding shadows it. */
+export function globalReceiver(node: Node, sourceCode: Readonly<SourceCode>): boolean {
   const receiver = unwrapExpression(node);
   return receiver.type === "Identifier" && GLOBAL_RECEIVERS.has(receiver.name) &&
     !findVariable(sourceCode.getScope(receiver), receiver.name)?.defs.length;

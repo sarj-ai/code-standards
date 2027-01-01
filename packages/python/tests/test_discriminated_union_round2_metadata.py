@@ -75,10 +75,9 @@ def test_metadata_carriers_and_constructor_only_inputs(case: EvaluationCase) -> 
     ),
 )
 def test_carriers_require_a_proven_local_discriminator(source: str) -> None:
-    findings = PreferDiscriminatedModelUnion().check(Path("app/access.py"), source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ510"
-    assert findings[0].severity is Severity.ERROR
+    [finding] = PreferDiscriminatedModelUnion().check(Path("app/access.py"), source)
+    assert finding.code == "SARJ510"
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize("carrier", [0, 1], ids=("namespace", "tuple"))

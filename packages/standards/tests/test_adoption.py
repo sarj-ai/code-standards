@@ -2667,11 +2667,10 @@ def test_doctor_detects_competing_canonical_hook_managers(tmp_path: Path) -> Non
         f"      run: {BOOTSTRAP_COMMAND} check --staged --fix --trust-repository-code\n",
     )
 
-    conflicts = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.hooks.manager-conflict"]
+    [conflict] = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.hooks.manager-conflict"]
 
-    assert len(conflicts) == 1
-    assert conflicts[0].level is doctor.Level.DRIFT
-    assert "canonical lefthook Standards hook is also active" in conflicts[0].detail
+    assert conflict.level is doctor.Level.DRIFT
+    assert "canonical lefthook Standards hook is also active" in conflict.detail
 
 
 def test_lefthook_replaces_one_semantic_staged_command_with_a_stale_bootstrap_pin(tmp_path: Path) -> None:
@@ -2729,11 +2728,10 @@ def test_doctor_detects_a_precommit_migration_chain_with_legacy_lefthook(
         durable_environment,
     )
 
-    conflicts = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.hooks.manager-conflict"]
+    [conflict] = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.hooks.manager-conflict"]
 
-    assert len(conflicts) == 1
-    assert conflicts[0].level is doctor.Level.DRIFT
-    assert "installed hook chain includes lefthook" in conflicts[0].detail
+    assert conflict.level is doctor.Level.DRIFT
+    assert "installed hook chain includes lefthook" in conflict.detail
 
 
 def test_doctor_warns_when_selected_lefthook_is_not_installed(tmp_path: Path) -> None:
@@ -2742,11 +2740,10 @@ def test_doctor_warns_when_selected_lefthook_is_not_installed(tmp_path: Path) ->
     _write(tmp_path / "lefthook.yml", "pre-commit:\n  jobs:\n    - name: consumer\n      run: true\n")
     _setup(tmp_path, "--hooks", "lefthook")
 
-    warnings = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.hooks.lefthook-install"]
+    [warning] = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.hooks.lefthook-install"]
 
-    assert len(warnings) == 1
-    assert warnings[0].level is doctor.Level.WARN
-    assert warnings[0].remediation == "run `code-standards maintain hooks install`"
+    assert warning.level is doctor.Level.WARN
+    assert warning.remediation == "run `code-standards maintain hooks install`"
 
 
 def test_doctor_rejects_a_nondurable_lefthook_launcher(tmp_path: Path) -> None:
@@ -3249,11 +3246,10 @@ def test_show_ci_renders_a_complete_versioned_workflow(tmp_path: Path, ecosystem
     steps = job["steps"]
     assert is_object_list(steps)
     step_tables = [manifest.as_table(step) for step in steps]
-    token_steps = [step for step in step_tables if "env" in step and "GITHUB_TOKEN" in manifest.as_table(step["env"])]
-    assert len(token_steps) == 1
-    assert token_steps[0].get("name") == "Install and attest applicable native tools"
-    assert token_steps[0].get("run") == f"{BOOTSTRAP_COMMAND} setup --tools-only"
-    assert manifest.as_table(token_steps[0].get("env")) == {
+    [token_step] = [step for step in step_tables if "env" in step and "GITHUB_TOKEN" in manifest.as_table(step["env"])]
+    assert token_step.get("name") == "Install and attest applicable native tools"
+    assert token_step.get("run") == f"{BOOTSTRAP_COMMAND} setup --tools-only"
+    assert manifest.as_table(token_step.get("env")) == {
         "GITHUB_TOKEN": "${{ github.server_url == 'https://github.com' && github.token || '' }}"
     }
     assert "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1" in rendered.stdout

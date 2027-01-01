@@ -7,6 +7,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import {
   classTokens,
+  CSS_CUSTOM_PROP_RE,
   isDesignSystemFile,
   staticPropertyKey,
   tailwindBase,
@@ -18,8 +19,7 @@ const NAME = "no-magic-z-index";
 const DEFAULT_MAX_Z_INDEX = 50;
 const ARBITRARY_Z_INDEX_RE = /^-?z-\[([^\]]+)\]$/u;
 const ARBITRARY_Z_PROP_RE = /^\[z-index:([^\]]+)\]$/iu;
-const NUMERIC_Z_INDEX_RE = /^z-(\d+)$/u;
-const CSS_VAR_RE = /\bvar\(\s*--/u;
+const NUMERIC_Z_INDEX_RE = /^(?:z-|-?z-\[|\[z-index:)(-?\d+)\]?$/iu;
 
 interface Options {
   readonly maxZIndex?: number;
@@ -107,17 +107,9 @@ export default defineRule({
     const checkFragment = (value: string, node: Node): void => {
       for (const token of classTokens(value)) {
         const base = tailwindBase(token);
-        const arbitraryMatch = ARBITRARY_Z_INDEX_RE.exec(base) ?? ARBITRARY_Z_PROP_RE.exec(base);
-        const numericMatch = arbitraryMatch === null ? NUMERIC_Z_INDEX_RE.exec(base) : null;
-        if (arbitraryMatch !== null) {
-          const inner = arbitraryMatch[1];
-          if (inner === undefined || CSS_VAR_RE.test(inner)) continue;
-        } else if (numericMatch !== null) {
-          const rawValue = numericMatch[1];
-          if (rawValue === undefined || Number.parseInt(rawValue, 10) <= maxZIndex) continue;
-        } else {
-          continue;
-        }
+        const numeric = NUMERIC_Z_INDEX_RE.exec(base)?.[1];
+        const arbitrary = (ARBITRARY_Z_INDEX_RE.exec(base) ?? ARBITRARY_Z_PROP_RE.exec(base))?.[1];
+        if (numeric === undefined ? arbitrary === undefined || CSS_CUSTOM_PROP_RE.test(arbitrary) : Number.parseInt(numeric, 10) <= maxZIndex) continue;
         const key = `z:${node.range[0]}:${node.range[1]}:${token}`;
         if (reported.has(key)) continue;
         reported.add(key);
