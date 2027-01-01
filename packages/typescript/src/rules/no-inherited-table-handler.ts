@@ -22,7 +22,6 @@ const REQUEST_DATA = /(?:args|body|input|params|payload|query|req|request)\b/iu;
 /** Methods that give their callback the entries of a collection. */
 const ENTRY_METHOD = /^(?:every|filter|find|findLast|flatMap|forEach|map|reduce|some)$/u;
 
-/** The first place that calls the value, returns it or passes it on. */
 function handlerUse(node: Node, source: SourceCode, seen = new Set<Node>()): Node | null {
   const value = outerExpression(node);
   const parent = parentOf(value);
@@ -52,33 +51,31 @@ function handlerUse(node: Node, source: SourceCode, seen = new Set<Node>()): Nod
   }
 }
 
-/** The references to a variable, or none the second time: `var handler = handler || TABLE[key]` reads itself. */
 function referencesTo(declarator: ESTree.VariableDeclarator, seen: Set<Node>, source: SourceCode): readonly Node[] {
+  // `var handler = handler || TABLE[key]` reads itself.
   if (seen.has(declarator)) return [];
   seen.add(declarator);
   return source.getDeclaredVariables(declarator).flatMap(({ references }) => references.map(({ identifier }) => identifier));
 }
 
-/** Whether a condition on the value, or on a variable that holds it, decides if the read or the use is reached. */
-function decides(node: Node, [read, use]: readonly [Node, Node], source: SourceCode, seen = new Set<Node>()): boolean {
+function decidesReach(node: Node, [read, use]: readonly [Node, Node], source: SourceCode, seen = new Set<Node>()): boolean {
   const parent = parentOf(node);
   if (parent === null) return false;
   const surrounds = contains(parent, read) || contains(parent, use);
   switch (parent.type) {
     case "VariableDeclarator":
-      return referencesTo(parent, seen, source).some((variable) => decides(variable, [read, use], source, seen));
+      return referencesTo(parent, seen, source).some((variable) => decidesReach(variable, [read, use], source, seen));
     case "IfStatement":
       return surrounds || unconditionallyTerminates(parent.consequent) || parent.alternate !== null && unconditionallyTerminates(parent.alternate);
     case "ConditionalExpression":
     case "LogicalExpression":
-      return surrounds || decides(parent, [read, use], source, seen);
+      return surrounds || decidesReach(parent, [read, use], source, seen);
     default:
-      return !parent.type.endsWith("Statement") && decides(parent, [read, use], source, seen);
+      return !parent.type.endsWith("Statement") && decidesReach(parent, [read, use], source, seen);
   }
 }
 
-/** Whether a call about the key decides if the value is used: `Object.hasOwn(TABLE, key)`, `NAMES.has(key)`, `isVerb(key)`. */
-function isChecked(read: ESTree.MemberExpression, use: Node, calls: readonly ESTree.CallExpression[], source: SourceCode): boolean {
+function isKeyChecked(read: ESTree.MemberExpression, use: Node, calls: readonly ESTree.CallExpression[], source: SourceCode): boolean {
   const [key, table] = [read.property, read.object].map((node) => source.getText(unwrapExpression(node)));
   return calls.some((call) => {
     const owner = enclosingFunction(call);
@@ -86,17 +83,15 @@ function isChecked(read: ESTree.MemberExpression, use: Node, calls: readonly EST
     // `tokenFor(store, key)` is mostly about something else, so a plain function must take the key first, or the table too.
     const isAboutKey = call.callee.type === "Identifier" && !texts.includes(table ?? "") ? texts[0] === key : texts.includes(key ?? "");
     return call.range[1] <= Math.max(read.range[0], use.range[0]) && owner !== null && contains(owner, read) &&
-      isAboutKey && decides(call, [read, use], source);
+      isAboutKey && decidesReach(call, [read, use], source);
   });
 }
 
-/** Whether `TABLE[key] = ...` comes before the read in the same function, as in a cache. */
-function isWritten(read: ESTree.MemberExpression, reads: readonly ESTree.MemberExpression[], source: SourceCode): boolean {
+function isWrittenBefore(read: ESTree.MemberExpression, reads: readonly ESTree.MemberExpression[], source: SourceCode): boolean {
   return reads.some((write) => write.parent.type === "AssignmentExpression" && write.parent.left === write &&
     write.range[0] < read.range[0] && contains(enclosingFunction(write) ?? write, read) && source.getText(write) === source.getText(read));
 }
 
-/** Whether the key starts with `/`, has fixed text, or is a field or an entry of something not named as request data. */
 function isOwnKey(key: Node, source: SourceCode): boolean {
   const name = unwrapChain(key);
   const value = unwrapChain(name.type === "Identifier" ? localValue(source, name) ?? name : name);
@@ -107,7 +102,6 @@ function isOwnKey(key: Node, source: SourceCode): boolean {
   return origin !== null && !REQUEST_DATA.test(source.getText(origin));
 }
 
-/** The collection that a loop variable or the parameter of a callback takes its value from. */
 function collectionOf(key: Identifier, source: SourceCode): Node | null {
   const definition = findVariable(source.getScope(key), key.name)?.defs[0]?.node;
   if (definition?.type === "VariableDeclarator") {
@@ -158,7 +152,7 @@ export default defineRule({
         const source = context.sourceCode;
         const candidates = reads.filter((read) => {
           const use = handlerUse(read, source);
-          return use !== null && !isOwnKey(read.property, source) && !isWritten(read, reads, source) && !isChecked(read, use, calls, source);
+          return use !== null && !isOwnKey(read.property, source) && !isWrittenBefore(read, reads, source) && !isKeyChecked(read, use, calls, source);
         });
         if (candidates.length === 0) return;
         const found = tsrsServices(context)?.run((file) => candidates.filter((read) => findsInheritedFunction(read, nativeTypes(file)))) ?? [];
