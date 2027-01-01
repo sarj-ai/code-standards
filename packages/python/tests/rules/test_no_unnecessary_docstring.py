@@ -1982,10 +1982,9 @@ def test_framework_help_does_not_exempt_operational_runbooks(framework: str) -> 
         setup
         + '\ndef command() -> None:\n    """First instruction.\n    Second instruction.\n    Third instruction.\n    Fourth instruction.\n    """\n    pass\n'
     )
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "framework help" in findings[0].message
+    [finding] = _check(source)
+    assert finding.severity is Severity.ERROR
+    assert "framework help" in finding.message
 
 
 def test_short_help_and_machine_consumed_prompts_are_preserved() -> None:

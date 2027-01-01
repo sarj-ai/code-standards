@@ -473,7 +473,7 @@ def test_generated_files_are_exempt():
 
 
 def test_the_finding_points_at_the_docstring():
-    diags = _check('''
+    [diag] = _check('''
         def get_line_length(line: list[Segment]) -> int:
             """Measure a rendered line.
 
@@ -482,10 +482,9 @@ def test_the_finding_points_at_the_docstring():
             """
             return 0
         ''')
-    assert len(diags) == 1
-    assert diags[0].line == 3
-    assert "`get_line_length` Returns section" in diags[0].message
-    assert diags[0].severity is Severity.ERROR
+    assert diag.line == 3
+    assert "`get_line_length` Returns section" in diag.message
+    assert diag.severity is Severity.ERROR
 
 
 def test_input_relationships_remain_semantic_in_nested_functions():

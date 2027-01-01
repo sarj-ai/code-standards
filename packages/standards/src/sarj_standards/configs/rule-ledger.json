@@ -105,6 +105,7 @@
       "no-custom-control-flow-exception",
       "no-database-programmability",
       "no-default-only-field",
+      "no-default-server-poll-in-test",
       "no-defaulted-environment-setting",
       "no-delete-statement",
       "no-dict-literal-from-dict",
@@ -576,6 +577,7 @@
       "no-unused-module-inputs",
       "no-unused-module-outputs",
       "no-validation-of-new-log-metric",
+      "no-zero-dashboard-position",
       "optional-resource-reference",
       "prefer-ephemeral-google-token",
       "prefer-terraform-data",
@@ -681,7 +683,9 @@
       "no-fat-try-blocks",
       "no-filler-toast",
       "no-first-party-module-mock",
+      "no-fixed-point-currency",
       "no-flake-masking",
+      "no-forced-scroll-to-end",
       "no-form-get-values-in-render",
       "no-frontend-comments",
       "no-generic-json-parser",
@@ -985,6 +989,7 @@
       "pytest-strict-mode",
       "repeated-instruction-text",
       "require-download-checksum",
+      "require-download-retry",
       "slack-event-text-in-mrkdwn",
       "subshell-masked-pipeline-failure",
       "test-file-outside-testpaths",
@@ -1449,7 +1454,8 @@
       "SARJ851",
       "SARJ853",
       "SARJ854",
-      "SARJ855"
+      "SARJ855",
+      "SARJ856"
     ],
     "sql": [
       "SARJ101",
@@ -1587,7 +1593,8 @@
       "SARJ291",
       "SARJ292",
       "SARJ293",
-      "SARJ294"
+      "SARJ294",
+      "SARJ295"
     ],
     "text": [
       "SARJ300",
@@ -1626,6 +1633,7 @@
       "SARJ339",
       "SARJ340",
       "SARJ342",
+      "SARJ343",
       "SARJ344",
       "SARJ345"
     ]

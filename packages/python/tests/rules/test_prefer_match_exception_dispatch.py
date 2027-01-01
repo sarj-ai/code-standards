@@ -52,13 +52,12 @@ def test_documentation_examples(example: RuleExample) -> None:
 
 
 def test_flags_exact_provider_error_classifier_as_error() -> None:
-    diagnostics = _check(_PROVIDER_CLASSIFIER)
+    [diagnostic] = _check(_PROVIDER_CLASSIFIER)
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ453"
-    assert diagnostics[0].severity.value == "error"
-    assert diagnostics[0].line == 7
-    assert "subclass order, guard evaluation, and fallthrough" in diagnostics[0].message
+    assert diagnostic.code == "SARJ453"
+    assert diagnostic.severity.value == "error"
+    assert diagnostic.line == 7
+    assert "subclass order, guard evaluation, and fallthrough" in diagnostic.message
 
 
 def test_does_not_duplicate_existing_match_dispatch_rules() -> None:

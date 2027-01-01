@@ -217,6 +217,7 @@ async function formatWithPrettier({ source, path, context }: FormatRequest): Pro
     parser,
     plugins,
     printWidth: 88,
+    quoteProps: "preserve",
     tabWidth: 2,
   });
 }

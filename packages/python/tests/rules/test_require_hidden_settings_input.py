@@ -50,11 +50,10 @@ def _flagged_lines(source: str) -> list[int]:
     ],
 )
 def test_reports_secret_fields_without_hidden_inputs(field: str) -> None:
-    findings = RequireHiddenSettingsInput().check(_PATH, _HEADER + f"class Settings(BaseSettings):\n    {field}\n")
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "Settings" in findings[0].message
-    assert "hide_input_in_errors=True" in findings[0].message
+    [finding] = RequireHiddenSettingsInput().check(_PATH, _HEADER + f"class Settings(BaseSettings):\n    {field}\n")
+    assert finding.severity is Severity.ERROR
+    assert "Settings" in finding.message
+    assert "hide_input_in_errors=True" in finding.message
 
 
 @pytest.mark.parametrize(

@@ -38,11 +38,10 @@ def _count(source: str) -> int:
 
 
 def test_flags_bare_assert_true():
-    diags = _check("def test_placeholder():\n    assert True\n")
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ057"
-    assert diags[0].line == 2
-    assert diags[0].severity is Severity.ERROR
+    [diag] = _check("def test_placeholder():\n    assert True\n")
+    assert diag.code == "SARJ057"
+    assert diag.line == 2
+    assert diag.severity is Severity.ERROR
 
 
 def test_selector_names_the_python_construct_and_preserves_compatibility():
@@ -127,10 +126,9 @@ def test_preserves_evaluated_conditions_and_runtime_truthiness(expression: str) 
 
 def test_flags_value_that_slid_into_the_message_slot():
     src = 'def test_hue(cover_result_json):\n    assert True, cover_result_json[0]["success"]["on"]\n'
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "message is never displayed" in diags[0].message
-    assert diags[0].severity is Severity.ERROR
+    [diag] = _check(src)
+    assert "message is never displayed" in diag.message
+    assert diag.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize("expr", ["1 == 1", '"a" == "a"', "None is None", "(1, 2) == (1, 2)", "-1 == -1"])

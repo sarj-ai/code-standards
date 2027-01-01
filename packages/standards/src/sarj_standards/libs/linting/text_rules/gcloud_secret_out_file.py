@@ -3,12 +3,11 @@ from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
-from sarj_python_lint.interpreter_argv import UnprovableCommandError, unwrap_command
-
 from sarj_standards.libs.linting.devops_programs import ProgramProjectionError, execution_blocks
 from sarj_standards.libs.linting.shell_ast import (
     SHELL_SCRIPT_SUFFIXES,
     ShellSyntaxError,
+    command_words,
     parse_shell,
     read_names,
     shell_nodes,
@@ -49,7 +48,8 @@ class GcloudSecretOutFile(Rule):
         ),
         remediation=(
             "Replace the redirect with --out-file=PATH. gcloud then writes the secret unchanged, only after it has "
-            "read it, and gives a new or existing file mode 600."
+            "read it, and gives a new or existing file mode 600. Write $HOME instead of ~ in PATH: the shell leaves a ~ "
+            "after = as it is."
         ),
         category=RuleCategory.SECURITY,
         languages=frozenset({Language.SHELL}),
@@ -59,6 +59,7 @@ class GcloudSecretOutFile(Rule):
             "Reports a redirect on the gcloud command itself. A pipe, a redirect around a group or function, an appending redirect, a target built from a positional parameter such as $1, and gcloud options between secrets, versions and access are not reported.",
             "Skips the whole script or recipe line when any command in it sets a umask such as 077, and a target that comes from mktemp in the same script, because the file is then already private. Under a private umask a failed read still empties the old file.",
             "Skips calls with --format, which can change what is written.",
+            "Still reports a relative target inside a mktemp directory, a mktemp call hidden in a function or in a Makefile $(shell), a file made private beforehand, and a write to a temporary name that is moved into place after success.",
             "A file that another user or a container has to read needs an explicit chmod after --out-file.",
         ),
         references=("https://docs.cloud.google.com/sdk/gcloud/reference/secrets/versions/access",),
@@ -120,13 +121,13 @@ def _redirected_secrets(source: str) -> Iterator[int]:
         nodes = list(shell_nodes(dict(parse_shell(source))))
     except ShellSyntaxError:
         return
-    if any(map(_sets_private_umask, map(_words, nodes))):
+    if any(map(_sets_private_umask, map(command_words, nodes))):
         return
     private = _private_names(nodes)
     for node in nodes:
         match node:
             case {"Cmd": {"Pos": {"Line": int(line)}} as command, "Redirs": list() as redirections} if _prints_secret(
-                _words(command)
+                command_words(command)
             ) and any(_replaces_shared_file(redirection, private) for redirection in redirections):
                 yield line
             case _:
@@ -152,7 +153,7 @@ def _private_names(nodes: Sequence[Mapping[str, JsonValue]]) -> frozenset[str]:
 
 def _private_or_unknown(value: JsonValue, private: AbstractSet[str]) -> bool:
     return any(name in private or name.isdecimal() for name in read_names(value)) or any(
-        words and PurePosixPath(words[0]).name == "mktemp" for words in map(_words, shell_nodes(value))
+        words and PurePosixPath(words[0]).name == "mktemp" for words in map(command_words, shell_nodes(value))
     )
 
 
@@ -176,15 +177,3 @@ def _replaces_shared_file(redirection: JsonValue, private: frozenset[str]) -> bo
             return not _NOT_A_FILE.fullmatch(word_text(target)) and not _private_or_unknown(target, private)
         case _:
             return False
-
-
-def _words(node: Mapping[str, JsonValue]) -> tuple[str, ...]:
-    match node:
-        case {"Type": "CallExpr", "Args": list() as arguments}:
-            words = tuple(map(word_text, arguments))
-        case _:
-            return ()
-    try:
-        return unwrap_command(words)
-    except UnprovableCommandError:
-        return words

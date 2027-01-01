@@ -39,10 +39,9 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
 )
 def test_replay_named_execute_requires_duplicate_policy(sql: str) -> None:
     source = f'def ensure_task(cursor):\n    cursor.execute("{sql}")\n'
-    diagnostics = _check(source)
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ018"
-    assert "duplicate policy" in diagnostics[0].message
+    [diagnostic] = _check(source)
+    assert diagnostic.code == "SARJ018"
+    assert "duplicate policy" in diagnostic.message
 
 
 @pytest.mark.parametrize(

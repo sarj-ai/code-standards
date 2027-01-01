@@ -1570,14 +1570,13 @@ def test_module_collection_eager_writes_respect_scopes(declaration: str, expecte
     ],
 )
 def test_flags_source_string_bag_membership(body: str) -> None:
-    diagnostics = check(
+    [diagnostic] = check(
         "import ast\ndef _strings(path):\n"
         "    return frozenset(node.value for node in ast.walk(ast.parse(path.read_text())) if isinstance(node, ast.Constant) and isinstance(node.value, str))\n"
         f"def test_paths():\n{textwrap.indent(body, '    ')}\n"
     )
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ402"
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostic.code == "SARJ402"
+    assert diagnostic.severity is Severity.WARNING
 
 
 @pytest.mark.parametrize(
@@ -1672,16 +1671,15 @@ def test_project_source_string_bags(tmp_path: Path, imports: str, helper: str, b
 
 @pytest.mark.parametrize("read", ["path.read_text()", "path.read_bytes().decode()", "open(path).read()"])
 def test_unittest_string_bag_membership(read: str) -> None:
-    diagnostics = check(
+    [diagnostic] = check(
         "import ast\ndef _strings(path):\n"
         f"    return [node.value for node in ast.walk(ast.parse({read})) if isinstance(node, ast.Constant)]\n"
         "class TestPaths(unittest.TestCase):\n"
         "    def test_paths(self):\n"
         '        self.assertNotIn("x", _strings(Path("scripts/check_paths.py")))\n'
     )
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ402"
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostic.code == "SARJ402"
+    assert diagnostic.severity is Severity.WARNING
 
 
 def test_string_bag_preserves_raw_oracle_origin() -> None:

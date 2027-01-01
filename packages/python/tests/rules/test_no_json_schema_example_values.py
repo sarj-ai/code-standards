@@ -53,10 +53,9 @@ def _lines(source: str, path: Path = _PATH) -> list[int]:
     ],
 )
 def test_reports(source: str, expect_fix: bool) -> None:
-    found = NoJsonSchemaExampleValues().check(_PATH, _HEAD + source)
-    assert len(found) == 1
-    assert found[0].severity is Severity.ERROR
-    assert bool(found[0].fixes) is expect_fix
+    [finding] = NoJsonSchemaExampleValues().check(_PATH, _HEAD + source)
+    assert finding.severity is Severity.ERROR
+    assert bool(finding.fixes) is expect_fix
 
 
 @pytest.mark.parametrize(
@@ -290,10 +289,9 @@ def test_native_fix_handles_physical_line_unicode_separators() -> None:
         "class Greeting(BaseModel):\n"
         "    text: str = Field(json_schema_extra={'title': 't'}, examples=['héllo'])\n"
     )
-    found = NoJsonSchemaExampleValues().check(_PATH, source)
-    assert len(found) == 1
-    assert found[0].fixes
-    assert apply_fixes(source, found[0].fixes) == expected
+    [finding] = NoJsonSchemaExampleValues().check(_PATH, source)
+    assert finding.fixes
+    assert apply_fixes(source, finding.fixes) == expected
 
 
 def test_autofix_respects_suppression() -> None:

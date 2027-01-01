@@ -33,11 +33,10 @@ def test_flags_string_literal_class_return_type() -> None:
             self.name = name
             return self
     """
-    diags = _check(source)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ078"
-    assert diags[0].severity is Severity.WARNING
-    assert "consider `Self`" in diags[0].message
+    [diag] = _check(source)
+    assert diag.code == "SARJ078"
+    assert diag.severity is Severity.WARNING
+    assert "consider `Self`" in diag.message
 
 
 def test_flags_explicit_class_name_return_type() -> None:

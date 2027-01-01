@@ -6,6 +6,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] -- catches bound
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+from sarj_python_lint.interpreter_argv import UnprovableCommandError, unwrap_command
 
 from sarj_standards.libs.json_boundary import parse_json_result
 from sarj_standards.libs.result import Failure, Success
@@ -96,6 +97,18 @@ def word_text(word: JsonValue) -> str:
             return "".join(map(word_text, parts))
         case _:
             return ""
+
+
+def command_words(node: Mapping[str, JsonValue]) -> tuple[str, ...]:
+    match node:
+        case {"Type": "CallExpr", "Args": list() as arguments}:
+            words = tuple(map(word_text, arguments))
+        case _:
+            return ()
+    try:
+        return unwrap_command(words)
+    except UnprovableCommandError:
+        return words
 
 
 def read_names(value: JsonValue) -> Iterator[str]:

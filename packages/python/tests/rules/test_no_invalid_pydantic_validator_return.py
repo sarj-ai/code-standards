@@ -200,10 +200,9 @@ def test_later_validator_can_repair_the_intermediate_contract() -> None:
 
 def test_multiple_target_fields_report_only_contradictory_contracts_once() -> None:
     source = _BAD.replace("text: str", "text: str\n    count: int").replace("'text', mode", "'count', 'text', mode")
-    findings = _check(source)
-    assert len(findings) == 1
-    assert "text" in findings[0].message
-    assert "count" not in findings[0].message
+    [finding] = _check(source)
+    assert "text" in finding.message
+    assert "count" not in finding.message
     assert _check(source.replace("text: str", "text: int")) == []
 
 

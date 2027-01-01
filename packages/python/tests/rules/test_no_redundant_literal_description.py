@@ -75,10 +75,9 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
 )
 def test_reports_domain_only_descriptions(source: str, severity: Severity) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ423"
-    assert findings[0].severity is severity
+    [finding] = _check(source)
+    assert finding.code == "SARJ423"
+    assert finding.severity is severity
 
 
 @pytest.mark.parametrize(

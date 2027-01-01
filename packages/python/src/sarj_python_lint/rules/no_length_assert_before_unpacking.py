@@ -40,6 +40,8 @@ _EQUALITY_HOOKS: Final = frozenset(
     {"assertEqual", "_getAssertEqualityFunc", "_baseAssertEqual", "failureException", "__getattribute__"}
 )
 _CHECK_HOOKS: Final = _EQUALITY_HOOKS | {"len"}
+_SIZE_HOOKS: Final = frozenset({"__len__", "__getitem__", "__iter__"})
+_FAILURE_FILTERS: Final = frozenset({"only_rerun", "rerun_except", "raises"})
 _PATH: Final = "tests/test_search.py"
 _HEAD: Final = """\
 from app.search import search
@@ -230,7 +232,7 @@ class NoLengthAssertBeforeUnpacking(Rule):
     id = "no-length-assert-before-unpacking"
     code = "SARJ815"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Unpack a result in a test instead of asserting its length first.",
         rationale=(
             "Unpacking already fails when the number of elements is wrong, so `assert len(found) == 1` in front of "
@@ -241,6 +243,18 @@ class NoLengthAssertBeforeUnpacking(Rule):
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.SAFE,
         limitations=(
+            (
+                "Blocks when unpacking checks the same thing. Stays a warning where the advice depends on something "
+                "the code does not show: unittest checks, a `list` guard before repeated reads, a field assigned next "
+                "to an indexed assertion, and a block that an awaiting caller, or a context manager in a module that "
+                "defines one which handles failures, may keep from failing."
+            ),
+            (
+                "Also warns without an edit when the module shows that unpacking may differ: a dictionary with the "
+                "key `0`, a type such as `dict[int, str]`, an assignment to `x[0]`, a use of `__len__`, "
+                "`__getitem__` or `__iter__`, or a failure filter (`only_rerun`, `rerun_except` or `raises`). An "
+                "imported container or context manager is not resolved, so it still blocks."
+            ),
             (
                 "Reports `assert len(x) == n` with a literal `n` when the next statement unpacks `x` into `n` "
                 "plain targets, or when `n` is 1 and the next statement is `name = x[0]`. `x` must be a name, an "
@@ -434,6 +448,13 @@ def _exception_managers(context: PythonFileContext) -> frozenset[ast.With | ast.
 
 
 @final
+class _UncertainDiagnostic(Diagnostic):
+    @override
+    def format(self) -> str:
+        return f"{super().format()} (no fix because this module has integer keys, its own sizes or a failure filter)"
+
+
+@final
 class _ManagerDiagnostic(Diagnostic):
     @override
     def format(self) -> str:
@@ -465,23 +486,43 @@ def _unpacking_diagnostic(
             severity=Severity.WARNING,
         )
     protected = is_inside(item.check, managers, context)
+    uncertain = _may_change_meaning(context)
+    is_certain = not (protected or is_inside(item.check, awaited, context) or uncertain)
     can_fix = (
-        not protected
+        is_certain
         and item.assignment.end_lineno is not None
         and item.assignment.end_col_offset is not None
         and comments.isdisjoint(range(item.check.lineno, item.assignment.end_lineno + 1))
-        and not is_inside(item.check, awaited, context)
     )
-    diagnostic = _ManagerDiagnostic if protected else Diagnostic
+    diagnostic = _ManagerDiagnostic if protected else _UncertainDiagnostic if uncertain else Diagnostic
     return diagnostic(
         path=context.path,
         line=item.check.lineno,
         col=item.check.col_offset + 1,
         code=code,
         message=f"unpacking already checks the length; write `{item.replacement}` without the assertion",
-        severity=Severity.WARNING,
+        severity=Severity.ERROR if is_certain else Severity.WARNING,
         fixes=_build_fix(item.check, item.assignment, item.replacement, context.source) if can_fix else (),
     )
+
+
+def _may_change_meaning(context: PythonFileContext) -> bool:
+    return (
+        any(key is not None and _is_literal_zero(key) for mapping in context.nodes(ast.Dict) for key in mapping.keys)
+        or any(_shows_integer_keys(subscript) for subscript in context.nodes(ast.Subscript))
+        or any(method.name in _SIZE_HOOKS for method in context.nodes(ast.FunctionDef))
+        or any(name.id in _SIZE_HOOKS for name in context.nodes(ast.Name))
+        or any(attribute.attr in _SIZE_HOOKS for attribute in context.nodes(ast.Attribute))
+        or any(keyword.arg in _FAILURE_FILTERS for keyword in context.nodes(ast.keyword))
+    )
+
+
+def _shows_integer_keys(subscript: ast.Subscript) -> bool:
+    match subscript.slice:
+        case ast.Tuple(elts=[ast.Name(id="int"), _]):
+            return (terminal_name(subscript.value) or "").lower().endswith(("dict", "mapping"))
+        case index:
+            return isinstance(subscript.ctx, ast.Store) and _is_literal_zero(index)
 
 
 def _build_fix(check: ast.Assert, assignment: ast.Assign, replacement: str, source: str) -> tuple[Fix, ...]:
@@ -513,23 +554,27 @@ def _repeated_diagnostic(
     managers: frozenset[ast.With | ast.AsyncWith],
 ) -> Diagnostic:
     protected = is_inside(match.check, managers, context)
-    fixes = (
-        () if protected or is_inside(match.check, awaited, context) else _suggest_unpacking(match, context, comments)
-    )
-    diagnostic = _ManagerDiagnostic if protected else Diagnostic
+    uncertain = _may_change_meaning(context)
+    is_certain = not (protected or is_inside(match.check, awaited, context) or uncertain)
+    fixes = _suggest_unpacking(match, context, comments) if is_certain else ()
+    severity = Severity.ERROR if is_certain else Severity.WARNING
+    diagnostic = _ManagerDiagnostic if protected else _UncertainDiagnostic if uncertain else Diagnostic
     message = f"unpack the one match instead of repeatedly reading `{match.expr_text}[0]`"
     if isinstance(match.check, ast.Expr):
+        severity = Severity.WARNING
         message = (
             f"keep both field checks. Unpack `{match.expr_text}` into a fresh name only if the list stays stable, "
             "nothing observes the new local, len and assertEqual behave normally without side effects "
             "on lookup or call, and a wrong size may raise ValueError instead of AssertionError"
         )
     elif match.list_guarded:
+        severity = Severity.WARNING
         message = (
             f"keep the list check and unpack `{match.expr_text}` only if the list stays stable, length, iteration "
             "and indexing behave normally, and a wrong size may raise ValueError instead of AssertionError"
         )
     elif match.projected:
+        severity = Severity.WARNING
         message = (
             f"unpack `{match.expr_text}` only if it is a stable sequence, length, iteration and indexing behave "
             "normally, and a wrong size may raise ValueError instead of AssertionError"
@@ -540,7 +585,7 @@ def _repeated_diagnostic(
         col=match.check.col_offset + 1,
         code=code,
         message=message,
-        severity=Severity.WARNING,
+        severity=severity,
         fixes=fixes,
     )
 

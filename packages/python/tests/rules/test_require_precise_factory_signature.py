@@ -314,10 +314,9 @@ def _check(source: str, path: Path = Path("app/service.py")) -> list[Diagnostic]
     ids=("callable", "partial"),
 )
 def test_constructor_retained_factory(source: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert (findings[0].code, findings[0].line, findings[0].severity) == ("SARJ473", 4, Severity.WARNING)
-    assert "`factory`" in findings[0].message
+    [finding] = _check(source)
+    assert (finding.code, finding.line, finding.severity) == ("SARJ473", 4, Severity.WARNING)
+    assert "`factory`" in finding.message
 
 
 @pytest.mark.parametrize(

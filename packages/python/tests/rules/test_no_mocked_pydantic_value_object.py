@@ -91,10 +91,9 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
 )
 def test_reports_field_only_schema_doubles(source: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ479"
-    assert findings[0].severity is Severity.ERROR
+    [finding] = _check(source)
+    assert finding.code == "SARJ479"
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(

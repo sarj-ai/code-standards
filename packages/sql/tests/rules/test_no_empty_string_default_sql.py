@@ -24,11 +24,10 @@ _PATH = Path("supabase/migrations/001_group.sql")
     ],
 )
 def test_flags_empty_string_default(ddl: str, expected_col: str) -> None:
-    findings = NoEmptyStringDefaultSql().check(_PATH, ddl)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ147"
-    assert findings[0].severity is DefaultLevel.ERROR
-    assert f"`{expected_col}`" in findings[0].message
+    [finding] = NoEmptyStringDefaultSql().check(_PATH, ddl)
+    assert finding.code == "SARJ147"
+    assert finding.severity is DefaultLevel.ERROR
+    assert f"`{expected_col}`" in finding.message
 
 
 def test_accepts_nullable_non_empty_or_non_text_defaults(subtests: pytest.Subtests) -> None:

@@ -25,6 +25,7 @@ _RESOURCE_OWNERS = MappingProxyType(
         "tempfile": frozenset({"TemporaryFile", "NamedTemporaryFile"}),
         "httpx": frozenset({"Client", "AsyncClient"}),
         "asyncio": frozenset({"sleep", "CancelledError", "exceptions.CancelledError"}),
+        "time": frozenset({"sleep"}),
         "contextlib": frozenset({"ExitStack", "AsyncExitStack", "_BaseExitStack"}),
         "functools": frozenset({"cache", "lru_cache", "cached_property"}),
         "subprocess": frozenset({"Popen", "TimeoutExpired"}),

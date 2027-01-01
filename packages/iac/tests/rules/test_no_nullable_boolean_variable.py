@@ -96,12 +96,11 @@ def test_reports_nullable_optional_bool_object_attributes(
     target = tmp_path / "variables.tf"
     target.write_text(declaration)
 
-    findings = analyze([NoNullableBooleanVariable.id], [target])
+    [finding] = analyze([NoNullableBooleanVariable.id], [target])
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ256"
-    assert findings[0].severity is DefaultLevel.WARNING
-    assert expected_snippet in findings[0].message
+    assert finding.code == "SARJ256"
+    assert finding.severity is DefaultLevel.WARNING
+    assert expected_snippet in finding.message
 
 
 @pytest.mark.parametrize(

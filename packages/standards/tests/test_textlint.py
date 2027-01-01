@@ -1729,6 +1729,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "gcloud-secret-out-file",
         "gh-list-filter-without-limit",
         "require-download-checksum",
+        "require-download-retry",
         "workflow-artifact-missing-files",
         "workflow-artifact-retention",
         "workflow-pull-request-concurrency",

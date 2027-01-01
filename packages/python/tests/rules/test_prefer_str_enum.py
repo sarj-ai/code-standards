@@ -724,10 +724,9 @@ def test_choices_attr_without_str_field_is_silent():
 
 
 def test_field_col_offset_is_reported():
-    diags = _check(_base_model('choices = ["a", "b"]\nstatus: str = "a"'))
-    assert len(diags) == 1
-    assert diags[0].line == 6
-    assert diags[0].col == 5
+    [diag] = _check(_base_model('choices = ["a", "b"]\nstatus: str = "a"'))
+    assert diag.line == 6
+    assert diag.col == 5
 
 
 @pytest.mark.parametrize("ann", ["list[str]", "dict[str, str]", "tuple[str, ...]"])
