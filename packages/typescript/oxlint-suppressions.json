@@ -426,7 +426,7 @@
   },
   "src/rules/no-dropped-load-failure.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "src/rules/no-duplicate-lifecycle-refresh-listeners.ts": {

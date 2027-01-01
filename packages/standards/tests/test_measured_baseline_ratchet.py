@@ -616,6 +616,32 @@ def test_reworded_row_column_rule_keeps_rows_written_with_its_former_message() -
     assert [item.location.path for item in visible] == ["app/other_store.py"]
 
 
+def test_reworded_load_failure_rule_keeps_rows_written_with_its_former_message() -> None:
+    def finding(advice: str, path: str = "src/orders.tsx") -> Diagnostic:
+        message = (
+            "If this load fails, `orders` is empty and the screen keeps its loading view. After any check for a cancelled "
+            "load, store `setOrdersFailed(!answer)`, or the same in an existing failure state. " + advice
+        )
+        return Diagnostic(
+            "no-dropped-load-failure",
+            message,
+            Severity.WARNING,
+            "oxlint",
+            Location(path),
+            rule_id="@sarj/no-dropped-load-failure",
+        )
+
+    reworded = "Show it with a retry, beside older data or instead of the empty or loading view."
+    former = finding("Show it with a retry while there is no data.")
+    written = {diagnostic_fingerprint(former, anchor=former.message): 1}
+
+    visible = api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+        _report(finding(reworded), finding(reworded, "src/other.tsx")), written
+    ).diagnostics
+
+    assert [item.location.path for item in visible] == ["src/other.tsx"]
+
+
 @pytest.mark.parametrize("baselined", [2, 5])
 def test_reworded_test_double_rule_keeps_rows_written_with_its_former_message(baselined: int) -> None:
     source = (

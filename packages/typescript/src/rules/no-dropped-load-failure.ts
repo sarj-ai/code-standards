@@ -7,11 +7,14 @@ import { reactHook } from "../utils/react-prop-bindings.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { stateForSetter } from "../utils/state-for-setter.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
-import { calledName, type FunctionNode, isProductCode, ServerReadTrace, some, someValue, words } from "./_server-reads.js";
+import { calledName, type FunctionNode, isProductCode, ServerReadTrace, some, someValue, type StoredRead, words } from "./_server-reads.js";
 
 const NAME = "no-dropped-load-failure";
 const FLAG = /\b(?:boot\w*|busy|done|fetch\w*|load\w*|pending|ready|refresh\w*)\b/u;
 const LOOKS_EMPTY = "looks as if there were no data";
+const REFUSED = " (throw if `!response.ok`, because a refused request doesn't reach the `catch` by itself)";
+/** Code that reads the body of a request without a test of its status. */
+const UNTESTED = /^(?!.*(?:\bok\b|\.status [!<=>])).*fetch\(.*\.json\(/isu;
 /** Statements of a request helper that only build a request or keep a value. */
 const FILLS = /^[^(]*=|^[\w.]+\.(?:abort|append|delete|push|set)\(/u;
 const ASKS_AGAIN = /\b(?:interval|poll\w*|retry|sleep)\b|^set timeout$/u;
@@ -20,7 +23,7 @@ const EMPTY = /^(?:\[\]|\{\}|new (?:Map|Set)(?:<.*>)?\(\))$/su;
 const LOADING_NAME = /\b(?:fetching|loader|loading|pulse|shimmer|skeletons?|spin|spinner)\b/u;
 const LOADING_TEXT = /^\s*(?:fetching\b|loading\b|(?:جار|جارٍ|جاري)\s|تحميل)/iu;
 
-type Operator = "&&" | "||";
+type Operator = ESTree.LogicalOperator;
 type Condition = ESTree.ConditionalExpression | ESTree.IfStatement | ESTree.LogicalExpression;
 type Span = Node["range"];
 
@@ -33,10 +36,11 @@ interface Answer {
 
 type Finding = ReturnType<typeof finding>;
 
-/** A call that stores a value in a state, and what the state starts with. */
+/** A call that stores a value in a state, and what the state starts with. `parts` are `a` and `[]` of `a ?? []` and of `(old) => a ?? old ?? []`. */
 interface Store {
   readonly call: Node;
   readonly value: Node;
+  readonly parts: readonly Node[];
   readonly state: TsVariable;
   readonly setter: TsVariable;
   readonly start: Node | undefined;
@@ -46,6 +50,7 @@ interface Store {
 class LoadFile {
   readonly source: SourceCode;
   readonly nodes: readonly Node[];
+  readonly effects: readonly ESTree.CallExpression[];
   readonly conditions: readonly Condition[];
   readonly stores: ReadonlyMap<Node, Store>;
   /** The names of lists for which something is drawn when they are empty, and the names that they are made from. */
@@ -58,6 +63,7 @@ class LoadFile {
     const nodes: Node[] = [];
     some(source.ast, (node) => nodes.push(node) === 0);
     this.nodes = nodes;
+    this.effects = nodes.filter((node) => node.type === "CallExpression").filter((call) => enclosingFunction(call) !== null && ["useEffect", "useLayoutEffect"].some((hook) => reactHook(source, call.callee, hook)));
     this.conditions = nodes.filter((node) => node.type === "IfStatement" || node.type === "ConditionalExpression" || node.type === "LogicalExpression");
     this.stores = new Map(nodes.flatMap((node) => this.#storeOf(node) ?? []).map((store) => [store.call, store]));
     this.#reporting = nodes.filter((node) => node.type === "ThrowStatement" || (node.type === "ReturnStatement" && node.argument !== null && !isNullish(node.argument)) ||
@@ -84,7 +90,7 @@ class LoadFile {
 
   isSilent(input: Node): boolean {
     const store = this.stores.get(unwrapExpression(input));
-    return store === undefined ? /^console\./u.test(this.source.getText(input)) : this.endsFlag(store) || this.isEmpty(store.value);
+    return store === undefined ? /^(?:console|log|logger)\./u.test(this.source.getText(input)) : this.endsFlag(store) || this.isEmpty(store.value);
   }
 
   /** Whether the call turns a boolean state about loading over from its start or from what another call sets. */
@@ -98,13 +104,29 @@ class LoadFile {
     return EMPTY.test(this.source.getText(unwrapExpression(node)));
   }
 
-  #storeOf(call: Node): Store | null {
-    const [value] = call.type === "CallExpression" ? call.arguments : [];
-    const setter = call.type === "CallExpression" ? this.variable(unwrapExpression(call.callee)) : null;
+  stateOf(node: Node): Pick<Store, "setter" | "start" | "state"> | null {
+    const setter = this.variable(node);
     const state = setter === null ? undefined : stateForSetter(this.source, setter)?.state;
     const init = state === undefined ? null : initOf(state);
-    return value === undefined || setter === null || state === undefined || init?.type !== "CallExpression" ? null
-      : { call, setter, start: init.arguments[0], state, value: unwrapExpression(value) };
+    return setter === null || state === undefined || init?.type !== "CallExpression" ? null : { setter, start: init.arguments[0], state };
+  }
+
+  isGuard(name: string): boolean {
+    return /^is(?:Array|Object|Record)$/u.test(name) || (/^is[A-Z]\w*$/u.test(name) && new RegExp(`\\b${name}\\b[^;{]*\\): \\w+ is `, "u").test(this.source.text));
+  }
+
+  #storeOf(call: Node): Store | null {
+    const [given] = call.type === "CallExpression" ? call.arguments : [];
+    const state = call.type === "CallExpression" ? this.stateOf(unwrapExpression(call.callee)) : null;
+    if (given === undefined || state === null) return null;
+    const update = unwrapExpression(given);
+    const old = update.type === "ArrowFunctionExpression" && update.params[0]?.type === "Identifier" ? update.params[0].name : null;
+    const body = update.type === "ArrowFunctionExpression" && update.body !== null && old !== null ? unwrapExpression(update.body) : update;
+    const parts = (body.type === "LogicalExpression" ? operands(body, body.operator) : [body]).filter((part) => part.type !== "Identifier" || part.name !== old);
+    const last = parts.at(-1);
+    // An update that ends in anything but an empty value keeps the old value, builds on it or only fills a gap.
+    const isKept = old !== null && (last === undefined || !this.isEmpty(last));
+    return { ...state, call, parts, value: isKept ? update : parts.length === 1 && last !== undefined ? last : body };
   }
 }
 
@@ -112,22 +134,25 @@ class EffectLoad {
   readonly #file: LoadFile;
   readonly #trace: ServerReadTrace;
   readonly #reached: ReadonlySet<FunctionNode>;
+  readonly #stored: readonly StoredRead[];
   /** What the component tests, or nothing if it asks again by itself. */
   readonly #tested: readonly Condition[];
 
-  constructor(file: LoadFile, effect: ESTree.CallExpression, owner: FunctionNode) {
+  constructor(file: LoadFile, effects: readonly ESTree.CallExpression[], owner: FunctionNode) {
     this.#file = file;
     this.#tested = file.nodes.some((node) => node.type === "CallExpression" && contains(owner, node) && ASKS_AGAIN.test(words(calledName(node.callee) ?? ""))) ? [] : file.conditions;
     this.#trace = new ServerReadTrace(file.source, owner, null, () => true);
-    this.#trace.follow([effect.arguments[0]]);
-    this.#reached = this.#trace.reach([this.#trace.functionOf(effect.arguments[0]) ?? []].flat());
+    this.#stored = this.#trace.follow(effects.map((effect) => effect.arguments[0]));
+    this.#reached = this.#trace.reach(effects.flatMap((effect) => this.#trace.functionOf(effect.arguments[0]) ?? []));
   }
 
   findings(): readonly Finding[] {
-    return [
+    const all = [
       ...this.#file.conditions.flatMap((node) => (node.type === "IfStatement" ? this.#dropped(node) : null) ?? []),
       ...[...this.#file.stores.values()].flatMap((store) => (this.#reached.has(enclosingFunction(store.call) as FunctionNode) ? this.#folded(store) : null) ?? []),
+      ...this.#stored.flatMap((stored) => this.#swallowed(stored) ?? []),
     ];
+    return [...new Map(all.toReversed().map((found) => [found.data.state, found])).values()];
   }
 
   /** `if (good) setX(…)`, or `if (bad) return;` before `setX(…)`. */
@@ -143,31 +168,60 @@ class EffectLoad {
     if (this.#file.reports(failing) || this.#isUsed(answer.variable, [branch.range, ...stored])) return null;
     const storedLater = new Set((good === null ? [] : this.#file.storesIn(rest)).map(({ setter }) => setter));
     const isEnded = this.#file.storesIn([...this.#reached].map(({ range }) => range)).some((store) =>
-      branch.range[0] < store.call.range[0] && !isWithin(store.call, stored) && this.#file.endsFlag(store) && handlerAround(store.call) === undefined);
+      branch.range[0] < store.call.range[0] && !isWithin(store.call, stored) && this.#file.endsFlag(store) &&
+      !ancestors(store.call).some((node) => node.type === "CatchClause" || (node.type === "CallExpression" && getPropertyName(node.callee) === "catch" && !contains(node.callee, store.call))));
     // The good branch also sets a boolean whose other value the component asks for, as in `!available`.
     const isTold = this.#file.storesIn(stored).some(({ start, state }) => booleanOf(start) !== null &&
       state.references.some(({ identifier }) => this.#file.source.text[identifier.range[0] - 1] === "!"));
     for (const store of this.#file.storesIn(stored)) {
       if (this.#trace.carried(store.value) === null || storedLater.has(store.setter)) continue;
-      if (this.#staysLoading(store)) return finding(branch, store, "keeps its loading view", answer);
-      if (isEnded && answer.isStatus && this.#staysEmpty(store) && !isTold) return finding(branch, store, LOOKS_EMPTY, answer);
+      const shown = this.#shownAfter(store, answer, failing, isEnded);
+      if (shown !== null && !(isTold && shown === LOOKS_EMPTY)) return finding(branch, store, shown, answer);
     }
     return null;
   }
 
-  /** `setX(answer ?? [])`, `setX(answer?.list ?? [])`, `setX(good ? answer : [])`, or `setX([])` where a rejection is caught. */
+  #shownAfter(store: Store, { isStatus }: Answer, failing: readonly Span[], isEnded: boolean): string | null {
+    const isEmptied = this.#file.emptyViews.has(store.state.name) && this.#file.storesIn(failing).some(({ setter }) => setter === store.setter);
+    if (isEmptied) return isStatus || !this.#isRejectionTold(store.call) ? LOOKS_EMPTY : null;
+    if (this.#staysLoading(store)) return "keeps its loading view";
+    return isEnded && isStatus && this.#staysEmpty(store) ? LOOKS_EMPTY : null;
+  }
+
+  // `setX(answer ?? [])`, `setX(answer?.list ?? [])`, `setX((old) => answer ?? old ?? [])` or `setX(good ? answer : [])`.
   #folded(store: Store): Finding | null {
-    const handler = this.#file.isEmpty(store.value) ? handlerAround(store.call) : undefined;
-    const answer = handler === undefined ? this.#replaced(store.value) : { variable: null, isStatus: false, better: (name: string) => `\`${name}(true)\` here and \`${name}(false)\` after a good answer` };
-    if (answer === null || !this.#file.emptyViews.has(store.state.name) || this.#isUsed(answer.variable, [store.call.range])) return null;
-    const isTold = handler === undefined ? !answer.isStatus && this.#isRejectionTold(store.call) : this.#file.reports([handler.range]);
+    const answer = this.#replaced(store);
+    const isTold = answer === null || !this.#file.emptyViews.has(store.state.name) || this.#isUsed(answer.variable, [store.call.range]) || (!answer.isStatus && this.#isRejectionTold(store.call));
     return isTold ? null : finding(store.call, store, LOOKS_EMPTY, answer);
+  }
+
+  #swallowed({ read, setter: identifier }: StoredRead): Finding | null {
+    const loader = enclosingFunction(identifier) as FunctionNode;
+    const [caught] = [identifier, ...this.#trace.sites(loader)].flatMap((node) => catching(node) ?? []);
+    const state = this.#file.stateOf(identifier);
+    if (caught === undefined || state === null || !this.#file.emptyViews.has(state.state.name)) return null;
+    const ending = [(this.#trace.functionOf(caught.handler) ?? caught.handler).range, ...caught.after];
+    const emptied = this.#file.storesIn(ending).find(({ setter }) => setter === state.setter);
+    const ended = new Set(this.#file.storesIn(ending).map(({ setter }) => setter));
+    const good = [caught.tried.range, loader.range];
+    // A request that tells its own failure, or a flag that only a good answer turns over.
+    const isTold = this.#file.reports(ending) || this.#reportsItself(read) || this.#file.nodes.some((node) => isWithin(node, good) && (node.type === "AwaitExpression" && !contains(node, identifier) ? this.#reportsItself(node.argument) : this.#tellsRejection(node))) ||
+      this.#file.storesIn(good).some(({ setter, start, value }) => value.type === "Literal" && (start?.type !== "Literal" || value.raw !== start.raw) && !ended.has(setter));
+    if (isTold || (emptied === undefined && (state.start === undefined || !this.#file.isEmpty(state.start))) || this.#isToldByAnother(identifier, state.setter)) return null;
+    const refused = UNTESTED.test([caught.tried, loader].map((node) => this.#file.source.getText(node)).join("\n")) ? REFUSED : "";
+    return finding(emptied?.call ?? caught.handler, state, LOOKS_EMPTY, { better: (name) => `\`${name}(true)\` here and \`${name}(false)\` after a good answer${refused}` });
+  }
+
+  // A quiet refresh is fine beside a first load of the same state that tells its failure.
+  #isToldByAnother(identifier: Node, setter: TsVariable): boolean {
+    const loads = new EffectLoad(this.#file, this.#file.effects, enclosingFunction(identifier) as FunctionNode);
+    return loads.#stored.some(({ setter: other }) => other !== identifier && this.#file.variable(other) === setter && loads.#isRejectionTold(other));
   }
 
   /** Whether a rejection of the same request is told, so that a missing answer means that there is nothing. */
   #isRejectionTold(call: Node): boolean {
     return ancestors(call).some((node) => node.type === "TryStatement" && node.handler !== null && this.#file.reports([node.handler.range])) ||
-      this.#trace.sites(enclosingFunction(call) as FunctionNode).flatMap(ancestors).some((node) => this.#tellsRejection(node));
+      [call, ...this.#trace.sites(enclosingFunction(call) as FunctionNode)].flatMap(ancestors).some((node) => this.#tellsRejection(node));
   }
 
   /** Whether `.catch(…)` or the second function of `.then(…)` tells somebody. One from another file is believed. */
@@ -178,10 +232,10 @@ class EffectLoad {
   }
 
   /** The answer that an empty value stands in for. */
-  #replaced(value: Node): Answer | null {
+  #replaced({ parts: [given, empty, more], value }: Store): Answer | null {
     if (value.type === "ConditionalExpression") return this.#file.isEmpty(value.alternate) ? this.#answer(value.test, "&&") : null;
-    if (value.type !== "LogicalExpression" || !this.#file.isEmpty(value.right)) return null;
-    const left = unwrapChain(value.left);
+    if (given === undefined || empty === undefined || more !== undefined || !this.#file.isEmpty(empty)) return null;
+    const left = unwrapChain(given);
     const root = rootIdentifier(left);
     const canBeMissing = root === null ? left.type === "AwaitExpression" : root === left || this.#file.source.getText(left).startsWith(`${root.name}?.`);
     return !canBeMissing || this.#trace.carried(root ?? left) === null ? null
@@ -191,15 +245,17 @@ class EffectLoad {
   /** The answer that the whole test depends on: a good one with `&&`, a bad one with `||`. Other parts may ask for more of it or for the current run. */
   #answer(test: Node, operator: Operator): Answer | null {
     const answers = operands(test, operator).flatMap((part) => {
-      const { isThere, value } = presence(part);
+      const { isThere, value: asked } = presence(part);
+      const value = asked.type === "CallExpression" && this.#file.isGuard(calledName(asked.callee) ?? "") ? unwrapChain(asked.arguments[0] ?? asked) : asked;
       const root = rootIdentifier(value);
       const variable = root === null ? null : this.#file.variable(root);
       if (isThere !== (operator === "&&") || root === null || variable === null || this.#trace.carried(root) === null) return [];
       const text = this.#file.source.getText(part);
-      const failed = !isThere ? text : part.type === "BinaryExpression" ? text.replace("!=", "==") : `!${this.#file.source.getText(value)}`;
-      return { variable, isStatus: /^(?:ok|success)$/u.test(calledName(value) ?? ""), better: (name: string) => `\`${name}(${failed})\`` };
+      const failed = !isThere ? text : part.type === "BinaryExpression" ? text.replace("!=", "==") : `!${this.#file.source.getText(asked)}`;
+      return { variable, isStatus: /^(?:ok|success)$/u.test(calledName(value) ?? ""), failed };
     });
-    return answers.find(({ isStatus }) => isStatus) ?? answers[0] ?? null;
+    const answer = answers.find(({ isStatus }) => isStatus) ?? answers[0];
+    return answer === undefined ? null : { ...answer, better: (name) => `\`${name}(${answer.isStatus ? answer.failed : answers.map(({ failed }) => failed).join(" || ")})\`` };
   }
 
   /** Whether code outside the allowed places uses the answer, what it was made from, or another part taken from it. Filling another state as in `setNext(page?.next ?? null)` is no use. */
@@ -243,15 +299,31 @@ class EffectLoad {
     return (start === undefined || isNullish(start)) && drawn.some(({ isLoading }) => isLoading) && !drawn.some(({ isTold }) => isTold);
   }
 
-  /** Whether the state starts empty and the component can't tell that from no data. A list that draws nothing then is an optional extra. */
+  // A list with a view for no data, or null that is read as an empty value.
   #staysEmpty({ start, state }: Store): boolean {
-    if (start === undefined || !isNullish(start)) return start !== undefined && this.#file.isEmpty(start) && this.#file.emptyViews.has(state.name);
-    return state.references.every(({ identifier }) => skipsNull(identifier));
+    const isListed = this.#file.emptyViews.has(state.name);
+    if (start === undefined || !isNullish(start)) return isListed && start !== undefined && this.#file.isEmpty(start);
+    return state.references.every(({ identifier }) => skipsNull(identifier)) && (isListed ||
+      state.references.some(({ identifier }) => ancestors(identifier).some((node) => node.type === "LogicalExpression" && this.#file.isEmpty(node.right))));
   }
 }
 
-function finding(node: Node, { setter, state }: Store, shown: string, { better }: Answer) {
+function finding(node: Node, { setter, state }: Pick<Store, "setter" | "state">, shown: string, { better }: Pick<Answer, "better">) {
   return { node, data: { state: state.name, shown, better: better(`${setter.name}Failed`) } };
+}
+
+// A refresh in an interval has older data, and a `try` never sees the rejection of a promise that it doesn't await.
+function catching(code: Node) {
+  const path = ancestors(code);
+  if (path.some((node) => node.type === "CallExpression" && calledName(node.callee) === "setInterval")) return null;
+  for (const [index, node] of path.entries()) {
+    const inner = path.slice(0, index);
+    const isLost = inner.some((part) => part.type === "CallExpression" && getPropertyName(part.callee) === "then") && !inner.some(({ type }) => type === "AwaitExpression");
+    if (node.type === "TryStatement" && node.handler !== null && !isLost) return { handler: node.handler, tried: node.block, after: [...node.finalizer === null ? [] : [node.finalizer.range], ...codeAfter(node)] };
+    const handler = node.type === "CallExpression" && getPropertyName(node.callee) === "catch" ? node.arguments[0] : undefined;
+    if (handler !== undefined) return { handler, tried: node, after: parentOf(node)?.type === "AwaitExpression" ? codeAfter(node) : [] };
+  }
+  return null;
 }
 
 function isWithin(node: Node, spans: readonly Span[]): boolean {
@@ -262,14 +334,6 @@ function isWithin(node: Node, spans: readonly Span[]): boolean {
 function ancestors(node: Node): readonly Node[] {
   const parent = parentOf(node);
   return parent === null ? [node] : [node, ...ancestors(parent)];
-}
-
-/** The `catch` or the function of `.catch(…)` that this code is in. */
-function handlerAround(code: Node): Node | undefined {
-  return ancestors(code).find((node, index, path) => {
-    const parent = path[index + 1];
-    return node.type === "CatchClause" || (parent?.type === "CallExpression" && parent.callee !== node && getPropertyName(parent.callee) === "catch");
-  });
 }
 
 /** What runs after the node in the blocks of its function. */
@@ -352,26 +416,19 @@ export default defineRule({
     docs: { description: "Give a load that fails a state of its own, so the screen doesn't keep loading or look empty", url: docsUrl(NAME) },
     schema: [],
     messages: {
-      droppedFailure: "If this load fails, `{{state}}` is empty and the screen {{shown}}. After any check for a cancelled load, store {{better}}, or the same in an existing failure state. Show it with a retry while there is no data.",
+      droppedFailure: "If this load fails, `{{state}}` is empty and the screen {{shown}}. After any check for a cancelled load, store {{better}}, or the same in an existing failure state. Show it with a retry, beside older data or instead of the empty or loading view.",
     },
   },
   createOnce(context) {
-    const reported = new WeakSet<Node>();
-    let file: LoadFile | null = null;
     return {
       before() {
-        file = null;
         const { text } = context.sourceCode;
         return /use(?:Layout)?Effect\b/u.test(text) && /\bawait\b|\.then\(/u.test(text) && isProductCode(context);
       },
-      CallExpression(node) {
-        const owner = ["useEffect", "useLayoutEffect"].some((hook) => reactHook(context.sourceCode, node.callee, hook)) ? enclosingFunction(node) : null;
-        if (owner === null) return;
-        file ??= new LoadFile(context.sourceCode);
-        for (const found of new EffectLoad(file, node, owner).findings()) {
-          if (!reported.has(found.node)) context.report({ ...found, messageId: "droppedFailure" });
-          reported.add(found.node);
-        }
+      Program() {
+        const file = new LoadFile(context.sourceCode);
+        const found = file.effects.flatMap((effect) => new EffectLoad(file, [effect], enclosingFunction(effect) as FunctionNode).findings());
+        for (const first of new Map(found.toReversed().map((one) => [one.node, one])).values()) context.report({ ...first, messageId: "droppedFailure" });
       },
     };
   },
