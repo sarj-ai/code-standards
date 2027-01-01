@@ -92,8 +92,15 @@ function walkWithinScope(
   node: Node,
   visit: (current: Node) => boolean,
 ): boolean {
-  if (visit(node)) return true;
-  return functionNode(node) === null && forEachOwnAstChild(node, (child) => walkWithinScope(child, visit));
+  const pending = [node];
+  for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
+    if (visit(current)) return true;
+    if (functionNode(current) !== null) continue;
+    const children: Node[] = [];
+    forEachOwnAstChild(current, (child) => { children.push(child); });
+    pending.push(...children.reverse());
+  }
+  return false;
 }
 
 /** Does this subtree throw (ignoring nested function scopes)? */

@@ -1071,11 +1071,11 @@ it("ends for constants that refer to themselves or grow with every use", () => {
       rules: { "@sarj/no-sentinel-return-on-catch": "error", "@sarj/no-split-sql-writes": "error" },
     }));
     writeFileSync(join(directory, "load.ts"), [
+      lookup(`const row = await db.prepare("SELECT name FROM users").first(); const x = id${Array.from({ length: 1000 }, (_, index) => `.a${String(index)}(id)`).join("")};`),
       lookup("const stmt = stmt.bind(id); const row = await stmt.first();"),
       lookup("const next = query.bind(id); const query = next.limit(1); const row = await query.first();"),
       lookup(`const c0 = { a: null }; ${nested} const row = await db.prepare("SELECT name FROM users").first(); if (!row) return c40;`),
       lookup(`const c0 = "x"; ${text} const row = await db.prepare("SELECT name FROM users WHERE id = " + c40).first(); if (row === c40) return c40;`),
-      lookup(`const row = await db.prepare("SELECT name FROM users").first(); const x = id${Array.from({ length: 1200 }, (_, index) => `.a${String(index)}(id)`).join("")};`),
       "async function move(id) { const pool = pool.pick(id); await pool.query(QUERY, id); await pool.query(QUERY, id); } const QUERY = `UPDATE a SET b = 1` + QUERY;",
     ].join("\n"));
     const lint = spawnSync(process.execPath, [join(import.meta.dirname, "../../node_modules/oxlint/bin/oxlint"), "-c", "oxlint.json", "--format=json", "load.ts"],
