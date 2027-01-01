@@ -136,6 +136,7 @@
       "no-erased-nominal-argument",
       "no-erased-nominal-return",
       "no-erased-numeric-bound",
+      "no-escaped-json-for-model",
       "no-exception-text-in-500-detail",
       "no-excessive-cognitive-complexity",
       "no-expired-entry-point",
@@ -1479,7 +1480,8 @@
       "SARJ859",
       "SARJ860",
       "SARJ862",
-      "SARJ863"
+      "SARJ863",
+      "SARJ868"
     ],
     "sql": [
       "SARJ101",

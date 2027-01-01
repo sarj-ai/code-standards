@@ -196,6 +196,15 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-erased-nominal-argument": RulePrefilter("prod"),
         "no-erased-nominal-return": RulePrefilter("prod"),
         "no-erased-numeric-bound": RulePrefilter("prod"),
+        "no-escaped-json-for-model": RulePrefilter(
+            "prod",
+            (
+                (
+                    False,
+                    ("dumps", "role", "prompt", "instructions", "FunctionCallOutput", "TextContent", "Message", "tool"),
+                ),
+            ),
+        ),
         "no-exception-text-in-500-detail": RulePrefilter("prod", ((False, ("HTTPException",)),)),
         "no-excessive-cognitive-complexity": RulePrefilter(None, ((False, ("def", "async", "lambda")),)),
         "no-fail-open-settings": RulePrefilter("prod", ((False, ("Settings",)),)),

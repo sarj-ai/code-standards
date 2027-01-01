@@ -611,5 +611,6 @@
   "SARJ859": "no-repeated-route-dependency-annotation",
   "SARJ860": "async-undo-skips-cancellation",
   "SARJ862": "no-utc-date-as-today",
-  "SARJ863": "no-pydantic-populate-by-name"
+  "SARJ863": "no-pydantic-populate-by-name",
+  "SARJ868": "no-escaped-json-for-model"
 }
