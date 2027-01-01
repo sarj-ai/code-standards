@@ -82,6 +82,7 @@ TESTER.run("no-logical-or-fallback", rule, {
     { name: "difference with any fallback", code: 'export const values = (a: number, b: number) => [a - b || 5, a % b || null, a % b || 1, a - b || Math.abs(a) * 0.1 || 1];' },
     { name: "calculated value with its falsy value", code: 'export const values = (a: number, b: number) => [Math.round(a / b) || 0, a * b || 0];' },
     { name: "same falsy value of a property", code: 'export const same = (row: { text: string; note: string }) => [row.text || "", row.note || null];' },
+    { name: "same falsy value of a static quoted property", code: 'export const same = (row: { "role_id": "" | "admin"; "first_name": string }) => [row["role_id"] || null, row["first_name"] || "", row[`role_id`] || undefined];' },
     { name: "empty text to missing", code: 'export const reason = (text: string) => [text.trim() || undefined, text || null, (text as string) || (null as string | null)];' },
 
     { name: "untyped: non-nullable string fallback is not reported without type information", code: 'function count(value: number) { return value || 10; }', settings: { sarj: { typeAware: false } } },
@@ -142,6 +143,8 @@ TESTER.run("no-logical-or-fallback", rule, {
     { name: "zero for text", code: 'function same(value: string) { return value || 0; }', output: null, errors: [ERROR] },
     { name: "same falsy assignment", code: 'declare let value: string; value ||= "";', output: null, errors: [{ messageId: "logicalOrAssignmentFallback" }] },
     { name: "lookup", code: 'declare const labels: Record<string, string>; export const label = (key: string) => [labels[key] || "", labels[key] || null, labels[key] || undefined];', output: null, errors: [ERROR, ERROR, ERROR] },
+    { name: "numeric array index lookup", code: 'declare const items: string[]; export const first = () => [items[0] || "", items[0] || null];', output: null, errors: [ERROR, ERROR] },
+    { name: "static quoted property with non-empty fallback", code: 'export const role = (row: { "role_id": "" | "admin" }) => row["role_id"] || "viewer";', output: null, errors: [ERROR] },
     { name: "lookup at the end of a chain", code: 'declare const labels: Record<string, string>; export const label = (text: string) => text || labels[text] || null;', output: null, errors: [ERROR, ERROR] },
     { name: "lookup at the start of a chain", code: 'declare const labels: Record<string, string>; export const label = (text: string) => labels[text] || text || null;', output: null, errors: [ERROR] },
     { name: "shadowed undefined", code: 'function title(value: string, undefined: string) { return value || undefined; }', output: null, errors: [ERROR] },

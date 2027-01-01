@@ -172,6 +172,10 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       code: "export function draw(next: () => string, allowed: string[]): string[] { const picked: string[] = []; while (picked.length < 3) { const item = next(); if (!picked.includes(item)) picked.push(item); } for (let i = 0; i < 3; i += 1) { if (!allowed.includes(next())) picked.push(next()); } return picked; }",
     },
     {
+      name: "loop with a small named const bound excluded",
+      code: "const TICKS = 4; export function buildTicks(labels: string[]): { label: string }[] { const ticks: { label: string }[] = []; for (let i = 0; i < TICKS; i += 1) { const label = labels[i] ?? ''; if (!ticks.some((tick) => tick.label === label)) ticks.push({ label }); } return ticks; }",
+    },
+    {
       name: "array that loses or moves elements in the loop excluded",
       code: "export function prune(items: string[], list: string[]): number { const recent: string[] = []; let repeats = 0; for (const item of items) { const at = list.indexOf(item); if (at !== -1) list.splice(at, 1); if (recent.includes(item)) repeats += 1; recent.push(item); if (recent.length > 50) recent.shift(); } return repeats; }",
     },
@@ -434,6 +438,26 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       name: "loop-varying fromIndex keeps quadraticIncludes instead of invariant message",
       code: "export function scanFrom(items: string[], flags: string[]): boolean[] { const out: boolean[] = []; for (let i = 0; i < items.length; i += 1) { out.push(flags.includes('mode', i)); } return out; }",
       errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "loop with a large named const bound still reports",
+      code: "const TICKS = 20; export function buildTicks(labels: string[], allowed: string[]): string[] { const out: string[] = []; for (let i = 0; i < TICKS; i += 1) { const label = labels[i] ?? ''; if (allowed.includes(label)) out.push(label); } return out; }",
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "loop with a reassigned let bound still reports",
+      code: "export function buildTicks(labels: string[], allowed: string[], n: number): string[] { let limit = 4; limit = n; const out: string[] = []; for (let i = 0; i < limit; i += 1) { const label = labels[i] ?? ''; if (allowed.includes(label)) out.push(label); } return out; }",
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "loop with fractional bound or fractional step still reports",
+      code: "const PI = 3.14; const TICKS = 4; export function sample(allowed: string[], f: (x: number) => string): number[] { const out: number[] = []; for (let a = 0; a < PI; a += 0.01) { if (allowed.includes(f(a))) out.push(a); } for (let b = 0; b < TICKS; b += 0.01) { if (allowed.includes(f(b))) out.push(b); } return out; }",
+      errors: [{ messageId: "quadraticIncludes" }, { messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "loop with negative start or decrementing step still reports",
+      code: "const TICKS = 4; export function scan(allowed: string[], f: (x: number) => string, done: () => boolean): number[] { const out: number[] = []; for (let i = -1000; i < TICKS; i += 1) { if (allowed.includes(f(i))) out.push(i); } for (let j = 0; j < TICKS; j -= 1) { if (allowed.includes(f(j))) out.push(j); if (done()) break; } return out; }",
+      errors: [{ messageId: "quadraticIncludes" }, { messageId: "quadraticIncludes" }],
     },
     {
       name: "if test returning on match still iterates on non-match",
