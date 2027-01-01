@@ -579,6 +579,15 @@ def test_named_nonliteral_table_stays_quiet_when_rows_need_separate_items(
         ("timeout argument", "pytest.ini", "[pytest]\naddopts = --timeout=30\n"),
         ("timeout override", "pytest.ini", "[pytest]\naddopts = -o timeout=30\n"),
         ("required fixture", "pytest.ini", "[pytest]\nusefixtures = reset\n"),
+        ("fixture override", "pytest.toml", '[pytest]\naddopts = ["-o", "usefixtures=reset"]\n'),
+        ("long fixture override", "pytest.ini", "[pytest]\naddopts = --override-ini=usefixtures=reset\n"),
+        ("plugin argument", "pytest.ini", "[pytest]\naddopts = -p reset_plugin\n"),
+        ("declared plugin", "conftest.py", 'pytest_plugins = ["reset_plugin"]\n'),
+        (
+            "registered plugin",
+            "conftest.py",
+            "def pytest_configure(config):\n    config.pluginmanager.register(Setup())\n",
+        ),
     ]:
         with subtests.test(name):
             project = tmp_path / name

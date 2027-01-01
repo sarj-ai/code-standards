@@ -232,7 +232,7 @@ def _directory_config(directory: Path) -> PytestConfig | None:
                 and not parsed_addopts.overrides_asyncio
                 and not parsed_addopts.has_unparsed,
                 options.get("asyncio_default_test_loop_scope") in {None, "function"},
-                "usefixtures" in options,
+                "usefixtures" in options or _has_ini_override(parsed_addopts, "usefixtures"),
                 parsed_addopts.plugins,
                 _parse_pythonpath(options.get("pythonpath")),
                 parsed_addopts.has_unparsed,
@@ -246,13 +246,13 @@ def _directory_config(directory: Path) -> PytestConfig | None:
 
 
 def _uses_item_timeout(options: Mapping[object, object], raw_addopts: object, parsed: _ParsedAddopts) -> bool:
-    if (
-        "timeout" in options
-        or parsed.has_unparsed
-        or any(item.partition("=")[0].strip() == "timeout" for item in parsed.ini_overrides)
-    ):
+    if "timeout" in options or parsed.has_unparsed or _has_ini_override(parsed, "timeout"):
         return True
     return any(arg == "--timeout" or arg.startswith("--timeout=") for arg in (_tokenize_addopts(raw_addopts) or ()))
+
+
+def _has_ini_override(parsed: _ParsedAddopts, name: str) -> bool:
+    return any(item.partition("=")[0].strip() == name for item in parsed.ini_overrides)
 
 
 @dataclass(frozen=True, slots=True)

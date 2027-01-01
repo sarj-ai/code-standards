@@ -360,8 +360,22 @@ def _large_table(table: _Table, context: PythonFileContext) -> bool:
         return enough_rows or bool(_row_names(table, context))
     if not enough_rows or not _row_names(table, context):
         return False
+    return _can_share_short_item(context)
+
+
+def _can_share_short_item(context: PythonFileContext) -> bool:
     config = context.session.pytest_config.nearest(context.path)
-    return (config is None or not config.uses_item_timeout) and _runs_each_case_alone(context)
+    has_item_options = config is not None and (
+        config.uses_fixtures or config.uses_item_timeout or bool(config.addopts_plugins)
+    )
+    tree = context.tree
+    if has_item_options or tree is None or _declares_plugins(tree):
+        return False
+    return not tuple(conftest_trees(context.path, config))
+
+
+def _declares_plugins(tree: ast.Module) -> bool:
+    return any(_bound_name(node) == "pytest_plugins" for node in walk_ast(tree))
 
 
 def _literal_table(table: _Table, context: PythonFileContext) -> bool:
