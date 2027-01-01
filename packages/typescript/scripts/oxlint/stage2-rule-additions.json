@@ -1047,6 +1047,9 @@
     "@sarj/no-spy-outliving-test": {
       "level": "warn"
     },
+    "@sarj/no-marker-module-mock": {
+      "level": "warn"
+    },
     "@sarj/no-form-get-values-in-render": {
       "level": "error"
     },

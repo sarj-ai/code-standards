@@ -109,6 +109,7 @@ import noMagicArithmetic from "./rules/no-magic-arithmetic.js";
 import noMagicZIndex from "./rules/no-magic-z-index.js";
 import noManualAsyncStateTriplet from "./rules/no-manual-async-state-triplet.js";
 import noMapHasThenGet from "./rules/no-map-has-then-get.js";
+import noMarkerModuleMock from "./rules/no-marker-module-mock.js";
 import noMessageOriginStringMatching from "./rules/no-message-origin-string-matching.js";
 import noMirroringQueryDataInState from "./rules/no-mirroring-query-data-in-state.js";
 import noMissingMoneyAsZero from "./rules/no-missing-money-as-zero.js";
@@ -451,6 +452,7 @@ const RULES = {
   "no-magic-z-index": noMagicZIndex,
   "no-manual-async-state-triplet": noManualAsyncStateTriplet,
   "no-map-has-then-get": noMapHasThenGet,
+  "no-marker-module-mock": noMarkerModuleMock,
   "no-message-origin-string-matching": noMessageOriginStringMatching,
   "no-mirroring-query-data-in-state": noMirroringQueryDataInState,
   "no-missing-money-as-zero": noMissingMoneyAsZero,

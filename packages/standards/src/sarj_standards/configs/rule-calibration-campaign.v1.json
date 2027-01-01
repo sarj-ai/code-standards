@@ -5718,6 +5718,14 @@
       "outcome": "Promoted no-map-has-then-get from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-marker-module-mock",
+      "family": "typescript",
+      "ruleId": "no-marker-module-mock",
+      "state": "pending",
+      "evidence": "A text search of one consumer repository found 519 test files with the identical line `vi.mock(\"server-only\", () => ({}))`, and no such mock outside test files. The published `server-only` 0.0.1 throws only from its default entry and ships an `empty.js`; the default entry of `client-only` 0.0.1 is already empty. Setup files, `vi.unmock`, other packages, sub-paths, jest and a local `vi` stay silent, and those near misses are tests.",
+      "outcome": "Introduce at WARNING without a fixer, because deleting the mock is only safe once the Vitest config has the alias. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-message-origin-string-matching",
       "family": "typescript",
       "ruleId": "no-message-origin-string-matching",

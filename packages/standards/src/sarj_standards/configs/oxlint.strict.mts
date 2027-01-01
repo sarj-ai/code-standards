@@ -330,6 +330,7 @@ const RULES = {
   "@sarj/no-redundant-mock-clear-hook": "error",
   "@sarj/no-split-sql-writes": "warn",
   "@sarj/no-spy-outliving-test": "warn",
+  "@sarj/no-marker-module-mock": "warn",
   "@sarj/no-test-method-grafting": "error",
   "@sarj/no-trivial-reexport-module": "error",
   "@sarj/no-unnecessary-div-wrapper": "error",

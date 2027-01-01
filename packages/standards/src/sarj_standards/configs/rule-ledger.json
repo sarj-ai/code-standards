@@ -717,6 +717,7 @@
       "no-magic-z-index",
       "no-manual-async-state-triplet",
       "no-map-has-then-get",
+      "no-marker-module-mock",
       "no-message-origin-string-matching",
       "no-mirroring-query-data-in-state",
       "no-missing-money-as-zero",

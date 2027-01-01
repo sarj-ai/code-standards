@@ -108,6 +108,7 @@ import { NO_MAGIC_ARITHMETIC_DOCUMENTATION } from "./no-magic-arithmetic.js";
 import { NO_MAGIC_Z_INDEX_DOCUMENTATION } from "./no-magic-z-index.js";
 import { NO_MANUAL_ASYNC_STATE_TRIPLET_DOCUMENTATION } from "./no-manual-async-state-triplet.js";
 import { NO_MAP_HAS_THEN_GET_DOCUMENTATION } from "./no-map-has-then-get.js";
+import { NO_MARKER_MODULE_MOCK_DOCUMENTATION } from "./no-marker-module-mock.js";
 import { NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION } from "./no-message-origin-string-matching.js";
 import { NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION } from "./no-mirroring-query-data-in-state.js";
 import { NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION } from "./no-missing-money-as-zero.js";
@@ -450,6 +451,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-magic-z-index": NO_MAGIC_Z_INDEX_DOCUMENTATION,
   "no-manual-async-state-triplet": NO_MANUAL_ASYNC_STATE_TRIPLET_DOCUMENTATION,
   "no-map-has-then-get": NO_MAP_HAS_THEN_GET_DOCUMENTATION,
+  "no-marker-module-mock": NO_MARKER_MODULE_MOCK_DOCUMENTATION,
   "no-message-origin-string-matching": NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION,
   "no-mirroring-query-data-in-state": NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION,
   "no-missing-money-as-zero": NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION,
