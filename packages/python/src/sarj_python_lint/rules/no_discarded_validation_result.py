@@ -374,6 +374,8 @@ class NoDiscardedValidationResult(Rule):
 
     def _unread_public_results(self, context: PythonFileContext) -> Iterator[Diagnostic]:
         for function in unread_public_results(context):
+            if _value_validator(function):
+                continue
             yield Diagnostic(
                 path=context.path,
                 line=function.lineno,

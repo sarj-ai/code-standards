@@ -265,3 +265,13 @@ def test_silent_outside_a_repository(tmp_path: Path) -> None:
     for name, source in {"client.py": _REFRESH, "run.py": "from client import refresh\n\nrefresh('a')\n"}.items():
         (tmp_path / name).write_text(source, encoding="utf-8")
     assert analyze([_RULE], [tmp_path / "client.py", tmp_path / "run.py"]) == []
+
+
+def test_a_dropped_validator_is_reported_at_its_call_only(tmp_path: Path) -> None:
+    validator = (
+        "def refresh(token: str) -> str:\n    if not token:\n        raise ValueError\n    return token + 'checked'\n"
+    )
+
+    [finding] = _check(tmp_path, {"app/client.py": validator, "app/run.py": _CALL})
+
+    assert finding.startswith("app/run.py: error: ")
