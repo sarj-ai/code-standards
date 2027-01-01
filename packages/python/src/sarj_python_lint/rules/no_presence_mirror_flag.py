@@ -69,7 +69,7 @@ _LOADERS = frozenset(
 )
 _CLASS_READERS = frozenset({"cast", "isinstance", "issubclass"})
 _VALIDATORS = frozenset({"field_validator", "model_validator", "root_validator", "validator"})
-_HOOKS = frozenset({"__init__", "__new__", "__post_init__", "model_post_init"})
+_HOOKS = frozenset({"__init__", "__attrs_post_init__", "__new__", "__post_init__", "model_post_init"})
 _TYPED_DICTS = frozenset({"typing.TypedDict", "typing_extensions.TypedDict"})
 _FULL_SCAN_THRESHOLD = 32
 _COLLECTIONS = frozenset({"dict", "frozenset", "list", "set", "tuple"})
@@ -166,7 +166,8 @@ class NoPresenceMirrorFlag(ProjectRule):
                 "receiver: a `setattr`, `replace`, `model_copy` or `model_construct` naming the flag, an assignment to "
                 "an attribute of the flag's name (after an emptiness test also any change to the sibling) in a file "
                 "that names the record or a function that builds it, or another way to build the record: an import alias, a subclass, `model_validate`, or the class passed "
-                "to a call such as `partial`. An inherited validator or an alias made by assignment is not seen."
+                "to a call, directly or inside an argument such as `response_format=Record`. Not seen: an inherited or `Annotated` validator, an alias made by assignment, a request body parameter, a "
+                "nested model that loads the record, and a collection changed through its own name after the record is built."
             ),
             (
                 "`not items`, `len(items) > 0`, `len(items) != 0` and `len(items) == 0` count only when `items` is a name "
@@ -423,12 +424,22 @@ def _builds_elsewhere(node: ast.AST, record: str) -> bool:
             return any(terminal_name(base) == record for base in bases)
         case ast.Call(func=ast.Attribute(value=owner, attr=name)) if name in _LOADERS:
             return terminal_name(owner) == record
-        case ast.Call(func=function, args=arguments):
+        case ast.Call(func=function, args=arguments, keywords=keywords):
             return terminal_name(function) not in _CLASS_READERS and any(
-                terminal_name(argument) == record for argument in arguments
+                _hands_over(argument, record) for argument in (*arguments, *(keyword.value for keyword in keywords))
             )
         case _:
             return False
+
+
+def _hands_over(value: ast.AST, record: str) -> bool:
+    match value:
+        case ast.Name() | ast.Attribute():
+            return terminal_name(value) == record
+        case ast.Call() | ast.Lambda():
+            return False
+        case _:
+            return any(_hands_over(child, record) for child in ast.iter_child_nodes(value))
 
 
 def _rewrites(node: ast.AST, flag: str) -> bool:
