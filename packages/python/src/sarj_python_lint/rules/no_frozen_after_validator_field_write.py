@@ -150,6 +150,7 @@ def _is_frozen_direct_model(node: ast.ClassDef, imports: ImportIndex, module_con
                 pass
     if len(configs) > 1:
         return False
+    configs = configs or _shared_configs(node, imports)
     values = {
         value
         for keyword in node.keywords
@@ -159,6 +160,14 @@ def _is_frozen_direct_model(node: ast.ClassDef, imports: ImportIndex, module_con
     if configs and (value := _model_config_frozen(configs[0], imports, module_configs, frozenset())) is not None:
         values.add(value)
     return values == {True}
+
+
+def _shared_configs(node: ast.ClassDef, imports: ImportIndex) -> list[ast.expr]:
+    return [
+        imports.shared_model_configs[base.id]
+        for base in node.bases
+        if isinstance(base, ast.Name) and base.id in imports.shared_model_configs
+    ]
 
 
 def _is_direct_model_bases(bases: Sequence[ast.expr], imports: ImportIndex) -> bool:

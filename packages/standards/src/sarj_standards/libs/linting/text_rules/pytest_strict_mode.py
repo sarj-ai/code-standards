@@ -31,9 +31,11 @@ _HEADER: Final = re.compile(r"^[ \t]*\[(?:pytest|tool[.:]pytest(?:\.ini_options)
 _EXAMPLE: Final = '[dependency-groups]\ndev = ["pytest>=9.1"]\n\n[tool.pytest]\n'
 
 
-class _Options(BaseModel):
+class _FileSection(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
+
+class _Options(_FileSection):
     strict: bool = False
     strict_config: bool | None = None
     strict_markers: bool | None = None
@@ -43,37 +45,27 @@ class _Options(BaseModel):
     minversion: str = "0"
 
 
-class _Project(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
+class _Project(_FileSection):
     name: str | None = None
     dependencies: tuple[str, ...] = ()
     optional: Mapping[str, tuple[str, ...]] = Field(default_factory=dict, validation_alias="optional-dependencies")
 
 
-class _Manifest(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
+class _Manifest(_FileSection):
     project: _Project = _Project()
     groups: Mapping[str, tuple[JsonValue, ...]] = Field(default_factory=dict, validation_alias="dependency-groups")
 
 
-class _LockedPackage(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
+class _LockedPackage(_FileSection):
     name: str
     version: str | None = None
 
 
-class _LockManifest(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
+class _LockManifest(_FileSection):
     members: tuple[str, ...] = ()
 
 
-class _Lock(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
+class _Lock(_FileSection):
     manifest: _LockManifest = _LockManifest()
     package: tuple[_LockedPackage, ...] = ()
 
