@@ -5114,7 +5114,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-scheduler-retry-count": {
-      "sourceSha256": "0ebb1b7f0ffd0b0be4fee65c4a181a39060d9e5cffd7dde166fd09dcd2eb476b",
+      "sourceSha256": "c99ed9b05fe8ec220f2342390662208fab6d3db4a0b718453066072635bfbc75",
       "examples": [
         {
           "expectedCount": 0,
@@ -8123,7 +8123,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-dropped-load-failure": {
-      "sourceSha256": "47f6dd2fc2bd3158137a770b859142e4ddce7c9a88a0cc15304070801c345f9e",
+      "sourceSha256": "ea41e74ce39fc16053b1ea5ed3321d93b2b81b5d9042e28b2aa2c3ddee40122e",
       "examples": [
         {
           "expectedCount": 0,
@@ -26621,7 +26621,7 @@
       "optionsSchemaSource": null
     },
     "python:failed-close-skips-next": {
-      "sourceSha256": "c28d3314e910b8f73467c90dc6e83ca08873caf470c8f659295140dca1455430",
+      "sourceSha256": "61ecbb7d30548a88ef189cab7efba1099caf492059a328f76a0f0318c34d1a9f",
       "examples": [
         {
           "expectedCount": 0,
@@ -44102,6 +44102,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-isdecimal-before-int": {
+      "sourceSha256": "9acf29377882c2693e4e939ab700f44609437cc272572b2f250f54580b8a156c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "slots.py",
+              "source": "def slot_index(name: str) -> int | None:\n    return int(name) if name.isascii() and name.isdigit() else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "slots.py",
+          "id": "ascii-digits",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "isascii leaves only the digits 0 to 9"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "slots.py",
+              "source": "def slot_index(name: str) -> int | None:\n    return int(name) if name.isdigit() else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "slots.py",
+          "id": "digit-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The check accepts text that int rejects"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-itertools-batched": {
       "sourceSha256": "d8eebb4e6965751921182df62e365d2d617ceea968889fe24deebdece7629cf5",
       "examples": [
@@ -47096,6 +47132,50 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A test calls shared generic pool setup"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-query-parameter-model": {
+      "sourceSha256": "05166179a8ef3bcecc942468761e0a1bd0105d571428dfc724eb55f542b05ded",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Query\n\nfrom store import OrderFilters, find_orders\n\n\nrouter = APIRouter()\n\n\n@router.get(\"/orders\", status_code=200)\nasync def list_orders(\n    status: Annotated[str | None, Query()] = None,\n    country: Annotated[str | None, Query()] = None,\n    customer: Annotated[str | None, Query()] = None,\n    search: Annotated[str | None, Query(max_length=100)] = None,\n    limit: Annotated[int, Query(ge=1, le=100)] = 50,\n) -> list[str]:\n    filters = OrderFilters(\n        status=status, country=country, customer=customer, search=search, limit=limit\n    )\n    return await find_orders(filters)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"fastapi>=0.115\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "copied-filters",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Each filter is written three times"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Query\nfrom pydantic import BaseModel, Field\n\nfrom store import find_orders\n\n\nclass OrderFilters(BaseModel):\n    status: str | None = None\n    country: str | None = None\n    customer: str | None = None\n    search: str | None = Field(default=None, max_length=100)\n    limit: int = Field(default=50, ge=1, le=100)\n\n\nrouter = APIRouter()\n\n\n@router.get(\"/orders\", status_code=200)\nasync def list_orders(filters: Annotated[OrderFilters, Query()]) -> list[str]:\n    return await find_orders(filters)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"fastapi>=0.115\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "query-model",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One model is the query string and the filter"
         }
       ],
       "optionsSchemaSource": null
@@ -56269,7 +56349,7 @@
       "optionsSchemaSource": null
     },
     "text:gcloud-secret-out-file": {
-      "sourceSha256": "12eedd37a2b54a507bbc72c6ea2404708a4f0d623189d3dd7c0656072bba57ae",
+      "sourceSha256": "a8fbebebf61e63ad78118a188517cdb3fa17d7fdadd2e05e4db1ce46b23a2ff0",
       "examples": [
         {
           "expectedCount": 0,

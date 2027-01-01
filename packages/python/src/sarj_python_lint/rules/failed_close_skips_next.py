@@ -55,7 +55,7 @@ class _Close(NamedTuple):
     can_stop_the_rest: bool
 
 
-class _Finding(NamedTuple):
+class _SkippedClose(NamedTuple):
     node: ast.stmt | ast.expr
     message: str
 
@@ -118,14 +118,14 @@ class FailedCloseSkipsNext(Rule):
         ):
             return []
         quiet = _functions_that_handle_their_errors(context)
-        found: list[_Finding] = []
+        found: list[_SkippedClose] = []
         for node in context.nodes(ast.Try, ast.TryStar):
             found.extend(_skipped_closes(node.finalbody, quiet))
         for node in context.nodes(ast.AsyncFunctionDef):
             if _names_a_close(node.name) or node.name == "__aexit__":
                 found.extend(_skipped_closes(node.body, quiet))
         found.extend(
-            _Finding(node, _GATHERED.format(first=first))
+            _SkippedClose(node, _GATHERED.format(first=first))
             for node in context.nodes(ast.Await)
             if (first := _first_gathered_close(node.value, quiet)) is not None
         )
@@ -187,14 +187,14 @@ def _catches_every_error(caught: ast.expr | None) -> bool:
             return True
 
 
-def _skipped_closes(body: Sequence[ast.stmt], quiet: AbstractSet[str]) -> list[_Finding]:
-    found: list[_Finding] = []
+def _skipped_closes(body: Sequence[ast.stmt], quiet: AbstractSet[str]) -> list[_SkippedClose]:
+    found: list[_SkippedClose] = []
     first: _Close | None = None
     for close in _closes_in(body):
         if first is None:
             first = close if close.can_stop_the_rest and close.call not in quiet else None
         elif _are_separate(first.target, close.target):
-            found.append(_Finding(first.statement, _SEQUENCE.format(first=first.call, skipped=close.call)))
+            found.append(_SkippedClose(first.statement, _SEQUENCE.format(first=first.call, skipped=close.call)))
             break
     for statement in body:
         if isinstance(statement, ast.Try):

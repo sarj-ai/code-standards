@@ -1014,7 +1014,7 @@ def _response_codes(node: ast.Dict, index: FastapiIndex) -> set[int]:
             normalized = key.value.upper()
             if normalized == "DEFAULT":
                 return set(range(_MIN_HTTP_STATUS, _MAX_HTTP_STATUS + 1))
-            if normalized.isdigit() and len(normalized) == _STATUS_CODE_DIGITS:
+            if normalized.isdecimal() and len(normalized) == _STATUS_CODE_DIGITS:
                 codes.add(int(normalized))
                 continue
             if re.fullmatch(r"[1-5]XX", normalized):

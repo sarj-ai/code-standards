@@ -521,7 +521,7 @@ def _is_ancestor(pid: int) -> bool:
         parent = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed executable and numeric PID.
             ["/bin/ps", "-o", "ppid=", "-p", str(current)], capture_output=True, text=True, check=False, timeout=5
         )
-        if parent.returncode or not parent.stdout.strip().isdigit():
+        if parent.returncode or not parent.stdout.strip().isdecimal():
             return False
         current = int(parent.stdout.strip())
     return current == pid

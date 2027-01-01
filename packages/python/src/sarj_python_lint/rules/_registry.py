@@ -475,6 +475,7 @@ from sarj_python_lint.rules.prefer_explicit_value_model_construction import Pref
 from sarj_python_lint.rules.prefer_frozen_dataclass import PreferFrozenDataclass
 from sarj_python_lint.rules.prefer_grouped_settings import PreferGroupedSettings
 from sarj_python_lint.rules.prefer_hashlib_file_digest import PreferHashlibFileDigest
+from sarj_python_lint.rules.prefer_isdecimal_before_int import PreferIsdecimalBeforeInt
 from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatched
 from sarj_python_lint.rules.prefer_literal_record_field import PreferLiteralRecordField
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
@@ -494,6 +495,7 @@ from sarj_python_lint.rules.prefer_package_for_module_family import PreferPackag
 from sarj_python_lint.rules.prefer_precise_object_contract import PreferPreciseObjectContract
 from sarj_python_lint.rules.prefer_pydantic_model_assertion import PreferPydanticModelAssertion
 from sarj_python_lint.rules.prefer_pytest_dependency_fixtures import PreferPytestDependencyFixtures
+from sarj_python_lint.rules.prefer_query_parameter_model import PreferQueryParameterModel
 from sarj_python_lint.rules.prefer_required_prerequisite import PreferRequiredPrerequisite
 from sarj_python_lint.rules.prefer_result_over_caught_builtin_error import PreferResultOverCaughtBuiltinError
 from sarj_python_lint.rules.prefer_result_over_nullable_exception import PreferResultOverNullableException
@@ -545,12 +547,14 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferQueryParameterModel.id: PreferQueryParameterModel,
         NoImpossibleRetryEnd.id: NoImpossibleRetryEnd,
         FailedCloseSkipsNext.id: FailedCloseSkipsNext,
         NoUngroupedCurrency.id: NoUngroupedCurrency,
         NoNonFiniteJsonLogLine.id: NoNonFiniteJsonLogLine,
         AsyncUndoSkipsCancellation.id: AsyncUndoSkipsCancellation,
         NoPydanticPopulateByName.id: NoPydanticPopulateByName,
+        PreferIsdecimalBeforeInt.id: PreferIsdecimalBeforeInt,
         NoLoguruRenderedTemplate.id: NoLoguruRenderedTemplate,
         NoGatheredCancellationAsSuccess.id: NoGatheredCancellationAsSuccess,
         NoRepeatedRouteDependencyAnnotation.id: NoRepeatedRouteDependencyAnnotation,

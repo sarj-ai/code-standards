@@ -690,9 +690,9 @@
       "task": "rule-audit/iac/require-scheduler-retry-count",
       "family": "iac",
       "ruleId": "require-scheduler-retry-count",
-      "state": "pending",
-      "evidence": "Nine of 23 Cloud Scheduler jobs in five repositories and 181 of 275 in 189 public Terraform files declare no retry limit. An independent parse found the same 181, and 30 randomly sampled findings were all correct. Tests cover zero, null, expressions, backoff without a limit, delegated settings, dynamic blocks, Terraform JSON, overrides and suppression.",
-      "outcome": "Warn for each job whose retry policy is left to the default of no retry. Whether a handler can safely run twice needs a reviewer, so there is no autofix."
+      "state": "complete",
+      "evidence": "Nine of 23 Cloud Scheduler jobs in five repositories and 181 of 275 in 189 public Terraform files declare no retry limit. An independent parse found the same 181, and 30 randomly sampled findings were all correct. Tests cover zero, null, expressions, backoff without a limit, delegated settings, dynamic blocks, Terraform JSON, overrides and suppression. On nine repository snapshots of 2027-01-01 eight files declare such jobs and the rule reports none.",
+      "outcome": "Promote SARJ297 to error after the warning release. Detection is unchanged. Whether a handler can safely run twice needs a reviewer, so there is no autofix."
     },
     {
       "task": "rule-audit/iac/require-uniform-bucket-level-access",
@@ -3412,6 +3412,14 @@
       "outcome": "Introduce SARJ564 at WARNING without autofix. Recommend composition-boundary injection for source-proven behavioral collaborators built from retained dependencies; reviewers choose an appropriate lifetime. Values, factories, lifecycle owners, ambiguous identities, inheritance and state abstain. Reexports and later local-variable use remain coverage gaps. Broader field calibration remains pending; do not promote severity as part of this addition."
     },
     {
+      "task": "rule-audit/python/prefer-isdecimal-before-int",
+      "family": "python",
+      "ruleId": "prefer-isdecimal-before-int",
+      "state": "pending",
+      "evidence": "Thirty-three findings in four first-party repositories were all read and are correct. In 17 open source applications 270 checks are reported; 22 random ones were read and are correct. Checks that also require isascii, conversions whose error is caught and values shown to be bytes stay accepted. Checks made for each character with all or join, and checks on a changed copy, are not reported.",
+      "outcome": "Introduce at WARNING without autofix. A review showed that replacing the check can change which earlier error is raised, and that a value may be of a type without isdecimal, so the author makes the change."
+    },
+    {
       "task": "rule-audit/python/prefer-itertools-batched",
       "family": "python",
       "ruleId": "prefer-itertools-batched",
@@ -3728,6 +3736,14 @@
       "state": "complete",
       "evidence": "Ten proposal reviewers and three additional pytest reviewers informed the narrow advisory scope. All 97 focused tests pass, including 77 labeled cases: 17 true positives, 60 true negatives, zero false positives, false negatives, or duplicate locations. Relative CLI paths and imported-helper mutations have explicit regressions. Pinned read-only evaluation of two already-local private snapshots selects 1,472 tracked files / 15,133,722 bytes in seven fresh subprocess batches capped at 250 files. Every candidate match was inspected: one original manual setup call warns; its fixture-injected correction stays clean. Private identities, source, revisions, and digests remain in owner-readable overlays. Five alternating warm paired runs of all native Python rules on two targeted suites (100 files / 692,543 bytes) have medians 11.46s baseline / 11.66s combined (1.8 percent overhead); candidate-only median 1.22s. Paired first runs take 11.39s / 10.96s. Both remain within the 25 percent budget. Processes are fresh but OS caches were not flushed, and concurrent checks limit timing precision; no speedup is claimed. All native rules report zero diagnostics on the implementation. Public diversity is limited to authored cases and Standards dogfood. Precision follow-up (2026-10-02): 254 focused and neighboring cases pass, including a real pytest subprocess that checks shared fixture identity, caching, unopened allocation and exactly one application-owned open/close cycle. An independent reviewer reproduced successful ancestor-conftest conversion and fixture-not-found from an invisible sibling provider; the latter is now excluded. Full Python type checking, Ruff and all registered native rules pass on the owned source/tests. Follow-up 2026-10-12 additional thirty-pass campaign: Five judge rounds review strict typing and maintainability admission; bounded native WARNING tiers preserve runtime special signatures, source-visible model effects, variance/Self and frame/regex lifetime where relevant. Exact verification, corpus controls, sampling, performance and CI gate evidence is recorded in packages/python/benchmarks/error-promotion-next-30-passes.json.",
       "outcome": "Retain SARJ476 as an explicitly requested fixture-graph and per-test caching preference, warning only and no autofix. Application-owned lifespan remains an intended positive: expose unopened allocation through a visible function-scoped fixture while leaving open/close ownership with the application. Require ancestor-conftest provenance under conventional discovery; skip async constructors unless literal open=False and argument evaluation is statically safe. Required setup order must be expressed through fixture dependencies rather than parameter order. Keep variant/fresh-instance factories and uncertain plugin/discovery/lifecycle contexts excluded. Yield cleanup only when the fixture owns it. The finding does not prove a resource leak, exact setup timing or cross-test reuse. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. Initial collected-test setup calls a source-proven shared conftest pool allocator; use a function-scoped fixture while preserving opening, cleanup, setup ordering and fresh-allocation ownership. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
+    },
+    {
+      "task": "rule-audit/python/prefer-query-parameter-model",
+      "family": "python",
+      "ruleId": "prefer-query-parameter-model",
+      "state": "pending",
+      "evidence": "Three consumers have about 900 FastAPI routes. Nine pass five or more query parameters unchanged to one call, all nine are reported, and a review of each found no false positive. Three more routes copy four. With FastAPI 0.168.3, a route with separate parameters and the same route with one model gave the same OpenAPI document and the same answers to nine requests, four of them invalid. A model next to another query parameter works from FastAPI 0.157; 0.115 to 0.156 answer 422.",
+      "outcome": "Introduce at WARNING without autofix, because the model needs a name and a place."
     },
     {
       "task": "rule-audit/python/prefer-read-only-container-attribute",
@@ -4918,9 +4934,9 @@
       "task": "rule-audit/text/gcloud-secret-out-file",
       "family": "text",
       "ruleId": "gcloud-secret-out-file",
-      "state": "pending",
-      "evidence": "Read over 712 shell scripts and Makefiles of this repository and nine others: three findings in one adopter, all read and right, and the scripts that download to a mktemp file or set umask 077 stay silent. A code search for gcloud secrets versions access gave 518 public scripts and Makefiles with 179 findings, 82 of them distinct. Of 45 distinct ones read, two were harmless: a public key, and a helper that writes to a path it receives as a parameter, which the rule now skips. Against a local stand-in for Secret Manager, a refused read empties the old file with a redirect and keeps it with --out-file, the text is the same, and the mode is 600 instead of 644. No existing rule covers this.",
-      "outcome": "Ship SARJ345 at warning, without autofix, because a file that another user or a container reads then needs a chmod. The three sites are fixed in their own repository. Promote to error after a warning release."
+      "state": "complete",
+      "evidence": "Read over 712 shell scripts and Makefiles of this repository and nine others: three findings in one adopter, all read and right, and the scripts that download to a mktemp file or set umask 077 stay silent. A code search for gcloud secrets versions access gave 518 public scripts and Makefiles with 179 findings, 82 of them distinct. Of 45 distinct ones read, two were harmless: a public key, and a helper that writes to a path it receives as a parameter, which the rule now skips. Against a local stand-in for Secret Manager, a refused read empties the old file with a redirect and keeps it with --out-file, the text is the same, and the mode is 600 instead of 644. No existing rule covers this. On nine repository snapshots of 2027-01-01 the rule reads 705 shell scripts and Makefiles and reports none.",
+      "outcome": "Promote SARJ345 to error after the warning release. Detection is unchanged. No autofix: a file that another user or a container reads then needs a chmod."
     },
     {
       "task": "rule-audit/text/gh-list-filter-without-limit",
