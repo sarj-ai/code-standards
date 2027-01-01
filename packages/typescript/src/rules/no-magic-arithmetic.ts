@@ -14,6 +14,7 @@ const SUMMARY = "Name nontrivial numeric factors and timing limits.";
 const TRIVIAL: ReadonlySet<unknown> = new Set([-2, -1, 0, 1, 2]);
 const NAMED_CONSTANT = /^_?[A-Z][A-Z0-9_]*$/u;
 const TIMER_NAMES: ReadonlySet<string> = new Set(["setTimeout", "setInterval"]);
+const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "window", "self"]);
 const MILLISECONDS_PER_DAY = 86_400_000;
 const UNIT_FACTORS: ReadonlySet<unknown> = new Set([24, 60, 1000, 3600, 60_000, 86_400, 3_600_000, MILLISECONDS_PER_DAY]);
 const UNIT_WORD = /(?:^|_)(?:secs|seconds|mins|minutes|hrs|hours|days|weeks)(?:_|$)/u;
@@ -125,7 +126,7 @@ function timerDelay(call: ESTree.CallExpression, source: Readonly<SourceCode>): 
   if (callee.type !== "MemberExpression" || callee.optional) return undefined;
   const method = getPropertyName(callee);
   if (method === "timeout" && isAbortSignalConstructor(callee.object, source)) return call.arguments[0];
-  if (method !== null && TIMER_NAMES.has(method) && isGlobalThis(callee.object, source)) return call.arguments[1];
+  if (method !== null && TIMER_NAMES.has(method) && isGlobalReceiver(unwrapExpression(callee.object), source)) return call.arguments[1];
   return undefined;
 }
 
@@ -146,11 +147,11 @@ function isAbortSignalConstructor(input: Node, source: Readonly<SourceCode>): bo
   const owner = unwrapExpression(input);
   if (owner.type === "Identifier") return owner.name === "AbortSignal" && !hasLocalValueBinding(source, owner);
   return owner.type === "MemberExpression" && !owner.optional && getPropertyName(owner) === "AbortSignal" &&
-    isGlobalThis(unwrapExpression(owner.object), source);
+    isGlobalReceiver(unwrapExpression(owner.object), source);
 }
 
-function isGlobalThis(node: Node, source: Readonly<SourceCode>): boolean {
-  return node.type === "Identifier" && node.name === "globalThis" && !hasLocalValueBinding(source, node);
+function isGlobalReceiver(node: Node, source: Readonly<SourceCode>): boolean {
+  return node.type === "Identifier" && GLOBAL_RECEIVERS.has(node.name) && !hasLocalValueBinding(source, node);
 }
 
 function runtimeUse(expression: Node): boolean {
