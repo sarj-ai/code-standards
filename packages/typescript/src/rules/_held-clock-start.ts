@@ -10,6 +10,8 @@ type Clock = (input: Node, source: SourceCode) => boolean;
 type HeldUse = { readonly kind: "start"; readonly clock: Node } | { readonly kind: "elapsed" | "empty" | "other" };
 
 const ARITHMETIC: ReadonlySet<string> = new Set(["+", "-", "*", "/"]);
+const FORMATTERS: ReadonlySet<string> = new Set(["toFixed", "toLocaleString", "toString"]);
+const CONVERSIONS: ReadonlySet<string> = new Set(["Number", "String"]);
 const EQUALITY: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 
 export function refClockStart(
@@ -102,7 +104,7 @@ function heldUse(member: Node, source: SourceCode, wallClock: Clock): HeldUse {
   return { kind: measured ? "elapsed" : "other" };
 }
 
-function limitsAge(elapsed: Node, source: SourceCode): boolean {
+function limitsAge(elapsed: Node, source: SourceCode, seen: ReadonlySet<Node> = new Set()): boolean {
   let value = outerExpression(elapsed);
   let parent = parentOf(value);
   while (parent !== null && carriesNumber(parent, value)) {
@@ -111,25 +113,41 @@ function limitsAge(elapsed: Node, source: SourceCode): boolean {
     parent = parentOf(value);
   }
   if (parent?.type === "VariableDeclarator") {
-    if (parent.id.type !== "Identifier" || !isConstDeclaration(parentOf(parent))) return true;
-    const binding = findVariable(source.getScope(parent.id), parent.id.name);
-    return binding === null || binding.references.some((reference) =>
-      reference.isRead() && !typeOnlyReference(reference) && limitsAge(reference.identifier, source));
+    if (parent.id.type !== "Identifier" || !isConstDeclaration(parentOf(parent)) || seen.has(parent)) return true;
+    const followed = new Set([...seen, parent]);
+    const reads = findVariable(source.getScope(parent.id), parent.id.name)?.references.filter((reference) =>
+      reference.isRead() && !typeOnlyReference(reference)) ?? [];
+    return reads.length === 0 || reads.some(({ identifier }) => limitsAge(identifier, source, followed));
   }
-  return !(parent?.type === "CallExpression" && parent.callee !== value || parent?.type === "TemplateLiteral" ||
-    parent?.type === "JSXExpressionContainer" || parent?.type === "MemberExpression" && formatsNumber(parent));
+  return !(parent?.type === "TemplateLiteral" || parent?.type === "JSXExpressionContainer" ||
+    parent?.type === "CallExpression" && parent.callee !== value && discardsResult(parent));
 }
 
 function carriesNumber(parent: Node, value: Node): boolean {
   if (parent.type === "BinaryExpression") return ARITHMETIC.has(parent.operator);
   if (parent.type === "ConditionalExpression") return parent.test !== value;
-  if (parent.type !== "CallExpression" || parent.callee === value) return false;
+  if (parent.type === "UnaryExpression") return parent.operator === "+" || parent.operator === "-";
+  if (parent.type === "MemberExpression") {
+    return parent.object === value && FORMATTERS.has(getPropertyName(parent) ?? "") && isCallee(parent);
+  }
+  if (parent.type !== "CallExpression") return false;
   const callee = unwrapExpression(parent.callee);
-  return callee.type === "MemberExpression" && callee.object.type === "Identifier" && callee.object.name === "Math";
+  if (parent.callee === value) return callee.type === "MemberExpression";
+  return callee.type === "Identifier" ? CONVERSIONS.has(callee.name) :
+    callee.type === "MemberExpression" && callee.object.type === "Identifier" && callee.object.name === "Math";
 }
 
-function formatsNumber(member: ESTree.MemberExpression): boolean {
-  return ["toFixed", "toLocaleString", "toString"].includes(getPropertyName(member) ?? "");
+function isCallee(member: Node): boolean {
+  const callee = outerExpression(member);
+  const call = parentOf(callee);
+  return call?.type === "CallExpression" && call.callee === callee;
+}
+
+function discardsResult(call: Node): boolean {
+  const owner = parentOf(outerExpression(call));
+  return owner?.type === "ExpressionStatement" || owner?.type === "ArrowFunctionExpression" && owner.body === call ||
+    (owner?.type === "AwaitExpression" || owner?.type === "UnaryExpression" && owner.operator === "void") &&
+      parentOf(owner)?.type === "ExpressionStatement";
 }
 
 function isEmpty(input: Node | null | undefined): boolean {
