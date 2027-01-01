@@ -2840,6 +2840,14 @@
       "outcome": "Promoted SARJ680 to error without autofix after zero-FP calibration across third-party, consumer, and dogfood repositories."
     },
     {
+      "task": "rule-audit/python/no-ungrouped-currency",
+      "family": "python",
+      "ruleId": "no-ungrouped-currency",
+      "state": "pending",
+      "evidence": "Scanned the 7,458 Python files of four consumer repositories. The rule reports 28 amounts in two of them, and all 28 were read: 10 print a float without a format, 18 use a fixed-point format without separators. All are money shown to a person: on-screen confirmations, a text message, a cost dashboard and failure texts of a test suite.",
+      "outcome": "Introduce at WARNING without autofix, because a program may read the text back."
+    },
+    {
       "task": "rule-audit/python/no-unguarded-min-max",
       "family": "python",
       "ruleId": "no-unguarded-min-max",
@@ -6639,6 +6647,14 @@
       "outcome": "Warn only. Moving a branch can change evaluation order. In four alternating runs with the same comparison rules, first runs took 14.83 and 12.98 seconds. Warm medians went from 11.35 to 11.91 seconds and median peak memory from 284 to 294 MiB on a shared host."
     },
     {
+      "task": "rule-audit/typescript/no-throwing-parse-in-hono-handler",
+      "family": "typescript",
+      "ruleId": "no-throwing-parse-in-hono-handler",
+      "state": "pending",
+      "evidence": "Two of seven consumer repositories import Hono. They validate request data in handlers 39 times: 38 with safeParse and once with parse. The rule reported that one, which was read and is correct. After every safeParse was changed to parse in a copy, it also reported 35 of the 38. The other three are a helper that returns a string, a schema built with the z export of @hono/zod-openapi, and a handler passed to a local registration function. Requests to Hono 4.8.5 and 5.0.1 confirm that an uncaught ZodError is answered with status 500.",
+      "outcome": "Publish as a warning without autofix, because the 400 response is the application's choice. Skip schemas that accept every value the client can send, a parse inside a try with a catch, and files that test for ZodError. An onError handler in another file that converts ZodError is a known false positive."
+    },
+    {
       "task": "rule-audit/typescript/no-time-derived-list-key",
       "family": "typescript",
       "ruleId": "no-time-derived-list-key",
@@ -7712,6 +7728,14 @@
       "state": "complete",
       "evidence": "Five-agent design review plus a 33-codebase syntax-aware corpus study parsed 957 unique Zod-bearing files without failures and proved 3,951 handwritten production schema bindings. PascalCase was 95.5%; only one binding used a *_SCHEMA name. The broader canonical suffix policy intentionally exposes 2,278 legacy Z-prefixed and 137 camelCase-suffixed bindings for staged migration rather than silently preserving competing conventions.",
       "outcome": "Renamed and narrowed the rule to positively proven module-level Zod contracts, made PascalCase plus Schema the sole canonical spelling, added aliased/namespace/default import provenance and same-file derived-schema/alias tracking, excluded value-returning terminals and local/test/generated code, removed unsafe convention options and autofix, widened the generic global-constant lexical gate to permit PascalCase, and staged the semantic rule as a warning."
+    },
+    {
+      "task": "rule-audit/typescript/require-pg-client-error-listener",
+      "family": "typescript",
+      "ruleId": "require-pg-client-error-listener",
+      "state": "pending",
+      "evidence": "Three product repositories make three node-postgres pools outside tests. Two hand out clients without a listener and are reported, the third adds one and is silent. With pg 8.23.1, dropping the connection of a checked-out client ended the Node.js process in both cases tried, during a query and between queries. With the listener the process kept running.",
+      "outcome": "Introduce at WARNING without an autofix, because where an error is logged is the application's choice."
     },
     {
       "task": "rule-audit/typescript/require-port-for-service",

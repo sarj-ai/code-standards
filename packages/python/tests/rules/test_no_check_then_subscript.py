@@ -384,3 +384,41 @@ def test_skips_tests_and_respects_suppression(tmp_path: Path) -> None:
         "    return 0\n"
     )
     assert _run(tmp_path, suppressed) == []
+
+
+@pytest.mark.parametrize(
+    ("value", "fixable"),
+    [
+        ("json.loads(raw)", False),
+        ("dict.fromkeys(raw)", False),
+        ("dict(json.loads(raw))", False),
+        ("{}", True),
+        ("dict(a='b')", True),
+        ("defaultdict(str)", True),
+        ("declared()", True),
+        ("{k: v for k, v in json.loads(raw).items()}", False),
+        ("{**json.loads(raw)}", False),
+        ("{}\n    names |= json.loads(raw)", False),
+        ("{}\n    payload = json.loads(raw)\n    names.update(payload)", False),
+        ("{}\n    names = json.loads(raw)", False),
+        ("{}\n    names.update(json.loads(raw))", False),
+        ("{}\n    names[raw] = json.loads(raw)", False),
+        ("{}\n    other: dict[str, str] = json.loads(raw)\n    names = other", False),
+        ("dict(zip('ab', 'cd'))", True),
+        ("{'a': 'b'} if raw else declared()", True),
+        ("{'a': 'b'} if raw else json.loads(raw)", False),
+        ("declared() | json.loads(raw)", False),
+    ],
+)
+def test_fixes_an_annotated_mapping_only_when_its_values_are_known(
+    tmp_path: Path, value: str, *, fixable: bool
+) -> None:
+    path = tmp_path / "lookup.py"
+    path.write_text(
+        "import json\nfrom collections import defaultdict\n\ndef declared() -> dict[str, str]:\n    return {}\n\n"
+        f"def f(raw: str, key: str) -> str:\n    names: dict[str, str] = {value}\n"
+        "    if key in names:\n        return names[key]\n    return ''\n",
+        encoding="utf-8",
+    )
+    [finding] = analyze([_RULE], [path])
+    assert bool(finding.fixes) is fixable

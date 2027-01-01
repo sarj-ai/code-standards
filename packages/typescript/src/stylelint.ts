@@ -16,6 +16,7 @@ const SHORTHAND_RESET_NAME = "@sarj/no-modern-shorthand-reset";
 const UNSAFE_OUTLINE_NAME = "@sarj/no-unsafe-outline-none";
 const REDUCED_MOTION_NAME = "@sarj/require-reduced-motion-guard";
 const LITERAL_COLOR_NAME = "@sarj/no-literal-color-outside-token";
+const DEAD_VENDOR_NAME = "@sarj/no-dead-vendor-property";
 const DOCS_URL =
   "https://github.com/sarj-ai/code-standards/tree/main/plugins/sarj-skills/skills/lint-rule-generator/references/modern-web-guidance.md";
 
@@ -700,9 +701,32 @@ literalColorRule.messages = {
 };
 literalColorRule.meta = { url: DOCS_URL, fixable: true };
 
+/** Internet Explorer, EdgeHTML, Presto and KHTML are gone; Safari has ignored the scrolling property since iOS 13. */
+const DEAD_VENDOR_PROPERTY_RE = /^-(?:(?:ms|o|khtml)-|webkit-overflow-scrolling$)/u;
+
+const deadVendorRule: Rule = (enabled) => (root, result) => {
+  if (!stylelint.utils.validateOptions(result, DEAD_VENDOR_NAME, { actual: enabled })) return;
+  root.walkDecls((declaration) => {
+    if (!DEAD_VENDOR_PROPERTY_RE.test(keyword(declaration.prop))) return;
+    stylelint.utils.report({
+      ruleName: DEAD_VENDOR_NAME,
+      result,
+      node: declaration,
+      word: declaration.prop,
+      message: `No supported browser reads '${declaration.prop}'. Delete it; if a browser still needs the effect, use the standard property.`,
+      // An emptied block can still be a CSS Modules export or a Tailwind utility that other code names.
+      ...(declaration.parent?.nodes.length !== 1 && { fix: () => void declaration.remove() }),
+    });
+  });
+};
+deadVendorRule.ruleName = DEAD_VENDOR_NAME;
+deadVendorRule.messages = { dead: "No supported browser reads this vendor property." };
+deadVendorRule.meta = { url: DOCS_URL, fixable: true };
+
 export default [
   stylelint.createPlugin(SHORTHAND_RESET_NAME, shorthandResetRule),
   stylelint.createPlugin(UNSAFE_OUTLINE_NAME, unsafeOutlineRule),
   stylelint.createPlugin(REDUCED_MOTION_NAME, reducedMotionRule),
   stylelint.createPlugin(LITERAL_COLOR_NAME, literalColorRule),
+  stylelint.createPlugin(DEAD_VENDOR_NAME, deadVendorRule),
 ];

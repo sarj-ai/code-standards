@@ -205,6 +205,7 @@ import noTautologicalExpect from "./rules/no-tautological-expect.js";
 import noTestComments from "./rules/no-test-comments.js";
 import noTestMethodGrafting from "./rules/no-test-method-grafting.js";
 import noThreeDeepConditional from "./rules/no-three-deep-conditional.js";
+import noThrowingParseInHonoHandler from "./rules/no-throwing-parse-in-hono-handler.js";
 import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
 import noTransitionAll from "./rules/no-transition-all.js";
@@ -342,6 +343,7 @@ import requireImeSafeEnterHandler from "./rules/require-ime-safe-enter-handler.j
 import requireJwtLifetime from "./rules/require-jwt-lifetime.js";
 import requireOpenapiBodyRequired from "./rules/require-openapi-body-required.js";
 import requirePascalCaseZodSchemaName from "./rules/require-pascal-case-zod-schema-name.js";
+import requirePgClientErrorListener from "./rules/require-pg-client-error-listener.js";
 import requirePortForService from "./rules/require-port-for-service.js";
 import requireRequestSchemaLengthBounds from "./rules/require-request-schema-length-bounds.js";
 import requireSchemaForServerActionInput from "./rules/require-schema-for-server-action-input.js";
@@ -561,6 +563,7 @@ const RULES = {
   "no-test-comments": noTestComments,
   "no-test-method-grafting": noTestMethodGrafting,
   "no-three-deep-conditional": noThreeDeepConditional,
+  "no-throwing-parse-in-hono-handler": noThrowingParseInHonoHandler,
   "no-time-derived-list-key": noTimeDerivedListKey,
   "no-trailing-value-narration": noTrailingValueNarration,
   "no-transition-all": noTransitionAll,
@@ -698,6 +701,7 @@ const RULES = {
   "require-jwt-lifetime": requireJwtLifetime,
   "require-openapi-body-required": requireOpenapiBodyRequired,
   "require-pascal-case-zod-schema-name": requirePascalCaseZodSchemaName,
+  "require-pg-client-error-listener": requirePgClientErrorListener,
   "require-port-for-service": requirePortForService,
   "require-request-schema-length-bounds": requireRequestSchemaLengthBounds,
   "require-schema-for-server-action-input": requireSchemaForServerActionInput,

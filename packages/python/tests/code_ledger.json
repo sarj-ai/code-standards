@@ -614,6 +614,7 @@
   "SARJ862": "no-utc-date-as-today",
   "SARJ863": "no-pydantic-populate-by-name",
   "SARJ864": "require-server-shutdown-timeout",
+  "SARJ867": "no-ungrouped-currency",
   "SARJ868": "no-non-finite-json-log-line",
   "SARJ872": "no-escaped-json-for-model"
 }
