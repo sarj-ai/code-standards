@@ -4234,6 +4234,14 @@
       "outcome": "Retained require-keyword-only-swap-prone-params as the accurate canonical selector and kept kwonly-same-type-params only as a compatibility alias. SARJ034 is now staged as a warning with no autofix because signature changes can break public APIs, callbacks, and protocols. The UI is probabilistic, names every triggering parameter, shows positional and named calls, and conditions remediation on calling-contract ownership. The detector excludes externally decorated callables, inherited or metaclass-controlled classes, recognized framework and runtime protocols, local structural Protocol implementations, bound callback references, exact suppressions, and proven symmetric rejection guards. Symmetric hmac.compare_digest handling requires an unshadowed top-level stdlib import, supports aliases, rejects every AST binding form including PEP 695 type parameters, and accepts only identity or exact UTF-8 encoding transforms. Explicit object inheritance remains analyzable, while bare str, int, and float annotations keep the rule disjoint from Ruff FBT001 boolean ownership and PLR0917 argument-count ownership. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. Only closed private synchronous functions with known calls block interchangeable positional roles. Public APIs remain advisory; nominal role types can preserve positional ABI. Broader compatibility cases retain native warnings. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
     },
     {
+      "task": "rule-audit/python/require-masked-mcp-errors",
+      "family": "python",
+      "ruleId": "require-masked-mcp-errors",
+      "state": "pending",
+      "evidence": "With FastMCP 4.2.7 a local fixture showed the text of a raised RuntimeError in the answer of a decorated tool, a resource and a from_fastapi tool, and none of it with mask_error_details=True. One consumer repository has four deployed servers: 3 findings, all read and all correct; the fourth uses an OpenAPI provider whose transport answers a plain 500 and is silent. On 1,163 files of 18 public packages that import fastmcp: 21 findings, all HTTP servers that do not set the option, all in one package's examples and tooling.",
+      "outcome": "Introduce at WARNING without autofix, because masking also hides route answers of from_fastapi servers. Servers that are returned to another module or mounted in a parent remain open."
+    },
+    {
       "task": "rule-audit/python/require-nodecode-for-splitting-settings-field",
       "family": "python",
       "ruleId": "require-nodecode-for-splitting-settings-field",

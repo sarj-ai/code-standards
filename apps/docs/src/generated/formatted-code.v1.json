@@ -51075,6 +51075,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-masked-mcp-errors": {
+      "sourceSha256": "2744253e44322e6699af153757c6ea41d32edac286c652d5ec7cb197577fe787",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders_mcp.py",
+              "source": "from fastmcp import FastMCP\n\n\ndef orders_app(orders):\n    mcp = FastMCP(\"Orders\", mask_error_details=True)\n\n    @mcp.tool\n    async def list_orders() -> list[str]:\n        return await orders.list_numbers()\n\n    return mcp.http_app()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders_mcp.py",
+          "id": "exception-text-masked",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The client only learns which tool failed"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders_mcp.py",
+              "source": "from fastmcp import FastMCP\n\n\ndef orders_app(orders):\n    mcp = FastMCP(\"Orders\")\n\n    @mcp.tool\n    async def list_orders() -> list[str]:\n        return await orders.list_numbers()\n\n    return mcp.http_app()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders_mcp.py",
+          "id": "exception-text-sent",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A failed query reaches the client as its own error text"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-nodecode-for-splitting-settings-field": {
       "sourceSha256": "8edd03c55b6784d467c4c574dec109174868b1538d4a66ee0be25a140b0959a0",
       "examples": [

@@ -464,6 +464,7 @@
       "require-hidden-settings-input",
       "require-injectable-retry-sleep",
       "require-keyword-only-swap-prone-params",
+      "require-masked-mcp-errors",
       "require-nodecode-for-splitting-settings-field",
       "require-none-default-in-override-settings",
       "require-oauth-callback-error-params",
@@ -1543,7 +1544,8 @@
       "SARJ874",
       "SARJ875",
       "SARJ879",
-      "SARJ880"
+      "SARJ880",
+      "SARJ883"
     ],
     "sql": [
       "SARJ101",
