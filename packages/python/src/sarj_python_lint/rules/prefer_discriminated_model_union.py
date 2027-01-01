@@ -669,9 +669,11 @@ def _enum_members(annotation: ast.expr, contracts: DeclaredContracts) -> frozens
         return frozenset()
     members = class_enum_members(declared.declaration)
     values = {
-        ast.dump(statement.value)
+        statement.value.value
         for statement in declared.declaration.body
-        if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Constant)
+        if isinstance(statement, ast.Assign)
+        and isinstance(statement.value, ast.Constant)
+        and any(isinstance(target, ast.Name) and target.id in members for target in statement.targets)
     }
     return members if len(members) == len(values) > 1 else frozenset()
 

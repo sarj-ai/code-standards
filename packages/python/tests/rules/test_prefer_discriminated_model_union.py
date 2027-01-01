@@ -871,6 +871,7 @@ def test_enum_tag_requires_a_payload_in_some_states(subtests: pytest.Subtests) -
         ("self.status == Status.DONE", "self.status == Status.mro", False),
         ("self.status == Status.DONE", "self.status in {Status.DONE, Status.WAITING, Status.UNKNOWN}", False),
         ("    WAITING = 'waiting'\n", "    WAITING = 'done'\n", False),
+        ("    WAITING = 'waiting'\n", "    WAITING = 'done'\n    __doc__ = 'call state'\n", False),
         ("class Status(_Open):", "class Status:", False),
         ("application: Application | None", "application: Missing | None", False),
     )
