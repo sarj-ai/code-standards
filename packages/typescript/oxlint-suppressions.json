@@ -449,11 +449,6 @@
       "count": 5
     }
   },
-  "src/rules/no-erased-zod-literal-union.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 1
-    }
-  },
   "src/rules/no-erased-zod-number-domain.ts": {
     "@sarj/no-frontend-comments": {
       "count": 7

@@ -16,8 +16,8 @@ export const NO_ERASED_ZOD_LITERAL_UNION_DOCUMENTATION = {
   requiresTypeInformation: true,
   autofix: "none",
   limitations: [
-    "Requires type information and strict null checks. Checks direct parse, safeParse, parseAsync and safeParseAsync calls on Zod 4 schemas, comparing the argument type with the schema output through object properties and array elements up to four levels deep.",
-    "Reports a plain `string` output only where every present member of the argument's property is a string literal and there are at least two of them. Open strings, single literal tags, intersections and number domains are silent.",
+    "Requires type information and strict null checks. Checks direct parse, safeParse, parseAsync and safeParseAsync calls on Zod 4 schemas, comparing the argument type with the schema output through object properties and array elements up to six levels deep. An intersection of objects, such as the output of a transform that replaces one field, is compared like one object. Once a recursive type is found inside itself, it is not compared again in that call.",
+    "Reports a plain `string` output only where every present member of the argument's property is a string literal and there are at least two of them. Open strings, single literal tags, number domains, branded primitives and other intersections with a primitive are silent.",
     "An output that unions string literals with a branded or otherwise narrowed string is an open domain and is silent. `z.union([KnownSchema, z.string()])` decodes to plain `string`, so the known values are not typed and it is reported like `z.string()`.",
     "Unknown boundary input has no declared domain and is never reported. Tests, stories and generated code are excluded. One report is made per schema expression and field path in a file.",
   ],
