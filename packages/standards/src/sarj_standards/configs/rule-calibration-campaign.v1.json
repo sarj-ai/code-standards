@@ -7836,6 +7836,14 @@
       "outcome": "Ship at WARNING with no autofix. Precision rests on fixtures until a consumer produces live hits."
     },
     {
+      "task": "rule-audit/typescript/require-announced-action-error",
+      "family": "typescript",
+      "ruleId": "require-announced-action-error",
+      "state": "pending",
+      "evidence": "83 findings in 39 demo applications, some of them copies, and 4 in one of the two product repositories that have React code. One reviewer read each distinct design and judged all to be real. The rule was tuned on the same code, so expect less on other code. An independent judge read 34 findings and found none wrong, but 18 of 22 correct snippets written to break the rule were reported. 16 of them were fixed, and two stay, which show data with an error name. A second round found real errors that the first fixes had hidden, and those are reported again. Of 22 labeled flawed samples 20 are reported and 2 are silent on purpose, and none of their 22 correct counterparts is reported.",
+      "outcome": "Introduce at WARNING without a fixer, because the project's own alert component is better where there is one. An error that comes as a prop or from another hook, and a state that an effect also sets, stay known limits. Promote after 30 findings on other code show 95% precision."
+    },
+    {
       "task": "rule-audit/typescript/require-assert-never",
       "family": "typescript",
       "ruleId": "require-assert-never",

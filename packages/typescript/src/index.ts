@@ -345,6 +345,7 @@ import repeatedStaticCallCases from "./rules/repeated-static-call-cases.js";
 import repeatedTestComposition from "./rules/repeated-test-composition.js";
 import repeatedWideObjectArgumentInTest from "./rules/repeated-wide-object-argument-in-test.js";
 import requireAnalyticsPositionContext from "./rules/require-analytics-position-context.js";
+import requireAnnouncedActionError from "./rules/require-announced-action-error.js";
 import requireAssertNever from "./rules/require-assert-never.js";
 import requireBrandedIdSchema from "./rules/require-branded-id-schema.js";
 import requireBrowserNavigationBasePath from "./rules/require-browser-navigation-base-path.js";
@@ -725,6 +726,7 @@ const RULES = {
   "repeated-test-composition": repeatedTestComposition,
   "repeated-wide-object-argument-in-test": repeatedWideObjectArgumentInTest,
   "require-analytics-position-context": requireAnalyticsPositionContext,
+  "require-announced-action-error": requireAnnouncedActionError,
   "require-assert-never": requireAssertNever,
   "require-branded-id-schema": requireBrandedIdSchema,
   "require-browser-navigation-base-path": requireBrowserNavigationBasePath,

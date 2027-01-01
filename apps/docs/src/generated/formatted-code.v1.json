@@ -23866,6 +23866,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"callees\": {\n      \"description\": \"Regular expression matched against the callee name of an analytics call (a function name, or the property of a member call).\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:require-announced-action-error": {
+      "sourceSha256": "3e30bc8d98f4639bb1520763fc9c4a056e02e6eab3bb4fee2bbd0e5857d67790",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/save-number.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function SaveNumber({ save }) {\n  const [error, setError] = useState(null);\n  const submit = async () => {\n    setError(null);\n    const result = await save();\n    if (!result.ok) setError(result.reason);\n  };\n  return (\n    <div>\n      <button onClick={submit}>Save</button>\n      {error ? (\n        <p className=\"text-red-700\" role=\"alert\">\n          {error}\n        </p>\n      ) : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-number.tsx",
+          "id": "announced-error",
+          "outcome": "accept",
+          "scenarioId": "save",
+          "title": "An alert is usually read when it appears"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/save-number.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function SaveNumber({ save }) {\n  const [error, setError] = useState(null);\n  const submit = async () => {\n    setError(null);\n    const result = await save();\n    if (!result.ok) setError(result.reason);\n  };\n  return (\n    <div>\n      <button onClick={submit}>Save</button>\n      {error ? <p className=\"text-red-700\">{error}</p> : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-number.tsx",
+          "id": "silent-error",
+          "outcome": "reject",
+          "scenarioId": "save",
+          "title": "Nothing announces that saving failed"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-assert-never": {
       "sourceSha256": "2c7e52f4e1e7a30e4b81eb0adc2a136ba26150ac62f9ea7c389844d0edc98c68",
       "examples": [
