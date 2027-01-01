@@ -580,6 +580,9 @@
     "@sarj/no-time-derived-list-key": {
       "level": "error"
     },
+    "@sarj/require-disclosure-state": {
+      "level": "warn"
+    },
     "@sarj/require-draggable-keyboard-alternative": {
       "level": "error"
     },

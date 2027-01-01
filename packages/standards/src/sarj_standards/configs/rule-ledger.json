@@ -938,6 +938,7 @@
       "require-button-accessible-name",
       "require-camelcase-properties",
       "require-constrained-schema-integer",
+      "require-disclosure-state",
       "require-draggable-keyboard-alternative",
       "require-each-title-placeholder",
       "require-explicit-contract-implementation",

@@ -22612,6 +22612,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"signedDurationFields\": {\n      \"description\": \"Exact duration field names whose wire contracts allow signed integers.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:require-disclosure-state": {
+      "sourceSha256": "90e2efc439eec46c0c3529203484bebfaa8e6fc0bc4b65f0897191ee52b2413c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/details.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function Details({ title, rows }) {\n  const [open, setOpen] = useState(false);\n  return (\n    <section>\n      <button aria-expanded={open} onClick={() => setOpen((value) => !value)}>\n        {title}\n      </button>\n      {open ? <Rows rows={rows} /> : null}\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/details.tsx",
+          "id": "announced-toggle",
+          "outcome": "accept",
+          "scenarioId": "panel",
+          "title": "The button tells whether the rows are open"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/details.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function Details({ title, rows }) {\n  const [open, setOpen] = useState(false);\n  return (\n    <section>\n      <button onClick={() => setOpen((value) => !value)}>{title}</button>\n      {open ? <Rows rows={rows} /> : null}\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/details.tsx",
+          "id": "silent-toggle",
+          "outcome": "reject",
+          "scenarioId": "panel",
+          "title": "Only the page changes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-draggable-keyboard-alternative": {
       "sourceSha256": "ff3a3d3b723c32c6adf80739e4c9ab14259f1976f563b38d7d31f9545d921ad1",
       "examples": [
