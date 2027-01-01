@@ -41,6 +41,9 @@ _LONG_STR_ID_STRATEGY_OPTION: Final = "parametrize_long_str_id_strategy"
 _FIXTURE_QUALIFIED_NAMES: Final = frozenset({"pytest.fixture", "pytest_asyncio.fixture"})
 _DEDICATED_FILES: Final = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini")
 _FILES_IN_PYTEST_ORDER: Final = (*_DEDICATED_FILES, "pyproject.toml", "tox.ini", "setup.cfg")
+_COLLECTION_ONLY_OPTIONS: Final = frozenset(
+    {"minversion", "testpaths", "python_files", "python_classes", "python_functions", "norecursedirs", "markers"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +100,7 @@ class PytestConfig(NamedTuple):
     parametrize_long_str_id_strategy: str | None = None
     hypothesis_profile_overridden: bool = False
     workspace_dirs: tuple[Path, ...] = ()
-    uses_item_timeout: bool = False
+    collection_only: bool = False
 
 
 @final
@@ -221,7 +224,6 @@ def _directory_config(directory: Path) -> PytestConfig | None:
                 asyncio_auto=False,
                 parametrize_long_str_id_strategy="unknown",
                 hypothesis_profile_overridden=True,
-                uses_item_timeout=True,
             )
         if is_object_mapping(options):
             raw_addopts = options.get("addopts")
@@ -238,17 +240,11 @@ def _directory_config(directory: Path) -> PytestConfig | None:
                 parsed_addopts.has_unparsed,
                 _parse_long_str_id_strategy(options, raw_addopts, parsed_addopts),
                 parsed_addopts.overrides_hypothesis_profile or _env_overrides_hypothesis_profile(options),
-                uses_item_timeout=_uses_item_timeout(options, raw_addopts, parsed_addopts),
+                collection_only=options.keys() <= _COLLECTION_ONLY_OPTIONS,
             )
         if name in _DEDICATED_FILES:
             return PytestConfig(directory, asyncio_auto=False)
     return None
-
-
-def _uses_item_timeout(options: Mapping[object, object], raw_addopts: object, parsed: _ParsedAddopts) -> bool:
-    if "timeout" in options or parsed.has_unparsed or _has_ini_override(parsed, "timeout"):
-        return True
-    return any(arg == "--timeout" or arg.startswith("--timeout=") for arg in (_tokenize_addopts(raw_addopts) or ()))
 
 
 def _has_ini_override(parsed: _ParsedAddopts, name: str) -> bool:

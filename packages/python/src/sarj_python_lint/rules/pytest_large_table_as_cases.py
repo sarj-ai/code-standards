@@ -143,7 +143,7 @@ class PytestLargeTableAsCases(Rule):
         limitations=(
             f"Reports synchronous default-collected tests whose only decorator is one parametrize with a literal table, whose only parameters are the table's columns, and whose body is at most {_MAX_STATEMENTS} straight-line statements.",
             f"The limit is {_MIN_LITERAL_OR_NAMED_ROWS} rows for literal data or distinct literal string IDs on every row, {_MIN_NAMED_LITERAL_ROWS} when both apply, and {_MIN_ROWS} otherwise. Literal data includes constants, signed numbers and nested tuples, lists, sets or dicts of literals, including rows named with pytest.param.",
-            f"Below {_MIN_ROWS} rows, nonliteral tables are reported only when the pytest configuration and visible conftests allow rows to share a test item, including its timeout. These findings require a manual rewrite to preserve collection-time behavior.",
+            f"Below {_MIN_ROWS} rows, nonliteral tables are reported only without a conftest in the ancestor path and with no pytest configuration beyond collection options. These findings require a manual rewrite to preserve collection-time behavior.",
             "The nearest pyproject.toml must require pytest 9.1 or later. Pytest 9.0 added the subtests fixture but fails under pytest-xdist when a row value, such as an enum member, cannot be serialized.",
             "Tests with loops, branches, nested functions, attribute or item assignment, returns or awaits are not reported. Neither are decorated classes. An autouse fixture, setup or teardown function, or pytestmark exempts its whole module when declared at module level and only its own class when declared inside a class. Either way, the fix is withheld throughout the file.",
             "The fix is withheld when a conftest.py up to the pytest configuration holds an autouse fixture or a per-test hook, or when that configuration sets `usefixtures`: these would run once for the whole table. A pytest-timeout limit then covers the whole table. Autouse fixtures and hooks of plugins or imported from another module are not visible to the rule. Suppress the finding when a row needs state they reset.",
@@ -365,13 +365,10 @@ def _large_table(table: _Table, context: PythonFileContext) -> bool:
 
 def _can_share_short_item(context: PythonFileContext) -> bool:
     config = context.session.pytest_config.nearest(context.path)
-    has_item_options = config is not None and (
-        config.uses_fixtures or config.uses_item_timeout or bool(config.addopts_plugins)
-    )
     tree = context.tree
-    if has_item_options or tree is None or _declares_plugins(tree):
+    if (config is not None and not config.collection_only) or tree is None or _declares_plugins(tree):
         return False
-    return not tuple(conftest_trees(context.path, config))
+    return not any((directory / "conftest.py").exists() for directory in context.path.absolute().parents)
 
 
 def _declares_plugins(tree: ast.Module) -> bool:
