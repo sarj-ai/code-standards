@@ -19989,7 +19989,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-cn-class-composition": {
-      "sourceSha256": "2ea730592559a06b705f29415644b09373599406d613058cde99d95f063ae9ec",
+      "sourceSha256": "7691dfc65283b25b1cea17e4c0dbced64ffb57ac5bda98219774a18d40ba2ba7",
       "examples": [
         {
           "expectedCount": 0,
@@ -20040,6 +20040,45 @@
           "outcome": "reject",
           "scenarioId": "css-modules",
           "title": "Pass CSS module classes to cn"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/cn.ts",
+              "source": "import { clsx, type ClassValue } from \"clsx\";\nimport { twMerge } from \"tailwind-merge\";\nexport function cn(...inputs: ClassValue[]): string {\n  return twMerge(clsx(inputs));\n}\n"
+            },
+            {
+              "path": "src/dropzone.tsx",
+              "source": "import { cn } from \"./cn\";\nexport function Dropzone({ active }: { active: boolean }) {\n  return (\n    <div\n      className={\n        active\n          ? \"border-primary rounded-lg border border-dashed p-4 text-center text-sm\"\n          : \"border-border rounded-lg border border-dashed p-4 text-center text-sm\"\n      }\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/dropzone.tsx",
+              "source": "import { cn } from \"./cn\";\nexport function Dropzone({ active }: { active: boolean }) {\n  return (\n    <div\n      className={cn(\n        \"rounded-lg border border-dashed p-4 text-center text-sm\",\n        active ? \"border-primary\" : \"border-border\",\n      )}\n    />\n  );\n}\n"
+            }
+          ],
+          "focusPath": "src/dropzone.tsx",
+          "id": "shared-class-ternary",
+          "outcome": "reject",
+          "scenarioId": "shared-class-ternary",
+          "title": "Extract repeated base classes from a class ternary"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/dropzone.tsx",
+              "source": "import { cn } from \"./cn\";\nexport function Dropzone({ active }: { active: boolean }) {\n  return (\n    <div\n      className={cn(\n        \"rounded-lg border border-dashed p-4 text-center text-sm\",\n        active ? \"border-primary\" : \"border-border\",\n      )}\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/dropzone.tsx",
+          "id": "shared-class-ternary-extracted",
+          "outcome": "accept",
+          "scenarioId": "shared-class-ternary",
+          "title": "Pass shared classes once to cn"
         },
         {
           "expectedCount": 2,
