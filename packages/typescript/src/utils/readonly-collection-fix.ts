@@ -31,6 +31,7 @@ const COLLECTION_PARAMETER: ReadonlyMap<string, number> = new Map([
   ["reduce", 3],
   ["reduceRight", 3],
 ]);
+const MUTABLE_COLLECTIONS: ReadonlySet<string> = new Set(["Array", "Map", "Set"]);
 const READONLY_SURFACES: ReadonlySet<string> = new Set(["ArrayLike", "ConcatArray", "Iterable", "ReadonlyArray", "ReadonlyMap", "ReadonlySet", "ReadonlySetLike"]);
 const MODULE_SYNTAX: ReadonlySet<string> = new Set(["ExportAllDeclaration", "ExportDefaultDeclaration", "ExportNamedDeclaration", "ImportDeclaration"]);
 /** Element types whose `readonly …[]` form needs no parentheses. */
@@ -161,10 +162,9 @@ function holds(question: TypeQuestion, native: NativeTypes): boolean {
   const { checker, sync } = native;
   const node = native.node(question.node);
   if (node === undefined) return false;
-  const type = checker.getTypeAtLocation(node);
-  if (question.kind === "index") return (type.flags & sync.TypeFlags.NumberLike) !== 0;
+  if (question.kind === "index") return (checker.getTypeAtLocation(node).flags & sync.TypeFlags.NumberLike) !== 0;
   const contextual = checker.getContextualType(node as TsrsAst.Expression);
-  return contextual !== undefined && isReadonlySurface(contextual, native) && !infersCollection(question.call, type, native);
+  return contextual !== undefined && isReadonlySurface(contextual, native) && !infersCollection(question.call, native);
 }
 
 function isReadonlySurface(type: Type, { file, sync }: NativeTypes): boolean {
@@ -173,12 +173,12 @@ function isReadonlySurface(type: Type, { file, sync }: NativeTypes): boolean {
   return symbol !== undefined && READONLY_SURFACES.has(symbol.name) && file.isDefaultLibrarySymbol(symbol);
 }
 
-/** Whether a generic call may infer a type argument from the collection type itself. */
-function infersCollection(node: Extract<TypeQuestion, { kind: "argument" }>["call"], collection: Type, native: NativeTypes): boolean {
+/** Whether a generic call may infer a mutable collection, which would become readonly or lose its methods. */
+function infersCollection(node: Extract<TypeQuestion, { kind: "argument" }>["call"], native: NativeTypes): boolean {
   const call = native.node(node);
   if (call === undefined) return true;
   const inferred = native.checker.getResolvedSignature(call)?.getTypeArguments() ?? [];
-  return inferred.some((type) => type.id === collection.id);
+  return inferred.some((type) => unionMembers(type).some((member) => MUTABLE_COLLECTIONS.has(member.getSymbol()?.name ?? "")));
 }
 
 function inferredFix(id: ESTree.BindingIdentifier, collection: CollectionName, native: NativeTypes): FixFn | null {

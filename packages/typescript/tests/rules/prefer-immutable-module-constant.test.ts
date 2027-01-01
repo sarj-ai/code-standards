@@ -174,6 +174,8 @@ RULE_TESTER.run("prefer-immutable-module-constant", rule, {
 
     ...[
       "consume(VALUES);",
+      "declare const flag: boolean; declare function edit<T>(all: Readonly<T> | null, write: (value: T) => void): void; edit(flag ? VALUES : null, (value) => { value.push('b'); });",
+      "type Deep<T> = { readonly [K in keyof T]: Deep<T[K]> }; declare function edit<T>(all: Deep<T>, write: (value: T) => void): void; edit(VALUES, (value) => { value.push('b'); });",
       "VALUES.projectMethod();",
       "declare function use(callback: unknown): void; use(VALUES.join);",
       "VALUES.filter((value, index, all) => all.indexOf(value) === index);",
@@ -229,6 +231,7 @@ RULE_TESTER.run("prefer-immutable-module-constant", rule, {
     { ...unfixedArray("declare function read(values: readonly string[]): void; read(VALUES);"), settings: { sarj: { typeAware: false } } },
     { ...readonlyArray("declare function List(props: { items: readonly string[] }): null; <List items={VALUES} />;"), languageOptions: { parserOptions: { lang: "tsx" } } },
     { ...unfixedArray("declare function List<P extends { items: readonly string[] }>(props: P): null; <List items={VALUES} />;"), languageOptions: { parserOptions: { lang: "tsx" } } },
+    { ...unfixedArray("type Deep<T> = { readonly [K in keyof T]: Deep<T[K]> }; declare function List<T>(props: { items: Deep<T>; write: (value: T) => void }): null; <List items={VALUES} write={(value) => { value.push('b'); }} />;"), languageOptions: { parserOptions: { lang: "tsx" } } },
     { ...unfixedArray("declare function List(props: { items: string[] }): null; <List items={VALUES} />;"), languageOptions: { parserOptions: { lang: "tsx" } } },
     { ...unfixedArray("declare function List<T>(props: { items: Readonly<T> }): null; <List items={VALUES} />;"), languageOptions: { parserOptions: { lang: "tsx" } } },
     { name: "checks a global Set beside a type-only namespace", code: "namespace Set { export type Value = string; } export const VALUES = new Set([1]);", output: null, errors: [{ messageId: "preferReadonlyCollection", data: { name: "VALUES", kind: "Set" } }] },
