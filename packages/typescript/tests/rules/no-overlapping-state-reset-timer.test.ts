@@ -5,7 +5,7 @@ import rule from "../../src/rules/no-overlapping-state-reset-timer.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
 
-const IMPORT = "import { useCallback, useRef, useState, useEffect, useLayoutEffect, useInsertionEffect } from 'react';";
+const IMPORT = "import { useCallback, useMemo, useRef, useState, useEffect, useLayoutEffect, useInsertionEffect } from 'react';";
 const STATE = "const [active, update] = useState(false);";
 const RESET = "setTimeout(() => update(false), 2000);";
 const HANDLER = `function show() { update(true); ${RESET} }`;
@@ -188,6 +188,118 @@ ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer controls gated
     { name: "state read only in the test that holds the handler", code: rows("<button onClick={() => show(id)}>{picked === null ? 'Copy' : 'Copied'}</button>"), errors: [ERROR] },
     { name: "busy ref released before the timer ends", code: rows(BUTTON, false, "if (seen.current) return; seen.current = true;").replace("const show", "const seen = useRef(false); const show").replace("pick(null), 2000);", "pick(null), 2000); seen.current = false;"), errors: [ERROR] },
     { name: "recursive handler without a gate", code: view(`function show() { update(true); ${RESET} show(); }`), errors: [ERROR] },
+    { name: "readOnly does not lock a button", code: view(`const show = () => { update(true); ${RESET} }; return <button readOnly={active} onClick={show}>Copy</button>;`), errors: [ERROR] },
+    { name: "readOnly does not lock a div", code: view(`const show = () => { update(true); ${RESET} }; return <div readOnly={active} onClick={show}>Copy</div>;`), errors: [ERROR] },
+    { name: "readOnly does not lock a checkbox", code: view(`const show = () => { update(true); ${RESET} }; return <input type="checkbox" readOnly={active} onChange={show} />;`), errors: [ERROR] },
+    { name: "readOnly does not lock onClick on a text input", code: view(`const show = () => { update(true); ${RESET} }; return <input readOnly onClick={show} />;`), errors: [ERROR] },
+    { name: "disabled fieldset does not lock a link", code: view(`const show = () => { update(true); ${RESET} }; return <fieldset disabled={active}><a onClick={show}>Copy</a></fieldset>;`), errors: [ERROR] },
+    { name: "disabled fieldset does not lock a button inside legend", code: view(`const show = () => { update(true); ${RESET} }; return <fieldset disabled={active}><legend><button onClick={show}>Copy</button></legend></fieldset>;`), errors: [ERROR] },
+  ],
+});
+
+const ERASES = { messageId: "resetErasesInput" };
+const WRONG = "setState('wrong');";
+const EMPTY = "setTimeout(() => { setCode(''); setState('idle'); }, 1200);";
+const CHECK = `const check = async (full: string) => { setState('checking'); if (await verify(full)) return; ${WRONG} ${EMPTY} };`;
+const TYPE = "const type = (next: string) => { setCode(next); setState('idle'); if (next.length === 4) void check(next); };";
+const INPUT = "<input onChange={event => { type(event.target.value); }} value={code} />";
+
+interface Field {
+  readonly check?: string;
+  readonly type?: string;
+  readonly jsx?: string;
+  readonly start?: string;
+}
+
+function field({ check = CHECK, type = TYPE, jsx = INPUT, start = "''" }: Field = {}): string {
+  return `${IMPORT} export function Code({ verify, line }: Props) { const [code, setCode] = useState(${start}); const [state, setState] = useState('idle'); const lock = useRef(false); ${check} ${type} return ${jsx}; }`;
+}
+
+const KEYS = "const type = (key: string) => { setState('idle'); setCode(old => [...old, key]); };";
+const EFFECT = `useEffect(() => { if (code.length < 4) return; let cancelled = false; verify(code).then(ok => { if (cancelled || ok) return; ${WRONG} setTimeout(() => { setCode(['', '']); setState('idle'); }, 1200); }); return () => { cancelled = true; }; }, [code]);`;
+
+ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer resets that empty an input", rule, {
+  valid: [
+    { name: "writer returns while wrong", code: field({ type: TYPE.replace("{ setCode", "{ if (state !== 'idle') return; setCode") }) },
+    { name: "writer returns while a released ref is set", code: field({ check: CHECK.replace(WRONG, `lock.current = true; ${WRONG}`).replace("setCode('')", "lock.current = false; setCode('')"), type: TYPE.replace("{ setCode", "{ if (lock.current) return; setCode") }) },
+    { name: "disabled while wrong", code: field({ jsx: INPUT.replace("<input", "<input disabled={state !== 'idle'}") }) },
+    { name: "read-only while wrong", code: field({ jsx: INPUT.replace("<input", "<input readOnly={state !== 'idle'}") }) },
+    { name: "disabled fieldset", code: field({ jsx: `<fieldset disabled={state !== 'idle'}>${INPUT}</fieldset>` }) },
+    { name: "inert container", code: field({ jsx: `<div inert={state !== 'idle'}><p>${INPUT}</p></div>` }) },
+    { name: "another view while wrong", code: field({ type: `${TYPE} if (state === 'wrong') return null;` }) },
+    { name: "field gone after the reset", code: field({ jsx: `state === 'idle' ? null : ${INPUT}` }) },
+    { name: "submit button guarded and textarea readOnly", code: field({ check: `const check = () => { if (state === 'wrong') return; ${WRONG} ${EMPTY} };`, jsx: `<><textarea readOnly={state !== 'idle'} onChange={event => type(event.target.value)} value={code} /><button disabled={state !== 'idle'} onClick={() => check()}>Send</button></>` }) },
+    { name: "clear updater does not type text", code: field({ type: "const clear = () => { setCode(prev => (prev ? '' : prev)); };", jsx: "<button onClick={clear}>Clear</button>" }) },
+    { name: "backspace updater does not type text", code: field({ type: "const del = () => { setCode(prev => prev.slice(0, -1)); };", jsx: "<button onClick={del}>Delete</button>" }) },
+    { name: "conditional clear referencing state does not type text", code: field({ type: "const clear = () => { setCode(code ? '' : code); };", jsx: "<button onClick={clear}>Clear</button>" }) },
+    { name: "map updater emptying array does not type text", code: field({ check: CHECK.replace("setCode('')", "setCode(['', ''])"), type: "const clear = () => { setCode(prev => prev.map(() => '')); };", jsx: "<button onClick={clear}>Clear</button>", start: "['', '']" }) },
+    { name: "prop named target is not an event", code: `${IMPORT} export function Code({ verify, target }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); ${CHECK} const pick = () => { setCode(target); }; return <button onClick={pick}>{code}</button>; }` },
+    { name: "string literal target is not an event", code: field({ type: "const pick = () => { setCode('target'); };", jsx: "<button onClick={pick}>{code}</button>" }) },
+    { name: "map item parameter inside JSX is not typed input", code: `${IMPORT} export function Code({ verify, items }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); ${CHECK} return <>{items.map((item: { id: string }) => <button key={item.id} onClick={() => setCode(item.id)}>{item.id}</button>)}</>; }` },
+    { name: "empty array reset is not empty text", code: field({ check: CHECK.replace("setCode('')", "setCode([])"), type: KEYS, jsx: "<button onClick={() => type('1')}>1</button>", start: "[]" }) },
+    { name: "outer handler lock state held before then timer", code: field({ check: `const check = (full: string) => { setState('checking'); verify(full).then(ok => { if (ok) return; setTimeout(() => { setCode(''); setState('idle'); }, 1200); }); };`, jsx: INPUT.replace("<input", "<input disabled={state === 'checking'}") }) },
+    { name: "non-reset view-switch state hides input", code: `${IMPORT} export function Code({ verify }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); const [step, setStep] = useState('entry'); const check = () => { setStep('done'); ${WRONG} ${EMPTY} }; ${TYPE} if (step === 'done') return <p>Done</p>; return ${INPUT}; }` },
+    { name: "non-reset lock state disables input", code: `${IMPORT} export function Code({ verify }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); const [locked, setLocked] = useState(false); const check = () => { setLocked(true); ${WRONG} ${EMPTY} }; ${TYPE} return ${INPUT.replace("<input", "<input disabled={locked}")}; }` },
+    { name: "Dialog open prop closing animation", code: `${IMPORT} export function Code({ verify }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); const [open, setOpen] = useState(true); const check = () => { setOpen(false); ${WRONG} ${EMPTY} }; ${TYPE} return <Dialog open={open}>${INPUT}</Dialog>; }` },
+    { name: "Sheet isOpen prop closing animation", code: `${IMPORT} export function Code({ verify }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); const [open, setOpen] = useState(true); const check = () => { setOpen(false); ${WRONG} ${EMPTY} }; ${TYPE} return <Sheet isOpen={open}>${INPUT}</Sheet>; }` },
+    { name: "Modal show prop closing animation", code: `${IMPORT} export function Code({ verify }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); const [open, setOpen] = useState(true); const check = () => { setOpen(false); ${WRONG} ${EMPTY} }; ${TYPE} return <Modal show={open}>${INPUT}</Modal>; }` },
+    { name: "Drawer visible prop closing animation", code: `${IMPORT} export function Code({ verify }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); const [open, setOpen] = useState(true); const check = () => { setOpen(false); ${WRONG} ${EMPTY} }; ${TYPE} return <Drawer visible={open}>${INPUT}</Drawer>; }` },
+    { name: "boolean shorthand readOnly locks input", code: field({ jsx: INPUT.replace("<input", "<input readOnly") }) },
+    { name: "custom component isReadOnly locks onValueChange", code: field({ type: "const type = useCallback((next: string) => { setCode(next); }, []);", jsx: "<PinInput isReadOnly={state !== 'idle'} onValueChange={type} value={code} />" }) },
+    { name: "boolean shorthand disabled fieldset locks input", code: field({ jsx: `<fieldset disabled>${INPUT}</fieldset>` }) },
+    { name: "disabled fieldset locks PascalCase custom component", code: field({ type: KEYS, jsx: "<fieldset disabled={state !== 'idle'}><NumberPad onClick={() => type('1')} /></fieldset>", start: "['', '']" }) },
+    { name: "boolean shorthand inert locks input", code: field({ jsx: `<div inert>${INPUT}</div>` }) },
+    { name: "React 18 empty-string inert locks input", code: field({ jsx: `<div inert={state !== 'idle' ? '' : undefined}>${INPUT}</div>` }) },
+    { name: "hidden attribute locks container", code: field({ jsx: `<div hidden={state !== 'idle'}>${INPUT}</div>` }) },
+    { name: "boolean shorthand hidden locks input", code: field({ jsx: INPUT.replace("<input", "<input hidden") }) },
+    { name: "custom component isDisabled locks input", code: field({ type: "const type = useCallback((next: string) => { setCode(next); }, []);", jsx: "<PinInput isDisabled={state !== 'idle'} onChange={type} value={code} />" }) },
+    { name: "custom form component locked prop locks input", code: field({ type: "const type = useCallback((next: string) => { setCode(next); }, []);", jsx: "<PinInput locked={state !== 'idle'} onChange={type} value={code} />" }) },
+    { name: "constant array includes blocks input", code: `const LOCKED = ['checking', 'wrong'] as const; ${field({ jsx: INPUT.replace("<input", "<input disabled={LOCKED.includes(state)}") })}` },
+    { name: "Set.has blocks input", code: `const LOCKED = new Set(['checking', 'wrong']); ${field({ jsx: INPUT.replace("<input", "<input disabled={LOCKED.has(state)}") })}` },
+    { name: "record lookup blocks input", code: `const LOCKED = { checking: true, wrong: true } as const; ${field({ jsx: INPUT.replace("<input", "<input disabled={LOCKED[state]}") })}` },
+    { name: "Boolean call blocks input", code: field({ jsx: INPUT.replace("<input", "<input disabled={Boolean(state === 'wrong')}") }) },
+    { name: "numeric comparison blocks input", code: `${IMPORT} export function Code({ verify }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); const [attempts, setAttempts] = useState(0); const check = () => { setAttempts(1); ${WRONG} ${EMPTY} }; ${TYPE} return ${INPUT.replace("<input", "<input disabled={attempts > 0}")}; }` },
+    { name: "useMemo derived lock blocks input", code: field({ type: `const isLocked = useMemo(() => state !== 'idle', [state]); ${TYPE}`, jsx: INPUT.replace("<input", "<input disabled={isLocked}") }) },
+    { name: "1-arg pure local predicate blocks input", code: field({ type: `const isLocked = (s: string) => s === 'wrong'; ${TYPE}`, jsx: INPUT.replace("<input", "<input disabled={isLocked(state)}") }) },
+    { name: "conditional expression blocks input", code: field({ jsx: INPUT.replace("<input", "<input disabled={state === 'wrong' ? true : line === 'busy'}") }) },
+    { name: "switch default skipped when matching case returns", code: field({ type: "const type = (next: string) => { switch (state) { case 'wrong': return; default: setCode(next); } };" }) },
+    { name: "if/else with terminating sibling holds lock state", code: `${IMPORT} export function Code({ verify, ok }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); const [step, setStep] = useState('entry'); const check = () => { if (ok) { setStep('done'); } else { return; } ${WRONG} ${EMPTY} }; ${TYPE} if (step === 'done') return <p>Done</p>; return ${INPUT}; }` },
+    { name: "permanent ref lock before timer blocks writer", code: field({ check: CHECK.replace(WRONG, `lock.current = true; ${WRONG}`), type: TYPE.replace("{ setCode", "{ if (lock.current) return; setCode") }) },
+    { name: "non-typing events onSubmit and onTransitionEnd do not count as input", code: field({ type: "const type = () => { setCode(code + '1'); };", jsx: "<form onSubmit={type} onTransitionEnd={type}>{code}</form>" }) },
+    { name: "listener ref written in empty-deps effect is not an unmount-only ref", code: field({ check: `const edited = useRef(false); useEffect(() => { const onBefore = () => { edited.current = true; }; window.addEventListener('beforeinput', onBefore); return () => window.removeEventListener('beforeinput', onBefore); }, []); ${CHECK.replace("setCode('');", "if (edited.current) return; setCode('');")}` }) },
+    { name: "ticket checked in the callback", code: field({ check: CHECK.replace("setCode('');", "if (mine !== ticket.current) return; setCode('');") }) },
+    { name: "updaters check a ticket", code: field({ check: CHECK.replace("setCode('')", "setCode(now => mine === ticket.current ? '' : now)") }) },
+    { name: "id kept", code: field({ check: CHECK.replace("setTimeout", "timer.current = setTimeout") }) },
+    { name: "text filled from a prop", code: field({ type: "const type = () => { setCode(line); };", jsx: "<button onClick={type}>{code}</button>" }) },
+    { name: "text typed by an effect", code: field({ type: "useEffect(() => { setCode(old => old + line); }, [line]);", jsx: "<p>{code}</p>" }) },
+    { name: "toggle", code: field({ check: CHECK.replace("setCode('')", "setCode(false)"), type: KEYS.replace("[...old, key]", "!old"), start: "false" }) },
+    { name: "callback does other work", code: field({ check: CHECK.replace("setCode('');", "send(code); setCode('');") }) },
+    { name: "no update before the timer", code: field({ check: CHECK.replace(WRONG, "").replace("setState('checking');", "") }) },
+    { name: "no delay", code: field({ check: CHECK.replace("1200", "0") }) },
+  ],
+  invalid: [
+    { name: "typed text", code: field(), errors: [ERASES] },
+    { name: "blocked only while checking", code: field({ type: TYPE.replace("{ setCode", "{ if (state === 'checking') return; setCode"), jsx: INPUT.replace("<input", "<input disabled={state === 'checking'}") }), errors: [ERASES] },
+    { name: "the filling function starts the timer", code: field({ check: "", type: `const type = async (key: string) => { const next = code + key; setCode(next); if (await verify(next)) return; ${WRONG} ${EMPTY} };`, jsx: "<button onClick={() => type('1')}>{code}</button>" }), errors: [ERASES] },
+    { name: "local function that also writes a ref", code: field({ check: `const clear = () => { sent.current = ''; setCode(''); }; ${CHECK.replace("setCode('')", "clear()")}` }), errors: [ERASES] },
+    { name: "focus moved after the reset", code: field({ check: CHECK.replace("setCode('');", "setCode(''); input.current.focus();") }), errors: [ERASES] },
+    { name: "promise in an effect and a list of empty strings", code: field({ check: EFFECT, type: KEYS, jsx: "<button onClick={() => type('1')}>1</button>", start: "['', '']" }), errors: [ERASES] },
+    { name: "named empty list", code: `const NONE: readonly string[] = ['', '']; ${field({ check: CHECK.replace("setCode('')", "setCode(NONE)"), type: KEYS, jsx: "<button onClick={() => type('1')}>1</button>", start: "NONE" })}`, errors: [ERASES] },
+    { name: "event handler passed by name", code: field({ type: "const type = useCallback((next: string) => { setCode(next); }, []);", jsx: "<Pin onChange={type} value={code} />" }), errors: [ERASES] },
+    { name: "one of two writers is blocked", code: field({ jsx: `<>${INPUT.replace("<input", "<input disabled={state !== 'idle'}")}${INPUT}</>` }), errors: [ERASES] },
+    { name: "submit handler guarded but input unlocked", code: field({ check: `const check = () => { if (state === 'wrong') return; ${WRONG} ${EMPTY} };`, jsx: `<>${INPUT}<button disabled={state !== 'idle'} onClick={() => check()}>Submit</button></>` }), errors: [ERASES] },
+    { name: "optional-chained focus after reset", code: field({ check: CHECK.replace("setCode('');", "setCode(''); input.current?.focus();") }), errors: [ERASES] },
+    { name: "guarded focus statement after reset", code: field({ check: CHECK.replace("setCode('');", "setCode(''); if (input.current) input.current.focus();") }), errors: [ERASES] },
+    { name: "unmount-only ref early return in callback", code: field({ check: `const mounted = useRef(true); useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []); ${CHECK.replace("setCode('');", "if (!mounted.current) return; setCode('');")}` }), errors: [ERASES] },
+    { name: "ref assigned truthy in timeout does not release a lock", code: field({ check: CHECK.replace("setCode('')", "lock.current = true; setCode('')"), type: TYPE.replace("{ setCode", "{ if (lock.current) return; setCode") }), errors: [ERASES] },
+    { name: "ref assigned false in timeout without prior lock does not guard", code: field({ check: CHECK.replace("setCode('')", "lock.current = false; setCode('')"), type: TYPE.replace("{ setCode", "{ if (lock.current) return; setCode") }), errors: [ERASES] },
+    { name: "Array.fill empty strings reset", code: field({ check: CHECK.replace("setCode('')", "setCode(Array(4).fill(''))"), type: KEYS, jsx: "<button onClick={() => type('1')}>1</button>", start: "Array(4).fill('')" }), errors: [ERASES] },
+    { name: "Array.from empty strings reset", code: field({ check: CHECK.replace("setCode('')", "setCode(Array.from({ length: 4 }, () => ''))"), type: KEYS, jsx: "<button onClick={() => type('1')}>1</button>", start: "Array.from({ length: 4 }, () => '')" }), errors: [ERASES] },
+    { name: "block updater with nested callback before indexed slot write", code: field({ check: EFFECT, type: "const type = (n: string) => { setState('idle'); setCode(prev => { const idx = prev.findIndex(d => !d); if (idx === -1) return prev; const next = [...prev]; next[idx] = n; return next; }); };", jsx: "<>{['1', '2', '3'].map((k, i) => <button key={i} onClick={() => type(k)}>{k}</button>)}</>", start: "['', '']" }), errors: [ERASES] },
+    { name: "readOnly does not block onKeyDown typing", code: field({ type: "const type = (key: string) => { setCode(prev => prev + key); };", jsx: "<input readOnly={state !== 'idle'} onKeyDown={e => type(e.key)} value={code} />" }), errors: [ERASES] },
+    { name: "Popover open prop does not hide children", code: `${IMPORT} export function Code({ verify }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); const [open, setOpen] = useState(true); const check = () => { setOpen(false); ${WRONG} ${EMPTY} }; ${TYPE} return <Popover open={open}>${INPUT}</Popover>; }`, errors: [ERASES] },
+    { name: "DialogTrigger inside Dialog is not hidden by open prop", code: `${IMPORT} export function Code({ verify }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); const [open, setOpen] = useState(true); const check = () => { setOpen(false); ${WRONG} ${EMPTY} }; ${KEYS} return <Dialog open={open}><DialogTrigger><button onClick={() => type('1')}>1</button></DialogTrigger></Dialog>; }`, errors: [ERASES] },
+    { name: "finally clears lock state after timer in catch", code: `${IMPORT} export function Code({ verify }: Props) { const [code, setCode] = useState(''); const [state, setState] = useState('idle'); const [locked, setLocked] = useState(false); const check = async (full: string) => { setLocked(true); try { await verify(full); } catch { ${WRONG} ${EMPTY} } finally { setLocked(false); } }; ${TYPE} return ${INPUT.replace("<input", "<input disabled={locked}")}; }`, errors: [ERASES] },
   ],
 });
 

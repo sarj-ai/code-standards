@@ -641,7 +641,7 @@
   },
   "src/rules/no-overlapping-state-reset-timer.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 16
+      "count": 14
     }
   },
   "src/rules/no-partial-type-predicate.ts": {

@@ -12916,8 +12916,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-overlapping-state-reset-timer": {
-      "sourceSha256": "292373c418de39c43c1ff6acd762d44943c3257df59f15e5d44ddb7de491381b",
+      "sourceSha256": "d1e09f21298801350cc76e4d12002b0392b2a28f6323a2ca283632125f64392a",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/code.tsx",
+              "source": "import { useEffect, useRef, useState } from \"react\";\nexport function Code({ verify }: { verify: (code: string) => Promise<boolean> }) {\n  const [code, setCode] = useState(\"\");\n  const [state, setState] = useState(\"idle\");\n  const timer = useRef<number | undefined>(undefined);\n  useEffect(() => () => window.clearTimeout(timer.current), []);\n  async function type(next: string) {\n    window.clearTimeout(timer.current);\n    const value = state === \"wrong\" ? next.slice(-1) : next;\n    setCode(value);\n    setState(\"idle\");\n    if (value.length < 4 || (await verify(value))) return;\n    setState(\"wrong\");\n    timer.current = window.setTimeout(() => {\n      setCode(\"\");\n      setState(\"idle\");\n    }, 1200);\n  }\n  return (\n    <input\n      aria-invalid={state === \"wrong\"}\n      onChange={(event) => type(event.target.value)}\n      value={code}\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/code.tsx",
+          "id": "cleared-input-reset",
+          "outcome": "accept",
+          "scenarioId": "erased-input",
+          "title": "Cancel the pending reset when the user types or the component unmounts"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -13007,6 +13022,21 @@
           "outcome": "accept",
           "scenarioId": "copied-row",
           "title": "Cancel the pending reset before starting another"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/code.tsx",
+              "source": "import { useState } from \"react\";\nexport function Code({ verify }: { verify: (code: string) => Promise<boolean> }) {\n  const [code, setCode] = useState(\"\");\n  const [state, setState] = useState(\"idle\");\n  async function type(next: string) {\n    setCode(next);\n    setState(\"idle\");\n    if (next.length < 4 || (await verify(next))) return;\n    setState(\"wrong\");\n    setTimeout(() => {\n      setCode(\"\");\n      setState(\"idle\");\n    }, 1200);\n  }\n  return (\n    <input\n      aria-invalid={state === \"wrong\"}\n      onChange={(event) => type(event.target.value)}\n      value={code}\n    />\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/code.tsx",
+          "id": "reset-erases-code",
+          "outcome": "reject",
+          "scenarioId": "erased-input",
+          "title": "A late reset erases the code that is typed again"
         }
       ],
       "optionsSchemaSource": null
