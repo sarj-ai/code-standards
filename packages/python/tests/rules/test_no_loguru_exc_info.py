@@ -335,6 +335,31 @@ CASES = (
         'import importlib\nfrom loguru import logger\ndef tamper():\n    vars(importlib.import_module("json"))["__builtins__"]["__import__"]("loguru").logger.warning = fake\nlogger.warning("failed", exc_info=True)\n',
     ),
     _case(
+        "type-checking-loguru-import",
+        'from typing import TYPE_CHECKING\nfrom loguru import logger\nif TYPE_CHECKING:\n    from loguru import Record\nlogger.warning("failed", exc_info=True)\n',
+        matches=True,
+    ),
+    _case(
+        "conditional-module-loguru-import",
+        'from loguru import logger\nif True:\n    from loguru import logger as events\n    events.warning = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "self-module-vars-augassign-radd",
+        'import sys\nfrom loguru import logger\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    target = ns.get("logger")\n    target += evil\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "protocol-descriptor-set-name",
+        'import sys\nfrom typing import Protocol, runtime_checkable\nfrom loguru import logger\n@runtime_checkable\nclass Trap(Protocol):\n    hook = Setter()\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    target = ns.get("logger")\n    isinstance(target, Trap)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "protocol-sibling-global-rebind",
+        'import sys\nfrom typing import Protocol, runtime_checkable\nfrom loguru import logger\n@runtime_checkable\nclass Trap(Protocol):\n    def __call__(self) -> object: ...\ndef rebind():\n    global Trap\n    Trap = evil\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    target = ns.get("logger")\n    isinstance(target, Trap)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "protocol-shadowed-issubclass-leak",
+        'import sys\nfrom typing import Protocol, runtime_checkable\nfrom loguru import logger\n@runtime_checkable\nclass Trap(Protocol):\n    def __call__(self) -> object: ...\ndef leak(issubclass):\n    issubclass(None, Trap)\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    target = ns.get("logger")\n    isinstance(target, Trap)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
         "parameter-shadow", 'from loguru import logger\ndef run(logger):\n    logger.warning("failed", exc_info=True)\n'
     ),
     _case(

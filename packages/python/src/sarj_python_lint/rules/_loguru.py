@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._namespace_access import dynamic_file_namespace_references, is_plain_object
-from sarj_python_lint.rules._resource_provenance import in_annotation_slot
 
 
 if TYPE_CHECKING:
@@ -43,7 +42,7 @@ _UNSAFE_CLASS_HOOKS = frozenset({"__instancecheck__", "__subclasscheck__", "__su
 
 
 def logger_imports_untouched(context: PythonFileContext, provenance: ResourceProvenance) -> bool:
-    if _has_non_module_loguru_import(context, provenance) or (
+    if _has_non_module_loguru_import(context) or (
         context.dynamic_namespace and not _dynamic_namespace_leaves_loguru_untouched(context, provenance)
     ):
         return False
@@ -54,9 +53,10 @@ def logger_imports_untouched(context: PythonFileContext, provenance: ResourcePro
     return True
 
 
-def _has_non_module_loguru_import(context: PythonFileContext, provenance: ResourceProvenance) -> bool:
+def _has_non_module_loguru_import(context: PythonFileContext) -> bool:
     for node in context.nodes(ast.Import, ast.ImportFrom):
-        if isinstance(provenance.scope(node), ast.Module):
+        parent = context.parents.get(node)
+        if parent is context.tree or _is_type_checking_import(node, parent, context):
             continue
         match node:
             case ast.Import(names=aliases) if any(
@@ -70,6 +70,19 @@ def _has_non_module_loguru_import(context: PythonFileContext, provenance: Resour
             case _:
                 pass
     return False
+
+
+def _is_type_checking_import(
+    node: ast.Import | ast.ImportFrom, parent: ast.AST | None, context: PythonFileContext
+) -> bool:
+    return (
+        isinstance(parent, ast.If)
+        and context.parents.get(parent) is context.tree
+        and node in parent.body
+        and context.imports.resolves(
+            parent.test, sources=frozenset({"typing", "typing_extensions"}), symbol="TYPE_CHECKING"
+        )
+    )
 
 
 def _dynamic_namespace_leaves_loguru_untouched(context: PythonFileContext, provenance: ResourceProvenance) -> bool:
@@ -346,7 +359,12 @@ def _is_safe_looked_up_value(
     if _is_non_escaping_value_read(expression, context, provenance, imported_names):
         return True
     target = _single_local_assignment_target(expression, context, provenance, function)
-    if target is None:
+    if target is None or any(
+        provenance.contains(function, statement)
+        and isinstance(statement.target, ast.Name)
+        and statement.target.id == target.id
+        for statement in context.nodes(ast.AugAssign)
+    ):
         return False
     return all(
         _is_non_escaping_value_read(read, context, provenance, imported_names)
@@ -434,29 +452,65 @@ def _is_plain_local_class(
     provenance: ResourceProvenance,
     imported_names: frozenset[str],
 ) -> bool:
-    if (
-        cls.keywords
-        or not isinstance(provenance.scope(cls), ast.Module)
-        or cls.name in provenance.mutated
-        or not _UNSAFE_CLASS_HOOKS.isdisjoint(provenance.bindings.get(cls, {}))
-        or not all(_is_safe_class_ref(read, context) for read in provenance.reads.get(cls.name, ()))
-    ):
-        return False
-    return all(_is_safe_class_base(base, context, provenance, imported_names) for base in cls.bases) and all(
-        _is_safe_class_decorator(decorator, context, provenance) for decorator in cls.decorator_list
+    return (
+        _has_plain_class_header(cls, provenance)
+        and all(_is_inert_protocol_member(statement) for statement in cls.body)
+        and all(
+            _is_safe_class_ref(read, context, provenance, imported_names)
+            for read in provenance.reads.get(cls.name, ())
+        )
+        and all(_is_safe_class_base(base, context, provenance, imported_names) for base in cls.bases)
+        and all(_is_safe_class_decorator(decorator, context, provenance) for decorator in cls.decorator_list)
     )
 
 
-def _is_safe_class_ref(read: ast.Name, context: PythonFileContext) -> bool:
-    if in_annotation_slot(read, context.parents):
-        return True
-    match context.parents.get(read):
-        case ast.Call(func=ast.Name(id="isinstance" | "issubclass"), args=[_, second]) if second is read:
+def _has_plain_class_header(cls: ast.ClassDef, provenance: ResourceProvenance) -> bool:
+    return (
+        not cls.keywords
+        and isinstance(provenance.scope(cls), ast.Module)
+        and cls.name not in provenance.mutated
+        and cls.name not in provenance.external_bindings
+        and _UNSAFE_CLASS_HOOKS.isdisjoint(provenance.bindings.get(cls, {}))
+    )
+
+
+def _is_inert_protocol_member(statement: ast.stmt) -> bool:
+    match statement:
+        case ast.Pass() | ast.AnnAssign(value=None):
             return True
+        case ast.Expr(value=ast.Constant(value=value)) if value is Ellipsis or isinstance(value, str):
+            return True
+        case ast.FunctionDef(decorator_list=[], body=body) | ast.AsyncFunctionDef(decorator_list=[], body=body):
+            return all(
+                isinstance(item, ast.Pass)
+                or (
+                    isinstance(item, ast.Expr)
+                    and isinstance(item.value, ast.Constant)
+                    and (item.value.value is Ellipsis or isinstance(item.value.value, str))
+                )
+                for item in body
+            )
+        case _:
+            return False
+
+
+def _is_safe_class_ref(
+    read: ast.Name,
+    context: PythonFileContext,
+    provenance: ResourceProvenance,
+    imported_names: frozenset[str],
+) -> bool:
+    match context.parents.get(read):
+        case ast.Call(func=ast.Name(id="isinstance" | "issubclass" as name) as pred, args=[_, second], keywords=[]) if (
+            second is read
+        ):
+            return _unshadowed_builtin(name, pred, context, provenance, imported_names)
         case ast.Tuple() as group:
             match context.parents.get(group):
-                case ast.Call(func=ast.Name(id="isinstance" | "issubclass"), args=[_, second]) if second is group:
-                    return True
+                case ast.Call(
+                    func=ast.Name(id="isinstance" | "issubclass" as name) as pred, args=[_, second], keywords=[]
+                ) if second is group:
+                    return _unshadowed_builtin(name, pred, context, provenance, imported_names)
                 case _:
                     return False
         case _:
@@ -469,14 +523,19 @@ def _is_safe_class_decorator(
     qualified = context.imports.resolved_qualified_name(decorator)
     if qualified not in _SAFE_CLASS_DECORATORS:
         return False
+    owner = qualified.rpartition(".")[0]
     if isinstance(decorator, ast.Attribute):
-        return provenance.imported(decorator.value, qualified.rpartition(".")[0])
-    if not isinstance(decorator, ast.Name) or decorator.id in provenance.mutated:
+        return provenance.imported(decorator.value, owner)
+    if not isinstance(decorator, ast.Name) or decorator.id in provenance.mutated or decorator.id in provenance.external_bindings:
         return False
     binding = provenance.binding(decorator.id, decorator)
     if not isinstance(binding, ast.alias) or not isinstance(provenance.scope(binding), ast.Module):
         return False
     return all(
+        provenance.imported(node, owner)
+        for node in context.nodes(ast.Name)
+        if context.imports.resolved_qualified_name(node) == owner
+    ) and all(
         isinstance(parent := context.parents.get(read), ast.ClassDef) and read in parent.decorator_list
         for read in provenance.reads.get(decorator.id, ())
     )
