@@ -25,7 +25,7 @@ const LEAVES: ReadonlySet<Node["type"]> = new Set(["AwaitExpression", "BreakStat
 const DIRECTIVE = /^\s*(?:eslint|oxlint)-/u;
 
 /** A JSDoc contract that names the failure. */
-const NAMES_FAILURE = /\b(?:error|fail(?:s|ed|ure)?|outage|throws?|unavailable|unreachable)\b/iu;
+const NAMES_FAILURE = /\b(?:best.effort|errors?|fail(?:s|ed|ing|ures?)?|outages?|throws?|unavailable|unreachable)\b/iu;
 
 type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 /** What the function returns, or null when it goes on. */

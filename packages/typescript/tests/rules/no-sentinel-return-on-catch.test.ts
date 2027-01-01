@@ -544,6 +544,10 @@ RULE_TESTER.run("no-sentinel-return-on-catch", rule, {
       code: "/** Null when none is set and also when the read fails: a call must never drop over a greeting. */\nexport async function find(db, room) { try { const row = await db.prepare(\"SELECT id FROM calls WHERE room = ?\").bind(room).first(); return row ?? null; } catch { return null; } }",
     },
     {
+      name: "allows a JSDoc contract that names errors",
+      code: "/** Database errors also give null: the caller then plays the default. */\nexport async function find(db, room) { try { const row = await db.prepare(\"SELECT id FROM calls WHERE room = ?\").bind(room).first(); return row ?? null; } catch { return null; } }",
+    },
+    {
       name: "allows a cache by its function name",
       code: "async function getCachedCall(db, room) { try { const row = await db.prepare(\"SELECT id FROM calls WHERE room = ?\").bind(room).first(); return row ?? null; } catch { return null; } }",
     },

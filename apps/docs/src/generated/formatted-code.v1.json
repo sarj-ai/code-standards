@@ -14125,7 +14125,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-sentinel-return-on-catch": {
-      "sourceSha256": "ae637684eba8d28bfd3f79cfd236b04ea1a95e73561384f309709f24b5995bd1",
+      "sourceSha256": "bb4affcf877aa95390be5532881085a4bfab3f616ff9f965b6aa8d0b9f3cb144",
       "examples": [
         {
           "expectedCount": 0,
