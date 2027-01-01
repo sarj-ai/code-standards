@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._nonempty_guards import enclosing_function
@@ -344,7 +345,7 @@ def _adds_tenant_condition(branch: ast.If | ast.IfExp) -> bool:
 
 
 def _has_tenant_condition(node: ast.AST) -> bool:
-    texts = [part.value for part in ast.walk(node) if isinstance(part, ast.Constant) and isinstance(part.value, str)]
+    texts = [part.value for part in walk(node) if isinstance(part, ast.Constant) and isinstance(part.value, str)]
     return not any(_WHOLE_STATEMENT.match(text) for text in texts) and any(
         match["excluded"] is None for text in texts for match in _TENANT_CONDITION.finditer(text)
     )
@@ -353,11 +354,11 @@ def _has_tenant_condition(node: ast.AST) -> bool:
 def _is_tested_elsewhere(tenants: ast.expr, branch: ast.If | ast.IfExp, context: PythonFileContext) -> bool:
     if (function := enclosing_function(branch, context)) is None:
         return False
-    own_parts = set(ast.walk(branch.test))
+    own_parts = set(walk(branch.test))
     target = ast.dump(tenants)
     return any(
         node not in own_parts and (tested := _tested_operand(node)) is not None and ast.dump(tested) == target
-        for node in ast.walk(function)
+        for node in walk(function)
     )
 
 
