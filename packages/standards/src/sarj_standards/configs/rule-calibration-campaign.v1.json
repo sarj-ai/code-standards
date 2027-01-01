@@ -309,8 +309,8 @@
       "family": "iac",
       "ruleId": "no-reserved-serverless-env-name",
       "state": "pending",
-      "evidence": "Labeled cases cover reserved service, job and function names, the legacy service resource, environment maps, lookalike names, case, other resources, dynamic names and unparseable input. The detector reported zero findings across 311 consumer Terraform files, so no true or false positive was observed. No public Terraform corpus was available locally. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ228 at WARNING without autofix as a preventive check. Keep broader field calibration pending, since no live defect exists in the sampled sources."
+      "evidence": "Cloud Run refuses the name with error 400, 'The following reserved env names were provided: PORT' (public report hashicorp/terraform-provider-google#26877, which also says that terraform validate accepts it). One consumer's history shows PORT added to a service and removed again by the next infrastructure fix. The Terraform sample in the Cloud Run documentation on containers sets PORT in two sidecars, which the rule reported by mistake; it now skips PORT in a container without ports when there are several. Labeled cases cover reserved service, job and function names, the legacy service resource, environment maps, sidecars, build variables, lookalike names, case, other resources, dynamic names and unparseable input. A scan of three consumers reports nothing.",
+      "outcome": "Promote SARJ228 to ERROR without autofix. Keep broader field calibration pending, since the current consumer sources hold no finding."
     },
     {
       "task": "rule-audit/iac/no-restated-comment",

@@ -2397,7 +2397,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-reserved-serverless-env-name": {
-      "sourceSha256": "109b0ebada3a2e207d8a9d3f13570e1ea8ab6dd1d874aafc37b703599e583600",
+      "sourceSha256": "4ff28e1f3e692114686fb09e3d62aa2da166c1e8e6bba135fa4cccc84bc790f6",
       "examples": [
         {
           "expectedCount": 0,
@@ -2434,6 +2434,21 @@
           "files": [
             {
               "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n      ports {\n        container_port = 8080\n      }\n\n      env {\n        name  = \"PORT\"\n        value = \"8080\"\n      }\n    }\n\n    containers {\n      image = var.sidecar_image\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ingress-port-beside-sidecar",
+          "outcome": "reject",
+          "scenarioId": "sidecar",
+          "title": "The container that receives the requests sets the reserved port variable"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
               "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name  = \"PORT\"\n        value = \"8080\"\n      }\n    }\n  }\n}\n"
             }
           ],
@@ -2458,6 +2473,21 @@
           "outcome": "reject",
           "scenarioId": "env-map",
           "title": "A map of settings contains the reserved port variable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n      ports {\n        container_port = 8080\n      }\n    }\n\n    containers {\n      image = var.sidecar_image\n\n      env {\n        name  = \"PORT\"\n        value = \"8081\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "sidecar-port",
+          "outcome": "accept",
+          "scenarioId": "sidecar",
+          "title": "A sidecar listens on its own port"
         }
       ],
       "optionsSchemaSource": null
