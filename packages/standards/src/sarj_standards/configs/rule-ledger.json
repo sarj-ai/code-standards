@@ -261,6 +261,7 @@
       "no-repeated-structured-string-literal",
       "no-repeated-test-body",
       "no-repeated-unseeded-stdlib-random-in-test",
+      "no-response-middleware-after-cors",
       "no-restated-closed-domain-description",
       "no-restated-comment",
       "no-retained-feature-flag",
@@ -1568,7 +1569,8 @@
       "SARJ882",
       "SARJ884",
       "SARJ886",
-      "SARJ887"
+      "SARJ887",
+      "SARJ888"
     ],
     "sql": [
       "SARJ101",

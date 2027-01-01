@@ -39703,6 +39703,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-response-middleware-after-cors": {
+      "sourceSha256": "d78ff25d404af8d697dff9ab31515de8908358c04bcefe5e386485fac714e665",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "from fastapi import FastAPI, Request\nfrom fastapi.middleware.cors import CORSMiddleware\nfrom fastapi.responses import JSONResponse\n\napp = FastAPI()\napp.add_middleware(CORSMiddleware, allow_origins=[\"https://app.example\"])\n\n\n@app.middleware(\"http\")\nasync def gate(request: Request, call_next):\n    if not request.headers.get(\"x-api-key\"):\n        return JSONResponse(status_code=403, content={\"detail\": \"Forbidden\"})\n    return await call_next(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "auth-after-cors",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Auth gate added after CORSMiddleware"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/main.py",
+              "source": "from fastapi import FastAPI, Request\nfrom fastapi.middleware.cors import CORSMiddleware\nfrom fastapi.responses import JSONResponse\n\napp = FastAPI()\n\n\n@app.middleware(\"http\")\nasync def gate(request: Request, call_next):\n    if not request.headers.get(\"x-api-key\"):\n        return JSONResponse(status_code=403, content={\"detail\": \"Forbidden\"})\n    return await call_next(request)\n\n\napp.add_middleware(CORSMiddleware, allow_origins=[\"https://app.example\"])\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/main.py",
+          "id": "auth-before-cors",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Auth gate wrapped by CORSMiddleware"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-restated-closed-domain-description": {
       "sourceSha256": "8279ab7a006aa884e0d2ac5edd39eed907e07a1a6a03a0919a3b3ca64b99923a",
       "examples": [

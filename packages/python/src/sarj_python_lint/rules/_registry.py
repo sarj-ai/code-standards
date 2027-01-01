@@ -131,6 +131,7 @@ from sarj_python_lint.rules.no_redundant_literal_description import NoRedundantL
 from sarj_python_lint.rules.no_redundant_module_alias_exports import NoRedundantModuleAliasExports
 from sarj_python_lint.rules.no_repeated_string_literal import NoRepeatedStringLiteral
 from sarj_python_lint.rules.no_repeated_test_body import NoRepeatedTestBody
+from sarj_python_lint.rules.no_response_middleware_after_cors import NoResponseMiddlewareAfterCors
 from sarj_python_lint.rules.no_restated_comment import NoRestatedComment
 from sarj_python_lint.rules.no_secret_in_log import NoSecretInLog
 from sarj_python_lint.rules.no_select_star import NoSelectStar
@@ -905,6 +906,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoExcessiveCognitiveComplexity.id: NoExcessiveCognitiveComplexity,
         PreferNamedtupleOverTupleReturn.id: PreferNamedtupleOverTupleReturn,
         NoCorsWildcardWithCredentials.id: NoCorsWildcardWithCredentials,
+        NoResponseMiddlewareAfterCors.id: NoResponseMiddlewareAfterCors,
         NamedRecordAtBoundaries.id: NamedRecordAtBoundaries,
         FastapiExplicitOpenapiContract.id: FastapiExplicitOpenapiContract,
         FastapiClassRouterContract.id: FastapiClassRouterContract,
