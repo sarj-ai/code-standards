@@ -5605,6 +5605,14 @@
       "outcome": "Promoted no-erased-zod-number-domain from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-error-boundary-reset",
+      "family": "typescript",
+      "ruleId": "no-error-boundary-reset",
+      "state": "pending",
+      "evidence": "4 findings in the 4 error pages of a repository of demo applications, none in the 67 error pages of a product application, and 2 in that application before it fixed the same fault by hand. All 6 were inspected, and the count matches an independent text search.",
+      "outcome": "Introduce at WARNING without an autofix, because the replacement depends on the Next.js version."
+    },
+    {
       "task": "rule-audit/typescript/no-error-message-dispatch",
       "family": "typescript",
       "ruleId": "no-error-message-dispatch",

@@ -312,6 +312,7 @@ const RULES = {
   "@sarj/no-router-refresh-after-revalidating-action": "error",
   "@sarj/no-redundant-route-runtime": "warn",
   "@sarj/next-component-names-its-role": "warn",
+  "@sarj/no-error-boundary-reset": "warn",
   "@sarj/no-ignored-max-duration": "warn",
   "@sarj/no-server-local-time": "warn",
   "@sarj/no-silent-zod-recovery": "error",
