@@ -1126,6 +1126,9 @@
     "@sarj/no-redundant-route-runtime": {
       "level": "warn"
     },
+    "@sarj/require-pg-client-error-listener": {
+      "level": "warn"
+    },
     "@sarj/prefer-buffer-encoding": {
       "level": "warn"
     },

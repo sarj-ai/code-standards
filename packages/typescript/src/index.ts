@@ -339,6 +339,7 @@ import requireImeSafeEnterHandler from "./rules/require-ime-safe-enter-handler.j
 import requireJwtLifetime from "./rules/require-jwt-lifetime.js";
 import requireOpenapiBodyRequired from "./rules/require-openapi-body-required.js";
 import requirePascalCaseZodSchemaName from "./rules/require-pascal-case-zod-schema-name.js";
+import requirePgClientErrorListener from "./rules/require-pg-client-error-listener.js";
 import requirePortForService from "./rules/require-port-for-service.js";
 import requireRequestSchemaLengthBounds from "./rules/require-request-schema-length-bounds.js";
 import requireSchemaForServerActionInput from "./rules/require-schema-for-server-action-input.js";
@@ -692,6 +693,7 @@ const RULES = {
   "require-jwt-lifetime": requireJwtLifetime,
   "require-openapi-body-required": requireOpenapiBodyRequired,
   "require-pascal-case-zod-schema-name": requirePascalCaseZodSchemaName,
+  "require-pg-client-error-listener": requirePgClientErrorListener,
   "require-port-for-service": requirePortForService,
   "require-request-schema-length-bounds": requireRequestSchemaLengthBounds,
   "require-schema-for-server-action-input": requireSchemaForServerActionInput,

@@ -959,6 +959,7 @@
       "require-jwt-lifetime",
       "require-openapi-body-required",
       "require-pascal-case-zod-schema-name",
+      "require-pg-client-error-listener",
       "require-port-for-service",
       "require-request-schema-length-bounds",
       "require-schema-for-server-action-input",

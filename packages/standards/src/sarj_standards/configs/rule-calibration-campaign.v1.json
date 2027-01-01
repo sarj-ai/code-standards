@@ -7666,6 +7666,14 @@
       "outcome": "Renamed and narrowed the rule to positively proven module-level Zod contracts, made PascalCase plus Schema the sole canonical spelling, added aliased/namespace/default import provenance and same-file derived-schema/alias tracking, excluded value-returning terminals and local/test/generated code, removed unsafe convention options and autofix, widened the generic global-constant lexical gate to permit PascalCase, and staged the semantic rule as a warning."
     },
     {
+      "task": "rule-audit/typescript/require-pg-client-error-listener",
+      "family": "typescript",
+      "ruleId": "require-pg-client-error-listener",
+      "state": "pending",
+      "evidence": "Three product repositories make three node-postgres pools outside tests. Two hand out clients without a listener and are reported, the third adds one and is silent. With pg 8.23.1, dropping the connection of a checked-out client ended the Node.js process in both cases tried, during a query and between queries. With the listener the process kept running.",
+      "outcome": "Introduce at WARNING without an autofix, because where an error is logged is the application's choice."
+    },
+    {
       "task": "rule-audit/typescript/require-port-for-service",
       "family": "typescript",
       "ruleId": "require-port-for-service",

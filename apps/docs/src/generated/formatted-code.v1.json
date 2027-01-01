@@ -23480,6 +23480,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-pg-client-error-listener": {
+      "sourceSha256": "2d93556afea88c740f4e3fee7ffa963818097e757ea9ab99c102ec1365d1831e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/database.ts",
+              "source": "import { Pool } from \"pg\";\n\nconst logError = (error: Error) => console.error(error.message);\nconst pool = new Pool();\npool.on(\"error\", logError);\npool.on(\"acquire\", (client) => client.on(\"error\", logError));\npool.on(\"release\", (_error, client) => client.off(\"error\", logError));\n\nexport async function readInTransaction() {\n  const client = await pool.connect();\n  try {\n    await client.query(\"BEGIN READ ONLY\");\n  } finally {\n    client.release(true);\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/database.ts",
+          "id": "checked-out-clients",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Listen on each client while it is checked out"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/database.ts",
+              "source": "import { Pool } from \"pg\";\n\nconst pool = new Pool();\npool.on(\"error\", (error) => console.error(error.message));\n\nexport async function readInTransaction() {\n  const client = await pool.connect();\n  try {\n    await client.query(\"BEGIN READ ONLY\");\n  } finally {\n    client.release(true);\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/database.ts",
+          "id": "idle-clients-only",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not rely on the pool's own error event"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-port-for-service": {
       "sourceSha256": "b9ccbc76d6c35f8851559c3d1f75952cf354daff45b6ccef0c0d06a629087083",
       "examples": [

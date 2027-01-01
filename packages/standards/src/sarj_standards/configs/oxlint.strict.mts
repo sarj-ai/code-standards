@@ -328,6 +328,7 @@ const RULES = {
   "@sarj/no-quadratic-lookup-in-loop": "error",
   "@sarj/no-unbounded-promise-all-fanout": "error",
   "@sarj/prefer-zod-email-field": "error",
+  "@sarj/require-pg-client-error-listener": "warn",
   "@sarj/require-request-schema-length-bounds": "warn",
   "@sarj/no-redundant-mock-clear-hook": "error",
   "@sarj/no-cross-request-promise": "warn",
