@@ -286,6 +286,7 @@
       "no-trailing-numeric-unit-assignment-comment",
       "no-transport-error-text-in-log",
       "no-type-checking-only-model-annotation",
+      "no-ungrouped-currency",
       "no-unguarded-min-max",
       "no-unguarded-next",
       "no-unguarded-split-index",
@@ -1492,6 +1493,7 @@
       "SARJ862",
       "SARJ863",
       "SARJ864",
+      "SARJ867",
       "SARJ868"
     ],
     "sql": [
