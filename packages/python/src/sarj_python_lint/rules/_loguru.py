@@ -148,9 +148,7 @@ def _leaves_loguru_untouched(
             return False
 
 
-def _is_plain_non_module_object(
-    value: ast.expr, context: PythonFileContext, imported_names: frozenset[str]
-) -> bool:
+def _is_plain_non_module_object(value: ast.expr, context: PythonFileContext, imported_names: frozenset[str]) -> bool:
     return is_plain_object(value, context.imports) and not any(
         isinstance(child, ast.Name) and (child.id == "__builtins__" or child.id in imported_names)
         for child in walk_ast(value)
@@ -206,9 +204,7 @@ def _is_method_self(self_arg: ast.Name, provenance: ResourceProvenance) -> bool:
     return bool(positional) and positional[0] is binding
 
 
-def _is_safe_import_module_call(
-    node: ast.expr, context: PythonFileContext, provenance: ResourceProvenance
-) -> bool:
+def _is_safe_import_module_call(node: ast.expr, context: PythonFileContext, provenance: ResourceProvenance) -> bool:
     match node:
         case ast.Call(func=function, args=[ast.Constant(value=str() as target)], keywords=[]):
             return (
@@ -235,7 +231,9 @@ def _is_safe_import_module_vars(
     target = _single_local_assignment_target(call, context, provenance, function)
     if target is None or len(provenance.bindings.get(function, {}).get(target.id, ())) != 1:
         return False
-    return all(_is_non_dunder_get_call(read, context) for read in _reads_within_function(target.id, function, provenance))
+    return all(
+        _is_non_dunder_get_call(read, context) for read in _reads_within_function(target.id, function, provenance)
+    )
 
 
 def _is_non_dunder_get_call(expression: ast.expr, context: PythonFileContext) -> bool:
@@ -243,7 +241,9 @@ def _is_non_dunder_get_call(expression: ast.expr, context: PythonFileContext) ->
         case ast.Attribute(value=owner, attr="get") as attribute if owner is expression:
             match context.parents.get(attribute):
                 case ast.Call(func=called, args=[key, *_]) if called is attribute:
-                    return not (isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value.startswith("__"))
+                    return not (
+                        isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value.startswith("__")
+                    )
                 case _:
                     return False
         case _:
@@ -304,7 +304,9 @@ def _single_local_assignment_target(
             pass
         case _:
             return None
-    if provenance.scope(target) is not function or _is_declared_external_inside(target.id, function, context, provenance):
+    if provenance.scope(target) is not function or _is_declared_external_inside(
+        target.id, function, context, provenance
+    ):
         return None
     return target
 
@@ -456,8 +458,7 @@ def _is_plain_local_class(
         _has_plain_class_header(cls, provenance)
         and all(_is_inert_protocol_member(statement) for statement in cls.body)
         and all(
-            _is_safe_class_ref(read, context, provenance, imported_names)
-            for read in provenance.reads.get(cls.name, ())
+            _is_safe_class_ref(read, context, provenance, imported_names) for read in provenance.reads.get(cls.name, ())
         )
         and all(_is_safe_class_base(base, context, provenance, imported_names) for base in cls.bases)
         and all(_is_safe_class_decorator(decorator, context, provenance) for decorator in cls.decorator_list)
@@ -517,16 +518,18 @@ def _is_safe_class_ref(
             return False
 
 
-def _is_safe_class_decorator(
-    decorator: ast.expr, context: PythonFileContext, provenance: ResourceProvenance
-) -> bool:
+def _is_safe_class_decorator(decorator: ast.expr, context: PythonFileContext, provenance: ResourceProvenance) -> bool:
     qualified = context.imports.resolved_qualified_name(decorator)
     if qualified not in _SAFE_CLASS_DECORATORS:
         return False
     owner = qualified.rpartition(".")[0]
     if isinstance(decorator, ast.Attribute):
         return provenance.imported(decorator.value, owner)
-    if not isinstance(decorator, ast.Name) or decorator.id in provenance.mutated or decorator.id in provenance.external_bindings:
+    if (
+        not isinstance(decorator, ast.Name)
+        or decorator.id in provenance.mutated
+        or decorator.id in provenance.external_bindings
+    ):
         return False
     binding = provenance.binding(decorator.id, decorator)
     if not isinstance(binding, ast.alias) or not isinstance(provenance.scope(binding), ast.Module):
@@ -547,8 +550,10 @@ def _is_safe_class_base(
     provenance: ResourceProvenance,
     imported_names: frozenset[str],
 ) -> bool:
-    if isinstance(base, ast.Name) and base.id == "object" and _unshadowed_builtin(
-        "object", base, context, provenance, imported_names
+    if (
+        isinstance(base, ast.Name)
+        and base.id == "object"
+        and _unshadowed_builtin("object", base, context, provenance, imported_names)
     ):
         return True
     return any(provenance.imported(base, allowed) for allowed in _SAFE_PROTOCOL_BASES)

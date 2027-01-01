@@ -58,9 +58,7 @@ def dynamic_file_namespace_references(
     modules = _namespace_module_bindings(indexed)
     readers = _name_readers(indexed, imports)
     return tuple(
-        node
-        for node in indexed
-        if _namespace_reference(node, aliases, modules, imports, parents, readers=readers)
+        node for node in indexed if _namespace_reference(node, aliases, modules, imports, parents, readers=readers)
     )
 
 
