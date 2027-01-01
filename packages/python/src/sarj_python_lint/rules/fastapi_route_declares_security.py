@@ -86,9 +86,10 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
             ),
             (
                 "Follows statically resolved include_router edges to imported routers, routers returned by a "
-                "function or a method, and routers held in an instance attribute (`items.router`) or in a name that "
-                "is assigned once. A router from a loop variable, a base class or an injected object is not "
-                "resolved. "
+                "function or a method, routers held in an instance attribute (`items.router`) or in a name that "
+                "is assigned once, and routers that a `for` loop takes from a literal tuple or list. A router from "
+                "any other loop, a base class or an injected object is not resolved. "
+                "An include whose `dependencies` is a function parameter or a loop variable is not judged. "
                 "An include on an application passed in as a function parameter is not followed, so its router "
                 "counts as unprotected unless the include declares `Security`. In a prepared project, a router "
                 "that no resolvable include_router call mounts is treated as unserved and not reported. "

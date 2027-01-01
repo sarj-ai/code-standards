@@ -1003,6 +1003,64 @@ def test_routers_held_by_an_instance_or_a_name_are_mounted(
     assert [finding.line for finding in findings] == ([] if guard or line is None else [line])
 
 
+_LOOP_SETUP = "ROUTERS = (Items().direct, router)\nGROWN = [router]\nGROWN = [*GROWN, Items().direct]\n"
+
+
+@pytest.mark.parametrize(
+    ("loop", "lines"),
+    [
+        ("for item in (Items().direct, router): app.include_router(item{guard})", [5, 11]),
+        ("for item in [Items(), shared]: app.include_router(item.build(){guard})", [11]),
+        ("for item in (Items(),): app.include_router(router=item.direct{guard})", [5]),
+        ("for item in (module,): app.include_router(item.router{guard})", [11]),
+        ("for item in (shared,): app.include_router(item.build(){guard})", [11]),
+        ("for item in ROUTERS: app.include_router(item{guard})", [5, 11]),
+        ("for item in (*pick(), router): app.include_router(item{guard})", [11]),
+        ("for router in (Items().direct,): app.include_router(router{guard})", [5]),
+        (
+            "for item in (Items().direct,):\n        app.include_router(item{guard})\n    for item in (router,): app.include_router(item{guard})",
+            [5, 11],
+        ),
+        ("for item in GROWN: app.include_router(item{guard})", []),
+        ("for item in pick(): app.include_router(item{guard})", []),
+        ("for item, prefix in ((router, '/a'),): app.include_router(item, prefix=prefix{guard})", []),
+        ("for item in (router,):\n        item = pick(item)\n        app.include_router(item{guard})", []),
+    ],
+)
+@pytest.mark.parametrize("guard", ["", ", dependencies=[Security(require_user)]"], ids=["open", "guarded"])
+def test_routers_included_in_a_loop_are_mounted(tmp_path: Path, loop: str, lines: list[int], guard: str) -> None:
+    package = _package(tmp_path, "")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\nversion = "0"\n', encoding="utf-8")
+    (package / "items.py").write_text(_MOUNTED_ITEMS, encoding="utf-8")
+    (package / "main.py").write_text(
+        "from fastapi import FastAPI, Security\nfrom . import items as module\n"
+        f"from .items import Items, router, shared\n{_LOOP_SETUP}"
+        f"def create_app() -> FastAPI:\n    app = FastAPI()\n    {loop.format(guard=guard)}\n    return app\n",
+        encoding="utf-8",
+    )
+
+    findings = analyze([FastapiRouteDeclaresSecurity.id], [package], jobs=1)
+
+    assert [finding.line for finding in findings] == ([] if guard else lines)
+
+
+def test_dependencies_chosen_by_the_caller_are_not_judged(subtests: pytest.Subtests) -> None:
+    for include, expected in (
+        ("def register(app, checks): app.include_router(router, dependencies=checks)", 0),
+        ("def register(app): app.include_router(router)", 1),
+        ("def register(app): app.include_router(router, dependencies=[])", 1),
+        ("app = FastAPI()\nfor checks in pick(): app.include_router(router, dependencies=checks)", 0),
+        ("app = FastAPI()\nchecks = []\napp.include_router(router, dependencies=checks)", 1),
+    ):
+        with subtests.test(include):
+            source = (
+                "from fastapi import APIRouter, FastAPI, Security\nrouter = APIRouter()\n"
+                f"@router.post('/items')\ndef create(): ...\n{include}\n"
+            )
+
+            assert len(_check(source)) == expected
+
+
 @pytest.mark.parametrize("guard", ["", "dependencies=[Security(require_user)]"], ids=["open", "guarded"])
 def test_submodule_router_resolves_when_two_services_share_a_package_name(tmp_path: Path, guard: str) -> None:
     for service in ("first", "second"):
