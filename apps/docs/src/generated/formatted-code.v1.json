@@ -7463,8 +7463,31 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-copied-zod-enum-members": {
-      "sourceSha256": "b780fce10ac2a0c911ff8f48290e8f68953ccc848eacb357c7135822999f4191",
+      "sourceSha256": "bc14d54ba49a2e82ff69495ef2e19022f860f5a8374944728dedf3b1cc91e623",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/job.ts",
+              "source": "export interface Job {\n  id: string;\n  status: \"queued\" | \"running\" | \"done\";\n}\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum([\"queued\", \"running\", \"done\"]),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "copied-field",
+          "outcome": "reject",
+          "scenarioId": "field-union",
+          "title": "The schema writes the members of a field again"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -7510,6 +7533,29 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The type and the schema read one list"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/job.ts",
+              "source": "export const JOB_STATUSES = [\"queued\", \"running\", \"done\"] as const;\n\nexport interface Job {\n  id: string;\n  status: (typeof JOB_STATUSES)[number];\n}\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nimport { JOB_STATUSES } from \"./job\";\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum(JOB_STATUSES),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "shared-list-field",
+          "outcome": "accept",
+          "scenarioId": "field-union",
+          "title": "The field and the schema read one list"
         }
       ],
       "optionsSchemaSource": null

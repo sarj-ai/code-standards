@@ -23,13 +23,21 @@ const NAME = "no-copied-zod-enum-members";
 const MIN_MEMBERS = 3;
 /** Equal sets of this size are nearly always one domain, whatever they are called. */
 const MIN_UNNAMED_MEMBERS = 4;
-const DECLARATION = /^export\s+(?:type|const)\s[^=\n]*=((?:[\s|,[]|\w+\.enum\(|"[^"\\\n]*"|'[^'\\\n]*')*)/gmu;
+const DECLARATION = /^[ \t]*export\s+(?:declare\s+)?(?:type|const)\s[^=\n]*=((?:[\s|,[]|\w+\.enum\(|"[^"\\\n]*"|'[^'\\\n]*')*)/gmu;
+/** Unions anywhere in a file that may belong to a field; parsing tells which ones do. */
+const UNION = /(?:"[^"\\\n]*"|'[^'\\\n]*')(?:\s*\|\s*(?:"[^"\\\n]*"|'[^'\\\n]*'|null\b|undefined\b))+/gu;
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/u;
 
 type Files = ReadonlyMap<string, string>;
 
 interface ClosedSet {
-  readonly kind: "union" | "list" | "schema";
+  readonly kind: "union" | "list" | "schema" | "field";
+  /** For a field, the type that reads it, such as `Job["status"]`. */
   readonly name: string;
+  /** The key of a field. */
+  readonly key?: string;
+  /** Owner and property names of a field, without type wrappers. */
+  readonly semantic?: string;
   readonly path: string;
   readonly line: number;
   readonly members: readonly string[];
@@ -44,7 +52,7 @@ function keyOf(members: readonly string[]): string {
   return JSON.stringify([...new Set(members)].sort());
 }
 
-// By their members, the files of the package at `root` with an exported declaration whose text begins with them.
+// By their members, the files of the package at `root` with an exported declaration that may write them out.
 function candidatesIn(root: string): ReadonlyMap<string, Files> {
   const cached = candidates.get(root);
   if (cached !== undefined) return cached;
@@ -53,9 +61,10 @@ function candidatesIn(root: string): ReadonlyMap<string, Files> {
   for (const { path, text } of entries ?? []) {
     const file = { filename: path, cwd: root };
     if (!text.includes("export") || isTestFile(file) || isStoryFile(file) || isGeneratedFile(file, text)) continue;
-    for (const [, written = ""] of text.matchAll(DECLARATION)) {
+    const unions = /^[ \t]*export\s+(?:declare\s+)?(?:interface|type)\s/mu.test(text) ? Array.from(text.matchAll(UNION), ([union]) => union) : [];
+    for (const written of [...Array.from(text.matchAll(DECLARATION), ([, list = ""]) => list), ...unions]) {
       const members = Array.from(written.matchAll(/"[^"]*"|'[^']*'/gu), ([member]) => member.slice(1, -1));
-      if (members.length < MIN_MEMBERS) continue;
+      if (new Set(members).size < MIN_MEMBERS) continue;
       const key = keyOf(members);
       const files = found.get(key);
       if (files === undefined) found.set(key, new Map([[path, text]]));
@@ -75,18 +84,104 @@ function closedSetsIn(path: string, text: string): readonly ClosedSet[] {
     const constants = declaration?.type === "VariableDeclaration" ? declaration.declarations : [];
     const found = constants.map((constant) => writtenConstant(constant, text, program));
     if (declaration?.type === "TSTypeAliasDeclaration") found.push(writtenUnion(declaration));
-    return found.filter((set) => set !== null).map((set) => ({ ...set, path, line: lineOf(text, statement.start) }));
+    if (declaration !== null) found.push(...writtenFields(declaration));
+    return found.filter((set) => set !== null).map(({ start = statement.start, ...set }) => ({ ...set, path, line: lineOf(text, start) }));
   });
   closedSets.set(path, sets);
   return sets;
 }
 
-type WrittenSet = Omit<ClosedSet, "path" | "line">;
+type WrittenSet = Omit<ClosedSet, "path" | "line"> & { readonly start?: number };
 
 function writtenUnion({ id, typeAnnotation }: ESTree.TSTypeAliasDeclaration): WrittenSet | null {
-  const members = typeAnnotation.type === "TSUnionType" ? texts(typeAnnotation.types.map((member) => member.type === "TSLiteralType" ? member.literal : null)) : null;
+  const members = typeAnnotation.type === "TSUnionType" ? literals(typeAnnotation.types) : null;
   return members === null ? null : { kind: "union", name: id.name, members };
 }
+
+function literals(types: readonly ESTree.TSType[]): readonly string[] | null {
+  return texts(types.map((type) => type.type === "TSLiteralType" ? type.literal : null));
+}
+
+type FieldOwner = { readonly name: string; readonly plain: string; readonly semantic: string; readonly usePlain: boolean; readonly blocked?: ((key: string) => boolean) | undefined };
+type FieldPlace = FieldOwner & Required<Pick<WrittenSet, "key" | "start">> & { readonly isOptional: boolean; readonly allowLiteral: boolean };
+
+// The unions of texts inside an exported type. A reader can't paste the path of a generic one without its arguments.
+function writtenFields(declaration: ESTree.Declaration): readonly WrittenSet[] {
+  if (declaration.type !== "TSInterfaceDeclaration" && declaration.type !== "TSTypeAliasDeclaration" || declaration.typeParameters !== null) return [];
+  const { name } = declaration.id;
+  return declaration.type === "TSInterfaceDeclaration" ? fieldsOfMembers(declaration.body.body, { name, plain: name, semantic: name, usePlain: false })
+    : fieldsOfType(declaration.typeAnnotation, { name, plain: name, key: name, semantic: name, start: declaration.start, isOptional: false, allowLiteral: true, usePlain: false }).filter((f) => f.name !== name);
+}
+
+function fieldsOfMembers(members: readonly ESTree.TSSignature[], owner: FieldOwner): readonly WrittenSet[] {
+  return members.flatMap((member) => {
+    if (member.type !== "TSPropertySignature" || member.computed || member.typeAnnotation === null) return [];
+    const key = memberKey(member);
+    if (key === null || owner.blocked?.(key) === true) return [];
+    const quoted = JSON.stringify(key);
+    return fieldsOfType(member.typeAnnotation.typeAnnotation, {
+      name: `${owner.name}[${quoted}]`, plain: memberPath(owner.plain, key, quoted), key, semantic: `${owner.semantic} ${key}`, start: member.start, isOptional: member.optional, allowLiteral: true, usePlain: owner.usePlain,
+    });
+  });
+}
+
+// Each field is named by a type that reads it, such as `NonNullable<Job["last"]>["state"]`, or a dot path inside unions and intersections.
+function fieldsOfType(type: ESTree.TSType, place: FieldPlace): readonly WrittenSet[] {
+  const { types, hasNullish } = flattenUnion(type);
+  const { key, semantic, start, allowLiteral, plain } = place;
+  const members = allowLiteral ? literals(types) : null;
+  if (members !== null) return [{ kind: "field", name: place.usePlain ? plain : place.name, key, semantic, start, members }];
+  const usePlain = place.usePlain || types.length > 1;
+  const name = !usePlain && (place.isOptional || hasNullish) ? `NonNullable<${place.name}>` : place.name;
+  return types.flatMap((part) => {
+    if (part.type === "TSTypeOperator" && part.operator === "readonly") return fieldsOfType(part.typeAnnotation, { ...place, isOptional: place.isOptional || hasNullish, usePlain });
+    if (part.type === "TSTypeLiteral") return fieldsOfMembers(part.members, { name, plain, semantic, usePlain, blocked: place.blocked });
+    if (part.type === "TSArrayType" && allowLiteral) return fieldsOfType(part.elementType, { name: `${name}[number]`, plain: `${plain}[]`, key, semantic, start, isOptional: false, allowLiteral, usePlain });
+    if (part.type === "TSIntersectionType") return fieldsOfIntersection(part, { name, plain, key, semantic, start, isOptional: false, allowLiteral: false, usePlain: true, blocked: place.blocked });
+    return [];
+  });
+}
+
+function fieldsOfIntersection(type: ESTree.TSIntersectionType, place: FieldPlace): readonly WrittenSet[] {
+  const halves = flattenIntersection(type);
+  return halves.flatMap((half) => {
+    const others = halves.filter((other) => other !== half);
+    const blocked = (k: string): boolean => place.blocked?.(k) === true || others.some((other) => conflictsKey(other, k));
+    return fieldsOfType(half, { ...place, blocked });
+  });
+}
+
+function conflictsKey(type: ESTree.TSType, key: string): boolean {
+  return flattenUnion(type).types.some((part) => {
+    if (part.type === "TSIntersectionType") return flattenIntersection(part).some((half) => conflictsKey(half, key));
+    if (part.type === "TSMappedType") return true;
+    if (part.type !== "TSTypeLiteral") return false;
+    return part.members.some((m) => m.type === "TSIndexSignature" ||
+      (m.type === "TSPropertySignature" || m.type === "TSMethodSignature") && (memberKey(m) === key || m.computed && staticString(m.key) === null));
+  });
+}
+
+function flattenUnion(type: ESTree.TSType): { readonly types: readonly ESTree.TSType[]; readonly hasNullish: boolean } {
+  const current = unwrapParens(type);
+  if (current.type === "TSNullKeyword" || current.type === "TSUndefinedKeyword") return { types: [], hasNullish: true };
+  if (current.type !== "TSUnionType") return { types: [current], hasNullish: false };
+  const parts = current.types.map(flattenUnion);
+  return { types: parts.flatMap((part) => part.types), hasNullish: parts.some((part) => part.hasNullish) };
+}
+
+function flattenIntersection(type: ESTree.TSType): readonly ESTree.TSType[] {
+  const current = unwrapParens(type);
+  return current.type === "TSIntersectionType" ? current.types.flatMap(flattenIntersection) : [current];
+}
+
+const unwrapParens = (type: ESTree.TSType): ESTree.TSType => type.type === "TSParenthesizedType" ? unwrapParens(type.typeAnnotation) : type;
+
+function memberKey(member: ESTree.TSSignature): string | null {
+  if (member.type !== "TSPropertySignature" && member.type !== "TSMethodSignature") return null;
+  return !member.computed && member.key.type === "Identifier" ? member.key.name : staticString(member.key);
+}
+
+const memberPath = (owner: string, key: string, quoted: string): string => IDENTIFIER.test(key) ? `${owner}.${key}` : `${owner}[${quoted}]`;
 
 // `[...] as const` or a plain `z.enum([...])`. With an annotation, their type can be wider than their members.
 function writtenConstant({ id, init }: ESTree.VariableDeclarator, text: string, program: ESTree.Program | null): WrittenSet | null {
@@ -145,13 +240,13 @@ function isNamedAlike(left: ReadonlySet<string>, right: ReadonlySet<string>): bo
   return left.size > 0 && right.size > 0 && (left.isSubsetOf(right) || right.isSubsetOf(left));
 }
 
-// The set to recommend first: more words in common, then a nearer folder, then one that needs no new list.
+// The set to recommend first: no field, then more words in common, then a nearer folder, then one that needs no new list.
 function byCloseness(words: ReadonlySet<string>, filename: string): (left: ClosedSet, right: ClosedSet) => number {
-  const rank = ({ name, path, kind }: ClosedSet) => [
-    -wordsOf(name).intersection(words).size,
-    relative(dirname(filename), dirname(path)).split(sep).length,
-    Number(kind === "union"),
-  ];
+  const dir = dirname(filename);
+  const rank = ({ name, semantic = name, path, kind }: ClosedSet) => {
+    const rel = relative(dir, dirname(path));
+    return [Number(kind === "field"), -wordsOf(semantic).intersection(words).size, rel === "" ? 0 : rel.split(sep).length, Number(kind === "union")];
+  };
   return (left, right) => {
     const other = rank(right);
     return rank(left).map((value, index) => value - (other[index] ?? 0)).find((difference) => difference !== 0) ?? 0;
@@ -173,6 +268,9 @@ export default defineRule({
       schema:
         "This enum writes out the members of `{{name}}` ({{place}}) again: a member that is added only there is refused here. " +
         "Use `{{name}}`; if importing that module makes a cycle or crosses from client to server, move the schema to one that both can import. If the sets are equal by chance, say so in a comment between the brackets.",
+      field:
+        "This enum writes out the members of `{{name}}` ({{place}}) again: a member that is added only there is refused here. " +
+        "Write the members once, `export const LIST = [...] as const;`, in a module that both files can import, replace the written union there with `(typeof LIST)[number]`, and use `z.enum(LIST)` here. If the sets are equal by chance, say so in a comment between the brackets.",
     },
   },
   createOnce(context) {
@@ -188,7 +286,9 @@ export default defineRule({
       CallExpression(node) {
         if (root === null || node.optional || zodFactory(node.callee, context.sourceCode) !== "enum") return;
         const members = writtenMembers(node, context.sourceCode);
-        if (members === null || members.length < MIN_MEMBERS) return;
+        if (members === null) return;
+        const distinct = new Set(members).size;
+        if (distinct < MIN_MEMBERS) return;
         const key = keyOf(members);
         const holder = holderName(node);
         const words = wordsOf(holder);
@@ -196,7 +296,7 @@ export default defineRule({
         const all = [...candidatesIn(root).get(key) ?? []].flatMap(([path, text]) => closedSetsIn(path, text)).filter((set) => keyOf(set.members) === key);
         const isExported = all.some(({ path, name, kind }) => path === context.filename && name === holder && kind === "schema");
         const copied = all
-          .filter(({ path, name }) => path !== context.filename && (members.length >= MIN_UNNAMED_MEMBERS || isNamedAlike(words, wordsOf(name))))
+          .filter(({ path, name, key: field = name }) => path !== context.filename && (distinct >= MIN_UNNAMED_MEMBERS || isNamedAlike(words, wordsOf(field))))
           // Of two exported schemas, one may stay. `no-duplicate-type-declaration` reports equal ones of one name.
           .filter((set) => set.kind !== "schema" || set.zod === zod && node.arguments.length === 1 && !(isExported && context.filename < set.path) &&
             !(set.name === holder && set.members.join("\n") === members.join("\n")))
