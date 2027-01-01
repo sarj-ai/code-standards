@@ -50,7 +50,8 @@ _MAX_IMPORTED_MODULE_BYTES = 500_000
 _PATH_PARAMETER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)(?::[^}]+)?\}")
 _MAX_IMPORT_HOPS = 8
 _MAX_MODEL_ANCESTRY = 32
-_PYDANTIC_MODELS = frozenset({"BaseModel", "RootModel"})
+_BASE_MODEL = frozenset({"BaseModel"})
+_PYDANTIC_MODELS = _BASE_MODEL | {"RootModel"}
 _MAX_PATH_ANCESTORS = 32
 
 
@@ -59,6 +60,12 @@ class ScopedType:
     path: Path
     tree: ast.Module
     node: ast.expr
+
+
+class ScopedClass(NamedTuple):
+    path: Path
+    tree: ast.Module
+    node: ast.ClassDef
 
 
 @dataclass(frozen=True, slots=True)
@@ -917,6 +924,43 @@ def names_pydantic_model(name: ScopedType) -> bool:
     return False
 
 
+def base_model_ancestry(name: ScopedType) -> tuple[ScopedClass, ...]:
+    modules: dict[Path, ast.Module | None] = {}
+    ancestry: dict[ScopedClass, None] = {}
+    pending = [name]
+    reaches_base_model = False
+    while pending:
+        current = pending.pop()
+        if _is_pydantic_base(current.tree, current.node, _BASE_MODEL):
+            reaches_base_model = True
+            continue
+        if flat_name(current.node) == "Generic":
+            continue
+        declared = _declaring_class(current, modules)
+        if declared is None or len(ancestry) >= _MAX_MODEL_ANCESTRY:
+            return ()
+        if declared in ancestry:
+            continue
+        ancestry[declared] = None
+        pending.extend(
+            ScopedType(declared.path, declared.tree, base.value if isinstance(base, ast.Subscript) else base)
+            for base in reversed(declared.node.bases)
+        )
+    return tuple(ancestry) if reaches_base_model else ()
+
+
+def _declaring_class(name: ScopedType, modules: dict[Path, ast.Module | None]) -> ScopedClass | None:
+    for _ in range(_MAX_IMPORT_HOPS):
+        if (reference := _imported_reference(name.tree, name.node)) is None:
+            binding = _unique_module_binding(name.tree, name.node.id) if isinstance(name.node, ast.Name) else None
+            return ScopedClass(name.path, name.tree, binding) if isinstance(binding, ast.ClassDef) else None
+        target = _resolve_module_path(name.path, reference)
+        if target is None or (tree := _read_module(target, modules)) is None:
+            return None
+        name = ScopedType(target, tree, ast.Name(reference.symbol, ast.Load()))
+    return None
+
+
 def _declared_as(name: ScopedType, modules: dict[Path, ast.Module | None]) -> list[ScopedType]:
     if (reference := _imported_reference(name.tree, name.node)) is not None:
         target = _resolve_module_path(name.path, reference)
@@ -932,12 +976,12 @@ def _declared_as(name: ScopedType, modules: dict[Path, ast.Module | None]) -> li
     ]
 
 
-def _is_pydantic_base(tree: ast.Module, node: ast.expr) -> bool:
+def _is_pydantic_base(tree: ast.Module, node: ast.expr, models: frozenset[str] = _PYDANTIC_MODELS) -> bool:
     match node:
         case ast.Attribute(value=ast.Name(id=owner), attr=name):
             binding = _unique_module_binding(tree, owner)
             return (
-                name in _PYDANTIC_MODELS
+                name in models
                 and isinstance(binding, ast.Import)
                 and any(alias.name == "pydantic" and (alias.asname or alias.name) == owner for alias in binding.names)
             )
@@ -947,7 +991,7 @@ def _is_pydantic_base(tree: ast.Module, node: ast.expr) -> bool:
                 reference is not None
                 and reference.level == 0
                 and reference.module == "pydantic"
-                and reference.symbol in _PYDANTIC_MODELS
+                and reference.symbol in models
             )
         case _:
             return False
@@ -1084,8 +1128,19 @@ def _resolve_module_path(current: Path, reference: _ImportedReference) -> Path |
             if part != first:
                 continue
             anchor = checkout.joinpath(*parent_parts[:index])
-            candidates.update(_existing_module_files(anchor.joinpath(*module_parts), checkout))
+            own = _existing_module_files(anchor.joinpath(*module_parts), checkout)
+            candidates.update(own or _sibling_project_module_files(anchor, module_parts, checkout))
     return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def _sibling_project_module_files(project: Path, module_parts: tuple[str, ...], checkout: Path) -> frozenset[Path]:
+    if project == checkout or not (project / "pyproject.toml").is_file():
+        return frozenset()
+    return frozenset(
+        found
+        for manifest in project.parent.glob("*/pyproject.toml")
+        for found in _existing_module_files(manifest.parent.joinpath(*module_parts), checkout)
+    )
 
 
 def _resolve_module_path_without_checkout(current: Path, reference: _ImportedReference) -> Path | None:

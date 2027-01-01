@@ -37283,7 +37283,7 @@
       "optionsSchemaSource": null
     },
     "python:no-permissive-pydantic-input-config": {
-      "sourceSha256": "d8a21444d6b30abab39108ac701d93f2d4d7b150c309680847517ce5ba8e1162",
+      "sourceSha256": "54c38ecc9408b8ca8f48bb3485d130dd772ef7148d03d753b455bf88a227a656",
       "examples": [
         {
           "expectedCount": 0,
@@ -37314,6 +37314,44 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A request body drops unknown keys"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel\n\n\nclass UserUpdate(BaseModel):\n    name: str | None = None\n    role: str | None = None\n"
+            },
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter\n\nfrom app.models import UserUpdate\n\nrouter = APIRouter()\n\n\n@router.put(\"/users/{user_id}\")\nasync def update_user(user_id: str, body: UserUpdate) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "imported-body-model",
+          "outcome": "reject",
+          "scenarioId": "imported-model",
+          "title": "A request body model from another file drops unknown keys"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel, ConfigDict\n\n\nclass UserUpdate(BaseModel):\n    model_config = ConfigDict(extra=\"forbid\")\n    name: str | None = None\n    role: str | None = None\n"
+            },
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter\n\nfrom app.models import UserUpdate\n\nrouter = APIRouter()\n\n\n@router.put(\"/users/{user_id}\")\nasync def update_user(user_id: str, body: UserUpdate) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "imported-strict-body-model",
+          "outcome": "accept",
+          "scenarioId": "imported-model",
+          "title": "A request body model from another file rejects unknown keys"
         }
       ],
       "optionsSchemaSource": null
