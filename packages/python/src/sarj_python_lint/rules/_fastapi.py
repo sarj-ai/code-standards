@@ -924,8 +924,7 @@ def names_pydantic_model(name: ScopedType) -> bool:
     return False
 
 
-def base_model_ancestry(name: ScopedType) -> tuple[ScopedClass, ...]:
-    modules: dict[Path, ast.Module | None] = {}
+def base_model_ancestry(name: ScopedType, modules: dict[Path, ast.Module | None]) -> tuple[ScopedClass, ...]:
     ancestry: dict[ScopedClass, None] = {}
     pending = [name]
     reaches_base_model = False
@@ -1134,7 +1133,11 @@ def _resolve_module_path(current: Path, reference: _ImportedReference) -> Path |
 
 
 def _sibling_project_module_files(project: Path, module_parts: tuple[str, ...], checkout: Path) -> frozenset[Path]:
-    if project == checkout or not (project / "pyproject.toml").is_file():
+    if (
+        project == checkout
+        or not (project / "pyproject.toml").is_file()
+        or (project / module_parts[0] / "__init__.py").exists()
+    ):
         return frozenset()
     return frozenset(
         found

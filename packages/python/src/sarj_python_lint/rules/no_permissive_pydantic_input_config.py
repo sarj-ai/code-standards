@@ -12,7 +12,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import terminal_name
-from sarj_python_lint.rules._fastapi import ScopedType, base_model_ancestry
+from sarj_python_lint.rules._fastapi import ScopedType, base_model_ancestry, module_alias
 from sarj_python_lint.rules._model_scope import (
     SPREAD,
     config_entries,
@@ -30,6 +30,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import DiagnosticSeverity
@@ -163,7 +164,7 @@ class NoPermissivePydanticInputConfig(Rule):
         module_configs = module_config_constants(context.tree)
         inputs = _input_models(context, models)
         findings = [
-            *_config_findings(context.tree, models, module_configs),
+            *(_config_findings(context.tree, models, module_configs) if "pydantic" in context.source else ()),
             *(
                 (
                     model.node,
@@ -270,10 +271,7 @@ def _defaulted(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> bool:
         if current.name in seen:
             continue
         seen.add(current.name)
-        if any(
-            field.value is not None and (field_default(field.value) is not None or has_default_factory(field.value))
-            for field in field_statements(current)
-        ):
+        if any(map(_has_default, field_statements(current))):
             return True
         pending.extend(reversed(tuple(parent_model_nodes(current, models))))
     return False
@@ -288,12 +286,13 @@ def _imported_model_findings(
     context: PythonFileContext, tree: ast.Module, judged: frozenset[str]
 ) -> Iterator[tuple[ast.arg, str]]:
     seen = set(judged)
+    modules: dict[Path, ast.Module | None] = {}
     for parameter, node in _route_bodies(context):
         name = ast.unparse(node)
         if name in seen:
             continue
         seen.add(name)
-        if _leaves_extra_unset(base_model_ancestry(ScopedType(context.path, tree, node))):
+        if _leaves_extra_unset(base_model_ancestry(ScopedType(context.path, tree, node), modules)):
             yield (
                 parameter,
                 (
@@ -306,9 +305,25 @@ def _imported_model_findings(
 
 def _leaves_extra_unset(ancestry: tuple[ScopedClass, ...]) -> bool:
     entries: set[str] = set()
+    fields: dict[str, ast.AnnAssign] = {}
     for declared in ancestry:
+        if _inherits_configuration(declared.node):
+            return False
         entries.update(config_entries(declared.node, {}, module_configs=module_config_constants(declared.tree)))
-    return entries.isdisjoint({"extra", SPREAD}) and any(_defaulted(declared.node, {}) for declared in ancestry)
+        for field in field_statements(declared.node):
+            fields.setdefault(ast.unparse(field.target), field)
+    return entries.isdisjoint({"extra", SPREAD}) and any(map(_has_default, fields.values()))
+
+
+def _inherits_configuration(model: ast.ClassDef) -> bool:
+    return any(keyword.arg is None for keyword in model.keywords) or any(
+        isinstance(statement, ast.ClassDef) and statement.name == "Config" and statement.bases
+        for statement in model.body
+    )
+
+
+def _has_default(field: ast.AnnAssign) -> bool:
+    return field.value is not None and (field_default(field.value) is not None or has_default_factory(field.value))
 
 
 def _route_bodies(context: PythonFileContext) -> Iterator[tuple[ast.arg, ast.Name | ast.Attribute]]:
@@ -368,6 +383,8 @@ def _unwrap_body_subscript(
 
 
 def _is_non_body_marker(node: ast.expr, context: PythonFileContext) -> bool:
+    if isinstance(node, ast.Name):
+        node = module_alias(context.fastapi.tree, node.id) or node
     if not isinstance(node, ast.Call):
         return False
     return (

@@ -206,6 +206,12 @@ def test_stays_silent_when_two_neighbouring_projects_hold_the_module(tmp_path: P
 @pytest.mark.parametrize(
     "source",
     [
+        "from vendor import CONFIG\nfrom pydantic import BaseModel\nclass Order(BaseModel, **CONFIG):\n    note: str = ''\n",
+        "from vendor import Strict\n" + _MODEL.format(config="    class Config(Strict):\n        pass\n"),
+        (
+            "from pydantic import BaseModel\nclass Base(BaseModel):\n    note: str = ''\n"
+            "class Order(Base):\n    note: str\n"
+        ),
         _MODEL.format(config=_FORBID),
         _MODEL.format(config="    model_config = ConfigDict(extra='ignore')\n"),
         "from vendor import CONFIG\n" + _MODEL.format(config="    model_config = CONFIG\n"),
@@ -215,6 +221,9 @@ def test_stays_silent_when_two_neighbouring_projects_hold_the_module(tmp_path: P
         "from pydantic import RootModel\nclass Order(RootModel[list[str]]):\n    root: list[str] = []\n",
     ],
     ids=[
+        "unpacked-class-keywords",
+        "inner-config-with-a-base",
+        "default-dropped-by-the-child",
         "forbid",
         "explicit-ignore",
         "imported-config",
@@ -231,6 +240,40 @@ def test_accepts_imported_body_types_it_cannot_fault(tmp_path: Path, source: str
 def test_ignores_an_imported_model_filled_by_a_dependency(tmp_path: Path) -> None:
     models = {"api/shop/models.py": _MODEL.format(config="")}
     assert _route_findings(tmp_path, models, annotation="Order = Depends(load)") == []
+
+
+def test_ignores_a_model_filled_by_a_named_dependency(tmp_path: Path) -> None:
+    source = (
+        "from typing import Annotated\n"
+        "from fastapi import APIRouter, Depends\n"
+        "from shop.models import Order\n"
+        "router = APIRouter()\n"
+        "loaded = Depends(load)\n"
+        "@router.post('/orders')\n"
+        "async def create(first: Annotated[Order, loaded], second: Order = loaded) -> None: ...\n"
+    )
+    _write(tmp_path, {"api/shop/orders.py": source, "api/shop/models.py": _MODEL.format(config="")})
+    assert NoPermissivePydanticInputConfig().check(tmp_path / "api/shop/orders.py", source) == []
+
+
+def test_ignores_a_neighbouring_project_when_the_package_is_not_shared(tmp_path: Path) -> None:
+    files = {
+        "api/pyproject.toml": "",
+        "api/shop/__init__.py": "",
+        "common/pyproject.toml": "",
+        "common/shop/common/models.py": _MODEL.format(config=""),
+    }
+    assert _route_findings(tmp_path, files, module="shop.common.models") == []
+
+
+def test_leaves_settings_to_files_that_name_pydantic(tmp_path: Path) -> None:
+    source = (
+        "from fastapi import APIRouter\n"
+        "from app.config import Base, SettingsConfigDict\n"
+        "class Settings(Base):\n"
+        "    model_config = SettingsConfigDict(extra='allow')\n"
+    )
+    assert NoPermissivePydanticInputConfig().check(tmp_path / "app/settings.py", source) == []
 
 
 def test_warns_for_a_local_body_model_on_an_imported_base(tmp_path: Path) -> None:
