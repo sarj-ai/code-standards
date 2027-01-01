@@ -1,6 +1,7 @@
 import ast
 from collections import defaultdict
 from typing import TYPE_CHECKING, Final, final
+from weakref import WeakKeyDictionary
 
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
 from sarj_python_lint.rules._api_contract import call_argument
@@ -29,6 +30,18 @@ _OUTSIDE_THE_SCHEMA: Final = frozenset({"ClassVar", "Literal"})
 
 
 @final
+class _ProjectReaders:
+    def __init__(self, project: ProjectIndexSet) -> None:
+        self.by_path: dict[Path, Mapping[str, AbstractSet[str]]] = {}
+        self.fastapi_modules = frozenset(
+            unit.module for unit in project.source_units if project.unit_may_contain_all(unit, ("fastapi",))
+        )
+
+
+_PROJECTS: WeakKeyDictionary[ProjectIndexSet, _ProjectReaders] = WeakKeyDictionary()
+
+
+@final
 class PublishedTypes:
     def __init__(self, context: PythonFileContext) -> None:
         project = context.session.project
@@ -39,7 +52,6 @@ class PublishedTypes:
         self._context = context
         self._project = project
         self._unit = unit
-        self._readers: dict[Path, Mapping[str, AbstractSet[str]]] = {}
 
     def includes(self, owner: ast.AST) -> bool:
         if (
@@ -76,8 +88,10 @@ class PublishedTypes:
         )
 
     def _readers_in(self, unit: SourceUnit) -> Mapping[str, AbstractSet[str]]:
-        if (readers := self._readers.get(unit.path)) is None:
-            readers = self._readers[unit.path] = _readers(unit, self._project)
+        if (known := _PROJECTS.get(self._project)) is None:
+            known = _PROJECTS[self._project] = _ProjectReaders(self._project)
+        if (readers := known.by_path.get(unit.path)) is None:
+            readers = known.by_path[unit.path] = _readers(unit, self._project, known.fastapi_modules)
         return readers
 
 
@@ -102,7 +116,9 @@ class _Module:
         return node is not None and (marker := self.fastapi.marker(node)) is not None and marker.name in _INJECTIONS
 
 
-def _readers(unit: SourceUnit, project: ProjectIndexSet) -> Mapping[str, AbstractSet[str]]:
+def _readers(
+    unit: SourceUnit, project: ProjectIndexSet, fastapi_modules: AbstractSet[str | None]
+) -> Mapping[str, AbstractSet[str]]:
     readers: defaultdict[str, set[str]] = defaultdict(set)
     if (tree := unit.tree) is None:
         return readers
@@ -124,7 +140,7 @@ def _readers(unit: SourceUnit, project: ProjectIndexSet) -> Mapping[str, Abstrac
         reader = _PUBLISHED if project.class_inherits_from(unit, name, _MODELS) else f"{unit.module}.{name}"
         for used in _type_names(annotations, module):
             readers[used].add(reader)
-    for used in _type_names(_published_types(module), module):
+    for used in _type_names(_published_types(module, fastapi_modules), module):
         readers[used].add(_PUBLISHED)
     return readers
 
@@ -141,12 +157,15 @@ def _field_types(owner: ast.ClassDef) -> Iterator[ast.expr]:
                 pass
 
 
-def _published_types(module: _Module) -> Iterator[ast.expr]:
+def _published_types(module: _Module, fastapi_modules: AbstractSet[str | None]) -> Iterator[ast.expr]:
     nodes = tuple(walk_ast(module.tree))
     calls = [node for node in nodes if isinstance(node, ast.Call)]
     if any(isinstance(node, ast.Attribute) and node.attr == "json_schema" for node in nodes):
         yield from _adapted_types(calls, module)
-    if any(symbol.module.partition(".")[0] == "fastapi" for symbol in module.unit.imports.values()):
+    if any(
+        symbol.module.partition(".")[0] == "fastapi" or symbol.module in fastapi_modules
+        for symbol in module.unit.imports.values()
+    ):
         yield from _response_types(calls)
         for node in nodes:
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):

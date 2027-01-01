@@ -166,8 +166,9 @@ class NoUnnecessaryDocstring(ProjectRule):
             (
                 "The docstring of a module-level TypedDict or dataclass is kept when the project's type annotations lead from it to a "
                 "FastAPI route, a field of a Pydantic model or a TypeAdapter in a module that calls `json_schema`, because the JSON "
-                "schema repeats it. A TypeAdapter that only validates reads no docstring; every Pydantic model counts as published. Parameters of "
-                "dependency functions, star imports and fields inherited from another TypedDict or dataclass are not followed."
+                "schema repeats it. A TypeAdapter that only validates reads no docstring; every Pydantic model counts as published. Not followed: "
+                "parameters of dependency functions, star imports, fields inherited from another TypedDict or dataclass, computed fields, "
+                '`add_api_route`, `create_model` and `TypedDict("Name", {...})`.'
             ),
             (
                 "LiveKit builds a tool's text for the model from the docstring, also for `function_tool(self.method)`. "

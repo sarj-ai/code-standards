@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 import textwrap
 from typing import TYPE_CHECKING
@@ -7,6 +8,7 @@ import pytest
 from sarj_python_lint.__main__ import deduplicate_diagnostics
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Rule, Severity
+from sarj_python_lint.rules._fastapi import FastapiIndex
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.no_unnecessary_docstring import NoUnnecessaryDocstring
 from sarj_python_lint.rules.redundant_class_docstring import RedundantClassDocstring
@@ -2160,12 +2162,40 @@ def _route_module(imports: str, annotation: str) -> str:
         pytest.param({"api.py": _route_module("from app.rows import Row", "int")}, 1, id="imported-only"),
         pytest.param({"api.py": _route_module("from app.other import Row", "Row")}, 1, id="namesake"),
         pytest.param({"test_api.py": _route_module("from app.rows import Row", "Row")}, 1, id="test-only"),
-        pytest.param({"conftest.py": _route_module("from app.rows import Row", "Row")}, 1, id="test-support-only"),
+        pytest.param({"fakes.py": _route_module("from app.rows import Row", "Row")}, 1, id="test-support-only"),
     ],
 )
 def test_route_in_another_file_publishes_the_type(tmp_path: Path, files: dict[str, str], count: int) -> None:
     rows = f'from typing import Annotated, TypedDict\n{_ROW}Checked = Annotated[Row, "checked"]\n'
     assert len(_check_project(tmp_path, {"rows.py": rows, **files}, "rows.py")) == count
+
+
+def test_route_on_a_router_from_another_module_publishes_the_type(tmp_path: Path) -> None:
+    files = {
+        "deps.py": "from fastapi import APIRouter\nrouter = APIRouter()\n",
+        "api.py": f'from typing import TypedDict\nfrom .deps import router\n{_ROW}@router.post("/")\ndef save(body: Row): ...\n',
+    }
+    assert _check_project(tmp_path, files, "api.py") == []
+
+
+def test_each_file_is_read_once_for_a_repeated_class_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    read: list[ast.Module] = []
+
+    def index(tree: ast.Module) -> FastapiIndex:
+        read.append(tree)
+        return FastapiIndex(tree)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Counting how often a file is read needs interception.
+        "sarj_python_lint.rules._published_types.FastapiIndex", index
+    )
+    source = f"from typing import TypedDict\n{_ROW}"
+    sources = {tmp_path / f"rows{number}.py": source for number in range(4)}
+    for path in sources:
+        path.write_text(source, encoding="utf-8")
+    rule = NoUnnecessaryDocstring()
+    rule.prepare(ProjectIndexSet.build(list(sources), sources))
+    assert [len(rule.check(path, source)) for path in sources] == [1, 1, 1, 1]
+    assert len(read) == len(sources)
 
 
 def test_type_re_exported_by_another_module_is_followed(tmp_path: Path) -> None:

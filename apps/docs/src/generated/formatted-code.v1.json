@@ -39247,7 +39247,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unnecessary-docstring": {
-      "sourceSha256": "92ceeed4c6213ed6a55bc4c3871f78a84f92fde52a1067df3b11604a06f10cf9",
+      "sourceSha256": "3163659bfb0730ceb34d17b8a49e958c1eb5d56fbaa8dc311a98c1dd294b7c09",
       "examples": [
         {
           "expectedCount": 0,
