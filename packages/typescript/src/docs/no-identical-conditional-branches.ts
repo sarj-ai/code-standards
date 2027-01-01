@@ -15,7 +15,7 @@ export const NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION = {
     "Equal results that use a tested value, or one declared together with it or from it, as an argument of a call or as the object of its method are accepted, as in `isText(value) ? show(value) : show(value)`. TypeScript can need them to choose an overload.",
     "TypeScript can also need equal results that calculate with a narrowed value or build an object, array or element from it, as in `typeof value === \"string\" ? [value] : [value]`. Those are reported; keep them with a disable comment that says so.",
     "In `x === \"a\" ? \"a\" : x` only a variable or property is read as `x`, and only a literal or `undefined` as `\"a\"`. `x === 0 ? 0 : x` is accepted, because it turns `-0` into `0`. A property is taken to give the same value twice. The conditional can have the wider type `string`; annotate the variable if later code needs that.",
-    "Returns are not compared. `if (claim === \"water\") return photos; return photos;` is mostly the last case of a list that names every known value.",
+    "Returns are not compared. `if (claim === \"water\") return photos; return photos;` mostly names the last case before a default on purpose, so a wrong value copied there is not found.",
     "There is no fix: only the author knows whether a branch is wrong or the condition is not needed.",
   ],
   examples: [
