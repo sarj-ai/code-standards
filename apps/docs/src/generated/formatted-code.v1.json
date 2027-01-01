@@ -35663,7 +35663,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nullable-tenant-scope": {
-      "sourceSha256": "a6f470c9149a80e2d2a2713668c8d0e403c007d13876c8d1eb77d3cdb09778d5",
+      "sourceSha256": "20cf5253a8f9f3fb428ec4a11137eb03ef686b0b46312c89d925ecbeb74b4b3c",
       "examples": [
         {
           "expectedCount": 0,
@@ -35694,6 +35694,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Store method accepts nullable OrganizationId that fails open across tenants"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/document_filters.py",
+              "source": "def document_filters() -> list[str]:\n    return [\"deleted_at IS NULL\", \"organization_id = ANY(%(organization_ids)s)\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_filters.py",
+          "id": "tenant-filter-always-present",
+          "outcome": "accept",
+          "scenarioId": "empty-list",
+          "title": "An empty list of organizations finds nothing"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/document_filters.py",
+              "source": "def document_filters(organization_ids: list[str]) -> list[str]:\n    conditions = [\"deleted_at IS NULL\"]\n    if organization_ids:\n        conditions.append(\"organization_id = ANY(%(organization_ids)s)\")\n    return conditions\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_filters.py",
+          "id": "tenant-filter-dropped-for-empty-list",
+          "outcome": "reject",
+          "scenarioId": "empty-list",
+          "title": "An empty list of organizations reads the documents of all of them"
         }
       ],
       "optionsSchemaSource": null

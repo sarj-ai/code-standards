@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import PurePosixPath
+import re
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
@@ -16,6 +17,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._model_scope import parse_annotation
+from sarj_python_lint.rules._nonempty_guards import enclosing_function
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules.prefer_typed_range_object import HTTP_ROUTE_METHODS, is_model_or_dataclass
 
@@ -58,6 +60,13 @@ _EXEMPT_FUNCTION_SUFFIXES: Final = ("_from_row", "_from_columns", "_to_row", "_t
 _VALIDATOR_DECORATORS: Final = frozenset({"model_validator", "field_validator", "root_validator"})
 _FASTAPI_MARKERS: Final = frozenset({"Query", "Header", "Cookie", "Path", "Depends", "Security"})
 
+_TENANT_COLLECTION: Final = re.compile(r"(?:^|_)(?:organization|tenant|org)_ids$")
+_TENANT_CONDITION: Final = re.compile(
+    r"(?P<excluded>\bNOT\s*\(?\s*)?(?:\b\w+\.)?\b(?:organization|tenant|org)_id\b[\"`]?(?:::\w+)?\s*(?:=|IN\b)",
+    re.IGNORECASE,
+)
+_WHOLE_STATEMENT: Final = re.compile(r"\s*(?:SELECT|INSERT|UPDATE|DELETE|MERGE|WITH)\b", re.IGNORECASE)
+
 _BAD_EXAMPLE: Final = """\
 from typing import NewType
 
@@ -98,6 +107,19 @@ class DocumentStore:
                 return 0
 """
 
+_DROPPED_FILTER_EXAMPLE: Final = """\
+def document_filters(organization_ids: list[str]) -> list[str]:
+    conditions = ["deleted_at IS NULL"]
+    if organization_ids:
+        conditions.append("organization_id = ANY(%(organization_ids)s)")
+    return conditions
+"""
+
+_KEPT_FILTER_EXAMPLE: Final = """\
+def document_filters() -> list[str]:
+    return ["deleted_at IS NULL", "organization_id = ANY(%(organization_ids)s)"]
+"""
+
 
 class _NullableScope(NamedTuple):
     type_name: str
@@ -119,7 +141,9 @@ class NoNullableTenantScope(Rule):
         remediation=(
             "Replace the nullable ID parameter or filter field with an explicit scope union such as "
             "`SingleOrganizationScope(organization_id) | AllOrganizationsScope`, and dispatch exhaustively "
-            "with `match`."
+            "with `match`. Where a query adds its tenant condition only for a non-empty list, add it for every list, so "
+            "that an empty one finds nothing. If callers send an empty list to ask for everything, translate that "
+            "once, where the request is read."
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
@@ -140,6 +164,13 @@ class NoNullableTenantScope(Rule):
                 "Pydantic validators, FastAPI HTTP boundary parameter adapters, and HTTP `*Request` DTOs defined in "
                 "router modules."
             ),
+            (
+                "Also warns when a branch or conditional expression adds an `organization_id`, `tenant_id` or `org_id` "
+                "condition only if a collection named like `organization_ids` is not empty. Silent when there is an "
+                "`else` branch, when the branch runs a whole statement, or when the function also tests whether the "
+                "same collection is empty, such as `if not ids: return`. Only conditions in string literals inside the "
+                "branch are seen, not constants, helpers or query builders."
+            ),
             "Tests, test-support modules, and generated files are excluded.",
         ),
         examples={
@@ -158,6 +189,24 @@ class NoNullableTenantScope(Rule):
                 focus_path="app/document_store.py",
                 expected_count=0,
                 public=True,
+            ),
+            "tenant-filter-dropped-for-empty-list": RuleExample(
+                title="An empty list of organizations reads the documents of all of them",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/document_filters.py": _DROPPED_FILTER_EXAMPLE},
+                focus_path="app/document_filters.py",
+                expected_count=1,
+                public=True,
+                scenario="empty-list",
+            ),
+            "tenant-filter-always-present": RuleExample(
+                title="An empty list of organizations finds nothing",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/document_filters.py": _KEPT_FILTER_EXAMPLE},
+                focus_path="app/document_filters.py",
+                expected_count=0,
+                public=True,
+                scenario="empty-list",
             ),
         },
     )
@@ -181,6 +230,7 @@ class NoNullableTenantScope(Rule):
                 diagnostics.extend(_check_filter_class(cls, context, self.code))
         for fn in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             diagnostics.extend(_check_scope_function(fn, context, is_owner_file=is_owner_file, code=self.code))
+        diagnostics.extend(_check_dropped_filters(context, self.code))
         return sorted(diagnostics, key=lambda item: (item.line, item.col))
 
 
@@ -233,6 +283,98 @@ def _check_scope_function(
         )
         diagnostics.append(Diagnostic(context.path, arg.lineno, arg.col_offset + 1, code, message, scope.severity))
     return diagnostics
+
+
+def _check_dropped_filters(context: PythonFileContext, code: str) -> list[Diagnostic]:
+    diagnostics: list[Diagnostic] = []
+    for branch in context.nodes(ast.If, ast.IfExp):
+        if (
+            (tenants := _required_tenants(branch.test)) is None
+            or not _adds_tenant_condition(branch)
+            or _is_tested_elsewhere(tenants, branch, context)
+            or context.suppressions.is_suppressed(branch.test.lineno, code)
+        ):
+            continue
+        name = ast.unparse(tenants)
+        message = (
+            f"An empty `{name}` drops the tenant condition, so the query reads every tenant; add the condition for "
+            "every list, and let only an explicit all-tenants scope leave it out."
+        )
+        diagnostics.append(
+            Diagnostic(context.path, branch.test.lineno, branch.test.col_offset + 1, code, message, Severity.WARNING)
+        )
+    return diagnostics
+
+
+def _required_tenants(test: ast.expr) -> ast.expr | None:
+    match test:
+        case ast.BoolOp(op=ast.And(), values=values):
+            return next((found for value in values if (found := _required_tenants(value)) is not None), None)
+        case ast.NamedExpr(value=value):
+            return _required_tenants(value)
+        case ast.Call(func=ast.Name(id="len" | "bool"), args=[argument]):
+            return _required_tenants(argument)
+        case (
+            ast.Compare(
+                left=ast.Call(func=ast.Name(id="len")) as size,
+                ops=[ast.Gt() | ast.NotEq()],
+                comparators=[ast.Constant(value=0)],
+            )
+            | ast.Compare(
+                left=ast.Call(func=ast.Name(id="len")) as size, ops=[ast.GtE()], comparators=[ast.Constant(value=1)]
+            )
+        ):
+            return _required_tenants(size)
+        case ast.Name(id=name) | ast.Attribute(attr=name) if _TENANT_COLLECTION.search(name):
+            return test
+        case _:
+            return None
+
+
+def _adds_tenant_condition(branch: ast.If | ast.IfExp) -> bool:
+    match branch:
+        case ast.If(body=body, orelse=[]):
+            return any(_has_tenant_condition(statement) for statement in body)
+        case ast.IfExp(
+            body=body, orelse=ast.Constant(value="" | None) | ast.JoinedStr(values=[]) | ast.TemplateStr(values=[])
+        ):
+            return _has_tenant_condition(body)
+        case _:
+            return False
+
+
+def _has_tenant_condition(node: ast.AST) -> bool:
+    texts = [part.value for part in ast.walk(node) if isinstance(part, ast.Constant) and isinstance(part.value, str)]
+    return not any(_WHOLE_STATEMENT.match(text) for text in texts) and any(
+        match["excluded"] is None for text in texts for match in _TENANT_CONDITION.finditer(text)
+    )
+
+
+def _is_tested_elsewhere(tenants: ast.expr, branch: ast.If | ast.IfExp, context: PythonFileContext) -> bool:
+    if (function := enclosing_function(branch, context)) is None:
+        return False
+    own_parts = set(ast.walk(branch.test))
+    target = ast.dump(tenants)
+    return any(
+        node not in own_parts and (tested := _tested_operand(node)) is not None and ast.dump(tested) == target
+        for node in ast.walk(function)
+    )
+
+
+def _tested_operand(node: ast.AST) -> ast.expr | None:
+    match node:
+        case (
+            ast.UnaryOp(op=ast.Not(), operand=ast.Call(func=ast.Name(id="len" | "bool"), args=[tested]))
+            | ast.UnaryOp(op=ast.Not(), operand=tested)
+            | ast.Assert(test=tested)
+            | ast.Compare(
+                left=ast.Call(func=ast.Name(id="len"), args=[tested]), comparators=[ast.Constant(value=0 | 1)]
+            )
+            | ast.Compare(left=tested, comparators=[ast.List(elts=[]) | ast.Tuple(elts=[])])
+        ):
+            return tested
+        case _:
+            return None
 
 
 def _is_owner_class(name: str) -> bool:
