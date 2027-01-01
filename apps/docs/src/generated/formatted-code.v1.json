@@ -39833,7 +39833,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unnecessary-docstring": {
-      "sourceSha256": "d09c9135a507c17bd0f5b57663b732578a82a729ad6e3a644426e440a5fce8c8",
+      "sourceSha256": "3163659bfb0730ceb34d17b8a49e958c1eb5d56fbaa8dc311a98c1dd294b7c09",
       "examples": [
         {
           "expectedCount": 0,
@@ -39974,6 +39974,36 @@
           "outcome": "accept",
           "scenarioId": "concise-help",
           "title": "Required concise framework help remains observable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/refunds.py",
+              "source": "from typing import TypedDict\n\nfrom fastapi import APIRouter\n\nrouter = APIRouter()\n\n\nclass RefundBody(TypedDict):\n    \"\"\"Amounts are in cents and include tax.\"\"\"\n\n    amount: int\n\n\n@router.post(\"/refunds\")\nasync def refund(body: RefundBody) -> None:\n    await send(body)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refunds.py",
+          "id": "typed-dict-in-route",
+          "outcome": "accept",
+          "scenarioId": "published-type",
+          "title": "A route publishes the docstring of its body type in the API schema"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/refunds.py",
+              "source": "from typing import TypedDict\n\nfrom fastapi import APIRouter\n\nrouter = APIRouter()\n\n\nclass RefundBody(TypedDict):\n    \"\"\"Amounts are in cents and include tax.\"\"\"\n\n    amount: int\n\n\n@router.post(\"/refunds\")\nasync def refund(body: int) -> None:\n    await send(body)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refunds.py",
+          "id": "typed-dict-outside-schema",
+          "outcome": "reject",
+          "scenarioId": "published-type",
+          "title": "No schema contains the type, so nothing reads its docstring"
         },
         {
           "expectedCount": 1,
