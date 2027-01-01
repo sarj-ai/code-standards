@@ -2744,6 +2744,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce an existing bounded source convention: identical validator bodies, a proven single-use alias, an identifier self-alias, or a slash root under a literal router prefix. Manual remediation preserves validation and public route contracts. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/python/no-splitlines-for-json-lines",
+      "family": "python",
+      "ruleId": "no-splitlines-for-json-lines",
+      "state": "pending",
+      "evidence": "Run on the Python files of three consumer repositories: 16 findings in 12 files, all read, all JSON records cut as text by `splitlines()` (15) or httpx's `aiter_lines()` (1). The same method on bytes, a TOML parser, a key file and a requests stream stay silent. This repository: 0 findings.",
+      "outcome": "Introduce at WARNING without autofix, because looping over the open file changes the code around the call and `split` needs care with the empty last item. Lines that a generator function collects and yields, and the output of a subprocess, remain open."
+    },
+    {
       "task": "rule-audit/python/no-sql-absence-sentinel",
       "family": "python",
       "ruleId": "no-sql-absence-sentinel",
@@ -6232,6 +6240,14 @@
       "outcome": "Promoted from WARNING to ERROR after calibrating against sarj-ai/platform apps/web/src (2,900 files): 0 findings (0 FP)."
     },
     {
+      "task": "rule-audit/typescript/no-next-image-priority",
+      "family": "typescript",
+      "ruleId": "no-next-image-priority",
+      "state": "pending",
+      "evidence": "12 findings in 7 Next.js 16 applications within a repository of demo applications, 0 findings in a product application on Next.js 16, and 0 findings across 16 Next.js 15 near misses where `preload` does not exist. All 12 findings were inspected and match an independent text search; autofix renames `priority` to `preload` when no `preload` prop or spread is present.",
+      "outcome": "Introduce at WARNING with a safe autofix."
+    },
+    {
       "task": "rule-audit/typescript/no-non-exhaustive-union-branch",
       "family": "typescript",
       "ruleId": "no-non-exhaustive-union-branch",
@@ -6867,6 +6883,14 @@
       "outcome": "Promoted no-static-inline-style from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-static-motion-click-handler",
+      "family": "typescript",
+      "ruleId": "no-static-motion-click-handler",
+      "state": "pending",
+      "evidence": "Run across all 9,003 TSX files of four consumer repositories in 8.8s: 33 findings across 15 demo applications (18 keyboard-unreachable interactive controls on motion.div/motion.tr/motion.li and 15 empty self-closing overlay scrims missing aria-hidden) and 0 findings across three product repositories, with 0 execution errors. All 33 findings were inspected and confirmed true positives. Modal propagation stoppers (73), backdrop wrappers containing a stopPropagation child (73), self-target backdrop checks (8), aria-hidden backdrops (2), natively interactive tags, spread props, and non-motion imports are accepted.",
+      "outcome": "Introduce at WARNING without an autofix, because resolving each finding requires choosing between `<motion.button type=\"button\">`, a keyboard handler with role/focusability, or `aria-hidden=\"true\"` on a decorative backdrop."
+    },
+    {
       "task": "rule-audit/typescript/no-storage-in-stateless-modules",
       "family": "typescript",
       "ruleId": "no-storage-in-stateless-modules",
@@ -6973,6 +6997,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (1 inspected finding, 1 true positive, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-trivial-reexport-module from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-truncated-json",
+      "family": "typescript",
+      "ruleId": "no-truncated-json",
+      "state": "pending",
+      "evidence": "43 findings in 24,759 private TypeScript files of demo applications, and none in about 18,800 files of product repositories. An independent scan listed 41 of them; the other two are local functions whose cut text is stored. Each finding was read, and every one cuts a serialized record on its way into an SQL write. Cuts for logs, prompts, answers and error messages stay silent.",
+      "outcome": "Introduce at WARNING without an autofix, because only the author knows which fields may be shortened and what the reader expects."
     },
     {
       "task": "rule-audit/typescript/no-type-stated-twice",
@@ -7676,6 +7708,14 @@
       "state": "complete",
       "evidence": "Latest-50 adversarial review inspected every finding in the pinned <private-corpus> snapshot. Requiring an exact repeated same-order domain and preferring an existing module-level named schema reduced 179 findings to 62, removing 117 one-off extraction suggestions while retaining repeated-domain candidates. Focused cases cover imported Zod identity, order differences, customization and existing declarations. Additional strict-policy campaign (2026-10-13): pass 19 of 30 is hold-warning. Equal Zod enum values do not prove the same domain, ownership or lifetime; separate schema contracts may intentionally evolve. Reproducible final calibration, judge and performance evidence is recorded in packages/python/benchmarks/error-promotion-third-30-passes.json.",
       "outcome": "Retain warning. Report only exact repeated same-order finite domains without customization arguments and prefer an existing module-level named schema when available. Equal values still do not establish one business domain; customized errors and ownership remain manual review."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-some-or-find-over-filter",
+      "family": "typescript",
+      "ruleId": "prefer-some-or-find-over-filter",
+      "state": "pending",
+      "evidence": "50 findings: 43 in a repository of demo applications, 1 in its gateway, 6 in one product repository and none in two others. 31 are variables read only for emptiness, 14 are variables read only for the first match, and 5 are direct tests for none. All 50 were read with their surroundings and none was wrong. 7 are in tests. The strict preset reported none of the 50 before: unicorn/prefer-array-some sees only a direct test with > 0 or !== 0, and typescript/prefer-find only a direct read of the first match.",
+      "outcome": "Introduce at WARNING without an autofix, because the variable needs a new name. A list with any other read, a callback with visible effects and a comparison of an optional list are accepted."
     },
     {
       "task": "rule-audit/typescript/prefer-strict-request-schema",

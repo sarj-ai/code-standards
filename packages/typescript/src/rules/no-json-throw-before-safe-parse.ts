@@ -11,10 +11,9 @@ import { findVariable, getPropertyName, isUnshadowedGlobal, scopedStaticString }
 import { goesOnAfterFailure } from "./_goes-on-after-failure.js";
 import { importBinding } from "./_import-binding.js";
 import { contains } from "./_settling-helper.js";
-import { zodFactory } from "./_zod-schema.js";
+import { safeParseInput } from "./_zod-schema.js";
 
 const NAME = "no-json-throw-before-safe-parse";
-const SAFE_PARSE: ReadonlySet<string | null> = new Set(["safeParse", "safeParseAsync"]);
 const BODY_CLASS = /(?:Request|Response)$/u;
 /** These run their callback after the code around them has finished. */
 const DEFERRING: ReadonlySet<string | null> = new Set([
@@ -43,18 +42,12 @@ function safeParses(decoded: Node, isReady: boolean, source: SourceCode): readon
     node = parent;
     parent = parentOf(node);
   }
-  if (parent?.type === "CallExpression") return isReady && parseInput(parent, source) === node ? [parent] : [];
+  if (parent?.type === "CallExpression") return isReady && safeParseInput(parent, source) === node ? [parent] : [];
   if (parent?.type !== "VariableDeclarator" || parent.id.type !== "Identifier" || !isConstDeclaration(parentOf(parent))) return [];
   const owner = enclosingFunction(parent);
   const reads = valueReads(findVariable(source.getScope(parent.id), parent.id.name));
   const parses = reads.map((read) => enclosingFunction(read) === owner ? safeParses(read, isReady, source) : []);
   return parses.every((calls) => calls.length > 0) ? parses.flat() : [];
-}
-
-function parseInput(call: ESTree.CallExpression, source: SourceCode): Node | null {
-  if (SAFE_PARSE.has(zodFactory(call.callee, source))) return call.arguments[1] ?? null;
-  const callee = unwrapChain(call.callee);
-  return callee.type === "MemberExpression" && SAFE_PARSE.has(getPropertyName(callee)) ? call.arguments[0] ?? null : null;
 }
 
 function valueReads(variable: TsVariable | null): readonly Node[] {

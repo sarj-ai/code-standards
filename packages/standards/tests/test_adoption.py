@@ -1189,15 +1189,67 @@ def test_schema_three_rejects_removed_fields(tmp_path: Path, field: str) -> None
 @pytest.mark.parametrize(
     ("python", "typescript", "expected"),
     [
-        (True, False, ("ruff", "pyright", "markdownlint", "shellcheck", "taplo", "yamllint")),
-        (False, True, ("typescript", "markdownlint", "shellcheck", "taplo", "yamllint")),
-        (True, True, ("ruff", "pyright", "typescript", "markdownlint", "shellcheck", "taplo", "yamllint")),
+        (True, False, ("ruff", "pyright", "shellcheck")),
+        (False, True, ("typescript", "shellcheck")),
+        (True, True, ("ruff", "pyright", "typescript", "shellcheck")),
     ],
 )
 def test_config_set_follows_the_detected_ecosystems(
     *, python: bool, typescript: bool, expected: tuple[str, ...]
 ) -> None:
     assert manifest.default_configs(has_python=python, has_typescript=typescript) == expected
+
+
+def test_doctor_warns_when_external_only_presets_are_not_invoked(tmp_path: Path) -> None:
+    _python_repo(tmp_path)
+    _setup(tmp_path, "--config", "markdownlint", "--config", "taplo", "--config", "yamllint")
+    _write(
+        tmp_path / "lefthook.yml",
+        (
+            "# yamllint .\n"
+            "pre-commit:\n"
+            "  commands:\n"
+            "    hint:\n"
+            "      fail_text: see .markdownlint.yaml and .taplo.toml  # yamllint disable-line\n"
+        ),
+    )
+    _write(tmp_path / "package.json", '{"devDependencies": {"@taplo/cli": "0.7.0"}}\n')
+    outside = tmp_path.parent / f"{tmp_path.name}-outside-tool.sh"
+    outside.write_text("#!/usr/bin/env bash\nmarkdownlint-cli2 .\ntaplo fmt --check\nyamllint .\n", encoding="utf-8")
+    (tmp_path / "scripts").mkdir(exist_ok=True)
+    (tmp_path / "scripts" / "escaped.sh").symlink_to(outside)
+
+    findings = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.config.unrun"]
+
+    assert [finding.where for finding in findings] == [".markdownlint.yaml", ".taplo.toml", ".yamllint.yaml"]
+    assert all(finding.level is doctor.Level.WARN for finding in findings)
+    proc = _cli("--root", str(tmp_path), "doctor")
+    assert proc.returncode == 0, proc.stdout
+
+
+def test_doctor_clears_unrun_preset_warnings_when_automation_invokes_the_tools(tmp_path: Path) -> None:
+    _python_repo(tmp_path)
+    _write(tmp_path / "web" / "package.json", '{"scripts": {"fmt:toml": "taplo fmt --check"}}\n')
+    _setup(tmp_path, "--config", "markdownlint", "--config", "taplo", "--config", "yamllint")
+    _write(
+        tmp_path / ".github" / "workflows" / "lint.yml",
+        "jobs:\n  md:\n    steps:\n      - uses: DavidAnson/markdownlint-cli2-action@v19\n",
+    )
+    _write(tmp_path / "scripts" / "check-configs.sh", "#!/usr/bin/env bash\nyamllint .\n")
+
+    findings = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.config.unrun"]
+
+    assert findings == []
+
+
+def test_doctor_warns_only_for_unrun_subset_of_external_presets(tmp_path: Path) -> None:
+    _python_repo(tmp_path)
+    _setup(tmp_path, "--config", "markdownlint", "--config", "taplo", "--config", "yamllint")
+    _write(tmp_path / "Makefile", "lint:\n\tyamllint .\n")
+
+    findings = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.config.unrun"]
+
+    assert [finding.where for finding in findings] == [".markdownlint.yaml", ".taplo.toml"]
 
 
 def test_doctor_respects_the_manifests_config_set(tmp_path: Path) -> None:
@@ -2592,8 +2644,8 @@ def test_doctor_keeps_shared_configs_at_repo_root_after_subproject_adoption(
     second = _cli("--root", str(tmp_path), "doctor")
 
     assert second.returncode == 0, second.stdout
-    assert (tmp_path / ".markdownlint.yaml").is_file()
-    assert str(project / ".markdownlint.yaml") not in second.stdout
+    assert (tmp_path / ".shellcheckrc").is_file()
+    assert str(project / ".shellcheckrc") not in second.stdout
 
 
 #: A hook that does not say `pass_filenames: false` receives the staged files pre-commit matched for it, so replaying

@@ -7463,8 +7463,31 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-copied-zod-enum-members": {
-      "sourceSha256": "b780fce10ac2a0c911ff8f48290e8f68953ccc848eacb357c7135822999f4191",
+      "sourceSha256": "bc14d54ba49a2e82ff69495ef2e19022f860f5a8374944728dedf3b1cc91e623",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/job.ts",
+              "source": "export interface Job {\n  id: string;\n  status: \"queued\" | \"running\" | \"done\";\n}\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum([\"queued\", \"running\", \"done\"]),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "copied-field",
+          "outcome": "reject",
+          "scenarioId": "field-union",
+          "title": "The schema writes the members of a field again"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -7510,6 +7533,29 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The type and the schema read one list"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/job.ts",
+              "source": "export const JOB_STATUSES = [\"queued\", \"running\", \"done\"] as const;\n\nexport interface Job {\n  id: string;\n  status: (typeof JOB_STATUSES)[number];\n}\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nimport { JOB_STATUSES } from \"./job\";\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum(JOB_STATUSES),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "shared-list-field",
+          "outcome": "accept",
+          "scenarioId": "field-union",
+          "title": "The field and the schema read one list"
         }
       ],
       "optionsSchemaSource": null
@@ -8433,7 +8479,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-duplicate-type-declaration": {
-      "sourceSha256": "9f5561b7666d8988534d92dc5eb4b44a70f38c2ad5892343b4c3632db5a9f057",
+      "sourceSha256": "96d384c53fd238ba322f70db9b8a29a9f219505f4f5c45961a0b9df7cff242e8",
       "examples": [
         {
           "expectedCount": 1,
@@ -11729,7 +11775,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-lost-error-cause": {
-      "sourceSha256": "677defc645a159bb681cc7f20f811165cc380b626c4b966460decf5a02baa7fc",
+      "sourceSha256": "97e7b48c784201f265f6b4bd07b86f537b37d831db7e8abc4fe486037ab6fa36",
       "examples": [
         {
           "expectedCount": 1,
@@ -11747,6 +11793,21 @@
           "title": "Every failure becomes the same error"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/read-rate.ts",
+              "source": "import { z } from \"zod\";\n\nconst RateSchema = z.object({ rate: z.number() });\n\nexport async function readRate(url: string): Promise<number> {\n  const response = await fetch(url, { signal: AbortSignal.timeout(5000) });\n  const parsed = RateSchema.safeParse(await response.json());\n  if (!parsed.success) {\n    throw new Error(\"The rate service sent an unexpected reply\");\n  }\n  return parsed.data.rate;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-rate.ts",
+          "id": "drops-the-issues",
+          "outcome": "reject",
+          "scenarioId": "refused-answer",
+          "title": "Nobody sees which field of the answer was wrong"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -11760,6 +11821,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Keep the cause inside a trusted service"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/read-rate.ts",
+              "source": "import { z } from \"zod\";\n\nconst RateSchema = z.object({ rate: z.number() });\n\nexport async function readRate(url: string): Promise<number> {\n  const response = await fetch(url, { signal: AbortSignal.timeout(5000) });\n  const parsed = RateSchema.safeParse(await response.json());\n  if (!parsed.success) {\n    throw new Error(\"The rate service sent an unexpected reply\", {\n      cause: parsed.error,\n    });\n  }\n  return parsed.data.rate;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-rate.ts",
+          "id": "keeps-the-issues",
+          "outcome": "accept",
+          "scenarioId": "refused-answer",
+          "title": "Keep the reason why the schema refused an answer"
         },
         {
           "expectedCount": 0,
@@ -12257,6 +12333,59 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Declare next/dynamic at module scope and conditionally render"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-next-image-priority": {
+      "sourceSha256": "f6992372ae2ad26bdc24a593a2db51c3482a7038a81dd142852a0b840b5b3060",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/hero.tsx",
+              "source": "import Image from \"next/image\";\n\nexport function HeroLogo() {\n  return <Image alt=\"Brand\" height={40} priority src=\"/logo.png\" width={120} />;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/hero.tsx",
+              "source": "import Image from \"next/image\";\n\nexport function HeroLogo() {\n  return <Image alt=\"Brand\" height={40} preload src=\"/logo.png\" width={120} />;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "focusPath": "app/hero.tsx",
+          "id": "deprecated-priority",
+          "outcome": "reject",
+          "scenarioId": "next-image-preload",
+          "title": "Deprecated priority prop on Next.js 16 Image"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/hero.tsx",
+              "source": "import Image from \"next/image\";\n\nexport function HeroLogo() {\n  return <Image alt=\"Brand\" height={40} preload src=\"/logo.png\" width={120} />;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/hero.tsx",
+          "id": "use-preload",
+          "outcome": "accept",
+          "scenarioId": "next-image-preload",
+          "title": "Explicit preload prop on Next.js 16 Image"
         }
       ],
       "optionsSchemaSource": null
@@ -13361,7 +13490,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "ff49e5d0fdb63ada8535bb3a6ba819ac5577057d1f818c760d06e40984e1291c",
+      "sourceSha256": "be1f27bc0aee1a4c1e78733a71e55eb6126b1ff5bebc2d54a6137fe01e982df5",
       "examples": [
         {
           "expectedCount": 0,
@@ -16820,6 +16949,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-static-motion-click-handler": {
+      "sourceSha256": "535967729a5a9b857b877d8b7fc5a24bce752b0d483d36bfb0f90d080f1dc439",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/item-card.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ItemCard({ onSelect }: { readonly onSelect: () => void }) {\n  return (\n    <motion.div onClick={onSelect} whileHover={{ scale: 1.02 }}>\n      Open item\n    </motion.div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/item-card.tsx",
+          "id": "clickable-motion-div",
+          "outcome": "reject",
+          "scenarioId": "clickable-motion-card",
+          "title": "Report motion.div with onClick and no keyboard handler"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/sheet-backdrop.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function SheetBackdrop({ onClose }: { readonly onClose: () => void }) {\n  return <motion.div className=\"fixed inset-0\" onClick={onClose} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sheet-backdrop.tsx",
+          "id": "empty-motion-backdrop",
+          "outcome": "reject",
+          "scenarioId": "motion-backdrop-scrim",
+          "title": "Report an empty clickable motion.div backdrop missing aria-hidden"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/sheet-backdrop.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function SheetBackdrop({ onClose }: { readonly onClose: () => void }) {\n  return <motion.div aria-hidden=\"true\" className=\"fixed inset-0\" onClick={onClose} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sheet-backdrop.tsx",
+          "id": "hidden-motion-backdrop",
+          "outcome": "accept",
+          "scenarioId": "motion-backdrop-scrim",
+          "title": "Accept an empty backdrop marked aria-hidden"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/item-card.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ItemCard({ onSelect }: { readonly onSelect: () => void }) {\n  return (\n    <motion.button onClick={onSelect} type=\"button\" whileHover={{ scale: 1.02 }}>\n      Open item\n    </motion.button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/item-card.tsx",
+          "id": "motion-button-control",
+          "outcome": "accept",
+          "scenarioId": "clickable-motion-card",
+          "title": "Use motion.button for clickable animated controls"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-storage-in-stateless-modules": {
       "sourceSha256": "784f67f380bbc1a9ea62b1f054cc6ba1315e630e09fc2474caa030038f1a17fb",
       "examples": [
@@ -17544,6 +17739,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not re-export solely from one sibling file"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-truncated-json": {
+      "sourceSha256": "e3a737d96070710ebd18dc3a52abb4b82549fbd733ebf94e0ddf2ca89479d1f4",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tool-log.ts",
+              "source": "const MAX = 4000;\n\nexport async function logTool(db: D1Database, room: string, result: unknown) {\n  await db\n    .prepare(\"INSERT INTO tool_log (room, result) VALUES (?, ?)\")\n    .bind(room, JSON.stringify(result).slice(0, MAX))\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tool-log.ts",
+          "id": "cut-json",
+          "outcome": "reject",
+          "scenarioId": "stored-result",
+          "title": "A long result is stored as broken JSON"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tool-log.ts",
+              "source": "const MAX = 4000;\n\nexport async function logTool(db: D1Database, room: string, result: unknown) {\n  const json = JSON.stringify(result);\n  const stored =\n    json.length > MAX\n      ? JSON.stringify({ truncated: true, preview: json.slice(0, MAX) })\n      : json;\n  await db\n    .prepare(\"INSERT INTO tool_log (room, result) VALUES (?, ?)\")\n    .bind(room, stored)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tool-log.ts",
+          "id": "marked-preview",
+          "outcome": "accept",
+          "scenarioId": "stored-result",
+          "title": "A long result is stored as a marked preview"
         }
       ],
       "optionsSchemaSource": null
@@ -22689,6 +22920,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-some-or-find-over-filter": {
+      "sourceSha256": "1e783f22250397137ac914c65362c0fbd685904a15f2ecc59ff2c9491c3ac455",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "interface Order {\n  readonly id: string;\n  readonly late: boolean;\n}\n\nexport function firstLate(orders: readonly Order[]): string {\n  const first = orders.find((order) => order.late);\n  return first === undefined ? \"none\" : first.id;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "find-returns-first-match",
+          "outcome": "accept",
+          "scenarioId": "first",
+          "title": "Take the first match"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "interface Order {\n  readonly id: string;\n  readonly late: boolean;\n}\n\nexport function firstLate(orders: readonly Order[]): string {\n  const late = orders.filter((order) => order.late);\n  const first = late[0];\n  return first === undefined ? \"none\" : first.id;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "list-read-at-first-place",
+          "outcome": "reject",
+          "scenarioId": "first",
+          "title": "Take the first match"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "interface Order {\n  readonly late: boolean;\n}\n\nexport function status(orders: readonly Order[]): string {\n  const late = orders.filter((order) => order.late);\n  return late.length > 0 ? \"Some orders are late\" : \"On time\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "list-tested-for-emptiness",
+          "outcome": "reject",
+          "scenarioId": "emptiness",
+          "title": "Ask whether one matches"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "interface Order {\n  readonly late: boolean;\n}\n\nexport function status(orders: readonly Order[]): string {\n  const hasLate = orders.some((order) => order.late);\n  return hasLate ? \"Some orders are late\" : \"On time\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "some-answers-emptiness",
+          "outcome": "accept",
+          "scenarioId": "emptiness",
+          "title": "Ask whether one matches"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-strict-request-schema": {
       "sourceSha256": "835233ec9d495a9ded9a8148b0f928ef36c9e7199fab52a4e67f8900cc1e6a0d",
       "examples": [
@@ -25645,7 +25942,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:route-declares-access": {
-      "sourceSha256": "ec230906258c9345737ab7d6c0d1d02246028d1d67386f187afefa6cb0609df3",
+      "sourceSha256": "0d780b183cf3af2265d6ea6ffba9b388b1097833d72346e9cc765aeda0c1ca05",
       "examples": [
         {
           "expectedCount": 1,
@@ -25661,6 +25958,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Make an endpoint's access decision explicit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/openapi-routes.ts",
+              "source": "import { createRoute, OpenAPIHono } from \"@hono/zod-openapi\";\nimport { requireAdmin } from \"./access.js\";\nconst api = new OpenAPIHono();\nconst route = createRoute({\n  method: \"post\",\n  path: \"/items\",\n  middleware: [requireAdmin] as const,\n});\napi.openapi(route, createItem);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/openapi-routes.ts",
+          "id": "openapi-explicit-policy",
+          "outcome": "accept",
+          "scenarioId": "openapi",
+          "title": "Protect an OpenAPIHono route with middleware"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/openapi-routes.ts",
+              "source": "import { createRoute, OpenAPIHono } from \"@hono/zod-openapi\";\nconst api = new OpenAPIHono();\nconst route = createRoute({ method: \"post\", path: \"/items\" });\napi.openapi(route, createItem);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/openapi-routes.ts",
+          "id": "openapi-implicit-policy",
+          "outcome": "reject",
+          "scenarioId": "openapi",
+          "title": "Make an OpenAPIHono route's access decision explicit"
         },
         {
           "expectedCount": 0,
@@ -38469,7 +38796,7 @@
       "optionsSchemaSource": null
     },
     "python:no-repeated-route-dependency-annotation": {
-      "sourceSha256": "69547cc12599c0cca90de7f90fcf137254356e449274552f783d6fa80de91dec",
+      "sourceSha256": "c9c692c7bc593219ab784160e392f87f1fb77f1ba8375a3b7dccca2806c09522",
       "examples": [
         {
           "expectedCount": 2,
@@ -38495,6 +38822,29 @@
           "title": "Three routes repeat the same dependency"
         },
         {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/params.py",
+              "source": "class ItemKey: ...\n\n\ndef item_key() -> ItemKey: ...\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from fastapi import APIRouter, Security\n\nfrom app.params import item_key\n\nrouter = APIRouter()\n\n\n@router.get(\"/first\", dependencies=[Security(item_key)])\ndef first(): ...\n\n\n@router.get(\"/second\", dependencies=[Security(item_key)])\ndef second(): ...\n\n\n@router.get(\"/third\", dependencies=[Security(item_key)])\ndef third(): ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "repeated-route-dependency",
+          "outcome": "reject",
+          "scenarioId": "route-dependencies",
+          "title": "Three routes repeat the same decorator dependency"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -38516,6 +38866,29 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Routes use one named dependency annotation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/params.py",
+              "source": "class ItemKey: ...\n\n\ndef item_key() -> ItemKey: ...\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from fastapi import APIRouter, Security\n\nfrom app.params import item_key\n\nITEM_ACCESS = Security(item_key)\nrouter = APIRouter()\n\n\n@router.get(\"/first\", dependencies=[ITEM_ACCESS])\ndef first(): ...\n\n\n@router.get(\"/second\", dependencies=[ITEM_ACCESS])\ndef second(): ...\n\n\n@router.get(\"/third\", dependencies=[ITEM_ACCESS])\ndef third(): ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "shared-route-dependency",
+          "outcome": "accept",
+          "scenarioId": "route-dependencies",
+          "title": "Routes use one shared decorator dependency"
         }
       ],
       "optionsSchemaSource": null
@@ -39525,6 +39898,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The collection root is registered as a slash"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-splitlines-for-json-lines": {
+      "sourceSha256": "c4553a4a91d45f28efa1d2974ddc0d9015cc2112cb6a5f6abebf2f81483b5f55",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/corpus.py",
+              "source": "import json\nfrom pathlib import Path\n\n\ndef read_rows(path: Path) -> list[object]:\n    with path.open(encoding=\"utf-8\") as lines:\n        return [json.loads(line) for line in lines]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/corpus.py",
+          "id": "open-file",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An open file ends a line only at a line break"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/corpus.py",
+              "source": "import json\nfrom pathlib import Path\n\n\ndef read_rows(path: Path) -> list[object]:\n    return [json.loads(line) for line in path.read_text(encoding=\"utf-8\").splitlines()]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/corpus.py",
+          "id": "splitlines",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A U+2028 inside a text cuts its record in two"
         }
       ],
       "optionsSchemaSource": null
@@ -54178,7 +54587,7 @@
       "optionsSchemaSource": null
     },
     "sql:mixed-migration-phases": {
-      "sourceSha256": "27c8f448b1e0f5f69e1a6fd2ba20a66c2d7af3761124423a0cff4f78a43ce4b1",
+      "sourceSha256": "4e6b0e1181ea0cf833c2a326c878c17499a72d576a66e98df88c60c168cf4f3a",
       "examples": [
         {
           "expectedCount": 1,

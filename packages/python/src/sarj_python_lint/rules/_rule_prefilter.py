@@ -332,7 +332,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-redundant-sql-alias": RulePrefilter(None, ((False, ("import",)),)),
         "no-repeated-isinstance-unwrap": RulePrefilter(None, ((False, ("Unset",)), (False, ("isinstance",)))),
         "no-repeated-route-dependency-annotation": RulePrefilter(
-            "prod", ((False, ("fastapi",)), (False, ("Annotated",)), (False, ("Depends", "Security")))
+            "prod", ((False, ("fastapi",)), (False, ("Annotated", "dependencies")), (False, ("Depends", "Security")))
         ),
         "no-repeated-test-body": RulePrefilter("test"),
         "no-repeated-unseeded-stdlib-random-in-test": RulePrefilter("test"),
@@ -353,6 +353,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
             None, ((False, ("FastAPI", "APIRouter")), (False, ("@",)), (False, ("/",)))
         ),
         "no-sql-absence-sentinel": RulePrefilter("prod", ((True, ("coalesce",)),)),
+        "no-splitlines-for-json-lines": RulePrefilter(
+            "prod", ((False, ("splitlines", "iter_lines")), (True, ("json",)))
+        ),
         "no-state-dependent-nullable": RulePrefilter("prod"),
         "no-string-concat-in-loop": RulePrefilter(None, ((False, ("+", "{", "*", "|")), (False, ("for", "while")))),
         "no-stringified-nominal-id": RulePrefilter("prod"),
