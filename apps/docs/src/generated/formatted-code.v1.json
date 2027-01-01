@@ -56755,6 +56755,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:openapi-operation-id-carries-url": {
+      "sourceSha256": "31c695f73f2bed3a63dc810e1d7a5a2a8d41ded2021e2602ca983f7a9c731e7f",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"paths\": {\n    \"/v1/orders/{order_id}\": {\n      \"get\": { \"operationId\": \"get_order_v1_orders__order_id__get\", \"responses\": {} }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "default-operation-id",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The default ID repeats the path and the method"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"paths\": {\n    \"/v1/orders/{order_id}\": {\n      \"get\": { \"operationId\": \"get_order\", \"responses\": {} }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "handler-operation-id",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The ID is the handler name and stays the same when the path changes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:openapi-schema-module-path": {
       "sourceSha256": "fcd40fe504aa650d2975eaba902a6ee812830d23e58b9df5036c3451d37899ef",
       "examples": [

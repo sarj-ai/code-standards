@@ -1746,6 +1746,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "no-tsconfig-strictness-relaxation",
         "no-unsafe-command-argument-interpolation",
         "no-wildcard-secret-read-permission",
+        "openapi-operation-id-carries-url",
         "openapi-schema-module-path",
         "install-signature-check-disabled",
         "pipefail-grep-quiet",

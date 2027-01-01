@@ -5009,6 +5009,14 @@
       "outcome": "Document argument and credential scope. Wrapper names do not establish input validation and this rule does not audit cloud IAM permissions. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/openapi-operation-id-carries-url",
+      "family": "text",
+      "ruleId": "openapi-operation-id-carries-url",
+      "state": "pending",
+      "evidence": "Three adopter repositories hold 19 OpenAPI JSON files outside tests. In eleven of them all 207 operations have an ID that ends with their own complete path and method. In the other eight none of the operations has one, so no file is mixed.",
+      "outcome": "Ship SARJ351 at warning with one report per file. An ID must end with its complete path and method in the spelling of the FastAPI default. There is no automatic fix because callers of a published client have to rename their calls."
+    },
+    {
       "task": "rule-audit/text/openapi-schema-module-path",
       "family": "text",
       "ruleId": "openapi-schema-module-path",
