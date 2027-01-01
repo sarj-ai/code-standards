@@ -1455,6 +1455,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("require-server-shutdown-timeout"),
+        module="sarj_python_lint.rules.require_server_shutdown_timeout",
+        class_name="RequireServerShutdownTimeout",
+        code="SARJ864",
+        description="A Uvicorn server without timeout_graceful_shutdown waits forever for open requests.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-raw-redirect-target-check"),
         module="sarj_python_lint.rules.no_raw_redirect_target_check",
         class_name="NoRawRedirectTargetCheck",

@@ -612,5 +612,6 @@
   "SARJ860": "async-undo-skips-cancellation",
   "SARJ861": "no-gathered-cancellation-as-success",
   "SARJ862": "no-utc-date-as-today",
-  "SARJ863": "no-pydantic-populate-by-name"
+  "SARJ863": "no-pydantic-populate-by-name",
+  "SARJ864": "require-server-shutdown-timeout"
 }

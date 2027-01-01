@@ -521,6 +521,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "require-pydantic-for-structured-payload": RulePrefilter("prod", ((False, ("def", "async")),)),
         "require-pydantic-ordinal-lower-bound": RulePrefilter("prod"),
         "require-request-model-length-bounds": RulePrefilter("prod", ((False, ("BaseModel",)),)),
+        "require-server-shutdown-timeout": RulePrefilter("prod", ((False, ("uvicorn",)),)),
         "require-total-enum-mapping": RulePrefilter("prod"),
         "restated-test-docstring": RulePrefilter("test"),
         "server-proxied-file-upload": RulePrefilter("prod"),
