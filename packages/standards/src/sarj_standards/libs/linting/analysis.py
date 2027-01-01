@@ -172,10 +172,6 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
     ),
 }
 _FORMER_WORDING: Final[Mapping[str, tuple[str, str]]] = {
-    "oxlint:@sarj/no-dropped-load-failure": (
-        "Show it with a retry, beside older data or instead of the empty or loading view.",
-        "Show it with a retry while there is no data.",
-    ),
     "sarj-python-lint:no-copied-record-expression": (
         "give that property a public name and read it.",
         "read that property.",

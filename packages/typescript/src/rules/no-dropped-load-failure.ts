@@ -416,7 +416,7 @@ export default defineRule({
     docs: { description: "Give a load that fails a state of its own, so the screen doesn't keep loading or look empty", url: docsUrl(NAME) },
     schema: [],
     messages: {
-      droppedFailure: "If this load fails, `{{state}}` is empty and the screen {{shown}}. After any check for a cancelled load, store {{better}}, or the same in an existing failure state. Show it with a retry, beside older data or instead of the empty or loading view.",
+      droppedFailure: "If this load fails, `{{state}}` is empty and the screen {{shown}}. After any check for a cancelled load, store {{better}}, or the same in an existing failure state. Show it with a retry while there is no data.",
     },
   },
   createOnce(context) {
