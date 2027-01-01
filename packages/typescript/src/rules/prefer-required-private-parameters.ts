@@ -248,7 +248,10 @@ function isExpression(value: Node | true | null) {
 
 /** The expressions whose type rules out each missing value, both as written and without an assertion such as `name!`. */
 function presentValues(file: TsrsFile, values: readonly Node[]): Readonly<Record<Absence, ReadonlySet<Node>>> {
-  const nodes = [...new Set(values.flatMap((value) => [value, unwrapExpression(value)]))];
+  // Without the option, a value read with an index hides that it may be missing, also after it is stored.
+  const strictIndexes = file.program.getCompilerOptions()["noUncheckedIndexedAccess"] === true;
+  const provable = values.filter((value) => strictIndexes || FRESH_VALUES.has(unwrapExpression(value).type));
+  const nodes = [...new Set(provable.flatMap((value) => [value, unwrapExpression(value)]))];
   const types = file.typesOf(nodes);
   const known = types.filter((type) => type !== undefined);
   const without = (flags: number): ReadonlySet<Node> => {
@@ -257,15 +260,9 @@ function presentValues(file: TsrsFile, values: readonly Node[]): Readonly<Record
       const type = types[index];
       return type !== undefined && !open.has(type);
     }));
-    return new Set(values.filter((value) => closed.has(value) && closed.has(unwrapExpression(value))));
+    return new Set(provable.filter((value) => closed.has(value) && closed.has(unwrapExpression(value))));
   };
-  // Without the option, a value read with an index hides that it may be missing, also after it is stored.
-  const strictIndexes = file.program.getCompilerOptions()["noUncheckedIndexedAccess"] === true;
-  const defined = without(file.flags.Undefined | file.flags.Void);
-  return {
-    null: without(file.flags.Null),
-    undefined: strictIndexes ? defined : new Set([...defined].filter((value) => FRESH_VALUES.has(unwrapExpression(value).type))),
-  };
+  return { null: without(file.flags.Null), undefined: without(file.flags.Undefined | file.flags.Void) };
 }
 
 /** The types that are, or contain in a union or intersection, one with these flags or one that isn't known yet. */

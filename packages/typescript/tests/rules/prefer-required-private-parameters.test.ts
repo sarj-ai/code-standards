@@ -89,6 +89,7 @@ ruleTester({ cwd: FIXTURES }).run(
       { filename: CHECKED, name: "a non-null assertion does not prove that null is never passed", code: 'function greet(name: string | null) { return name ?? "you"; }\nexport const hello = (name: string | null) => greet(name!);' },
       { filename: CHECKED, name: "an any value may be null", code: 'function greet(name: string | null) { return name ?? "you"; }\nexport const hello = (name: any) => greet(name);' },
       { filename: CHECKED, name: "a generic value may be null", code: "function keep<T>(value: T | null) { return value; }\nexport function first<T>(value: T) { return keep(value); }" },
+      { filename: CHECKED, name: "an optional parameter that may get undefined keeps its null", code: "function greet(name?: string | null) { return name; }\nexport const hello = (name?: string) => greet(name);" },
       { filename: CHECKED, name: "a named type keeps its null", code: 'type Name = string | null;\nfunction greet(name: Name) { return name ?? "you"; }\nexport const hello = greet("Mona");' },
       { filename: CHECKED, name: "the body clears a nullable parameter", code: "function greet(name: string | null) { const first = name; name = null; return [first, name]; }\nexport const hello = greet(\"Mona\");" },
       { filename: CHECKED, name: "an exported function may get null elsewhere", code: 'export function greet(name: string | null) { return name ?? "you"; }\nexport const hello = greet("Mona");' },
@@ -115,6 +116,7 @@ ruleTester({ cwd: FIXTURES }).run(
       { filename: CHECKED, name: "undefined that no call passes", code: 'function greet(name: string | undefined) { return name ?? "you"; }\nexport const hello = (name?: string) => name === undefined ? "" : greet(name);', errors: [unusedAbsence("name", "undefined")] },
       { filename: CHECKED, name: "neither null nor undefined is passed", code: 'function greet(name: string | null | undefined) { return name ?? "you"; }\nexport const hello = greet("Mona");', errors: [unusedAbsence("name", "null or undefined")] },
       { filename: CHECKED, name: "an optional parameter in front does not block a narrower type", code: 'function greet(title: string | null, name?: string) { return [title, name]; }\nexport const both = [greet("Dr"), greet("Dr", "Mona")];', errors: [unusedAbsence("title", "null")] },
+      { filename: CHECKED, name: "a nullable parameter in front does not block the next one", code: 'function greet(title: string | null, mark = "!") { return [title, mark]; }\nexport const hello = (title: string | null) => greet(title, "?");', errors: [error("unusedDefault", "mark")] },
       { filename: CHECKED, name: "an always passed option is required first", code: 'function greet(name?: string | null) { return name; }\nexport const hello = greet("Mona");', errors: [error("unusedOptional", "name")] },
       { ...component("a prop that is never null", 'interface Props { readonly tone: string | null }\nfunction Badge({ tone }: Props) { return <p>{tone}</p>; }\nexport const both = () => [<Badge tone="ok" />, <Badge tone={tone} />];'), errors: [unusedAbsence("tone", "null")] },
       { ...component("props written in the signature", 'function Badge({ tone = "info", big, loud }: { tone?: string; big?: boolean; loud?: boolean }) { return <p>{[tone, big, loud]}</p>; }\nexport const both = () => [<Badge tone="ok" big></Badge>, <Badge tone={tone} big={false} />];'), errors: [error("unusedDefault", "tone"), error("unusedOptional", "big")] },
@@ -133,12 +135,13 @@ ruleTester({ cwd: FIXTURES }).run("prefer-required-private-parameters without no
       { name: "a stored item hides that it may be missing", code: 'function greet(name = "you") { return name; }\nexport const hello = (names: string[]) => { const first = names[0]; return greet(first); };' },
       { name: "a destructured item", code: 'function greet(name = "you") { return name; }\nexport const hello = ([first]: string[]) => greet(first);' },
       { name: "a record field", code: 'function greet(name = "you") { return name; }\nexport const hello = (names: Record<string, string>) => greet(names.first);' },
+      { name: "the branch for null also catches a missing item", code: 'function greet(name: string | null) { return name ?? "you"; }\nexport const hello = (names: string[]) => greet(names[0]);' },
       { name: "an item behind a written undefined may be missing", code: 'function greet(name: string | undefined) { return name ?? "you"; }\nexport const hello = (names: string[]) => { const first = names[0]; return greet(first); };' },
       { name: "a branch reads an item", code: 'function greet(name = "you") { return name; }\nexport const hello = (names: string[], ok: boolean) => greet(ok ? names[0] : "x");' },
   ],
   invalid: [
     { name: "a literal needs no such option", code: 'function greet(name = "you") { return name; }\nexport const hello = greet("Mona");', errors: [error("unusedDefault", "name")] },
-    { name: "an indexed item is never null", code: 'function greet(name: string | null) { return name ?? "you"; }\nexport const hello = (names: string[]) => greet(names[0]);', errors: [unusedAbsence("name", "null")] },
+    { name: "a literal is never null", code: 'function greet(name: string | null) { return name ?? "you"; }\nexport const hello = greet("Mona");', errors: [unusedAbsence("name", "null")] },
   ],
 }));
 

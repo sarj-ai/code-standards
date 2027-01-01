@@ -14,10 +14,10 @@ export const PREFER_REQUIRED_PRIVATE_PARAMETERS_DOCUMENTATION = {
   limitations: [
     "Reads parameters of functions, and props of components, that one TypeScript module declares and never exports. Every use must be a direct call or a JSX element in that module. An export, a use as a value, a spread or an annotated variable keeps the function silent.",
     "Props are read from a type literal in the signature or from a private type that nothing else uses. Fields of other option objects aren't checked, and neither are children, key and ref. A prop that no element passes isn't reported, because a parent can inject it.",
-    "A passed value counts only when its type excludes undefined, so any, unknown and type parameters stay silent. The project needs strictNullChecks. Without noUncheckedIndexedAccess, only literals, functions, elements and new objects count.",
+    "A passed value counts only when its type excludes undefined, or the null that the signature names, so any, unknown and type parameters stay silent. The project needs strictNullChecks. Without noUncheckedIndexedAccess, only literals, functions, elements and new objects count.",
     "Null and undefined are reported only when the signature writes them in a union and no use passes any of them. A named type that contains them stays silent, and so does a type of which one is still passed.",
     "Skips names that say who is acting or how long to wait, inputs the body reassigns or deletes under their own name, functions that read arguments, and a parameter behind an optional one that has to stay optional.",
-    "A type assertion on an earlier variable is believed. A variable or a useState call that takes its type from the input may need its own type once the input is required; the compiler reports that.",
+    "A type assertion on an earlier variable is believed. So is one inside a branch of a conditional. A variable, a returned object or a useState call that takes its type from the input may need its own type once the input is narrower; the compiler reports that.",
   ],
   examples: [
     {
