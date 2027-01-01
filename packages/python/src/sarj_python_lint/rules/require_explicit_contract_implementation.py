@@ -254,15 +254,14 @@ class _InjectionVisitor(ast.NodeVisitor):
         if reference is None:
             return
         contract = self.project.class_for(target_unit, reference)
-        if contract is None or not _is_direct_contract(contract, self.project):
-            return
         origin = self._origin(value)
-        if origin is None or not _plain_implementation(origin, self.project, set()):
-            return
-        inherits = _inherits_contract(origin, contract.symbol, self.project, set())
-        if inherits is not False or self.context.suppressions.is_suppressed(value.lineno, self.code):
-            return
-        if self.project.nominal_membership_is_dynamic(consumer):
+        if (
+            contract is None
+            or origin is None
+            or not _misses_contract(origin, contract, self.project)
+            or self.context.suppressions.is_suppressed(value.lineno, self.code)
+            or self.project.nominal_membership_is_dynamic(consumer)
+        ):
             return
         self.findings.append(
             Diagnostic(
@@ -287,6 +286,14 @@ class _InjectionVisitor(ast.NodeVisitor):
             case _:
                 pass
         return None
+
+
+def _misses_contract(implementation: ClassSummary, contract: ClassSummary, project: ProjectIndexSet) -> bool:
+    return (
+        _inherits_contract(implementation, contract.symbol, project, set()) is False
+        and _is_direct_contract(contract, project)
+        and _plain_implementation(implementation, project, set())
+    )
 
 
 _DIRECT_CONTRACT_CACHE: WeakKeyDictionary[ProjectIndexSet, dict[SymbolRef, bool]] = WeakKeyDictionary()

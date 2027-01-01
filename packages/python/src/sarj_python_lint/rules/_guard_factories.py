@@ -70,14 +70,14 @@ _FACTORIES: WeakKeyDictionary[ProjectIndexSet, Mapping[_Check, Sequence[GuardFac
 
 
 def hand_written_guards(project: ProjectIndexSet, unit: SourceUnit, tree: ast.Module) -> Iterator[HandWrittenGuard]:
-    if _ERROR.search(unit.source) is None or not (factories := _project_factories(project)):
+    if _ERROR.search(unit.source) is None:
         return
     module = _Module(unit, tree)
     for function in walk_ast(tree):
         if isinstance(function, _FUNCTIONS) and (check := module.hand_written(function)) is not None:
             usable = tuple(
                 factory
-                for factory in factories.get(check, ())
+                for factory in _project_factories(project).get(check, ())
                 if factory.unit.path != unit.path and not _imports(factory.unit, unit)
             )
             if usable:

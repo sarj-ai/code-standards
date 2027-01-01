@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -69,6 +69,8 @@ class _Factory(NamedTuple):
 
 
 _FACTORIES: WeakKeyDictionary[ProjectIndexSet, Mapping[str, Sequence[_Factory]]] = WeakKeyDictionary()
+_SEARCHES: WeakKeyDictionary[ProjectIndexSet, int] = WeakKeyDictionary()
+_MOST_SEARCHES: Final = 4
 
 
 @final
@@ -147,7 +149,7 @@ class PreferExistingFactory(ProjectRule):
         calls = [call for call in context.nodes(ast.Call) if _has_enough_parts(call)]
         if not calls:
             return []
-        factories = _project_factories(project)
+        factories = _factories_of(project, {_class_name(call, unit) for call in calls})
         findings: list[Diagnostic] = []
         for call in calls:
             factory = next(
@@ -183,11 +185,20 @@ def _has_enough_parts(call: ast.Call) -> bool:
     return sum(isinstance(value, ast.Call) for value in values) >= _MINIMUM_PARTS
 
 
-def _project_factories(project: ProjectIndexSet) -> Mapping[str, Sequence[_Factory]]:
+def _factories_of(project: ProjectIndexSet, class_names: Collection[str]) -> Mapping[str, Sequence[_Factory]]:
     if (cached := _FACTORIES.get(project)) is not None:
         return cached
+    searches = _SEARCHES[project] = _SEARCHES.get(project, 0) + 1
+    if searches > _MOST_SEARCHES or not all(name.isascii() for name in class_names):
+        factories = _FACTORIES[project] = _factories_in(project, project.source_units)
+        return factories
+    names = tuple(filter(None, class_names))
+    return _factories_in(project, (item for item in project.source_units if project.unit_may_contain_any(item, names)))
+
+
+def _factories_in(project: ProjectIndexSet, units: Iterable[SourceUnit]) -> Mapping[str, Sequence[_Factory]]:
     found: dict[str, list[_Factory]] = {}
-    for unit in project.source_units:
+    for unit in units:
         if (
             unit.module is None
             or _NOT_IMPORTABLE.search(unit.path.name) is not None
@@ -204,7 +215,6 @@ def _project_factories(project: ProjectIndexSet) -> Mapping[str, Sequence[_Facto
                 found.setdefault(_class_name(construction, unit), []).append(
                     _Factory(unit, statement.name, _parameters(statement), construction, _imported_modules(tree, unit))
                 )
-    _FACTORIES[project] = found
     return found
 
 
