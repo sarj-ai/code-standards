@@ -1519,3 +1519,24 @@ def test_the_linter_reads_a_file_that_never_mentions_psycopg(tmp_path: Path) -> 
         (tmp_path / name).write_text(content, encoding="utf-8")
     findings = analyze([NoPsycopgExecutionOutsideInjectedOwner.id], [tmp_path / "app/rows.py"], root=tmp_path)
     assert [finding.line for finding in findings] == [5]
+
+
+@pytest.mark.parametrize(
+    ("template_import", "template"),
+    [
+        pytest.param("import string.templatelib", "string.templatelib.Template", id="package"),
+        pytest.param("import string.templatelib as tl", "tl.Template", id="renamed"),
+        pytest.param("from string.templatelib import Template", "Template", id="class"),
+    ],
+)
+def test_a_handed_query_parameter_is_read_from_each_template_import(template_import: str, template: str) -> None:
+    source = f"""
+{template_import}
+from psycopg_pool import ConnectionPool
+from app.queries import fetch_all
+
+class Rows:
+    def read(self, pool: ConnectionPool, query: {template}):
+        return fetch_all(pool, query)
+"""
+    assert len(_check(source)) == 1

@@ -331,7 +331,7 @@ def _may_execute(context: PythonFileContext) -> bool:
     return context.tree is not None and (
         _calls_method(context, _OWNED_METHODS)
         or bool(context.nodes(ast.TemplateStr))
-        or any(target.module in _TEMPLATE_MODULES for target in context.module_imports.bindings.values())
+        or any(target.module in {"string", *_TEMPLATE_MODULES} for target in context.module_imports.bindings.values())
     )
 
 
