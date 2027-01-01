@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from enum import StrEnum
 import json
@@ -33,6 +33,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_iac_lint.rules.no_environment_conditional import ENVIRONMENT_NAMES
 from sarj_iac_lint.terraform import is_terraform, is_terraform_override, terraform_blocks
 
 
@@ -50,6 +51,7 @@ _SKIP_DIR_NAMES = frozenset({".terraform", ".git", "node_modules", "__pycache__"
 _FIXTURE_DIR_NAMES = frozenset({"fixture", "fixtures", "testdata"})
 
 _MAX_ANCESTOR_HOPS = 3
+_NEARBY_PATTERNS = ("*.tf", "*.tf.json", "*/*.tf", "*/*.tf.json", "*/*/*.tf", "*/*/*.tf.json")
 
 _MIN_ENVIRONMENTS = 2
 
@@ -75,6 +77,9 @@ _NON_ENVIRONMENT_STEMS = frozenset(
 )
 
 _CONVENTIONAL_STEM = "terraform"
+_UNSPECIFIC_NAMES = ENVIRONMENT_NAMES | {_CONVENTIONAL_STEM, "integration", "live", "nonprod", "prd", "stg", "uat"}
+_NAME_SEPARATOR_RE = re.compile(r"[-_.]")
+_MODULES_DIR_NAME = "modules"
 _DEMONSTRATION_DIR_NAMES = frozenset({"example", "examples", "tests"})
 _TEST_SUFFIXES = (".tftest.hcl", ".tftest.json")
 _LOCAL_SOURCE_RE = re.compile(r'\bsource"?\s*[=:]\s*"(\.{1,2}(?:/[^"]*)?)"')
@@ -317,6 +322,7 @@ class NoDeadEnvironmentInput(Rule):
     def __init__(self, *, sources: Mapping[Path, str] | None = None) -> None:
         self._files = _InputFiles(sources)
         self._analyses: dict[Path, _RootAnalysis] = {}
+        self._nearby: dict[Path, Mapping[Path, frozenset[str]]] = {}
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
@@ -353,6 +359,7 @@ class NoDeadEnvironmentInput(Rule):
                 message = f"Cannot analyze malformed Terraform variable assignments in {path}"
                 raise ValueError(message)
             return []
+        analysis = self._with_owner(path, analysis, frozenset(attr.name for attr in assignments))
         diags = [
             Diagnostic(
                 path=path,
@@ -367,6 +374,43 @@ class NoDeadEnvironmentInput(Rule):
         ]
         return sorted(diags, key=lambda d: (d.line, d.col))
 
+    def _with_owner(self, path: Path, analysis: _RootAnalysis, names: frozenset[str]) -> _RootAnalysis:
+        root = Path(normpath(analysis.root))
+        folder = Path(normpath(path.absolute().parent))
+        if (
+            not analysis.declarations_complete
+            or names <= analysis.declarations.keys()
+            or (_is_auto_loaded(path.name) and folder == root)
+        ):
+            return analysis
+        declared = len(names & analysis.declarations.keys())
+        for base in (root,) if (root / ".git").exists() else (root, root.parent):
+            nearby = self._variables_near(base)
+            if owners := _other_owners(_stem_environment(path.name), names, nearby, declared):
+                return replace(
+                    analysis,
+                    root=owners[0],
+                    declarations=dict.fromkeys(
+                        frozenset[str]().union(*(nearby[owner] for owner in owners)), _UNCOMPARED
+                    ),
+                    declarations_complete=all(_complete_declarations(owner, self._files) for owner in owners),
+                )
+        return analysis
+
+    def _variables_near(self, base: Path) -> Mapping[Path, frozenset[str]]:
+        if base not in self._nearby:
+            texts = {
+                path: self._files.read(path) or ""
+                for pattern in _NEARBY_PATTERNS
+                for path in self._files.glob(base, pattern)
+                if _SKIP_DIR_NAMES.isdisjoint(path.relative_to(base).parts)
+            }
+            self._nearby[base] = {
+                folder: frozenset(contract.name for contract in _variable_blocks(folder, self._files))
+                for folder in sorted({path.parent for path in texts} - _reused_folders(texts))
+            }
+        return self._nearby[base]
+
     @classmethod
     def check_project(cls, root: Path, sources: Mapping[PurePosixPath, str]) -> list[Diagnostic]:
         files = {root / path: text for path, text in sources.items()}
@@ -378,6 +422,23 @@ class NoDeadEnvironmentInput(Rule):
             for diagnostic in rule.check(path, source)
             if not diagnostic.suppressible or not _suppressed(path, source, diagnostic)
         ]
+
+
+def _other_owners(
+    stem: str, names: frozenset[str], nearby: Mapping[Path, frozenset[str]], declared: int
+) -> Sequence[Path]:
+    counts = {
+        folder: len(names & variables)
+        for folder, variables in nearby.items()
+        if _MODULES_DIR_NAME not in folder.parent.parts
+    }
+    specific = _UNSPECIFIC_NAMES.isdisjoint(_NAME_SEPARATOR_RE.split(stem.lower()))
+    named = [folder for folder in counts if specific and folder.name == stem]
+    most = max((counts[folder] for folder in named), default=0)
+    if most > declared:
+        return [folder for folder in named if counts[folder] == most]
+    complete = [folder for folder, count in counts.items() if count == len(names)]
+    return complete if len(complete) == 1 and not declared else ()
 
 
 def _suppressed(path: Path, source: str, diagnostic: Diagnostic) -> bool:
@@ -427,6 +488,9 @@ class _Declaration:
     default: _Canon | None
     scalar_type: _ScalarType | None
     sensitive: bool
+
+
+_UNCOMPARED = _Declaration(has_default=False, default=None, scalar_type=None, sensitive=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -613,7 +677,11 @@ def _is_override(path: Path) -> bool:
 def _assignments(path: Path, source: str) -> tuple[_InputAssignment, ...] | None:
     if path.name.endswith(_TFVARS_JSON_SUFFIX):
         return _json_assignments(source)
-    parsed = document_result(source)
+    try:
+        parsed = document_result(source)
+    except ValueError as exc:
+        message = f"Cannot analyze Terraform variable assignments in {path}: {exc}"
+        raise ValueError(message) from exc
     if not isinstance(parsed, ParsedDocument) or not balanced_structure(source):
         return None
     attributes = parsed.root.attributes
@@ -759,11 +827,12 @@ def _analyze_root(root: Path, inputs: _InputFiles) -> _RootAnalysis:
         declarations=declarations,
         values=values,
         blind=tuple(sorted(blind, key=lambda item: (item.name, item.reason))),
-        declarations_complete=len(contracts) == len(declarations) and _complete_declarations(root, inputs),
+        declarations_complete=_complete_declarations(root, inputs),
     )
 
 
 def _complete_declarations(root: Path, inputs: _InputFiles) -> bool:
+    names: set[str] = set()
     for path in (*inputs.glob(root, "*.tf"), *inputs.glob(root, "*.tf.json")):
         text = inputs.read(path)
         if text is None or is_terraform_override(path):
@@ -772,8 +841,12 @@ def _complete_declarations(root: Path, inputs: _InputFiles) -> bool:
             blocks = terraform_blocks(path, text)
         except ValueError:
             return False
-        if any(block.type == "variable" and len(block.labels) != 1 for block in blocks):
-            return False
+        for block in blocks:
+            if block.type != "variable":
+                continue
+            if len(block.labels) != 1 or block.labels[0] in names:
+                return False
+            names.add(block.labels[0])
     return True
 
 

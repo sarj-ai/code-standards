@@ -6,9 +6,9 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
+import { isGlobalName, isIntl, neverFormats } from "../utils/intl.js";
 import { isFrontendSource } from "../utils/is-frontend-source.js";
 import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
@@ -19,45 +19,16 @@ const LOCALE_METHODS: ReadonlySet<string> = new Set(["toLocaleString", "toLocale
 const FORMATTERS: ReadonlySet<string> = new Set([
   "DateTimeFormat", "NumberFormat", "RelativeTimeFormat", "ListFormat", "DurationFormat", "DisplayNames",
 ]);
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const AMBIENT_LOCALE_TEXT = /\.\s*toLocale(?:Date|Time)?String\b|\[\s*["'`]toLocale|\bIntl\b/u;
 
-function isGlobal(source: SourceCode, node: Node, names: ReadonlySet<string>): boolean {
-  return node.type === "Identifier" && names.has(node.name) && !hasLocalValueBinding(source, node);
-}
-
 const UNDEFINED: ReadonlySet<string> = new Set(["undefined"]);
-const INTL: ReadonlySet<string> = new Set(["Intl"]);
 
 /** `[]` and `"default"` name no locale either: both resolve to the runtime's own. */
 function namesNoLocale(source: SourceCode, argument: ESTree.Argument | undefined): boolean {
   if (argument === undefined) return true;
   const value = unwrapExpression(argument);
-  return isGlobal(source, value, UNDEFINED) || staticString(value) === "default" ||
+  return isGlobalName(source, value, UNDEFINED) || staticString(value) === "default" ||
     (value.type === "ArrayExpression" && value.elements.length === 0);
-}
-
-function isIntl(source: SourceCode, node: Node): boolean {
-  const value = unwrapExpression(node);
-  if (value.type !== "MemberExpression") return isGlobal(source, value, INTL);
-  return getPropertyName(value) === "Intl" && isGlobal(source, unwrapExpression(value.object), GLOBAL_RECEIVERS);
-}
-
-function readsOptionsOnly(node: Node): boolean {
-  const value = outerExpression(node);
-  const parent = parentOf(value);
-  return parent?.type === "MemberExpression" && parent.object === value && getPropertyName(parent) === "resolvedOptions";
-}
-
-/** Whether a formatter only reports its resolved time zone or validates its options, so its locale never shows. */
-function neverFormats(source: SourceCode, formatter: Node): boolean {
-  if (readsOptionsOnly(formatter)) return true;
-  const owner = parentOf(outerExpression(formatter));
-  if (owner?.type === "ExpressionStatement") return true;
-  if (owner?.type !== "VariableDeclarator" || owner.id.type !== "Identifier" ||
-    parentOf(owner)?.parent?.type === "ExportNamedDeclaration") return false;
-  return source.getDeclaredVariables(owner).every((variable) =>
-    variable.references.every((reference) => reference.init === true || readsOptionsOnly(reference.identifier)));
 }
 
 export default defineRule({

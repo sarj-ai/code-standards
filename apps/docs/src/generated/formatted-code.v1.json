@@ -227,7 +227,7 @@
       "optionsSchemaSource": null
     },
     "iac:expression-complexity": {
-      "sourceSha256": "66d8a25e6048377ff7f2ce3fea3ef3e21a762da7a2ba895794d301e8c7a57d56",
+      "sourceSha256": "b1d6b0ecb3ee4542057e957c9e26c8200ecb54b1d5f7e10c9267e618110e2426",
       "examples": [
         {
           "expectedCount": 1,
@@ -284,7 +284,7 @@
           "files": [
             {
               "path": "variables.tf",
-              "source": "variable \"port\" {\n  type = number\n  validation {\n    condition     = var.port > 0 && var.port < 65536\n    error_message = \"Supply a valid port.\"\n  }\n}\n"
+              "source": "variable \"protocol\" {\n  type = string\n  validation {\n    condition     = contains([\"TCP\", \"UDP\"], var.protocol)\n    error_message = \"Supply TCP or UDP.\"\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -292,7 +292,7 @@
           "id": "small-domain-check",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "A small range validation remains readable"
+          "title": "A small closed-set validation remains readable"
         }
       ],
       "optionsSchemaSource": null
@@ -471,14 +471,14 @@
       "optionsSchemaSource": null
     },
     "iac:no-comment-cruft": {
-      "sourceSha256": "3b11bf08cc6a58f8cf8c27a55e8d6b940495333d2eeab99df7b06f2d755fa375",
+      "sourceSha256": "4ac576b2fc6f8c9a1b5c974d4d3af0e8cd9ee2fb1d6f325d4a7462fa9507c8fd",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "# resource \"google_storage_bucket\" \"old\" {\n#   name          = \"legacy-artifacts\"\n#   location      = \"US\"\n#   force_destroy = true\n# }\nresource \"google_storage_bucket\" \"new\" {}\n"
+              "source": "# resource \"google_storage_bucket\" \"old\" {\n#   name          = \"legacy-artifacts\"\n#   location      = \"US\"\n#   force_destroy = true\n# }\nresource \"google_storage_bucket\" \"records\" {\n  name                        = \"records\"\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -528,7 +528,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "# Keep this bucket in us-central1 for data residency.\nresource \"google_storage_bucket\" \"records\" {}\n"
+              "source": "# Keep this bucket in the customer's region for data residency.\nresource \"google_storage_bucket\" \"records\" {\n  name                        = \"records\"\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -614,7 +614,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-coupled-bool-payload-variables": {
-      "sourceSha256": "aca409e9885a353bdedf2f8dcf973bdc1f98ddc46f78ab5a1949d66d5cfe59b1",
+      "sourceSha256": "fd0c1726d450ac73e56065e458be01ed72014a8810ef13f0ecd2bd4c0efa6316",
       "examples": [
         {
           "expectedCount": 1,
@@ -1031,7 +1031,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-duplicate-deployment-literal": {
-      "sourceSha256": "57eb00109556e902b32b5ab2aa805a91c668764fc3611c3c706dc926d0a9613a",
+      "sourceSha256": "cb2cf0c2fc0d03abd8d9581f0d3c462ab908711c91ba25c21b441ee6bea66f2f",
       "examples": [
         {
           "expectedCount": 1,
@@ -1053,7 +1053,11 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_storage_bucket\" \"a\" { project = \"example-project\" }\nresource \"google_cloud_run_v2_job\" \"b\" { project = \"example-project\" }\n"
+              "source": "resource \"google_storage_bucket\" \"logs\" {\n  name                        = var.logs_bucket_name\n  project                     = \"example-project\"\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n\nresource \"google_storage_bucket\" \"exports\" {\n  name                        = var.exports_bucket_name\n  project                     = \"example-project\"\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"logs_bucket_name\" { type = string }\nvariable \"exports_bucket_name\" { type = string }\nvariable \"region\" { type = string }\n"
             }
           ],
           "fixedFiles": [],
@@ -1083,7 +1087,11 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"project_id\" { type = string }\nresource \"google_storage_bucket\" \"a\" { project = var.project_id }\nresource \"google_cloud_run_v2_job\" \"b\" { project = var.project_id }\n"
+              "source": "resource \"google_storage_bucket\" \"logs\" {\n  name                        = var.logs_bucket_name\n  project                     = var.project_id\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n\nresource \"google_storage_bucket\" \"exports\" {\n  name                        = var.exports_bucket_name\n  project                     = var.project_id\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"logs_bucket_name\" { type = string }\nvariable \"exports_bucket_name\" { type = string }\nvariable \"region\" { type = string }\nvariable \"project_id\" { type = string }\n"
             }
           ],
           "fixedFiles": [],
@@ -1097,7 +1105,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-environment-conditional": {
-      "sourceSha256": "88df996f3d2d423a4626d7750576e7da79e5c22a7194adb9dd5222c8676184da",
+      "sourceSha256": "0c1a7ded06e38c0b207ba423d744385875ebddec515d7282b04fd1569e3e37fa",
       "examples": [
         {
           "expectedCount": 0,
@@ -1149,7 +1157,11 @@
           "files": [
             {
               "path": "sandbox.tf",
-              "source": "resource \"google_storage_bucket\" \"cache\" {\n  count = var.environment == \"sandbox\" ? 1 : 0\n  name  = \"cache\"\n}\n"
+              "source": "resource \"google_storage_bucket\" \"cache\" {\n  count = var.environment == \"sandbox\" ? 1 : 0\n\n  name                        = var.bucket_name\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"environment\" { type = string }\nvariable \"bucket_name\" { type = string }\nvariable \"region\" { type = string }\n"
             }
           ],
           "fixedFiles": [],
@@ -1269,7 +1281,11 @@
           "files": [
             {
               "path": "sandbox.tf",
-              "source": "resource \"google_storage_bucket\" \"cache\" {\n  count = var.enable_object_cache ? 1 : 0\n  name  = \"cache\"\n}\n"
+              "source": "resource \"google_storage_bucket\" \"cache\" {\n  count = length(var.object_cache[*])\n\n  name                        = var.object_cache.name\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"object_cache\" {\n  type    = object({ name = string })\n  default = null\n}\n\nvariable \"region\" { type = string }\n"
             }
           ],
           "fixedFiles": [],
@@ -1277,7 +1293,7 @@
           "id": "named-capability-input",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "Resource gated on a named capability input"
+          "title": "The caller supplies a cache configuration or null to omit the bucket"
         },
         {
           "expectedCount": 1,
@@ -1354,14 +1370,18 @@
       "optionsSchemaSource": null
     },
     "iac:no-hardcoded-deployment-location": {
-      "sourceSha256": "017820d51d7f778796d81dea76bf0502731448f198e63b6b2ef46d3378d8636a",
+      "sourceSha256": "3c43f37e7a852c27c746e8cd15e64fee96d51f3f4530fd0c306c789e6b0c7b1a",
       "examples": [
         {
           "expectedCount": 2,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_storage_bucket\" \"this\" {\n  project  = \"example-project\"\n  location = \"us-central1\"\n}\n"
+              "source": "resource \"google_storage_bucket\" \"this\" {\n  name                        = var.bucket_name\n  project                     = \"example-project\"\n  location                    = \"us-central1\"\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"bucket_name\" { type = string }\n"
             }
           ],
           "fixedFiles": [],
@@ -1376,7 +1396,11 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"region\" { type = string }\nresource \"google_storage_bucket\" \"this\" {\n  location = var.region\n}\n"
+              "source": "resource \"google_storage_bucket\" \"this\" {\n  name                        = var.bucket_name\n  project                     = var.project_id\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"bucket_name\" { type = string }\nvariable \"project_id\" { type = string }\nvariable \"region\" { type = string }\n"
             }
           ],
           "fixedFiles": [],
@@ -1384,7 +1408,7 @@
           "id": "placement-input",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The caller owns placement through a typed input"
+          "title": "The caller supplies the project and region as typed inputs"
         }
       ],
       "optionsSchemaSource": null
@@ -1857,7 +1881,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-nullable-boolean-variable": {
-      "sourceSha256": "7119fa388c55d5c9531f68df803343b9eb25065c80b55556eee621000e37f7c2",
+      "sourceSha256": "b8ffee15f21ec5fa0f1c9c81c1c6fe88f3003f2f0da78dcbfe20c75b86513bff",
       "examples": [
         {
           "expectedCount": 0,
@@ -1898,7 +1922,7 @@
             },
             {
               "path": "variables.tf",
-              "source": "variable \"audio_filter_enabled\" {\n  type     = bool\n  nullable = false\n}\n"
+              "source": "variable \"audio_filter_enabled\" {\n  description = \"Permanent: some audio sources filter noise themselves.\"\n  type        = bool\n  nullable    = false\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -1917,7 +1941,7 @@
             },
             {
               "path": "variables.tf",
-              "source": "variable \"audio_filter_enabled\" {\n  type = bool\n}\n"
+              "source": "variable \"audio_filter_enabled\" {\n  description = \"Permanent: some audio sources filter noise themselves.\"\n  type        = bool\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2220,6 +2244,47 @@
           "outcome": "accept",
           "scenarioId": "static-role-principal",
           "title": "A source string does not prove the resulting identity"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-redundant-collection-conversion": {
+      "sourceSha256": "c244bf2a3e44e080ac8e1efec45f362618754805100074f7ff71a2233f5ff19c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  project_filter = join(\" OR \", sort(toset(var.projects)))\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "deduplicated-before-sort",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "toset() removes duplicates before the sort"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  project_filter = join(\" OR \", sort(tolist(var.projects)))\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  project_filter = join(\" OR \", sort(var.projects))\n}\n"
+            }
+          ],
+          "focusPath": "main.tf",
+          "id": "sorted-list-of-set",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "sort() already accepts a set"
         }
       ],
       "optionsSchemaSource": null
@@ -2637,7 +2702,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-string-absence-sentinel": {
-      "sourceSha256": "ead6ac021e1cecd1fc92153bd41e709c9ef15cbc4f0198ce9046fd362f4fe401",
+      "sourceSha256": "2a3ba6d3fb18c0a689f4e4316ccabd6748cdfa4b4ba2ec2bce2c1a9e3f8b0c15",
       "examples": [
         {
           "expectedCount": 1,
@@ -2954,7 +3019,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-terraform-guard-blocks": {
-      "sourceSha256": "b73ea2bbeafae9c2c8e569f37269f91d31aac560c99fc05a43be7c642baa8879",
+      "sourceSha256": "668afb0174f5e5644b02fc77fe9935f58deace3b3538b5913bce886b91daba50",
       "examples": [
         {
           "expectedCount": 1,
@@ -3036,7 +3101,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"replicas\" { type = number }\nresource \"example_service\" \"app\" {\n  count               = var.enabled ? 1 : 0\n  replicas            = var.replicas\n  deletion_protection = true\n  lifecycle { prevent_destroy = true }\n}\n"
+              "source": "variable \"replicas\" { type = number }\nresource \"example_service\" \"app\" {\n  replicas            = var.replicas\n  deletion_protection = true\n  lifecycle { prevent_destroy = true }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -3146,22 +3211,22 @@
       "optionsSchemaSource": null
     },
     "iac:no-unreachable-environment-default": {
-      "sourceSha256": "5c514a8c715a9c7c287497a7cc9ca1b1d21f358654ea14760fda3d00f3f3c1ba",
+      "sourceSha256": "fad53b290560cd8007923390d25a8c01b3970ba2238f4feb8b061a0a570396ee",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "env/dev/terraform.tfvars",
-              "source": "api_host = \"api.dev.example.com\"\n"
+              "source": "region   = \"west\"\napi_host = \"api.dev.example.com\"\n"
             },
             {
               "path": "env/prod/terraform.tfvars",
-              "source": "api_host = \"api.example.com\"\n"
+              "source": "region   = \"east\"\napi_host = \"api.example.com\"\n"
             },
             {
               "path": "variables.tf",
-              "source": "variable \"api_host\" {\n  type    = string\n  default = \"\"\n}\n"
+              "source": "variable \"region\" {\n  type = string\n}\n\nvariable \"api_host\" {\n  type    = string\n  default = \"\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -3180,11 +3245,11 @@
             },
             {
               "path": "env/prod/terraform.tfvars",
-              "source": "api_host = \"api.example.com\"\n"
+              "source": "region   = \"east\"\napi_host = \"api.example.com\"\n"
             },
             {
               "path": "variables.tf",
-              "source": "variable \"api_host\" {\n  type    = string\n  default = \"\"\n}\n"
+              "source": "variable \"region\" {\n  type = string\n}\n\nvariable \"api_host\" {\n  type    = string\n  default = \"\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4173,14 +4238,14 @@
       "optionsSchemaSource": null
     },
     "iac:require-config-checksum": {
-      "sourceSha256": "9d39e0e166163a27a4c116398e5561be674d6263b101e620ae02934d558d3e22",
+      "sourceSha256": "5ca0be539e759575a486c3d0819939d98bba728ac37b4ddca8c3d202a8437ff0",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"kubernetes_config_map_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  data = { \"proxy.conf\" = file(\"proxy.conf\") }\n}\n\nresource \"kubernetes_deployment_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  spec {\n    template {\n      metadata {\n        labels = { app = \"proxy\" }\n      }\n      spec {\n        volume {\n          name = \"config\"\n          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n        }\n      }\n    }\n  }\n}\n"
+              "source": "resource \"kubernetes_config_map_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  data = { \"proxy.conf\" = file(\"proxy.conf\") }\n}\n\nresource \"kubernetes_deployment_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  spec {\n    template {\n      metadata {\n        labels = { app = \"proxy\" }\n      }\n      spec {\n        automount_service_account_token = false\n        volume {\n          name = \"config\"\n          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4195,7 +4260,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"kubernetes_config_map_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  data = { \"proxy.conf\" = file(\"proxy.conf\") }\n}\n\nresource \"kubernetes_deployment_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  spec {\n    template {\n      metadata {\n        labels = { app = \"proxy\" }\n        annotations = {\n          \"checksum/proxy\" = sha256(jsonencode(kubernetes_config_map_v1.proxy.data))\n        }\n      }\n      spec {\n        volume {\n          name = \"config\"\n          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n        }\n      }\n    }\n  }\n}\n"
+              "source": "resource \"kubernetes_config_map_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  data = { \"proxy.conf\" = file(\"proxy.conf\") }\n}\n\nresource \"kubernetes_deployment_v1\" \"proxy\" {\n  metadata {\n    name = \"proxy\"\n  }\n  spec {\n    template {\n      metadata {\n        labels = { app = \"proxy\" }\n        annotations = {\n          \"checksum/proxy\" = sha256(jsonencode(kubernetes_config_map_v1.proxy.data))\n        }\n      }\n      spec {\n        automount_service_account_token = false\n        volume {\n          name = \"config\"\n          config_map {\n            name = kubernetes_config_map_v1.proxy.metadata[0].name\n          }\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4347,14 +4412,14 @@
       "optionsSchemaSource": null
     },
     "iac:require-https-proxy-tls-policy": {
-      "sourceSha256": "8e6e7e1dcee192552b407405fdadfd12f81d64c9e2a5235bc09f3435c128264e",
+      "sourceSha256": "1b6dc50f222ea4d35014712e9f04085ae0f85e63c0c870b64c02e2d0b0c689c7",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "lb.tf",
-              "source": "resource \"google_compute_target_https_proxy\" \"api\" {\n  url_map = google_compute_url_map.api.id\n}\n"
+              "source": "resource \"google_compute_target_https_proxy\" \"api\" {\n  name             = \"api-proxy\"\n  url_map          = google_compute_url_map.api.id\n  ssl_certificates = [google_compute_ssl_certificate.api.id]\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4362,14 +4427,14 @@
           "id": "default-policy",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "HTTPS proxy falls back to the default TLS policy"
+          "title": "Global HTTPS proxy falls back to the default TLS policy"
         },
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "lb.tf",
-              "source": "resource \"google_compute_target_https_proxy\" \"api\" {\n  url_map    = google_compute_url_map.api.id\n  ssl_policy = google_compute_ssl_policy.modern.id\n}\n"
+              "source": "resource \"google_compute_ssl_policy\" \"modern\" {\n  name            = \"api-tls\"\n  profile         = \"MODERN\"\n  min_tls_version = \"TLS_1_2\"\n}\n\nresource \"google_compute_target_https_proxy\" \"api\" {\n  name             = \"api-proxy\"\n  url_map          = google_compute_url_map.api.id\n  ssl_certificates = [google_compute_ssl_certificate.api.id]\n  ssl_policy       = google_compute_ssl_policy.modern.id\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4377,7 +4442,37 @@
           "id": "explicit-policy",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "HTTPS proxy uses an explicit TLS policy"
+          "title": "Attach a global SSL policy to the global HTTPS proxy"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "lb.tf",
+              "source": "resource \"google_compute_region_target_https_proxy\" \"api\" {\n  name             = \"api-proxy\"\n  region           = var.region\n  url_map          = google_compute_region_url_map.api.id\n  ssl_certificates = [google_compute_region_ssl_certificate.api.id]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "lb.tf",
+          "id": "regional-default-policy",
+          "outcome": "reject",
+          "scenarioId": "regional",
+          "title": "Regional HTTPS proxy falls back to the default TLS policy"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "lb.tf",
+              "source": "resource \"google_compute_region_ssl_policy\" \"modern\" {\n  name            = \"api-tls\"\n  region          = var.region\n  profile         = \"MODERN\"\n  min_tls_version = \"TLS_1_2\"\n}\n\nresource \"google_compute_region_target_https_proxy\" \"api\" {\n  name             = \"api-proxy\"\n  region           = var.region\n  url_map          = google_compute_region_url_map.api.id\n  ssl_certificates = [google_compute_region_ssl_certificate.api.id]\n  ssl_policy       = google_compute_region_ssl_policy.modern.id\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "lb.tf",
+          "id": "regional-explicit-policy",
+          "outcome": "accept",
+          "scenarioId": "regional",
+          "title": "Attach an SSL policy in the same region as the HTTPS proxy"
         }
       ],
       "optionsSchemaSource": null
@@ -4761,14 +4856,14 @@
       "optionsSchemaSource": null
     },
     "iac:require-precise-variable-type": {
-      "sourceSha256": "7893701f4331472652a6008a8ae6f9354db5173fa123f39cdf4a75cfc6593a85",
+      "sourceSha256": "4ef055b4319ce71117d7f8da454bacbf7be6d5b33cd1ab2c633579f52c50c17d",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"telemetry_enabled\" {\n  type    = bool\n  default = false\n}\nlocals {\n  mount_key = var.telemetry_enabled\n  env       = tostring(var.telemetry_enabled)\n}\n"
+              "source": "variable \"telemetry_enabled\" {\n  description = \"Permanent: each deployment decides whether it sends telemetry.\"\n  type        = bool\n  default     = false\n}\nlocals {\n  mount_key = var.telemetry_enabled\n  env       = tostring(var.telemetry_enabled)\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -6494,7 +6589,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-boolean-state-soup": {
-      "sourceSha256": "0fbb55af61ea48a547ac1634ff345323ec19b745a7d6f58b5c209545964dfbb0",
+      "sourceSha256": "e59ca40fb8c49b2b55e1dcaf055201228c95b0180c26c0d75fc469fdc523b798",
       "examples": [
         {
           "expectedCount": 0,
@@ -6524,7 +6619,7 @@
           "id": "four-boolean-flags",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Do not stack four or more independent boolean useState flags"
+          "title": "Do not stack four or more boolean useState flags for one workflow"
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": { \"max\": { \"minimum\": 2, \"type\": \"integer\" } },\n  \"type\": \"object\"\n}\n"
@@ -6633,6 +6728,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Dialog closes on click before the busy label can appear"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-check-then-update": {
+      "sourceSha256": "61b18805d5457aa9a32e954c2ba390c9bcb672ae146ff286f2cf592fce3581e3",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/handover-store.ts",
+              "source": "export async function takeHandover(db: D1Database, id: string): Promise<boolean> {\n  const row = await db\n    .prepare(\"SELECT status FROM handovers WHERE id = ?\")\n    .bind(id)\n    .first<{ status: string }>();\n  if (row?.status !== \"open\") return false;\n  await db.prepare(\"UPDATE handovers SET status = 'taken' WHERE id = ?\").bind(id).run();\n  return true;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/handover-store.ts",
+          "id": "state-checked-in-code",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not check the state in code and update by id"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/handover-store.ts",
+              "source": "export async function takeHandover(db: D1Database, id: string): Promise<boolean> {\n  const taken = await db\n    .prepare(\"UPDATE handovers SET status = 'taken' WHERE id = ? AND status = 'open'\")\n    .bind(id)\n    .run();\n  return taken.meta.changes === 1;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/handover-store.ts",
+          "id": "state-in-where",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let the UPDATE check the state"
         }
       ],
       "optionsSchemaSource": null
@@ -6750,7 +6881,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-conditional-empty-object-spread": {
-      "sourceSha256": "d9e4e920daac9f05837a6214451310ebb17ce2f48618947a3d6080c6a99a30c4",
+      "sourceSha256": "d31db189347150974e7c17b11fdd2e23ae9ba7ea3b6274f968dd26faf967dad1",
       "examples": [
         {
           "expectedCount": 0,
@@ -7388,20 +7519,20 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-delete-from-object-copy": {
-      "sourceSha256": "b91eba4f246e67d861998097e21ee3d28e4ccf4ba39de336f014fd632fa5af59",
+      "sourceSha256": "d21a893c5bcb83a3e80b79f7f18ef98171f80d46bd8cbcd2b2775c781209d1a3",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "scenario.ts",
-              "source": "function sanitize(input: { id?: string; title: string }) {\n  const copy = { ...input };\n  delete copy.id;\n  return copy;\n}\n"
+              "source": "function sanitize(input: { id?: string; title: string }) {\n  const copy = { ...input };\n  delete copy.id;\n  return JSON.stringify(copy);\n}\n"
             }
           ],
           "fixedFiles": [
             {
               "path": "scenario.ts",
-              "source": "function sanitize(input: { id?: string; title: string }) {\n  const { id: _id, ...copy } = { ...input };\n  return copy;\n}\n"
+              "source": "function sanitize(input: { id?: string; title: string }) {\n  const { id: _id, ...copy } = { ...input };\n  return JSON.stringify(copy);\n}\n"
             }
           ],
           "focusPath": "scenario.ts",
@@ -7429,7 +7560,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-deprecated-zod-v3-api": {
-      "sourceSha256": "2504471dd3afb8f33861c1fddc3ad48235caf034dc6bb0413233bd5fcd85abcd",
+      "sourceSha256": "16043b2e71d683e122db9c95e2b2676b15cffedebd44a3346e460d9b124ac289",
       "examples": [
         {
           "expectedCount": 3,
@@ -8080,7 +8211,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-error-message-dispatch": {
-      "sourceSha256": "d3ee0a71c124c954d15351ba8531ec23de0c9cefe5ed23c70a7987a339a5401e",
+      "sourceSha256": "f49ad1f736fc7d17c103402c8819f8469e97a4dac541390f0fa16aea2176a592",
       "examples": [
         {
           "expectedCount": 1,
@@ -13028,7 +13159,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-redundant-cn-wrapper": {
-      "sourceSha256": "1a39f8cfb09fe288e15181f65954f601c582ee081d6ec91f0d11b748ed82c55b",
+      "sourceSha256": "4b700de252e6326fb298a813ede2bd23a325bb7edd28b7414e7c4bc94301dfbe",
       "examples": [
         {
           "expectedCount": 0,
@@ -13432,7 +13563,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-redundant-or-conflicting-tailwind": {
-      "sourceSha256": "828cfbfb738c51184a4601c8252ac8f8248fe7bceb51df8bd6c145f2f74759eb",
+      "sourceSha256": "7c1b56963b285771b431b119868b0cd048320dcf3d2b7430fb6c27c224b77a2e",
       "examples": [
         {
           "expectedCount": 0,
@@ -14694,6 +14825,42 @@
           "outcome": "accept",
           "scenarioId": "handler-metadata",
           "title": "Finalize a previously authorized upload"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-server-local-time": {
+      "sourceSha256": "2fc748deb6d8e535aea19c91d686f81e1c37814ebfca69c2fb69eaf0f3fc5c26",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/actions.ts",
+              "source": "\"use server\";\n\nexport async function copyName(name: string): Promise<string> {\n  return `${name} ${new Date().toLocaleString(\"en-US\", { timeZone: \"Asia/Riyadh\" })}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/actions.ts",
+          "id": "named-zone",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The copy is named with the reader's time"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/actions.ts",
+              "source": "\"use server\";\n\nexport async function copyName(name: string): Promise<string> {\n  return `${name} ${new Date().toLocaleString(\"en-US\")}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/actions.ts",
+          "id": "server-zone",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The copy is named with the server's time"
         }
       ],
       "optionsSchemaSource": null
@@ -17342,6 +17509,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-buffer-encoding": {
+      "sourceSha256": "a6171cced3794005668d0dbe56c798085ea4a18a54bff769de0298fc176c9c73",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/token.ts",
+              "source": "import \"server-only\";\n\nexport function newToken() {\n  const bytes = crypto.getRandomValues(new Uint8Array(32));\n  return Buffer.from(bytes).toString(\"base64url\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/token.ts",
+          "id": "buffer-base64url",
+          "outcome": "accept",
+          "scenarioId": "base64url",
+          "title": "Let `Buffer` write base64url"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server/fingerprint.ts",
+              "source": "export async function fingerprint(text: string) {\n  const digest = await crypto.subtle.digest(\"SHA-256\", new TextEncoder().encode(text));\n  return Buffer.from(digest).toString(\"hex\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/fingerprint.ts",
+          "id": "buffer-hex",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let `Buffer` write hex"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server/fingerprint.ts",
+              "source": "export async function fingerprint(text: string) {\n  const digest = await crypto.subtle.digest(\"SHA-256\", new TextEncoder().encode(text));\n  return [...new Uint8Array(digest)]\n    .map((byte) => byte.toString(16).padStart(2, \"0\"))\n    .join(\"\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/fingerprint.ts",
+          "id": "converts-each-byte",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not convert each byte to hex"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/token.ts",
+              "source": "import \"server-only\";\n\nexport function newToken() {\n  const bytes = crypto.getRandomValues(new Uint8Array(32));\n  return btoa(String.fromCharCode(...bytes))\n    .replaceAll(\"+\", \"-\")\n    .replaceAll(\"/\", \"_\")\n    .replace(/=+$/, \"\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/token.ts",
+          "id": "repairs-btoa",
+          "outcome": "reject",
+          "scenarioId": "base64url",
+          "title": "Do not turn the output of `btoa` into base64url"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-cn-class-composition": {
       "sourceSha256": "1b1d1b4181205ee53c0a4af3797ff0496b5446e30b9427c4d449c0bd4270439e",
       "examples": [
@@ -17780,7 +18013,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"presentationContracts\": {\n      \"description\": \"Exact type alias names whose failure text is already formatted for display.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-collection-projection": {
-      "sourceSha256": "c49f7383d33640d7f9a14a899b80d74ae6496b6f9b37867232c19422ffa85120",
+      "sourceSha256": "f096d7651c0feb85af2c6ddb5362781506482781844559c733f730052b6327cc",
       "examples": [
         {
           "expectedCount": 0,
@@ -18003,7 +18236,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-discriminated-union": {
-      "sourceSha256": "51e25e257a8f62bb6a570dab2f9b861121856dacc76d9d398793171340d371e2",
+      "sourceSha256": "a8ac9ec954dc5119214f54a9d01be662093aa1bf13ee08b2b692ed2ff3f56f32",
       "examples": [
         {
           "expectedCount": 0,
@@ -19682,7 +19915,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-readonly-array-parameter": {
-      "sourceSha256": "ec3adbd15b3d34834bd5f6db4c3af725bfa0487b049e256ed06fd46a3c76b943",
+      "sourceSha256": "9305c112ed48e2c72ee7187f3d402b7d8b71af326382798a73abd4ad07c92d5b",
       "examples": [
         {
           "expectedCount": 0,
@@ -19764,7 +19997,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": { \"fixStyle\": { \"enum\": [\"property\", \"private-wrapper\"] } },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-readonly-record-constant": {
-      "sourceSha256": "7eb5fa158d5a0f159251c05d526f11d725719f06d82e13b7b35ef1c43be29252",
+      "sourceSha256": "96ccfabc097e256ebdc95a8ee09ea5c98f9ba3112d39b1411b2df802af103ce2",
       "examples": [
         {
           "expectedCount": 1,
@@ -20095,8 +20328,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-schema-for-api-payload": {
-      "sourceSha256": "e6bb2d2897306b6da999a646b270a61bb0f11738c0c477e89bec002a38419440",
+      "sourceSha256": "63942fc74c6d2a48fa40a3ef4094a0f1df71c08c74461464c6d146f1d7673918",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "interface Market {\n  index: number;\n}\nfetch(\"/api/market\")\n  .then((response) => response.json())\n  .then((market: Market) => {\n    console.log(market.index);\n  });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "annotated-then-handler",
+          "outcome": "reject",
+          "scenarioId": "then-handler",
+          "title": "A handler's parameter type does not validate the payload"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -20210,6 +20458,27 @@
           "outcome": "accept",
           "scenarioId": "promise-fulfillment",
           "title": "Validate the fulfilled payload before cleanup"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/client.ts",
+              "source": "import { z } from \"zod\";\nconst MarketSchema = z.object({ index: z.number() });\nfetch(\"/api/market\")\n  .then((response) => response.json())\n  .then((body: unknown) => {\n    console.log(MarketSchema.parse(body).index);\n  });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/client.ts",
+          "id": "parsed-then-handler",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "then-handler",
+          "title": "Parse the payload inside the handler"
         },
         {
           "expectedCount": 1,
@@ -21055,7 +21324,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-typed-reflection": {
-      "sourceSha256": "ceabdcf622b3f5d6e9f89f5baa95f7eb5b727098e7c5007c2a85052f7cb5d1b3",
+      "sourceSha256": "c9e0f9f16bbb82f2032d41ae590ab57a920d830727c941bd88d592fa24660334",
       "examples": [
         {
           "expectedCount": 0,
@@ -22138,7 +22407,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"components\": {\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    },\n    \"iconModules\": {\n      \"description\": \"Module names whose imported components count as icons.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-camelcase-properties": {
-      "sourceSha256": "e465cb585ffd6d84501cfbd9779028d176c48e8acc33e2c2fcc2a6fe1990aa84",
+      "sourceSha256": "282adfcb306b31c6d73f3bd440d6621811101f4a320ee8b6ff400fa3f11743d4",
       "examples": [
         {
           "expectedCount": 0,
@@ -22186,6 +22455,21 @@
           "title": "Use application casing on an application return type"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/save-user.ts",
+              "source": "import type { UserRow } from \"./user-row.js\";\nfunction save(row: UserRow) {\n  return row;\n}\nsave({ user_id: \"a\" });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-user.ts",
+          "id": "typed-argument",
+          "outcome": "accept",
+          "scenarioId": "typed-argument",
+          "title": "Leave the names of an argument to the parameter type"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -22199,6 +22483,21 @@
           "outcome": "reject",
           "scenarioId": "wire-type",
           "title": "Leave the name unquoted in the type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/save-user.ts",
+              "source": "import { postJson } from \"./http.js\";\nimport type { UserRow } from \"./user-row.js\";\nexport const saved = postJson<UserRow>(\"/users\", { user_id: \"a\" });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-user.ts",
+          "id": "untyped-argument",
+          "outcome": "reject",
+          "scenarioId": "typed-argument",
+          "title": "Pass an untyped object, where the type argument describes the response"
         }
       ],
       "optionsSchemaSource": null
@@ -28592,8 +28891,23 @@
       "optionsSchemaSource": null
     },
     "python:no-discarded-validation-result": {
-      "sourceSha256": "d2f5c2fe084da79d5e04f0b11a16b17e76f72b2b23f5bc46d502f194681debee",
+      "sourceSha256": "2f124e03a771acfc16f15925348189e445b33e7daf928d7ba5c3323912242db9",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "def run(items: list[str]) -> str:\n    def send() -> None:\n        if items:\n            print(*items)\n\n    send()\n    return \"ok\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "caller-writes-the-result",
+          "outcome": "accept",
+          "scenarioId": "constant-result",
+          "title": "The caller writes the text once"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -28653,6 +28967,51 @@
           "outcome": "reject",
           "scenarioId": "flag",
           "title": "A returned validity flag is ignored"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/imports.py",
+              "source": "def import_rows(rows: list[str], seen: set[str]) -> int:\n    def add_row(row: str) -> bool:\n        if row in seen:\n            return False\n        seen.add(row)\n        return True\n\n    return sum(add_row(row) for row in rows)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/imports.py",
+          "id": "result-is-read",
+          "outcome": "accept",
+          "scenarioId": "unread-result",
+          "title": "The caller counts the rows that were added"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/imports.py",
+              "source": "def import_rows(rows: list[str], seen: set[str]) -> None:\n    def add_row(row: str) -> bool:\n        if row in seen:\n            return False\n        seen.add(row)\n        return True\n\n    for row in rows:\n        add_row(row)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/imports.py",
+          "id": "result-nobody-reads",
+          "outcome": "reject",
+          "scenarioId": "unread-result",
+          "title": "No call reads what a nested function returns"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "def run(items: list[str]) -> str:\n    def send() -> str:\n        if not items:\n            return \"ok\"\n        print(*items)\n        return \"ok\"\n\n    return send()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "same-result-on-every-path",
+          "outcome": "reject",
+          "scenarioId": "constant-result",
+          "title": "Every path returns the same text"
         }
       ],
       "optionsSchemaSource": null
@@ -32156,6 +32515,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-loguru-rendered-template": {
+      "sourceSha256": "1a2fe1a79e6e221e177021a1ff3b98dc2a1966124907b581b88dfbf095f3a368",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "jobs/upload.py",
+              "source": "from loguru import logger\n\n\ndef report(job_id: str, error: OSError) -> None:\n    logger.warning(\"upload failed: {}\", error, job_id=job_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/upload.py",
+          "id": "fixed-message-with-field",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The message is fixed and the text is an argument"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "jobs/upload.py",
+              "source": "from loguru import logger\n\n\ndef report(job_id: str, error: OSError) -> None:\n    logger.warning(f\"upload failed: {error}\", job_id=job_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/upload.py",
+          "id": "rendered-message-with-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An f-string becomes the template for the keyword argument"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-magic-arithmetic": {
       "sourceSha256": "f252dfc43d87303fc3cbec0ef7c4cba06db3fc2fffb37f41ad87e393faba0120",
       "examples": [
@@ -34273,7 +34668,7 @@
       "optionsSchemaSource": null
     },
     "python:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "cf904f85cd096521be7088954426294d82cd7b44a84e5e792eeef4e89aa1de69",
+      "sourceSha256": "4644965f7cd2d346cf7e34a037592592831ff197242dc53fc9d28c57c22c3ef3",
       "examples": [
         {
           "expectedCount": 1,
@@ -35583,6 +35978,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-repeated-route-dependency-annotation": {
+      "sourceSha256": "ad74ce302b06097e9a23e17311da04f869f9b7761d85bc1e0cd73348cb5045c4",
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/params.py",
+              "source": "class ItemKey: ...\n\n\ndef item_key() -> ItemKey: ...\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends\n\nfrom app.params import ItemKey, item_key\n\nrouter = APIRouter()\n\n\n@router.get(\"/first\")\ndef first(key: Annotated[ItemKey, Depends(item_key)]): ...\n\n\n@router.get(\"/second\")\ndef second(key: Annotated[ItemKey, Depends(item_key)]): ...\n\n\n@router.get(\"/third\")\ndef third(key: Annotated[ItemKey, Depends(item_key)]): ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "repeated-annotation",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three routes repeat the same dependency"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/params.py",
+              "source": "class ItemKey: ...\n\n\ndef item_key() -> ItemKey: ...\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends\n\nfrom app.params import ItemKey, item_key\n\nItemKeyParam = Annotated[ItemKey, Depends(item_key)]\nrouter = APIRouter()\n\n\n@router.get(\"/first\")\ndef first(key: ItemKeyParam): ...\n\n\n@router.get(\"/second\")\ndef second(key: ItemKeyParam): ...\n\n\n@router.get(\"/third\")\ndef third(key: ItemKeyParam): ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "shared-annotation",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Routes use one named dependency annotation"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-repeated-structured-string-literal": {
       "sourceSha256": "f8cab336c78a2d749db389845558edb968f154d80cfb071fb7712bbd3bc6fac5",
       "examples": [
@@ -36629,7 +37076,7 @@
       "optionsSchemaSource": null
     },
     "python:no-state-dependent-nullable": {
-      "sourceSha256": "952c51d42e7f2937984020e8a3f6dde2020ce6c936e9bae639771881b3df43d6",
+      "sourceSha256": "7f4f32ab28e5276161273ebb539d2302e5025852a8b13d9a717207e9aff66c96",
       "examples": [
         {
           "expectedCount": 0,
@@ -36660,6 +37107,36 @@
           "outcome": "reject",
           "scenarioId": "constructed-state-field",
           "title": "Only constructions with the READY state pass a URL"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/contexts.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass ChatContext:\n    session_id: str\n    user_id: str | None\n\n\ndef deposit_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n        raise ValueError(\"A deposit needs a signed-in customer\")\n    return ctx.user_id\n\n\ndef transfer_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n        raise ValueError(\"A transfer needs a signed-in customer\")\n    return ctx.user_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contexts.py",
+          "id": "repeated-presence-guard",
+          "outcome": "reject",
+          "scenarioId": "required-by-every-reader",
+          "title": "Two functions each refuse a context without a user"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/contexts.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass SignedInContext:\n    session_id: str\n    user_id: str\n\n\ndef deposit_owner(ctx: SignedInContext) -> str:\n    return ctx.user_id\n\n\ndef transfer_owner(ctx: SignedInContext) -> str:\n    return ctx.user_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contexts.py",
+          "id": "required-field",
+          "outcome": "accept",
+          "scenarioId": "required-by-every-reader",
+          "title": "A signed-in context always has its user"
         },
         {
           "expectedCount": 0,
@@ -37943,8 +38420,38 @@
       "optionsSchemaSource": null
     },
     "python:no-unread-constructor-dependency": {
-      "sourceSha256": "06fba6e958fbf7c2c543d5a3d564c1e8d885286a33298e25f56cc4500116a7a5",
+      "sourceSha256": "1276ee69604a0d0caf1f468dbe710b5979d9b4dcb704853bf7d2b27ecfff3bab",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/summaries.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass LoanSummary:\n    title: str\n    due: str\n    branch_code: str\n\n\ndef summarize(loan: Loan) -> LoanSummary:\n    return LoanSummary(\n        title=loan.book.title, due=loan.due.isoformat(), branch_code=loan.branch.code\n    )\n\n\ndef describe(loan: Loan) -> str:\n    summary = summarize(loan)\n    return f\"{summary.title}, due {summary.due}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "dataclass-field-not-read",
+          "outcome": "reject",
+          "scenarioId": "dataclass-field",
+          "title": "No code reads one field of a dataclass"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/summaries.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass LoanSummary:\n    title: str\n    due: str\n\n\ndef summarize(loan: Loan) -> LoanSummary:\n    return LoanSummary(title=loan.book.title, due=loan.due.isoformat())\n\n\ndef describe(loan: Loan) -> str:\n    summary = summarize(loan)\n    return f\"{summary.title}, due {summary.due}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "dataclass-fields-read",
+          "outcome": "accept",
+          "scenarioId": "dataclass-field",
+          "title": "Code reads every field"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -38147,7 +38654,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-private-default": {
-      "sourceSha256": "dba4d1ad76e49b5a07447c9868bb96cd62e5f2cafe216e544d772998dbd0431a",
+      "sourceSha256": "211e4ba9bf219353f7a1b8d0cff00d19b7ff2d80f03a2c201626643fa53ac924",
       "examples": [
         {
           "expectedCount": 1,
@@ -40944,6 +41451,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-hashlib-file-digest": {
+      "sourceSha256": "edff88a11efb50529103856d388e28f85c630aea02be4fd3c02cd8d15b7b2771",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "checksums.py",
+              "source": "import hashlib\nfrom pathlib import Path\n\n\ndef copy(source: Path, target: Path) -> str:\n    digest = hashlib.sha256()\n    with source.open(\"rb\") as reader, target.open(\"wb\") as writer:\n        while chunk := reader.read(65536):\n            digest.update(chunk)\n            writer.write(chunk)\n    return digest.hexdigest()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "checksums.py",
+          "id": "copy-and-hash",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The loop also writes each chunk"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "checksums.py",
+              "source": "import hashlib\nfrom pathlib import Path\n\n\ndef sha256_file(path: Path) -> str:\n    digest = hashlib.sha256()\n    with path.open(\"rb\") as stream:\n        while chunk := stream.read(65536):\n            digest.update(chunk)\n    return digest.hexdigest()\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "checksums.py",
+              "source": "import hashlib\nfrom pathlib import Path\n\n\ndef sha256_file(path: Path) -> str:\n    with path.open(\"rb\") as stream:\n        digest = hashlib.file_digest(stream, \"sha256\")\n    return digest.hexdigest()\n"
+            }
+          ],
+          "focusPath": "checksums.py",
+          "id": "read-loop",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The function repeats what file_digest does"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-immutable-module-constant": {
       "sourceSha256": "390818f37de67d35e7599c2b7d51737681a8b0de8beff59a7854f61564a4bf08",
       "examples": [
@@ -43217,7 +43765,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-optional-composite": {
-      "sourceSha256": "95fab99db892cf0fbddcaac8239863dd2cbaedb93e19daf9635e63aa7a90457c",
+      "sourceSha256": "4e368d569d5498e05805c2472d75c7f840732d26fe874cc28409b9147ce644c5",
       "examples": [
         {
           "expectedCount": 0,
@@ -44862,8 +45410,38 @@
       "optionsSchemaSource": null
     },
     "python:prefer-semantic-temporal-types": {
-      "sourceSha256": "53cf26b2472642f088848bcb9be069122835d5908c43370fed72da0b3735945f",
+      "sourceSha256": "6c93a02c59ca1e0cdd39e5afbd66de491d907411bb3f504c1d38fb79f05fc1b4",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "from datetime import timedelta\n\n\nclass KeyCache:\n    def __init__(self, max_age: timedelta) -> None:\n        self._max_age = max_age.total_seconds()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "attribute-drops-the-unit",
+          "outcome": "reject",
+          "scenarioId": "seconds-attribute",
+          "title": "An attribute keeps the name but loses the unit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "from datetime import timedelta\n\n\nclass KeyCache:\n    def __init__(self, max_age: timedelta) -> None:\n        self._max_age = max_age\n\n    def expired(self, age: timedelta) -> bool:\n        return age > self._max_age\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "attribute-keeps-the-duration",
+          "outcome": "accept",
+          "scenarioId": "seconds-attribute",
+          "title": "The attribute stays a timedelta"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -53429,6 +54007,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:pipefail-grep-quiet": {
+      "sourceSha256": "a3f457c60f44577d8098e739f73d5d5acfed0d8f1de84b6d9e627b2f2748855a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "check-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncommits=$(git rev-list origin/main)\nif ! grep -qx \"$RELEASE_SHA\" <<< \"$commits\"; then\n  echo \"the release is not on main\" >&2\n  exit 1\nfi\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "check-release.sh",
+          "id": "captured-listing",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The listing is complete before grep reads it"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "check-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nif ! git rev-list origin/main | grep -qx \"$RELEASE_SHA\"; then\n  echo \"the release is not on main\" >&2\n  exit 1\nfi\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "check-release.sh",
+          "id": "piped-listing",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A commit that is on the branch is reported as missing"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:pytest-strict-mode": {
       "sourceSha256": "85408765acb5434d643858a1c22370fba1532a83f1c7db6cf226aec4300b6584",
       "examples": [
@@ -53964,7 +54578,7 @@
       "optionsSchemaSource": null
     },
     "text:workflow-job-timeout": {
-      "sourceSha256": "6ebb1a463992becd60c37bb396e7f09009a01513b78c9e27a144bec980c81486",
+      "sourceSha256": "8576362e14ffa215247b68bf0f43ef29278cc86af2bdc42baa12c9ca3c35c56c",
       "examples": [
         {
           "expectedCount": 0,

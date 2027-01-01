@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from pathlib import Path, PurePosixPath
 
 
-_HOST = 'variable "api_host" {\n  type    = string\n  default = ""\n}\n'
+_INPUTS = 'variable "region" {\n  type = string\n}\n\nvariable "api_host" {\n  type    = string\n  default = ""\n}\n'
 
 
 @final
@@ -51,9 +51,9 @@ class NoUnreachableEnvironmentDefault(Rule):
                 title="Every environment sets a host of its own",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "variables.tf": _HOST,
-                    "env/dev/terraform.tfvars": 'api_host = "api.dev.example.com"\n',
-                    "env/prod/terraform.tfvars": 'api_host = "api.example.com"\n',
+                    "variables.tf": _INPUTS,
+                    "env/dev/terraform.tfvars": 'region   = "west"\napi_host = "api.dev.example.com"\n',
+                    "env/prod/terraform.tfvars": 'region   = "east"\napi_host = "api.example.com"\n',
                 },
                 focus_path="variables.tf",
                 expected_count=1,
@@ -63,9 +63,9 @@ class NoUnreachableEnvironmentDefault(Rule):
                 title="One environment leaves the input out",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "variables.tf": _HOST,
+                    "variables.tf": _INPUTS,
                     "env/dev/terraform.tfvars": 'region = "west"\n',
-                    "env/prod/terraform.tfvars": 'api_host = "api.example.com"\n',
+                    "env/prod/terraform.tfvars": 'region   = "east"\napi_host = "api.example.com"\n',
                 },
                 focus_path="variables.tf",
                 expected_count=0,

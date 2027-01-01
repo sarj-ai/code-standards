@@ -5,8 +5,18 @@ import rule from "../../src/rules/no-boolean-state-soup.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
 
+const FLAGS = "const [menu, setMenu] = useState(false); const [tip, setTip] = useState(false); const [full, setFull] = useState(false); const [saving, setSaving] = useState(false);";
+const panel = (...body: string[]): string => `import { useState } from 'react'; export function Panel() { ${FLAGS} ${body.join(" ")} return { menu, tip, full, saving }; }`;
+const ALONE = "const a = () => setMenu(true); const b = () => setTip(!tip); const c = () => setFull((old) => !old); async function save() { setSaving(true); await send(); setSaving(false); }";
+
 ruleTester().run("no-boolean-state-soup", rule, {
   valid: [
+    { name: "flags that never change together", filename: "src/panel.tsx", code: panel(ALONE) },
+    { name: "flags that are only reset together", filename: "src/panel.tsx", code: panel(ALONE, "const close = () => { setMenu(false); setTip(false); };") },
+    { name: "one setter handed to other code", filename: "src/panel.tsx", code: panel(ALONE, "connect({ onMenu: setMenu });") },
+    { name: "setters in a list of dependencies", filename: "src/panel.tsx", code: panel(ALONE, "useEffect(() => {}, [setMenu, setTip]);") },
+    { name: "one flag whose setter is never used", filename: "src/panel.tsx", code: panel("const a = () => setMenu(true); const b = () => setTip(true); const c = () => setFull(true);") },
+    { name: "a flag that opens in a nested function", filename: "src/panel.tsx", code: panel(ALONE, "const start = () => { setTip(false); later(() => { setMenu(true); }); };") },
     {
       name: "false denotes absence of a failure payload alongside three flags",
       filename: "src/components/preview.tsx",
@@ -56,6 +66,12 @@ ruleTester().run("no-boolean-state-soup", rule, {
     },
   ],
   invalid: [
+    { name: "one flag opens when another closes", filename: "src/panel.tsx", code: panel(ALONE, "const swap = () => { setMenu(true); setTip(false); };"), errors: [{ messageId: "booleanStateSoup" }] },
+    { name: "one flag is copied when another resets", filename: "src/panel.tsx", code: panel(ALONE, "const swap = (next) => { setTip(false); setMenu(next); };"), errors: [{ messageId: "booleanStateSoup" }] },
+    { name: "two setters handed to other code", filename: "src/panel.tsx", code: panel(ALONE, "connect({ onMenu: setMenu, onTip: setTip });"), errors: [{ messageId: "booleanStateSoup" }] },
+    { name: "two setters in a list of arguments", filename: "src/panel.tsx", code: panel(ALONE, "reset([setMenu, setTip]);"), errors: [{ messageId: "booleanStateSoup" }] },
+    { name: "two setters passed as arguments", filename: "src/panel.tsx", code: panel(ALONE, "connect(setMenu); connect(setTip);"), errors: [{ messageId: "booleanStateSoup" }] },
+    { name: "two flags whose setters are never used", filename: "src/panel.tsx", code: panel("const a = () => setMenu(true); const b = () => setTip(true);"), errors: [{ messageId: "booleanStateSoup" }] },
     ...[
       "boolean | { reason: never }", "boolean | { reason: string }", "(true | false) | string",
       "false | Flag | string", "false | {}", "false | { 'valueOf': () => boolean }", "false | { valueOf: () => boolean }",

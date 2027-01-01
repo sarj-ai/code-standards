@@ -1,7 +1,7 @@
 import ast
 from typing import TYPE_CHECKING, Final, NamedTuple, final
 
-from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_index import children, walk
 
 
 if TYPE_CHECKING:
@@ -143,7 +143,7 @@ class LoopGroupingScan:
     def _fixed_size(self, iterable: ast.expr, links: int = 0) -> bool:
         match iterable:
             case ast.Dict(keys=[_, *_]) | ast.List(elts=[_, *_]) | ast.Set() | ast.Tuple(elts=[_, *_]):
-                return not any(isinstance(part, ast.Starred) for part in ast.iter_child_nodes(iterable))
+                return not any(isinstance(part, ast.Starred) for part in children(iterable))
             case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
                 return all(self._fixed_size(part.iter, links) for part in iterable.generators)
             case ast.Call(func=ast.Name(id="range") as builder, args=bounds):
