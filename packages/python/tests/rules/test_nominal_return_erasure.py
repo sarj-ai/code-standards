@@ -9,6 +9,8 @@ from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.nominal_return_erasure import NoErasedNominalReturn
 
 
+pytestmark = pytest.mark.usefixtures("outside_this_repository")
+
 _RULE = NoErasedNominalReturn.id
 
 

@@ -77,6 +77,7 @@ from .libs.linting.policy import Policy
 from .libs.linting.prepared_devops import analyze_prepared
 from .libs.linting.runner import group_paths, run as check
 from .libs.linting.scheduling import analyze_groups
+from .libs.linting.unused_exclusions import find as find_unused_exclusions
 from .libs.rules import RuleEngine, RuleId, RuleSelection, RuleSelector, oxlint_ids
 from .libs.staged_git import staged_environment
 from .libs.typed_containers import is_object_list, is_object_mapping
@@ -403,6 +404,8 @@ class Standards:
         try:
             selection_policy = _selection_policy(self.root, adopted, normalized_mode)
             rule_selection = _rule_selection(rules)
+            if normalized_mode is AnalysisMode.POLICY and not staged and rule_selection is None:
+                selection_policy = selection_policy.recording_hidden()
             selected = _analysis_inputs(
                 self.root, paths, adopted=adopted, mode=normalized_mode, rule_selection=rule_selection
             )
@@ -473,7 +476,9 @@ class Standards:
             )
         )
         if not external:
-            combined = report_from_tools(self.root, native_analysis())
+            combined = _with_unused_exclusions(
+                report_from_tools(self.root, native_analysis()), adopted, selection_policy, selected_groups
+            )
             changed_scope = _analysis_changed_scope(
                 self.root, combined, baseline_budget, staged=staged, trusted=normalized_trust is TrustMode.TRUSTED
             )
@@ -569,7 +574,7 @@ class Standards:
                 _with_stale_baseline(
                     _with_failed_comparison(
                         _without_baselined_diagnostics(
-                            combined.report,
+                            _with_unused_exclusions(combined.report, adopted, selection_policy, selected_groups),
                             baseline_budget.counts,
                             changed_scope=combined.scope,
                             provenance=baseline_budget.provenance,
@@ -900,6 +905,19 @@ def _with_stale_baseline(
         (*report.tools, *_failed_analysis(report.root, "stale-baseline-digest", problem).tools),
         coverage=report.coverage,
     )
+
+
+def _with_unused_exclusions(
+    report: AnalysisReport, adopted: Manifest | None, policy: Policy, groups: GroupedPaths
+) -> AnalysisReport:
+    if adopted is None:
+        return report
+    unused = find_unused_exclusions(
+        policy, adopted.exclusion_overrides, report.tools, checked=(*groups.python, *groups.sql)
+    )
+    if unused is None:
+        return report
+    return report_from_tools(report.root, (*report.tools, unused), coverage=report.coverage)
 
 
 def _failed_analysis(root: Path, kind: _AnalysisFailureKind, message: str) -> AnalysisReport:

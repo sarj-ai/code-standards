@@ -184,6 +184,12 @@ _CASES = (
         "read-only-route",
         Language.PYTHON,
         _ROUTER + "@router.get('/items')\ndef items(): ...\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "metadata-only-route",
+        Language.PYTHON,
+        _ROUTER + "@router.head('/items')\n@router.options('/items')\ndef items(): ...\n",
     ),
     EvaluationCase(
         "handler-rejects-unauthorized",
@@ -358,6 +364,28 @@ def test_labeled_route_cases(case: EvaluationCase) -> None:
 )
 def test_public_examples_are_executable(example: RuleExample) -> None:
     assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
+
+
+def test_reads_are_warnings_and_health_checks_are_exempt(subtests: pytest.Subtests) -> None:
+    for prefix, path, severities in (
+        ("", "/runs/{run_id}", [Severity.WARNING]),
+        ("", "/patients/{patient_id}/health", [Severity.WARNING]),
+        ("", "/healthcare", [Severity.WARNING]),
+        ("prefix='/runs'", "/health", [Severity.WARNING]),
+        ("prefix=BASE", "/runs", [Severity.WARNING]),
+        ("dependencies=[Security(public_route)]", "/runs", []),
+        ("", "/health", []),
+        ("", "/health/voice", []),
+        ("", "/api/v1/readyz", []),
+        ("prefix='/health'", "", []),
+    ):
+        with subtests.test(prefix=prefix, path=path):
+            findings = _check(
+                "from fastapi import APIRouter, Security\n"
+                f"router = APIRouter({prefix})\n@router.get('{path}')\ndef read(): ...\n"
+            )
+
+            assert [finding.severity for finding in findings] == severities
 
 
 def test_finding_points_at_the_decorator_and_names_the_route() -> None:
@@ -856,8 +884,8 @@ def test_add_api_route_registrations(subtests: pytest.Subtests) -> None:
         ("'/items', self.create, methods=['POST'], **options", "", "...", 0),
         ("'/items', self.create, methods=['POST']", "", "raise HTTPException(status_code=403)", 0),
         ("'/items', self.create, methods=['POST']", "", "self._admit()", 0),
-        ("'/items', self.create", "", "...", 0),
-        ("'/items', self.create, methods=['GET']", "", "...", 0),
+        ("'/items', self.create", "", "...", 1),
+        ("'/items', self.create, methods=['GET']", "", "...", 1),
         ("'/items', self.create, methods=verbs", "", "...", 0),
         ("'/items', self.inherited, methods=['POST']", "", "...", 0),
         ("'/items', handlers['create'], methods=['POST']", "", "...", 0),
@@ -1001,6 +1029,64 @@ def test_routers_held_by_an_instance_or_a_name_are_mounted(
     findings = analyze([FastapiRouteDeclaresSecurity.id], [package], jobs=1)
 
     assert [finding.line for finding in findings] == ([] if guard or line is None else [line])
+
+
+_LOOP_SETUP = "ROUTERS = (Items().direct, router)\nGROWN = [router]\nGROWN = [*GROWN, Items().direct]\n"
+
+
+@pytest.mark.parametrize(
+    ("loop", "lines"),
+    [
+        ("for item in (Items().direct, router): app.include_router(item{guard})", [5, 11]),
+        ("for item in [Items(), shared]: app.include_router(item.build(){guard})", [11]),
+        ("for item in (Items(),): app.include_router(router=item.direct{guard})", [5]),
+        ("for item in (module,): app.include_router(item.router{guard})", [11]),
+        ("for item in (shared,): app.include_router(item.build(){guard})", [11]),
+        ("for item in ROUTERS: app.include_router(item{guard})", [5, 11]),
+        ("for item in (*pick(), router): app.include_router(item{guard})", [11]),
+        ("for router in (Items().direct,): app.include_router(router{guard})", [5]),
+        (
+            "for item in (Items().direct,):\n        app.include_router(item{guard})\n    for item in (router,): app.include_router(item{guard})",
+            [5, 11],
+        ),
+        ("for item in GROWN: app.include_router(item{guard})", []),
+        ("for item in pick(): app.include_router(item{guard})", []),
+        ("for item, prefix in ((router, '/a'),): app.include_router(item, prefix=prefix{guard})", []),
+        ("for item in (router,):\n        item = pick(item)\n        app.include_router(item{guard})", []),
+    ],
+)
+@pytest.mark.parametrize("guard", ["", ", dependencies=[Security(require_user)]"], ids=["open", "guarded"])
+def test_routers_included_in_a_loop_are_mounted(tmp_path: Path, loop: str, lines: list[int], guard: str) -> None:
+    package = _package(tmp_path, "")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\nversion = "0"\n', encoding="utf-8")
+    (package / "items.py").write_text(_MOUNTED_ITEMS, encoding="utf-8")
+    (package / "main.py").write_text(
+        "from fastapi import FastAPI, Security\nfrom . import items as module\n"
+        f"from .items import Items, router, shared\n{_LOOP_SETUP}"
+        f"def create_app() -> FastAPI:\n    app = FastAPI()\n    {loop.format(guard=guard)}\n    return app\n",
+        encoding="utf-8",
+    )
+
+    findings = analyze([FastapiRouteDeclaresSecurity.id], [package], jobs=1)
+
+    assert [finding.line for finding in findings] == ([] if guard else lines)
+
+
+def test_dependencies_chosen_by_the_caller_are_not_judged(subtests: pytest.Subtests) -> None:
+    for include, expected in (
+        ("def register(app, checks): app.include_router(router, dependencies=checks)", 0),
+        ("def register(app): app.include_router(router)", 1),
+        ("def register(app): app.include_router(router, dependencies=[])", 1),
+        ("app = FastAPI()\nfor checks in pick(): app.include_router(router, dependencies=checks)", 0),
+        ("app = FastAPI()\nchecks = []\napp.include_router(router, dependencies=checks)", 1),
+    ):
+        with subtests.test(include):
+            source = (
+                "from fastapi import APIRouter, FastAPI, Security\nrouter = APIRouter()\n"
+                f"@router.post('/items')\ndef create(): ...\n{include}\n"
+            )
+
+            assert len(_check(source)) == expected
 
 
 @pytest.mark.parametrize("guard", ["", "dependencies=[Security(require_user)]"], ids=["open", "guarded"])

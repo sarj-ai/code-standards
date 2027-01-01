@@ -76,7 +76,7 @@ await import("oxlint-plugin-react-doctor/core");
 await import("@sarj/eslint-plugin");
 const css = (await import("@sarj/eslint-plugin/stylelint")).default;
 const cssNames = (Array.isArray(css) ? css : [css]).map((plugin) => plugin.ruleName);
-if (!["@sarj/no-dead-vendor-property", "@sarj/no-literal-color-outside-token", "@sarj/no-modern-shorthand-reset", "@sarj/no-unsafe-outline-none", "@sarj/require-reduced-motion-guard"].every((name) => cssNames.includes(name))) throw new Error("Missing packaged CSS rule");
+if (!["@sarj/no-dead-vendor-property", "@sarj/no-literal-color-outside-token", "@sarj/no-modern-shorthand-reset", "@sarj/no-unsafe-outline-none", "@sarj/prefer-axis-shorthand", "@sarj/require-reduced-motion-guard"].every((name) => cssNames.includes(name))) throw new Error("Missing packaged CSS rule");
 const next = (await import("@sarj/eslint-plugin/next")).default;
 if (Object.keys(next.rules).join() !== "no-location-assign-relative-destination") throw new Error("Unexpected Next rule export");
 console.log(JSON.stringify(loaded));`,
@@ -97,6 +97,7 @@ console.log(JSON.stringify(loaded));`,
   const plugins = jsPlugins(MANAGED);
   const ownedPlugins = plugins.filter(({ specifier }) => specifier.startsWith("@sarj/eslint-plugin/"));
   const externalPlugins = plugins.filter(({ specifier }) => !specifier.startsWith("@sarj/eslint-plugin/"));
+  expect(Math.min(ownedPlugins.length, externalPlugins.length)).toBeGreaterThan(0);
   for (const { name } of ownedPlugins) {
     expect(loaded[name]).toEqual(
       [

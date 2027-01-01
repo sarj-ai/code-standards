@@ -806,7 +806,7 @@
   },
   "src/rules/no-server-local-time.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 7
+      "count": 6
     }
   },
   "src/rules/no-server-only-mock.ts": {
@@ -827,11 +827,6 @@
   "src/rules/no-silent-zod-recovery.ts": {
     "@sarj/no-frontend-comments": {
       "count": 7
-    }
-  },
-  "src/rules/no-split-sql-writes.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 12
     }
   },
   "src/rules/no-spy-outliving-test.ts": {
@@ -1224,11 +1219,6 @@
       "count": 7
     }
   },
-  "src/rules/prefer-union-from-list.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 6
-    }
-  },
   "src/rules/prefer-url-search-params-for-view-state.ts": {
     "@sarj/no-frontend-comments": {
       "count": 5
@@ -1311,7 +1301,7 @@
   },
   "src/rules/require-dialog-role.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 7
+      "count": 6
     }
   },
   "src/rules/require-disclosure-state.ts": {

@@ -734,6 +734,8 @@ def _stylesheet_projection(root: Path) -> _ToolProjection:
                 if rule
                 in {
                     "@sarj/no-dead-vendor-property",
+                    "@sarj/prefer-axis-shorthand",
+                    "color-function-alias-notation",
                     "function-calc-no-unspaced-operator",
                     "media-feature-range-notation",
                     "property-no-vendor-prefix",

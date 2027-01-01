@@ -412,6 +412,58 @@ def test_reports_a_claim_that_does_not_wait(subtests: pytest.Subtests) -> None:
             assert len(_messages(owner + _deployment(_CLAIM))) == 1
 
 
+def test_leaves_manifests_alone_that_wait_for_their_reader(subtests: pytest.Subtests) -> None:
+    gateway = _gateway("Gateway", "edge", spec='listeners = [{ tls = { certificateRefs = [{ name = "tls" }] } }]')
+    for wait in ('  wait {\n fields = { "status.phase" = "Bound" }\n }\n', "  wait_for = { fields = {} }\n"):
+        for owner, reader in (
+            (_manifest("PersistentVolumeClaim", "disk", extra=wait), _deployment(_CLAIM)),
+            (_manifest("Certificate", "edge-cert", extra=wait, spec='secretName = "tls"'), gateway),
+        ):
+            with subtests.test(owner=owner):
+                assert _messages(owner + reader) == []
+
+
+def test_reports_manifests_that_do_not_need_their_reader(subtests: pytest.Subtests) -> None:
+    gateway = _gateway("Gateway", "edge", spec='listeners = [{ tls = { certificateRefs = [{ name = "tls" }] } }]')
+    wait = '  wait {\n condition {\n type = "Ready"\n status = "True"\n }\n }\n'
+    for owner, reader in (
+        (_manifest("Certificate", "edge-cert", spec='secretName = "tls"'), gateway),
+        (_manifest("ExternalSecret", "keys", extra=wait), _deployment(_KEY_REF)),
+    ):
+        with subtests.test(owner=owner):
+            assert len(_messages(owner + reader)) == 1
+
+
+def test_skips_reverse_dependencies_through_module_calls(subtests: pytest.Subtests) -> None:
+    account = _typed("kubernetes_service_account_v1", "gcp-store", namespace="module.eso.namespace")
+    member = '"serviceAccount:p.svc.id.goog[${module.eso.namespace}/gcp-store]"'
+    binding = f'resource "google_service_account_iam_member" "eso" {{\n  member = {member}\n}}\n'
+    for link, count in (("depends_on = [google_service_account_iam_member.eso]", 0), ('chart = "eso"', 1)):
+        with subtests.test(link):
+            assert len(_messages(f'module "eso" {{\n  source = "./eso"\n  {link}\n}}\n{account}{binding}')) == count
+
+
+def test_leaves_optional_references_alone(subtests: pytest.Subtests) -> None:
+    owner = _typed("kubernetes_secret_v1", "keys")
+    for optional, count in (("true", 0), ("false", 1)):
+        typed = _deployment(_KEY_REF.replace('key = "a"', f'key = "a"\n optional = {optional}'))
+        listed = f'secretKeyRef = {{ name = "keys", key = "a", optional = {optional} }}'
+        for reader in (typed, _manifest("Deployment", "api", spec=listed)):
+            with subtests.test(reader=reader):
+                assert len(_messages(owner + reader)) == count
+
+
+def test_leaves_the_token_of_a_service_account_alone(subtests: pytest.Subtests) -> None:
+    token = _typed("kubernetes_secret_v1", "ci-token")
+    for kind in (
+        "kubernetes_service_account",
+        "kubernetes_service_account_v1",
+        "kubernetes_default_service_account_v1",
+    ):
+        with subtests.test(kind):
+            assert _messages(token + _typed(kind, "ci", extra='  secret {\n name = "ci-token"\n }\n')) == []
+
+
 def test_skips_a_claim_name_that_a_waiting_claim_also_declares() -> None:
     waiting = _typed("kubernetes_persistent_volume_claim_v1", "disk")
     assert _messages(waiting + _manifest("PersistentVolumeClaim", "disk") + _deployment(_CLAIM)) == []

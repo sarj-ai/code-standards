@@ -35,7 +35,11 @@ _AFTER_TENACITY: Final = (
     "Tenacity has returned the result or raised by now, so this line never runs. Give the operation to the retryer "
     "instead of looping over it: `return Retrying(...)(operation)`."
 )
-_AFTER_ASYNC_TENACITY: Final = _AFTER_TENACITY.replace("return Retrying", "return await AsyncRetrying")
+_AFTER_ASYNC_TENACITY: Final = (
+    "Tenacity has returned the result or raised by now, so this line never runs. Give an `async def` function to the "
+    "retryer instead of looping over it: `return await AsyncRetrying(...)(operation)`. Not a lambda: Tenacity would "
+    "hand back its coroutine without awaiting or repeating it."
+)
 _AFTER_LAST_ATTEMPT: Final = (
     "The loop already returns or raises in its last attempt, so this error should never be seen. Loop only over the "
     "attempts that may be repeated, and make the last one after the loop, where its own result or error ends the "
@@ -70,7 +74,9 @@ class NoImpossibleRetryEnd(Rule):
         remediation=(
             "Loop over the attempts that may be repeated, and make the last attempt after the loop: `return await "
             "write()`. Its error reaches the caller without a check. With Tenacity, give the operation to the retryer: "
-            "`return await AsyncRetrying(..., reraise=True)(write)`."
+            "`return await AsyncRetrying(..., reraise=True)(operation)`. The operation must be an `async def` function. "
+            "A lambda, or another callable that only returns an awaitable, comes back un-awaited and is never repeated, "
+            "and no type checker reports it. Wrap such a callable: `async def attempt(): return await write()`."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,

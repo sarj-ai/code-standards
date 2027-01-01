@@ -3,7 +3,7 @@
  */
 
 import type { ESTree, Identifier, Node, SourceCode, TsReference, TsVariable } from "../types.js";
-import { outerExpression, parentOf } from "./ast.js";
+import { isFunction, outerExpression, parentOf, unwrapChain, unwrapExpression } from "./ast.js";
 import { findVariable } from "./static-string.js";
 
 export function typeOnlyReference(reference: TsReference): boolean {
@@ -71,6 +71,17 @@ export function stableFunctionDeclaration(source: Readonly<SourceCode>, identifi
   return result;
 }
 
+/** The function an expression stands for: written in place, or named by a stable local binding. */
+export function stableFunction(source: Readonly<SourceCode>, expression: Node): ESTree.Function | ESTree.ArrowFunctionExpression | null {
+  const node = unwrapExpression(expression);
+  if (isFunction(node)) return node;
+  if (node.type !== "Identifier") return null;
+  const value = stableConstInitializer(source, node)?.value;
+  if (value === undefined) return stableFunctionDeclaration(source, node);
+  const initializer = unwrapExpression(value);
+  return isFunction(initializer) ? initializer : null;
+}
+
 /** Resolve an earlier local const initializer without treating property writes as binding writes. */
 export function stableConstInitializer(
   source: Readonly<SourceCode>,
@@ -99,6 +110,19 @@ export function stableConstInitializer(
   const result = { variable, declaration, value: declaration.init };
   initializers.set(variable, result);
   return declaration.range[1] < identifier.range[0] ? result : null;
+}
+
+const MAX_CONSTANTS = 8;
+
+/** The value behind earlier local constants, without type wrappers and optional chains. */
+export function behindConstants(node: Node, source: SourceCode): Node {
+  let value = unwrapChain(node);
+  for (let depth = 0; value.type === "Identifier" && depth < MAX_CONSTANTS; depth++) {
+    const initial = stableConstInitializer(source, value);
+    if (initial === null) return value;
+    value = unwrapChain(initial.value);
+  }
+  return value;
 }
 
 export function isConstDeclaration(node: Node | null): boolean {

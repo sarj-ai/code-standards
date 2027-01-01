@@ -169,7 +169,7 @@ export function convertibleMemberName(member: ClassElement): string | null {
 /** Class definition itself must have no eager hooks that can observe its members. */
 export function isUnobservedPrivateClass(sourceCode: SourceCode, owner: ClassNode, filename: string): boolean {
   return owner.type === "ClassDeclaration" && owner.id !== null &&
-    (owner.superClass ?? null) === null && !hasDecorators(owner) &&
+    owner.superClass == null && !hasDecorators(owner) &&
     !owner.body.body.some((member) => member.type === "StaticBlock" ||
       ("static" in member && member.static) || ("computed" in member && member.computed) ||
       ("decorators" in member && hasDecorators(member))) &&
