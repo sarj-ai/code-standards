@@ -399,6 +399,7 @@ def test_fix_commands_turn_excluded_rules_off_with_literal_route_globs(tmp_path:
     assert fix.argv[-4:] == ("--fix", "--", "src/app.ts", "src/app/[id]/page.tsx")
     assert "--report-unused-disable-directives-severity=off" in fix.argv
     assert dict(fix.environment) == {
+        "NODE_COMPILE_CACHE": str(root / "node_modules/.cache/sarj-oxlint"),
         "OXLINT_TSGOLINT_PATH": str(root / "node_modules/.bin/tsgolint"),
         "SARJ_TYPE_AWARE": "1",
     }

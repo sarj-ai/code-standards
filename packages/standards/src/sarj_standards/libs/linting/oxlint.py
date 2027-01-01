@@ -427,7 +427,11 @@ def oxlint_environment(cwd: Path, root: Path) -> OxlintEnvironment:
     binary = local_binary("tsgolint", cwd, root)
     if binary is None:
         raise FileNotFoundError(missing_binary_message("tsgolint", cwd, root))
-    return {"OXLINT_TSGOLINT_PATH": str(binary), "SARJ_TYPE_AWARE": "1"}
+    return {
+        "NODE_COMPILE_CACHE": str(binary.parents[1] / ".cache" / "sarj-oxlint"),
+        "OXLINT_TSGOLINT_PATH": str(binary),
+        "SARJ_TYPE_AWARE": "1",
+    }
 
 
 @contextmanager
