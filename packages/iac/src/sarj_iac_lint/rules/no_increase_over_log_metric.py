@@ -1,6 +1,3 @@
-from __future__ import annotations
-
-from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -14,24 +11,19 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_iac_lint.rules._alert_query import loop_values, prometheus_conditions
 from sarj_iac_lint.rules._literal_policy import balanced_blocks, expand_locals, local_collections
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
-    from sarj_iac_lint._hcl import Block
+    from sarj_iac_lint._hcl import Attribute, Block
 
 _LOG_METRIC_MARKERS = ("logging.googleapis.com/user/", "logging_googleapis_com:user_")
-_INCREASE = re.compile(r"\bincrease\s*\(")
-
-
-@dataclass(frozen=True, slots=True)
-class _Query:
-    line: int
-    col: int
-    query: str
+_EXTRAPOLATION = re.compile(r"\b(increase|rate)\s*\(")
+_LOCAL = re.compile(r"(?<![\w.])local\.(\w+)")
 
 
 @final
@@ -40,21 +32,28 @@ class NoIncreaseOverLogMetric(Rule):
     code = "SARJ231"
     documentation = RuleDocumentation(
         default_level=DefaultLevel.WARNING,
-        summary="An alert query should not apply increase() to a log-based user metric.",
+        summary="An alert query should not apply increase() or rate() to a log-based user metric.",
         rationale=(
-            "A log-based metric series is sparse, so `increase()` sees one sample or none in the window and returns "
-            "nothing. The alert never evaluates to a value and never pages."
+            "Cloud Monitoring stores a log-based metric as the count of each minute. `increase()` and `rate()` treat these "
+            "counts as samples of a counter and stretch the few they find over the whole window. The result is too high "
+            "or too low while the alert is evaluated, and a later replay of the same query gives another number."
         ),
-        remediation="Use `sum_over_time` over the window instead of `increase`.",
+        remediation=(
+            "Use `sum_over_time` over the window instead of `increase`, and divide it by the window's seconds instead of "
+            "`rate`. Use it on `_bucket` and `_count` too. Cloud Monitoring includes the minute at the start of the "
+            "window, so `[5m]` adds six counts; where that matters, write `[299s]`."
+        ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only the `query` of `condition_prometheus_query_language` blocks inside `google_monitoring_alert_policy` resources in .tf files is checked.",
             (
                 "A metric is recognised by the `logging.googleapis.com/user/` or `logging_googleapis_com:user_` prefix "
-                "written in the query or in a local of the same file that the query interpolates."
+                "written in the query or in a local of the same file that the query reads. Reading one key of a map "
+                "counts as reading the whole map."
             ),
-            "Metrics reached through module inputs, variables, `each.value` or `format()` are not followed, and only `increase` is checked, not `rate`.",
+            "For `query = each.value.field` the rule reads that field in literal `for_each` entries and `merge` arguments.",
+            "Metrics reached through module inputs, variables or `format()` are not followed.",
         ),
         examples={
             "increase-over-log-metric": RuleExample(
@@ -89,52 +88,50 @@ class NoIncreaseOverLogMetric(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if path.suffix.lower() != ".tf" or "increase" not in source:
+        if path.suffix.lower() != ".tf" or _EXTRAPOLATION.search(source) is None:
             return []
         try:
             top = balanced_blocks(source)
         except ValueError:
             return []
-        locals_by_name = local_collections(top)
-        findings: list[Diagnostic] = []
-        for resource in top:
-            if resource.type != "resource" or resource.labels[:1] != ("google_monitoring_alert_policy",):
-                continue
-            findings.extend(
-                Diagnostic(
-                    path,
-                    found.line,
-                    found.col,
-                    self.code,
-                    "increase() over a log-based user metric returns nothing on a sparse series; use "
-                    "sum_over_time instead",
-                    severity=DefaultLevel.WARNING,
-                )
-                for found in _queries(resource)
-                if _increase_over_log_metric_count(expand_locals(found.query, locals_by_name))
+        local_values = local_collections(top)
+        return [
+            Diagnostic(
+                path,
+                query.line,
+                query.col,
+                self.code,
+                f"{function}() over a log-based user metric miscounts while the alert is evaluated; use sum_over_time "
+                "instead",
+                severity=DefaultLevel.WARNING,
             )
-        return findings
+            for resource in top
+            if resource.type == "resource" and resource.labels[:1] == ("google_monitoring_alert_policy",)
+            for condition in prometheus_conditions(resource)
+            if (query := condition.attribute("query")) is not None
+            and (function := _extrapolation(_query_texts(resource, query, local_values), local_values)) is not None
+        ]
 
 
-def _queries(block: Block) -> Iterator[_Query]:
-    for child in block.blocks:
-        if child.type == "condition_prometheus_query_language" or (
-            child.type == "dynamic" and child.labels == ("condition_prometheus_query_language",)
-        ):
-            body = child if child.type != "dynamic" else child.child("content")
-            attribute = body.attribute("query") if body is not None else None
-            if attribute is not None:
-                yield _Query(attribute.line, attribute.col, attribute.value)
-        else:
-            yield from _queries(child)
+def _query_texts(resource: Block, query: Attribute, local_values: Mapping[str, str]) -> Iterator[str]:
+    pending = [query.value, *(" ".join(value) for value in loop_values(resource, query, local_values))]
+    seen: set[str] = set()
+    while pending:
+        text = pending.pop()
+        yield text
+        names = local_values.keys() & {match[1] for match in _LOCAL.finditer(text)} - seen
+        seen |= names
+        pending.extend(local_values[name] for name in names)
 
 
-def _increase_over_log_metric_count(query: str) -> int:
-    return sum(
-        any(marker in argument for marker in _LOG_METRIC_MARKERS)
-        for match in _INCREASE.finditer(query)
-        if (argument := _balanced_argument(query, match.end())) is not None
-    )
+def _extrapolation(texts: Iterator[str], local_values: Mapping[str, str]) -> str | None:
+    for text in texts:
+        query = expand_locals(text, local_values)
+        for match in _EXTRAPOLATION.finditer(query):
+            argument = _balanced_argument(query, match.end())
+            if argument is not None and any(marker in argument for marker in _LOG_METRIC_MARKERS):
+                return match[1]
+    return None
 
 
 def _balanced_argument(text: str, start: int) -> str | None:
