@@ -24978,6 +24978,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-maximum-fraction-digits": {
+      "sourceSha256": "eafbfbbdd823accd215b5924e5014d07eb1a7fc52e32dd24af5699ab77389328",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/share.ts",
+              "source": "export function share(total: number, people: number): string {\n  return (total / people).toLocaleString(\"en-US\", {\n    minimumFractionDigits: 2,\n    maximumFractionDigits: 2,\n  });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/share.ts",
+          "id": "both-limits",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Both limits give 33.33 and 10.50"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/share.ts",
+              "source": "export function share(total: number, people: number): string {\n  return (total / people).toLocaleString(\"en-US\", { minimumFractionDigits: 2 });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/share.ts",
+          "id": "minimum-alone",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A third of 100 shows as 33.333"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-openapi-body-required": {
       "sourceSha256": "9111332a83f885ecbaf3a386a33572bde6ca8b3a02af3d5217646c3472a6a4c5",
       "examples": [

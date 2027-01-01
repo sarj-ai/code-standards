@@ -125,6 +125,17 @@ export function behindConstants(node: Node, source: SourceCode): Node {
   return value;
 }
 
+/** Whether a named object can change after its declaration: `options.calendar = "gregory"`, `Object.assign(options, more)`. */
+export function isChangedLater(source: SourceCode, object: Node): boolean {
+  const name = unwrapExpression(object);
+  const variable = name.type === "Identifier" ? findVariable(source.getScope(name), name.name) : null;
+  return variable?.references.some(({ identifier }) => {
+    const use = outerExpression(identifier);
+    const parent = parentOf(use);
+    return parent?.type === "MemberExpression" || (parent?.type === "CallExpression" && parent.arguments[0] === use);
+  }) === true;
+}
+
 export function isConstDeclaration(node: Node | null): boolean {
   return node?.type === "VariableDeclaration" && node.kind === "const";
 }
