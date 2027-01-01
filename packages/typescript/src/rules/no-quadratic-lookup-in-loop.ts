@@ -151,12 +151,8 @@ function isUnshadowedGlobal(node: Node, name: string, sourceCode: Readonly<Sourc
   return variable === null || variable.defs.length === 0;
 }
 
-function isInsideNode(child: Node, container: Node | null | undefined): boolean {
-  return (
-    container != null &&
-    container.range[0] <= child.range[0] &&
-    child.range[1] <= container.range[1]
-  );
+function isInsideNode(child: Node, container: Node): boolean {
+  return container.range[0] <= child.range[0] && child.range[1] <= container.range[1];
 }
 
 function isFunctionOrLoop(node: Node): boolean {

@@ -4,7 +4,6 @@ import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } 
 import { forEachAstChild, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasSideEffect } from "../utils/has-side-effect.js";
-import { statementsOf } from "../utils/loop-flow.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
 
@@ -73,19 +72,6 @@ function isExactLiteral(node: Node): boolean {
   return node.type === "Literal" ? node.value !== 0 : node.type === "Identifier" && node.name === "undefined";
 }
 
-/** The value that `if (test) return value;` and the statement after it both return, or null. */
-function returnedEitherWay(guard: ESTree.IfStatement, source: SourceCode): Node | null {
-  const parent = parentOf(guard);
-  if (guard.alternate !== null || parent === null) return null;
-  const { consequent } = guard;
-  const guarded = consequent.type === "BlockStatement" && consequent.body.length === 1 ? consequent.body[0] : consequent;
-  if (guarded?.type !== "ReturnStatement" || guarded.argument === null) return null;
-  const siblings = statementsOf(parent);
-  const next = siblings[siblings.indexOf(guard) + 1];
-  if (next?.type !== "ReturnStatement" || next.argument === null) return null;
-  return sameTokens(guarded.argument, next.argument, source) ? guarded.argument : null;
-}
-
 export default defineRule({
   meta: {
     type: "problem",
@@ -93,7 +79,6 @@ export default defineRule({
     schema: [],
     messages: {
       identical: "Both branches of this conditional are the same. Either one branch is wrong and should be corrected, or the condition is not needed and should be removed, keeping any call in it that has an effect.",
-      sameReturn: "The next statement returns the same value, so this check decides nothing. Either one of the two values is wrong and should be corrected, or the check is not needed and should be removed, keeping anything in it that has an effect.",
       testedValue: "This conditional always gives `{{value}}`, also when the two are equal. Write `{{value}}` alone, or correct the branch that should differ.",
     },
   },
@@ -109,11 +94,6 @@ export default defineRule({
         else if (sameTokens(node.consequent, node.alternate, source) && !mayNarrowArgument(node.test, node.consequent, source)) {
           context.report({ node, messageId: "identical" });
         }
-      },
-      IfStatement(node) {
-        const value = returnedEitherWay(node, context.sourceCode);
-        if (value === null || mayNarrowArgument(node.test, value, context.sourceCode)) return;
-        context.report({ node, messageId: "sameReturn" });
       },
     };
   },

@@ -4,14 +4,7 @@ from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_rule_contracts import TextEdit
 
-from sarj_iac_lint._hcl import (
-    call_arguments,
-    object_members,
-    physical_lines,
-    strip_outer_parentheses,
-    template_expressions,
-    tokens,
-)
+from sarj_iac_lint._hcl import physical_lines, template_expressions, tokens
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -22,7 +15,8 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._literal_policy import balanced_blocks, group_body, local_collections, resolve_local_tokens
+from sarj_iac_lint.rules._alert_query import CONDITION, loop_values, prometheus_conditions
+from sarj_iac_lint.rules._literal_policy import balanced_blocks, local_collections
 
 
 if TYPE_CHECKING:
@@ -33,11 +27,9 @@ if TYPE_CHECKING:
 
 
 _ALERT = "google_monitoring_alert_policy"
-_CONDITION = "condition_prometheus_query_language"
 _FLAG = "disable_metric_validation"
 _PLAIN_FLAG: Final[re.Pattern[str]] = re.compile(rf"\s*{_FLAG}\s*=\s*(?P<value>[^\s#/]+)\s*")
 _VALIDATES: Final = frozenset({"false", "null"})
-_PREFIXED_KEY: Final[re.Pattern[str]] = re.compile(r'"([\w-]+)\$\{\w+\}"')
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +45,7 @@ def _example(flag: str) -> Mapping[str, str]:
             'resource "google_logging_metric" "failed_logins" {\n  name   = "failed_logins"\n'
             '  filter = "jsonPayload.event=\\"login_failed\\""\n}\n\n'
             f'resource "{_ALERT}" "failed_logins" {{\n  display_name = "Many failed logins"\n  combiner     = "OR"\n'
-            f'  conditions {{\n    display_name = "Over 50 in 5 minutes"\n    {_CONDITION} {{\n'
+            f'  conditions {{\n    display_name = "Over 50 in 5 minutes"\n    {CONDITION} {{\n'
             '      query = "sum(sum_over_time({\\"logging.googleapis.com/user/${google_logging_metric.failed_logins.name}\\"}[5m])) > 50"\n'
             f"{flag}    }}\n  }}\n}}\n"
         )
@@ -81,7 +73,7 @@ class NoValidationOfNewLogMetric(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            f"Checked is the query of {_CONDITION} blocks in {_ALERT} resources, together with the locals of the same file that it reads. Reading one key of a map counts as reading the whole map.",
+            f"Checked is the query of {CONDITION} blocks in {_ALERT} resources, together with the locals of the same file that it reads. Reading one key of a map counts as reading the whole map.",
             "Only a reference to a google_logging_metric counts. A metric name written as text or passed through a variable or module output is ignored.",
             "For query = each.value.field, the rule reads that field in literal for_each entries and merge arguments. A later unknown map hides earlier entries unless its keys have a distinct fixed prefix.",
             "Loop findings have no automatic fix. Set disable_metric_validation per entry to keep checking alerts that only use built-in metrics.",
@@ -134,7 +126,7 @@ class NoValidationOfNewLogMetric(Rule):
 
 
 def _validating_readers(source: str) -> Iterator[_Reader]:
-    if _CONDITION not in source or "google_logging_metric." not in source:
+    if CONDITION not in source or "google_logging_metric." not in source:
         return
     try:
         top = balanced_blocks(source)
@@ -144,14 +136,14 @@ def _validating_readers(source: str) -> Iterator[_Reader]:
     for resource in top:
         if resource.type != "resource" or resource.labels[:1] != (_ALERT,):
             continue
-        for condition in _conditions(resource):
+        for condition in prometheus_conditions(resource):
             query = condition.attribute("query")
             if query is None or not _validates(condition):
                 continue
             if _reads_log_metric(tokens(query.value), local_values):
                 yield _Reader(condition, query, via_loop=False)
             elif (
-                condition.type == _CONDITION
+                condition.type == CONDITION
                 and condition.depth == resource.depth + 2
                 and _loop_reads_metric(resource, query, local_values)
             ):
@@ -159,42 +151,7 @@ def _validating_readers(source: str) -> Iterator[_Reader]:
 
 
 def _loop_reads_metric(resource: Block, query: Attribute, local_values: Mapping[str, str]) -> bool:
-    each = resource.attribute("for_each")
-    match strip_outer_parentheses(tokens(query.value)):
-        case (reference,) if each is not None and reference.startswith("each.value."):
-            field = reference.removeprefix("each.value.")
-        case _:
-            return False
-    collection = resolve_local_tokens(tokens(each.value), local_values)
-    if not collection or not field.isidentifier():
-        return False
-    for value in _policy_entries(collection, local_values).values():
-        fields = object_members(value)
-        if fields and field in fields and _reads_log_metric(fields[field], local_values):
-            return True
-    return False
-
-
-def _policy_entries(collection: tuple[str, ...], local_values: Mapping[str, str]) -> dict[str, tuple[str, ...]]:
-    arguments = call_arguments(collection) if collection[:1] == ("merge",) else (collection,)
-    entries: dict[str, tuple[str, ...]] = {}
-    for argument in arguments or ():
-        parts = resolve_local_tokens(argument, local_values) or ()
-        members = object_members(parts) if group_body(parts, "{", "}") is not None else None
-        if members is not None and all("$" not in key and "%" not in key for key in members):
-            entries.update(members)
-            continue
-        prefix = _key_prefix(parts)
-        entries = {key: value for key, value in entries.items() if not key.startswith(prefix)}
-    return entries
-
-
-def _key_prefix(parts: tuple[str, ...]) -> str:
-    match group_body(parts, "{", "}"):
-        case ("for", _, "in", _, ":", key, "=", ">", *_) if match := _PREFIXED_KEY.fullmatch(key):
-            return match[1]
-        case _:
-            return ""
+    return any(_reads_log_metric(value, local_values) for value in loop_values(resource, query, local_values))
 
 
 def _reads_log_metric(query: tuple[str, ...], local_values: Mapping[str, str]) -> bool:
@@ -220,17 +177,6 @@ def _references(parts: tuple[str, ...]) -> Iterator[str]:
     for index, part in enumerate(parts):
         if (index == 0 or parts[index - 1] != ".") and part.startswith(("google_logging_metric.", "local.")):
             yield part
-
-
-def _conditions(block: Block) -> Iterator[Block]:
-    for child in block.blocks:
-        if child.type == _CONDITION:
-            yield child
-        elif child.type == "dynamic" and child.labels == (_CONDITION,):
-            if (content := child.child("content")) is not None:
-                yield content
-        else:
-            yield from _conditions(child)
 
 
 def _validates(condition: Block) -> bool:

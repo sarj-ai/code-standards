@@ -108,7 +108,7 @@ export default defineRule({
     schema: [],
     messages: {
       noDiscardedTaggedOutcome: 'Consume a closed tagged success or failure outcome instead of discarding it.',
-      discardedResponse: "`fetch` also resolves on 4xx and 5xx, so a refused request looks like success here. Keep the response and handle `!response.ok`.",
+      discardedResponse: "`fetch` also resolves on 4xx and 5xx, so a refused request looks like success here and no `catch` hears of it. Await the response in a `try` and handle `!response.ok`.",
     },
   },
   createOnce(context) {
