@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
-from sarj_python_lint.rules.prefer_typed_range_object import is_model_or_dataclass
+from sarj_python_lint.rules.prefer_typed_range_object import HTTP_ROUTE_METHODS, is_model_or_dataclass
 
 
 if TYPE_CHECKING:
@@ -55,7 +55,6 @@ _FILTER_ACTION_PREFIXES: Final = ("List", "Search", "Find", "Query", "Count", "E
 _FILTER_ACTION_SUFFIXES: Final = ("Input", "Request", "Params", "Filter", "Filters", "Query", "Options")
 _EXEMPT_FUNCTION_PREFIXES: Final = ("to_", "from_", "parse_", "require_", "_require_")
 _EXEMPT_FUNCTION_SUFFIXES: Final = ("_from_row", "_from_columns", "_to_row", "_to_model", "_from_model")
-_HTTP_ROUTE_METHODS: Final = frozenset({"get", "post", "put", "patch", "delete", "options", "head", "api_route"})
 _VALIDATOR_DECORATORS: Final = frozenset({"model_validator", "field_validator", "root_validator"})
 _FASTAPI_MARKERS: Final = frozenset({"Query", "Header", "Cookie", "Path", "Depends", "Security"})
 
@@ -261,7 +260,7 @@ def _is_http_route_handler(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return any(
         isinstance(decorator, ast.Call)
         and isinstance(decorator.func, ast.Attribute)
-        and decorator.func.attr in _HTTP_ROUTE_METHODS
+        and decorator.func.attr in HTTP_ROUTE_METHODS
         for decorator in fn.decorator_list
     )
 

@@ -3439,6 +3439,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-zero-dashboard-position": {
+      "sourceSha256": "df0c2b6eb63ab6ddf17627c89694275a57c04973c378bddabd4b4abe3bb65e7d",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  charts = [\"CPU\", \"Memory\", \"Requests\", \"Errors\"]\n}\n\nresource \"google_monitoring_dashboard\" \"service\" {\n  dashboard_json = jsonencode({\n    displayName = \"Service\"\n    mosaicLayout = {\n      columns = 12\n      tiles   = [for i, title in local.charts : { xPos = i % 2 * 6, yPos = 1 + floor(i / 2) * 4, width = 6, height = 4 }]\n    }\n  })\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "computed-position",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The first tile of each row gets xPos = 0"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  charts = [\"CPU\", \"Memory\", \"Requests\", \"Errors\"]\n}\n\nresource \"google_monitoring_dashboard\" \"service\" {\n  dashboard_json = jsonencode({\n    displayName = \"Service\"\n    mosaicLayout = {\n      columns = 12\n      tiles = [for i, title in local.charts : merge(\n        { yPos = 1 + floor(i / 2) * 4, width = 6, height = 4 },\n        i % 2 == 0 ? {} : { xPos = 6 },\n      )]\n    }\n  })\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "merged-position",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only tiles in the second column get xPos"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:optional-resource-reference": {
       "sourceSha256": "c201cb48c63b15a0875c3e5d01c0038a1fe332347db6e4b34f6b157770afbddc",
       "examples": [
@@ -6601,6 +6637,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-check-then-update": {
+      "sourceSha256": "61b18805d5457aa9a32e954c2ba390c9bcb672ae146ff286f2cf592fce3581e3",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/handover-store.ts",
+              "source": "export async function takeHandover(db: D1Database, id: string): Promise<boolean> {\n  const row = await db\n    .prepare(\"SELECT status FROM handovers WHERE id = ?\")\n    .bind(id)\n    .first<{ status: string }>();\n  if (row?.status !== \"open\") return false;\n  await db.prepare(\"UPDATE handovers SET status = 'taken' WHERE id = ?\").bind(id).run();\n  return true;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/handover-store.ts",
+          "id": "state-checked-in-code",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not check the state in code and update by id"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/handover-store.ts",
+              "source": "export async function takeHandover(db: D1Database, id: string): Promise<boolean> {\n  const taken = await db\n    .prepare(\"UPDATE handovers SET status = 'taken' WHERE id = ? AND status = 'open'\")\n    .bind(id)\n    .run();\n  return taken.meta.changes === 1;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/handover-store.ts",
+          "id": "state-in-where",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let the UPDATE check the state"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-client-server-action-error-inspection": {
       "sourceSha256": "1c77ab0ca7537be15b2d1fcc3550a42baaea18851961a6ccb7454b4a820318ce",
       "examples": [
@@ -6714,7 +6786,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-conditional-empty-object-spread": {
-      "sourceSha256": "d9e4e920daac9f05837a6214451310ebb17ce2f48618947a3d6080c6a99a30c4",
+      "sourceSha256": "d31db189347150974e7c17b11fdd2e23ae9ba7ea3b6274f968dd26faf967dad1",
       "examples": [
         {
           "expectedCount": 0,
@@ -7095,6 +7167,88 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-cross-request-promise": {
+      "sourceSha256": "fc8bbea82d346a9da32c8c374f2cfbc922351e56e8649116168413f70be9e1d7",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/rates.ts",
+              "source": "const rates = new Map<string, string>();\n\nexport async function rateOf(currency: string): Promise<string> {\n  const known = rates.get(currency);\n  if (known !== undefined) return known;\n  const response = await fetch(`https://rates.example/${currency}`);\n  const rate = await response.text();\n  rates.set(currency, rate);\n  return rate;\n}\n"
+            },
+            {
+              "path": "wrangler.toml",
+              "source": "name = \"rates\"\nmain = \"src/index.ts\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rates.ts",
+          "id": "finished-value",
+          "outcome": "accept",
+          "scenarioId": "fetch",
+          "title": "Share the finished value"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "let schemaReady = false;\n\nexport async function ensureSchema(db: D1Database): Promise<void> {\n  if (schemaReady) return;\n  await db.prepare(\"CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY)\").run();\n  schemaReady = true;\n}\n"
+            },
+            {
+              "path": "wrangler.jsonc",
+              "source": "{\n  \"name\": \"orders\",\n  \"main\": \"src/index.ts\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "flag-after-success",
+          "outcome": "accept",
+          "scenarioId": "schema",
+          "title": "Set a flag after the work succeeded"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/rates.ts",
+              "source": "const running = new Map<string, Promise<string>>();\n\nexport async function rateOf(currency: string): Promise<string> {\n  const known = running.get(currency);\n  if (known !== undefined) return known;\n  const rate = readRate(currency);\n  running.set(currency, rate);\n  return rate;\n}\n\nasync function readRate(currency: string): Promise<string> {\n  const response = await fetch(`https://rates.example/${currency}`);\n  return response.text();\n}\n"
+            },
+            {
+              "path": "wrangler.toml",
+              "source": "name = \"rates\"\nmain = \"src/index.ts\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rates.ts",
+          "id": "shared-fetch",
+          "outcome": "reject",
+          "scenarioId": "fetch",
+          "title": "Do not share a running request"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "let schemaReady: Promise<unknown> | null = null;\n\nexport async function ensureSchema(db: D1Database): Promise<void> {\n  schemaReady ??= db\n    .prepare(\"CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY)\")\n    .run()\n    .catch((error: unknown) => {\n      schemaReady = null;\n      throw error;\n    });\n  await schemaReady;\n}\n"
+            },
+            {
+              "path": "wrangler.jsonc",
+              "source": "{\n  \"name\": \"orders\",\n  \"main\": \"src/index.ts\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "shared-schema-promise",
+          "outcome": "reject",
+          "scenarioId": "schema",
+          "title": "Do not keep the promise for later requests"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-dangerously-allow-svg": {
       "sourceSha256": "2e0e472d796838db87ab1a92dda30d8ce942abc1fd410e62433ea281047d0366",
       "examples": [
@@ -7311,7 +7465,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-deprecated-zod-v3-api": {
-      "sourceSha256": "2504471dd3afb8f33861c1fddc3ad48235caf034dc6bb0413233bd5fcd85abcd",
+      "sourceSha256": "16043b2e71d683e122db9c95e2b2676b15cffedebd44a3346e460d9b124ac289",
       "examples": [
         {
           "expectedCount": 3,
@@ -12148,7 +12302,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "fe052d5f1b527b8bb5783d00fd0fd3bb4ae8e4ff958a5db6d1691a97f4521147",
+      "sourceSha256": "ebee20e6eb00e651af170ec2fbf46559eaa393e99ecc5f3449e3905cb9d3d4e3",
       "examples": [
         {
           "expectedCount": 0,
@@ -12910,7 +13064,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-redundant-cn-wrapper": {
-      "sourceSha256": "1a39f8cfb09fe288e15181f65954f601c582ee081d6ec91f0d11b748ed82c55b",
+      "sourceSha256": "4b700de252e6326fb298a813ede2bd23a325bb7edd28b7414e7c4bc94301dfbe",
       "examples": [
         {
           "expectedCount": 0,
@@ -13314,7 +13468,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-redundant-or-conflicting-tailwind": {
-      "sourceSha256": "828cfbfb738c51184a4601c8252ac8f8248fe7bceb51df8bd6c145f2f74759eb",
+      "sourceSha256": "7c1b56963b285771b431b119868b0cd048320dcf3d2b7430fb6c27c224b77a2e",
       "examples": [
         {
           "expectedCount": 0,
@@ -14287,7 +14441,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-sentinel-return-on-catch": {
-      "sourceSha256": "32aa62f8b3fb01e1062428c5c4b2ee6afa99dcff0e3cc967391e2893d5edc5c4",
+      "sourceSha256": "bb4affcf877aa95390be5532881085a4bfab3f616ff9f965b6aa8d0b9f3cb144",
       "examples": [
         {
           "expectedCount": 0,
@@ -14303,6 +14457,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Distinguish a missing value from a failed read"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/loan.ts",
+              "source": "export async function paidAt(db: D1Database, loan: string): Promise<string | null> {\n  try {\n    const row = await db\n      .prepare(\"SELECT paid_at FROM loans WHERE id = ?\")\n      .bind(loan)\n      .first<{ paid_at: string }>();\n    return row?.paid_at ?? null;\n  } catch {\n    return null;\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loan.ts",
+          "id": "failed-sql-read",
+          "outcome": "reject",
+          "scenarioId": "sql-read",
+          "title": "Do not answer a failed query like a missing row"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/loan.ts",
+              "source": "export async function paidAt(db: D1Database, loan: string): Promise<string | null> {\n  const row = await db\n    .prepare(\"SELECT paid_at FROM loans WHERE id = ?\")\n    .bind(loan)\n    .first<{ paid_at: string }>();\n  return row?.paid_at ?? null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loan.ts",
+          "id": "failed-sql-read-throws",
+          "outcome": "accept",
+          "scenarioId": "sql-read",
+          "title": "Let the failed query reach the caller"
         },
         {
           "expectedCount": 1,
@@ -17194,6 +17378,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-buffer-encoding": {
+      "sourceSha256": "a6171cced3794005668d0dbe56c798085ea4a18a54bff769de0298fc176c9c73",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/token.ts",
+              "source": "import \"server-only\";\n\nexport function newToken() {\n  const bytes = crypto.getRandomValues(new Uint8Array(32));\n  return Buffer.from(bytes).toString(\"base64url\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/token.ts",
+          "id": "buffer-base64url",
+          "outcome": "accept",
+          "scenarioId": "base64url",
+          "title": "Let `Buffer` write base64url"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server/fingerprint.ts",
+              "source": "export async function fingerprint(text: string) {\n  const digest = await crypto.subtle.digest(\"SHA-256\", new TextEncoder().encode(text));\n  return Buffer.from(digest).toString(\"hex\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/fingerprint.ts",
+          "id": "buffer-hex",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let `Buffer` write hex"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server/fingerprint.ts",
+              "source": "export async function fingerprint(text: string) {\n  const digest = await crypto.subtle.digest(\"SHA-256\", new TextEncoder().encode(text));\n  return [...new Uint8Array(digest)]\n    .map((byte) => byte.toString(16).padStart(2, \"0\"))\n    .join(\"\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/fingerprint.ts",
+          "id": "converts-each-byte",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not convert each byte to hex"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/token.ts",
+              "source": "import \"server-only\";\n\nexport function newToken() {\n  const bytes = crypto.getRandomValues(new Uint8Array(32));\n  return btoa(String.fromCharCode(...bytes))\n    .replaceAll(\"+\", \"-\")\n    .replaceAll(\"/\", \"_\")\n    .replace(/=+$/, \"\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/token.ts",
+          "id": "repairs-btoa",
+          "outcome": "reject",
+          "scenarioId": "base64url",
+          "title": "Do not turn the output of `btoa` into base64url"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-cn-class-composition": {
       "sourceSha256": "1b1d1b4181205ee53c0a4af3797ff0496b5446e30b9427c4d449c0bd4270439e",
       "examples": [
@@ -17632,7 +17882,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"presentationContracts\": {\n      \"description\": \"Exact type alias names whose failure text is already formatted for display.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-collection-projection": {
-      "sourceSha256": "c49f7383d33640d7f9a14a899b80d74ae6496b6f9b37867232c19422ffa85120",
+      "sourceSha256": "f096d7651c0feb85af2c6ddb5362781506482781844559c733f730052b6327cc",
       "examples": [
         {
           "expectedCount": 0,
@@ -17855,7 +18105,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-discriminated-union": {
-      "sourceSha256": "51e25e257a8f62bb6a570dab2f9b861121856dacc76d9d398793171340d371e2",
+      "sourceSha256": "a8ac9ec954dc5119214f54a9d01be662093aa1bf13ee08b2b692ed2ff3f56f32",
       "examples": [
         {
           "expectedCount": 0,
@@ -19534,7 +19784,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-readonly-array-parameter": {
-      "sourceSha256": "ec3adbd15b3d34834bd5f6db4c3af725bfa0487b049e256ed06fd46a3c76b943",
+      "sourceSha256": "9305c112ed48e2c72ee7187f3d402b7d8b71af326382798a73abd4ad07c92d5b",
       "examples": [
         {
           "expectedCount": 0,
@@ -19616,7 +19866,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": { \"fixStyle\": { \"enum\": [\"property\", \"private-wrapper\"] } },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-readonly-record-constant": {
-      "sourceSha256": "7eb5fa158d5a0f159251c05d526f11d725719f06d82e13b7b35ef1c43be29252",
+      "sourceSha256": "96ccfabc097e256ebdc95a8ee09ea5c98f9ba3112d39b1411b2df802af103ce2",
       "examples": [
         {
           "expectedCount": 1,
@@ -19765,6 +20015,72 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Require the collaborator in the operation signature"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-required-private-parameters": {
+      "sourceSha256": "287f6cc5e3c4dc1564ef82acd880ea313a239d62240b4cc03fb705695ade37ca",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "greeting.ts",
+              "source": "function greet(name: string, mark = \"!\") {\n  return name + mark;\n}\nexport const greetings = [greet(\"Mona\", \".\"), greet(\"Sara\", \"?\")];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "greeting.ts",
+          "id": "default-no-call-uses",
+          "outcome": "reject",
+          "scenarioId": "unused-default",
+          "title": "Drop a default that never applies"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "badge.tsx",
+              "source": "function Badge({ label }: { readonly label?: string }) {\n  return <span>{label}</span>;\n}\nexport const badges = () => [<Badge label=\"New\" />, <Badge label=\"Paid\" />];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "badge.tsx",
+          "id": "optional-prop-every-element-passes",
+          "outcome": "reject",
+          "scenarioId": "optional-prop",
+          "title": "Require a prop that every element passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "greeting.ts",
+              "source": "function greet(name: string, mark: string) {\n  return name + mark;\n}\nexport const greetings = [greet(\"Mona\", \".\"), greet(\"Sara\", \"?\")];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "greeting.ts",
+          "id": "required-input",
+          "outcome": "accept",
+          "scenarioId": "unused-default",
+          "title": "Require the input every call passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "badge.tsx",
+              "source": "function Badge({ label }: { readonly label: string }) {\n  return <span>{label}</span>;\n}\nexport const badges = () => [<Badge label=\"New\" />, <Badge label=\"Paid\" />];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "badge.tsx",
+          "id": "required-prop",
+          "outcome": "accept",
+          "scenarioId": "optional-prop",
+          "title": "Say that the prop is required"
         }
       ],
       "optionsSchemaSource": null
@@ -20841,7 +21157,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-typed-reflection": {
-      "sourceSha256": "ceabdcf622b3f5d6e9f89f5baa95f7eb5b727098e7c5007c2a85052f7cb5d1b3",
+      "sourceSha256": "c9e0f9f16bbb82f2032d41ae590ab57a920d830727c941bd88d592fa24660334",
       "examples": [
         {
           "expectedCount": 0,
@@ -28378,8 +28694,23 @@
       "optionsSchemaSource": null
     },
     "python:no-discarded-validation-result": {
-      "sourceSha256": "d2f5c2fe084da79d5e04f0b11a16b17e76f72b2b23f5bc46d502f194681debee",
+      "sourceSha256": "2f124e03a771acfc16f15925348189e445b33e7daf928d7ba5c3323912242db9",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "def run(items: list[str]) -> str:\n    def send() -> None:\n        if items:\n            print(*items)\n\n    send()\n    return \"ok\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "caller-writes-the-result",
+          "outcome": "accept",
+          "scenarioId": "constant-result",
+          "title": "The caller writes the text once"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -28439,6 +28770,51 @@
           "outcome": "reject",
           "scenarioId": "flag",
           "title": "A returned validity flag is ignored"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/imports.py",
+              "source": "def import_rows(rows: list[str], seen: set[str]) -> int:\n    def add_row(row: str) -> bool:\n        if row in seen:\n            return False\n        seen.add(row)\n        return True\n\n    return sum(add_row(row) for row in rows)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/imports.py",
+          "id": "result-is-read",
+          "outcome": "accept",
+          "scenarioId": "unread-result",
+          "title": "The caller counts the rows that were added"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/imports.py",
+              "source": "def import_rows(rows: list[str], seen: set[str]) -> None:\n    def add_row(row: str) -> bool:\n        if row in seen:\n            return False\n        seen.add(row)\n        return True\n\n    for row in rows:\n        add_row(row)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/imports.py",
+          "id": "result-nobody-reads",
+          "outcome": "reject",
+          "scenarioId": "unread-result",
+          "title": "No call reads what a nested function returns"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "def run(items: list[str]) -> str:\n    def send() -> str:\n        if not items:\n            return \"ok\"\n        print(*items)\n        return \"ok\"\n\n    return send()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "same-result-on-every-path",
+          "outcome": "reject",
+          "scenarioId": "constant-result",
+          "title": "Every path returns the same text"
         }
       ],
       "optionsSchemaSource": null
@@ -34714,7 +35090,7 @@
       "optionsSchemaSource": null
     },
     "python:no-redeclared-shared-constant": {
-      "sourceSha256": "cc9605504c6eccdc017ef483972bc7b677424ed99f3f03377313302afcd01511",
+      "sourceSha256": "07f7b756bb5a087d28c141bbc2711280721ac03b48ed5533fa8259cfe0c0c42b",
       "examples": [
         {
           "expectedCount": 1,
@@ -34734,6 +35110,25 @@
           "outcome": "reject",
           "scenarioId": "regex",
           "title": "Two modules compile the same pattern under the same name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/catalog.py",
+              "source": "from typing import Final\n\nCATALOG_COLUMNS: Final = (\"sku\", \"title\", \"imprint\", \"edition\", \"binding\", \"shelf\")\n\n\ndef catalog_header() -> str:\n    return \"\\t\".join(CATALOG_COLUMNS)\n"
+            },
+            {
+              "path": "app/reader.py",
+              "source": "from typing import Final\n\n_CATALOG_COLUMNS: Final = (\"sku\", \"title\", \"imprint\", \"edition\", \"binding\", \"shelf\")\n\n\ndef unpack_row(cells: tuple[str, ...]) -> dict[str, str]:\n    return dict(zip(_CATALOG_COLUMNS, cells, strict=True))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reader.py",
+          "id": "copied-table",
+          "outcome": "reject",
+          "scenarioId": "string-table",
+          "title": "The row parser repeats the catalog header's column order"
         },
         {
           "expectedCount": 0,
@@ -34815,6 +35210,25 @@
           "outcome": "accept",
           "scenarioId": "regex",
           "title": "One module owns the pattern and the other calls it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/catalog.py",
+              "source": "from typing import Final\n\nCATALOG_COLUMNS: Final = (\"sku\", \"title\", \"imprint\", \"edition\", \"binding\", \"shelf\")\n\n\ndef catalog_header() -> str:\n    return \"\\t\".join(CATALOG_COLUMNS)\n"
+            },
+            {
+              "path": "app/reader.py",
+              "source": "from app.catalog import CATALOG_COLUMNS\n\n\ndef unpack_row(cells: tuple[str, ...]) -> dict[str, str]:\n    return dict(zip(CATALOG_COLUMNS, cells, strict=True))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reader.py",
+          "id": "shared-table",
+          "outcome": "accept",
+          "scenarioId": "string-table",
+          "title": "The row parser imports the catalog's column order"
         }
       ],
       "optionsSchemaSource": null
@@ -35327,6 +35741,58 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Retry and cancellation evidence repeatedly unwrap SDK fields"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-repeated-route-dependency-annotation": {
+      "sourceSha256": "ad74ce302b06097e9a23e17311da04f869f9b7761d85bc1e0cd73348cb5045c4",
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/params.py",
+              "source": "class ItemKey: ...\n\n\ndef item_key() -> ItemKey: ...\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends\n\nfrom app.params import ItemKey, item_key\n\nrouter = APIRouter()\n\n\n@router.get(\"/first\")\ndef first(key: Annotated[ItemKey, Depends(item_key)]): ...\n\n\n@router.get(\"/second\")\ndef second(key: Annotated[ItemKey, Depends(item_key)]): ...\n\n\n@router.get(\"/third\")\ndef third(key: Annotated[ItemKey, Depends(item_key)]): ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "repeated-annotation",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three routes repeat the same dependency"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/params.py",
+              "source": "class ItemKey: ...\n\n\ndef item_key() -> ItemKey: ...\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends\n\nfrom app.params import ItemKey, item_key\n\nItemKeyParam = Annotated[ItemKey, Depends(item_key)]\nrouter = APIRouter()\n\n\n@router.get(\"/first\")\ndef first(key: ItemKeyParam): ...\n\n\n@router.get(\"/second\")\ndef second(key: ItemKeyParam): ...\n\n\n@router.get(\"/third\")\ndef third(key: ItemKeyParam): ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "shared-annotation",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Routes use one named dependency annotation"
         }
       ],
       "optionsSchemaSource": null
@@ -36377,7 +36843,7 @@
       "optionsSchemaSource": null
     },
     "python:no-state-dependent-nullable": {
-      "sourceSha256": "952c51d42e7f2937984020e8a3f6dde2020ce6c936e9bae639771881b3df43d6",
+      "sourceSha256": "7f4f32ab28e5276161273ebb539d2302e5025852a8b13d9a717207e9aff66c96",
       "examples": [
         {
           "expectedCount": 0,
@@ -36408,6 +36874,36 @@
           "outcome": "reject",
           "scenarioId": "constructed-state-field",
           "title": "Only constructions with the READY state pass a URL"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/contexts.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass ChatContext:\n    session_id: str\n    user_id: str | None\n\n\ndef deposit_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n        raise ValueError(\"A deposit needs a signed-in customer\")\n    return ctx.user_id\n\n\ndef transfer_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n        raise ValueError(\"A transfer needs a signed-in customer\")\n    return ctx.user_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contexts.py",
+          "id": "repeated-presence-guard",
+          "outcome": "reject",
+          "scenarioId": "required-by-every-reader",
+          "title": "Two functions each refuse a context without a user"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/contexts.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass SignedInContext:\n    session_id: str\n    user_id: str\n\n\ndef deposit_owner(ctx: SignedInContext) -> str:\n    return ctx.user_id\n\n\ndef transfer_owner(ctx: SignedInContext) -> str:\n    return ctx.user_id\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/contexts.py",
+          "id": "required-field",
+          "outcome": "accept",
+          "scenarioId": "required-by-every-reader",
+          "title": "A signed-in context always has its user"
         },
         {
           "expectedCount": 0,
@@ -36677,7 +37173,7 @@
       "optionsSchemaSource": null
     },
     "python:no-swallowed-asyncio-cancellation": {
-      "sourceSha256": "d33cc42e20f6971960031ec179c5390ca7786c7d9a1632685fcae8e96c87575a",
+      "sourceSha256": "4bdd0ada3f5a80afef9a454b63dca514efa4ec767cf5a6e9459105b32e51d51a",
       "examples": [
         {
           "expectedCount": 0,
@@ -37220,14 +37716,14 @@
       "optionsSchemaSource": null
     },
     "python:no-unimplemented-test-double": {
-      "sourceSha256": "41469b6ed0a19bf4eda6d6f8f2624d5b6264336b782329d54b7dc7a330d32354",
+      "sourceSha256": "154756f9264d3ec616b8118c483d306cda027944795ad9d84a3f2126a40d54c3",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "tests/test_dispatch.py",
-              "source": "from unittest.mock import create_autospec\n\nfrom app.dispatch import CallStore\n\n\ndef test_dispatch() -> None:\n    store = create_autospec(CallStore, instance=True, spec_set=True)\n    store.get.return_value = \"call\"\n"
+              "source": "from unittest.mock import create_autospec\n\nfrom app.dispatch import CallStore, dispatch\n\n\nasync def test_dispatch() -> None:\n    store = create_autospec(CallStore, instance=True, spec_set=True)\n    store.get.return_value = \"call\"\n\n    assert await dispatch(\"call\", store) == \"call\"\n\n    store.upsert.assert_not_awaited()\n    store.delete.assert_not_awaited()\n"
             }
           ],
           "fixedFiles": [],
@@ -37235,14 +37731,33 @@
           "id": "autospec",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The test configures a spec-checked mock"
+          "title": "A spec-checked mock, with the methods that must not run asserted"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/dispatch.py",
+              "source": "from typing import Protocol\n\n\nclass CallReader(Protocol):\n    async def get(self, name: str) -> str: ...\n\n\nasync def dispatch(name: str, calls: CallReader) -> str:\n    return await calls.get(name)\n"
+            },
+            {
+              "path": "tests/test_dispatch.py",
+              "source": "from app.dispatch import CallReader, dispatch\n\n\nclass FakeCallReader(CallReader):\n    async def get(self, name: str) -> str:\n        return name\n\n\nasync def test_dispatch() -> None:\n    assert await dispatch(\"call\", FakeCallReader()) == \"call\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_dispatch.py",
+          "id": "role-protocol",
+          "outcome": "accept",
+          "scenarioId": "narrow-role",
+          "title": "The code under test takes a narrow role that the fake implements completely"
         },
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "tests/test_dispatch.py",
-              "source": "from app.dispatch import CallStore\n\n\nclass FakeCallStore(CallStore):\n    async def get(self, call_id: str) -> str:\n        return call_id\n\n    async def upsert(self, call: str) -> None:\n        raise NotImplementedError\n\n    async def delete(self, call_id: str) -> None:\n        raise NotImplementedError\n"
+              "source": "from app.dispatch import CallStore, dispatch\n\n\nclass FakeCallStore(CallStore):\n    async def get(self, name: str) -> str:\n        return name\n\n    async def upsert(self, call: str) -> None:\n        raise NotImplementedError\n\n    async def delete(self, name: str) -> None:\n        raise NotImplementedError\n\n\nasync def test_dispatch() -> None:\n    assert await dispatch(\"call\", FakeCallStore()) == \"call\"\n"
             }
           ],
           "fixedFiles": [],
@@ -37251,6 +37766,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A fake stubs two contract methods"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_dispatch.py",
+              "source": "from app.dispatch import CallStore, dispatch\n\n\nclass FakeCallStore(CallStore):\n    async def get(self, name: str) -> str:\n        return name\n\n    async def upsert(self, call: str) -> None:\n        raise NotImplementedError\n\n    async def delete(self, name: str) -> None:\n        raise NotImplementedError\n\n\nasync def test_dispatch() -> None:\n    assert await dispatch(\"call\", FakeCallStore()) == \"call\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_dispatch.py",
+          "id": "stubbed-wide-contract",
+          "outcome": "reject",
+          "scenarioId": "narrow-role",
+          "title": "A fake implements one method of a wide contract and stubs the rest"
         }
       ],
       "optionsSchemaSource": null
@@ -37657,8 +38187,38 @@
       "optionsSchemaSource": null
     },
     "python:no-unread-constructor-dependency": {
-      "sourceSha256": "06fba6e958fbf7c2c543d5a3d564c1e8d885286a33298e25f56cc4500116a7a5",
+      "sourceSha256": "1276ee69604a0d0caf1f468dbe710b5979d9b4dcb704853bf7d2b27ecfff3bab",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/summaries.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass LoanSummary:\n    title: str\n    due: str\n    branch_code: str\n\n\ndef summarize(loan: Loan) -> LoanSummary:\n    return LoanSummary(\n        title=loan.book.title, due=loan.due.isoformat(), branch_code=loan.branch.code\n    )\n\n\ndef describe(loan: Loan) -> str:\n    summary = summarize(loan)\n    return f\"{summary.title}, due {summary.due}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "dataclass-field-not-read",
+          "outcome": "reject",
+          "scenarioId": "dataclass-field",
+          "title": "No code reads one field of a dataclass"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/summaries.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass LoanSummary:\n    title: str\n    due: str\n\n\ndef summarize(loan: Loan) -> LoanSummary:\n    return LoanSummary(title=loan.book.title, due=loan.due.isoformat())\n\n\ndef describe(loan: Loan) -> str:\n    summary = summarize(loan)\n    return f\"{summary.title}, due {summary.due}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "dataclass-fields-read",
+          "outcome": "accept",
+          "scenarioId": "dataclass-field",
+          "title": "Code reads every field"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -39172,7 +39732,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-collection-comprehension": {
-      "sourceSha256": "6e2dceb7f2918e21cdfd664ea1c2f5132bd8d41f2ebe200cfca2c94096fab7dc",
+      "sourceSha256": "73ea45461d85b910678bae14415841291278423509924368601d8a016c7b43cc",
       "examples": [
         {
           "expectedCount": 0,
@@ -40654,6 +41214,47 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The component owns its settings and environment prefix"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-hashlib-file-digest": {
+      "sourceSha256": "edff88a11efb50529103856d388e28f85c630aea02be4fd3c02cd8d15b7b2771",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "checksums.py",
+              "source": "import hashlib\nfrom pathlib import Path\n\n\ndef copy(source: Path, target: Path) -> str:\n    digest = hashlib.sha256()\n    with source.open(\"rb\") as reader, target.open(\"wb\") as writer:\n        while chunk := reader.read(65536):\n            digest.update(chunk)\n            writer.write(chunk)\n    return digest.hexdigest()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "checksums.py",
+          "id": "copy-and-hash",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The loop also writes each chunk"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "checksums.py",
+              "source": "import hashlib\nfrom pathlib import Path\n\n\ndef sha256_file(path: Path) -> str:\n    digest = hashlib.sha256()\n    with path.open(\"rb\") as stream:\n        while chunk := stream.read(65536):\n            digest.update(chunk)\n    return digest.hexdigest()\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "checksums.py",
+              "source": "import hashlib\nfrom pathlib import Path\n\n\ndef sha256_file(path: Path) -> str:\n    with path.open(\"rb\") as stream:\n        digest = hashlib.file_digest(stream, \"sha256\")\n    return digest.hexdigest()\n"
+            }
+          ],
+          "focusPath": "checksums.py",
+          "id": "read-loop",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The function repeats what file_digest does"
         }
       ],
       "optionsSchemaSource": null
@@ -42931,7 +43532,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-optional-composite": {
-      "sourceSha256": "95fab99db892cf0fbddcaac8239863dd2cbaedb93e19daf9635e63aa7a90457c",
+      "sourceSha256": "4e368d569d5498e05805c2472d75c7f840732d26fe874cc28409b9147ce644c5",
       "examples": [
         {
           "expectedCount": 0,
@@ -44576,8 +45177,38 @@
       "optionsSchemaSource": null
     },
     "python:prefer-semantic-temporal-types": {
-      "sourceSha256": "53cf26b2472642f088848bcb9be069122835d5908c43370fed72da0b3735945f",
+      "sourceSha256": "6c93a02c59ca1e0cdd39e5afbd66de491d907411bb3f504c1d38fb79f05fc1b4",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "from datetime import timedelta\n\n\nclass KeyCache:\n    def __init__(self, max_age: timedelta) -> None:\n        self._max_age = max_age.total_seconds()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "attribute-drops-the-unit",
+          "outcome": "reject",
+          "scenarioId": "seconds-attribute",
+          "title": "An attribute keeps the name but loses the unit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "from datetime import timedelta\n\n\nclass KeyCache:\n    def __init__(self, max_age: timedelta) -> None:\n        self._max_age = max_age\n\n    def expired(self, age: timedelta) -> bool:\n        return age > self._max_age\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "attribute-keeps-the-duration",
+          "outcome": "accept",
+          "scenarioId": "seconds-attribute",
+          "title": "The attribute stays a timedelta"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -52650,6 +53281,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:gcloud-secret-out-file": {
+      "sourceSha256": "12eedd37a2b54a507bbc72c6ea2404708a4f0d623189d3dd7c0656072bba57ae",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pull-secrets.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ngcloud secrets versions access latest --secret=api-env --project=example --out-file=.env\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "pull-secrets.sh",
+          "id": "out-file",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "gcloud writes a private file after it has read the secret"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pull-secrets.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ngcloud secrets versions access latest --secret=api-env --project=example > .env\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "pull-secrets.sh",
+          "id": "redirect",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A failed read leaves an empty file"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:gh-list-filter-without-limit": {
       "sourceSha256": "23ec49d21af920da652bcf88f0238c8bc7da9d6ef0abd048449680e71bda4dd1",
       "examples": [
@@ -53107,6 +53774,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:pipefail-grep-quiet": {
+      "sourceSha256": "a3f457c60f44577d8098e739f73d5d5acfed0d8f1de84b6d9e627b2f2748855a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "check-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncommits=$(git rev-list origin/main)\nif ! grep -qx \"$RELEASE_SHA\" <<< \"$commits\"; then\n  echo \"the release is not on main\" >&2\n  exit 1\nfi\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "check-release.sh",
+          "id": "captured-listing",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The listing is complete before grep reads it"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "check-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nif ! git rev-list origin/main | grep -qx \"$RELEASE_SHA\"; then\n  echo \"the release is not on main\" >&2\n  exit 1\nfi\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "check-release.sh",
+          "id": "piped-listing",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A commit that is on the branch is reported as missing"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:pytest-strict-mode": {
       "sourceSha256": "85408765acb5434d643858a1c22370fba1532a83f1c7db6cf226aec4300b6584",
       "examples": [
@@ -53180,14 +53883,14 @@
       "optionsSchemaSource": null
     },
     "text:require-download-checksum": {
-      "sourceSha256": "6e132e8730fb7cf741e66ff2c57cea64357269caa4e955702d2e24cf22c81284",
+      "sourceSha256": "1b6f5947a09694eeaa50f00e9ee32e41c9ff56850c045992f5d10e9b00984f78",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "install-tool.sh",
-              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\nTOOL_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nprintf '%s  %s\\n' \"$TOOL_SHA256\" \"$tool\" | sha256sum --check\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL --retry 5 --retry-all-errors https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\nTOOL_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nprintf '%s  %s\\n' \"$TOOL_SHA256\" \"$tool\" | sha256sum --check\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
             }
           ],
           "fixedFiles": [],
@@ -53202,7 +53905,7 @@
           "files": [
             {
               "path": "install-tool.sh",
-              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL --retry 5 --retry-all-errors https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
             }
           ],
           "fixedFiles": [],
@@ -53211,6 +53914,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The release file is installed as it arrives"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:require-download-retry": {
+      "sourceSha256": "4a1d02449faca51b9e5f055d4db9f7b6e8806bd79b39f368e8ef007584f51252",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL --retry 5 --retry-all-errors https://github.com/example/tool/releases/download/v1.4.0/tool.tar.gz -o tool.tar.gz\necho \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  tool.tar.gz\" | sha256sum --check\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "retried",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "curl repeats a failed or cut-off download"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool.tar.gz -o tool.tar.gz\necho \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  tool.tar.gz\" | sha256sum --check\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "single-attempt",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One failed request ends the script"
         }
       ],
       "optionsSchemaSource": null

@@ -409,6 +409,7 @@ from sarj_python_lint.rules.no_redundant_local_alias import NoRedundantLocalAlia
 from sarj_python_lint.rules.no_redundant_sql_alias import NoRedundantSqlAlias
 from sarj_python_lint.rules.no_repeated_call_arguments import NoRepeatedCallArguments
 from sarj_python_lint.rules.no_repeated_isinstance_unwrap import NoRepeatedIsinstanceUnwrap
+from sarj_python_lint.rules.no_repeated_route_dependency_annotation import NoRepeatedRouteDependencyAnnotation
 from sarj_python_lint.rules.no_retained_feature_flag import NoRetainedFeatureFlag
 from sarj_python_lint.rules.no_session_advisory_lock_on_pooled_connection import NoSessionAdvisoryLockOnPooledConnection
 from sarj_python_lint.rules.no_shallow_record_type_guard import NoShallowRecordTypeGuard
@@ -459,6 +460,7 @@ from sarj_python_lint.rules.prefer_explicit_state_union import PreferExplicitSta
 from sarj_python_lint.rules.prefer_explicit_value_model_construction import PreferExplicitValueModelConstruction
 from sarj_python_lint.rules.prefer_frozen_dataclass import PreferFrozenDataclass
 from sarj_python_lint.rules.prefer_grouped_settings import PreferGroupedSettings
+from sarj_python_lint.rules.prefer_hashlib_file_digest import PreferHashlibFileDigest
 from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatched
 from sarj_python_lint.rules.prefer_literal_record_field import PreferLiteralRecordField
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
@@ -528,6 +530,8 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoRepeatedRouteDependencyAnnotation.id: NoRepeatedRouteDependencyAnnotation,
+        PreferHashlibFileDigest.id: PreferHashlibFileDigest,
         NoDefaultServerPollInTest.id: NoDefaultServerPollInTest,
         SipCreateSentOnce.id: SipCreateSentOnce,
         NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,

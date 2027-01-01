@@ -605,5 +605,7 @@
   "SARJ853": "prefer-whole-outcome-assertion",
   "SARJ854": "no-unknown-error-text-in-log",
   "SARJ855": "sip-create-sent-once",
-  "SARJ856": "no-default-server-poll-in-test"
+  "SARJ856": "no-default-server-poll-in-test",
+  "SARJ857": "prefer-hashlib-file-digest",
+  "SARJ859": "no-repeated-route-dependency-annotation"
 }

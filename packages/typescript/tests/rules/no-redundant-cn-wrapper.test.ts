@@ -227,8 +227,8 @@ ruleTester().run("no-redundant-cn-wrapper", rule, {
     },
     {
       filename: "src/badge.tsx",
-      code: "const a = twMerge('p-2'); const b = cx('base', active ? 'text-primary' : ''); const c = classNames('gap-2');",
-      output: "const a = 'p-2'; const b = cx('base', active && 'text-primary'); const c = 'gap-2';",
+      code: "const a = twMerge('p-2'); const b = cx('base', count > 0 ? 'text-primary' : ''); const c = classNames('gap-2');",
+      output: "const a = 'p-2'; const b = cx('base', count > 0 && 'text-primary'); const c = 'gap-2';",
       errors: [
         { messageId: "singleStaticClass" },
         { messageId: "redundantEmptyTernary" },
@@ -237,14 +237,14 @@ ruleTester().run("no-redundant-cn-wrapper", rule, {
     },
     {
       filename: "src/badge.tsx",
-      code: "const cls = cn('base', cond ? 'foo' : '');",
-      output: "const cls = cn('base', cond && 'foo');",
+      code: "const cls = cn('base', !cond ? 'foo' : '');",
+      output: "const cls = cn('base', !cond && 'foo');",
       errors: [{ messageId: "redundantEmptyTernary" }],
     },
     {
       filename: "src/badge.tsx",
-      code: "const cls = cn(a || b ? 'foo' : undefined);",
-      output: "const cls = cn((a || b) && 'foo');",
+      code: "const cls = cn(!a || !b ? 'foo' : undefined);",
+      output: "const cls = cn((!a || !b) && 'foo');",
       errors: [{ messageId: "redundantEmptyTernary" }],
     },
     {
@@ -280,7 +280,7 @@ ruleTester().run("no-redundant-cn-wrapper", rule, {
     {
       filename: "src/badge.tsx",
       code: "const el = <button disabled={isLoading ? true : false} />;",
-      output: "const el = <button disabled={isLoading} />;",
+      output: null,
       errors: [{ messageId: "redundantBooleanProp" }],
     },
     {
@@ -303,8 +303,8 @@ ruleTester().run("no-redundant-cn-wrapper", rule, {
     },
     {
       filename: "src/badge.tsx",
-      code: "const cls = clsx(['base', cond ? 'foo' : '', isHidden ? null : 'block']);",
-      output: "const cls = clsx(['base', cond && 'foo', !isHidden && 'block']);",
+      code: "const cls = clsx(['base', n > 1 ? 'foo' : '', isHidden ? null : 'block']);",
+      output: "const cls = clsx(['base', n > 1 && 'foo', !isHidden && 'block']);",
       errors: [
         { messageId: "redundantEmptyTernary" },
         { messageId: "redundantEmptyTernary" },
@@ -312,8 +312,146 @@ ruleTester().run("no-redundant-cn-wrapper", rule, {
     },
     {
       filename: "src/badge.tsx",
-      code: "const cls = cn(primary ? 'bg-primary' : secondary ? 'bg-secondary' : '');",
-      output: "const cls = cn(primary ? 'bg-primary' : secondary && 'bg-secondary');",
+      code: "const cls = cn(primary ? 'bg-primary' : kind === 2 ? 'bg-secondary' : '');",
+      output: "const cls = cn(primary ? 'bg-primary' : kind === 2 && 'bg-secondary');",
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('leading-tight text-lg');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('shrink-0 flex-1');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('overflow-x-auto overflow-hidden');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('rounded-t-lg rounded-md');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('gap-x-2 gap-4');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('border-red-500 border-blue-500');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('text-2xl leading-tight');",
+      output: "const cls = 'text-2xl leading-tight';",
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "function B({ isOpen }: DialogProps) { return <button disabled={isOpen ? true : false} />; }",
+      output: null,
+      errors: [{ messageId: "redundantBooleanProp" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "function B(isOpen?: boolean) { return <button disabled={isOpen ? true : false} />; }",
+      output: null,
+      errors: [{ messageId: "redundantBooleanProp" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const isAdmin = roles?.includes('admin'); const el = <button disabled={isAdmin ? true : false} />;",
+      output: null,
+      errors: [{ messageId: "redundantBooleanProp" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const hasItems = items?.length; const cls = cn('p', hasItems ? 'red' : '');",
+      output: null,
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const isHome = path === '/'; const el = <button disabled={isHome ? true : false} />;",
+      output: "const isHome = path === '/'; const el = <button disabled={isHome} />;",
+      errors: [{ messageId: "redundantBooleanProp" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('p', order.count ? 'red' : '');",
+      output: null,
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "function B({ error }: { error: unknown }) { return cn('p', error ? 'red' : ''); }",
+      output: null,
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "function B({ open }: { open?: boolean | null }) { return cn('p', open ? 'red' : ''); }",
+      output: "function B({ open }: { open?: boolean | null }) { return cn('p', open && 'red'); }",
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const a = b; const b = a; const cls = cn('p', a ? 'red' : '');",
+      output: null,
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "function B({ open = undefined }: { open?: boolean }) { return <input checked={open ? true : false} />; }",
+      output: null,
+      errors: [{ messageId: "redundantBooleanProp" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const el = <Field value={(n > 1 ? true : false) as unknown as string} />;",
+      output: null,
+      errors: [{ messageId: "redundantBooleanProp" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const el = <button disabled={((n > 1) as unknown) ? true : false} />;",
+      output: null,
+      errors: [{ messageId: "redundantBooleanProp" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('p', (n > 1 ? 'red' : '') satisfies string);",
+      output: null,
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "import { classNames } from './cn'; const cls = classNames('px-2 px-4');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "import clsx from 'clsx'; const cls = clsx('px-2 px-4');",
+      output: "import clsx from 'clsx'; const cls = 'px-2 px-4';",
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const a0 = q > 1; const a1 = a0 && a0; const a2 = a1 && a1; const a3 = a2 && a2; const a4 = a3 && a3; const a5 = a4 && a4; const a6 = a5 && a5; const a7 = a6 && a6; const a8 = a7 && a7; const a9 = a8 && a8; const a10 = a9 && a9; const a11 = a10 && a10; const a12 = a11 && a11; const a13 = a12 && a12; const a14 = a13 && a13; const a15 = a14 && a14; const a16 = a15 && a15; const a17 = a16 && a16; const a18 = a17 && a17; const a19 = a18 && a18; const a20 = a19 && a19; const a21 = a20 && a20; const a22 = a21 && a21; const a23 = a22 && a22; const a24 = a23 && a23; const a25 = a24 && a24; const a26 = a25 && a25; const a27 = a26 && a26; const a28 = a27 && a27; const a29 = a28 && a28; const a30 = a29 && a29; const cls = cn('p', a30 ? 'red' : '');",
+      output: "const a0 = q > 1; const a1 = a0 && a0; const a2 = a1 && a1; const a3 = a2 && a2; const a4 = a3 && a3; const a5 = a4 && a4; const a6 = a5 && a5; const a7 = a6 && a6; const a8 = a7 && a7; const a9 = a8 && a8; const a10 = a9 && a9; const a11 = a10 && a10; const a12 = a11 && a11; const a13 = a12 && a12; const a14 = a13 && a13; const a15 = a14 && a14; const a16 = a15 && a15; const a17 = a16 && a16; const a18 = a17 && a17; const a19 = a18 && a18; const a20 = a19 && a19; const a21 = a20 && a20; const a22 = a21 && a21; const a23 = a22 && a22; const a24 = a23 && a23; const a25 = a24 && a24; const a26 = a25 && a25; const a27 = a26 && a26; const a28 = a27 && a27; const a29 = a28 && a28; const a30 = a29 && a29; const cls = cn('p', a30 && 'red');",
       errors: [{ messageId: "redundantEmptyTernary" }],
     },
     {

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
+    MIGRATION_ROOT_NAMES,
     dollar_quoted_spans,
     is_dump_file,
     is_generated_migration,
@@ -44,7 +45,6 @@ _NON_NEWLINE = re.compile(r"[^\r\n]")
 _SEMICOLON = re.compile(r";")
 _DOWN_SECTION = re.compile(r"^\s*(?:migrate:down\b|\+(?:goose|migrate)\s+down\b)", re.IGNORECASE)
 _DOWN_DIRECTORIES = frozenset({"down", "rollback", "rollbacks"})
-_MIGRATION_ROOT_NAMES = frozenset({"migrations", "migration", "migrate", "drizzle", "changesets"})
 _NON_PRODUCTION = frozenset({"test", "tests", "testing", "__tests__", "fixtures", "vendor", "node_modules"})
 _MAX_TREE_FILES = 2_000
 _MAX_FILE_BYTES = 1_000_000
@@ -723,7 +723,7 @@ def natural_order(relative: str) -> tuple[str, ...]:
 
 
 def migration_root(path: Path) -> Path | None:
-    return next((parent for parent in path.parents if parent.name.lower() in _MIGRATION_ROOT_NAMES), None)
+    return next((parent for parent in path.parents if parent.name.lower() in MIGRATION_ROOT_NAMES), None)
 
 
 @dataclass(frozen=True, slots=True)

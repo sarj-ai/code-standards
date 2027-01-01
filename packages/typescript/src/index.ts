@@ -40,6 +40,7 @@ import noBooleanStateSoup from "./rules/no-boolean-state-soup.js";
 import noBroadReturnType from "./rules/no-broad-return-type.js";
 import noBrowserBlockingDialogs from "./rules/no-browser-blocking-dialogs.js";
 import noBusyLabelInClosingAction from "./rules/no-busy-label-in-closing-action.js";
+import noCheckThenUpdate from "./rules/no-check-then-update.js";
 import noClientServerActionErrorInspection from "./rules/no-client-server-action-error-inspection.js";
 import noClientSideDataFetching from "./rules/no-client-side-data-fetching.js";
 import noCommentCruft from "./rules/no-comment-cruft.js";
@@ -49,6 +50,7 @@ import noContradictoryTypePredicate from "./rules/no-contradictory-type-predicat
 import noCopiedGeneratedEnum from "./rules/no-copied-generated-enum.js";
 import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credentials.js";
 import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-storage.js";
+import noCrossRequestPromise from "./rules/no-cross-request-promise.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
 import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
 import noDefaultOnNullableOverride from "./rules/no-default-on-nullable-override.js";
@@ -234,6 +236,7 @@ import noZodPresenceRefinement from "./rules/no-zod-presence-refinement.js";
 import noZustandUnselectedStore from "./rules/no-zustand-unselected-store.js";
 import preferAwaitInAsyncReturn from "./rules/prefer-await-in-async-return.js";
 import preferAwaitUsing from "./rules/prefer-await-using.js";
+import preferBufferEncoding from "./rules/prefer-buffer-encoding.js";
 import preferCnClassComposition from "./rules/prefer-cn-class-composition.js";
 import preferCodedErrorResult from "./rules/prefer-coded-error-result.js";
 import preferCollectionProjection from "./rules/prefer-collection-projection.js";
@@ -276,6 +279,7 @@ import preferReadonlyRecordConstant from "./rules/prefer-readonly-record-constan
 import preferReadonlyRecordFields from "./rules/prefer-readonly-record-fields.js";
 import preferRequiredConstructorParameters from "./rules/prefer-required-constructor-parameters.js";
 import preferRequiredPrerequisite from "./rules/prefer-required-prerequisite.js";
+import preferRequiredPrivateParameters from "./rules/prefer-required-private-parameters.js";
 import preferSafeParseData from "./rules/prefer-safe-parse-data.js";
 import preferSchemaForApiPayload from "./rules/prefer-schema-for-api-payload.js";
 import preferSemanticColors from "./rules/prefer-semantic-colors.js";
@@ -384,6 +388,7 @@ const RULES = {
   "no-broad-return-type": noBroadReturnType,
   "no-browser-blocking-dialogs": noBrowserBlockingDialogs,
   "no-busy-label-in-closing-action": noBusyLabelInClosingAction,
+  "no-check-then-update": noCheckThenUpdate,
   "no-client-server-action-error-inspection": noClientServerActionErrorInspection,
   "no-client-side-data-fetching": noClientSideDataFetching,
   "no-comment-cruft": noCommentCruft,
@@ -393,6 +398,7 @@ const RULES = {
   "no-copied-generated-enum": noCopiedGeneratedEnum,
   "no-cors-wildcard-with-credentials": noCorsWildcardWithCredentials,
   "no-credential-in-browser-storage": noCredentialInBrowserStorage,
+  "no-cross-request-promise": noCrossRequestPromise,
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
   "no-declaration-comment-wall": noDeclarationCommentWall,
   "no-default-on-nullable-override": noDefaultOnNullableOverride,
@@ -578,6 +584,7 @@ const RULES = {
   "no-zustand-unselected-store": noZustandUnselectedStore,
   "prefer-await-in-async-return": preferAwaitInAsyncReturn,
   "prefer-await-using": preferAwaitUsing,
+  "prefer-buffer-encoding": preferBufferEncoding,
   "prefer-cn-class-composition": preferCnClassComposition,
   "prefer-coded-error-result": preferCodedErrorResult,
   "prefer-collection-projection": preferCollectionProjection,
@@ -620,6 +627,7 @@ const RULES = {
   "prefer-readonly-record-fields": preferReadonlyRecordFields,
   "prefer-required-constructor-parameters": preferRequiredConstructorParameters,
   "prefer-required-prerequisite": preferRequiredPrerequisite,
+  "prefer-required-private-parameters": preferRequiredPrivateParameters,
   "prefer-safe-parse-data": preferSafeParseData,
   "prefer-schema-for-api-payload": preferSchemaForApiPayload,
   "prefer-semantic-colors": preferSemanticColors,

@@ -55,6 +55,7 @@ from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
 from sarj_iac_lint.rules.no_validation_of_new_log_metric import NoValidationOfNewLogMetric
+from sarj_iac_lint.rules.no_zero_dashboard_position import NoZeroDashboardPosition
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_ephemeral_google_token import PreferEphemeralGoogleToken
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
@@ -102,6 +103,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoZeroDashboardPosition.id: NoZeroDashboardPosition,
         NoNamespaceWideExternalEgress.id: NoNamespaceWideExternalEgress,
         RequireConfigChecksum.id: RequireConfigChecksum,
         RequireCloudRunJobRetries.id: RequireCloudRunJobRetries,

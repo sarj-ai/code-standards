@@ -12,6 +12,20 @@ def _source(handler: str, caught: str = "asyncio.CancelledError", imports: str =
     return f"{imports}\n\nasync def worker():\n    try:\n        await operation()\n    except {caught}:\n{indent(handler, '        ')}\n"
 
 
+_SUPPRESSED_JOIN_BODY = dedent("""
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
+""")
+
+
+def _join_source(body: str = _SUPPRESSED_JOIN_BODY) -> str:
+    return (
+        "import asyncio\nfrom contextlib import suppress\n\nasync def finish(task: asyncio.Task[None]) -> None:\n"
+        + indent(body, "    ")
+    )
+
+
 CASES = (
     EvaluationCase("returns-none", Language.PYTHON, _source("return None"), ExpectedOutcome.MATCH),
     EvaluationCase("falls-through", Language.PYTHON, _source("pass"), ExpectedOutcome.MATCH),
@@ -64,6 +78,169 @@ CASES = (
         Language.PYTHON,
         _source("pass", "asyncio.CancelledError  # sarj-noqa: SARJ458").replace("SARJ458:", "SARJ458"),
     ),
+    EvaluationCase("suppressed-child-join", Language.PYTHON, _join_source(), ExpectedOutcome.MATCH),
+    EvaluationCase(
+        "suppressed-join-in-finalizer",
+        Language.PYTHON,
+        _join_source("try:\n    await serve()\nfinally:\n" + indent(_SUPPRESSED_JOIN_BODY, "    ")),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "aliased-suppress",
+        Language.PYTHON,
+        _join_source()
+        .replace("import suppress", "import suppress as ignore")
+        .replace("with suppress(", "with ignore("),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "aliased-cancellation-type",
+        Language.PYTHON,
+        _join_source()
+        .replace("import asyncio\n", "import asyncio\nfrom asyncio import CancelledError as Cancelled\n")
+        .replace("suppress(asyncio.CancelledError)", "suppress(Cancelled)"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "created-task",
+        Language.PYTHON,
+        _join_source("task = asyncio.create_task(work())\n" + _SUPPRESSED_JOIN_BODY).replace(
+            "task: asyncio.Task[None]", ""
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "attribute-task",
+        Language.PYTHON,
+        _join_source().replace("task.cancel()", "state.task.cancel()").replace("await task", "await state.task"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "cancel-only-when-running",
+        Language.PYTHON,
+        _join_source().replace("    task.cancel()", "    if not task.done():\n        task.cancel()"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "guard-checks-other-task",
+        Language.PYTHON,
+        _join_source().replace("    task.cancel()", "    if not other.done():\n        task.cancel()"),
+    ),
+    EvaluationCase(
+        "optional-task",
+        Language.PYTHON,
+        _join_source("if task is not None:\n" + indent(_SUPPRESSED_JOIN_BODY, "    ")).replace(
+            "asyncio.Task[None]", "asyncio.Task[None] | None"
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    *(
+        EvaluationCase(name, Language.PYTHON, _join_source().replace("asyncio.Task[None]", annotation))
+        for name, annotation in (
+            ("optional-future", "asyncio.Future[None] | None"),
+            ("quoted-future", '"asyncio.Future[None]"'),
+        )
+    ),
+    EvaluationCase(
+        "executor-future",
+        Language.PYTHON,
+        _join_source("task = asyncio.get_running_loop().run_in_executor(None, work)\n" + _SUPPRESSED_JOIN_BODY).replace(
+            "task: asyncio.Task[None]", ""
+        ),
+    ),
+    EvaluationCase(
+        "handler-reraises-after-join",
+        Language.PYTHON,
+        _join_source(
+            "try:\n    await serve()\nexcept asyncio.CancelledError:\n"
+            + indent(_SUPPRESSED_JOIN_BODY, "    ")
+            + "    raise\n"
+        ),
+    ),
+    EvaluationCase(
+        "created-future",
+        Language.PYTHON,
+        _join_source("task = asyncio.get_running_loop().create_future()\n" + _SUPPRESSED_JOIN_BODY).replace(
+            "task: asyncio.Task[None]", ""
+        ),
+    ),
+    EvaluationCase(
+        "gathered-child",
+        Language.PYTHON,
+        _join_source("""
+task.cancel()
+[outcome] = await asyncio.gather(task, return_exceptions=True)
+if isinstance(outcome, BaseException) and not isinstance(outcome, asyncio.CancelledError):
+    raise outcome
+"""),
+    ),
+    EvaluationCase("different-attribute", Language.PYTHON, _join_source().replace("await task", "await task.inner")),
+    EvaluationCase("join-unrelated-task", Language.PYTHON, _join_source().replace("await task", "await other")),
+    EvaluationCase(
+        "future-cancel-is-synchronous",
+        Language.PYTHON,
+        _join_source().replace("asyncio.Task[None]", "asyncio.Future[None]"),
+    ),
+    EvaluationCase(
+        "known-done-task",
+        Language.PYTHON,
+        _join_source("if task.done():\n" + indent(_SUPPRESSED_JOIN_BODY, "    ")),
+    ),
+    EvaluationCase(
+        "known-cancelled-task",
+        Language.PYTHON,
+        _join_source("if task.cancelled():\n" + indent(_SUPPRESSED_JOIN_BODY, "    ")),
+    ),
+    EvaluationCase(
+        "indirect-join", Language.PYTHON, _join_source().replace("await task", "await asyncio.shield(task)")
+    ),
+    EvaluationCase(
+        "combined-context-managers",
+        Language.PYTHON,
+        _join_source().replace("suppress(asyncio.CancelledError):", "suppress(asyncio.CancelledError), lock:"),
+    ),
+    EvaluationCase(
+        "shielded-cleanup-preserves-caller-cancellation",
+        Language.PYTHON,
+        _join_source(
+            dedent("""
+            task.cancel()
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling():
+                    raise
+        """)
+        ),
+    ),
+    EvaluationCase(
+        "shadowed-context-manager",
+        Language.PYTHON,
+        _join_source("suppress = custom_context_manager\n" + _SUPPRESSED_JOIN_BODY),
+    ),
+    EvaluationCase(
+        "shadowed-cancellation-namespace",
+        Language.PYTHON,
+        _join_source().replace("finish(task: asyncio.Task[None])", "finish(task: asyncio.Task[None], asyncio)"),
+    ),
+    EvaluationCase(
+        "local-cancellation-class-replaced",
+        Language.PYTHON,
+        _join_source("asyncio.CancelledError = ValueError\n" + _SUPPRESSED_JOIN_BODY),
+    ),
+    EvaluationCase(
+        "explicit-cancellation-policy",
+        Language.PYTHON,
+        _join_source(
+            _SUPPRESSED_JOIN_BODY + "if asyncio.current_task().cancelling():\n    raise asyncio.CancelledError\n"
+        ),
+    ),
+    EvaluationCase(
+        "nested-helper-does-not-manage-owner-cancellation",
+        Language.PYTHON,
+        _join_source("def nested():\n    asyncio.current_task().cancelling()\n" + _SUPPRESSED_JOIN_BODY),
+        ExpectedOutcome.MATCH,
+    ),
 )
 
 
@@ -72,6 +249,18 @@ def test_labeled_cases(case: EvaluationCase) -> None:
     diagnostics = NoSwallowedAsyncioCancellation().check(Path("worker.py"), case.source)
     assert len(diagnostics) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
     assert all(item.severity is Severity.WARNING for item in diagnostics)
+
+
+def test_suppressed_join_diagnostic_location_and_exact_suppression() -> None:
+    rule = NoSwallowedAsyncioCancellation()
+    path = Path("worker.py")
+    source = _join_source()
+    header = "with suppress(asyncio.CancelledError):"
+    [diagnostic] = rule.check(path, source)
+    expected = (7, 5, "SARJ458", Severity.WARNING)
+    assert (diagnostic.line, diagnostic.col, diagnostic.code, diagnostic.severity) == expected
+    assert rule.check(path, source.replace(header, f"{header}  # sarj-noqa: SARJ411")) == [diagnostic]
+    assert not rule.check(path, source.replace(header, f"{header}  # sarj-noqa: SARJ458"))
 
 
 @pytest.mark.parametrize("path", ["tests/test_worker.py", "conftest.py", "generated/worker_pb2.py"])

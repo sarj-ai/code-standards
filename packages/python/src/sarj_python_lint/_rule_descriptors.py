@@ -6,6 +6,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-repeated-route-dependency-annotation"),
+        module="sarj_python_lint.rules.no_repeated_route_dependency_annotation",
+        class_name="NoRepeatedRouteDependencyAnnotation",
+        code="SARJ859",
+        description="Give an identical FastAPI dependency annotation used by several routes one shared definition.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("prefer-hashlib-file-digest"),
+        module="sarj_python_lint.rules.prefer_hashlib_file_digest",
+        class_name="PreferHashlibFileDigest",
+        code="SARJ857",
+        description="Hash a whole file with hashlib.file_digest instead of a hand-written read loop.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-default-server-poll-in-test"),
         module="sarj_python_lint.rules.no_default_server_poll_in_test",
         class_name="NoDefaultServerPollInTest",
@@ -1549,7 +1567,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_unimplemented_test_double",
         class_name="NoUnimplementedTestDouble",
         code="SARJ753",
-        description="Replace a test double that stubs contract methods with NotImplementedError by a spec-checked mock.",
+        description="Give a test double that stubs contract methods with NotImplementedError a narrower contract.",
         aliases=(),
         enabled_by_default=True,
     ),
@@ -2098,7 +2116,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.prefer_semantic_temporal_types",
         class_name="PreferSemanticTemporalTypes",
         code="SARJ573",
-        description="Use semantic types for temporal fields and function boundaries, and name the unit of a numeric time constant.",
+        description="Use semantic types for temporal fields and function boundaries, and name the unit of a numeric time constant or attribute.",
         aliases=(),
         enabled_by_default=True,
     ),
