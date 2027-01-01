@@ -10420,8 +10420,38 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"logFunctions\": { \"items\": { \"type\": \"string\" }, \"type\": \"array\" },\n    \"loggerNames\": { \"items\": { \"type\": \"string\" }, \"type\": \"array\" }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-logical-or-fallback": {
-      "sourceSha256": "48c1cbeced0e95cf2aa99aceb99e3532e8f5232b0a275183f652316fd554cd55",
+      "sourceSha256": "deaff6920cfde85923ab1aa8e6b483ee2f4607d4c08c2f0b15a701055c671310",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/stats.ts",
+              "source": "export function stats(sum: number, rows: number[]) {\n  const count = rows.length || 1;\n  return { count, mean: sum / count };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stats.ts",
+          "id": "displayed-divisor",
+          "outcome": "reject",
+          "scenarioId": "divisor-guard",
+          "title": "Do not show a divisor guard as the count"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/stats.ts",
+              "source": "export function stats(sum: number, rows: number[]) {\n  const divisor = rows.length || 1;\n  return { count: rows.length, mean: sum / divisor };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stats.ts",
+          "id": "divisor-guard",
+          "outcome": "accept",
+          "scenarioId": "divisor-guard",
+          "title": "Guard a value that only divides"
+        },
         {
           "expectedCount": 0,
           "files": [
