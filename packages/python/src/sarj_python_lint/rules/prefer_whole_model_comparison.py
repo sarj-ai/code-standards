@@ -13,7 +13,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import statement_blocks
-from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredContracts
+from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredContracts, written_attribute_roots
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pytest import collected_tests
 
@@ -56,7 +56,7 @@ class PreferWholeModelComparison(ProjectRule):
         summary="Compare two records of one Pydantic model as a whole instead of field by field.",
         rationale=(
             "`assert renamed.id == created.id` and `assert renamed.email == created.email` say that two fields stayed "
-            "the same and nothing about the others: an update that also clears a third field passes. One comparison "
+            "the same. An update that also clears a field no assertion names passes. One comparison "
             "with the earlier record checks every field, also the ones added later."
         ),
         remediation=(
@@ -70,10 +70,11 @@ class PreferWholeModelComparison(ProjectRule):
                 "Reports a collected pytest test in which one block compares two or more fields with the same field of "
                 "another local value (`assert a.x == b.x`, or `is`), and both values resolve to the same Pydantic model "
                 "through an annotation, a constructor call or the return annotation of a function or method. Values of "
-                "two different models, a dataclass and an assertion with a message are not reported."
+                "two different models, a model with its own `__eq__`, a dataclass, a value whose attributes the module "
+                "assigns, a test that also compares both values as a whole and an assertion with a message are not reported."
             ),
             (
-                "Two independent records can share some fields on purpose. Keep the field assertions there, or compare "
+                "Two independent records can share some fields on purpose. `==` on the models does not check object identity, so keep an `is` that matters. Keep the field assertions there, or compare "
                 "`model_dump(include={...})` of both. Keep an assertion on a literal value as well when both records could carry the same fault."
             ),
         ),
@@ -106,12 +107,15 @@ class PreferWholeModelComparison(ProjectRule):
         if context.tree is None or context.generated or not is_test_path(context.path):
             return []
         contracts = DeclaredContracts(context)
+        written = written_attribute_roots(context.tree)
         return [
             _diagnostic(self.code, pair, context)
             for function in collected_tests(context.tree.body)
             for statements in statement_blocks(function.body)
             for pair in _compared_pairs(statements)
-            if _has_one_model(pair, contracts)
+            if written.isdisjoint({pair.first.left.id, pair.first.right.id})
+            and not any(_compares_whole(statement, pair) for statement in statements)
+            and _has_one_model(pair, contracts)
         ]
 
 
@@ -141,12 +145,25 @@ def _shared_field(statement: ast.stmt) -> _SharedField | None:
             return None
 
 
+def _compares_whole(statement: ast.stmt, pair: _ComparedPair) -> bool:
+    match statement:
+        case ast.Assert(
+            test=ast.Compare(left=ast.Name(id=left), ops=[ast.Eq()], comparators=[ast.Name(id=right)]),
+        ):
+            return {left, right} == {pair.first.left.id, pair.first.right.id}
+        case _:
+            return False
+
+
 def _has_one_model(pair: _ComparedPair, contracts: DeclaredContracts) -> bool:
     model = contracts.value(pair.first.left)
     return (
         model is not None
         and model == contracts.value(pair.first.right)
         and contracts.inherits(model, MODEL_BASES)
+        and not any(
+            isinstance(member, ast.FunctionDef) and member.name == "__eq__" for member in model.declaration.body
+        )
         and pair.fields <= contracts.model_fields(model, inherited=True).keys()
     )
 
@@ -158,7 +175,7 @@ def _diagnostic(code: str, pair: _ComparedPair, context: PythonFileContext) -> D
         assertion.lineno,
         assertion.col_offset + 1,
         code,
-        f"These assertions compare {len(pair.fields)} fields of `{left}` with `{right}` and leave the rest unchecked. "
+        f"These assertions compare {len(pair.fields)} fields of `{left}` with `{right}`; a change in a field that no assertion names goes unnoticed. "
         f"Compare the whole record: `assert {left} == {right}.model_copy(update={{...}})`, naming only the fields that changed.",
         severity=Severity.WARNING,
     )

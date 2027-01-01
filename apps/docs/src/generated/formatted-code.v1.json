@@ -48054,7 +48054,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-whole-model-comparison": {
-      "sourceSha256": "7a9f8502bfa7ea05575b761229d8304a182cb415554e278f24960ec05cc8a0fa",
+      "sourceSha256": "62750031f1aaf0a766234eb85db89e7dcabc0eb7e2695d032ea510aec2dd24c5",
       "examples": [
         {
           "expectedCount": 1,

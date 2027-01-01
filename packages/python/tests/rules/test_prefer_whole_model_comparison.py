@@ -17,10 +17,12 @@ _STORE: Final = (
     "class NewUser(BaseModel):\n    name: str\n    email: str\n\n\n"
     "class User(NewUser):\n    id: int\n\n    @property\n    def label(self) -> str:\n        return self.name\n\n\n"
     "@dataclass\nclass Row:\n    id: int\n    name: str\n\n\n"
+    "class Tag(BaseModel):\n    id: int\n    text: str\n\n    def __eq__(self, other: object) -> bool: ...\n\n\n"
     "def read_row() -> Row: ...\n\n\n"
     "class UserStore:\n"
     "    async def create(self, user: NewUser) -> User: ...\n"
     "    async def get(self, user_id: int) -> User | None: ...\n"
+    "    async def tag(self) -> Tag: ...\n"
 )
 _TWO_FIELDS: Final = "assert found.id == created.id\nassert found.email == created.email"
 
@@ -49,7 +51,7 @@ def test_two_fields_of_a_stored_record_are_reported_once(tmp_path: Path) -> None
     assert (finding.line, finding.message) == (
         7,
         (
-            "These assertions compare 2 fields of `found` with `created` and leave the rest unchecked. "
+            "These assertions compare 2 fields of `found` with `created`; a change in a field that no assertion names goes unnoticed. "
             "Compare the whole record: `assert found == created.model_copy(update={...})`, naming only the fields that changed."
         ),
     )
@@ -93,6 +95,9 @@ def test_the_form_of_the_assertions_does_not_matter(tmp_path: Path, body: str) -
         "assert found.id == created.id\nfound = await store.get(1)\nassert found.email == created.email",
         "first, second = read_row(), read_row()\nassert first.id == second.id\nassert first.name == second.name",
         "first = read_row()\nsecond = read_row()\nassert first.id == second.id\nassert first.name == second.name",
+        f"{_TWO_FIELDS}\nassert found == created",
+        'assert found.id == created.id\ncreated.name = "Sara"\nassert found.email == created.email',
+        "first = await store.tag()\nsecond = await store.tag()\nassert first.id == second.id\nassert first.text == second.text",
         "assert found.id == unknown.id\nassert found.email == unknown.email",
     ],
     ids=[
@@ -108,6 +113,9 @@ def test_the_form_of_the_assertions_does_not_matter(tmp_path: Path, body: str) -
         "read-again-in-between",
         "unpacked-values",
         "dataclass",
+        "whole-record-as-well",
+        "changed-in-between",
+        "own-equality",
         "unknown-value",
     ],
 )
