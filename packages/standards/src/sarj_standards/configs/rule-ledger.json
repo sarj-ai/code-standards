@@ -1026,6 +1026,7 @@
       "workflow-job-wide-secret",
       "workflow-pull-request-concurrency",
       "workflow-setup-terraform-wrapper",
+      "workflow-stored-cloud-key",
       "workflow-tool-version-matches-mise"
     ]
   },
@@ -1678,7 +1679,8 @@
       "SARJ346",
       "SARJ347",
       "SARJ348",
-      "SARJ349"
+      "SARJ349",
+      "SARJ353"
     ]
   },
   "retired": [

@@ -34,6 +34,7 @@ from sarj_standards.libs.linting.text_rules.workflow_job_timeout import Workflow
 from sarj_standards.libs.linting.text_rules.workflow_job_wide_secret import WorkflowJobWideSecret
 from sarj_standards.libs.linting.text_rules.workflow_pull_request_concurrency import WorkflowPullRequestConcurrency
 from sarj_standards.libs.linting.text_rules.workflow_setup_terraform_wrapper import WorkflowSetupTerraformWrapper
+from sarj_standards.libs.linting.text_rules.workflow_stored_cloud_key import WorkflowStoredCloudKey
 from sarj_standards.libs.linting.text_rules.workflow_tool_version_matches_mise import WorkflowToolVersionMatchesMise
 
 
@@ -54,6 +55,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         WorkflowArtifactRetention.id: WorkflowArtifactRetention,
         WorkflowPullRequestConcurrency.id: WorkflowPullRequestConcurrency,
         WorkflowSetupTerraformWrapper.id: WorkflowSetupTerraformWrapper,
+        WorkflowStoredCloudKey.id: WorkflowStoredCloudKey,
         SubshellMaskedPipelineFailure.id: SubshellMaskedPipelineFailure,
         AgentInstructionBudget.id: AgentInstructionBudget,
         NoShellComments.id: NoShellComments,

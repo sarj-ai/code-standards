@@ -55673,6 +55673,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-stored-cloud-key": {
+      "sourceSha256": "59ad21da2e3609e9ee9293d6c4d525b038512a9cf5b8458aefb63c19046e6199",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/deploy.yml",
+              "source": "on: push\npermissions:\n  contents: read\n  id-token: write\njobs:\n  deploy:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: aws-actions/configure-aws-credentials@v6\n        with:\n          role-to-assume: arn:aws:iam::123456789012:role/deploy\n          aws-region: us-east-1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/deploy.yml",
+          "id": "federated-role",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The deploy job gets credentials that expire after the run"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/deploy.yml",
+              "source": "on: push\npermissions:\n  contents: read\njobs:\n  deploy:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: aws-actions/configure-aws-credentials@v6\n        with:\n          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}\n          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}\n          aws-region: us-east-1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/deploy.yml",
+          "id": "stored-key",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The deploy job signs in with a key that never expires"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-tool-version-matches-mise": {
       "sourceSha256": "f5603acf4de37e40f3155dc16d4635115101680e699a07fdae8ab4360e9bf5e3",
       "examples": [
