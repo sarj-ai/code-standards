@@ -1171,6 +1171,9 @@
     "@sarj/prefer-buffer-encoding": {
       "level": "warn"
     },
+    "@sarj/no-insert-or-ignore": {
+      "level": "warn"
+    },
     "@sarj/prefer-abort-signal-any": {
       "level": "warn"
     },

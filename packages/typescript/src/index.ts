@@ -102,6 +102,7 @@ import noIndependentAwaitInLoop from "./rules/no-independent-await-in-loop.js";
 import noInheritedTableHandler from "./rules/no-inherited-table-handler.js";
 import noInlineZodRefinement from "./rules/no-inline-zod-refinement.js";
 import noInsecureRandomId from "./rules/no-insecure-random-id.js";
+import noInsertOrIgnore from "./rules/no-insert-or-ignore.js";
 import noInvalidTypedMutation from "./rules/no-invalid-typed-mutation.js";
 import noInvalidWebResourceHints from "./rules/no-invalid-web-resource-hints.js";
 import noInvalidZodCustomParse from "./rules/no-invalid-zod-custom-parse.js";
@@ -471,6 +472,7 @@ const RULES = {
   "no-inherited-table-handler": noInheritedTableHandler,
   "no-inline-zod-refinement": noInlineZodRefinement,
   "no-insecure-random-id": noInsecureRandomId,
+  "no-insert-or-ignore": noInsertOrIgnore,
   "no-invalid-typed-mutation": noInvalidTypedMutation,
   "no-invalid-web-resource-hints": noInvalidWebResourceHints,
   "no-invalid-zod-custom-parse": noInvalidZodCustomParse,

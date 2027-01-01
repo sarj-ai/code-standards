@@ -729,6 +729,7 @@
       "no-inherited-table-handler",
       "no-inline-zod-refinement",
       "no-insecure-random-id",
+      "no-insert-or-ignore",
       "no-invalid-typed-mutation",
       "no-invalid-web-resource-hints",
       "no-invalid-zod-custom-parse",
