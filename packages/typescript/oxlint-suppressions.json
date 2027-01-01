@@ -161,7 +161,7 @@
   },
   "src/rules/_no-row-return.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 10
+      "count": 8
     }
   },
   "src/rules/_owned-sql-projection-fix.ts": {

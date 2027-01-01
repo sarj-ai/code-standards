@@ -16388,7 +16388,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-silent-zod-recovery": {
-      "sourceSha256": "2f1e92200939d993d71f2fd10965e2866b2c6ab4ab645bbd1d1573dcb87ca185",
+      "sourceSha256": "b0d1153aa39c69dc5ee82d95f5923f1747f1f74f0c31a61d7900672c366f3a66",
       "examples": [
         {
           "expectedCount": 1,
@@ -16404,6 +16404,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not drop rows that fail to parse"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tickets.ts",
+              "source": "import { z } from \"zod\";\nconst TicketSchema = z.object({ id: z.string(), status: z.enum([\"open\", \"closed\"]) });\nexport async function findTicket(db, id) {\n  const row = await db\n    .prepare(\"SELECT id, status FROM tickets WHERE id = ?\")\n    .bind(id)\n    .first();\n  const parsed = TicketSchema.safeParse(row);\n  return parsed.success ? parsed.data : null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tickets.ts",
+          "id": "hidden-row",
+          "outcome": "reject",
+          "scenarioId": "stored-row",
+          "title": "Do not answer a broken stored row with null"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tickets.ts",
+              "source": "import { z } from \"zod\";\nconst TicketSchema = z.object({ id: z.string(), status: z.enum([\"open\", \"closed\"]) });\nconst MaybeTicketSchema = TicketSchema.nullable();\nexport async function findTicket(db, id) {\n  const row = await db\n    .prepare(\"SELECT id, status FROM tickets WHERE id = ?\")\n    .bind(id)\n    .first();\n  return MaybeTicketSchema.parse(row);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tickets.ts",
+          "id": "nullable-row",
+          "outcome": "accept",
+          "scenarioId": "stored-row",
+          "title": "Let a broken stored row throw"
         },
         {
           "expectedCount": 0,
