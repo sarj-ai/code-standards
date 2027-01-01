@@ -18652,7 +18652,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"factories\": {\n      \"description\": \"Zod factory names to check. Defaults to the object-like composites; add `array` / `enum` to widen.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"ignoreTestFiles\": {\n      \"description\": \"Skip test files, where a fixture schema belongs next to its assertion.\",\n      \"type\": \"boolean\"\n    },\n    \"memoCallees\": {\n      \"description\": \"Wrappers that construct their callback at most once. Defaults to lazy, memo, once, and useMemo.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"minProperties\": {\n      \"description\": \"Minimum key count before an object-like schema is reported.\",\n      \"minimum\": 0,\n      \"type\": \"number\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-monotonic-for-elapsed-time": {
-      "sourceSha256": "b4e0df980b5c4a64fde5d98b29abf2dfb76adec2d16dfc8e435218395e1d9b3c",
+      "sourceSha256": "52592c4bd70e74ce90f41d877352303f4c64ca0acf27ce97ae173338b9cf9b5f",
       "examples": [
         {
           "expectedCount": 0,
@@ -18683,6 +18683,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Detect the demonstrated gap"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app.ts",
+              "source": "async function poll(timeoutMs: number) {\n  const deadline = performance.now() + timeoutMs;\n  while (performance.now() < deadline) {\n    if (await isReady()) return true;\n    await wait();\n  }\n  return false;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app.ts",
+          "id": "monotonic-polling-deadline",
+          "outcome": "accept",
+          "scenarioId": "polling-deadline",
+          "title": "Use elapsed time to bound a polling loop"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app.ts",
+              "source": "async function poll(timeoutMs: number) {\n  const deadline = Date.now() + timeoutMs;\n  while (Date.now() < deadline) {\n    if (await isReady()) return true;\n    await wait();\n  }\n  return false;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app.ts",
+          "id": "polling-deadline",
+          "outcome": "reject",
+          "scenarioId": "polling-deadline",
+          "title": "Detect a polling deadline based on the wall clock"
         }
       ],
       "optionsSchemaSource": null
