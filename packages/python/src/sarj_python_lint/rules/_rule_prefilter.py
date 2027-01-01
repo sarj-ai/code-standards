@@ -455,6 +455,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-pydantic-model-assertion": RulePrefilter("test"),
         "prefer-pytest-dependency-fixtures": RulePrefilter("test"),
         "prefer-pytest-fixture-contract": RulePrefilter("test"),
+        "prefer-query-parameter-model": RulePrefilter("prod", ((False, ("fastapi",)), (False, ("Query",)))),
         "prefer-read-only-container-attribute": RulePrefilter("prod"),
         "prefer-read-only-container-parameter": RulePrefilter("prod"),
         "prefer-read-only-mapping-constant": RulePrefilter("prod"),

@@ -400,6 +400,7 @@
       "prefer-pytest-dependency-fixtures",
       "prefer-pytest-fixture-contract",
       "prefer-pytest-fixture-injection",
+      "prefer-query-parameter-model",
       "prefer-read-only-container-attribute",
       "prefer-read-only-container-parameter",
       "prefer-read-only-mapping-constant",
@@ -1536,7 +1537,8 @@
       "SARJ873",
       "SARJ874",
       "SARJ875",
-      "SARJ879"
+      "SARJ879",
+      "SARJ880"
     ],
     "sql": [
       "SARJ101",

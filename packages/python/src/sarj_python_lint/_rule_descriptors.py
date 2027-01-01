@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-query-parameter-model"),
+        module="sarj_python_lint.rules.prefer_query_parameter_model",
+        class_name="PreferQueryParameterModel",
+        code="SARJ880",
+        description="Take a route's query parameters as one Pydantic model instead of copying them one by one.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-impossible-retry-end"),
         module="sarj_python_lint.rules.no_impossible_retry_end",
         class_name="NoImpossibleRetryEnd",

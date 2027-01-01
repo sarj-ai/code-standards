@@ -3730,6 +3730,14 @@
       "outcome": "Retain SARJ476 as an explicitly requested fixture-graph and per-test caching preference, warning only and no autofix. Application-owned lifespan remains an intended positive: expose unopened allocation through a visible function-scoped fixture while leaving open/close ownership with the application. Require ancestor-conftest provenance under conventional discovery; skip async constructors unless literal open=False and argument evaluation is statically safe. Required setup order must be expressed through fixture dependencies rather than parameter order. Keep variant/fresh-instance factories and uncertain plugin/discovery/lifecycle contexts excluded. Yield cleanup only when the fixture owns it. The finding does not prove a resource leak, exact setup timing or cross-test reuse. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. Initial collected-test setup calls a source-proven shared conftest pool allocator; use a function-scoped fixture while preserving opening, cleanup, setup ordering and fresh-allocation ownership. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
     },
     {
+      "task": "rule-audit/python/prefer-query-parameter-model",
+      "family": "python",
+      "ruleId": "prefer-query-parameter-model",
+      "state": "pending",
+      "evidence": "Three consumers have about 900 FastAPI routes. Nine pass five or more query parameters unchanged to one call, all nine are reported, and a review of each found no false positive. Three more routes copy four. With FastAPI 0.168.3, a route with separate parameters and the same route with one model gave the same OpenAPI document and the same answers to nine requests, four of them invalid. A model next to another query parameter works from FastAPI 0.157; 0.115 to 0.156 answer 422.",
+      "outcome": "Introduce at WARNING without autofix, because the model needs a name and a place."
+    },
+    {
       "task": "rule-audit/python/prefer-read-only-container-attribute",
       "family": "python",
       "ruleId": "prefer-read-only-container-attribute",
