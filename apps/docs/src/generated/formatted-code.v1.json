@@ -44576,8 +44576,38 @@
       "optionsSchemaSource": null
     },
     "python:prefer-semantic-temporal-types": {
-      "sourceSha256": "53cf26b2472642f088848bcb9be069122835d5908c43370fed72da0b3735945f",
+      "sourceSha256": "31a4675a799a0ffb1578b870cb5c9cd1e7f49f754168cbcfe2efa1e9ddc17a55",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "from datetime import timedelta\n\n\nclass KeyCache:\n    def __init__(self, max_age: timedelta) -> None:\n        self._max_age = max_age.total_seconds()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "attribute-drops-the-unit",
+          "outcome": "reject",
+          "scenarioId": "seconds-attribute",
+          "title": "An attribute keeps the name but loses the unit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "from datetime import timedelta\n\n\nclass KeyCache:\n    def __init__(self, max_age: timedelta) -> None:\n        self._max_age = max_age\n\n    def expired(self, age: timedelta) -> bool:\n        return age > self._max_age\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "attribute-keeps-the-duration",
+          "outcome": "accept",
+          "scenarioId": "seconds-attribute",
+          "title": "The attribute stays a timedelta"
+        },
         {
           "expectedCount": 1,
           "files": [

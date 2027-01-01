@@ -736,3 +736,52 @@ def poll(interval: float = 2):
 )
 def test_sleep_interval_skips_tests_and_generated_files(path: str, header: str) -> None:
     assert _constant_lines(f"{header}import time\ndef poll(interval: float = 2): time.sleep(interval)\n", path) == []
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "self._max_age = max_age.total_seconds()",
+        "self._max_age: float = max_age.total_seconds()",
+        "self._max_age = int(max_age.total_seconds())",
+        "self._max_age = max(0.1, round(max_age.total_seconds(), 1))",
+        "self._max_age = max_age.total_seconds() if max_age else None",
+        "self._max_age = (max_age - self.margin).total_seconds()",
+    ],
+)
+def test_attribute_that_keeps_only_seconds_warns_at_its_name(assignment: str) -> None:
+    source = f"class Cache(Base):\n    def __init__(self, max_age):\n        {assignment}\n        self._max_age = max_age.total_seconds()\n"
+    [finding] = PreferSemanticTemporalTypes().check(Path("app/client.py"), source)
+    assert (finding.line, finding.col, finding.severity) == (3, 9, Severity.WARNING)
+    assert "`_max_age_seconds`" in finding.message
+
+
+def test_seconds_attribute_is_reported_once_in_each_class() -> None:
+    method = "    async def start(this, wait):\n        this.wait = this._pause = wait.total_seconds()\n"
+    assert _constant_lines(f"class First:\n{method}class Second:\n{method}") == [3, 3, 6, 6]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "class Cache:\n    def __init__(self, age): self._age_seconds = age.total_seconds()",
+        "class Cache:\n    def __init__(self, age): self.age_s = age.total_seconds()",
+        "class Cache:\n    def __init__(self, age): self._age = age",
+        "class Cache:\n    def __init__(self, age): self._age = age.total_seconds() / 60",
+        "class Cache:\n    def __init__(self, age): self._retry_at = clock() + age.total_seconds()",
+        "class Cache:\n    def __init__(self, age): self._entries = TTLCache(ttl=age.total_seconds())",
+        "class Client(HTTPClient):\n    def __init__(self, timeout): self.timeout = timeout.total_seconds()",
+        "class Cache:\n    def copy(self, other, age): other._age = age.total_seconds()",
+        "class Cache:\n    @staticmethod\n    def age(): item.age = span.total_seconds()",
+        "def configure(client, timeout): client.timeout = timeout.total_seconds()",
+        "class Cache:\n    def __init__(self, age): age_left = age.total_seconds()",
+        "class Cache:\n    def __init__(self, age): self._age = age.total_seconds()  # sarj-noqa: SARJ573 -- the library reads this name",
+    ],
+)
+def test_seconds_attribute_abstains_without_a_hidden_unit(source: str) -> None:
+    assert _constant_lines(f"{source}\n") == []
+
+
+@pytest.mark.parametrize("path", ["tests/client.py", "app/testing/client.py"])
+def test_seconds_attribute_skips_test_code(path: str) -> None:
+    assert _constant_lines("class Cache:\n    def __init__(self, age): self._age = age.total_seconds()\n", path) == []
