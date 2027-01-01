@@ -1165,6 +1165,9 @@
     "@sarj/no-repeated-search": {
       "level": "warn"
     },
+    "@sarj/no-rounding-after-unit-choice": {
+      "level": "warn"
+    },
     "@sarj/prefer-form-submit": {
       "level": "warn"
     },

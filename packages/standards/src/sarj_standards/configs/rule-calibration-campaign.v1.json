@@ -6541,6 +6541,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Require consumption of proven output-changing validation and preserve resource lifetime across returns. Intentional exceptional contracts need an explained local exception; no call deletion or ownership rewrite is automatic. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/typescript/no-rounding-after-unit-choice",
+      "family": "typescript",
+      "ruleId": "no-rounding-after-unit-choice",
+      "state": "pending",
+      "evidence": "77 findings in 23 of the applications of a repository of demo applications, 7 in one product repository and none in two others. Each reported function or expression was run with the value its message names, and all 84 showed a full unit such as 1:60, 60.0 s, 1000K or 1024 KB. 9 findings are rests rounded after a split and 75 are units chosen before rounding, 6 of them for bytes and 6 for relative times limited by an absolute value. 17 of the 84 are wrong for fractions only, because the number itself is rounded.",
+      "outcome": "Introduce at WARNING without an autofix, because rounding first needs a new name and moves the limit to the next unit. Plain numbers without a unit, limits that already allow for rounding, corrected full units and values that were rounded before are accepted."
+    },
+    {
       "task": "rule-audit/typescript/no-router-refresh-after-revalidating-action",
       "family": "typescript",
       "ruleId": "no-router-refresh-after-revalidating-action",

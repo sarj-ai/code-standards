@@ -14901,6 +14901,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-rounding-after-unit-choice": {
+      "sourceSha256": "1eb2dd238611c81f28a97e40e4edafb8f35b3bba505e5b71d887c506dadad651",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/clock.ts",
+              "source": "export function clock(seconds: number): string {\n  const minutes = Math.floor(seconds / 60);\n  const rest = Math.round(seconds % 60);\n  return `${minutes}:${String(rest).padStart(2, \"0\")}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/clock.ts",
+          "id": "rest-rounded-after-split",
+          "outcome": "reject",
+          "scenarioId": "split",
+          "title": "Round the total before you split it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/clock.ts",
+              "source": "export function clock(seconds: number): string {\n  const total = Math.round(seconds);\n  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, \"0\")}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/clock.ts",
+          "id": "total-rounded-before-split",
+          "outcome": "accept",
+          "scenarioId": "split",
+          "title": "Split the rounded total"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/took.ts",
+              "source": "export function took(ms: number): string {\n  const tenths = Math.round(ms / 100);\n  if (tenths < 600) return `${(tenths / 10).toFixed(1)} s`;\n  return `${(ms / 60_000).toFixed(1)} min`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/took.ts",
+          "id": "unit-chosen-after-rounding",
+          "outcome": "accept",
+          "scenarioId": "threshold",
+          "title": "Choose the unit by the rounded number"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/took.ts",
+              "source": "export function took(ms: number): string {\n  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;\n  return `${(ms / 60_000).toFixed(1)} min`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/took.ts",
+          "id": "unit-chosen-before-rounding",
+          "outcome": "reject",
+          "scenarioId": "threshold",
+          "title": "Choose the unit by the rounded number"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-router-refresh-after-revalidating-action": {
       "sourceSha256": "95cf5c11eda2d219dfa9ffb94e87f0b412010014e210e78aa5ef44779dd1654a",
       "examples": [

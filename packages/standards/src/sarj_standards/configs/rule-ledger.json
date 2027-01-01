@@ -811,6 +811,7 @@
       "no-restated-jsdoc",
       "no-restricted-library-load",
       "no-return-disposed-resource",
+      "no-rounding-after-unit-choice",
       "no-router-refresh-after-revalidating-action",
       "no-router-refresh-polling",
       "no-rsc-sequential-data-waterfalls",

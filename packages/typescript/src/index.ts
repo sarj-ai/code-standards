@@ -183,6 +183,7 @@ import noRestatedExtendedSchemaType from "./rules/no-restated-extended-schema-ty
 import noRestatedJsdoc from "./rules/no-restated-jsdoc.js";
 import noRestrictedLibraryLoad from "./rules/no-restricted-library-load.js";
 import noReturnDisposedResource from "./rules/no-return-disposed-resource.js";
+import noRoundingAfterUnitChoice from "./rules/no-rounding-after-unit-choice.js";
 import noRouterRefreshAfterRevalidatingAction from "./rules/no-router-refresh-after-revalidating-action.js";
 import noRouterRefreshPolling from "./rules/no-router-refresh-polling.js";
 import noRscSequentialDataWaterfalls from "./rules/no-rsc-sequential-data-waterfalls.js";
@@ -559,6 +560,7 @@ const RULES = {
   "no-restated-jsdoc": noRestatedJsdoc,
   "no-restricted-library-load": noRestrictedLibraryLoad,
   "no-return-disposed-resource": noReturnDisposedResource,
+  "no-rounding-after-unit-choice": noRoundingAfterUnitChoice,
   "no-router-refresh-after-revalidating-action": noRouterRefreshAfterRevalidatingAction,
   "no-router-refresh-polling": noRouterRefreshPolling,
   "no-rsc-sequential-data-waterfalls": noRscSequentialDataWaterfalls,
