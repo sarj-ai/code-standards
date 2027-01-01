@@ -52865,8 +52865,42 @@
       "optionsSchemaSource": null
     },
     "sql:existing-table-check-or-foreign-key-requires-not-valid": {
-      "sourceSha256": "6a7f5d0472949efdf68f9bbcc9d8c07536a5a656d0b3b10a76d2c8d571a59686",
+      "sourceSha256": "588bdf87fa31996432d3c8aa7c1147d8645eadecd1058e6632e0fbd944bb8828",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/001_age.sql",
+              "source": "ALTER TABLE public.users\nADD COLUMN age integer CHECK (age >= 18);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_age.sql",
+          "id": "check-inside-added-column",
+          "outcome": "reject",
+          "scenarioId": "added-column",
+          "title": "A CHECK inside ADD COLUMN scans the existing table"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/001_age.sql",
+              "source": "ALTER TABLE public.users\nADD COLUMN age integer,\nADD CONSTRAINT check_age CHECK (age >= 18) NOT VALID;\n"
+            },
+            {
+              "path": "supabase/migrations/002_validate_age.sql",
+              "source": "ALTER TABLE public.users VALIDATE CONSTRAINT check_age;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/001_age.sql",
+          "id": "deferred-check-beside-added-column",
+          "outcome": "accept",
+          "scenarioId": "added-column",
+          "title": "The column and its deferred CHECK are added together"
+        },
         {
           "expectedCount": 0,
           "files": [
