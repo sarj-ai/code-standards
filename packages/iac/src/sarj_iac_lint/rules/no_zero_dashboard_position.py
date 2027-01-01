@@ -129,6 +129,7 @@ class NoZeroDashboardPosition(Rule):
                 position.col,
                 self.code,
                 f"Cloud Monitoring drops a zero {position.axis}, so every later plan adds it again. Leave {position.axis} out of this tile.",
+                severity=DefaultLevel.WARNING,
             )
             for position in _zero_positions(structural_tokens(source))
         ]
