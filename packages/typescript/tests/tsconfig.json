@@ -9,5 +9,6 @@
       "oxlint": ["../node_modules/oxlint/dist/index.d.ts"]
     }
   },
-  "include": ["**/*.ts"]
+  "include": ["**/*.ts"],
+  "exclude": ["fixtures/union-list-augmented"]
 }
