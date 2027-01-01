@@ -13,7 +13,12 @@ export const PREFER_CN_CLASS_COMPOSITION_DOCUMENTATION = {
     "Checks JSX `className` and `*ClassName` attributes whose value is a template literal or string concatenation that joins whole class tokens with whitespace, and identical-branch string ternaries in those attributes and in `cn(...)`/`clsx(...)` arguments.",
     "Interpolations that build part of one class token, such as `bg-${tone}`, are left to static-class rules because `cn(...)` cannot express them.",
     "In `cn`, `cx` and `twMerge`, reordered classes must also produce the same set after the default Tailwind merge. For example, `p-2 p-4` keeps different padding than `p-4 p-2`.",
-    "The automatic fix requires an imported `cn`, CSS-module classes and at most one other class. A boolean guard can be fixed in an array filtered with `Boolean`. An unfiltered join or template turns a false guard into the class `false`, which `cn` would discard.",
+    "The automatic fix needs the project's own `cn`: an imported one, or the `utils` alias of `components.json`, `@/lib/utils` or `@/lib/cn`, which the fix then imports. Its source must be exactly `twMerge(clsx(...))` with the default `twMerge`. A custom merge such as `extendTailwindMerge` is not trusted.",
+    "The automatic fix also needs every class written in the same file, as strings, ternaries or unchanged string variables, and a default Tailwind merge that keeps all of them in order in every combination (at most 256). A prop, a call or an object lookup is not resolved.",
+    "When the import is missing, one edit adds it and fixes every provable class name in the file, except in files with a disable directive where each report fixes only itself. There is no such edit if the file uses the name `cn` for anything else.",
+    "With an imported `cn` of any kind, CSS-module classes beside at most one other class are also fixed. Otherwise the change is only a suggestion, and only when `cn` is imported.",
+    "A boolean guard can be fixed in an array filtered with `Boolean`. An unfiltered join or template turns a false guard into the class `false`, which `cn` would discard.",
+    "An empty-branch ternary is rewritten to `&&` when its condition is provably boolean (or when the empty branch is first and the condition can be negated); an unprovable empty-branch ternary is not automatically fixed so it does not trigger `no-redundant-cn-wrapper`.",
     "Skips test and generated files.",
   ],
   examples: [

@@ -19630,7 +19630,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-cn-class-composition": {
-      "sourceSha256": "1b1d1b4181205ee53c0a4af3797ff0496b5446e30b9427c4d449c0bd4270439e",
+      "sourceSha256": "2ea730592559a06b705f29415644b09373599406d613058cde99d95f063ae9ec",
       "examples": [
         {
           "expectedCount": 0,

@@ -1,9 +1,13 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
 import { expect, it } from "vitest";
 
 import { RULES } from "../../src/catalog.js";
 import rule from "../../src/rules/prefer-cn-class-composition.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
-import { ruleTester } from "./_tester.js";
+import { ruleTester, withDefaults } from "./_tester.js";
 
 const IMPORTS = 'import { cn } from "./cn"; import S from "./a.module.css"; import T from "./text-field.module.css"; import N from "./text.module.css"; import I from "./text-field/index.module.css"; ';
 
@@ -174,9 +178,18 @@ ruleTester().run("prefer-cn-class-composition", rule, {
     },
     {
       filename: "src/a.tsx",
-      code: `${IMPORTS}const el = <div className={[S.card, n > 1 && S.row, on ? S.on : ""].filter(Boolean).join(" ")} />;`,
-      output: `${IMPORTS}const el = <div className={cn(S.card, n > 1 && S.row, on ? S.on : "")} />;`,
+      code: `${IMPORTS}const el = <div className={[S.card, n > 1 && S.row, n === 2 ? S.on : ""].filter(Boolean).join(" ")} />;`,
+      output: `${IMPORTS}const el = <div className={cn(S.card, n > 1 && S.row, n === 2 && S.on)} />;`,
       errors: [{ messageId: "concatClassName", suggestions: [] }],
+    },
+    {
+      filename: "src/a.tsx",
+      code: `${IMPORTS}const el = <div className={[S.card, on ? S.on : ""].filter(Boolean).join(" ")} />;`,
+      output: null,
+      errors: [{
+        messageId: "concatClassName",
+        suggestions: [{ messageId: "composeWithCn", output: `${IMPORTS}const el = <div className={cn(S.card, on ? S.on : "")} />;` }],
+      }],
     },
     ...[
       ["`p-4 ${on ? 'p-2' : ''}`", "cn(\"p-4\", on ? 'p-2' : '')"],
@@ -268,6 +281,173 @@ ruleTester().run("prefer-cn-class-composition", rule, {
       output: null,
       errors: [{ messageId: "templateClassName", suggestions: [] }],
     })),
+  ],
+});
+
+const MERGE_IMPORTS = 'import { clsx, type ClassValue } from "clsx";\nimport { twMerge } from "tailwind-merge";\n';
+const PLAIN_HELPER = `${MERGE_IMPORTS}export const label = "x";\nexport function cn(...inputs: ClassValue[]): string {\n  return twMerge(clsx(inputs));\n}\n`;
+const ALIASES = '{ "compilerOptions": { "paths": { "@/*": ["./*"] } } }';
+
+function project(files: Readonly<Record<string, string>>): string {
+  const root = mkdtempSync(join(tmpdir(), "cn-composition-"));
+  for (const [path, source] of Object.entries({ "package.json": "{}", "tsconfig.json": ALIASES, ...files })) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), source);
+  }
+  return join(root, "components/panel.tsx");
+}
+
+const filename = project({ "lib/utils.ts": PLAIN_HELPER });
+const SITE = "const el = <div className={`p-4 ${n > 1 ? 'flex' : ''}`} />;";
+const FIXED_SITE = "const el = <div className={cn(\"p-4\", n > 1 && 'flex')} />;";
+const CN_IMPORT = 'import { cn } from "@/lib/utils";\n';
+const template = { messageId: "templateClassName" };
+const unfixed = { ...template, suggestions: [] };
+
+ruleTester({ lang: "tsx" }).run("prefer-cn-class-composition with a project helper", rule, withDefaults({ filename }, {
+  valid: [{ name: "partial words are not reported", code: "const el = <div className={`p-2 text-${on ? 'sm' : 'lg'}`} />;" }],
+  invalid: [
+    { name: "first statement", code: SITE, output: `${CN_IMPORT}${FIXED_SITE}`, errors: [template] },
+    { name: "already imported", code: `${CN_IMPORT}${SITE}`, output: `${CN_IMPORT}${FIXED_SITE}`, errors: [{ ...template, suggestions: [] }] },
+    { name: "already imported by a relative path", code: `import { cn } from "../lib/utils";\n${SITE}`, output: `import { cn } from "../lib/utils";\n${FIXED_SITE}`, errors: [template] },
+    {
+      name: "several findings share one import",
+      code: `${SITE}\nconst other = <div className={"m-2 " + (on ? "grid" : "block")} />;`,
+      output: `${CN_IMPORT}${FIXED_SITE}\nconst other = <div className={cn("m-2", on ? "grid" : "block")} />;`,
+      errors: [template, { messageId: "concatClassName" }],
+    },
+    {
+      name: "a finding that is not provable stays",
+      code: `${SITE}\nconst other = <div className={\`m-2 \${tone}\`} />;`,
+      output: `${CN_IMPORT}${FIXED_SITE}\nconst other = <div className={\`m-2 \${tone}\`} />;`,
+      errors: [unfixed, template],
+    },
+    {
+      name: "does not batch other findings when the file disables this rule",
+      code: `import a from "a";\n// oxlint-disable-next-line @sarj/prefer-cn-class-composition\n${SITE}\nconst other = <div className={"m-2 " + (on ? "grid" : "block")} />;`,
+      output: `import a from "a";\n${CN_IMPORT}// oxlint-disable-next-line @sarj/prefer-cn-class-composition\n${FIXED_SITE}\nconst other = <div className={"m-2 " + (on ? "grid" : "block")} />;`,
+      errors: [template, { messageId: "concatClassName" }],
+    },
+    {
+      name: "does not batch other findings when the file has a plugin-level disable directive",
+      code: `import a from "a";\n// oxlint-disable-next-line @sarj\n${SITE}\nconst other = <div className={"m-2 " + (on ? "grid" : "block")} />;`,
+      output: `import a from "a";\n${CN_IMPORT}// oxlint-disable-next-line @sarj\n${FIXED_SITE}\nconst other = <div className={"m-2 " + (on ? "grid" : "block")} />;`,
+      errors: [template, { messageId: "concatClassName" }],
+    },
+    ...[
+      ["a directive stays first", '"use client";\n\n', '"use client";\n\nimport { cn } from "@/lib/utils";\n'],
+      ["a commented statement after a directive", '"use server";\n// why\n', '"use server";\nimport { cn } from "@/lib/utils";\n// why\n'],
+      ["a commented statement after two directives", '"use strict";\n"use client";\n// why\n', '"use strict";\n"use client";\nimport { cn } from "@/lib/utils";\n// why\n'],
+      ["between packages and relative paths", 'import a from "a"; // why\nimport b from "./b";\n', 'import a from "a"; // why\nimport { cn } from "@/lib/utils";\nimport b from "./b";\n'],
+      ["sorted among aliases", 'import a from "@/a";\nimport z from "@/z";\n', 'import a from "@/a";\nimport { cn } from "@/lib/utils";\nimport z from "@/z";\n'],
+      ["before the only later import", 'import b from "./b";\n', 'import { cn } from "@/lib/utils";\nimport b from "./b";\n'],
+      ["a comment above the first import keeps its place", '// @ts-nocheck\nimport b from "./b";\n', '// @ts-nocheck\nimport b from "./b";\nimport { cn } from "@/lib/utils";\n'],
+      ["joins an import of the helper module", 'import { label } from "@/lib/utils";\n', 'import { cn, label } from "@/lib/utils";\n'],
+      ["joins a relative import of the helper module", 'import { label } from "../lib/utils";\n', 'import { cn, label } from "../lib/utils";\n'],
+      ["not a type import", 'import type { Label } from "@/lib/utils";\n', 'import type { Label } from "@/lib/utils";\nimport { cn } from "@/lib/utils";\n'],
+      ["quote and semicolon style", "import a from 'a'\n", "import a from 'a'\nimport { cn } from '@/lib/utils'\n"],
+    ].map(([name, before, after]) => ({ name: `import: ${name}`, code: `${before}${SITE}`, output: `${after}${FIXED_SITE}`, errors: [template] })),
+    ...[
+      ["string variable", "const row = 'p-4'; const el = <div className={`${row} flex`} />;", "const row = 'p-4'; const el = <div className={cn(row, \"flex\")} />;"],
+      ["nested template", "const el = <div className={`p-4 ${n > 1 ? `flex ${up ? 'mt-1' : 'mb-1'}` : ''}`} />;", "const el = <div className={cn(\"p-4\", n > 1 && `flex ${up ? 'mt-1' : 'mb-1'}`)} />;"],
+      ["empty consequent negates condition", "const el = <div className={`p-4 ${on ? '' : 'flex'}`} />;", "const el = <div className={cn(\"p-4\", !on && 'flex')} />;"],
+      ["empty consequent inverts equality", "const el = <div className={`p-4 ${mode === 'a' ? '' : 'flex'}`} />;", "const el = <div className={cn(\"p-4\", mode !== 'a' && 'flex')} />;"],
+      ["nested empty ternary in alternate", "const el = <div className={`p-4 ${a ? 'flex' : n > 1 ? 'grid' : ''}`} />;", "const el = <div className={cn(\"p-4\", a ? 'flex' : n > 1 && 'grid')} />;"],
+      ["nested empty ternary inside empty ternary", "const el = <div className={`p-4 ${a > 0 ? (b > 0 ? 'flex' : '') : ''}`} />;", "const el = <div className={cn(\"p-4\", a > 0 && (b > 0 && 'flex'))} />;"],
+      ["boolean prop proof", "function Card({ active }: { active: boolean }) { return <div className={`p-4 ${active ? 'flex' : ''}`} />; }", "function Card({ active }: { active: boolean }) { return <div className={cn(\"p-4\", active && 'flex')} />; }"],
+    ].map(([name, code, output]) => ({ name, code: code ?? "", output: `${CN_IMPORT}${output}`, errors: [template] })),
+    ...[
+      ["unproven condition in empty-alternate ternary", "`p-4 ${on ? 'flex' : ''}`"],
+      ["negated condition in empty-consequent ternary", "`p-4 ${!on ? '' : 'flex'}`"],
+      ["erased empty-alternate ternary", "`p-4 ${(n > 1 ? 'flex' : '') as string}`"],
+      ["nested unproven empty-alternate ternary", "`p-4 ${a ? 'flex' : on ? 'grid' : ''}`"],
+    ].map(([name, value]) => ({ name: `not fixed: ${name}`, code: `const el = <div className={${value}} />;`, output: null, errors: [unfixed] })),
+    {
+      name: "boolean guard in a filtered array",
+      code: 'const el = <div className={["p-4", n > 1 && "flex"].filter(Boolean).join(" ")} />;',
+      output: `${CN_IMPORT}const el = <div className={cn("p-4", n > 1 && "flex")} />;`,
+      errors: [{ messageId: "concatClassName" }],
+    },
+    {
+      name: "not fixed: non-boolean guard in a filtered array",
+      code: 'const el = <div className={["p-4", count && "flex"].filter(Boolean).join(" ")} />;',
+      output: null,
+      errors: [{ messageId: "concatClassName", suggestions: [] }],
+    },
+    {
+      name: "not fixed: erased non-boolean guard in a filtered array",
+      code: 'const el = <div className={["p-4", ((n > 1) as unknown) && "flex"].filter(Boolean).join(" ")} />;',
+      output: null,
+      errors: [{ messageId: "concatClassName", suggestions: [] }],
+    },
+    {
+      name: "not fixed: single static string in array join would trigger no-redundant-cn-wrapper",
+      code: 'const el = <div className={["p-4"].join(" ")} />;',
+      output: null,
+      errors: [{ messageId: "concatClassName", suggestions: [] }],
+    },
+    {
+      name: "not fixed: single static string in filtered array join",
+      code: 'const el = <div className={["p-4"].filter(Boolean).join(" ")} />;',
+      output: null,
+      errors: [{ messageId: "concatClassName", suggestions: [] }],
+    },
+    {
+      name: "not fixed: imported plain helper still keeps conflicting classes as a suggestion",
+      code: `${CN_IMPORT}const el = <div className={\`p-4 \${on ? "p-2" : ""}\`} />;`,
+      output: null,
+      errors: [{ ...template, suggestions: [{ messageId: "composeWithCn", output: `${CN_IMPORT}const el = <div className={cn("p-4", on ? "p-2" : "")} />;` }] }],
+    },
+    ...[
+      ["conflicting classes in one branch", "`p-4 ${on ? 'p-2' : ''}`"],
+      ["repeated class", "`p-4 flex ${on ? 'p-4' : ''}`"],
+      ["false as a class", "`p-4 ${n > 1 && 'flex'}`"],
+      ["undefined as a class", "`p-4 ${on ? 'flex' : undefined}`"],
+      ["unknown value", "`p-4 ${tone}`"],
+      ["non-breaking space", "`p-4 ${n > 1 ? 'foo\u00a0bar' : ''}`"],
+      ["comment", "`p-4 ${/* why */ on ? 'flex' : ''}`"],
+      ["tested for truthiness", "`${on ? 'flex' : ''} ${up ? 'p-1' : ''}` || 'p-4'"],
+      ["too many combinations", `\`${Array.from({ length: 9 }, (_, index) => `\${c${index} ? 'x${index}' : 'y${index}'}`).join(" ")}\``],
+    ].map(([name, value]) => ({ name: `not fixed: ${name}`, code: `const el = <div className={${value}} />;`, output: null, errors: [unfixed] })),
+    { name: "not fixed: reassigned variable", code: "let row = 'p-4'; row = tone; const el = <div className={`${row} flex`} />;", output: null, errors: [unfixed] },
+    ...["const f = (cn) => cn;", "type cn = string;", "cn();", 'import type { cn } from "@/lib/utils";', "// @ts-nocheck\n"]
+      .map((before) => ({ name: `not fixed: no safe import beside ${before}`, code: `${before} ${SITE}`, output: null, errors: [unfixed] })),
+    { name: "not fixed: no package", filename: "/repo/src/panel.tsx", code: SITE, output: null, errors: [unfixed] },
+  ],
+}));
+
+const helperCases: [string, string, boolean][] = [
+  ["spread argument", `${MERGE_IMPORTS}export const cn = (...inputs: ClassValue[]) => twMerge(clsx(...inputs));`, true],
+  ["default clsx import", `import clsx, { type ClassValue } from "clsx"; import { twMerge } from "tailwind-merge"; export function cn(...v: ClassValue[]) { return twMerge(clsx(v)) }`, true],
+  ["extendTailwindMerge", `import { clsx, type ClassValue } from "clsx"; import { extendTailwindMerge } from "tailwind-merge"; const twMerge = extendTailwindMerge({}); export function cn(...v: ClassValue[]) { return twMerge(clsx(v)); }`, false],
+  ["renamed twMerge", `import { clsx, type ClassValue } from "clsx"; import { twJoin as twMerge } from "tailwind-merge"; export function cn(...v: ClassValue[]) { return twMerge(clsx(v)); }`, false],
+  ["join", "export function cn(...parts: string[]) { return parts.join(' '); }", false],
+  ["extra work", `${MERGE_IMPORTS}export function cn(...v: ClassValue[]) { return twMerge(clsx(v, "x")); }`, false],
+  ["not exported", `${MERGE_IMPORTS}function cn(...v: ClassValue[]) { return twMerge(clsx(v)); }`, false],
+  ["client module", `"use client"; ${PLAIN_HELPER}`, false],
+  ["server module", `import "server-only"; ${PLAIN_HELPER}`, false],
+];
+
+ruleTester({ lang: "tsx" }).run("prefer-cn-class-composition helper source", rule, {
+  valid: [],
+  invalid: [
+    ...helperCases.map(([name, source, plain]) => ({
+      name, filename: project({ "lib/utils.ts": source }), code: SITE, output: plain ? `${CN_IMPORT}${FIXED_SITE}` : null, errors: [unfixed],
+    })),
+    {
+      name: "an imported custom helper keeps the suggestion",
+      filename: project({ "lib/utils.ts": "export const cn = (...parts: string[]) => parts.join(' ');" }),
+      code: `${CN_IMPORT}const el = <div className={\`p-4 \${on ? 'flex' : 'block'}\`} />;`,
+      output: null,
+      errors: [{ ...template, suggestions: [{ messageId: "composeWithCn", output: `${CN_IMPORT}const el = <div className={cn("p-4", on ? 'flex' : 'block')} />;` }] }],
+    },
+    {
+      name: "components.json names the helper",
+      filename: project({ "components.json": '{"aliases":{"utils":"@/shared/classes"}}', "shared/classes.ts": PLAIN_HELPER, "lib/utils.ts": PLAIN_HELPER }),
+      code: SITE, output: `import { cn } from "@/shared/classes";\n${FIXED_SITE}`, errors: [template],
+    },
+    { name: "@/lib/cn", filename: project({ "lib/cn.ts": PLAIN_HELPER }), code: SITE, output: `import { cn } from "@/lib/cn";\n${FIXED_SITE}`, errors: [template] },
+    { name: "alias not configured", filename: project({ "tsconfig.json": "{}", "lib/utils.ts": PLAIN_HELPER }), code: SITE, output: null, errors: [unfixed] },
   ],
 });
 
