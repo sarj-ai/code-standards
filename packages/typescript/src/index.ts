@@ -235,6 +235,7 @@ import noZodPresenceRefinement from "./rules/no-zod-presence-refinement.js";
 import noZustandUnselectedStore from "./rules/no-zustand-unselected-store.js";
 import preferAwaitInAsyncReturn from "./rules/prefer-await-in-async-return.js";
 import preferAwaitUsing from "./rules/prefer-await-using.js";
+import preferBufferEncoding from "./rules/prefer-buffer-encoding.js";
 import preferCnClassComposition from "./rules/prefer-cn-class-composition.js";
 import preferCodedErrorResult from "./rules/prefer-coded-error-result.js";
 import preferCollectionProjection from "./rules/prefer-collection-projection.js";
@@ -581,6 +582,7 @@ const RULES = {
   "no-zustand-unselected-store": noZustandUnselectedStore,
   "prefer-await-in-async-return": preferAwaitInAsyncReturn,
   "prefer-await-using": preferAwaitUsing,
+  "prefer-buffer-encoding": preferBufferEncoding,
   "prefer-cn-class-composition": preferCnClassComposition,
   "prefer-coded-error-result": preferCodedErrorResult,
   "prefer-collection-projection": preferCollectionProjection,

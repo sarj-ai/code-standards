@@ -6739,6 +6739,14 @@
       "outcome": "Promote @sarj/prefer-await-using from WARNING to ERROR without autofix, because unwrapping the try block moves its declarations into the outer scope. Types without a disposer, a try with a catch, cleanup of several statements, and resources closed before later statements remain known false negatives; a closer that differs from the disposer remains a known false positive."
     },
     {
+      "task": "rule-audit/typescript/prefer-buffer-encoding",
+      "family": "typescript",
+      "ruleId": "prefer-buffer-encoding",
+      "state": "pending",
+      "evidence": "172 findings in 146 demo applications and 2 in three product repositories. Of a random 35, all were read and gave the same output. Focused cases cover browser code, Workers without Buffer, changed or skipped bytes, text with characters above U+00FF and lists that are used again.",
+      "outcome": "Introduce at WARNING without a fixer, because Buffer encodes text as UTF-8 where btoa refuses it, and a reader may have to change too. Files without proof of a server runtime are not reported."
+    },
+    {
       "task": "rule-audit/typescript/prefer-cn-class-composition",
       "family": "typescript",
       "ruleId": "prefer-cn-class-composition",
