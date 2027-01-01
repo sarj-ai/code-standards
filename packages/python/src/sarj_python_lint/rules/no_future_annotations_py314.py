@@ -107,7 +107,8 @@ class NoFutureAnnotationsPy314(Rule):
                 "`inspect` or `fields` from `dataclasses`, uses any attribute with one of those names or named "
                 "`annotation`, `return_annotation`, `annotations`, `__annotate__` or `__dataclass_fields__`, would promote a following string literal into `__doc__`, "
                 "or uses any annotation identifier that is not an unshadowed builtin, an unshadowed enclosing PEP 695 "
-                "type parameter, or unconditionally bound at module top-level on an earlier line."
+                "type parameter, or unconditionally bound at module top-level on an earlier line. A quoted name joined "
+                "with `|` also stops it, because reading such an annotation can raise `TypeError`."
             ),
         ),
         examples={
@@ -315,6 +316,8 @@ def _annotations_are_statically_bound(tree: ast.Module, context: PythonFileConte
     all_imported_names = _all_imported_names(context)
     for annotation in _iter_annotations(context):
         for node in walk_ast(annotation):
+            if _joins_quoted_type(node) and not _is_local_declaration(annotation, context):
+                return False
             if (
                 not isinstance(node, ast.Name)
                 or _is_unshadowed_builtin(node.id, context, all_imported_names)
@@ -329,6 +332,23 @@ def _annotations_are_statically_bound(tree: ast.Module, context: PythonFileConte
             ):
                 return False
     return True
+
+
+def _is_local_declaration(annotation: ast.expr, context: PythonFileContext) -> bool:
+    owner = context.parents.get(annotation)
+    if not isinstance(owner, ast.AnnAssign):
+        return False
+    while owner is not None and not isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        owner = context.parents.get(owner)
+    return isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef)
+
+
+def _joins_quoted_type(node: ast.AST) -> bool:
+    match node:
+        case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+            return any(isinstance(side, ast.Constant) and isinstance(side.value, str) for side in (left, right))
+        case _:
+            return False
 
 
 def _iter_annotations(context: PythonFileContext) -> Iterator[ast.expr]:

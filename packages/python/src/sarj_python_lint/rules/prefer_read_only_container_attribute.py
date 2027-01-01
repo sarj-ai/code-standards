@@ -23,6 +23,7 @@ from sarj_python_lint.rules._annotation_semantics import module_rebindings, scop
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._binding_inventory import binding_names
+from sarj_python_lint.rules._class_uses import may_be_subclassed_elsewhere
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
@@ -202,8 +203,9 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
                 "decorators other than `@final`) to an already-bound, unshadowed read-only ABC (`Mapping`, "
                 "`Sequence`, `AbstractSet`, or an alias of `collections.abc.Set`) imported at runtime or under "
                 "`if TYPE_CHECKING:` with `from __future__ import annotations`. It bails out on unannotated "
-                "assignments, locally or project-subclassed classes, ordering comparisons (`<`, `<=`, `>`, `>=`) "
-                "on lists, comments inside the replaced span, `__annotations__`/`get_type_hints` inspection, and "
+                "assignments, classes that any file subclasses or passes on, ordering comparisons (`<`, `<=`, `>`, `>=`) "
+                "on lists, membership tests of a value not declared with the element type, attributes passed to `extend`, `update` or a `max`/`min` "
+                "of several values, dict views compared with `==` or reversed, comments inside the replaced span, `__annotations__`/`get_type_hints` inspection, and "
                 "`typing.Dict`/`List`/`Set` imports with no retained use."
             ),
         ),
@@ -339,6 +341,7 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
                 attribute.owner_node, context, fix_context.origins, fix_context.local_bases, fix_context.rebound
             )
             or (attribute.from_class_body and not self._class_body_safe(attribute, fix_context))
+            or _relies_on_the_concrete_type(attribute.name, annotation_node.annotation, context)
         ):
             return False
         return not (
@@ -771,7 +774,7 @@ def _subclassing_safe(
     project = context.session.project
     unit = project.unit(context.path) if project is not None else None
     if project is None or unit is None or unit.module is None or project.source_unit(unit.module) is not unit:
-        return True
+        return not may_be_subclassed_elsewhere(owner.name, context)
     return not project.may_be_subclassed(unit, owner.name)
 
 
@@ -780,6 +783,82 @@ def _is_final_class(owner: ast.ClassDef, origins: AnnotationOrigins) -> bool:
         not isinstance(decorator, ast.Call) and origins.qualified(decorator, owner) in _FINAL_DECORATORS
         for decorator in owner.decorator_list
     )
+
+
+def _relies_on_the_concrete_type(name: str, annotation: ast.expr, context: PythonFileContext) -> bool:
+    element = _element_type(annotation)
+    return any(
+        node.attr == name
+        and isinstance(node.ctx, ast.Load)
+        and _needs_the_concrete_type(node, element, context.parents)
+        for node in context.nodes(ast.Attribute)
+    )
+
+
+def _element_type(annotation: ast.expr) -> ast.expr | None:
+    match annotation:
+        case ast.Subscript(value=ast.Name(id="Final") | ast.Attribute(attr="Final"), slice=inner):
+            return _element_type(inner)
+        case ast.Subscript(slice=ast.Tuple(elts=[element, *_]) | element):
+            return element
+        case _:
+            return None
+
+
+def _needs_the_concrete_type(node: ast.expr, element: ast.expr | None, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match parent := parents.get(node):
+        case ast.Compare(left=tested, comparators=comparators):
+            return any(item is node for item in comparators) and not _has_declared_type(tested, element, parents)
+        case ast.Call(func=ast.Name(id="max" | "min"), args=arguments):
+            return len(arguments) > 1
+        case ast.Call(func=ast.Attribute(attr=method)):
+            return method in _COPYING_METHODS
+        case ast.Attribute(attr="items" | "keys" | "values"):
+            return _view_needs_a_dict(parents.get(parent), parents)
+        case _:
+            return False
+
+
+def _has_declared_type(tested: ast.expr, element: ast.expr | None, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    if isinstance(tested, ast.Constant):
+        return True
+    if not isinstance(tested, ast.Name) or element is None:
+        return False
+    scope = parents.get(tested)
+    while scope is not None and not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+        if _binds_in_an_expression(scope, tested.id):
+            return False
+        scope = parents.get(scope)
+    if scope is None:
+        return False
+    return any(
+        argument.arg == tested.id and argument.annotation is not None and ast.compare(argument.annotation, element)
+        for argument in (*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs)
+    )
+
+
+def _binds_in_an_expression(scope: ast.AST, name: str) -> bool:
+    match scope:
+        case ast.Lambda():
+            return True
+        case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
+            return any(
+                isinstance(node, ast.Name) and node.id == name
+                for generator in scope.generators
+                for node in walk_ast(generator.target)
+            )
+        case _:
+            return False
+
+
+def _view_needs_a_dict(view: ast.AST | None, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match None if view is None else parents.get(view):
+        case ast.Compare(ops=operators):
+            return any(isinstance(operator, ast.Eq | ast.NotEq) for operator in operators)
+        case ast.Call(func=ast.Name(id="reversed")):
+            return True
+        case _:
+            return False
 
 
 def _has_ordering_comparison(tree: ast.Module, attr_name: str, parents: Mapping[ast.AST, ast.AST]) -> bool:

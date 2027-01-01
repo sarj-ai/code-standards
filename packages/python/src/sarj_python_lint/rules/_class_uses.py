@@ -3,7 +3,7 @@ from functools import cached_property
 import re
 from typing import TYPE_CHECKING, Final, final
 
-from sarj_python_lint._repository_words import files_with_any_word
+from sarj_python_lint._repository_words import files_with_any_word, is_in_a_repository
 from sarj_python_lint._source import read_python_source
 from sarj_python_lint.rules._ast_index import nodes, parent_map, walk as walk_ast
 from sarj_python_lint.rules._declared_types import DeclaredTypes
@@ -171,6 +171,14 @@ def sources_naming(words: Sequence[str], context: PythonFileContext) -> Sequence
         return [read_python_source(path) for path in found if path.suffix in _PYTHON_SUFFIXES]
     except OSError, SyntaxError, ValueError:
         return None
+
+
+def may_be_subclassed_elsewhere(name: str, context: PythonFileContext) -> bool:
+    if not is_in_a_repository(context.path):
+        return False
+    if (sources := sources_naming((name,), context)) is None or (trees := _parsed(sources)) is None:
+        return True
+    return any(_is_passed_on(tree, name) for tree in trees)
 
 
 def _parsed(sources: Sequence[str]) -> Sequence[ast.Module] | None:
