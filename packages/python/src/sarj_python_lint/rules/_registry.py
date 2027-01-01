@@ -388,6 +388,7 @@ from sarj_python_lint.rules.no_mutable_field_on_frozen_model import NoMutableFie
 from sarj_python_lint.rules.no_mutable_module_state import NoMutableModuleState
 from sarj_python_lint.rules.no_nested_pool_acquisition import NoNestedPoolAcquisition
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
+from sarj_python_lint.rules.no_non_finite_json_log_line import NoNonFiniteJsonLogLine
 from sarj_python_lint.rules.no_none_passthrough_parameter import NoNonePassthroughParameter
 from sarj_python_lint.rules.no_nonempty_only_assertion import NoNonemptyOnlyAssertion
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
@@ -537,6 +538,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoNonFiniteJsonLogLine.id: NoNonFiniteJsonLogLine,
         AsyncUndoSkipsCancellation.id: AsyncUndoSkipsCancellation,
         NoPydanticPopulateByName.id: NoPydanticPopulateByName,
         NoLoguruRenderedTemplate.id: NoLoguruRenderedTemplate,

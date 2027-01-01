@@ -31,12 +31,13 @@ from sarj_python_lint.rules._ast_index import (
     walk,
     walk as walk_ast,
 )
+from sarj_python_lint.rules._ast_names import enclosing_scope, root_name
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules._sql import splices_sql
-from sarj_python_lint.rules._suite_flow import control_condition, previous_statements
+from sarj_python_lint.rules._suite_flow import control_condition, following_statements, previous_statements
 
 
 if TYPE_CHECKING:
@@ -254,7 +255,7 @@ class PreferStrEnum(ProjectRule):
             "Rejecting dispatch, sibling choice collections, direct literal-only string returns and unguarded parameter lookups in a fixed string-keyed mapping are errors. Literal-only returns accept short lowercase tokens that may start with a digit or contain + (such as 2-3 and 4+) when at least one returned token has a letter; prose, bracketed placeholders and fixed message text are left to other rules. Returns with at least two distinct multiword PascalCase tokens use warning severity and require every string return to match that form. Return domains inferred from both arms of a conditional expression and fields compared with fixed tokens are warnings.",
             "Literal-only returns are not reported when the contract is any text: double underscore methods, methods that a known subclass outside tests overrides, `functools.singledispatch` functions and functions registered with a `.register` decorator, and functions whose result the module splices into a template string as an SQL identifier or passes straight to the SQLAlchemy `column` or Psycopg `Identifier` constructor.",
             "A leading rejecting guard can prove a single accepted string token on an unrebound plain-str parameter. Use a Literal at a typed boundary or remove the parameter when the value is fixed. These guard findings have no automatic fix.",
-            "A uniquely declared raw-string field compared with multiple short tokens in its module receives a warning. Conflicting annotations in the same distribution and fields already reported by rejecting dispatch or choice collections abstain, as do fields that share their name with a property of another class in the module.",
+            "A uniquely declared raw-string field receives a warning when the module compares it with at least two short tokens and shows that no other value is expected. Only comparisons on `self`, a name annotated with the class or created by it, or an item of a parameter annotated as a collection of it count. The module must create the class only with fixed tokens that include every compared one, or with enum members, or it must raise for every other token in a function that names at least two. Values from a variable, unpacked mappings, rejections joined with another condition in the same test and Pydantic models without such a rejection leave the field open. Only direct constructor calls and assignments to the field in the module are read: `replace`, `setattr`, subclasses, other factories and other modules are not seen, nor is an outer `if` or `try` around a rejection. Conflicting annotations in the same distribution and fields already reported by rejecting dispatch or choice collections abstain, as do fields that share their name with a property of another class in the module.",
             "Generated code, external vocabularies, open-ended name domains, and test-only comparison clusters are excluded.",
         ),
         examples={
@@ -424,6 +425,7 @@ class PreferStrEnum(ProjectRule):
                     "app/render.py": "class Frame:\n    interpolation: str\n"
                     "def holds(frame: Frame) -> bool:\n    return frame.interpolation == 'hold'\n"
                     "def eases(frame: Frame) -> bool:\n    return frame.interpolation == 'cubic'\n"
+                    "FRAMES = (Frame('hold'), Frame('cubic'))\n"
                 },
                 focus_path="app/render.py",
                 expected_count=1,
@@ -438,6 +440,7 @@ class PreferStrEnum(ProjectRule):
                     "class Frame:\n    interpolation: Interpolation\n"
                     "def holds(frame: Frame) -> bool:\n    return frame.interpolation == 'hold'\n"
                     "def eases(frame: Frame) -> bool:\n    return frame.interpolation == 'cubic'\n"
+                    "FRAMES = (Frame('hold'), Frame('cubic'))\n"
                 },
                 focus_path="app/render.py",
                 expected_count=0,
@@ -912,48 +915,142 @@ def _unit_has_non_string_field(
 def _compared_field_domains(
     context: PythonFileContext, fields: Mapping[str, ast.AnnAssign], prior: AbstractSet[tuple[int, int]]
 ) -> dict[str, set[str]]:
-    domains: dict[str, set[str]] = {}
+    evidence: dict[str, dict[ast.Compare, tuple[str, ...]]] = {}
+    compared: dict[str, set[str]] = {}
     covered: set[str] = set()
     for node in context.nodes(ast.Compare):
         comparison = _literal_comparison(node)
         if comparison is None or not isinstance(comparison.subject, ast.Attribute):
             continue
         subject = comparison.subject
-        field = fields.get(subject.attr)
-        if field is None or not isinstance(subject.ctx, ast.Load) or _foreign_field_receiver(subject, field, context):
-            continue
-        domains.setdefault(subject.attr, set()).update(comparison.literals)
+        compared.setdefault(subject.attr, set()).update(comparison.literals)
         if (node.lineno, node.col_offset + 1) in prior:
             covered.add(subject.attr)
-    return {name: values for name, values in domains.items() if name not in covered}
+        field = fields.get(subject.attr)
+        if field is not None and _is_instance_of(subject.value, context.parents.get(field), context):
+            evidence.setdefault(subject.attr, {})[node] = comparison.literals
+    return {
+        name: set[str]().union(*comparisons.values())
+        for name, comparisons in evidence.items()
+        if name not in covered
+        and _string_domain_fires(name, compared[name])
+        and _holds_closed_set(fields[name], name, comparisons, context)
+    }
 
 
-def _foreign_field_receiver(subject: ast.Attribute, field: ast.AnnAssign, context: PythonFileContext) -> bool:
-    if not isinstance(subject.value, ast.Name):
+def _is_instance_of(receiver: ast.expr, owner: ast.AST | None, context: PythonFileContext) -> bool:
+    if not isinstance(receiver, ast.Name) or not isinstance(owner, ast.ClassDef):
         return False
-    receiver = subject.value
     binding = context.static_resource_provenance.binding(receiver.id, receiver)
-    owner = context.parents.get(field)
-    match binding:
-        case ast.ClassDef():
-            return binding is not owner
-        case ast.alias():
-            return True
-        case ast.Name() if isinstance(declaration := context.parents.get(binding), ast.AnnAssign):
-            return _field_annotation_excludes_owner(declaration.annotation, owner, context)
-        case ast.arg(annotation=ast.expr() as annotation):
-            return _field_annotation_excludes_owner(annotation, owner, context)
-        case ast.arg():
-            parameters = context.parents.get(binding)
-            method = context.parents.get(parameters) if parameters is not None else None
-            declaring_class = context.parents.get(method) if method is not None else None
-            return (
-                receiver.id in _OWNED_ROOTS
-                and isinstance(declaring_class, ast.ClassDef)
-                and declaring_class is not owner
-            )
+    match context.parents.get(binding) if isinstance(binding, ast.Name) else binding:
+        case ast.arg(annotation=None):
+            return receiver.id in _OWNED_ROOTS and enclosing_scope(context.parents, receiver, (ast.ClassDef,)) is owner
+        case ast.arg(annotation=ast.expr() as annotation) | ast.AnnAssign(annotation=annotation):
+            return not _field_annotation_excludes_owner(annotation, owner, context)
+        case ast.Assign(value=ast.Call(func=function)):
+            return root_name(function) == owner.name
+        case ast.For(iter=ast.Name() as items) | ast.comprehension(iter=ast.Name() as items):
+            match context.static_resource_provenance.binding(items.id, items):
+                case ast.arg(annotation=ast.Subscript(slice=item)):
+                    return not _field_annotation_excludes_owner(item, owner, context)
+                case _:
+                    return False
         case _:
             return False
+
+
+def _holds_closed_set(
+    field: ast.AnnAssign, name: str, comparisons: Mapping[ast.Compare, Sequence[str]], context: PythonFileContext
+) -> bool:
+    owner = context.parents.get(field)
+    if _rejects_unlisted_tokens(comparisons, context):
+        return True
+    if not isinstance(owner, ast.ClassDef) or (
+        owner.bases and not owner.decorator_list and _trailing_name(owner.bases[0]) != "NamedTuple"
+    ):
+        return False
+    values = list(_assigned_values(field, name, owner, context))
+    members = [value for value in values if not isinstance(value, ast.Constant)]
+    if members:
+        return all(_is_enum_value(member, context) for member in members)
+    constants = {value.value for value in values if isinstance(value, ast.Constant)}
+    return constants.issuperset(set[str]().union(*comparisons.values()))
+
+
+def _rejects_unlisted_tokens(comparisons: Mapping[ast.Compare, Sequence[str]], context: PythonFileContext) -> bool:
+    by_function: dict[ast.AST | None, set[str]] = {}
+    rejecting: set[ast.AST | None] = set()
+    for node, tokens in comparisons.items():
+        function = enclosing_scope(context.parents, node, _FUNCTIONS)
+        by_function.setdefault(function, set()).update(tokens)
+        if _rejects_other_tokens(node, comparisons.keys(), context):
+            rejecting.add(function)
+    return any(len(by_function[function]) >= _MIN_CLUSTER_SIZE for function in rejecting)
+
+
+def _is_enum_value(value: ast.expr, context: PythonFileContext) -> bool:
+    member = value.value if isinstance(value, ast.Attribute) and value.attr == "value" else value
+    if not isinstance(member, ast.Name):
+        return isinstance(member, ast.Attribute) and member.attr.isupper()
+    binding = context.static_resource_provenance.binding(member.id, member)
+    if member is value or not isinstance(binding, ast.arg) or binding.annotation is None:
+        return False
+    names = {node.id for node in walk(binding.annotation) if isinstance(node, ast.Name)}
+    return any(
+        owner.name in names and any(_looks_like_enum_base_name(_trailing_name(base) or "") for base in owner.bases)
+        for owner in context.nodes(ast.ClassDef)
+    )
+
+
+def _assigned_values(
+    field: ast.AnnAssign, name: str, owner: ast.ClassDef, context: PythonFileContext
+) -> Iterator[ast.expr]:
+    position = [item for item in owner.body if isinstance(item, ast.AnnAssign)].index(field)
+    for call in _constructor_calls(owner, context):
+        yield from (item for item in call.args if isinstance(item, ast.Starred))
+        yield from call.args[position : position + 1]
+        yield from (item.value for item in call.keywords if item.arg in {name, None})
+    yield from _written_values(name, context)
+
+
+def _written_values(name: str, context: PythonFileContext) -> Iterator[ast.expr]:
+    for target in context.nodes(ast.Attribute):
+        if target.attr == name and isinstance(target.ctx, ast.Store):
+            assignment = context.parents.get(target)
+            assigned = assignment.value if isinstance(assignment, ast.Assign | ast.AnnAssign) else None
+            yield assigned or target
+
+
+def _constructor_calls(owner: ast.ClassDef, context: PythonFileContext) -> Iterator[ast.Call]:
+    for call in context.nodes(ast.Call):
+        match call.func:
+            case ast.Name(id="cls") if enclosing_scope(context.parents, call, (ast.ClassDef,)) is owner:
+                yield call
+            case ast.Name(id=name) if name == owner.name:
+                yield call
+            case _:
+                pass
+
+
+def _rejects_other_tokens(
+    comparison: ast.Compare, comparisons: AbstractSet[ast.AST], context: PythonFileContext
+) -> bool:
+    parents = context.parents
+    test: ast.AST = comparison
+    negative = isinstance(comparison.ops[0], ast.NotEq | ast.NotIn)
+    while isinstance(parent := parents.get(test), ast.BoolOp | ast.UnaryOp):
+        if isinstance(parent, ast.UnaryOp):
+            negative = not negative
+        elif isinstance(parent.op, ast.And) is negative and not comparisons >= {*parent.values}:
+            return False
+        test = parent
+    if not isinstance(parent, ast.If) or parent.test is not test:
+        return isinstance(parent, ast.Assert) and not negative
+    chain = parent
+    while isinstance(outer := parents[chain], ast.If) and outer.orelse == [chain]:
+        chain = outer
+    rest = parent.orelse or following_statements(chain, parents[chain])
+    return _statements_definitely_reject(parent.body if negative else rest, "", None)
 
 
 def _field_annotation_excludes_owner(annotation: ast.expr, owner: ast.AST | None, context: PythonFileContext) -> bool:
