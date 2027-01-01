@@ -1219,6 +1219,9 @@
     "@sarj/require-maximum-fraction-digits": {
       "level": "warn"
     },
+    "@sarj/no-unformatted-currency": {
+      "level": "warn"
+    },
     "@sarj/require-motion-button-type": {
       "level": "warn"
     },

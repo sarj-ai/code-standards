@@ -874,6 +874,7 @@
       "no-unchecked-error-status-in-response",
       "no-unchecked-numeric-parse",
       "no-unchecked-user-media-ref",
+      "no-unformatted-currency",
       "no-unguarded-async-transition",
       "no-unguarded-origin-url-parse",
       "no-unhandled-clipboard-write",

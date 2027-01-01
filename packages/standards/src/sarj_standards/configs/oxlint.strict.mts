@@ -1138,6 +1138,7 @@ const RULES = {
   "@sarj/no-transition-all": "error",
   "@sarj/no-truncated-json": "warn",
   "@sarj/no-typed-doc-sections": "error",
+  "@sarj/no-unformatted-currency": "warn",
   "@sarj/no-union-in-comment": "error",
   "@sarj/no-unlocalized-jsx-attributes": ["error", {"enabled": false}],
   "@sarj/no-unlocalized-jsx-text": ["error", {"enabled": false}],
