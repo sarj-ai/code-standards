@@ -324,10 +324,10 @@ import { REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION } from "./require-br
 import { REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-button-accessible-name.js";
 import { REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION } from "./require-camelcase-properties.js";
 import { REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION } from "./require-constrained-schema-integer.js";
+import { REQUIRE_DIALOG_ROLE_DOCUMENTATION } from "./require-dialog-role.js";
 import { REQUIRE_DISCLOSURE_STATE_DOCUMENTATION } from "./require-disclosure-state.js";
 import { REQUIRE_DRAGGABLE_KEYBOARD_ALTERNATIVE_DOCUMENTATION } from "./require-draggable-keyboard-alternative.js";
 import { REQUIRE_EACH_TITLE_PLACEHOLDER_DOCUMENTATION } from "./require-each-title-placeholder.js";
-import { REQUIRE_DIALOG_ROLE_DOCUMENTATION } from "./require-dialog-role.js";
 import { REQUIRE_EXPLICIT_CONTRACT_IMPLEMENTATION_DOCUMENTATION } from "./require-explicit-contract-implementation.js";
 import { REQUIRE_EXPLICIT_SERVICE_CONTRACT_DOCUMENTATION } from "./require-explicit-service-contract.js";
 import { REQUIRE_FASTIFY_BODY_LIMIT_UNIT_DOCUMENTATION } from "./require-fastify-body-limit-unit.js";
@@ -676,10 +676,10 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-button-accessible-name": REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-camelcase-properties": REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION,
   "require-constrained-schema-integer": REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION,
+  "require-dialog-role": REQUIRE_DIALOG_ROLE_DOCUMENTATION,
   "require-disclosure-state": REQUIRE_DISCLOSURE_STATE_DOCUMENTATION,
   "require-draggable-keyboard-alternative": REQUIRE_DRAGGABLE_KEYBOARD_ALTERNATIVE_DOCUMENTATION,
   "require-each-title-placeholder": REQUIRE_EACH_TITLE_PLACEHOLDER_DOCUMENTATION,
-  "require-dialog-role": REQUIRE_DIALOG_ROLE_DOCUMENTATION,
   "require-explicit-contract-implementation": REQUIRE_EXPLICIT_CONTRACT_IMPLEMENTATION_DOCUMENTATION,
   "require-explicit-service-contract": REQUIRE_EXPLICIT_SERVICE_CONTRACT_DOCUMENTATION,
   "require-fastify-body-limit-unit": REQUIRE_FASTIFY_BODY_LIMIT_UNIT_DOCUMENTATION,

@@ -137,7 +137,9 @@ class CoverReader {
     const handlers = pressHandlers(cover);
     if (handlers.length === 0) {
       const pair = this.scrimAndPanel(cover.children);
-      return pair !== null && !this.#isResponsive(pair) && this.#conditionsOf(pair.scrim).length <= this.#conditionsOf(pair.panel).length;
+      if (pair === null || this.#isResponsive(pair)) return false;
+      const panelConditions = new Set(this.#conditionsOf(pair.panel));
+      return this.#conditionsOf(pair.scrim).every((condition) => panelConditions.has(condition));
     }
     const isSelfOnly = handlers.some((handler) => comparesTarget(this.#functions.functionOf(handler) ?? handler));
     return layers.some((child) =>

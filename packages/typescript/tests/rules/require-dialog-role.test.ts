@@ -49,7 +49,7 @@ ruleTester({ lang: "tsx" }).run("require-dialog-role", rule, {
     ...separately("a class from an unknown function or a variable that changes", [withClass("{layer(\"fixed inset-0\")}"), withClass("{layer}", "let layer = \"fixed inset-0\"; layer = \"\";")]),
     ...separately("a clear layer in a card", [withClass("\"absolute inset-0\""), container(`<div className="absolute inset-0" onClick={onClose} />${SHEET}`, "className=\"absolute inset-0\""), component(`<div className="absolute inset-0" onClick={onClose}><div className="bg-white" ${STOP}>Text</div></div>`)]),
     ...["alert", "grid", "log", "progressbar", "status", "toolbar", "tooltip", "tree"].map((role) => ({ name: `a panel with the role ${role}`, code: around(undefined, `<div role="${role}" ${STOP}>Text</div>`) })),
-    ...separately("an app frame with a sidebar that needs a scrim on a phone", [container(`{open && ${SCRIM}}<aside>Menu</aside><main>Page</main>`), container(`<div className="absolute inset-0 bg-black/50 lg:hidden" onClick={onClose} /><aside>Menu</aside>`), container(`${SCRIM}<aside className="lg:static">Menu</aside>`)]),
+    ...separately("an app frame with a sidebar that needs a scrim on a phone", [container(`{open && ${SCRIM}}<aside>Menu</aside><main>Page</main>`), container(`{open && ${SCRIM}}{busy && <aside>Menu</aside>}`), container(`<div className="absolute inset-0 bg-black/50 lg:hidden" onClick={onClose} /><aside>Menu</aside>`), container(`${SCRIM}<aside className="lg:static">Menu</aside>`)]),
     ...separately("a part of an imported dialog in the panel", [around(undefined, `<div ${STOP}><Dialog.Content>Text</Dialog.Content></div>`), around(undefined, `<div ${STOP}><DialogSurface>Text</DialogSurface></div>`)]),
     { name: "a cover without a class", code: component(`<div onClick={onClose}>${PANEL}</div>`, "const other = \"inset-0\";") },
     { name: "a cover that is another component", code: component(`<div><Overlay className="fixed inset-0" onClick={onClose}>${PANEL}</Overlay><styles.div className="fixed inset-0" onClick={onClose}>${PANEL}</styles.div></div>`) },
@@ -128,6 +128,7 @@ ruleTester({ lang: "tsx" }).run("require-dialog-role", rule, {
     reported("a clear button as the scrim, and a layer with the colour", container(`<button className="absolute inset-0" onClick={onClose}>{" "}</button><i className="absolute inset-0 bg-black/50" />{open && ${SHEET}}`)),
     reported("a scrim with only a line break in it", container(`<div className="absolute inset-0" onClick={onClose}>\n</div>${SHEET}`)),
     reported("a panel in a full-size layer", container(`${SCRIM}<div className="absolute inset-0">${SHEET}</div>`)),
+    reported("a scrim and a panel with the same condition in a container", container(`{open && ${SCRIM}}{open && ${SHEET}}`)),
     reported("a fragment in a container", container(`<>${SCRIM}${SHEET}</>`)),
     ...["className=\"fixed inset-0 bg-black/50\"", "className=\"fixed inset-0 backdrop-blur-sm\"", "className=\"fixed inset-0\" style={{ background: \"#0008\" }}", "className=\"fixed inset-0\" style={{ backdropFilter: \"blur(4px)\" }}"]
       .map((scrim) => reported(`a fragment with a scrim with ${scrim}`, fragment(scrim))),
