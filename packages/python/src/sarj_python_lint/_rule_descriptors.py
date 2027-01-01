@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("require-masked-mcp-errors"),
+        module="sarj_python_lint.rules.require_masked_mcp_errors",
+        class_name="RequireMaskedMcpErrors",
+        code="SARJ883",
+        description="An MCP server on HTTP must not send the text of unexpected exceptions to clients.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-partial-json-guard"),
         module="sarj_python_lint.rules.no_partial_json_guard",
         class_name="NoPartialJsonGuard",
