@@ -1089,6 +1089,7 @@
       "workflow-pull-request-concurrency",
       "workflow-runner-image-version",
       "workflow-setup-terraform-wrapper",
+      "workflow-stale-pull-request-base",
       "workflow-tool-version-matches-mise"
     ]
   },
@@ -1761,6 +1762,7 @@
       "SARJ352",
       "SARJ354",
       "SARJ355",
+      "SARJ356",
       "SARJ357"
     ]
   },

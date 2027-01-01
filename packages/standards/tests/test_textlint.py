@@ -1739,6 +1739,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "workflow-pull-request-concurrency",
         "workflow-runner-image-version",
         "workflow-setup-terraform-wrapper",
+        "workflow-stale-pull-request-base",
         "hidden-markdown-heading",
         "iac-source-coupled-test",
         "large-shell-program",
