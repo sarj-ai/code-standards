@@ -15257,8 +15257,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-sleep-in-test-body": {
-      "sourceSha256": "914c4248986232f40d3cf4cbf77274f9267d8caef6fc5d7e3e93f490b42e8aac",
+      "sourceSha256": "960213714fdcd73b8b53e0982197373b8a442b12a1018bce455614bf9da58576",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/search.test.tsx",
+              "source": "import { act } from \"react\";\nit(\"sends nothing\", async () => {\n  await act(() => vi.advanceTimersByTimeAsync(450));\n  expect(sent()).toEqual([]);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/search.test.tsx",
+          "id": "fake-time-in-act",
+          "outcome": "accept",
+          "scenarioId": "act",
+          "title": "Advance fake time inside act"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -15318,6 +15333,21 @@
           "outcome": "accept",
           "scenarioId": "fixture-runner",
           "title": "Await the signal while reusing fixture setup"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/search.test.tsx",
+              "source": "import { setTimeout } from \"node:timers/promises\";\nimport { act } from \"react\";\nit(\"sends nothing\", async () => {\n  await act(() => setTimeout(450));\n  expect(sent()).toEqual([]);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/search.test.tsx",
+          "id": "sleep-in-act",
+          "outcome": "reject",
+          "scenarioId": "act",
+          "title": "Waiting inside act is still a fixed sleep"
         }
       ],
       "optionsSchemaSource": null

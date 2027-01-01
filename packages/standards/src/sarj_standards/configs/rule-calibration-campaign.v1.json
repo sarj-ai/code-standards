@@ -6478,7 +6478,7 @@
       "family": "typescript",
       "ruleId": "no-sleep-in-test-body",
       "state": "complete",
-      "evidence": "Three independent reviews accepted the bounded repair; 38 focused tests pass within the 412-case integrated batch. The pinned corpus has zero findings; focused regressions cover local helpers and rejection guards. Calibration covers 2,963 parsed files in eight pinned local sources with no rule crashes.",
+      "evidence": "Three independent reviews accepted the bounded repair; 38 focused tests pass within the 412-case integrated batch. The pinned corpus has zero findings; focused regressions cover local helpers and rejection guards. Calibration covers 2,963 parsed files in eight pinned local sources with no rule crashes. Sleeps inside an awaited `act` and `setTimeout` from `node:timers/promises` added 5 findings in one of seven repositories (29,270 files) and none in the others; all were read and none is wrong.",
       "outcome": "Recognize bounded native timer sleeps, preserve local helper meanings and deadline/rejection behavior, and restore fake timers in the public example."
     },
     {
