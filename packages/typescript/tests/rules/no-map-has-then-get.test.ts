@@ -403,6 +403,41 @@ ruleTester().run(
         errors: [{ messageId: "noMapHasThenGet" }],
       },
       {
+        filename: "src/ternary-getter-key.ts",
+        code: `
+          let reads = 0;
+          const input = { get key() { return reads++ === 0 ? "a" : "b"; } };
+          export function read(map: Map<string, number>): number {
+            return map.has(input.key) ? map.get(input.key)! : 0;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/return-guard-getter-receiver.ts",
+        code: `
+          export function read(first: ReadonlyMap<string, number>, second: ReadonlyMap<string, number>): number {
+            let reads = 0;
+            const input = { get map() { return reads++ === 0 ? first : second; } };
+            if (!input.map.has("key")) return 0;
+            return input.map.get("key")!;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/ternary-computed-property-in-key.ts",
+        code: `
+          export function read(map: Map<string, number>, keys: string[], index: number): number {
+            return map.has("prefix-" + keys[index]) ? map.get("prefix-" + keys[index])! : 0;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
         filename: "src/autofix-ternary-positive-map.ts",
         code: `
           export function read(map: Map<string, number>, key: string): number {
@@ -536,17 +571,13 @@ ruleTester().run(
         errors: [{ messageId: "noMapHasThenGet" }],
       },
       {
-        filename: "src/autofix-nested-optional-chain.ts",
+        filename: "src/bailout-nested-optional-chain.ts",
         code: `
           export function read(holder: { cache: Map<string, number> } | undefined, key: string): number {
             return holder?.cache?.has(key) ? holder?.cache.get(key)! : 0;
           }
         `,
-        output: `
-          export function read(holder: { cache: Map<string, number> } | undefined, key: string): number {
-            return holder?.cache?.get(key) ?? 0;
-          }
-        `,
+        output: null,
         errors: [{ messageId: "noMapHasThenGet" }],
       },
       {
