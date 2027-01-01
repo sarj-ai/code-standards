@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 import pytest
@@ -11,8 +13,6 @@ from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from sarj_iac_lint.rule_base import Diagnostic, RuleExample
 
 
@@ -46,6 +46,15 @@ def _write_root(tmp_path: Path, variables: str, envs: dict[str, str]) -> Path:
 
 def _check_file(path: Path) -> list[Diagnostic]:
     return NoDeadEnvironmentInput().check(path, path.read_text(encoding="utf-8"))
+
+
+def _check_tree(base: Path, files: dict[str, str], name: str, *, project: bool) -> list[Diagnostic]:
+    root = base.resolve() / "repo" / "stack"
+    paths = {(root / path).resolve(): source for path, source in files.items()}
+    for path, source in paths.items():
+        _write(path, source)
+    sources = {PurePosixPath(path.relative_to(base.resolve())): source for path, source in paths.items()}
+    return NoDeadEnvironmentInput.check_project(base.resolve(), sources) if project else _check_file(root / name)
 
 
 def _check_env(root: Path, env: str) -> list[Diagnostic]:
@@ -1176,3 +1185,254 @@ def test_hcl_long_unicode_escape_is_a_known_constant_input(tmp_path: Path) -> No
     findings = _check_env(root, "dev")
     assert len(findings) == 1
     assert "constant-everywhere" in findings[0].message
+
+
+_DECLARED_GHOST = 'variable "ghost" {}\n'
+_DECLARED_GHOST_JSON = '{"variable": {"ghost": {}}}'
+_CALLS_NETWORK = 'module "network" {\n  source = "./modules/network"\n}\n'
+
+
+@dataclass(frozen=True, slots=True)
+class _OtherRootCase:
+    name: str
+    extra: dict[str, str]
+    lines: list[int]
+
+
+_OTHER_ROOT_CASES: dict[str, _OtherRootCase] = {
+    "folder named like the file": _OtherRootCase("vars/ghost.tfvars", {"stacks/ghost/main.tf": _DECLARED_GHOST}, []),
+    "sibling root named like the file": _OtherRootCase("vars/ghost.tfvars", {"../ghost/main.tf": _DECLARED_GHOST}, []),
+    "JSON declarations and input": _OtherRootCase(
+        "vars/ghost.tfvars.json",
+        {"ghost/main.tf.json": _DECLARED_GHOST_JSON},
+        [],
+    ),
+    "sibling root in JSON": _OtherRootCase("vars/ghost.tfvars", {"../ghost/main.tf.json": _DECLARED_GHOST_JSON}, []),
+    "nested root in JSON": _OtherRootCase("vars/ghost.tfvars", {"stacks/ghost/main.tf.json": _DECLARED_GHOST_JSON}, []),
+    "module called from JSON": _OtherRootCase(
+        "vars/network.tfvars",
+        {
+            "network/main.tf": _DECLARED_GHOST,
+            "main.tf.json": '{"module": {"network": {"source": "./network"}}}',
+        },
+        [1],
+    ),
+    "only root with every key": _OtherRootCase("vars/any.tfvars", {"other/main.tf": _DECLARED_GHOST}, []),
+    "nested conventional name": _OtherRootCase("vars/terraform.tfvars", {"other/main.tf": _DECLARED_GHOST}, []),
+    "two roots with every key": _OtherRootCase(
+        "vars/any.tfvars",
+        {"other/main.tf": _DECLARED_GHOST, "third/main.tf": _DECLARED_GHOST},
+        [1],
+    ),
+    "named folder without the key": _OtherRootCase("vars/other.tfvars", {"other/main.tf": _DECLARED_REGION}, [1]),
+    "called module": _OtherRootCase(
+        "vars/network.tfvars",
+        {"modules/network/main.tf": _DECLARED_GHOST, "main.tf": _CALLS_NETWORK},
+        [1],
+    ),
+    "uncalled module": _OtherRootCase("vars/any.tfvars", {"modules/other/main.tf": _DECLARED_GHOST}, [1]),
+    "uncalled module named like the file": _OtherRootCase(
+        "vars/ghost.tfvars", {"modules/ghost/main.tf": _DECLARED_GHOST}, [1]
+    ),
+    "folder whose name only contains modules": _OtherRootCase(
+        "vars/any.tfvars", {"../terraform-modules/other/main.tf": _DECLARED_GHOST}, []
+    ),
+    "vendored folder": _OtherRootCase("vars/ghost.tfvars", {".terraform/ghost/main.tf": _DECLARED_GHOST}, [1]),
+    "folder too deep": _OtherRootCase("vars/ghost.tfvars", {"a/b/ghost/main.tf": _DECLARED_GHOST}, [1]),
+    "auto-loaded beside its root": _OtherRootCase(_TFVARS_NAME, {"terraform/main.tf": _DECLARED_GHOST}, [1]),
+    "auto-loaded suffix beside its root": _OtherRootCase("ghost.auto.tfvars", {"ghost/main.tf": _DECLARED_GHOST}, [1]),
+}
+
+
+@pytest.mark.parametrize("project", [False, True], ids=["file", "project"])
+@pytest.mark.parametrize("case", _OTHER_ROOT_CASES.values(), ids=_OTHER_ROOT_CASES)
+def test_an_input_of_another_root_is_judged_against_that_root(
+    tmp_path: Path, case: _OtherRootCase, *, project: bool
+) -> None:
+    text = {".json": '{"ghost": true}\n'}.get(case.name[-5:], "ghost = true\n")
+    files = {"variables.tf": _DECLARED_REGION, case.name: text, **case.extra}
+
+    findings = _check_tree(tmp_path, files, case.name, project=project)
+
+    assert [finding.line for finding in findings] == case.lines
+
+
+_NETWORK_INPUT = _REGION_ASSIGNMENT + "size = 2\ntier = true\n"
+_DECLARED_SIZE = 'variable "size" {\n  type = number\n}\n'
+_TIER_ON = 'variable "tier" {\n  type    = bool\n  default = true\n}\n'
+_TIER_OFF = 'variable "tier" {\n  type    = bool\n  default = false\n}\n'
+_NETWORK_JSON = '{"variable": {"region": {}, "size": {}, "tier": {"type": "bool", "default": false}}}'
+_NETWORK_INPUT_NAME = "vars/network.tfvars"
+
+_OWNER_CASES: dict[str, _OtherRootCase] = {
+    "owner has another default": _OtherRootCase(
+        _NETWORK_INPUT_NAME, {"network/main.tf": _DECLARED_REGION + _DECLARED_SIZE + _TIER_OFF}, []
+    ),
+    "owner has another default in JSON": _OtherRootCase(
+        _NETWORK_INPUT_NAME, {"network/main.tf.json": _NETWORK_JSON}, []
+    ),
+    "only root with every key": _OtherRootCase(
+        _NETWORK_INPUT_NAME,
+        {"variables.tf": "", "other/main.tf": _DECLARED_REGION + _DECLARED_SIZE + _TIER_OFF},
+        [],
+    ),
+    "key declared only by the nearest root": _OtherRootCase(
+        _NETWORK_INPUT_NAME, {"network/main.tf": _DECLARED_REGION + _DECLARED_SIZE}, [3]
+    ),
+    "owner with an override file": _OtherRootCase(
+        _NETWORK_INPUT_NAME,
+        {"network/main.tf": _DECLARED_REGION + _DECLARED_SIZE, "network/main_override.tf": ""},
+        [],
+    ),
+    "owner that declares a key twice": _OtherRootCase(
+        _NETWORK_INPUT_NAME, {"network/main.tf": _DECLARED_REGION + _DECLARED_SIZE * 2}, []
+    ),
+    "two owners that explain every key together": _OtherRootCase(
+        _NETWORK_INPUT_NAME,
+        {"a/network/main.tf": _DECLARED_REGION + _DECLARED_SIZE, "b/network/main.tf": _DECLARED_REGION + _TIER_OFF},
+        [],
+    ),
+    "two owners without the key": _OtherRootCase(
+        _NETWORK_INPUT_NAME,
+        {
+            "a/network/main.tf": _DECLARED_REGION + _DECLARED_SIZE,
+            "b/network/main.tf": _DECLARED_REGION + _DECLARED_SIZE,
+        },
+        [3],
+    ),
+    "folder that declares fewer keys explains nothing": _OtherRootCase(
+        _NETWORK_INPUT_NAME,
+        {"a/network/main.tf": _DECLARED_REGION + _DECLARED_SIZE, "b/network/main.tf": _TIER_OFF},
+        [3],
+    ),
+    "two owners and one is incomplete": _OtherRootCase(
+        _NETWORK_INPUT_NAME,
+        {
+            "a/network/main.tf": _DECLARED_REGION + _DECLARED_SIZE,
+            "b/network/main.tf": _DECLARED_REGION + _DECLARED_SIZE,
+            "b/network/override.tf": "",
+        },
+        [],
+    ),
+}
+
+
+@pytest.mark.parametrize("project", [False, True], ids=["file", "project"])
+@pytest.mark.parametrize("case", _OWNER_CASES.values(), ids=_OWNER_CASES)
+def test_only_the_declarations_of_the_owner_count(tmp_path: Path, case: _OtherRootCase, *, project: bool) -> None:
+    files = {"variables.tf": _TIER_ON, case.name: _NETWORK_INPUT, **case.extra}
+
+    findings = _check_tree(tmp_path, files, case.name, project=project)
+
+    assert [finding.line for finding in findings] == case.lines
+    assert all("`tier` has no declaration in the parsed root `network`" in finding.message for finding in findings)
+
+
+def test_an_incomplete_nearest_root_selects_no_owner(tmp_path: Path) -> None:
+    path = _write(tmp_path / "vars" / "network.tfvars", _NETWORK_INPUT)
+    _write(tmp_path / "variables.tf", _TIER_ON)
+    _write(tmp_path / "network" / "main.tf", _DECLARED_REGION + _DECLARED_SIZE)
+    _write(tmp_path / "override.tf", "")
+
+    assert _check_file(path) == []
+
+
+def test_a_folder_named_like_the_file_wins_over_a_complete_root(tmp_path: Path) -> None:
+    path = _write(tmp_path / "tests" / "runner.tfvars", "region = 1\nsize = 2\nghost = true\n")
+    _write(tmp_path / "variables.tf", _DECLARED_TIER)
+    _write(tmp_path / "examples" / "runner" / "main.tf", _DECLARED_REGION + 'variable "size" {}\n')
+    _write(
+        tmp_path / "examples" / "runner-all" / "main.tf", _DECLARED_REGION + 'variable "size" {}\n' + _DECLARED_GHOST
+    )
+
+    findings = _check_file(path)
+
+    assert [finding.line for finding in findings] == [3]
+    assert "`ghost` has no declaration in the parsed root `runner`" in findings[0].message
+
+
+def test_the_named_folder_that_declares_most_keys_is_chosen(tmp_path: Path) -> None:
+    path = _write(tmp_path / "vars" / "network.tfvars", _REGION_ASSIGNMENT + "ghost = true\n")
+    _write(tmp_path / "variables.tf", _DECLARED_TIER)
+    _write(tmp_path / "a" / "network" / "main.tf", _DECLARED_REGION)
+    _write(tmp_path / "b" / "network" / "main.tf", _DECLARED_REGION + _DECLARED_GHOST)
+
+    assert _check_file(path) == []
+
+
+def test_another_root_with_only_some_keys_explains_nothing(tmp_path: Path) -> None:
+    path = _write(tmp_path / "vars" / "any.tfvars", _REGION_ASSIGNMENT + "ghost = true\n")
+    _write(tmp_path / "variables.tf", _DECLARED_TIER)
+    _write(tmp_path / "other" / "main.tf", _DECLARED_REGION)
+
+    assert [finding.line for finding in _check_file(path)] == [1, 2]
+
+
+def test_a_root_that_declares_some_keys_keeps_its_orphans(tmp_path: Path) -> None:
+    path = _write(tmp_path / "runner.tfvars", _REGION_ASSIGNMENT + "ghost = true\n")
+    _write(tmp_path / "variables.tf", _DECLARED_REGION)
+    _write(tmp_path / "other" / "main.tf", _DECLARED_REGION + _DECLARED_GHOST)
+    _write(tmp_path / "stacks" / "runner" / "main.tf", _DECLARED_GHOST)
+
+    assert [finding.line for finding in _check_file(path)] == [2]
+
+
+def test_the_search_for_another_root_stays_inside_the_repository(tmp_path: Path) -> None:
+    path = _write(tmp_path / "repo" / "ghost.tfvars", "ghost = true\n")
+    _write(tmp_path / "repo" / "variables.tf", _DECLARED_REGION)
+    _write(tmp_path / "ghost" / "main.tf", _DECLARED_GHOST)
+    assert _check_file(path) == []
+
+    (tmp_path / "repo" / ".git").mkdir()
+
+    assert [finding.line for finding in _check_file(path)] == [1]
+
+
+@pytest.mark.parametrize(
+    ("name", "folder"),
+    [
+        ("env/prod/terraform.tfvars", "terraform"),
+        ("vars/dev.tfvars", "environments/dev"),
+        ("vars/Prod-eu.tfvars", "stacks/Prod-eu"),
+        ("vars/uat.tfvars", "environments/uat"),
+    ],
+)
+def test_a_default_or_environment_name_does_not_identify_a_root(tmp_path: Path, name: str, folder: str) -> None:
+    path = _write(tmp_path / name, _REGION_ASSIGNMENT + "ghost = true\n")
+    _write(tmp_path / "variables.tf", _DECLARED_REGION)
+    _write(tmp_path / folder / "main.tf", _DECLARED_REGION + _DECLARED_GHOST)
+
+    assert [finding.line for finding in _check_file(path)] == [2]
+
+
+@pytest.mark.parametrize("name", [_TFVARS_NAME, "ghost.auto.tfvars", "terraform.tfvars.json"])
+@pytest.mark.parametrize(("start", "prefix"), [("", ""), ("", "./"), ("ghost", "../"), ("..", "stack/")])
+def test_a_relative_path_keeps_the_orphans_of_an_auto_loaded_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    name: str,
+    start: str,
+    prefix: str,
+) -> None:
+    root = tmp_path / "stack"
+    _write(root / "variables.tf", _DECLARED_REGION)
+    _write(root / name, {".json": '{"ghost": true}\n'}.get(name[-5:], "ghost = true\n"))
+    _write(root / "ghost" / "main.tf", _DECLARED_GHOST)
+    monkeypatch.chdir(root / start)
+
+    for target in (f"{prefix}{name}", prefix or "."):
+        assert main(["check", "--rule", "no-dead-environment-input", target]) == 0
+        assert "`ghost` has no declaration" in capsys.readouterr().out
+
+
+def test_a_relative_parent_path_does_not_hide_a_module_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "stack"
+    path = _write(root / "ghost.tfvars", "ghost = true\n")
+    _write(root / "main.tf", 'module "network" {\n  source = "./network"\n}\n')
+    _write(root / "network" / "main.tf", _DECLARED_GHOST)
+    monkeypatch.chdir(root / "network")
+
+    assert [finding.line for finding in _check_file(path)] == [1]
+    assert [finding.line for finding in _check_file(Path("../ghost.tfvars"))] == [1]

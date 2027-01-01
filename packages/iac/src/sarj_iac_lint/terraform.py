@@ -353,7 +353,13 @@ class TerraformSession:
         self._files: dict[Path, tuple[_hcl.Block, ...]] = {}
         self._overridden_modules = frozenset(path.parent for path in sources if is_terraform_override(path))
         for path, source in sources.items():
-            parsed = terraform_blocks(path, source)
+            try:
+                parsed = terraform_blocks(path, source)
+            except ValueError as exc:
+                if str(path) in str(exc):
+                    raise
+                message = f"Cannot analyze Terraform source {path}: {exc}"
+                raise ValueError(message) from exc
             self._files[path] = parsed
             self._modules.setdefault(path.parent, []).extend(parsed)
 
