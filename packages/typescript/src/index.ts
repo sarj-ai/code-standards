@@ -178,6 +178,7 @@ import noServerDataInEffect from "./rules/no-server-data-in-effect.js";
 import noServerDataInHandler from "./rules/no-server-data-in-handler.js";
 import noServerEnvInClientComponent from "./rules/no-server-env-in-client-component.js";
 import noServerFileUploads from "./rules/no-server-file-uploads.js";
+import noServerLocalTime from "./rules/no-server-local-time.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
@@ -523,6 +524,7 @@ const RULES = {
   "no-server-data-in-handler": noServerDataInHandler,
   "no-server-env-in-client-component": noServerEnvInClientComponent,
   "no-server-file-uploads": noServerFileUploads,
+  "no-server-local-time": noServerLocalTime,
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,
