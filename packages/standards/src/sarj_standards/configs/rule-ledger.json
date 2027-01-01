@@ -683,6 +683,7 @@
       "no-detached-global-fetch",
       "no-discarded-tagged-outcome",
       "no-discarded-validation-result",
+      "no-dropped-load-failure",
       "no-duplicate-lifecycle-refresh-listeners",
       "no-duplicate-module-function",
       "no-duplicate-test-case",
