@@ -1270,6 +1270,9 @@
     "@sarj/prefer-union-from-list": {
       "level": "warn"
     },
+    "@sarj/prefer-intl-list-format": {
+      "level": "warn"
+    },
     "@sarj/prefer-link-for-navigation": {
       "level": "warn"
     },

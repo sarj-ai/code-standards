@@ -1170,6 +1170,7 @@ const RULES = {
   "@sarj/prefer-immutable-module-constant": "error",
   "@sarj/prefer-injected-collaborator": "error",
   "@sarj/prefer-input-group-search": "error",
+  "@sarj/prefer-intl-list-format": "warn",
   "@sarj/prefer-logical-tailwind-utilities": ["error", {"enabled": true, "checkInsets": true, "allowUtilities": []}],
   "@sarj/prefer-millisecond-control-duration-schema": "error",
   "@sarj/prefer-minimal-parameter-contract": "warn",
