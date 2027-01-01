@@ -17676,6 +17676,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-abort-signal-any": {
+      "sourceSha256": "d70c1a75a21e46bc645cee7b2d9d334d4d1631c9e4a58dd7eb1ad1e6ac8a3f82",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/answer.ts",
+              "source": "export async function answer(request: Request) {\n  const body = await request.text();\n  const stop = new AbortController();\n  const signal = AbortSignal.any([stop.signal, request.signal]);\n  return fetch(\"https://model.example.com\", { method: \"POST\", body, signal });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/answer.ts",
+          "id": "combined-signals",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Combine the signals"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/answer.ts",
+              "source": "export async function answer(request: Request) {\n  const body = await request.text();\n  const stop = new AbortController();\n  request.signal.addEventListener(\"abort\", () => stop.abort(), { once: true });\n  return fetch(\"https://model.example.com\", {\n    method: \"POST\",\n    body,\n    signal: stop.signal,\n  });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/answer.ts",
+          "id": "forwarded-by-hand",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An abort while the body is read is missed"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-await-in-async-return": {
       "sourceSha256": "a4d07f6f897b2fc07872f58e5d325993f16839ff7050b910bc250626f7f35e97",
       "examples": [

@@ -236,6 +236,7 @@ import noZodNativeEnum from "./rules/no-zod-native-enum.js";
 import noZodParseTypedObject from "./rules/no-zod-parse-typed-object.js";
 import noZodPresenceRefinement from "./rules/no-zod-presence-refinement.js";
 import noZustandUnselectedStore from "./rules/no-zustand-unselected-store.js";
+import preferAbortSignalAny from "./rules/prefer-abort-signal-any.js";
 import preferAwaitInAsyncReturn from "./rules/prefer-await-in-async-return.js";
 import preferAwaitUsing from "./rules/prefer-await-using.js";
 import preferBufferEncoding from "./rules/prefer-buffer-encoding.js";
@@ -589,6 +590,7 @@ const RULES = {
   "no-zod-parse-typed-object": noZodParseTypedObject,
   "no-zod-presence-refinement": noZodPresenceRefinement,
   "no-zustand-unselected-store": noZustandUnselectedStore,
+  "prefer-abort-signal-any": preferAbortSignalAny,
   "prefer-await-in-async-return": preferAwaitInAsyncReturn,
   "prefer-await-using": preferAwaitUsing,
   "prefer-buffer-encoding": preferBufferEncoding,

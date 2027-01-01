@@ -6861,6 +6861,14 @@
       "outcome": "Promoted no-zustand-unselected-store from warning to error."
     },
     {
+      "task": "rule-audit/typescript/prefer-abort-signal-any",
+      "family": "typescript",
+      "ruleId": "prefer-abort-signal-any",
+      "state": "pending",
+      "evidence": "Calibration 2027-01-01 on 27,478 TypeScript and JavaScript files of four codebases: 7 findings in one of them, 5 without copies of the same file. All were read by the author and a reviewer: each can get a signal that is already aborted, after reading a request or on a later attempt. In Node 24 and 26 the forwarded controller then stays active, and AbortSignal.any is aborted from the start. A wider version also reported waits that only listen: none of its 4 further findings in readable code was found to fail today, so it was dropped.",
+      "outcome": "Introduce at WARNING without autofix, because the combined signal does not abort the controller and later reads may need to change."
+    },
+    {
       "task": "rule-audit/typescript/prefer-await-in-async-return",
       "family": "typescript",
       "ruleId": "prefer-await-in-async-return",
