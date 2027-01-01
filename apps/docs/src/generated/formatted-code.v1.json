@@ -35238,8 +35238,46 @@
       "optionsSchemaSource": null
     },
     "python:no-module-reexport": {
-      "sourceSha256": "95d60e695e3e7944e68fe1f4b930ea4d26ee1ac0ac04a0978ed0f65538658f03",
+      "sourceSha256": "2b67b1a42b29683a8556643b99addd80366b03cd3bad5a8d858a0ac33c90b527",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "models.py",
+              "source": "class Invoice:\n    pass\n"
+            },
+            {
+              "path": "store.py",
+              "source": "import models\n\n\nInvoice = models.Invoice\n\n\nclass InvoiceStore:\n    def load(self) -> Invoice:\n        return Invoice()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "store.py",
+          "id": "service-assigns-model",
+          "outcome": "reject",
+          "scenarioId": "assignment",
+          "title": "A store module re-exports the model through an assignment"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "models.py",
+              "source": "class Limits:\n    PAGE_SIZE = 50\n"
+            },
+            {
+              "path": "store.py",
+              "source": "from models import Limits\n\n\nPAGE_SIZE = Limits.PAGE_SIZE\n\n\ndef pages(total: int) -> int:\n    return -(-total // PAGE_SIZE)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "store.py",
+          "id": "service-assigns-new-constant",
+          "outcome": "accept",
+          "scenarioId": "assignment",
+          "title": "The store derives its own constant from a class"
+        },
         {
           "expectedCount": 0,
           "files": [
