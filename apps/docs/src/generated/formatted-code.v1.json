@@ -33596,6 +33596,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-non-finite-json-log-line": {
+      "sourceSha256": "9ad482b2dab64b8264f9e3699054fed14da0292f934522dc810a138ebae6ef23",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/logs.py",
+              "source": "import json\nimport logging\nimport math\n\n\ndef finite(value: object) -> object:\n    match value:\n        case float() if not math.isfinite(value):\n            return str(value)\n        case dict():\n            return {key: finite(item) for key, item in value.items()}\n        case list() | tuple():\n            return [finite(item) for item in value]\n        case _:\n            return value\n\n\nclass JsonFormatter(logging.Formatter):\n    def format(self, record: logging.LogRecord) -> str:\n        entry = {**vars(record), \"severity\": record.levelname}\n        try:\n            return json.dumps(entry, default=str, allow_nan=False)\n        except ValueError:\n            return json.dumps(finite(entry), default=str, allow_nan=False)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logs.py",
+          "id": "formatter-replaces-nan",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The record is still written, with the number as text"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/logs.py",
+              "source": "import json\nimport logging\n\n\nclass JsonFormatter(logging.Formatter):\n    def format(self, record: logging.LogRecord) -> str:\n        return json.dumps({**vars(record), \"severity\": record.levelname}, default=str)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logs.py",
+          "id": "formatter-writes-nan",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A formatter writes whatever number a field holds"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-none-passthrough-parameter": {
       "sourceSha256": "cfaa984d5b81b3fc743e2a38abef82c0e4fa9d9692dbd488077acd0cbdd3264b",
       "examples": [
