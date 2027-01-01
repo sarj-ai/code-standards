@@ -2156,7 +2156,7 @@
       "kind": "code",
       "status": "removed",
       "replacement": null,
-      "note": "Remove this selector or suppression. Replace handwritten fakes that stub contract methods with create_autospec(Contract, instance=True, spec_set=True); SARJ753 no-unimplemented-test-double now reports them."
+      "note": "Remove this selector or suppression. Where a handwritten fake stubs contract methods, pass a small role Protocol instead, or use create_autospec(Contract, instance=True, spec_set=True) and assert the other methods were not called; SARJ753 no-unimplemented-test-double now reports them."
     },
     {
       "id": "SARJ499",
@@ -2793,7 +2793,7 @@
       "kind": "python",
       "status": "removed",
       "replacement": null,
-      "note": "Remove this selector or suppression. Replace handwritten fakes that stub contract methods with create_autospec(Contract, instance=True, spec_set=True); SARJ753 no-unimplemented-test-double now reports them."
+      "note": "Remove this selector or suppression. Where a handwritten fake stubs contract methods, pass a small role Protocol instead, or use create_autospec(Contract, instance=True, spec_set=True) and assert the other methods were not called; SARJ753 no-unimplemented-test-double now reports them."
     },
     {
       "id": "replay-named-store-insert-requires-duplicate-policy",
