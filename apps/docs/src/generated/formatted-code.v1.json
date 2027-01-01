@@ -25980,7 +25980,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-pg-client-error-listener": {
-      "sourceSha256": "2d93556afea88c740f4e3fee7ffa963818097e757ea9ab99c102ec1365d1831e",
+      "sourceSha256": "5320ba4e37fd2e5d63346c2586a404c991be2cfe5c2ce1f52543c3326cd22655",
       "examples": [
         {
           "expectedCount": 0,
@@ -25994,7 +25994,7 @@
           "focusPath": "src/database.ts",
           "id": "checked-out-clients",
           "outcome": "accept",
-          "scenarioId": "primary",
+          "scenarioId": "pool-client",
           "title": "Listen on each client while it is checked out"
         },
         {
@@ -26009,8 +26009,38 @@
           "focusPath": "src/database.ts",
           "id": "idle-clients-only",
           "outcome": "reject",
-          "scenarioId": "primary",
+          "scenarioId": "pool-client",
           "title": "Do not rely on the pool's own error event"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/migrate.ts",
+              "source": "import { Client } from \"pg\";\n\nexport async function openMigrationClient(connectionString: string) {\n  const client = new Client({ connectionString });\n  await client.connect();\n  return client;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/migrate.ts",
+          "id": "standalone-client-no-listener",
+          "outcome": "reject",
+          "scenarioId": "standalone-client",
+          "title": "Do not connect a standalone Client without an error listener"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/migrate.ts",
+              "source": "import { Client } from \"pg\";\n\nexport async function openMigrationClient(connectionString: string) {\n  const client = new Client({ connectionString });\n  client.on(\"error\", (error) => console.error(error.message));\n  await client.connect();\n  return client;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/migrate.ts",
+          "id": "standalone-client-with-listener",
+          "outcome": "accept",
+          "scenarioId": "standalone-client",
+          "title": "Attach an error listener before connecting a standalone Client"
         }
       ],
       "optionsSchemaSource": null
