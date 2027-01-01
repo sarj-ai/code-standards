@@ -335,6 +335,7 @@ const RULES = {
   "@sarj/prefer-cn-class-composition": "error",
   "@sarj/prefer-react-state-machine": "warn",
   "@sarj/prefer-effect-event-over-latest-ref": "error",
+  "@sarj/no-deprecated-tailwind-classes": "warn",
   "@sarj/no-deprecated-zod-v3-api": "error",
   "@sarj/no-zod-any-unknown-field": "error",
   "@sarj/no-zod-empty-string-default": "error",

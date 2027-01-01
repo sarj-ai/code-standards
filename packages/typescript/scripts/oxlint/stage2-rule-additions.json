@@ -1240,6 +1240,9 @@
     "@sarj/prefer-tailwind-shorthand": {
       "level": "warn"
     },
+    "@sarj/no-deprecated-tailwind-classes": {
+      "level": "warn"
+    },
     "@sarj/no-zod-state-dependent-nullable": {
       "level": "warn"
     },

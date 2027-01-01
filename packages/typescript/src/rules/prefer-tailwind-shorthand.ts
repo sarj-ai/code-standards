@@ -2,15 +2,16 @@
  * @fileoverview prefer-tailwind-shorthand — Prefer Tailwind shorthand utilities over equivalent same-axis class pairs.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { defineRule, type ESTree, type Node } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import {
   collectClassFragments,
   isClassFnCall,
-  isDirectlyReplaceableString,
   isNestedInsideClassContext,
+  replaceClassFragmentSource,
   tailwindVariantPrefix,
+  templateQuasiBoundaryLocks,
   type ClassFragment,
 } from "../utils/tailwind-fragments.js";
 
@@ -211,7 +212,7 @@ export default defineRule({
       const collapsed = collapseFragment(fragment.value, fragment.node);
       if (collapsed === null) return;
 
-      const fixedSource = replacementSourceFor(
+      const fixedSource = replaceClassFragmentSource(
         fragment.node,
         fragment.value,
         collapsed.updated,
@@ -293,7 +294,7 @@ function tokenizeFragment(
   const matches = [...value.matchAll(TOKEN_RE)];
   if (matches.length < 2) return null;
 
-  const { lockFirst, lockLast } = boundaryLocks(node, value);
+  const { lockFirst, lockLast } = templateQuasiBoundaryLocks(node, value);
   const tokens: ParsedToken[] = [];
   const gaps: string[] = [];
   let cursor = 0;
@@ -372,17 +373,6 @@ function formatCollapseResult(tokens: readonly ParsedToken[], gaps: readonly str
   return { updated, replacements, originals };
 }
 
-function boundaryLocks(node: Node, value: string): { readonly lockFirst: boolean; readonly lockLast: boolean } {
-  if (node.type !== "TemplateElement" || node.parent.type !== "TemplateLiteral") {
-    return { lockFirst: false, lockLast: false };
-  }
-  const index = node.parent.quasis.indexOf(node);
-  return {
-    lockFirst: index > 0 && !/^\s/u.test(value),
-    lockLast: !node.tail && !/\s$/u.test(value),
-  };
-}
-
 function parseToken(raw: string, locked: boolean, sources: readonly string[]): ParsedToken {
   const variant = tailwindVariantPrefix(raw);
   let rest = raw.slice(variant.length);
@@ -426,22 +416,6 @@ function matchedValue(firstStem: string, secondStem: string, firstPrefix: string
   if (firstStem.startsWith(secondPrefix) && secondStem.startsWith(firstPrefix)) {
     const firstVal = firstStem.slice(secondPrefix.length);
     return firstVal === secondStem.slice(firstPrefix.length) ? firstVal : null;
-  }
-  return null;
-}
-
-function replacementSourceFor(node: Node, value: string, updated: string, sourceCode: SourceCode): string | null {
-  if (isDirectlyReplaceableString(node, value, sourceCode)) {
-    const raw = sourceCode.getText(node);
-    return `${raw.slice(0, 1)}${updated}${raw.slice(-1)}`;
-  }
-  if (node.type === "TemplateElement" && node.value.raw === node.value.cooked) {
-    const raw = sourceCode.getText(node);
-    const open = raw.slice(0, 1);
-    const close = node.tail ? raw.slice(-1) : raw.slice(-2);
-    if ((open === "`" || open === "}") && (close === "`" || close === "${") && raw.slice(1, raw.length - close.length) === value) {
-      return `${open}${updated}${close}`;
-    }
   }
   return null;
 }
