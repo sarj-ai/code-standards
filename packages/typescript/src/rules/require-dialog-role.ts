@@ -5,15 +5,13 @@
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { parentOf, unwrapChain, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { staticText } from "../utils/jsx-accessibility.js";
+import { intrinsicTag, staticText } from "../utils/jsx-accessibility.js";
 import { localValue, stableConstInitializer } from "../utils/stable-value-binding.js";
 import { classTokens, isClassCompositorCall } from "../utils/tailwind.js";
 import { calledName, functionNode, isProductCode, ServerReadTrace, some, someValue, words } from "./_server-reads.js";
 
 const NAME = "require-dialog-role";
 const PRESS_HANDLERS: readonly string[] = ["onClick", "onMouseDown", "onPointerDown"];
-const MOTION = /^(?:motion|m)$/u;
-const INTRINSIC = /^[a-z]/u;
 /** Nothing in an enlarged picture takes the focus. An `img` has no children, so it is no panel anyway. */
 const MEDIA = /^(?:canvas|picture|svg|video)$/u;
 const BUTTON = /^(?:b|\w*B)utton$/u;
@@ -34,12 +32,6 @@ const RESPONSIVE = /^(?:max-)?(?:sm|md|lg|xl|2xl):(?:hidden|static|sticky|relati
 interface ScrimAndPanel {
   readonly scrim: ESTree.JSXElement;
   readonly panel: ESTree.JSXElement;
-}
-
-/** The tag of a native element or of its `motion` version; null for any other component. */
-function tagOf({ openingElement: { name } }: ESTree.JSXElement): string | null {
-  if (name.type === "JSXIdentifier") return INTRINSIC.test(name.name) ? name.name : null;
-  return name.type === "JSXMemberExpression" && name.object.type === "JSXIdentifier" && MOTION.test(name.object.name) ? name.property.name : null;
 }
 
 /** An attribute that is written out, also when a spread follows it. */
@@ -80,7 +72,7 @@ function drawn(children: readonly Node[]): readonly Node[] {
 
 /** A native element without a spread, which could bring the role. */
 function isPlain(node: ESTree.JSXElement): boolean {
-  return tagOf(node) !== null && !hasSpread(node);
+  return intrinsicTag(node.openingElement) !== null && !hasSpread(node);
 }
 
 function hasSpread({ openingElement }: ESTree.JSXElement): boolean {
@@ -93,13 +85,13 @@ function isButton({ openingElement: { name } }: ESTree.JSXElement): boolean {
 }
 
 function isPanel(node: ESTree.JSXElement): boolean {
-  return isPlain(node) && !MEDIA.test(tagOf(node) ?? "") && !OTHER_ROLE.test(staticText(valueOf(node, "role") ?? node) ?? "") && drawn(node.children).length > 0;
+  return isPlain(node) && !MEDIA.test(intrinsicTag(node.openingElement) ?? "") && !OTHER_ROLE.test(staticText(valueOf(node, "role") ?? node) ?? "") && drawn(node.children).length > 0;
 }
 
 function announcesItself(element: ESTree.JSXElement): boolean {
   const role = attribute(element, "role");
   const roleText = role === null || role.value === null ? "" : staticText(role.value);
-  return tagOf(element) === "dialog" || attribute(element, "aria-modal") !== null || attribute(element, "popover") !== null || roleText === null || PANEL_ROLE.test(roleText);
+  return intrinsicTag(element.openingElement) === "dialog" || attribute(element, "aria-modal") !== null || attribute(element, "popover") !== null || roleText === null || PANEL_ROLE.test(roleText);
 }
 
 /** Whether an element around this one is the dialog, or may hand it the role. */
@@ -151,7 +143,7 @@ class CoverReader {
     const layers = drawn(children);
     const index = layers.findIndex((layer) => layer.type === "JSXElement" && (isPlain(layer) || isButton(layer) && !hasSpread(layer)) && this.#isCover(layer) && drawn(layer.children).length === 0);
     const scrim = layers[index];
-    const panel = layers.slice(index + 1).find((layer) => layer.type !== "JSXElement" || tagOf(layer) === null || drawn(layer.children).length > 0);
+    const panel = layers.slice(index + 1).find((layer) => layer.type !== "JSXElement" || intrinsicTag(layer.openingElement) === null || drawn(layer.children).length > 0);
     return scrim?.type === "JSXElement" && panel?.type === "JSXElement" && isPanel(panel) && this.#closes(scrim, panel) ? { scrim, panel } : null;
   }
 

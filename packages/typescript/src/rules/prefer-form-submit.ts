@@ -7,6 +7,7 @@
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachOwnAstChild, isFunction, parentOf, rootIdentifier, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { intrinsicTag } from "../utils/jsx-accessibility.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { textWithoutSpaces } from "../utils/same-tokens.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
@@ -15,6 +16,7 @@ import { attributeString, effectiveAttribute, TEXT_INPUTS } from "./_web-jsx.js"
 const NAME = "prefer-form-submit";
 /** preventDefault keeps an outer form from submitting; the other keys make another shortcut than plain Enter. */
 const OTHER_INTENT: ReadonlySet<string> = new Set(["preventDefault", "ctrlKey", "metaKey", "altKey"]);
+const BUTTON_TYPE = /^(?:button|submit)$/u;
 const STATE_SETTER = /^set[A-Z]/u;
 
 export default defineRule({
@@ -52,7 +54,7 @@ export default defineRule({
 });
 
 function elementName(node: ESTree.JSXOpeningElement): string {
-  return node.name.type === "JSXIdentifier" ? node.name.name : "";
+  return intrinsicTag(node) ?? (node.name.type === "JSXIdentifier" ? node.name.name : "");
 }
 
 function handlerOf(attribute: ESTree.JSXAttribute | ESTree.JSXSpreadAttribute | undefined): Node | null {
@@ -143,7 +145,7 @@ function isForm(node: Node): boolean {
 
 function clickActions(node: ESTree.JSXOpeningElement, source: SourceCode): ReadonlySet<string> {
   const calls = new Set<string>();
-  if (!/^button$|Button$/u.test(elementName(node))) return calls;
+  if (!isButton(node, source)) return calls;
   const handler = handlerOf(effectiveAttribute(node, ["onClick"]));
   if (handler === null) return calls;
   if (isFunction(handler)) {
@@ -153,4 +155,10 @@ function clickActions(node: ESTree.JSXOpeningElement, source: SourceCode): Reado
     calls.add(`${textWithoutSpaces(handler, source)}()`);
   }
   return calls;
+}
+
+function isButton(node: ESTree.JSXOpeningElement, source: SourceCode): boolean {
+  // A component of any name is a button when it is given the `type` of one.
+  const name = elementName(node);
+  return /^button$|Button$/u.test(name) || (/^[A-Z]/u.test(name) && BUTTON_TYPE.test(attributeString(node, source, ["type"]) ?? ""));
 }

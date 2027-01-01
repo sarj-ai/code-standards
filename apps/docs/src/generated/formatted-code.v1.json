@@ -19959,7 +19959,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-form-submit": {
-      "sourceSha256": "9157ce210ed4e7aee08830660f11903b74eec62a89a600c20518e833ed21be40",
+      "sourceSha256": "a2239c84aea4cf44f892ab3b23e5baa7d9d65a8d4c50fde31875845cf0b88a30",
       "examples": [
         {
           "expectedCount": 1,
@@ -23981,7 +23981,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"export\": { \"minLength\": 1, \"type\": \"string\" },\n    \"module\": { \"minLength\": 1, \"type\": \"string\" }\n  },\n  \"required\": [\"module\", \"export\"],\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-button-accessible-name": {
-      "sourceSha256": "96853f5477bfd2a72eca4bef10550d737d9e95ca3d901a88eb385142497355b0",
+      "sourceSha256": "6af60b0bb4994ed1c5f1c8d888b50a70b3e3e9e0686c9693b467a4a327699da4",
       "examples": [
         {
           "expectedCount": 0,

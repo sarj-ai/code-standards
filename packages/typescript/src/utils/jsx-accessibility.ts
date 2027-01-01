@@ -88,6 +88,14 @@ export function staticText(node: Node): string | null {
   return null;
 }
 
+const MOTION = /^(?:motion|m)$/u;
+
+/** The tag of a native element or of its `motion` version; null for any other component. */
+export function intrinsicTag({ name }: ESTree.JSXOpeningElement): string | null {
+  if (name.type === "JSXIdentifier") return /^[a-z]/u.test(name.name) ? name.name : null;
+  return name.type === "JSXMemberExpression" && name.object.type === "JSXIdentifier" && MOTION.test(name.object.name) ? name.property.name : null;
+}
+
 /** The last attribute that can set this name: the attribute itself or a spread. */
 function effectiveAttribute(node: ESTree.JSXOpeningElement, name: string): ESTree.JSXAttributeItem | undefined {
   return node.attributes.findLast(
@@ -181,11 +189,11 @@ function childNameStatus(child: Node, source: SourceCode, iconModules: ReadonlyS
   const opening = child.openingElement;
   if (isHidden(opening, source)) return "empty";
   const imported = importedComponent(opening.name, source);
-  const intrinsic = opening.name.type === "JSXIdentifier" && /^[a-z]/u.test(opening.name.name);
-  if (!intrinsic && (imported === null || !iconModules.has(imported.module))) return "unknown";
+  const tag = intrinsicTag(opening);
+  if (tag === null && (imported === null || !iconModules.has(imported.module))) return "unknown";
   const named = attributeNameStatus(opening);
   if (named !== "empty") return named;
-  if (opening.name.type === "JSXIdentifier" && opening.name.name === "img") {
+  if (tag === "img") {
     const alt = attributeText(opening, "alt");
     return textNameStatus(alt);
   }

@@ -5,7 +5,7 @@
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { contains, forEachOwnAstChild, parentOf, rootIdentifier, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { attributeText, hasHiddenAncestor, isHidden, staticText } from "../utils/jsx-accessibility.js";
+import { attributeText, hasHiddenAncestor, intrinsicTag, isHidden, staticText } from "../utils/jsx-accessibility.js";
 import { reactHook } from "../utils/react-prop-bindings.js";
 import { enclosingFunction, localValue, stableValueBinding } from "../utils/stable-value-binding.js";
 import { stateForSetter } from "../utils/state-for-setter.js";
@@ -29,7 +29,6 @@ const TOGGLE_PROP = /^(?:on|handle)?toggle(.*)$/iu;
 /** A component with one of these has another handler for its content, so a plain `onToggle` is for something else. */
 const OPEN_HANDLER = /^on(?:Open|Expand|Collapse)(?:Change|edChange)?$/u;
 const OPEN_PROP = /^(?:is)?(?:open|opened|expanded|collapsed|shown|visible|hidden|minimized)$/iu;
-const MOTION = /^(?:motion|m)$/u;
 const WORD = /[\p{L}\p{N}]/u;
 const EQUALITY = /^[!=]==?$/u;
 const MEMBERSHIP = /^(?:has|includes)$/u;
@@ -47,9 +46,8 @@ interface Toggle {
 /** The parameters of a local function and the source of what its caller passes for them. */
 type Given = ReadonlyMap<TsVariable, string>;
 
-function isButton({ name }: ESTree.JSXOpeningElement): boolean {
-  if (name.type === "JSXIdentifier") return name.name === "button" || name.name === "Button";
-  return name.type === "JSXMemberExpression" && name.object.type === "JSXIdentifier" && MOTION.test(name.object.name) && name.property.name === "button";
+function isButton(opening: ESTree.JSXOpeningElement): boolean {
+  return intrinsicTag(opening) === "button" || (opening.name.type === "JSXIdentifier" && opening.name.name === "Button");
 }
 
 function variableOf(source: SourceCode, node: Node): TsVariable | null {
