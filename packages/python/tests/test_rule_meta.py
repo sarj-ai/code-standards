@@ -42,6 +42,7 @@ _AUTHORED_EXAMPLES = tuple(
 _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("no-state-dependent-nullable", "repeated-presence-guard"): Severity.WARNING,
     ("prefer-model-validate-json", "request-json-uncaught-decode-error"): Severity.WARNING,
+    ("require-constrained-api-integer", "history-limit-without-maximum"): Severity.WARNING,
     ("no-vague-suppression-description", "edit-story-reason"): Severity.WARNING,
     ("no-nullable-collaborator", "function-always-passed"): Severity.WARNING,
     ("no-unobserved-task-exception", "shielded-inline-coroutine"): Severity.WARNING,
