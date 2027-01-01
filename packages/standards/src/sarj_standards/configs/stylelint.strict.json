@@ -4,6 +4,12 @@
     "@sarj/eslint-plugin/stylelint"
   ],
   "rules": {
+    "@sarj/no-dead-vendor-property": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
     "@sarj/no-literal-color-outside-token": [
       true,
       {
@@ -425,6 +431,16 @@
           "/\\\\/"
         ],
         "severity": "error"
+      }
+    ],
+    "property-no-vendor-prefix": [
+      true,
+      {
+        "ignoreProperties": [
+          "/^-(?!webkit-)/i",
+          "/^-webkit-(?:backdrop-filter|border-image|box-decoration-break|font-language-override|mask-composite|perspective|text-decoration|text-decoration-skip|text-size-adjust|user-select)$/i"
+        ],
+        "severity": "warning"
       }
     ],
     "selector-anb-no-unmatchable": [
