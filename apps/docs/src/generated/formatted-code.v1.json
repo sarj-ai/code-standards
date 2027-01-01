@@ -11828,8 +11828,8 @@
       ],
       "optionsSchemaSource": null
     },
-    "oxlint:no-letter-spacing-on-arabic": {
-      "sourceSha256": "da1f94786248d8f32110fd1a251ff71aefd6c74722add61afdcbe3d5fc44c71b",
+    "oxlint:no-letter-spacing-on-joined-script": {
+      "sourceSha256": "b5a91eeb867fc30c92727c6c3dd85d9dd0591116213b72690f3de34391c9b786",
       "examples": [
         {
           "expectedCount": 1,

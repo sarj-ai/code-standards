@@ -1,5 +1,5 @@
 /**
- * @fileoverview no-letter-spacing-on-arabic — joined Arabic letters must not be pulled apart by letter-spacing.
+ * @fileoverview no-letter-spacing-on-joined-script — joined Arabic letters must not be pulled apart by letter-spacing.
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsDefinition, type TsVariable } from "../types.js";
@@ -12,7 +12,7 @@ import { findVariable, getPropertyName, isUnshadowedGlobal, scopedStaticString, 
 import { classTokens, collectClassFragments, effectiveClassNameAttribute, tailwindBase, tailwindVariantPrefix } from "../utils/tailwind-fragments.js";
 import { isProductCode } from "./_server-reads.js";
 
-const NAME = "no-letter-spacing-on-arabic";
+const NAME = "no-letter-spacing-on-joined-script";
 // A letter that joins the next one, marks such as shadda, and a letter that accepts the join: `دار` has no such pair.
 const JOINED = /[\u0620\u0626\u0628\u062A-\u062E\u0633-\u063F\u0640-\u0647\u0649\u064A\u0679-\u0687\u069A-\u06BF\u06C1\u06C2\u06CC\u06CE\u06D0\u06D1]\p{M}*[\u0622-\u064A\u0671-\u06D3]/u;
 const POSITIVE_CLASS = /^(?:tracking-(?:wide|wider|widest|\[(?:length:)?(?<value>[^\]]+)\])|\[letter-spacing:(?<property>[^\]]+)\])$/u;

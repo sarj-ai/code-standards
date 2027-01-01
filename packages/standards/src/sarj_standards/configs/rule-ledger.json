@@ -760,7 +760,7 @@
       "no-leaked-media-track",
       "no-legacy-viewport-height-class",
       "no-length-guard-index-zero",
-      "no-letter-spacing-on-arabic",
+      "no-letter-spacing-on-joined-script",
       "no-log-only-catch",
       "no-logical-or-fallback",
       "no-long-comment",
