@@ -25096,7 +25096,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-route-declares-security": {
-      "sourceSha256": "bc836717703a2d1b911d773e54bb7067fbe40934cded649510b5e5915a69f512",
+      "sourceSha256": "0b4992a1df686db7a4cbc94ef3369faf4b1b199db3ba24c69b1f69e6cf6f1f7c",
       "examples": [
         {
           "expectedCount": 0,
@@ -25148,7 +25148,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter\n\n\nclass Items:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n        router.add_api_route(\"/items\", self.create, methods=[\"POST\"])\n        return router\n\n    def create(self) -> Item: ...\n"
+              "source": "from fastapi import APIRouter, FastAPI\n\n\nclass Items:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n        router.add_api_route(\"/items\", self.create, methods=[\"POST\"])\n        return router\n\n    def create(self) -> Item: ...\n\n\napp = FastAPI()\napp.include_router(Items().build())\n"
             }
           ],
           "fixedFiles": [],
@@ -25163,7 +25163,7 @@
           "files": [
             {
               "path": "app/routes.py",
-              "source": "from fastapi import APIRouter, Security\n\n\nclass Items:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n        router.add_api_route(\n            \"/items\",\n            self.create,\n            methods=[\"POST\"],\n            dependencies=[Security(require_user)],\n        )\n        return router\n\n    def create(self) -> Item: ...\n"
+              "source": "from fastapi import APIRouter, FastAPI, Security\n\n\nclass Items:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n        router.add_api_route(\n            \"/items\",\n            self.create,\n            methods=[\"POST\"],\n            dependencies=[Security(require_user)],\n        )\n        return router\n\n    def create(self) -> Item: ...\n\n\napp = FastAPI()\napp.include_router(Items().build())\n"
             }
           ],
           "fixedFiles": [],

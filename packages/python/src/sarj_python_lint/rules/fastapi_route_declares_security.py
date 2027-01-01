@@ -206,13 +206,14 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
             "registered-method": _example(
                 title="`add_api_route` registers a method that no check reaches",
                 source=(
-                    "from fastapi import APIRouter\n"
+                    "from fastapi import APIRouter, FastAPI\n"
                     "class Items:\n"
                     "    def build(self) -> APIRouter:\n"
                     "        router = APIRouter()\n"
                     "        router.add_api_route('/items', self.create, methods=['POST'])\n"
                     "        return router\n"
                     "    def create(self) -> Item: ...\n"
+                    "app = FastAPI()\napp.include_router(Items().build())\n"
                 ),
                 outcome=ExampleOutcome.MATCH,
                 public=True,
@@ -221,7 +222,7 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
             "registered-method-security": _example(
                 title="The `add_api_route` call declares a `Security` dependency",
                 source=(
-                    "from fastapi import APIRouter, Security\n"
+                    "from fastapi import APIRouter, FastAPI, Security\n"
                     "class Items:\n"
                     "    def build(self) -> APIRouter:\n"
                     "        router = APIRouter()\n"
@@ -230,6 +231,7 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                     "        )\n"
                     "        return router\n"
                     "    def create(self) -> Item: ...\n"
+                    "app = FastAPI()\napp.include_router(Items().build())\n"
                 ),
                 outcome=ExampleOutcome.NO_MATCH,
                 public=True,
