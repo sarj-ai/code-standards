@@ -12633,7 +12633,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "ebee20e6eb00e651af170ec2fbf46559eaa393e99ecc5f3449e3905cb9d3d4e3",
+      "sourceSha256": "ff49e5d0fdb63ada8535bb3a6ba819ac5577057d1f818c760d06e40984e1291c",
       "examples": [
         {
           "expectedCount": 0,
