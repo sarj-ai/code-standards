@@ -175,7 +175,9 @@ def _writes_entry_of_a_sink(
             pass
         case _:
             return False
-    if not any(_is_write(node, context) for node in ast.walk(helper)):
+    if not any(
+        _is_write(node, context) and helper in _enclosing_functions(node, context) for node in context.nodes(ast.Call)
+    ):
         return False
     return any(
         _calls_helper(node, helper, context)
