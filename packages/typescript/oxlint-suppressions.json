@@ -1309,11 +1309,6 @@
       "count": 8
     }
   },
-  "src/rules/require-jwt-lifetime.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 2
-    }
-  },
   "src/rules/require-openapi-body-required.ts": {
     "@sarj/no-frontend-comments": {
       "count": 4
