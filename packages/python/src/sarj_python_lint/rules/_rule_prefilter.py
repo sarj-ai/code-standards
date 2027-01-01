@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 type PathScope = Literal["test", "prod"] | None
 type TokenClause = tuple[bool, tuple[str, ...]]
 
+_STATEMENT_TOKENS = ("execute", 't"', "t'", 'tr"', "tr'", "template")
+
 
 @dataclass(frozen=True, slots=True)
 class RulePrefilter:
@@ -289,10 +291,10 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-presence-mirror-flag": RulePrefilter("prod", ((False, ("bool",)),)),
         "no-provably-dead-mock-configuration": RulePrefilter("test"),
         "no-psycopg-execution-in-loop": RulePrefilter(
-            None, ((False, ("psycopg",)), (False, ("execute", "executemany")), (False, ("for", "while")))
+            None, ((False, ("psycopg",)), (True, _STATEMENT_TOKENS), (False, ("for", "while")))
         ),
         "no-psycopg-execution-outside-injected-owner": RulePrefilter(
-            None, ((False, ("psycopg",)), (False, ("execute", "executemany", "stream", "copy")))
+            None, ((False, ("psycopg",)), (True, (*_STATEMENT_TOKENS, "stream", "copy")))
         ),
         "no-pydantic-populate-by-name": RulePrefilter(None, ((False, ("populate_by_name",)),)),
         "no-pydantic-validation-opt-out": RulePrefilter("prod"),

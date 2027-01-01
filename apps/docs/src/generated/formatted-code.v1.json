@@ -35674,7 +35674,7 @@
       "optionsSchemaSource": null
     },
     "python:no-psycopg-execution-in-loop": {
-      "sourceSha256": "fb5f2d15fbb1c1340a702a7ef7d24d423b96d513c1778f427759aa17ce913ece",
+      "sourceSha256": "18925b7061ce66a98e4302c08edd37b85e98b662a327b3640cfef272a0762e99",
       "examples": [
         {
           "expectedCount": 0,
@@ -35740,7 +35740,7 @@
       "optionsSchemaSource": null
     },
     "python:no-psycopg-execution-outside-injected-owner": {
-      "sourceSha256": "182f1794d92fecf554f99d4fb88a978a1de0d0e2248d928ccc19b72bdcfbae7b",
+      "sourceSha256": "fda4732826af8196775680281d49e6149065b8720ff4acebf4f9d2b67c1d5aa3",
       "examples": [
         {
           "expectedCount": 1,
@@ -37673,7 +37673,7 @@
       "optionsSchemaSource": null
     },
     "python:no-select-star": {
-      "sourceSha256": "30334275b0db06503e1eaec8378c2b284ab4d3c690ea6a70690664c769ee0f13",
+      "sourceSha256": "ea0acf27bf7621a354b9d4b147bdba5ab53d8a781552b5f59d643026c864bc10",
       "examples": [
         {
           "expectedCount": 0,
@@ -48971,7 +48971,7 @@
       "optionsSchemaSource": null
     },
     "python:replay-contract-insert-requires-duplicate-policy": {
-      "sourceSha256": "e44a046e8b192e27c1c1b5cfb70f9f7f97390b18ec8c7b3c5a5f2b122cbe2eb6",
+      "sourceSha256": "b4b0803c982109bf80241d33f9ae29ed4f28dfd2caa43e26af657173823904fc",
       "examples": [
         {
           "expectedCount": 0,
@@ -49007,7 +49007,7 @@
       "optionsSchemaSource": null
     },
     "python:require-bounded-fetchall": {
-      "sourceSha256": "55a3e9e70f09269d6754edf70edd0bbdb0c0df51e1fc6851d7de3712afd8cac3",
+      "sourceSha256": "e5ae28ce35aec284e0525eee95652de00ae7f66caf09b67de67719faae0c40af",
       "examples": [
         {
           "expectedCount": 1,
