@@ -691,6 +691,7 @@
       "no-dangerously-allow-svg",
       "no-declaration-comment-wall",
       "no-default-before-comparison",
+      "no-default-in-sql-coalesce",
       "no-default-on-nullable-override",
       "no-default-retry-on-post-client",
       "no-delete-from-object-copy",

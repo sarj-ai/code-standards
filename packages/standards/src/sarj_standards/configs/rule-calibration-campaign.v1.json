@@ -5606,6 +5606,14 @@
       "outcome": "Introduce at WARNING with a safe autofix. There is no fix where the same function contains the same expression again or uses its owner in a way that the narrower type could turn into an error, or where TypeScript could infer a type predicate."
     },
     {
+      "task": "rule-audit/typescript/no-default-in-sql-coalesce",
+      "family": "typescript",
+      "ruleId": "no-default-in-sql-coalesce",
+      "state": "pending",
+      "evidence": "45 findings across 16 files (6+ independent origins) in 20,400 TypeScript files of demo applications, and 0 findings across 5,704 TypeScript files in three product repositories. All 45 findings were read alongside their table schemas and every one binds a provably non-null default into a keep-existing COALESCE, defeating the keep branch. First-write-wins COALESCE(col, ?), NULLIF, CASE sentinel guards, PostgreSQL casts with trailing operators, and nullable bindings stay silent.",
+      "outcome": "Introduce at WARNING without an autofix, because only the author knows whether to bind null and default at read time, guard a sentinel with CASE/NULLIF, or remove COALESCE."
+    },
+    {
       "task": "rule-audit/typescript/no-default-on-nullable-override",
       "family": "typescript",
       "ruleId": "no-default-on-nullable-override",

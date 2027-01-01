@@ -85,6 +85,9 @@
     "@sarj/no-truncated-json": {
       "level": "warn"
     },
+    "@sarj/no-default-in-sql-coalesce": {
+      "level": "warn"
+    },
     "@sarj/no-json-throw-before-safe-parse": {
       "level": "warn"
     },
