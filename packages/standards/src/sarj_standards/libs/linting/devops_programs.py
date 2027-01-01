@@ -12,7 +12,12 @@ import sys
 from typing import TYPE_CHECKING, assert_never, override
 
 from pydantic import JsonValue
-from sarj_python_lint.interpreter_argv import UnprovableCommandError, classify_interpreter, unwrap_command
+from sarj_python_lint.interpreter_argv import (
+    UnprovableCommandError,
+    classify_interpreter,
+    is_python_executable,
+    unwrap_command,
+)
 import yaml
 from yaml.events import AliasEvent, MappingStartEvent, ScalarEvent, SequenceStartEvent
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
@@ -20,6 +25,7 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from sarj_standards.libs.diagnostics import SourceDocument
 from sarj_standards.libs.json_boundary import parse_json_result, parse_unique_json
 from sarj_standards.libs.linting.kubernetes_context import CONTAINER_KINDS, POD_SPEC_PATHS
+from sarj_standards.libs.linting.text_paths import is_dockerfile_name
 from sarj_standards.libs.linting.toml_literals import parse_toml_string_lines
 from sarj_standards.libs.result import Failure, Result, Success
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
@@ -39,6 +45,63 @@ type ShellParser = Callable[[str], Mapping[str, JsonValue]]
 _MAX_DEPTH = 32
 _MAX_NODES = 100_000
 _WORKFLOW_PATH_COMPONENTS = 3
+_UV_RUN_LENGTH = 2
+_UV_RUN_VALUE_OPTIONS = frozenset(
+    {
+        "-p",
+        "--python",
+        "-w",
+        "--with",
+        "--with-editable",
+        "--with-requirements",
+        "--extra",
+        "--no-extra",
+        "--group",
+        "--no-group",
+        "--only-group",
+        "--package",
+        "--project",
+        "--directory",
+        "--env-file",
+        "--index",
+        "--default-index",
+        "--python-platform",
+        "--cache-dir",
+        "--config-file",
+        "-i",
+        "--index-url",
+        "--extra-index-url",
+        "-f",
+        "--find-links",
+        "--index-strategy",
+        "--keyring-provider",
+        "-P",
+        "--upgrade-package",
+        "--upgrade-group",
+        "--resolution",
+        "--prerelease",
+        "--prerelease-package",
+        "--fork-strategy",
+        "--exclude-newer",
+        "--exclude-newer-package",
+        "--no-editable-package",
+        "--no-sources-package",
+        "--reinstall-package",
+        "--refresh-package",
+        "--link-mode",
+        "-C",
+        "--config-setting",
+        "--config-settings",
+        "--config-settings-package",
+        "--no-build-isolation-package",
+        "--no-build-package",
+        "--no-binary-package",
+        "--color",
+        "--tls-ca-store",
+        "--allow-insecure-host",
+        "--trusted-host",
+    }
+)
 _JSON_CONSUMER_KEYS = frozenset({"runs", "steps", "apiVersion", "services", "kind", "<<"})
 _MAKE_UNKNOWN = "\0make_unknown\0"
 _MAKE_EMPTY = "\0make_empty\0"
@@ -510,9 +573,7 @@ def _make_expansion_end(source: str, index: int) -> int:
 class _MakeRecipes:
     oneshell: bool
     variables: Mapping[str, str]
-    contexts: Mapping[int, tuple[Mapping[str, str], ...]] = field(
-        default_factory=dict[int, tuple[Mapping[str, str], ...]]
-    )
+    contexts: Mapping[int, tuple[Mapping[str, str], ...]]
     prefix: str = "\t"
     shell_parser: ShellParser = field(default_factory=make_shell_parser)
     pending: list[str] = field(default_factory=list)
@@ -615,7 +676,14 @@ class _DockerInstruction:
     command: str
     start: int
     end: SourceEnd
-    deferred: bool = False
+    deferred: bool
+    source_line: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class _DockerSource:
+    command: str
+    line: int | None = None
 
 
 @dataclass(slots=True)
@@ -633,16 +701,17 @@ class _DockerCursor:
         if match is None:
             return None
         command = re.sub(r"^(?:--[a-z-]+=\S+\s+)+", "", match[3])
-        if match[2].casefold() != "from" and not command.startswith("["):
-            command = self.read_heredoc(command)
-        if match[2].casefold() == "copy":
+        name = match[2].casefold()
+        source = _DockerSource(command) if name == "from" else self.read_heredoc(command)
+        if name == "copy":
             return None
         return _DockerInstruction(
-            match[2].casefold(),
-            command,
+            name,
+            source.command,
             start,
             SourceEnd(self.index, len(self.lines[self.index - 1]) + 1),
             bool(match[1]),
+            source.line,
         )
 
     def read_line(self) -> str:
@@ -650,23 +719,30 @@ class _DockerCursor:
         self.index += 1
         if line.lstrip().startswith("#"):
             return line
-        while line.endswith(self.escape) and self.index < len(self.lines):
+        continuation = re.compile(rf"(?<!{re.escape(self.escape)}){re.escape(self.escape)}[ \t]*$")
+        pieces = [continuation.sub("", line)]
+        continued = pieces[0] != line
+        while continued and self.index < len(self.lines):
             following = self.lines[self.index].lstrip()
             self.index += 1
-            if not following.startswith("#"):
-                line = line[:-1] + " " + following
-        return line
+            if following and not following.startswith("#"):
+                pieces.append(continuation.sub("", following))
+                continued = pieces[-1] != following
+        return " ".join(pieces)
 
-    def read_heredoc(self, command: str) -> str:
+    def read_heredoc(self, command: str) -> _DockerSource:
         heredoc = _docker_heredoc(command)
         if heredoc is None:
-            return command
+            return _DockerSource(command)
+        header_end = self.index
         body: list[str] = []
         while self.index < len(self.lines):
             body.append(self.lines[self.index])
             self.index += 1
             if (body[-1].lstrip("\t") if heredoc[1] else body[-1]) == heredoc[3]:
-                return "\n".join(body[:-1]) if command.startswith("<<") else command + "\n" + "\n".join(body)
+                if command.strip() == heredoc[0]:
+                    return _DockerSource("\n".join(body[:-1]), header_end + 1)
+                return _DockerSource(command + "\n" + "\n".join(body), header_end if command.startswith("<<") else None)
         msg = "unterminated Docker heredoc"
         raise ProgramProjectionError(msg)
 
@@ -720,9 +796,7 @@ def execution_blocks(relative: str, source: str, *, platform: str | None = None)
     name = relative.rsplit("/", 1)[-1].casefold()
     if name in {"makefile", "gnumakefile"}:
         return _make_blocks(relative, source)
-    if not name.endswith(".dockerignore") and (
-        name == "dockerfile" or name.startswith("dockerfile.") or name.endswith(".dockerfile")
-    ):
+    if is_dockerfile_name(relative.rsplit("/", 1)[-1]):
         return _docker_blocks(relative, source)
     if (
         name in {"mise.toml", ".mise.toml"}
@@ -974,7 +1048,11 @@ def _docker_execution(instruction: _DockerInstruction, shell_argv: tuple[str, ..
             end_column=instruction.end.column,
         )
     return ExecutionBlock(
-        instruction.start, instruction.command, end_line=instruction.end.line, end_column=instruction.end.column
+        instruction.start,
+        instruction.command,
+        end_line=instruction.end.line,
+        end_column=instruction.end.column,
+        source_line=instruction.source_line,
     )
 
 
@@ -986,9 +1064,9 @@ def _docker_json_argv(command: str) -> tuple[str, ...] | None:
             return tuple(argument for argument in argv if isinstance(argument, str))
         case Success():
             msg = "Docker execution JSON must contain string argv"
+            raise ProgramProjectionError(msg)
         case Failure():
-            msg = "invalid Docker execution JSON"
-    raise ProgramProjectionError(msg)
+            return None
 
 
 def _make_blocks(relative: str, source: str) -> list[ExecutionBlock]:
@@ -1030,6 +1108,12 @@ def _physical_block_locations(relative: str, source: str, blocks: list[Execution
                 line=region.start.line + 1,
                 end_line=region.end.line + 1 if block.end_line is not None else None,
                 end_column=end_column,
+                source_line=None
+                if block.source_line is None
+                else document.region(
+                    start_byte=offsets[block.source_line - 1], end_byte=offsets[block.source_line - 1]
+                ).start.line
+                + 1,
             )
         )
     return result
@@ -1696,7 +1780,22 @@ def _argv_embeds_program(
             forwarded=invocation.forwarded,
             input_sources=dict(input_sources or {}),
         )
+    if invocation.kind == "other" and (command := _uv_run_python(argv)):
+        return _argv_embeds_program(command, parse_shell, depth + 1, input_sources=input_sources)
     return False
+
+
+def _uv_run_python(argv: Sequence[str]) -> tuple[str, ...]:
+    selected = unwrap_command(argv)
+    if len(selected) <= _UV_RUN_LENGTH or Path(selected[0]).name != "uv" or selected[1] != "run":
+        return ()
+    index = _UV_RUN_LENGTH
+    while index < len(selected) and selected[index].startswith("-"):
+        index += 2 if selected[index] in _UV_RUN_VALUE_OPTIONS else 1
+    command = selected[index:]
+    if not command or not is_python_executable(command[0]) or classify_interpreter(command).kind == "unknown":
+        return ()
+    return command
 
 
 def _shell_embeds_program(
@@ -1735,18 +1834,37 @@ def _shell_statement_embeds_program(
 ) -> bool:
     if any(statement.get(key) for key in ("Negated", "Background", "Coprocess", "Disown")):
         return True
+    if "Cmd" not in statement and _nodes(statement.get("Redirs")):
+        return _contains_execution(statement)
     command = _mapping(statement.get("Cmd"))
-    if command.get("Type") == "BinaryCmd" and command.get("Op") in {"&&", "||", "|"}:
-        piped = {**input_sources, "0": True} if command.get("Op") == "|" else input_sources
+    if command.get("Type") == "BinaryCmd" and command.get("Op") in {"&&", "||", "|", "|&"}:
+        piped = {**input_sources, "0": True} if command.get("Op") in {"|", "|&"} else input_sources
         return _shell_statement_embeds_program(
             _mapping(command.get("X")), parse_shell, depth, forwarded, input_sources
         ) or _shell_statement_embeds_program(_mapping(command.get("Y")), parse_shell, depth, forwarded, piped)
-    if command.get("Type") == "Block" and not statement.get("Redirs"):
-        return any(
-            _shell_statement_embeds_program(item, parse_shell, depth, forwarded, input_sources)
-            for item in _nodes(command.get("Stmts"))
-        )
+    if command.get("Type") == "Block":
+        return _shell_group_embeds_program(statement, parse_shell, depth, forwarded, input_sources)
     return _shell_call_embeds_program(statement, parse_shell, depth, forwarded, input_sources)
+
+
+def _shell_group_embeds_program(
+    statement: Mapping[str, object],
+    parse_shell: ShellParser,
+    depth: int,
+    forwarded: tuple[str, ...] | None,
+    input_sources: dict[str, bool],
+) -> bool:
+    redirections = _nodes(statement.get("Redirs"))
+    if _contains_execution(redirections):
+        return True
+    redirected: set[str] = set()
+    sources = _shell_input_sources(redirections, input_sources, redirected=redirected)
+    results = [
+        _shell_statement_embeds_program(item, parse_shell, depth, forwarded, sources)
+        for item in _nodes(_mapping(statement.get("Cmd")).get("Stmts"))
+    ]
+    input_sources.update({descriptor: source for descriptor, source in sources.items() if descriptor not in redirected})
+    return any(results)
 
 
 def _shell_call_embeds_program(
@@ -1848,13 +1966,30 @@ def _shell_eval_embeds_program(
     return _shell_embeds_program(" ".join(words), parse_shell, depth + 1, input_sources=input_sources)
 
 
+def stdin_reads_source(
+    redirections: Sequence[Mapping[str, object]],
+    *,
+    heredoc: Mapping[str, object] | None = None,
+) -> bool:
+    sources = _shell_input_sources(
+        redirections,
+        {"0": heredoc is None},
+        redirected=set(),
+        is_source=lambda redirection: redirection is heredoc,
+    )
+    return sources.get("0", False)
+
+
+def _has_inline_input(redirection: Mapping[str, object]) -> bool:
+    return redirection.get("Hdoc") is not None or redirection.get("Op") == "<<<"
+
+
 def _shell_input_sources(
-    redirections: Sequence[  # sarj-noqa: SARJ528 -- Validate raw shfmt redirection records field by field.
-        Mapping[str, object]
-    ],
+    redirections: Sequence[Mapping[str, object]],
     inherited: Mapping[str, bool] | None,
     *,
     redirected: set[str],
+    is_source: Callable[[Mapping[str, object]], bool] = _has_inline_input,
 ) -> dict[str, bool]:
     descriptors = dict(inherited or {})
     for redirection in redirections:
@@ -1872,7 +2007,7 @@ def _shell_input_sources(
                 descriptors[copied[:-1]] = False
                 redirected.add(copied[:-1])
         else:
-            descriptors[descriptor] = redirection.get("Hdoc") is not None or operation == "<<<"
+            descriptors[descriptor] = is_source(redirection)
     return descriptors
 
 

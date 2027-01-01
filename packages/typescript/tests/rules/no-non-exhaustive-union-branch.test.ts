@@ -256,6 +256,34 @@ TESTER.run("no-non-exhaustive-union-branch", rule, typed({
       code: "type State = 'a' | 'b' | 'c'; export const pick = (x: State, y: State) => x === 'a' ? 1 : y === 'b' ? 2 : 3;",
     },
     {
+      name: "exempts a chain whose later mixed test names the subject again",
+      code: "type State = 'a' | 'b' | 'c'; export const pick = (x: State, on: boolean) => x === 'a' ? 1 : x === 'b' ? 2 : on && x === 'c' ? 3 : 4;",
+    },
+    {
+      name: "exempts a chain that then tests another field of the same object",
+      code: "type Run = { state: 'a' | 'b' | 'c'; error: string }; export const pick = (run: Run) => run.state === 'a' ? 1 : run.state === 'b' ? 2 : run.error ? 3 : 4;",
+    },
+    {
+      name: "exempts a chain whose second later test names the subject",
+      code: "type State = 'a' | 'b' | 'c'; export const pick = (x: State, on: boolean) => x === 'a' ? 1 : x === 'b' ? 2 : on ? 3 : x !== 'c' ? 4 : 5;",
+    },
+    {
+      name: "exempts a chain whose later test reads the subject through a constant",
+      code: "type State = 'a' | 'b' | 'c'; export function pick(x: State, on: boolean) { const last = x === 'c'; return x === 'a' ? 1 : x === 'b' ? 2 : on && last ? 3 : 4; }",
+    },
+    ...["const state = run.state;", "const { state } = run;"].map((alias) => ({
+      name: `exempts a later test on the object behind ${alias}`,
+      code: `type Run = { state: 'a' | 'b' | 'c'; error: string }; export function pick(run: Run) { ${alias} const broken = run.error !== ''; return state === 'a' ? 1 : state === 'b' ? 2 : broken ? 3 : 4; }`,
+    })),
+    {
+      name: "exempts a sparse fallback behind a test on another subject",
+      code: "type State = 'a' | 'b' | 'c' | 'd'; export const pick = (x: State, on: boolean) => x === 'a' ? 1 : x === 'b' ? 2 : on ? 3 : null;",
+    },
+    {
+      name: "exempts a full chain that then tests another subject",
+      code: "type State = 'a' | 'b' | 'c'; export const pick = (x: State, on: boolean) => x === 'a' ? 1 : x === 'b' ? 2 : x === 'c' ? 3 : on ? 4 : 5;",
+    },
+    {
       name: "exempts sparse nullish-fallback projections leaving two or more variants unhandled",
       code: "type Mode = 'none' | 'preserve' | 'classic' | 'automatic' | 'automatic-dev'; export const runtime = (m: Mode) => m === 'automatic' ? 'jsx-runtime' : m === 'automatic-dev' ? 'jsx-dev-runtime' : undefined;",
     },
@@ -270,6 +298,16 @@ TESTER.run("no-non-exhaustive-union-branch", rule, typed({
     },
   ],
   invalid: [
+    {
+      name: "flags a chain whose fallback goes on with another subject",
+      code: "type State = 'ended' | 'connecting' | 'connected' | 'error'; export const label = (state: State, mode: string) => state === 'ended' ? 'Ended' : state === 'connecting' ? 'Connecting' : mode === 'phone' ? 'On a call' : 'Connected';",
+      errors: [{ messageId: "nonExhaustiveBranch", data: { kind: "ternary chain", subject: "state", missing: '"connected", "error"' } }],
+    },
+    {
+      name: "flags a chain that goes on with a constant of another object",
+      code: "type Run = { state: 'a' | 'b' | 'c' }; export function pick(run: Run, user: { on: boolean }) { const { state } = run; const on = user.on; return state === 'a' ? 1 : state === 'b' ? 2 : on ? 3 : 4; }",
+      errors: [{ messageId: "nonExhaustiveBranch" }],
+    },
     {
       name: "flags chained ternary absorbing an unnamed union variant",
       code: "type Locale = 'ar' | 'en' | 'ur'; export const name = (locale: Locale) => locale === 'ar' ? 'Arabic' : locale === 'ur' ? 'Urdu' : 'English';",

@@ -1,13 +1,15 @@
 from dataclasses import replace
 from pathlib import Path
+import subprocess
 
 import pytest
-from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
+from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleId
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
+from sarj_python_lint.rules._rule_prefilter import filter_applicable_rule_ids
 from sarj_python_lint.rules.no_unused_private_default import NoUnusedPrivateDefault
 
 
@@ -447,3 +449,296 @@ def test_skips_conftest_options(tmp_path: Path) -> None:
     path = tmp_path / "conftest.py"
     path.write_text(_FORWARDED, encoding="utf-8")
     assert analyze([_RULE], [path]) == []
+
+
+_IMPORTS = "import asyncio\nimport functools\nfrom asyncio import to_thread\nfrom functools import partial\n\n\n"
+_THREAD_METHOD = _METHOD.replace("def run", "async def run").replace(
+    "self._greet(", "await asyncio.to_thread(self._greet, "
+)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_DEFINITION + "asyncio.to_thread(_greet, 'Sara', 'dry')\n", id="thread"),
+        pytest.param(_DEFINITION + "to_thread(_greet, 'Sara', tone='dry')\n", id="imported-thread"),
+        pytest.param(_DEFINITION + "functools.partial(_greet, 'Sara', 'dry')\n", id="partial"),
+        pytest.param(_DEFINITION + "partial(_greet, tone='dry')\n", id="partial-that-leaves-out-the-name"),
+        pytest.param(_REPORTED + "partial(_greet, tone='dry')\n", id="direct-and-partial"),
+        pytest.param(_THREAD_METHOD, id="method-in-a-thread"),
+        pytest.param(
+            _METHOD.replace("self._greet('Sara', 'dry')", "partial(self._greet, tone='dry')"), id="method-partial"
+        ),
+    ],
+)
+def test_reads_the_arguments_a_forwarder_passes_on(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "greeting.py"
+    path.write_text(_IMPORTS + source, encoding="utf-8")
+    [finding] = analyze([_RULE], [path])
+    assert finding.message == (
+        "Every call of `_greet` passes `tone`; delete the default, so that the type checker reports a call that forgets it"
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_REPORTED + "to_thread(_greet, 'Omar')\n", id="thread-omits-it"),
+        pytest.param(_REPORTED + "partial(_greet, 'Omar')\n", id="partial-omits-it"),
+        pytest.param(_DEFINITION + "to_thread(_greet, 'Omar', *rest)\n", id="unpacked-arguments"),
+        pytest.param(
+            _DEFINITION + "functools.partial = register\nfunctools.partial(_greet, 'Omar', 'dry')\n",
+            id="replaced-forwarder",
+        ),
+        pytest.param(_REPORTED + "to_thread(_greet, 'Omar', **options)\n", id="unpacked-keywords"),
+        pytest.param(_DEFINITION + "to_thread(_greet, tone='dry')\n", id="thread-without-a-required-argument"),
+        pytest.param(_REPORTED + "partial(_greet, 'Omar', 'dry', 1)\n", id="too-many-arguments"),
+        pytest.param(_REPORTED + "partial(_greet, 'Omar', name='Sara', tone='dry')\n", id="argument-twice"),
+        pytest.param(_REPORTED + "partial(_greet, tone='dry', mood='calm')\n", id="unknown-keyword"),
+        pytest.param(_REPORTED + "partial(register, _greet, tone='dry')\n", id="argument-of-another-function"),
+        pytest.param(_REPORTED + "submit(_greet, 'Omar', 'dry')\n", id="unknown-forwarder"),
+        pytest.param(
+            _REPORTED + "def run(partial):\n    partial(_greet, 'Omar', 'dry')\n",
+            id="parameter-named-like-the-forwarder",
+        ),
+        pytest.param(_DEFINITION + "partial(_greet, 'Sara')\n", id="partial-may-get-the-option-later"),
+        pytest.param(_UNSET + "partial(_greet, 'Sara')\n", id="call-and-partial-without-the-option"),
+    ],
+)
+def test_keeps_a_default_that_a_forwarded_call_may_use(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "greeting.py"
+    path.write_text(_IMPORTS + source, encoding="utf-8")
+    assert analyze([_RULE], [path]) == []
+
+
+def test_a_thread_that_leaves_the_option_out_is_a_call_without_it(tmp_path: Path) -> None:
+    path = tmp_path / "greeting.py"
+    path.write_text(_IMPORTS + _DEFINITION + "to_thread(_greet, 'Sara')\n", encoding="utf-8")
+    [finding] = analyze([_RULE], [path])
+    assert "No call of `_greet` passes `tone`" in finding.message
+    assert finding.fixes == ()
+
+
+@pytest.mark.parametrize(
+    ("call", "is_edited"),
+    [
+        ("_greet('Sara', 'dry')", True),
+        ("partial(_greet, 'Sara', 'dry')", False),
+        ("_greet('Sara', 'dry')\npartial(_greet, 'Omar', 'dry')", False),
+    ],
+)
+def test_file_fixer_edits_only_helpers_called_directly(tmp_path: Path, call: str, *, is_edited: bool) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    path = tmp_path / "greeting.py"
+    source = f"{_IMPORTS}def _greet(name: str, tone: str = 'kind') -> str:\n    return name + tone\n\n\n{call}\n"
+    path.write_text(source, encoding="utf-8")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    fixed = source.replace(" = 'kind'", "") if is_edited else source
+    assert fix_source(path, source, rule_ids=[_RULE]) == fixed
+
+
+_RECORD_IMPORTS = (
+    "import dataclasses\nfrom dataclasses import KW_ONLY, InitVar, dataclass, field, replace\n"
+    "from typing import ClassVar, NamedTuple, cast, final\n\nfrom pydantic import BaseModel\n\n\n"
+)
+_RECORD = "@dataclass(frozen=True)\nclass _Turn:\n    speaker: str\n    tone: str | None = None\n\n\n"
+_BUILT = _RECORD + "_Turn('Sara', 'dry')\n"
+_PACED = _BUILT.replace("    tone", "    pace: int = 1\n    tone").replace("'dry'", "tone='dry'")
+_TUPLE = _BUILT.replace("@dataclass(frozen=True)\n", "").replace("_Turn:", "_Turn(NamedTuple):")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_BUILT, id="positional"),
+        pytest.param(_RECORD + "_Turn(speaker='Sara', tone='dry')\n", id="keyword"),
+        pytest.param(_BUILT.replace("(frozen=True)", ""), id="bare-decorator"),
+        pytest.param(_BUILT.replace("@dataclass", "@final\n@dataclasses.dataclass"), id="final"),
+        pytest.param(
+            _PACED.replace("frozen=True", "kw_only=True").replace("'Sara'", "speaker='Sara'"),
+            id="keyword-only-class",
+        ),
+        pytest.param(_TUPLE, id="named-tuple"),
+        pytest.param(_BUILT.replace("= None", "= field(default=None, repr=False)"), id="field-default"),
+        pytest.param(_BUILT.replace("= None", "= field(default_factory=str)"), id="field-factory"),
+        pytest.param(_BUILT.replace("    tone", "    limit: ClassVar[int] = 3\n    tone"), id="class-variable"),
+        pytest.param(
+            _BUILT.replace("    tone", "    length: int = field(init=False, default=0)\n    tone"),
+            id="field-outside-init",
+        ),
+        pytest.param(_PACED.replace("    pace", "    _: KW_ONLY\n    pace"), id="keyword-only-marker"),
+        pytest.param(
+            _PACED.replace("= None", "= field(default=None, kw_only=True)"),
+            id="keyword-only-field",
+        ),
+        pytest.param(_BUILT + "replace(turn, speaker='Omar')\n", id="copied"),
+        pytest.param(
+            _BUILT + "isinstance(turn, (_Turn, str))\ncast(_Turn, turn)\ntype(turn) is _Turn\n", id="class-checks"
+        ),
+        pytest.param(_BUILT + "match turn:\n    case _Turn(tone=None):\n        pass\n", id="pattern"),
+        pytest.param(
+            _BUILT + "def last(turns: list[_Turn]) -> _Turn | None:\n    kept: _Turn = turns[0]\n    return kept\n",
+            id="annotations",
+        ),
+        pytest.param(_BUILT + "turns = list[_Turn]()\n", id="type-argument"),
+        pytest.param(_BUILT + "import asyncio\nturns = asyncio.Queue[_Turn]()\n", id="type-argument-of-a-queue"),
+        pytest.param(
+            _BUILT + "@dataclass\nclass Call:\n    turns: list[_Turn] = field(default_factory=list[_Turn])\n",
+            id="field-of-another-record",
+        ),
+        pytest.param(_BUILT + "type _Step = _Turn | int\n\n\ndef take(step: _Step): ...\n", id="type-alias"),
+        pytest.param(_BUILT + "_Step = _Turn | int\n\n\ndef take(step: _Step): ...\n", id="assigned-alias"),
+        pytest.param(_BUILT + "type _Step = _Turn | list[_Step]\n", id="recursive-alias"),
+        pytest.param(_BUILT + "print(type(turn).__name__)\n", id="class-name"),
+        pytest.param(
+            _BUILT + "@app.post('/')\ndef post():\n    turn: _Turn = last()\n", id="annotation-inside-a-route"
+        ),
+        pytest.param(
+            _BUILT.replace("\n\n\n_Turn(", "\n\n    def sounds(self, tone):\n        return tone\n\n\n_Turn("),
+            id="method-with-the-same-name",
+        ),
+    ],
+)
+def test_reports_a_record_field_that_every_construction_passes(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "talk.py"
+    path.write_text(_RECORD_IMPORTS + source, encoding="utf-8")
+    [finding] = analyze([_RULE], [path])
+    assert finding.message == (
+        "Every call of `_Turn` passes `tone`; delete the default, so that the type checker reports a call that forgets it"
+    )
+    assert "tone" in path.read_text(encoding="utf-8").splitlines()[finding.line - 1]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_BUILT + "_Turn('Omar')\n", id="one-construction-omits-it"),
+        pytest.param(_RECORD, id="never-built"),
+        pytest.param(_BUILT.replace(" = None", ""), id="no-default"),
+        pytest.param(_BUILT.replace("_Turn", "Turn"), id="public"),
+        pytest.param(_BUILT.replace("_Turn", "__Turn"), id="dunder"),
+        pytest.param(_BUILT.replace("frozen=True", "init=False"), id="no-generated-constructor"),
+        pytest.param(_BUILT.replace("frozen=True", "**options"), id="unknown-settings"),
+        pytest.param(_BUILT.replace("@dataclass(frozen=True)", "@register"), id="another-bare-decorator"),
+        pytest.param(_BUILT.replace("@dataclass", "@register\n@dataclass"), id="second-decorator"),
+        pytest.param(_BUILT.replace("_Turn:", "_Turn(Base):"), id="base-class"),
+        pytest.param(_TUPLE.replace("NamedTuple)", "BaseModel)"), id="model"),
+        pytest.param(_BUILT.replace("_Turn:", "_Turn(metaclass=Meta):"), id="metaclass"),
+        pytest.param(
+            _BUILT.replace("\n\n\n_Turn(", "\n\n    def __init__(self, speaker, tone): ...\n\n\n_Turn("),
+            id="own-constructor",
+        ),
+        pytest.param(
+            _BUILT.replace(
+                "\n\n\n_Turn(", "\n\n    @classmethod\n    def quiet(cls):\n        return cls('')\n\n\n_Turn("
+            ),
+            id="built-through-cls",
+        ),
+        pytest.param(_BUILT + "type(turn)('Omar')\n", id="built-through-type"),
+        pytest.param(_BUILT + "turn.__class__('Omar')\n", id="built-through-class-attribute"),
+        pytest.param(
+            _BUILT.replace("    tone: str | None = None", "    tone: str | None = None\n    loud: bool = tone is None"),
+            id="default-read-by-a-field",
+        ),
+        pytest.param(_BUILT + "print(_Turn.tone)\n", id="default-read-from-the-class"),
+        pytest.param(_BUILT + "class _Reply(_Turn): ...\n", id="subclass"),
+        pytest.param(_BUILT + "_Turn(*parts)\n", id="unpacked-arguments"),
+        pytest.param(_BUILT + "_Turn(**parts)\n", id="unpacked-keywords"),
+        pytest.param(_BUILT + "map(_Turn, names)\n", id="passed-as-a-value"),
+        pytest.param(_BUILT + "_Reply = _Turn\n", id="second-name"),
+        pytest.param(_BUILT + "_KINDS = [_Turn, int]\n", id="listed"),
+        pytest.param(_BUILT + "make = field(default_factory=_Turn)\n", id="factory"),
+        pytest.param(_BUILT + "import pydantic\npydantic.TypeAdapter(list[_Turn])\n", id="validated-from-data"),
+        pytest.param(_BUILT + "class Call(BaseModel):\n    turn: _Turn\n", id="field-of-a-model"),
+        pytest.param(_BUILT + "@register\nclass Call:\n    turn: _Turn\n", id="field-of-a-decorated-class"),
+        pytest.param(_BUILT + "@app.post('/')\ndef post(turn: _Turn): ...\n", id="parameter-of-a-route"),
+        pytest.param(_BUILT + "@app.post('/')\ndef post() -> _Turn: ...\n", id="result-of-a-route"),
+        pytest.param(_BUILT + "type Step = _Turn | int\n", id="public-alias"),
+        pytest.param(_BUILT + "type _Step = _Turn | int\nlist(map(_Step, names))\n", id="alias-passed-as-a-value"),
+        pytest.param(_BUILT + "patch('app.talk._Turn')\n", id="patched-by-name"),
+        pytest.param(_BUILT + "@dataclass\nclass _Turn: ...\n", id="defined-twice"),
+        pytest.param(_BUILT + "_Turn('Omar', 'dry', 1)\n", id="too-many-arguments"),
+        pytest.param(_PACED, id="after-a-default-in-use"),
+        pytest.param(_BUILT.replace("= None", "= field(repr=False)"), id="field-without-a-default"),
+        pytest.param(
+            _PACED.replace("= 1", "= field(**options)").replace("tone='dry'", "pace=2, tone='dry'"),
+            id="unknown-field-settings",
+        ),
+        pytest.param(_BUILT.replace("= None", "= field(default=None, init=flag)"), id="unknown-field-init"),
+        pytest.param(_BUILT.replace("@dataclass", "@register"), id="another-decorator-with-settings"),
+        pytest.param(_BUILT + "getattr(talk, name)('Omar')\n", id="found-by-name"),
+        pytest.param(_BUILT + "print(type(turn).tone)\n", id="default-read-from-the-type"),
+        pytest.param(_BUILT + "_Turn[int]('Omar')\n", id="subscripted"),
+        pytest.param(
+            _BUILT + "from pydantic import RootModel\nRootModel[_Turn]({'speaker': 'Omar'})\n", id="root-model"
+        ),
+        pytest.param(
+            _BUILT + "from pydantic import validate_call\n\n\ndef take(turn: _Turn): ...\n\n\nvalidate_call(take)\n",
+            id="validated-call",
+        ),
+        pytest.param(
+            _BUILT + "[item.default for item in dataclasses.fields(turn)]\n", id="default-read-from-the-fields"
+        ),
+        pytest.param(_BUILT.replace("str | None =", "InitVar[str | None] ="), id="init-variable"),
+        pytest.param(_BUILT + "Page[_Turn](item={'speaker': 'Omar'})\n", id="generic-model"),
+        pytest.param(_BUILT.replace("str | None =", "'InitVar[str | None]' ="), id="quoted-annotation"),
+        pytest.param(_BUILT + "talk._Turn('Omar')\n", id="attribute-of-its-own-module"),
+        *(
+            pytest.param(
+                _BUILT.replace(
+                    "\n\n\n_Turn(", f"\n\n    @classmethod\n    {method}:\n        return klass('')\n\n\n_Turn("
+                ),
+                id=name,
+            )
+            for name, method in (
+                ("built-in-a-coroutine", "async def quiet(klass)"),
+                ("positional-only-receiver", "def quiet(klass, /)"),
+            )
+        ),
+        pytest.param(
+            _BUILT.replace("\n\n\n_Turn(", "\n\n    def say(self, tone=tone): ...\n\n\n_Turn("),
+            id="default-of-a-method",
+        ),
+        pytest.param(
+            _BUILT.replace(
+                "\n\n\n_Turn(", "\n\n    @classmethod\n    def quiet(klass):\n        return klass('')\n\n\n_Turn("
+            ),
+            id="built-through-another-receiver",
+        ),
+        pytest.param(
+            _BUILT.replace("\n\n\n_Turn(", "\n\n    def quiet(self):\n        return __class__('')\n\n\n_Turn("),
+            id="built-through-class-cell",
+        ),
+        pytest.param(
+            _BUILT.replace("    tone", "    if True:\n        pace: int = 1\n    tone"), id="field-in-a-branch"
+        ),
+    ],
+)
+def test_keeps_a_record_default_that_may_be_used(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "talk.py"
+    path.write_text(_RECORD_IMPORTS + source, encoding="utf-8")
+    assert analyze([_RULE], [path]) == []
+
+
+def test_suggests_the_edit_for_a_record(tmp_path: Path) -> None:
+    path = tmp_path / "talk.py"
+    source = _RECORD_IMPORTS + _BUILT
+    path.write_text(source, encoding="utf-8")
+    [finding] = analyze([_RULE], [path])
+    [fix] = finding.fixes
+    assert fix.safety is AutofixPolicy.SUGGESTION
+    fixed = apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE)])
+    assert fixed == source.replace("tone: str | None = None", "tone: str | None")
+
+
+def test_keeps_a_record_default_when_another_file_imports_it(tmp_path: Path) -> None:
+    path, other = tmp_path / "talk.py", tmp_path / "calls.py"
+    path.write_text(_RECORD_IMPORTS + _BUILT, encoding="utf-8")
+    other.write_text("from talk import _Turn\n\n_Turn('Omar')\n", encoding="utf-8")
+    assert analyze([_RULE], [path, other]) == []
+
+
+def test_reads_a_file_that_has_records_but_no_private_function() -> None:
+    assert "def _" not in _BUILT
+    rule = RuleId(_RULE)
+    assert filter_applicable_rule_ids([rule], {Path("talk.py"): _BUILT}) == [rule]

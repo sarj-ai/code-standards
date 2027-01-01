@@ -137,6 +137,11 @@ class NoCopiedGuardedTry(ProjectRule):
                 "same check is reported. Without such a function, all are reported once there are three."
             ),
             (
+                "Running the work means that calling the given function, directly or in `wait_for`, is a statement of its "
+                "own or gives the returned value. A function that only reads a value from one, such as an injected clock, "
+                "is a copy."
+            ),
+            (
                 "The `except` blocks are not compared, so copies that log different text, or return different values, "
                 "are reported too. Check that the shared function's log and time limit suit the work."
             ),
@@ -309,8 +314,28 @@ def _check_name(check: ast.expr, local: frozenset[str], unit: SourceUnit, parame
 
 
 def _runs_a_parameter(work: Sequence[ast.stmt], parameters: Collection[str]) -> bool:
-    return any(
-        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in parameters
-        for statement in work
-        for node in walk(statement)
-    )
+    nodes = [node for statement in work for node in walk(statement)]
+    returned = {node.value.id for node in nodes if isinstance(node, ast.Return) and isinstance(node.value, ast.Name)}
+    return any(_calls_a_parameter(_step(node, returned), parameters) for node in nodes)
+
+
+def _step(node: ast.AST, returned: Collection[str]) -> ast.expr | None:
+    match node:
+        case ast.Expr(value=value) | ast.Return(value=value):
+            return value
+        case (
+            ast.Assign(targets=[ast.Name(id=name)], value=value) | ast.AnnAssign(target=ast.Name(id=name), value=value)
+        ) if name in returned:
+            return value
+        case _:
+            return None
+
+
+def _calls_a_parameter(step: ast.expr | None, parameters: Collection[str]) -> bool:
+    match step.value if isinstance(step, ast.Await) else step:
+        case ast.Call(func=ast.Name(id=name)) if name in parameters:
+            return True
+        case ast.Call(func=wrapper, args=[work, *_]) if unqualified_name(wrapper) == "wait_for":
+            return _calls_a_parameter(work, parameters)
+        case _:
+            return False

@@ -5,6 +5,7 @@
 import { defineRule, type ESTree, type Node, type ObjectPropertyNode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { lastClassNameAttribute } from "../utils/jsx-class-names.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { staticPropertyKey } from "../utils/tailwind.js";
 import {
@@ -137,20 +138,6 @@ function replace100Vh(base: string, unit: "100dvh" | "100svh"): string | null {
     return unit;
   });
   return changed ? updated : null;
-}
-
-function lastClassNameAttribute(node: ESTree.JSXOpeningElement): ESTree.JSXAttribute | null {
-  for (let index = node.attributes.length - 1; index >= 0; index -= 1) {
-    const attribute = node.attributes[index];
-    if (
-      attribute?.type === "JSXAttribute" &&
-      attribute.name.type === "JSXIdentifier" &&
-      attribute.name.name === "className"
-    ) {
-      return attribute;
-    }
-  }
-  return null;
 }
 
 function rewriteClassValue(value: string, changes: ReadonlyMap<string, string>): string {

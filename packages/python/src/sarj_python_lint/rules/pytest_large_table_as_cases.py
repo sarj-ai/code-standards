@@ -1,7 +1,7 @@
 import ast
 import builtins
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, final, override
+from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
@@ -26,7 +26,7 @@ from sarj_python_lint.rules._test_composition import call_arguments
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence, Set as AbstractSet
 
     from pydantic import NonNegativeInt
 
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 
 _MIN_ROWS = 8
-_MIN_LITERAL_ROWS = 4
+_MIN_LITERAL_OR_NAMED_ROWS = 4
 _MIN_NAMED_LITERAL_ROWS = 3
 _MAX_STATEMENTS = 3
 _PYTEST_WITH_SUBTESTS = (9, 1)
@@ -44,11 +44,27 @@ _PER_CASE_HOOKS = frozenset({"setup_function", "teardown_function", "setup_metho
 _CONFTEST_HOOKS = ("pytest_fixture_setup", "pytest_pyfunc_call", "pytest_runtest_")
 _INFERRED_TYPES = frozenset({"bool", "bytes", "float", "int", "object", "str", "tuple"})
 _INVARIANT_BUILDERS = frozenset({"dict", "frozenset", "list", "set"})
+_SCALARS: Final[Mapping[str, AbstractSet[str]]] = {
+    "bool": {"bool"},
+    "bytes": {"bytes"},
+    "float": {"bool", "float", "int"},
+    "int": {"bool", "int"},
+    "object": set(),
+    "str": {"str"},
+}
+_READ_ONLY_CONTAINERS: Final[Mapping[str, str]] = {
+    "collections.abc.Mapping": "dict",
+    "collections.abc.Sequence": "list",
+}
+_JSON_VALUE: Final = "pydantic.JsonValue"
 _CASE = "case"
+_CASES = "cases"
+_FIXTURE = "fixture"
 _SUBTESTS = "subtests"
 _ADDED_NAMES = frozenset({_CASE, _SUBTESTS})
 _SCOPE_READERS = frozenset({"locals", "vars", "dir", "eval", "exec", "f_locals"})
 _TAKEN_NAMES = frozenset({"msg", "pytest", "self"})
+_DECORATED = (ast.AsyncFunctionDef, ast.ClassDef, ast.FunctionDef)
 _NOT_STRAIGHT = (
     ast.AsyncFor,
     ast.AsyncFunctionDef,
@@ -126,7 +142,8 @@ class PytestLargeTableAsCases(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             f"Reports synchronous default-collected tests whose only decorator is one parametrize with a literal table, whose only parameters are the table's columns, and whose body is at most {_MAX_STATEMENTS} straight-line statements.",
-            f"The limit is {_MIN_LITERAL_ROWS} rows when every row contains only literal data (constants, signed numbers, and tuples, lists, sets, or dicts of literal data, including rows named with pytest.param). With distinct literal string IDs for every row, the literal-data limit is {_MIN_NAMED_LITERAL_ROWS}. Other tables use {_MIN_ROWS} rows.",
+            f"The limit is {_MIN_LITERAL_OR_NAMED_ROWS} rows for literal data or distinct literal string IDs on every row, {_MIN_NAMED_LITERAL_ROWS} when both apply, and {_MIN_ROWS} otherwise. Literal data includes constants, signed numbers and nested tuples, lists, sets or dicts of literals, including rows named with pytest.param.",
+            f"Below {_MIN_ROWS} rows, nonliteral tables are reported only when ancestor directories have no conftest or recognized INI-style config and their pytest TOML settings contain only collection options. These findings require a manual rewrite to preserve collection-time behavior.",
             "The nearest pyproject.toml must require pytest 9.1 or later. Pytest 9.0 added the subtests fixture but fails under pytest-xdist when a row value, such as an enum member, cannot be serialized.",
             "Tests with loops, branches, nested functions, attribute or item assignment, returns or awaits are not reported. Neither are decorated classes. An autouse fixture, setup or teardown function, or pytestmark exempts its whole module when declared at module level and only its own class when declared inside a class. Either way, the fix is withheld throughout the file.",
             "The fix is withheld when a conftest.py up to the pytest configuration holds an autouse fixture or a per-test hook, or when that configuration sets `usefixtures`: these would run once for the whole table. A pytest-timeout limit then covers the whole table. Autouse fixtures and hooks of plugins or imported from another module are not visible to the rule. Suppress the finding when a row needs state they reset.",
@@ -180,9 +197,7 @@ class PytestLargeTableAsCases(Rule):
             context.path, "pytest", _PYTEST_WITH_SUBTESTS
         ):
             return []
-        isolated = (
-            not prepared and _runs_each_case_alone(context) and not _shadows_subtests(tree) and not _reads_scope(tree)
-        )
+        fixes = self._table_fixes(tables, tree, context) if not prepared else {}
         return [
             Diagnostic(
                 path=context.path,
@@ -194,11 +209,24 @@ class PytestLargeTableAsCases(Rule):
                     f"`{table.test.name}` registers one test for each of its {len(table.rows)} rows; loop over the "
                     "table and check each row in `with subtests.test(...)`."
                 ),
-                fixes=_fixes(table, context) if isolated and _keeps_names_in_use(table, tables, tree) else (),
+                fixes=fixes.get(table, ()),
             )
             for table in tables
             if not context.suppressions.is_suppressed(table.test.lineno, self.code)
         ]
+
+    def _table_fixes(
+        self, tables: Sequence[_Table], tree: ast.Module, context: PythonFileContext
+    ) -> dict[_Table, tuple[Fix, ...]]:
+        candidates = [table for table in tables if len(table.rows) >= _MIN_ROWS or _literal_table(table, context)]
+        if not candidates or not _runs_each_case_alone(context) or _shadows_subtests(tree) or _reads_scope(tree):
+            return {}
+        return {
+            table: _fixes(table, context)
+            for table in candidates
+            if not context.suppressions.is_suppressed(table.test.lineno, self.code)
+            and _keeps_names_in_use(table, candidates, tree, context)
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,10 +271,30 @@ def _runs_each_case_alone(context: PythonFileContext) -> bool:
 
 
 def _shadows_subtests(tree: ast.Module) -> bool:
-    return any(
-        _bound_name(node) == _SUBTESTS or (isinstance(node, ast.keyword) and _may_name_subtests(node))
-        for node in walk_ast(tree)
+    return any(_bound_name(node) == _SUBTESTS for node in walk_ast(tree)) or any(
+        _may_name_subtests(keyword) for call in _fixture_makers(tree) for keyword in call.keywords
     )
+
+
+def _fixture_makers(tree: ast.Module) -> Sequence[ast.Call]:
+    calls = [node for node in walk_ast(tree) if isinstance(node, ast.Call)]
+    decorators = {
+        id(decorator) for node in walk_ast(tree) if isinstance(node, _DECORATED) for decorator in node.decorator_list
+    }
+    called = decorators.union(id(call.func) for call in calls)
+    if any(_names_fixture(node) and id(node) not in called for node in walk_ast(tree)):
+        return calls
+    return [call for call in calls if id(call) in decorators or _names_fixture(call.func)]
+
+
+def _names_fixture(node: ast.AST) -> bool:
+    match node:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name == _FIXTURE
+        case ast.alias(name=name, asname=asname):
+            return name == _FIXTURE and asname not in {None, _FIXTURE}
+        case _:
+            return False
 
 
 def _may_name_subtests(keyword: ast.keyword) -> bool:
@@ -307,8 +355,28 @@ def _table(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileCont
 def _large_table(table: _Table, context: PythonFileContext) -> bool:
     if len(table.rows) >= _MIN_ROWS:
         return True
-    if len(table.rows) < _MIN_LITERAL_ROWS and not _row_names(table, context):
+    enough_rows = len(table.rows) >= _MIN_LITERAL_OR_NAMED_ROWS
+    if _literal_table(table, context):
+        return enough_rows or bool(_row_names(table, context))
+    if not enough_rows or not _row_names(table, context):
         return False
+    return _can_share_short_item(context)
+
+
+def _can_share_short_item(context: PythonFileContext) -> bool:
+    tree = context.tree
+    return (
+        tree is not None
+        and not _declares_plugins(tree)
+        and context.session.pytest_config.has_collection_only_ancestry(context.path)
+    )
+
+
+def _declares_plugins(tree: ast.Module) -> bool:
+    return any(_bound_name(node) == "pytest_plugins" for node in walk_ast(tree))
+
+
+def _literal_table(table: _Table, context: PythonFileContext) -> bool:
     return all(_literal_row(row, context) for row in table.rows)
 
 
@@ -391,21 +459,14 @@ def _fixes(table: _Table, context: PythonFileContext) -> tuple[Fix, ...]:
     indent = " " * test.col_offset
     method = isinstance(context.parents.get(test), ast.ClassDef)
     returns = f" -> {_segment(test.returns, context)}" if test.returns is not None else ""
-    if named:
-        target = ", ".join((_CASE, *table.names))
-        rows = "[\n" + "".join(f"{indent}        {row},\n" for row in named) + f"{indent}    ]"
-        label = _CASE
-    else:
-        target = ", ".join(table.names) if len(table.names) > 1 or not table.unpacks else f"({''.join(table.names)},)"
-        rows = _segment(table.values, context)
-        label = ", ".join(f"{name}={name}" for name in table.names)
+    loop = _loop(table, named, f"{indent}    ", context)
     documentation = _lines(test.body[0], context) if len(without_docstring(test.body)) < len(test.body) else []
     replacement = "\n".join(
         [
             f"def {test.name}({'self, ' if method else ''}{_SUBTESTS}: pytest.Subtests){returns}:",
             *documentation,
-            f"{indent}    for {target} in {rows}:",
-            *_checked_row(test, f"{indent}        ", f"{_SUBTESTS}.test({label})", context),
+            *loop.header,
+            *_checked_row(test, f"{indent}        ", f"{_SUBTESTS}.test({loop.label})", context),
         ]
     )
     start = table.decorator
@@ -420,16 +481,47 @@ def _fixes(table: _Table, context: PythonFileContext) -> tuple[Fix, ...]:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _Loop:
+    header: tuple[str, ...]
+    label: str
+
+
+def _loop(table: _Table, named: Sequence[Sequence[str]], indent: str, context: PythonFileContext) -> _Loop:
+    column = None if _infers_columns(table, context) else _column_type(table, context)
+    if not named:
+        target = ", ".join(table.names) if len(table.names) > 1 or not table.unpacks else f"({''.join(table.names)},)"
+        rows = _segment(table.values, context)
+        label = ", ".join(f"{name}={name}" for name in table.names)
+        if column is None:
+            return _Loop((f"{indent}for {target} in {rows}:",), label)
+        return _Loop((f"{indent}{_CASES}: list[{column}] = {rows}", f"{indent}for {target} in {_CASES}:"), label)
+    target = ", ".join((_CASE, *table.names))
+    if column is None:
+        rows = "".join(f"{indent}    ({', '.join(cells)}),\n" for cells in named)
+        return _Loop((f"{indent}for {target} in [\n{rows}{indent}]:",), _CASE)
+    rows = "".join(f"{indent}    {': '.join(cells)},\n" for cells in named)
+    return _Loop(
+        (
+            f"{indent}{_CASES}: dict[str, {column}] = {{\n{rows}{indent}}}",
+            f"{indent}for {target} in {_CASES}.items():",
+        ),
+        _CASE,
+    )
+
+
 def _rewritable(table: _Table, context: PythonFileContext) -> bool:
     return _keeps_layout(table, context) and _keeps_names(table, context) and _keeps_column_types(table, context)
 
 
-def _keeps_names_in_use(table: _Table, tables: Sequence[_Table], tree: ast.Module) -> bool:
+def _keeps_names_in_use(table: _Table, tables: Sequence[_Table], tree: ast.Module, context: PythonFileContext) -> bool:
     dropped = {id(node) for other in tables for node in _annotation_names(other)}
     used = {node.id for node in walk_ast(tree) if isinstance(node, ast.Name) and id(node) not in dropped}
     return (
         table.test.name not in used
-        and all(node.id in used | _BUILTINS for node in _annotation_names(table))
+        and (
+            not _infers_columns(table, context) or all(node.id in used | _BUILTINS for node in _annotation_names(table))
+        )
         and not any(
             (isinstance(node, ast.Attribute) and node.attr == table.test.name)
             or (isinstance(node, ast.Constant) and node.value == table.test.name)
@@ -529,14 +621,118 @@ def _table_lines(table: _Table) -> range:
 
 
 def _keeps_column_types(table: _Table, context: PythonFileContext) -> bool:
-    annotations = {
-        argument.arg: argument.annotation for argument in (*table.test.args.args, *table.test.args.kwonlyargs)
+    return _infers_columns(table, context) or (
+        (bool(_row_names(table, context)) or (not table.unpacks and isinstance(table.values, ast.List)))
+        and _can_declare(table, context)
+    )
+
+
+def _can_declare(table: _Table, context: PythonFileContext) -> bool:
+    match _annotations(table):
+        case [ast.expr() as annotation]:
+            pass
+        case _:
+            return False
+    read = {node.id for node in _nodes([*table.test.body]) if isinstance(node, ast.Name)}
+    read.update(node.id for node in walk_ast(table.values) if isinstance(node, ast.Name))
+    typed = {"dict", "list", "str"}.union(node.id for node in _annotation_names(table))
+    stored = {
+        node.id for node in _nodes([*table.test.body]) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
     }
+    return (
+        _CASES not in read.union(table.names)
+        and typed.isdisjoint({_CASE, _CASES, *table.names})
+        and stored.isdisjoint(table.names)
+        and all(
+            (columns := _columns(row, table, context)) is not None
+            and len(columns) == 1
+            and _fits(columns[0], annotation, context)
+            for row in table.rows
+        )
+    )
+
+
+def _fits(value: ast.expr, annotation: ast.expr, context: PythonFileContext) -> bool:
+    match annotation:
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _fits(value, left, context) or _fits(value, right, context)
+        case ast.Constant(value=None):
+            return isinstance(value, ast.Constant) and value.value is None
+        case ast.Name(id=name) if name in _SCALARS and context.imports.builtin_is_unshadowed(name):
+            return name == "object" or _scalar(value) in _SCALARS[name]
+        case ast.Subscript(value=container, slice=member):
+            return _fits_container(value, _container(container, context), member, context)
+        case ast.Name() | ast.Attribute() if context.imports.resolved_qualified_name(annotation) == _JSON_VALUE:
+            return _is_json(value)
+        case _:
+            return False
+
+
+def _container(node: ast.expr, context: PythonFileContext) -> str | None:
+    match node:
+        case ast.Name(id="dict" | "list" as name) if context.imports.builtin_is_unshadowed(name):
+            return name
+        case _:
+            return _READ_ONLY_CONTAINERS.get(context.imports.resolved_qualified_name(node) or "")
+
+
+def _fits_container(value: ast.expr, container: str | None, member: ast.expr, context: PythonFileContext) -> bool:
+    match container, value, member:
+        case "list", ast.List(elts=elements), _:
+            return all(_fits(element, member, context) for element in elements)
+        case "dict", ast.Dict(keys=keys, values=values), ast.Tuple(elts=[key_type, value_type]):
+            return all(key is not None and _fits(key, key_type, context) for key in keys) and all(
+                _fits(item, value_type, context) for item in values
+            )
+        case _:
+            return False
+
+
+def _is_json(value: ast.expr) -> bool:
+    match value:
+        case ast.List(elts=elements):
+            return all(map(_is_json, elements))
+        case ast.Dict(keys=keys, values=values):
+            return all(key is not None and _scalar(key) == "str" for key in keys) and all(map(_is_json, values))
+        case _:
+            return _scalar(value) in {"None", "bool", "float", "int", "str"}
+
+
+def _scalar(value: ast.expr) -> str | None:
+    match value:
+        case ast.Constant(value=None):
+            return "None"
+        case ast.Constant(value=constant):
+            return type(constant).__name__
+        case ast.JoinedStr():
+            return "str"
+        case ast.UnaryOp(op=ast.USub() | ast.UAdd(), operand=ast.Constant(value=int() | float() as number)):
+            return "float" if isinstance(number, float) else "int"
+        case _:
+            return None
+
+
+def _column_type(table: _Table, context: PythonFileContext) -> str | None:
+    match _annotations(table):
+        case [ast.expr() as annotation]:
+            return _segment(annotation, context)
+        case _:
+            return None
+
+
+def _annotations(table: _Table) -> Sequence[ast.expr | None]:
+    parameters = {
+        parameter.arg: parameter.annotation for parameter in (*table.test.args.args, *table.test.args.kwonlyargs)
+    }
+    return [parameters[name] for name in table.names]
+
+
+def _infers_columns(table: _Table, context: PythonFileContext) -> bool:
+    annotations = _annotations(table)
     for row in table.rows:
         if (columns := _columns(row, table, context)) is None:
             return False
-        for name, value in zip(table.names, columns, strict=False):
-            annotation = annotations[name]
+        for annotation, value in zip(annotations, columns, strict=False):
             if annotation is not None and not _infers_annotation(value, annotation):
                 return False
     return True
@@ -581,7 +777,7 @@ def _bound_name(node: ast.AST) -> str | None:
             return None
 
 
-def _named_rows(table: _Table, context: PythonFileContext) -> list[str] | None:
+def _named_rows(table: _Table, context: PythonFileContext) -> list[Sequence[str]] | None:
     names = _row_names(table, context)
     if not names:
         return names if names is None else []
@@ -591,7 +787,7 @@ def _named_rows(table: _Table, context: PythonFileContext) -> list[str] | None:
     if any(columns is None or len(columns) != len(table.names) for columns in rows):
         return None
     return [
-        f"({', '.join(_segment(cell, context) for cell in (name, *(columns or ())))})"
+        [_segment(cell, context) for cell in (name, *(columns or ()))]
         for name, columns in zip(names, rows, strict=True)
     ]
 

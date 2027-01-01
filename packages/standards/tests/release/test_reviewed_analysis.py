@@ -359,22 +359,22 @@ def test_ambiguous_proof_is_rejected_before_publishing(tmp_path: Path, original:
 
 
 @pytest.mark.parametrize(
-    "runs",
+    ("runs", "error"),
     [
-        _run().replace('"total_count": 1', '"total_count": true'),
-        _run().replace('"total_count": 1', '"total_count": -1'),
-        _run().replace('"run_attempt": 1', '"run_attempt": true'),
-        _run().replace('"id": 5', '"id": true'),
-        _run().replace('"id": 5', '"id": 5, "id": 6'),
+        (_run().replace('"total_count": 1', '"total_count": true'), "ValidationError"),
+        (_run().replace('"total_count": 1', '"total_count": -1'), "ValidationError"),
+        (_run().replace('"run_attempt": 1', '"run_attempt": true'), "ValidationError"),
+        (_run().replace('"id": 5', '"id": true'), "ValidationError"),
+        (_run().replace('"id": 5', '"id": 5, "id": 6'), "ValueError"),
     ],
     ids=["boolean-total", "negative-total", "boolean-attempt", "boolean-run", "duplicate-run"],
 )
-def test_invalid_provider_identity_requires_fresh_checks_without_outputs(tmp_path: Path, runs: str) -> None:
+def test_invalid_provider_identity_requires_fresh_checks_without_outputs(tmp_path: Path, runs: str, error: str) -> None:
     destination = tmp_path / "out"
     report = reuse_reviewed_analysis(
         tmp_path, "owner/repo", SHA, destination, base=BASE, event="push", runner=_Gateway(tmp_path, [_pulls(), runs])
     )
-    assert isinstance(report, FreshAnalysis)
+    assert report == FreshAnalysis(reason=f"fresh analysis: reviewed proof unavailable ({error})")
     assert not destination.exists()
 
 

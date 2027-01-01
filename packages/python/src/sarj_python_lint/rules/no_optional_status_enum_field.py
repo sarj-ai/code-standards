@@ -105,7 +105,7 @@ class _AliasKey:
 @dataclass(frozen=True, slots=True)
 class _SymbolResolution:
     resolved_class: DeclaredClass | None
-    in_project: bool = False
+    in_project: bool
 
 
 @final

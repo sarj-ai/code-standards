@@ -13,13 +13,13 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+from sarj_python_lint.rules._ast_index import own_scope, walk as walk_ast
 from sarj_python_lint.rules._ast_names import is_main_guard
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -156,7 +156,7 @@ def _message(function: _Function, *, scoped: bool) -> str:
     )
     if any(
         isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "pop_all"
-        for node in _own_scope(function)
+        for node in own_scope(function)
     ):
         return f"{base}; return a context manager to transfer ownership instead of a `pop_all()` guard."
     if not scoped:
@@ -174,17 +174,8 @@ def _enclosing_function(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> _F
     return current if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef)) else None
 
 
-def _own_scope(function: _Function) -> Iterator[ast.AST]:
-    pending: list[ast.AST] = list(function.body)
-    while pending:
-        node = pending.pop()
-        yield node
-        if not isinstance(node, _SCOPES):
-            pending.extend(child_nodes(node))
-
-
 def _yields(function: _Function) -> bool:
-    return any(isinstance(node, (ast.Yield, ast.YieldFrom)) for node in _own_scope(function))
+    return any(isinstance(node, (ast.Yield, ast.YieldFrom)) for node in own_scope(function))
 
 
 def _resource_owner_setup(function: _Function, parents: Mapping[ast.AST, ast.AST]) -> bool:

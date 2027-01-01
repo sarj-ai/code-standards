@@ -1,7 +1,7 @@
 /** @fileoverview loop-flow — which values, exits and later turns of a loop depend on something the loop awaited. */
 
 import type { ESTree, Node, SourceCode, TsVariable } from "../types.js";
-import { forEachAstChild, parentOf, unconditionallyTerminates, unwrapExpression } from "./ast.js";
+import { forEachAstChild, isFunction, parentOf, unconditionallyTerminates, unwrapExpression } from "./ast.js";
 import { findVariable, getPropertyName } from "./static-string.js";
 
 export type Loop =
@@ -12,7 +12,7 @@ export type Loop =
   | ESTree.WhileStatement;
 
 /** A variable, the name of a global, or `this.name` for a field of the current object. */
-type Place = TsVariable | string;
+export type Place = TsVariable | string;
 
 interface Reads {
   readonly places: ReadonlySet<Place>;
@@ -379,8 +379,4 @@ function testsOf(parent: Node, child: Node): readonly Node[] {
     default:
       return [];
   }
-}
-
-export function isFunction(node: Node): boolean {
-  return node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression" || node.type === "FunctionDeclaration";
 }

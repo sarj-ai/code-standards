@@ -31,6 +31,14 @@ _MAX_TOKEN: Final = 64
 _OPEN_SLOT: Final = re.compile(
     r"(^|_)(description|display|label|message|msg|name|prompt|summary|text|title)s?$", re.IGNORECASE
 )
+_OPEN_KEY: Final = re.compile(
+    r"(^|_)(class|color|column|country|currency|field|file|host|icon|id|lang|language|locale|mime_type|model|path|region|"
+    r"timezone|tz|url|voice)s?$"
+)
+_ENTRY_READS: Final = frozenset({"get", "items", "keys", "values"})
+_RECORD_KEY: Final = re.compile(r"[a-z][a-z0-9_]*")
+_MAX_RECORD_VALUES: Final = 20
+_LOG_LEVELS: Final = frozenset({"CRITICAL", "DEBUG", "ERROR", "INFO", "SUCCESS", "TRACE", "WARNING"})
 _MAPPING_TYPES: Final = frozenset({"Dict", "Mapping", "MappingProxyType", "dict"})
 _MAPPING_FACTORIES: Final = frozenset({"MappingProxyType", "dict"})
 _MAPPING_WRITES: Final = frozenset({"__ior__", "__setitem__", "clear", "pop", "popitem", "setdefault", "update"})
@@ -85,6 +93,17 @@ class _Sink(NamedTuple):
     owner: str
     slot: str | None
 
+    def problem(self) -> str:
+        target = f"`{self.owner}.{self.slot}`" if self.slot is not None else f"the return of `{self.owner}`"
+        return f"{target}; annotate the values and that slot with a named `Literal` or `StrEnum`."
+
+
+class _UntypedSink(NamedTuple):
+    target: str
+
+    def problem(self) -> str:
+        return f"{self.target}, which accepts any string; annotate the mapping's values with a named `Literal`."
+
 
 class _Lookup(NamedTuple):
     mapping: _Mapping
@@ -124,6 +143,12 @@ class PreferLiteralMappingValue(Rule):
                 "defaults make the result open. It reports when a lookup is a keyword argument to a same-module "
                 "class whose field is annotated `str`/`str | None`, an argument to a same-module function whose "
                 "parameter is annotated so, or the return value of a function whose return is annotated so."
+            ),
+            (
+                "It gives a warning when a lookup, or a local assigned once from it, is the value of a constant key "
+                "in a dict display, or the level of a `.log(...)` call on a mapping to log level names. The key must "
+                "be lowercase words and not name open text, an id, model, language, country, currency, file, path or "
+                "similar, the mapping has at most 20 values, and the module never copies it or passes it on whole."
             ),
             (
                 "Every other same-module value reaching that slot (call arguments, the field default, other "
@@ -167,27 +192,24 @@ class PreferLiteralMappingValue(Rule):
         sinks = _Sinks(tree, context, lookups)
         findings: list[Diagnostic] = []
         reported: set[str] = set()
-        for node, mapping in lookups.items():
+        for mapping, sink in (
+            *((mapping, sinks.closed_sink(node)) for node, mapping in lookups.items()),
+            *((mapping, sinks.untyped_sink(node, mapping)) for node, mapping in lookups.items()),
+        ):
             name = mapping.node.id
-            if (
-                name in reported
-                or context.suppressions.is_suppressed(mapping.node.lineno, self.code)
-                or (sink := sinks.closed_sink(node)) is None
-            ):
+            if sink is None or name in reported or context.suppressions.is_suppressed(mapping.node.lineno, self.code):
                 continue
             reported.add(name)
             values = sorted(mapping.values)
             shown = ", ".join(f'"{value}"' for value in values[:_PREVIEW]) + (", ..." if len(values) > _PREVIEW else "")
-            target = f"`{sink.owner}.{sink.slot}`" if sink.slot is not None else f"the return of `{sink.owner}`"
             findings.append(
                 Diagnostic(
                     context.path,
                     mapping.node.lineno,
                     mapping.node.col_offset + 1,
                     self.code,
-                    f"`{name}` maps to {len(values)} fixed tokens ({shown}) typed `str` and feeds {target}; "
-                    "annotate the values and that slot with a named `Literal` or `StrEnum`.",
-                    severity=Severity.ERROR,
+                    f"`{name}` maps to {len(values)} fixed tokens ({shown}) typed `str` and feeds {sink.problem()}",
+                    severity=Severity.WARNING if isinstance(sink, _UntypedSink) else Severity.ERROR,
                 )
             )
         return sorted(findings, key=lambda item: (item.line, item.col))
@@ -342,6 +364,7 @@ def _closed_constant(node: ast.expr) -> bool:
 
 class _Sinks:
     def __init__(self, tree: ast.Module, context: PythonFileContext, lookups: Mapping[ast.expr, _Mapping]) -> None:
+        self._inventory = context.binding_inventory
         self._parents = context.parents
         self._lookups = lookups
         self._classes: Mapping[str, ast.ClassDef] = {
@@ -369,6 +392,62 @@ class _Sinks:
                 return self._return_sink(lookup)
             case _:
                 return None
+
+    def untyped_sink(self, lookup: ast.expr, mapping: _Mapping) -> _UntypedSink | None:
+        if not all(self._reads_without_sharing(read) for read in self._inventory.reads.get(mapping.node.id, ())):
+            return None
+        return next(
+            (
+                sink
+                for node in (lookup, *self._local_reads(lookup))
+                if (sink := self._untyped_target(node, lookup, mapping)) is not None
+            ),
+            None,
+        )
+
+    def _reads_without_sharing(self, read: ast.Name) -> bool:
+        match self._parents.get(read):
+            case ast.Subscript(value=value):
+                return value is read
+            case ast.Attribute(attr=attr):
+                return attr in _ENTRY_READS
+            case ast.Compare() | ast.For() | ast.comprehension():
+                return True
+            case _:
+                return False
+
+    def _untyped_target(self, node: ast.expr, lookup: ast.expr, mapping: _Mapping) -> _UntypedSink | None:
+        match self._parents.get(node):
+            case ast.Dict(keys=keys, values=values) if node in values:
+                match keys[values.index(node)]:
+                    case ast.Constant(value=str(key)) if _record_key(key) and len(mapping.values) <= _MAX_RECORD_VALUES:
+                        return _UntypedSink(f'the "{key}" value of a dict')
+                    case _:
+                        return None
+            case ast.Call(func=ast.Attribute(attr="log"), args=[level, *_]) if (
+                level is node and mapping.values | _default_token(lookup) <= _LOG_LEVELS
+            ):
+                return _UntypedSink("a `log` call's level")
+            case _:
+                return None
+
+    def _local_reads(self, lookup: ast.expr) -> Sequence[ast.Name]:
+        match self._parents.get(lookup):
+            case (
+                ast.Assign(targets=[ast.Name() as target])
+                | ast.AnnAssign(target=ast.Name() as target)
+                | ast.NamedExpr(target=ast.Name() as target)
+            ):
+                scope = self._inventory.scope(target)
+            case _:
+                return ()
+        if (
+            not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef))
+            or target.id in self._inventory.external_bindings
+            or self._inventory.bindings.get(scope, {}).get(target.id) != (target,)
+        ):
+            return ()
+        return [read for read in self._inventory.reads.get(target.id, ()) if self._inventory.scope(read) is scope]
 
     def _keyword_sink(self, callee: str, slot: str) -> _Sink | None:
         if (function := self._functions.get(callee)) is not None:
@@ -422,6 +501,18 @@ class _Sinks:
         while current is not None and not isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             current = self._parents.get(current)
         return current if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef)) else None
+
+
+def _record_key(key: str) -> bool:
+    return bool(_RECORD_KEY.fullmatch(key)) and not (_OPEN_SLOT.search(key) or _OPEN_KEY.search(key))
+
+
+def _default_token(lookup: ast.expr) -> frozenset[str]:
+    match lookup:
+        case ast.Call(args=[_, ast.Constant(value=str(default))]):
+            return frozenset({default})
+        case _:
+            return frozenset()
 
 
 def _field(owner: ast.ClassDef, slot: str) -> ast.AnnAssign | None:

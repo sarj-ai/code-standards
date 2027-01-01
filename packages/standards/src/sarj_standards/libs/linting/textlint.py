@@ -31,11 +31,12 @@ from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting._cloudbuild_autofix import fix_cloudbuild_sentinels
 from sarj_standards.libs.linting.devops_programs import (
     ExecutionBlock,
+    ProgramProjectionError,
     ShellParser,
     block_embeds_program,
     execution_blocks,
 )
-from sarj_standards.libs.linting.shell_ast import make_shell_parser
+from sarj_standards.libs.linting.shell_ast import ShellSyntaxError, make_shell_parser
 from sarj_standards.libs.linting.shell_code_lines import shell_code_lines
 from sarj_standards.libs.linting.text_paths import (
     OPERATIONAL_ROOTS as _OPERATIONAL_ROOTS,
@@ -290,6 +291,7 @@ _KUBECTL_MUTATION_PREFIXES: Final = frozenset(
         ("certificate", "deny"),
     }
 )
+_KUBECTL_DRY_RUNS: Final = frozenset({"--dry-run", "--dry-run=client", "--dry-run=server", "--dry-run=true"})
 _TERRAFORM_STATE_MUTATIONS: Final = frozenset({"mv", "push", "replace-provider", "rm"})
 _TERRAFORM_DIRECT_MUTATIONS: Final = frozenset({"import", "taint", "untaint"})
 _WRANGLER_MUTATIONS: Final = frozenset({("d1", "create")})
@@ -426,6 +428,7 @@ _CONFIG_RESTATEMENT_RE = re.compile(r"^(?P<key>.+?)\s+(?:is|equals)\s+(?P<value>
 _YAML_SCALAR_ENTRY_RE = re.compile(r"^\s*(?:-\s+)?(?P<key>[A-Za-z_][\w.-]*)\s*:\s*(?P<value>[^\s].*?)\s*$")
 _TOML_SCALAR_ENTRY_RE = re.compile(r"^\s*(?P<key>[A-Za-z_][\w.-]*)\s*=\s*(?P<value>[^\s].*?)\s*$")
 _YAML_CONSTANTS: Final = frozenset({"true", "false", "yes", "no", "on", "off", "null"})
+_PERMISSION_LEVELS: Final = frozenset({"read", "write"})
 _PLAIN_NUMBER_RE = re.compile(r"[-+]?\.?\d[\w.]*%?|null|~|\$\{\w+\}")
 _TAGGED_NAME_RE = re.compile(r"[\w./-]+:[\w.-]+")
 _CONFIG_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]*|\d+(?:\.\d+)?")
@@ -1155,7 +1158,11 @@ class TextChecker:
             if enabled_codes is None or "SARJ309" in enabled_codes:
                 path_findings = _terraform_deployment_findings(path, source)
         else:
-            path_findings = self._path_findings(path, relative, source)
+            try:
+                path_findings = self._path_findings(path, relative, source)
+            except (ProgramProjectionError, ShellSyntaxError) as error:
+                message = f"{relative}: {error}"
+                raise type(error)(message) from error
         return _selected_text_findings(path_findings, path, source, enabled_codes)
 
     def _path_findings(self, path: Path, relative: str, source: str) -> list[Finding]:
@@ -1909,12 +1916,30 @@ def _collapse_github_expressions(arguments: Sequence[str]) -> list[str]:
 
 
 def _kubectl_mutates(arguments: Sequence[str]) -> bool:
+    if _kubectl_dry_runs(arguments):
+        return False
     command = _drop_cli_options(arguments, _KUBECTL_GLOBAL_VALUE_OPTIONS)
     if not command or command[:2] == ["set", "image"]:
         return False
     if command[0] in _KUBECTL_MUTATIONS:
         return True
     return _matches_prefix(command, _KUBECTL_MUTATION_PREFIXES)
+
+
+def _kubectl_dry_runs(arguments: Sequence[str]) -> bool:
+    dry_run = False
+    depth = 0
+    for argument in arguments:
+        if _HEREDOC_WORD_BREAKS.issuperset(argument):
+            depth += argument.count("(") - argument.count(")")
+            if depth < 0:
+                break
+        elif depth == 0:
+            if argument == "--" or argument.count("`") % 2:
+                break
+            if argument.partition("=")[0] == "--dry-run":
+                dry_run = argument in _KUBECTL_DRY_RUNS
+    return dry_run
 
 
 def _terraform_mutates(arguments: Sequence[str]) -> bool:
@@ -1980,7 +2005,18 @@ _IAC_SOURCE_SUFFIXES: Final = (".hcl", ".tf", ".tf.json", ".tfvars", ".tftest.hc
 _SHELL_SOURCE_ASSERT_COMMANDS: Final = frozenset({"awk", "grep", "rg", "sed"})
 _SHELL_SOURCE_READ_COMMANDS: Final = frozenset({"cat", "read"})
 _SHELL_ASSERT_TOKENS: Final = frozenset({"[", "[[", "assert", "grep", "rg", "test"})
-_SHELL_SEPARATORS: Final = frozenset({"&&", ";", "|", "||"})
+_SHELL_SEPARATOR_RE: Final = re.compile(r"[()\]]*[;|&][;|&()\[]*")
+_SHELL_SEPARATOR_PART_RE: Final = re.compile(r"[)\[]|[;|&]+")
+_SHELL_SUBSTITUTION_VALUE_RE: Final = re.compile(
+    r"""\s*(?:local\s+)?\w+=(?P<quote>"?)\$\((?P<command>.*)\)(?P=quote)\s*(?P<after>(?:;|&&|\|\|).*)?"""
+    r"""(?:(?<=\s)#.*)?$"""
+)
+_IAC_EVALUATOR_RE: Final = re.compile(
+    r"(?:.*/)?(?:packer|terraform|terragrunt|tofu)|\$(?:\w*(?:packer|terraform|terragrunt|tofu)(?:_bin)?|"
+    r"\{\w*(?:packer|terraform|terragrunt|tofu)(?:_bin)?\})",
+    re.IGNORECASE,
+)
+_IAC_SOURCE_SUBCOMMANDS: Final = frozenset({"fix", "fmt", "hcl", "hcl2_upgrade", "hclfmt"})
 _GREP_VALUE_OPTIONS: Final = frozenset(
     {
         "--after-context",
@@ -1998,6 +2034,9 @@ _GREP_VALUE_OPTIONS: Final = frozenset(
     }
 )
 _SED_VALUE_OPTIONS: Final = frozenset({"--expression", "--file", "-e", "-f"})
+_SED_IN_PLACE_RE: Final = re.compile(r"-[nErsuzb]*i|--i")
+_SED_SEPARATE_VALUE_RE: Final = re.compile(r"-[nErsuzb]*[ef]|--expression|--file")
+_SED_SHELL_SYNTAX_RE: Final = re.compile(r"[|;&()<>]+\Z|[^`]*`")
 _AWK_VALUE_OPTIONS: Final = frozenset({"--assign", "--field-separator", "--file", "-F", "-f", "-v"})
 
 
@@ -2012,15 +2051,8 @@ def _shell_iac_source_findings(path: Path, relative: str, source: str) -> list[F
         tokens = _shell_tokens(logical_line.command)
         if not tokens:
             continue
-        assignment = _shell_assignment(tokens)
-        has_iac = _shell_has_iac_path(tokens, path_names)
-        if assignment is not None:
-            path_names.discard(assignment)
-            tainted.discard(assignment)
-            if has_iac and not _shell_has_source_read(tokens):
-                path_names.add(assignment)
-            elif has_iac and _shell_has_source_read(tokens):
-                tainted.add(assignment)
+        if (assignment := _shell_assignment(tokens)) is not None:
+            _track_shell_assignment(assignment, logical_line.command, tokens, path_names, tainted)
             continue
 
         if _shell_asserts_source(tokens, path_names, tainted):
@@ -2033,10 +2065,38 @@ def _shell_iac_source_findings(path: Path, relative: str, source: str) -> list[F
                 )
             )
             continue
-        read_target = _shell_read_target(tokens) if has_iac else None
+        read_target = _shell_read_target(tokens) if _shell_has_iac_path(tokens, path_names) else None
         if read_target is not None:
             tainted.add(read_target)
     return findings
+
+
+def _track_shell_assignment(
+    name: str, command: str, tokens: Sequence[str], path_names: set[str], tainted: set[str]
+) -> None:
+    holds_source = _shell_has_iac_path(tokens, path_names) and not _shell_assigns_evaluated_iac(command, path_names)
+    path_names.discard(name)
+    tainted.discard(name)
+    if holds_source:
+        (tainted if _shell_has_source_read(tokens) else path_names).add(name)
+
+
+def _shell_assigns_evaluated_iac(command: str, path_names: AbstractSet[str]) -> bool:
+    match = _SHELL_SUBSTITUTION_VALUE_RE.match(command)
+    if match is None or _shell_has_iac_path(_shell_tokens(match.group("after") or ""), path_names):
+        return False
+    evaluated = match.group("command")
+    if "$(" in evaluated or "`" in evaluated:
+        return False
+    segments = _shell_segments(_shell_tokens(evaluated))
+    return bool(segments) and all(
+        _runs_iac_evaluator(segment) or not _shell_has_iac_path(segment, path_names) for _separator, segment in segments
+    )
+
+
+def _runs_iac_evaluator(tokens: Sequence[str]) -> bool:
+    argv = _command_argv(tokens)
+    return bool(argv) and _IAC_EVALUATOR_RE.fullmatch(argv[0]) is not None and _IAC_SOURCE_SUBCOMMANDS.isdisjoint(argv)
 
 
 def _shell_test_path(relative: str) -> bool:
@@ -2136,8 +2196,13 @@ def _shell_segments(tokens: Sequence[str]) -> list[_ShellSegment]:
     segments: list[_ShellSegment] = []
     current: list[str] = []
     separator: str | None = None
-    for token in tokens:
-        if token in _SHELL_SEPARATORS:
+    parts = (
+        part
+        for token in tokens
+        for part in (_SHELL_SEPARATOR_PART_RE.findall(token) if _SHELL_SEPARATOR_RE.fullmatch(token) else (token,))
+    )
+    for token in parts:
+        if _SHELL_SEPARATOR_RE.fullmatch(token):
             if current:
                 segments.append(_ShellSegment(separator, tuple(current)))
                 current = []
@@ -2202,6 +2267,8 @@ def _shell_assertion_reads_iac(tokens: Sequence[str], path_names: set[str]) -> b
             )
             inputs = operands if explicit_pattern else operands[1:]
         case "sed":
+            if _sed_edits_in_place(tokens[1:]):
+                return False
             operands, explicit_pattern = _shell_operands(
                 tokens[1:], _SED_VALUE_OPTIONS, {"--expression", "-e", "--file", "-f"}
             )
@@ -2212,6 +2279,17 @@ def _shell_assertion_reads_iac(tokens: Sequence[str], path_names: set[str]) -> b
         case _:
             return False
     return _shell_has_iac_path([*inputs, *redirected], path_names)
+
+
+def _sed_edits_in_place(arguments: Sequence[str]) -> bool:
+    remaining = iter(arguments)
+    for item in remaining:
+        if _SED_IN_PLACE_RE.match(item):
+            return True
+        value = next(remaining, "") if _SED_SEPARATE_VALUE_RE.fullmatch(item) else ""
+        if item == "--" or any(_SED_SHELL_SYNTAX_RE.match(word) for word in (item, value)):
+            return False
+    return False
 
 
 def _shell_operands(tokens: Sequence[str], value_options: frozenset[str], pattern_options: set[str]) -> _ShellOperands:
@@ -3133,10 +3211,22 @@ def _has_adjacent_config_key(
             and len(lines[neighbor]) - len(lines[neighbor].lstrip()) == indent
             and _standalone_comment(path, lines[neighbor]) is None
             and _commented_config_key(path, lines[neighbor].strip()) == shaped_key
+            and not _explains_active_entry(path, lines[start:end], lines[neighbor])
             for neighbor in (start - 1, end)
         )
         if single_key
         else False
+    )
+
+
+def _explains_active_entry(path: Path, comments: Sequence[str], active_line: str) -> bool:
+    active = active_line.partition(" #")[0].strip()
+    value = _setting_value(path, active).lower()
+    if value not in _YAML_CONSTANTS | _PERMISSION_LEVELS and _PLAIN_NUMBER_RE.fullmatch(value) is None:
+        return False
+    return any(
+        comment is not None and re.match(rf"{re.escape(active)}(?:\s+[A-Za-z][\w'-]*){{2}}", comment.body) is not None
+        for comment in (_standalone_comment(path, line) for line in comments)
     )
 
 

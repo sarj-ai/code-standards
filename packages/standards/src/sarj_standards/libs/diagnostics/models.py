@@ -420,6 +420,10 @@ class Diagnostic:
         if self.fingerprint is not None:
             _require_text(self.fingerprint, "diagnostic fingerprint")
 
+    @property
+    def rule_name(self) -> str:
+        return self.rule_id or self.code
+
     def as_dict(self, *, include_fix_source_hashes: bool = False) -> _DiagnosticData:
         _require_instance(include_fix_source_hashes, bool, "include fix source hashes")
         result: _DiagnosticData = {
@@ -435,7 +439,7 @@ class Diagnostic:
             result["help"] = self.help
         if self.help_url is not None:
             result["helpUrl"] = self.help_url
-        result["ruleKey"] = f"{self.source}:{self.rule_id or self.code}"
+        result["ruleKey"] = f"{self.source}:{self.rule_name}"
         if self.related:
             result["relatedLocations"] = [item.as_dict() for item in self.related]
         if self.notes:
@@ -675,15 +679,13 @@ class AnalysisReport:
         rules: dict[str, RuleDescriptor] = {}
         identities: dict[str, tuple[str, str]] = {}
         for item in self.iter_diagnostics():
-            identity = (item.source, item.rule_id or item.code)
-            key = f"{item.source}:{item.rule_id or item.code}"
+            identity = (item.source, item.rule_name)
+            key = f"{item.source}:{item.rule_name}"
             if identities.setdefault(key, identity) != identity:
                 msg = f"diagnostic rule key {key!r} refers to distinct source/rule identities"
                 raise ValueError(msg)
             if key not in rules:
-                rules[key] = RuleDescriptor(
-                    key, item.rule_id or item.code, item.help or item.rule_id or item.code, item.help_url, item.tags
-                )
+                rules[key] = RuleDescriptor(key, item.rule_name, item.help or item.rule_name, item.help_url, item.tags)
         return {
             "$schema": SCHEMA_URI,
             "schemaVersion": SCHEMA_VERSION,
@@ -732,7 +734,7 @@ def diagnostic_fingerprint(diagnostic: Diagnostic, *, anchor: str) -> str:
         (
             str(FINGERPRINT_VERSION),
             diagnostic.source,
-            diagnostic.rule_id or diagnostic.code,
+            diagnostic.rule_name,
             diagnostic.location.path,
             anchor,
         )

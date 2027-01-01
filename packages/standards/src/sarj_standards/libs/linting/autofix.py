@@ -798,7 +798,7 @@ def _finding_counts(
     return Counter(
         _Finding(
             diagnostic.location.path,
-            diagnostic.rule_id or diagnostic.code,
+            diagnostic.rule_name,
             _ANY_MESSAGE if source == _PYTHON_SOURCE and diagnostic.rule_id != rule else diagnostic.fingerprint,
         )
         for diagnostic in report.iter_diagnostics()

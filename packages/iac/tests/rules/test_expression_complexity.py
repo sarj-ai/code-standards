@@ -113,5 +113,24 @@ def test_map_arrow_is_not_a_comparison_operator() -> None:
     assert ExpressionComplexity().check(Path("main.tf"), f"locals {{\n  mapped = {expression}\n}}\n") == []
 
 
+def test_splat_is_not_a_multiplication(subtests: pytest.Subtests) -> None:
+    for splat, expected in [
+        ("example_a.b[*].id", 0),
+        ("example_a.b [ * ].id", 0),
+        ("example_a.b.*.id", 0),
+        ("example_a.b[0].*.id", 0),
+        ("example_a.b[var.i * 2].id", 1),
+        ("example_a.b[(var.i) * 2].id", 1),
+        ("example_a.b[0] * 2", 1),
+        ("example_a.b[-var.i].id", 1),
+    ]:
+        for expression in (", ".join([splat] * 13), "${" + "}${".join([splat] * 13) + "}"):
+            value = f'"{expression}"' if expression.startswith("$") else f"[{expression}]"
+            with subtests.test(value=value):
+                source = f"locals {{\n  ids = {value}\n}}\n"
+
+                assert len(ExpressionComplexity().check(Path("main.tf"), source)) == expected
+
+
 def test_malformed_input_is_left_to_the_native_parser() -> None:
     assert ExpressionComplexity().check(Path("main.tf"), "locals { ready = (") == []

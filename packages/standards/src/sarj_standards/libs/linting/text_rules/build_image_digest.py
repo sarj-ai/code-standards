@@ -13,7 +13,7 @@ from sarj_standards.libs.yaml_boundary import mapping_items, scalar_text, sequen
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from yaml.nodes import Node
@@ -21,8 +21,10 @@ if TYPE_CHECKING:
 _CODE = "SARJ331"
 _DIGEST = "@sha256:"
 _FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*(?P<image>\S+)(?:\s+AS\s+(?P<stage>\S+))?", re.IGNORECASE)
-_ARG = re.compile(r"^\s*ARG\s+(?P<name>\w+)=(?P<value>\S+)", re.IGNORECASE)
-_VARIABLE = re.compile(r"^\$\{?(?P<name>\w+)\}?$")
+_ARG = re.compile(r"^\s*ARG\s+(?P<declarations>.+)", re.IGNORECASE)
+_ARG_DEFAULT = re.compile(r"""(?<!\S)(?P<name>\w+)=(?P<value>(?:"[^"]*"|'[^']*'|[^\s"'])*)""")
+_VARIABLE = re.compile(r"\$(?:(?P<plain>\w+)|\{(?P<braced>\w+)(?::-(?P<fallback>[^${}]*))?\})")
+_INVALID_REFERENCE = re.compile(r"(?:^|[/:@])(?:[-./:@]|$)|@(?!\w+:)")
 _OFFICIAL = frozenset(
     {"alpine", "busybox", "debian", "golang", "nginx", "node", "postgres", "python", "redis", "rust", "ubuntu"}
 )
@@ -136,18 +138,31 @@ def _dockerfile_images(source: str) -> Iterator[_Located]:
     global_scope = True
     for reference in _logical_lines(source):
         if (argument := _ARG.match(reference.text)) is not None and global_scope:
-            arguments[argument["name"]] = argument["value"].strip("\"'")
+            for default in _ARG_DEFAULT.finditer(argument["declarations"]):
+                if (value := _expand(default["value"], arguments)) is None:
+                    arguments.pop(default["name"], None)
+                else:
+                    arguments[default["name"]] = value
             continue
         if (match := _FROM.match(reference.text)) is None:
             continue
         global_scope = False
-        image = match["image"]
-        if (variable := _VARIABLE.match(image)) is not None:
-            image = arguments.get(variable["name"], "$")
-        if image.lower() not in stages and "$" not in image and _is_registry_image(image):
+        image = _expand(match["image"], arguments)
+        if image is not None and image.lower() not in stages and _is_registry_image(image):
             yield _Located(reference.line, image)
         if match["stage"]:
             stages.add(match["stage"].lower())
+
+
+def _expand(text: str, arguments: Mapping[str, str]) -> str | None:
+    def value(variable: re.Match[str]) -> str:
+        name = variable["plain"] or variable["braced"]
+        fallback = variable["fallback"]
+        return arguments.get(name, variable[0] if fallback is None else fallback) or fallback or ""
+
+    while (expanded := _VARIABLE.sub(value, text)) != text:
+        text = expanded
+    return None if "$" in text else text.replace('"', "").replace("'", "")
 
 
 def _logical_lines(source: str) -> Iterator[_Located]:
@@ -165,7 +180,9 @@ def _logical_lines(source: str) -> Iterator[_Located]:
 
 
 def _is_registry_image(image: str) -> bool:
-    return "/" in image or image.split(":", 1)[0].split("@", 1)[0] in _OFFICIAL
+    return _INVALID_REFERENCE.search(image) is None and (
+        "/" in image or image.split(":", 1)[0].split("@", 1)[0] in _OFFICIAL
+    )
 
 
 def _cloudbuild_images(source: str) -> Iterator[_Located]:

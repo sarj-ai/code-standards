@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 import re
-from typing import TYPE_CHECKING, final, override
+from typing import TYPE_CHECKING, Literal, final, override
 
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.linting.text_rules._markdown_prose import LIST_ITEM, ProseLine, is_history, prose_blocks
@@ -28,12 +28,15 @@ _BAD = f"# Rules\n\n{_RULE_TEXT}\n\n## Review\n\n{_RULE_TEXT}\n"
 _GOOD = f"# Rules\n\n{_RULE_TEXT}\n\n## Review\n\nRequest review once the focused tests pass.\n"
 
 
+type _UnitKind = Literal["paragraph", "sentence"]
+
+
 @dataclass(frozen=True, slots=True)
 class _Unit:
     line: int
     end_line: int
     key: str
-    kind: str
+    kind: _UnitKind
 
 
 @final

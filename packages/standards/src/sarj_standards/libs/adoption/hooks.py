@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import re
 import shlex
-from typing import TYPE_CHECKING, Final, NamedTuple, NewType
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple, NewType
 
 import yaml
 from yaml.constructor import ConstructorError
@@ -151,9 +151,12 @@ class _PrecommitRepoSection(NamedTuple):
     item_indent: int
 
 
+type _EntryLayout = Literal["commands", "jobs"]
+
+
 class _LefthookEntries(NamedTuple):
     text: str
-    layout: str
+    layout: _EntryLayout
     entries: Mapping[str, object]  # sarj-noqa: SARJ528 -- Native YAML entries stay uninterpreted.
     hook: Mapping[str, object]  # sarj-noqa: SARJ528 -- Native YAML hook extensions.
 

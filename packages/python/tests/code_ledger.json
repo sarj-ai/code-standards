@@ -593,5 +593,16 @@
   "SARJ840": "no-unread-constructor-dependency",
   "SARJ841": "no-copied-guarded-try",
   "SARJ842": "no-constant-route-dependency",
-  "SARJ843": "no-repeated-call-arguments"
+  "SARJ843": "no-repeated-call-arguments",
+  "SARJ844": "no-copied-record-expression",
+  "SARJ845": "no-copied-error-checks",
+  "SARJ846": "no-upsert-conflict-key-assignment",
+  "SARJ847": "no-loguru-diagnose-default",
+  "SARJ848": "no-skip-for-missing-repository-file",
+  "SARJ849": "no-unread-failure-reason",
+  "SARJ850": "prefer-literal-record-field",
+  "SARJ851": "no-guessed-event-loop-turns",
+  "SARJ853": "prefer-whole-outcome-assertion",
+  "SARJ854": "no-unknown-error-text-in-log",
+  "SARJ855": "sip-create-sent-once"
 }

@@ -48,6 +48,26 @@ if TYPE_CHECKING:
 _ENUM_BASES = frozenset({"enum.StrEnum", "enum.Enum", "enum.IntEnum"})
 _FIELD_NAMES = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _FIELD_VALIDATOR_ARGUMENT_COUNT = 2
+_INHERITED_ATTRIBUTES = frozenset(
+    {
+        "construct",
+        "copy",
+        "dict",
+        "from_orm",
+        "json",
+        "mro",
+        "parse_file",
+        "parse_obj",
+        "parse_raw",
+        "register",
+        "schema",
+        "schema_json",
+        "settings_customise_sources",
+        "update_forward_refs",
+        "validate",
+    }
+)
+_PLAIN_CLASS_STATEMENTS = (ast.AnnAssign, ast.Assign, ast.AsyncFunctionDef, ast.Expr, ast.FunctionDef, ast.Pass)
 _GUARD_AND_RETURN_STATEMENTS = 2
 _NUMERIC_BOUNDS = frozenset({"gt", "ge", "lt", "le"})
 _SCHEMA_CHANGING_OPTIONS = frozenset({"allow_inf_nan", "decimal_places", "max_digits"})
@@ -238,7 +258,7 @@ class PreferTypedSettingsField(ProjectRule):
             "An unbounded int is also an error in a model, dataclass, NamedTuple or TypedDict when its name denotes a count, ends in number or a count participle such as completed, has an unambiguous magnitude unit, or defaults to the integer literal 0. Signed and identifier names, duration roles, instant units, and negative defaults are excluded. Other numeric and token-default advice is a warning.",
             "An unbounded int or float on a BaseSettings class is an error when its name has an interval, timeout, ttl, port, retry, retries or limit token; interval, timeout and ttl names are also offered timedelta.",
             "An unbounded float on a dataclass, NamedTuple or TypedDict receives a warning for an unambiguous magnitude suffix such as ms or seconds. Names identifying an instant, a duration role or a signed value keep their existing treatment.",
-            "Safe rewrites require a reachable standard Pydantic type and a matching gt=0 or ge=0 bound. A float bound such as ge=0.0 stays, because the type writes 0 in the JSON Schema, and so does a Field on a union with a member other than None, because its bound also covers that member. Annotated[int | None, Field(ge=0)] and bounds beside allow_inf_nan, max_digits or decimal_places stay too. Integer Field(ge=1) stays reported for manual review because PositiveInt changes its JSON Schema keyword and validation error type. The fix preserves comments and a use of each affected import. Additional Annotated metadata or Field calls require manual review because their order can affect validation.",
+            "Safe rewrites require a matching gt=0 or ge=0 bound and a reachable standard Pydantic type. When the type is not imported yet, the fix adds it to the first module-level `from pydantic import` above the field, unless that import holds a comment, the module has a wildcard import, or the module already uses the name. A field whose whole default would go is rewritten only when every base is BaseModel or BaseSettings itself, the class body holds only fields, assignments and methods and uses the name once, and neither Pydantic nor its metaclass defines it, because the field would otherwise take that attribute as its default. Reflection sees the new type: get_type_hints with include_extras=True, the signature, the order of model_fields metadata and the annotation of an optional field change. A float bound such as ge=0.0 stays, because the type writes 0 in the JSON Schema, and so does a Field on a union with a member other than None, because its bound also covers that member. Annotated[int | None, Field(ge=0)] and bounds beside allow_inf_nan, max_digits or decimal_places stay too. Integer Field(ge=1) stays reported for manual review because PositiveInt changes its JSON Schema keyword and validation error type. The fix preserves comments and a use of each affected import. Additional Annotated metadata or Field calls require manual review because their order can affect validation.",
             "On a module-level stdlib dataclass, NamedTuple or TypedDict the numeric advice carries a suggestion, never applied by a bulk fix, that names NonNegativeInt or NonNegativeFloat when the module imports Pydantic unconditionally above the record and has no wildcard import. The author confirms that the value is never negative and that no Pydantic model or adapter validates the record.",
             "Outside Pydantic a NonNegativeInt annotation is not enforced at run time: on a dataclass, NamedTuple or TypedDict it documents the domain and lets a later Pydantic boundary reuse it. Converting those records to Pydantic dataclasses is not suggested.",
             "Bare integer function parameters, returns and annotated attributes receive warning-only domain advice when name parts denote a duration, lifetime, expiry, timeout, retry count or size, or the name starts with n_ or num_. Duration names are offered timedelta; count and size names such as length are offered only an integer domain, not timedelta. Signed names such as delta, diff, change, adjustment or offset, and dunder methods, are excluded. Existing bounds (including native FastAPI parameter bounds), nominal types, protocol literals and negative parameter defaults are retained. Collected pytest test functions retain primitive annotations so invalid-value parametrizations remain expressible. Function annotations document the domain without adding runtime validation; no automatic fix selects a sign or unit.",
@@ -698,12 +718,17 @@ def _imported_before(name: str, owner: ast.stmt, context: PythonFileContext) -> 
 
 
 def _pydantic_import_edit(preferred: str, owner: ast.stmt, context: PythonFileContext) -> TextEdit | None:
-    if context.tree is None or preferred in context.symbol_source:
+    if context.tree is None or context.binding_inventory.wildcard or preferred in context.symbol_source:
         return None
-    for statement in context.tree.body:
+    statement = _pydantic_import(owner, context)
+    return None if statement is None else import_edit(statement.names, preferred)
+
+
+def _pydantic_import(owner: ast.stmt, context: PythonFileContext) -> ast.ImportFrom | None:
+    for statement in () if context.tree is None else context.tree.body:
         match statement:
             case ast.ImportFrom(module="pydantic", level=0) if statement.lineno < owner.lineno:
-                return import_edit(statement.names, preferred)
+                return statement
             case _:
                 pass
     return None
@@ -882,17 +907,46 @@ def _bound_fix(owner: ast.stmt, bound: _ManualBound, facts: AnnotationOrigins) -
         and owner.value is bound.call
         and len(bound.call.keywords) == 1
         and not bound.call.args
-        and not _plain_field_default(owner.annotation, bound.call, context.source_lines)
+        and not (
+            _plain_field_default(owner.annotation, bound.call, context.source_lines)
+            and _has_no_other_default(owner, facts)
+        )
     ):
         return ()
-    if (name := _importable_type(bound.preferred, owner, facts)) is None:
+    if (reference := _type_reference(bound.preferred, owner, facts)) is None:
         return ()
-    rewrite = ConstraintRewrite(bound.scalar.node, bound.keyword, bound.call)
-    fixes = constraint_fix(rewrite, name, owner, context, f"Use {bound.preferred}")
-    comments: frozenset[int] = comment_line_numbers(context.source) if fixes else frozenset()
-    if any(comments.intersection(range(edit.start_line, edit.end_line + 1)) for fix in fixes for edit in fix.edits):
-        return ()
-    return fixes
+    rewrite = ConstraintRewrite(bound.scalar.node, bound.keyword, bound.call, reference.imports)
+    fixes = constraint_fix(rewrite, reference.name, owner, context, f"Use {bound.preferred}")
+    return () if fixes and _touches_a_comment(fixes, owner, context) else fixes
+
+
+@dataclass(frozen=True, slots=True)
+class _TypeReference:
+    name: str
+    imports: tuple[TextEdit, ...] = ()
+
+
+def _type_reference(preferred: str, owner: ast.stmt, facts: AnnotationOrigins) -> _TypeReference | None:
+    if (name := _importable_type(preferred, owner, facts)) is not None:
+        return _TypeReference(name) if _imported_before(name.partition(".")[0], owner, facts.context) else None
+    edit = _pydantic_import_edit(preferred, owner, facts.context)
+    return None if edit is None else _TypeReference(preferred, (edit,))
+
+
+def _touches_a_comment(fixes: Sequence[Fix], owner: ast.stmt, context: PythonFileContext) -> bool:
+    comments = comment_line_numbers(context.source)
+    statement = _pydantic_import(owner, context)
+    imported = (
+        frozenset[int]()
+        if statement is None
+        else frozenset(range(statement.lineno, (statement.end_lineno or statement.lineno) + 1))
+    )
+    for fix in fixes:
+        for edit in fix.edits:
+            lines = frozenset(range(edit.start_line, edit.end_line + 1))
+            if comments.intersection(lines | imported if lines & imported else lines):
+                return True
+    return False
 
 
 def _is_integer_zero(value: ast.expr) -> bool:
@@ -904,6 +958,29 @@ def _bounds_only_the_scalar(field: ast.AnnAssign, bound: _ManualBound, contracts
     return (isinstance(container, ast.Tuple) and container.elts[0] is bound.scalar.node) or len(
         scalar_members(field.annotation, contracts.unit, contracts.project)
     ) == 1
+
+
+def _has_no_other_default(field: ast.AnnAssign, facts: AnnotationOrigins) -> bool:
+    model = facts.context.parents.get(field)
+    match field.target:
+        case ast.Name(id=name) if isinstance(model, ast.ClassDef):
+            return (
+                name not in _INHERITED_ATTRIBUTES
+                and not name.startswith("model_")
+                and all(facts.qualified(base, base) in MODEL_BASES | SETTINGS_BASES for base in model.bases)
+                and all(isinstance(statement, _PLAIN_CLASS_STATEMENTS) for statement in model.body)
+                and [node for node in walk_ast(model) if _mentions(node, name)] == [field.target]
+            )
+        case _:
+            return False
+
+
+def _mentions(node: ast.AST, name: str) -> bool:
+    match node:
+        case ast.Name(id=found) | ast.FunctionDef(name=found) | ast.AsyncFunctionDef(name=found):
+            return found == name
+        case _:
+            return False
 
 
 def _plain_field_default(annotation: ast.expr, call: ast.Call, lines: Sequence[str]) -> bool:

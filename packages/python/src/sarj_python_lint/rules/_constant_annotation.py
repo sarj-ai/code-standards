@@ -6,14 +6,16 @@ from typing import TYPE_CHECKING, Final, final
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import AutofixPolicy, Fix, TextEdit
 from sarj_python_lint.rules._abc_import_edit import missing_abc_import, missing_typing_import
+from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._constant_uses import ConstantUses
 from sarj_python_lint.rules._declared_types import DeclaredTypes
 from sarj_python_lint.rules._enum_resolver import ClassResolver, ResolvedClass
 from sarj_python_lint.rules.prefer_literal_mapping_value import fixed_tokens
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -42,11 +44,10 @@ class ConstantAnnotations:
         self._classes: ClassResolver | None = None
         self._types = DeclaredTypes(context)
         self._opaque: bool = (
-            context.has_wildcard_import or context.dynamic_namespace or has_annotation_introspection(context)
+            context.has_wildcard_import or context.rebinds_names or has_annotation_introspection(context)
         )
         self._lazy: bool = self._tree is not None and (
-            has_future_annotations(self._tree)
-            or context.session.python_target.has_declared_minimum(context.path, _LAZY_ANNOTATIONS)
+            has_future_annotations(self._tree) or has_lazy_annotations(context)
         )
 
     def bare_final(self, statement: ast.Assign | ast.AnnAssign) -> tuple[Fix, ...]:
@@ -66,12 +67,14 @@ class ConstantAnnotations:
         return self._built(target.id, (*added.edits, *edits))
 
     def final_mapping(self, statement: ast.Assign | ast.AnnAssign) -> tuple[Fix, ...]:
-        if statement.value is None or (items := self._mapping_items(statement.value)) is None:
+        if statement.value is None or (items := self._mapping_items(statement)) is None:
             return ()
         match statement:
-            case ast.Assign(targets=[ast.Name() as target], value=ast.Dict() as value) if self._plain_target(
-                target
-            ) and not fixed_tokens(value):
+            case ast.Assign(targets=[ast.Name() as target], value=ast.Dict() as value) if (
+                self._plain_target(target)
+                and not fixed_tokens(value)
+                and not self._starts_a_total_check(target.id, value)
+            ):
                 edits = (_insertion(target, f": Final[Mapping[{items}]]"),)
             case ast.AnnAssign(target=ast.Name() as target, annotation=ast.Subscript() as annotation, simple=1) if (
                 self._builtin("dict") and self._wrappable(annotation) and ast.unparse(annotation) == f"dict[{items}]"
@@ -87,8 +90,10 @@ class ConstantAnnotations:
 
     def subscripted_final(self, statement: ast.AnnAssign) -> tuple[Fix, ...]:
         match statement:
-            case ast.AnnAssign(target=ast.Name(id=name), value=ast.Dict() as value) if not fixed_tokens(value):
-                items = self._mapping_items(value)
+            case ast.AnnAssign(target=ast.Name(id=name), value=ast.Dict() as value) if not fixed_tokens(
+                value
+            ) and not self._starts_a_total_check(name, value):
+                items = self._mapping_items(statement)
             case _:
                 return ()
         if items is None or not self._settled(name, statement) or (added := self._mapping_import(statement)) is None:
@@ -184,8 +189,58 @@ class ConstantAnnotations:
             owner = parent
         return owner.lineno if isinstance(owner, ast.stmt) else statement.lineno
 
-    def _mapping_items(self, value: ast.expr) -> str | None:
-        return self._dict_items(value) if isinstance(value, ast.Dict) and value.keys else None
+    def _mapping_items(self, statement: ast.Assign | ast.AnnAssign) -> str | None:
+        match statement:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=ast.Dict(keys=[_, *_]) as value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.Dict(keys=[_, *_]) as value)
+            ):
+                pass
+            case _:
+                return None
+        if (known := self._dict_items(value)) is not None or not self._only_indexed(name):
+            return known
+        key, item = self._declared_key(value), self._common(value.values)
+        if key is None or item is None or not ConstantUses(self._context, [name]).stays_in_its_file(name):
+            return None
+        return f"{key}, {item}"
+
+    def _only_indexed(self, name: str) -> bool:
+        return (
+            name.startswith("_")
+            and all(node.attr != name for node in self._context.nodes(ast.Attribute))
+            and all(
+                isinstance(node.ctx, ast.Store)
+                or (isinstance(parent := self._context.parents.get(node), ast.Subscript) and parent.value is node)
+                for node in self._context.nodes(ast.Name)
+                if node.id == name
+            )
+        )
+
+    def _declared_key(self, value: ast.Dict) -> str | None:
+        names = {
+            self._types.class_name(key) if isinstance(key, ast.Name) and self._types.of(key) is None else None
+            for key in value.keys
+        }
+        name = names.pop() if len(names) == 1 else None
+        if name is None or not all(
+            isinstance(key, ast.Name) and self._annotated_as_key(key, name) for key in value.keys
+        ):
+            return None
+        return self._available_name(name, value.lineno)
+
+    def _starts_a_total_check(self, name: str, value: ast.Dict) -> bool:
+        match value.keys:
+            case [ast.Attribute(value=ast.Name() as receiver), *_] as keys if declared := self._class(receiver):
+                covered = {key.attr for key in keys if isinstance(key, ast.Attribute)}
+            case _:
+                return False
+        if (members := _plain_members(declared)) is None:
+            return True
+        return not {members[field] for field in covered & members.keys()} >= set(members.values()) or any(
+            isinstance(node.value, ast.Name) and node.value.id == name and node.attr == "get"
+            for node in self._context.nodes(ast.Attribute)
+        )
 
     def _dict_items(self, value: ast.Dict) -> str | None:
         keys = [key for key in value.keys if key is not None]
@@ -217,7 +272,8 @@ class ConstantAnnotations:
             case ast.Dict(keys=[_, *_]) if self._builtin("dict"):
                 return self._collection("dict", self._dict_items(node))
             case ast.Attribute(value=ast.Name() as receiver, attr=field):
-                return receiver.id if self._enum_member(receiver, field) else None
+                declared = self._class(receiver)
+                return receiver.id if declared is not None and _is_plain_member(declared, field) else None
             case ast.Name() | ast.Call():
                 return self._class_name(node)
             case _:
@@ -228,9 +284,22 @@ class ConstantAnnotations:
         name = self._types.class_name(node)
         if known is None or name is None or self._types.named(name) != known:
             return None
+        return self._available_name(name, node.lineno)
+
+    def _available_name(self, name: str, line: int) -> str | None:
         inventory = self._context.binding_inventory
         sites = [site for names in inventory.bindings.values() for site in names.get(name, ())]
-        return name if len(sites) == 1 and self._is_available(sites[0], node.lineno) else None
+        return name if len(sites) == 1 and self._is_available(sites[0], line) else None
+
+    def _annotated_as_key(self, node: ast.Name, name: str) -> bool:
+        return self._tree is not None and any(
+            isinstance(statement, ast.AnnAssign)
+            and isinstance(statement.value, ast.Dict)
+            and _mapping_key(statement.annotation) == name
+            and any(isinstance(key, ast.Name) and key.id == node.id for key in statement.value.keys)
+            and self._imported("Mapping", _ABC_SOURCES, statement) is not None
+            for statement in self._tree.body
+        )
 
     def _is_available(self, site: ast.AST, line: int) -> bool:
         statement = site if isinstance(site, ast.ClassDef) else self._context.parents.get(site)
@@ -243,11 +312,14 @@ class ConstantAnnotations:
     def _collection(kind: str, inner: str | None) -> str | None:
         return f"{kind}[{inner}]" if inner is not None else None
 
-    def _enum_member(self, receiver: ast.Name, field: str) -> bool:
+    def _class(self, receiver: ast.Name) -> ResolvedClass | None:
         if self._classes is None:
             self._classes = ClassResolver(self._context)
         declared = self._classes.runtime_reference(receiver, self._classes.local, receiver)
-        return declared is not None and self._classes.is_enum(declared) and _plain_member(declared, field)
+        if declared is None and not self._context.rebinds_names:
+            site = self._types.bare_class(receiver, self._context)
+            declared = None if site is None else ResolvedClass(site.node, AnnotationOrigins(site.context))
+        return declared if declared is not None and self._classes.is_enum(declared) else None
 
     def _builtin_name(self, name: str) -> str | None:
         return name if name in _LITERAL_TYPES and self._builtin(name) else None
@@ -259,6 +331,16 @@ class ConstantAnnotations:
             and context.annotation_imports.builtin_is_unshadowed(name)
             and name not in context.type_parameter_names
         )
+
+
+def _mapping_key(annotation: ast.expr) -> str | None:
+    match annotation:
+        case ast.Subscript(value=ast.Name(id="Final"), slice=inner):
+            return _mapping_key(inner)
+        case ast.Subscript(value=ast.Name(id="Mapping"), slice=ast.Tuple(elts=[ast.Name(id=name), _])):
+            return name
+        case _:
+            return None
 
 
 def _starts_before(site: ast.stmt | None, line: int) -> bool:
@@ -280,20 +362,48 @@ def _replacement(node: ast.expr, text: str) -> TextEdit:
     )
 
 
-def _plain_member(declared: ResolvedClass, field: str) -> bool:
+def _is_plain_member(declared: ResolvedClass, field: str) -> bool:
     values = [
         statement.value
         for statement in declared.node.body
         if isinstance(statement, ast.Assign)
         and any(isinstance(target, ast.Name) and target.id == field for target in statement.targets)
     ]
-    match values:
-        case [ast.Constant()]:
-            return not field.startswith("_")
-        case [ast.Call(func=function, args=[], keywords=[])]:
-            return not field.startswith("_") and declared.facts.qualified(function, function) == "enum.auto"
+    return not field.startswith("_") and len(values) == 1 and _member_value(values[0], declared, field) is not None
+
+
+def _plain_members(declared: ResolvedClass) -> Mapping[str, str] | None:
+    members: dict[str, str] = {}
+    for statement in declared.node.body:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=field)]) if field.startswith("_"):
+                continue
+            case ast.Assign(targets=[ast.Name()], value=ast.Call(func=function)) if (
+                declared.facts.qualified(function, function) == "enum.nonmember"
+            ):
+                continue
+            case ast.Assign(targets=[ast.Name(id=field)], value=value):
+                known = _member_value(value, declared, field)
+            case ast.Assign() | ast.AnnAssign(value=ast.expr()):
+                return None
+            case _:
+                continue
+        if known is None or field in members:
+            return None
+        members[field] = known
+    return members
+
+
+def _member_value(value: ast.expr, declared: ResolvedClass, field: str) -> str | None:
+    match value:
+        case ast.Constant(value=constant):
+            return repr(constant)
+        case ast.Call(func=function, args=[], keywords=[]) if (
+            declared.facts.qualified(function, function) == "enum.auto"
+        ):
+            return field
         case _:
-            return False
+            return None
 
 
 def _merged(first: tuple[TextEdit, ...], second: tuple[TextEdit, ...]) -> tuple[TextEdit, ...]:
@@ -309,6 +419,10 @@ def _joined_imports(above: str, below: str) -> str:
     body = above.rstrip("\r\n")
     ending = above[len(body) :]
     return f"{body}{ending[: 2 if ending.startswith('\r') else 1]}{below.lstrip('\r\n')}"
+
+
+def has_lazy_annotations(context: PythonFileContext) -> bool:
+    return context.session.python_target.has_declared_minimum(context.path, _LAZY_ANNOTATIONS)
 
 
 def has_annotation_introspection(context: PythonFileContext) -> bool:

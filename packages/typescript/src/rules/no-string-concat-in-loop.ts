@@ -6,7 +6,7 @@
  */
 
 import { defineRule, type ESTree, type Node, type Scope, type TsVariable } from "../types.js";
-import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
@@ -113,7 +113,7 @@ function enclosingLoop(node: Node): Node | null {
   while (parent !== null) {
     const grandparent = parentOf(parent);
     if (isForEachCallback(parent, grandparent)) return grandparent;
-    if (isFunctionNode(parent)) return null;
+    if (isFunction(parent)) return null;
     if (LOOP_NODE_TYPES.has(parent.type) && (parent as LoopStatement).body === child) return parent;
     child = parent;
     parent = grandparent;
@@ -132,10 +132,6 @@ function isForEachCallback(node: Node, call: Node | null): boolean {
     call.callee.property.type === "Identifier" &&
     call.callee.property.name === "forEach"
   );
-}
-
-function isFunctionNode(node: Node): boolean {
-  return node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression" || node.type === "FunctionDeclaration";
 }
 
 function immediatelyExitsLoop(node: ESTree.AssignmentExpression, loop: Node): boolean {

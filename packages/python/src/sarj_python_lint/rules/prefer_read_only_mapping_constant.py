@@ -24,6 +24,7 @@ from sarj_python_lint.rules._constant_annotation import (
     ConstantAnnotations,
     has_annotation_introspection,
     has_future_annotations,
+    has_lazy_annotations,
 )
 from sarj_python_lint.rules._constant_reads import exported_names, unread_names
 from sarj_python_lint.rules._constant_uses import ConstantUses
@@ -415,6 +416,7 @@ class _FixCandidate:
 class _FixEnvironment:
     context: PythonFileContext
     has_future_annotations: bool
+    is_lazy: bool
     mapping_binding: _MappingBinding
     exported_names: frozenset[str]
     subclassed: frozenset[str]
@@ -445,15 +447,17 @@ def _build_fixes(
     *,
     public: bool,
 ) -> dict[int, tuple[Fix, ...]]:
-    if context.has_wildcard_import or context.dynamic_namespace or has_annotation_introspection(context):
+    if context.has_wildcard_import or context.rebinds_names or has_annotation_introspection(context):
         return {}
     has_future = has_future_annotations(tree)
-    mapping_binding = _mapping_binding_or_import(reported, tree, context, has_future_annotations=has_future)
+    is_lazy = has_future or has_lazy_annotations(context)
+    mapping_binding = _mapping_binding_or_import(reported, tree, context, is_lazy=is_lazy)
     if not mapping_binding.available or (comments := _comment_positions(context.source)) is None:
         return {}
     env = _FixEnvironment(
         context=context,
         has_future_annotations=has_future,
+        is_lazy=is_lazy,
         mapping_binding=mapping_binding,
         exported_names=exported_names(tree),
         subclassed=subclassed,
@@ -489,9 +493,9 @@ def _build_fixes(
 
 
 def _mapping_binding_or_import(
-    reported: Sequence[_Constant], tree: ast.Module, context: PythonFileContext, *, has_future_annotations: bool
+    reported: Sequence[_Constant], tree: ast.Module, context: PythonFileContext, *, is_lazy: bool
 ) -> _MappingBinding:
-    existing = _mapping_binding_state(tree, context, has_future_annotations=has_future_annotations)
+    existing = _mapping_binding_state(tree, context, is_lazy=is_lazy)
     if existing.available:
         return existing
     first_line = min((constant.node.lineno for constant in reported), default=0)
@@ -500,9 +504,7 @@ def _mapping_binding_or_import(
     return _MappingBinding(available=True, runtime_end_line=added.start_line - 1, import_edits=(added,))
 
 
-def _mapping_binding_state(
-    tree: ast.Module, context: PythonFileContext, *, has_future_annotations: bool
-) -> _MappingBinding:
+def _mapping_binding_state(tree: ast.Module, context: PythonFileContext, *, is_lazy: bool) -> _MappingBinding:
     if (
         "Mapping" in context.imports.shadowed_names
         or "Mapping" in context.type_parameter_names
@@ -512,7 +514,7 @@ def _mapping_binding_state(
     for statement in tree.body:
         if _imports_canonical_mapping(statement):
             return _MappingBinding(available=True, runtime_end_line=statement.end_lineno or statement.lineno)
-    if has_future_annotations and _has_type_checking_mapping_import(tree, context):
+    if is_lazy and _has_type_checking_mapping_import(tree, context):
         return _MappingBinding(available=True, runtime_end_line=None)
     return _MappingBinding(available=False, runtime_end_line=None)
 
@@ -551,7 +553,7 @@ def _has_type_checking_mapping_import(tree: ast.Module, context: PythonFileConte
 
 
 def _dict_head_candidate(constant: _Constant, env: _FixEnvironment) -> _FixCandidate | None:
-    if constant.inferred or not _mapping_available_at(constant.node.lineno, env):
+    if constant.inferred or not _mapping_available_at(constant, env):
         return None
     if constant.owner is None:
         if not _is_movable_name(constant.name, public=env.public) or constant.name in env.exported_names:
@@ -570,13 +572,15 @@ def _dict_head_candidate(constant: _Constant, env: _FixEnvironment) -> _FixCandi
     return _validated_head_candidate(constant, head, env)
 
 
-def _mapping_available_at(lineno: int, env: _FixEnvironment) -> bool:
+def _mapping_available_at(constant: _Constant, env: _FixEnvironment) -> bool:
     if not env.mapping_binding.available:
         return False
     if env.has_future_annotations:
         return True
     runtime_end_line = env.mapping_binding.runtime_end_line
-    return runtime_end_line is not None and runtime_end_line < lineno
+    if runtime_end_line is None:
+        return env.is_lazy and constant.owner is None
+    return runtime_end_line < constant.node.lineno
 
 
 def _has_bom_on_head_line(head: ast.expr, source: str) -> bool:

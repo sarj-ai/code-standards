@@ -132,7 +132,7 @@ SOURCE_SUFFIXES = frozenset(
 
 @dataclass(slots=True)
 class _CommandState:
-    exit_code: int = 0
+    exit_code: int
 
 
 @dataclass(slots=True)

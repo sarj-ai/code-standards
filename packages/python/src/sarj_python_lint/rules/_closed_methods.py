@@ -1,7 +1,8 @@
 import ast
 from typing import TYPE_CHECKING
 
-from sarj_python_lint.rules._closed_helpers import call_matches, direct_call, dynamic_namespace
+from sarj_python_lint.rules._closed_helpers import dynamic_namespace
+from sarj_python_lint.rules._helper_calls import HelperCall, helper_call
 
 
 if TYPE_CHECKING:
@@ -17,20 +18,19 @@ def takes_receiver(method: Function) -> bool:
     return _decorator_names(method) != ["staticmethod"]
 
 
-def closed_method_calls(method: Function, context: PythonFileContext) -> list[ast.Call]:
+def closed_method_calls(method: Function, context: PythonFileContext) -> list[HelperCall]:
     if not _is_plain_method(method) or dynamic_namespace(context) or _is_bound_again(method, context):
         return []
     owner = context.parents.get(method)
-    calls: list[ast.Call] = []
+    calls: list[HelperCall] = []
     for reference in context.nodes(ast.Attribute):
         if reference.attr != method.name:
             continue
-        call = direct_call(reference, context)
+        call = helper_call(reference, method, context, receivers=int(takes_receiver(method)))
         if (
             call is None
             or not (isinstance(reference.value, ast.Name) and reference.value.id == "self")
             or _enclosing_class(reference, context) is not owner
-            or not call_matches(method, call, receivers=int(takes_receiver(method)))
         ):
             return []
         calls.append(call)

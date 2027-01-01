@@ -3,7 +3,7 @@ from __future__ import annotations
 from heapq import nsmallest
 import json
 import os
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 from urllib.parse import quote, quote_from_bytes
 
 from .models import (
@@ -21,6 +21,9 @@ from .models import (
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
+
+
+type _SarifLevel = Literal["error", "warning", "note"]
 
 
 class _DiagnosticPriority(NamedTuple):
@@ -405,7 +408,7 @@ def _sarif_rule_id(diagnostic: Diagnostic) -> str:
     return f"{diagnostic.source}/{diagnostic.code}"
 
 
-def _sarif_level(severity: Severity) -> str:
+def _sarif_level(severity: Severity) -> _SarifLevel:
     match severity:
         case Severity.ERROR:
             return "error"

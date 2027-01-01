@@ -163,3 +163,9 @@ function containsView(node: Node): boolean {
 function functionNode(node: Node): RenderFunction | null {
   return node.type === "ArrowFunctionExpression" || node.type === "FunctionDeclaration" || node.type === "FunctionExpression" ? node : null;
 }
+
+export function isUseStateCall(call: ESTree.CallExpression): boolean {
+  const callee = unwrapExpression(call.callee);
+  if (callee.type === "Identifier") return callee.name === "useState";
+  return callee.type === "MemberExpression" && getPropertyName(callee) === "useState";
+}
