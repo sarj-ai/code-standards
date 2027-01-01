@@ -36,7 +36,7 @@ function functionBody(block: Node): Node | null | undefined {
 }
 
 /** These namespace members are erased independently of const-enum compiler options. */
-function isTypeOnlyNamespace(declaration: ESTree.TSModuleDeclaration): boolean {
+export function isTypeOnlyNamespace(declaration: ESTree.TSModuleDeclaration): boolean {
   const pending = [declaration];
   while (pending.length > 0) {
     const current = pending.pop();

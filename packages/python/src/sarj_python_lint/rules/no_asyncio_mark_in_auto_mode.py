@@ -1082,7 +1082,7 @@ class _ImportBinding:
     level: int
     name: str
     qualified: str
-    from_import: bool = False
+    from_import: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -1135,7 +1135,7 @@ class _FixtureAliasLink:
 class _FixtureEntry:
     fn: ast.FunctionDef | ast.AsyncFunctionDef
     exposed_names: frozenset[str]
-    has_dynamic_name: bool = False
+    has_dynamic_name: bool
 
 
 @dataclass(frozen=True, slots=True)

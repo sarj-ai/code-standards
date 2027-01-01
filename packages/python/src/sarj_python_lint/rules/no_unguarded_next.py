@@ -1,6 +1,6 @@
 import ast
 import re
-from typing import TYPE_CHECKING, Final, final, override
+from typing import TYPE_CHECKING, Final, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
 
+
+type _GeneratorKind = Literal["genexp", "async_func", "func"]
 
 _NEXT_NAMES: Final = frozenset({"anext", "next"})
 _NEXT_TOKEN_RE: Final = re.compile(r"next\s*\(")
@@ -349,7 +351,7 @@ def _enclosing_generator_kind(
     call: ast.Call,
     context: PythonFileContext,
     generator_cache: dict[ast.AST, bool],
-) -> str | None:
+) -> _GeneratorKind | None:
     current: ast.AST = call
     while (parent := context.parents.get(current)) is not None:
         match parent:

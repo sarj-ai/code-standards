@@ -9,7 +9,7 @@ import { defineRule, type ESTree, type Identifier, type Node, type ObjectPropert
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isTestFile } from "../utils/paths.js";
-import { stableConstInitializer } from "../utils/stable-value-binding.js";
+import { stableConstInitializer, stableFunctionDeclaration } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticValue } from "../utils/static-string.js";
 import {
   importedTestMockNamespace,
@@ -49,7 +49,12 @@ const PLAYWRIGHT_CONFIGURE_OPTIONS: OptionKeys = {
   retry: "retries", timeouts: new Set(["timeout"]), defaultMs: PLAYWRIGHT_DEFAULT_TIMEOUT_MS,
 };
 
-type Report = (node: Node, messageId: "retry" | "timeout") => void;
+interface Removal {
+  readonly start: number;
+  readonly end: number;
+}
+
+type Report = (node: Node, messageId: "retry" | "timeout", removal?: Removal) => void;
 
 function objectArgument(node: Node): ESTree.ObjectExpression | null {
   const unwrapped = unwrapExpression(node);
@@ -163,13 +168,16 @@ function inspectOptions(
   source: Readonly<SourceCode>,
   report: Report,
   keys: OptionKeys,
+  removal?: Removal,
 ): void {
   for (const property of options.properties) {
     if (property.type !== "Property") continue;
     const key = getPropertyName(property);
     if (key === keys.retry && enablesRetry(property.value, source, keys.retry === "retry" ? "scalar-or-object" : "scalar")) report(property, "retry");
     else if (key !== null && keys.timeouts.has(key) && raisesTimeout(property.value, source, keys.defaultMs)) {
-      report(property, "timeout");
+      const standaloneLiteral = options.properties.length === 1 && !property.computed &&
+        property.kind === "init" && isNumericLiteral(property.value);
+      report(property, "timeout", standaloneLiteral ? removal : undefined);
     }
   }
 }
@@ -192,21 +200,49 @@ function isUnitTestCallee(callee: Node, source: Readonly<SourceCode>): boolean {
 }
 
 /** `test(name, options?, fn, options | timeout?)` — retry options and raised per-test timeouts. */
-function inspectTestCall(node: ESTree.CallExpression, source: Readonly<SourceCode>, report: Report): void {
-  const [, second, third] = node.arguments.map((argument) => unwrapExpression(argument));
-  for (const argument of [second, third]) {
+function inspectTestCall(node: ESTree.CallExpression, source: Readonly<SourceCode>, report: Report, directVitestTest: boolean): void {
+  const [title, second, third] = node.arguments;
+  const fixableCall = directVitestTest && node.arguments.length === 3 && title?.type !== "SpreadElement";
+  for (const [argument, callback] of [[second, third], [third, second]] as const) {
     if (argument === undefined) continue;
     const options = objectArgument(argument);
-    if (options !== null) inspectOptions(options, source, report, UNIT_TEST_OPTIONS);
+    if (options !== null) {
+      const removal = fixableCall && argument === options && callback !== undefined && isFunction(unwrapExpression(callback))
+        ? argumentRemoval(source, argument) : undefined;
+      inspectOptions(options, source, report, UNIT_TEST_OPTIONS, removal);
+    }
   }
-  if (second !== undefined && third !== undefined && isFunction(second) && third.type !== "ObjectExpression" &&
-      raisesTimeout(third, source, UNIT_DEFAULT_TIMEOUT_MS)) {
-    report(third, "timeout");
+  if (second === undefined || third === undefined) return;
+  const callback = unwrapExpression(second);
+  const timeout = unwrapExpression(third);
+  if ((isFunction(callback) || (directVitestTest && isStableNamedCallback(callback, source))) &&
+    raisesTimeout(timeout, source, UNIT_DEFAULT_TIMEOUT_MS)) {
+    const removal = fixableCall && isNumericLiteral(third) ? argumentRemoval(source, third) : undefined;
+    report(timeout, "timeout", removal);
   }
+}
+
+function isNumericLiteral(node: Node): boolean {
+  return node.type === "Literal" && typeof node.value === "number";
+}
+
+function argumentRemoval(source: Readonly<SourceCode>, argument: Node): Removal | undefined {
+  const before = source.getTokenBefore(argument, { includeComments: true });
+  const after = source.getTokenAfter(argument, { includeComments: true });
+  if (before?.type !== "Punctuator" || before.value !== "," || after?.type !== "Punctuator" ||
+    (after.value !== "," && after.value !== ")") || source.getCommentsInside(argument).length > 0) return undefined;
+  return { start: before.range[0], end: argument.range[1] };
 }
 
 function isFunction(node: Node): boolean {
   return node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression";
+}
+
+function isStableNamedCallback(node: Node, source: Readonly<SourceCode>): boolean {
+  if (node.type !== "Identifier") return false;
+  if (stableFunctionDeclaration(source, node) !== null) return true;
+  const initializer = stableConstInitializer(source, node);
+  return initializer !== null && isFunction(unwrapExpression(initializer.value));
 }
 
 /** `vi.setConfig`, `jest.setTimeout` and `jest.retryTimes` on the framework's own mock namespace. */
@@ -316,6 +352,7 @@ function inspectConfigCall(node: ESTree.CallExpression, callee: Identifier, sour
 export default defineRule({
   meta: {
     type: "problem",
+    hasSuggestions: true,
     docs: {
       description: "Keep test retries disabled and explicit test timeouts within framework defaults.",
       url: docsUrl(NAME),
@@ -326,12 +363,23 @@ export default defineRule({
         "Do not retry tests. A test that passes on rerun is a flake: await the event it depends on and fix the race instead of hiding it.",
       timeout:
         "Do not raise a test timeout above the framework default. Await the event the test depends on, or move slow shared setup into a beforeAll hook.",
+      restoreDefaultTimeout: "Remove the explicit timeout and use the configured test budget.",
     },
   },
   createOnce(context) {
     let testFile = false;
     let importsConfigModule = false;
-    const report: Report = (node, messageId) => { context.report({ node, messageId }); };
+    const report: Report = (node, messageId, removal) => {
+      if (removal === undefined) {
+        context.report({ node, messageId });
+        return;
+      }
+      context.report({
+        node,
+        messageId,
+        suggest: [{ messageId: "restoreDefaultTimeout", fix: fixer => fixer.removeRange([removal.start, removal.end]) }],
+      });
+    };
     return {
       before() {
         testFile = isTestFile({ filename: context.filename, cwd: context.cwd });
@@ -348,7 +396,10 @@ export default defineRule({
           inspectNamespaceCall(node, callee, source, report);
           inspectPlaywrightCall(node, callee, source, report);
         }
-        if (isUnitTestCallee(callee, source)) inspectTestCall(node, source, report);
+        if (!isUnitTestCallee(callee, source)) return;
+        const origin = callee.type === "Identifier" ? runtimeNamedImport(source, callee) : null;
+        const directVitestTest = origin?.module === "vitest" && (origin.name === "it" || origin.name === "test");
+        inspectTestCall(node, source, report, directVitestTest);
       },
     };
   },

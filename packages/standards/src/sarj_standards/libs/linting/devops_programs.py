@@ -25,6 +25,7 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from sarj_standards.libs.diagnostics import SourceDocument
 from sarj_standards.libs.json_boundary import parse_json_result, parse_unique_json
 from sarj_standards.libs.linting.kubernetes_context import CONTAINER_KINDS, POD_SPEC_PATHS
+from sarj_standards.libs.linting.text_paths import is_dockerfile_name
 from sarj_standards.libs.linting.toml_literals import parse_toml_string_lines
 from sarj_standards.libs.result import Failure, Result, Success
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
@@ -572,9 +573,7 @@ def _make_expansion_end(source: str, index: int) -> int:
 class _MakeRecipes:
     oneshell: bool
     variables: Mapping[str, str]
-    contexts: Mapping[int, tuple[Mapping[str, str], ...]] = field(
-        default_factory=dict[int, tuple[Mapping[str, str], ...]]
-    )
+    contexts: Mapping[int, tuple[Mapping[str, str], ...]]
     prefix: str = "\t"
     shell_parser: ShellParser = field(default_factory=make_shell_parser)
     pending: list[str] = field(default_factory=list)
@@ -677,7 +676,14 @@ class _DockerInstruction:
     command: str
     start: int
     end: SourceEnd
-    deferred: bool = False
+    deferred: bool
+    source_line: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class _DockerSource:
+    command: str
+    line: int | None = None
 
 
 @dataclass(slots=True)
@@ -695,16 +701,17 @@ class _DockerCursor:
         if match is None:
             return None
         command = re.sub(r"^(?:--[a-z-]+=\S+\s+)+", "", match[3])
-        if match[2].casefold() != "from":
-            command = self.read_heredoc(command)
-        if match[2].casefold() == "copy":
+        name = match[2].casefold()
+        source = _DockerSource(command) if name == "from" else self.read_heredoc(command)
+        if name == "copy":
             return None
         return _DockerInstruction(
-            match[2].casefold(),
-            command,
+            name,
+            source.command,
             start,
             SourceEnd(self.index, len(self.lines[self.index - 1]) + 1),
             bool(match[1]),
+            source.line,
         )
 
     def read_line(self) -> str:
@@ -723,16 +730,19 @@ class _DockerCursor:
                 continued = pieces[-1] != following
         return " ".join(pieces)
 
-    def read_heredoc(self, command: str) -> str:
+    def read_heredoc(self, command: str) -> _DockerSource:
         heredoc = _docker_heredoc(command)
         if heredoc is None:
-            return command
+            return _DockerSource(command)
+        header_end = self.index
         body: list[str] = []
         while self.index < len(self.lines):
             body.append(self.lines[self.index])
             self.index += 1
             if (body[-1].lstrip("\t") if heredoc[1] else body[-1]) == heredoc[3]:
-                return "\n".join(body[:-1]) if command.startswith("<<") else command + "\n" + "\n".join(body)
+                if command.strip() == heredoc[0]:
+                    return _DockerSource("\n".join(body[:-1]), header_end + 1)
+                return _DockerSource(command + "\n" + "\n".join(body), header_end if command.startswith("<<") else None)
         msg = "unterminated Docker heredoc"
         raise ProgramProjectionError(msg)
 
@@ -786,9 +796,7 @@ def execution_blocks(relative: str, source: str, *, platform: str | None = None)
     name = relative.rsplit("/", 1)[-1].casefold()
     if name in {"makefile", "gnumakefile"}:
         return _make_blocks(relative, source)
-    if not name.endswith(".dockerignore") and (
-        name == "dockerfile" or name.startswith("dockerfile.") or name.endswith(".dockerfile")
-    ):
+    if is_dockerfile_name(relative.rsplit("/", 1)[-1]):
         return _docker_blocks(relative, source)
     if (
         name in {"mise.toml", ".mise.toml"}
@@ -1040,7 +1048,11 @@ def _docker_execution(instruction: _DockerInstruction, shell_argv: tuple[str, ..
             end_column=instruction.end.column,
         )
     return ExecutionBlock(
-        instruction.start, instruction.command, end_line=instruction.end.line, end_column=instruction.end.column
+        instruction.start,
+        instruction.command,
+        end_line=instruction.end.line,
+        end_column=instruction.end.column,
+        source_line=instruction.source_line,
     )
 
 
@@ -1096,6 +1108,12 @@ def _physical_block_locations(relative: str, source: str, blocks: list[Execution
                 line=region.start.line + 1,
                 end_line=region.end.line + 1 if block.end_line is not None else None,
                 end_column=end_column,
+                source_line=None
+                if block.source_line is None
+                else document.region(
+                    start_byte=offsets[block.source_line - 1], end_byte=offsets[block.source_line - 1]
+                ).start.line
+                + 1,
             )
         )
     return result
@@ -1948,13 +1966,30 @@ def _shell_eval_embeds_program(
     return _shell_embeds_program(" ".join(words), parse_shell, depth + 1, input_sources=input_sources)
 
 
+def stdin_reads_source(
+    redirections: Sequence[Mapping[str, object]],
+    *,
+    heredoc: Mapping[str, object] | None = None,
+) -> bool:
+    sources = _shell_input_sources(
+        redirections,
+        {"0": heredoc is None},
+        redirected=set(),
+        is_source=lambda redirection: redirection is heredoc,
+    )
+    return sources.get("0", False)
+
+
+def _has_inline_input(redirection: Mapping[str, object]) -> bool:
+    return redirection.get("Hdoc") is not None or redirection.get("Op") == "<<<"
+
+
 def _shell_input_sources(
-    redirections: Sequence[  # sarj-noqa: SARJ528 -- Validate raw shfmt redirection records field by field.
-        Mapping[str, object]
-    ],
+    redirections: Sequence[Mapping[str, object]],
     inherited: Mapping[str, bool] | None,
     *,
     redirected: set[str],
+    is_source: Callable[[Mapping[str, object]], bool] = _has_inline_input,
 ) -> dict[str, bool]:
     descriptors = dict(inherited or {})
     for redirection in redirections:
@@ -1972,7 +2007,7 @@ def _shell_input_sources(
                 descriptors[copied[:-1]] = False
                 redirected.add(copied[:-1])
         else:
-            descriptors[descriptor] = redirection.get("Hdoc") is not None or operation == "<<<"
+            descriptors[descriptor] = is_source(redirection)
     return descriptors
 
 

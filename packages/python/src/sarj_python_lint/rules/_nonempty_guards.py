@@ -1,6 +1,6 @@
 import ast
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from sarj_python_lint.rules._ast_index import children as child_nodes, has_own_yield, walk as walk_ast
 from sarj_python_lint.rules._binding_inventory import enclosing_scope
@@ -12,6 +12,8 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
 
+
+type PresenceKind = Literal["truthy", "not-none"]
 
 _NONEMPTY_WRAPPERS = frozenset({"enumerate", "frozenset", "iter", "list", "reversed", "set", "sorted", "tuple"})
 _NONEMPTY_MAPPING_VIEWS = frozenset({"items", "keys", "values"})

@@ -172,7 +172,7 @@ class _MiseProvenance:
 class _Attested:
     tool: NativeTool
     identity: _ExecutableIdentity | None
-    disk_identity: _ExecutableIdentity | None = None
+    disk_identity: _ExecutableIdentity | None
     mise_provenance: _MiseProvenance | None = None
     candidates: tuple[tuple[str | None, _ExecutableIdentity | None], ...] = ()
 
@@ -181,7 +181,7 @@ class _Attested:
 class _MiseInstall:
     tool: NativeTool
     owned: bool
-    provenance: _MiseProvenance | None = None
+    provenance: _MiseProvenance | None
 
 
 @dataclass(slots=True)

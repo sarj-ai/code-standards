@@ -56,7 +56,8 @@ function openStringParameter(parameter: Node): Identifier | null {
     part?.type === "TSStringKeyword" || part?.type === "TSNullKeyword" || part?.type === "TSUndefinedKeyword") ? name : null;
 }
 
-function privateCalls(node: FunctionNode, source: SourceCode): readonly ESTree.CallExpression[] {
+/** Every call of a function that only this file can call. */
+export function privateCalls(node: FunctionNode, source: SourceCode): readonly ESTree.CallExpression[] {
   const parent = parentOf(node);
   let owner: Node = node;
   let name = node.type === "FunctionDeclaration" ? node.id : null;

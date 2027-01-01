@@ -149,7 +149,7 @@ def redundant_entries(source: str) -> tuple[RedundantEntry, ...]:
         redundant = {
             entry: _entry_position(lines, attribute, last, entry)
             for entry in entries
-            if _ADDRESS.fullmatch(entry) and _referenced(entry, references)
+            if _ADDRESS.fullmatch(_without_prefix(entry)) and _referenced(entry, references)
         }
         if redundant:
             found.append(RedundantEntry(attribute, last, entries, redundant))
@@ -247,7 +247,15 @@ def _lexemes(value: str) -> Iterator[str]:
 
 
 def _referenced(entry: str, references: AbstractSet[str]) -> bool:
-    return any(token == entry or token.startswith((f"{entry}.", f"{entry}[")) for token in references)
+    address = _without_prefix(entry)
+    return any(
+        token == address or token.startswith((f"{address}.", f"{address}["))
+        for token in map(_without_prefix, references)
+    )
+
+
+def _without_prefix(address: str) -> str:
+    return address.removeprefix("resource.")
 
 
 def _entry_position(lines: Sequence[str], attribute: Attribute, last: int, entry: str) -> Position:

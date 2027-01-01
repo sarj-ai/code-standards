@@ -237,6 +237,7 @@ from sarj_python_lint.rules.prefer_walrus_comprehension_filter import (
 )
 from sarj_python_lint.rules.prefer_walrus_regex_match import PreferWalrusRegexMatch
 from sarj_python_lint.rules.prefer_walrus_stream_loop import PreferWalrusStreamLoop
+from sarj_python_lint.rules.prefer_whole_outcome_assertion import PreferWholeOutcomeAssertion
 from sarj_python_lint.rules.production_derived_test_cases import ProductionDerivedTestCases
 from sarj_python_lint.rules.psycopg_sql_format_field_mismatch import PsycopgSqlFormatFieldMismatch
 from sarj_python_lint.rules.pytest_fixture_returns_bare_tuple import PytestFixtureReturnsBareTuple
@@ -358,6 +359,7 @@ from sarj_python_lint.rules.no_formatted_error_return import NoFormattedErrorRet
 from sarj_python_lint.rules.no_forwarding_service import NoForwardingService
 from sarj_python_lint.rules.no_future_annotations_py314 import NoFutureAnnotationsPy314
 from sarj_python_lint.rules.no_gather_first_exception_reraise import NoGatherFirstExceptionReraise
+from sarj_python_lint.rules.no_guessed_event_loop_turns import NoGuessedEventLoopTurns
 from sarj_python_lint.rules.no_http_exception_in_services import NoHttpExceptionInServices
 from sarj_python_lint.rules.no_imperative_enum_subset_rejection import NoImperativeEnumSubsetRejection
 from sarj_python_lint.rules.no_import_retention_constant import NoImportRetentionConstant
@@ -421,9 +423,11 @@ from sarj_python_lint.rules.no_unguarded_min_max import NoUnguardedMinMax
 from sarj_python_lint.rules.no_unguarded_next import NoUnguardedNext
 from sarj_python_lint.rules.no_unguarded_split_index import NoUnguardedSplitIndex
 from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedTestDouble
+from sarj_python_lint.rules.no_unknown_error_text_in_log import NoUnknownErrorTextInLog
 from sarj_python_lint.rules.no_unknown_pydantic_validator_field import NoUnknownPydanticValidatorField
 from sarj_python_lint.rules.no_unobserved_task_exception import NoUnobservedTaskException
 from sarj_python_lint.rules.no_unread_constructor_dependency import NoUnreadConstructorDependency
+from sarj_python_lint.rules.no_unread_failure_reason import NoUnreadFailureReason
 from sarj_python_lint.rules.no_unscoped_async_client_factory import NoUnscopedAsyncClientFactory
 from sarj_python_lint.rules.no_validation_error_text_in_log import NoValidationErrorTextInLog
 from sarj_python_lint.rules.no_value_error_forwarder import NoValueErrorForwarder
@@ -455,6 +459,7 @@ from sarj_python_lint.rules.prefer_explicit_value_model_construction import Pref
 from sarj_python_lint.rules.prefer_frozen_dataclass import PreferFrozenDataclass
 from sarj_python_lint.rules.prefer_grouped_settings import PreferGroupedSettings
 from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatched
+from sarj_python_lint.rules.prefer_literal_record_field import PreferLiteralRecordField
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
 from sarj_python_lint.rules.prefer_model_validate_json import PreferModelValidateJson
 from sarj_python_lint.rules.prefer_named_literal_alias import PreferNamedLiteralAlias
@@ -508,6 +513,7 @@ from sarj_python_lint.rules.require_request_model_length_bounds import RequireRe
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
 from sarj_python_lint.rules.service_singleton_delegates_to_bulk import ServiceSingletonDelegatesToBulk
+from sarj_python_lint.rules.sip_create_sent_once import SipCreateSentOnce
 from sarj_python_lint.rules.stable_retry_idempotency_key import StableRetryIdempotencyKey
 from sarj_python_lint.rules.stale_docstring_parameter import StaleDocstringParameter
 from sarj_python_lint.rules.store_field_update_reuses_upsert import StoreFieldUpdateReusesUpsert
@@ -521,6 +527,12 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        SipCreateSentOnce.id: SipCreateSentOnce,
+        NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,
+        NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,
+        PreferLiteralRecordField.id: PreferLiteralRecordField,
+        NoUnreadFailureReason.id: NoUnreadFailureReason,
+        PreferWholeOutcomeAssertion.id: PreferWholeOutcomeAssertion,
         NoSkipForMissingRepositoryFile.id: NoSkipForMissingRepositoryFile,
         NoLoguruDiagnoseDefault.id: NoLoguruDiagnoseDefault,
         NoUpsertConflictKeyAssignment.id: NoUpsertConflictKeyAssignment,

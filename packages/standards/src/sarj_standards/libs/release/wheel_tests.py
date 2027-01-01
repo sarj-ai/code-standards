@@ -34,7 +34,7 @@ _TEST_PACKAGES = ("contracts", "python", "sql", "iac", "standards")
 
 @dataclass(slots=True)
 class _CommandState:
-    exit_code: int = 0
+    exit_code: int
 
 
 def run_wheel_tests(

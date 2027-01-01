@@ -88,12 +88,17 @@ export function staticText(node: Node): string | null {
   return null;
 }
 
-export function attributeText(node: ESTree.JSXOpeningElement, name: string): string | null {
-  const attribute = node.attributes.findLast(
+/** The last attribute that can set this name: the attribute itself or a spread. */
+function effectiveAttribute(node: ESTree.JSXOpeningElement, name: string): ESTree.JSXAttributeItem | undefined {
+  return node.attributes.findLast(
     (entry) =>
       entry.type === "JSXSpreadAttribute" ||
       (entry.name.type === "JSXIdentifier" && entry.name.name === name),
   );
+}
+
+export function attributeText(node: ESTree.JSXOpeningElement, name: string): string | null {
+  const attribute = effectiveAttribute(node, name);
   if (attribute === undefined) return "";
   if (attribute.type === "JSXSpreadAttribute") return null;
   if (
@@ -107,12 +112,10 @@ export function attributeText(node: ESTree.JSXOpeningElement, name: string): str
 }
 
 export function isHidden(node: ESTree.JSXOpeningElement, source: SourceCode): boolean {
-  if (attributeText(node, "aria-hidden") === "true") return true;
-  const hidden = node.attributes.findLast(
-    (attribute) =>
-      attribute.type === "JSXSpreadAttribute" ||
-      (attribute.name.type === "JSXIdentifier" && attribute.name.name === "hidden"),
-  );
+  const ariaHidden = effectiveAttribute(node, "aria-hidden");
+  // JSX passes a bare attribute as `true`.
+  if (ariaHidden?.type === "JSXAttribute" && ariaHidden.value == null || attributeText(node, "aria-hidden") === "true") return true;
+  const hidden = effectiveAttribute(node, "hidden");
   if (hidden?.type !== "JSXAttribute") return false;
   if (hidden.value == null) return true;
   if (hidden.value.type === "JSXExpressionContainer") {

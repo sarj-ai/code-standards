@@ -80,6 +80,7 @@ _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR = "Keep agent instructions within 1
 _LINE_REFERENCE = re.compile(r"(\bline |(?:\.(?:py|[cm]?tsx?)|<path>):)\d+")
 _LINE_REFERENCE_RULES = frozenset(
     {
+        ("oxlint", "@sarj/no-duplicate-module-function"),
         ("oxlint", "@sarj/no-duplicate-type-declaration"),
         ("oxlint", "@sarj/no-redeclared-zod-brand"),
         ("sarj-python-lint", "duplicate-module-helper"),

@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from http import HTTPStatus
 import re
-from typing import TYPE_CHECKING, Final, final, override
+from typing import TYPE_CHECKING, Final, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -27,6 +27,8 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
 
+
+type _Polarity = Literal["success", "error"]
 
 _DESTRUCTIVE: Final = re.compile(r"(?:^|_)(?:delete|revoke|remove|purge|destroy)(?:_|$)", re.IGNORECASE)
 _BARE_VERB: Final = re.compile(r"delete|revoke|remove|purge|destroy", re.IGNORECASE)
@@ -266,7 +268,7 @@ def _compare_polarity(node: ast.Compare) -> str | None:
     return _flip(result) if operator in {ast.NotEq, ast.NotIn} else result
 
 
-def _membership_polarity(numbers: Sequence[int]) -> str | None:
+def _membership_polarity(numbers: Sequence[int]) -> _Polarity | None:
     if all(_OK_MIN <= item < _REDIRECT for item in numbers):
         return "success"
     if all(item == _TOO_MANY or _SERVER_ERROR <= item < _CEILING for item in numbers):

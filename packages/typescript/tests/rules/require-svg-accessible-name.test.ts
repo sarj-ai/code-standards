@@ -8,6 +8,8 @@ RULE_TESTER.run("require-svg-accessible-name", rule, {
   valid: [
     "<Graphic render={<svg />} />",
     '<div aria-hidden="true"><svg /></div>',
+    "<svg aria-hidden />",
+    "<div aria-hidden><svg /></div>",
     '<svg aria-label="Sales trend" />',
     '<svg aria-labelledby="chart-title" />',
     '<svg><title>Sales trend</title><path d="M0 0" /></svg>',

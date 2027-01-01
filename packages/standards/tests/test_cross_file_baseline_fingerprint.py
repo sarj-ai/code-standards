@@ -94,6 +94,25 @@ def test_zod_brand_rule_masks_the_cited_line() -> None:
     assert _brand("apps/web/src/ids.tsx:3").fingerprint == _brand("apps/web/src/ids.tsx:30").fingerprint
 
 
+def _copied_function(line: int) -> Diagnostic:
+    (finding,) = _report(
+        Diagnostic(
+            "sarj(no-duplicate-module-function)",
+            f"`formatPrice` is a copy of the function in apps/web/src/price.ts:{line}, so a fix to one leaves the other "
+            "as it was. Keep one, in a module both files can import.",
+            Severity.WARNING,
+            "oxlint",
+            Location(_COPY),
+            rule_id="@sarj/no-duplicate-module-function",
+        )
+    ).diagnostics
+    return finding
+
+
+def test_copied_function_rule_masks_the_cited_line() -> None:
+    assert _copied_function(3).fingerprint == _copied_function(30).fingerprint
+
+
 def test_a_cited_route_group_file_masks_the_line_after_redaction() -> None:
     def cited(line: int) -> str:
         return redact_message(f"apps/web/src/app/(shop)/orders/page.tsx:{line}", Path("/repository"))
