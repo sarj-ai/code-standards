@@ -1743,6 +1743,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "no-tsconfig-strictness-relaxation",
         "no-unsafe-command-argument-interpolation",
         "no-wildcard-secret-read-permission",
+        "install-signature-check-disabled",
         "pipefail-grep-quiet",
         "poll-read-ends-wait",
         "pytest-strict-mode",
