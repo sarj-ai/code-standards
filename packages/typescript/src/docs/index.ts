@@ -46,6 +46,7 @@ import { NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION } from "./no-cli
 import { NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION } from "./no-client-side-data-fetching.js";
 import { NO_COMMENT_CRUFT_DOCUMENTATION } from "./no-comment-cruft.js";
 import { NO_CONDITIONAL_EMPTY_OBJECT_SPREAD_DOCUMENTATION } from "./no-conditional-empty-object-spread.js";
+import { NO_CONTENT_LENGTH_ONLY_BODY_LIMIT_DOCUMENTATION } from "./no-content-length-only-body-limit.js";
 import { NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION } from "./no-contradictory-overload-return.js";
 import { NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION } from "./no-contradictory-type-predicate.js";
 import { NO_COPIED_GENERATED_ENUM_DOCUMENTATION } from "./no-copied-generated-enum.js";
@@ -414,6 +415,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-client-side-data-fetching": NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION,
   "no-comment-cruft": NO_COMMENT_CRUFT_DOCUMENTATION,
   "no-conditional-empty-object-spread": NO_CONDITIONAL_EMPTY_OBJECT_SPREAD_DOCUMENTATION,
+  "no-content-length-only-body-limit": NO_CONTENT_LENGTH_ONLY_BODY_LIMIT_DOCUMENTATION,
   "no-contradictory-overload-return": NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION,
   "no-contradictory-type-predicate": NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION,
   "no-copied-generated-enum": NO_COPIED_GENERATED_ENUM_DOCUMENTATION,

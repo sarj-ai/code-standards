@@ -47,6 +47,7 @@ import noClientServerActionErrorInspection from "./rules/no-client-server-action
 import noClientSideDataFetching from "./rules/no-client-side-data-fetching.js";
 import noCommentCruft from "./rules/no-comment-cruft.js";
 import noConditionalEmptyObjectSpread from "./rules/no-conditional-empty-object-spread.js";
+import noContentLengthOnlyBodyLimit from "./rules/no-content-length-only-body-limit.js";
 import noContradictoryOverloadReturn from "./rules/no-contradictory-overload-return.js";
 import noContradictoryTypePredicate from "./rules/no-contradictory-type-predicate.js";
 import noCopiedGeneratedEnum from "./rules/no-copied-generated-enum.js";
@@ -415,6 +416,7 @@ const RULES = {
   "no-client-side-data-fetching": noClientSideDataFetching,
   "no-comment-cruft": noCommentCruft,
   "no-conditional-empty-object-spread": noConditionalEmptyObjectSpread,
+  "no-content-length-only-body-limit": noContentLengthOnlyBodyLimit,
   "no-contradictory-overload-return": noContradictoryOverloadReturn,
   "no-contradictory-type-predicate": noContradictoryTypePredicate,
   "no-copied-generated-enum": noCopiedGeneratedEnum,

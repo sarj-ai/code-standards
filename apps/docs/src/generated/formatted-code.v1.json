@@ -7122,6 +7122,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-content-length-only-body-limit": {
+      "sourceSha256": "6cfebe5d53e4ee40e50fbcfec6c3d269147180097fae2a378ca3c06cbd4e89ce",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { Hono } from \"hono\";\nimport { bodyLimit } from \"hono/body-limit\";\n\nconst MAX_BYTES = 64 * 1024;\nconst app = new Hono();\n\napp.post(\"/notes\", bodyLimit({ maxSize: MAX_BYTES }), async (c) => {\n  return c.json(await saveNote(await c.req.text()));\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "counted-bytes",
+          "outcome": "accept",
+          "scenarioId": "upload",
+          "title": "The middleware counts the bytes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { Hono } from \"hono\";\n\nconst MAX_BYTES = 64 * 1024;\nconst app = new Hono();\n\napp.post(\"/notes\", async (c) => {\n  const length = Number(c.req.header(\"content-length\") ?? \"0\");\n  if (length > MAX_BYTES) return c.text(\"Too large\", 413);\n  return c.json(await saveNote(await c.req.text()));\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "declared-length",
+          "outcome": "reject",
+          "scenarioId": "upload",
+          "title": "A chunked request passes the check"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-contradictory-overload-return": {
       "sourceSha256": "c9dd9fe8aadd6fa4f1d6fd022a6c8f4df39ec9ee991293e976c578719d21a3b9",
       "examples": [

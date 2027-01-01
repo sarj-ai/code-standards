@@ -1031,7 +1031,7 @@
   },
   "src/rules/prefer-constant-time-secret-compare.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 14
+      "count": 13
     }
   },
   "src/rules/prefer-coordinated-react-state.ts": {
