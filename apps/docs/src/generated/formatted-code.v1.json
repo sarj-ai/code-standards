@@ -8519,7 +8519,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"ignoreFiles\": {\n      \"description\": \"Additional generated-file globs to ignore; shared generated paths and header markers are always ignored.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-erased-zod-literal-union": {
-      "sourceSha256": "837964347a128cd7b2cd43f7d442e6352a1e33745e6718f470f65c4f7ab3414e",
+      "sourceSha256": "a9525a66e008d0dc098fb984d300e7fd1834e7336ae31143b2c1fd80622e8320",
       "examples": [
         {
           "expectedCount": 1,
