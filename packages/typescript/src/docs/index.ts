@@ -68,6 +68,7 @@ import { NO_ENUM_DOCUMENTATION } from "./no-enum.js";
 import { NO_ERASED_ZOD_LITERAL_UNION_DOCUMENTATION } from "./no-erased-zod-literal-union.js";
 import { NO_ERASED_ZOD_NUMBER_DOMAIN_DOCUMENTATION } from "./no-erased-zod-number-domain.js";
 import { NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION } from "./no-error-message-dispatch.js";
+import { NO_EVERY_ASSERTION_ON_POSSIBLY_EMPTY_DOCUMENTATION } from "./no-every-assertion-on-possibly-empty.js";
 import { NO_EXCEPTION_TEXT_IN_5XX_RESPONSE_DOCUMENTATION } from "./no-exception-text-in-5xx-response.js";
 import { NO_EXCESS_JSX_PROPS_DOCUMENTATION } from "./no-excess-jsx-props.js";
 import { NO_EXCESSIVE_COGNITIVE_COMPLEXITY_DOCUMENTATION } from "./no-excessive-cognitive-complexity.js";
@@ -421,6 +422,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-erased-zod-literal-union": NO_ERASED_ZOD_LITERAL_UNION_DOCUMENTATION,
   "no-erased-zod-number-domain": NO_ERASED_ZOD_NUMBER_DOMAIN_DOCUMENTATION,
   "no-error-message-dispatch": NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION,
+  "no-every-assertion-on-possibly-empty": NO_EVERY_ASSERTION_ON_POSSIBLY_EMPTY_DOCUMENTATION,
   "no-exception-text-in-5xx-response": NO_EXCEPTION_TEXT_IN_5XX_RESPONSE_DOCUMENTATION,
   "no-excess-jsx-props": NO_EXCESS_JSX_PROPS_DOCUMENTATION,
   "no-excessive-cognitive-complexity": NO_EXCESSIVE_COGNITIVE_COMPLEXITY_DOCUMENTATION,

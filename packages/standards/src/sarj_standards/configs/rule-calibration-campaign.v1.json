@@ -5541,6 +5541,14 @@
       "outcome": "Promoted no-error-message-dispatch from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-every-assertion-on-possibly-empty",
+      "family": "typescript",
+      "ruleId": "no-every-assertion-on-possibly-empty",
+      "state": "pending",
+      "evidence": "Three consumer repositories were scanned. The rule reported 8 assertions in 6 test files, and all 8 were read. In each one the checked list can be empty without failing the test. A first version without the limit on conditions reported 20. The 12 it dropped only rule something out, are it.each cases where an empty list is right, or have their number asserted through a slice or rowCount.",
+      "outcome": "Publish as a warning without autofix, because the expected number of elements is not in the code. It matches the Python rule no-assert-all-of-possibly-empty in what counts as proof and in leaving out parametrized tests. It also reports truthy conditions, which the Python rule does not."
+    },
+    {
       "task": "rule-audit/typescript/no-exception-text-in-5xx-response",
       "family": "typescript",
       "ruleId": "no-exception-text-in-5xx-response",

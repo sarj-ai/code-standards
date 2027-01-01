@@ -69,6 +69,7 @@ import noEnum from "./rules/no-enum.js";
 import noErasedZodLiteralUnion from "./rules/no-erased-zod-literal-union.js";
 import noErasedZodNumberDomain from "./rules/no-erased-zod-number-domain.js";
 import noErrorMessageDispatch from "./rules/no-error-message-dispatch.js";
+import noEveryAssertionOnPossiblyEmpty from "./rules/no-every-assertion-on-possibly-empty.js";
 import noExceptionTextIn5xxResponse from "./rules/no-exception-text-in-5xx-response.js";
 import noExcessJsxProps from "./rules/no-excess-jsx-props.js";
 import noExcessiveCognitiveComplexity from "./rules/no-excessive-cognitive-complexity.js";
@@ -422,6 +423,7 @@ const RULES = {
   "no-erased-zod-literal-union": noErasedZodLiteralUnion,
   "no-erased-zod-number-domain": noErasedZodNumberDomain,
   "no-error-message-dispatch": noErrorMessageDispatch,
+  "no-every-assertion-on-possibly-empty": noEveryAssertionOnPossiblyEmpty,
   "no-exception-text-in-5xx-response": noExceptionTextIn5xxResponse,
   "no-excess-jsx-props": noExcessJsxProps,
   "no-excessive-cognitive-complexity": noExcessiveCognitiveComplexity,
