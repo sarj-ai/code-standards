@@ -561,6 +561,7 @@
       "no-project-basic-privilege",
       "no-project-privileged-role-for-service-account",
       "no-project-secret-access-for-service-account",
+      "no-redundant-collection-conversion",
       "no-redundant-variable-validation",
       "no-replace-on-file",
       "no-reserved-serverless-env-name",
@@ -1606,7 +1607,8 @@
       "SARJ292",
       "SARJ293",
       "SARJ294",
-      "SARJ295"
+      "SARJ295",
+      "SARJ296"
     ],
     "text": [
       "SARJ300",

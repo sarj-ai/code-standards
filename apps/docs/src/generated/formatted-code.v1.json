@@ -2248,6 +2248,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-redundant-collection-conversion": {
+      "sourceSha256": "c244bf2a3e44e080ac8e1efec45f362618754805100074f7ff71a2233f5ff19c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  project_filter = join(\" OR \", sort(toset(var.projects)))\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "deduplicated-before-sort",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "toset() removes duplicates before the sort"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  project_filter = join(\" OR \", sort(tolist(var.projects)))\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  project_filter = join(\" OR \", sort(var.projects))\n}\n"
+            }
+          ],
+          "focusPath": "main.tf",
+          "id": "sorted-list-of-set",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "sort() already accepts a set"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-redundant-variable-validation": {
       "sourceSha256": "30724ee1a759ab768b95ec28a66989c7474f8f969d1eb88a10b85b3f6597661d",
       "examples": [
