@@ -2397,7 +2397,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-reserved-serverless-env-name": {
-      "sourceSha256": "109b0ebada3a2e207d8a9d3f13570e1ea8ab6dd1d874aafc37b703599e583600",
+      "sourceSha256": "4ff28e1f3e692114686fb09e3d62aa2da166c1e8e6bba135fa4cccc84bc790f6",
       "examples": [
         {
           "expectedCount": 0,
@@ -2434,6 +2434,21 @@
           "files": [
             {
               "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n      ports {\n        container_port = 8080\n      }\n\n      env {\n        name  = \"PORT\"\n        value = \"8080\"\n      }\n    }\n\n    containers {\n      image = var.sidecar_image\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ingress-port-beside-sidecar",
+          "outcome": "reject",
+          "scenarioId": "sidecar",
+          "title": "The container that receives the requests sets the reserved port variable"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
               "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name  = \"PORT\"\n        value = \"8080\"\n      }\n    }\n  }\n}\n"
             }
           ],
@@ -2458,6 +2473,21 @@
           "outcome": "reject",
           "scenarioId": "env-map",
           "title": "A map of settings contains the reserved port variable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n      ports {\n        container_port = 8080\n      }\n    }\n\n    containers {\n      image = var.sidecar_image\n\n      env {\n        name  = \"PORT\"\n        value = \"8081\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "sidecar-port",
+          "outcome": "accept",
+          "scenarioId": "sidecar",
+          "title": "A sidecar listens on its own port"
         }
       ],
       "optionsSchemaSource": null
@@ -8412,6 +8442,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Branch on a typed error subclass instead of message prose"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-every-assertion-on-possibly-empty": {
+      "sourceSha256": "530df8821d01e21e268bcf151d208c9df18dc215f447072353bb8b855011bb07",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.test.ts",
+              "source": "import { expect, test } from \"vitest\";\nimport { cancelAll } from \"./orders.js\";\n\ntest(\"cancels every order\", async () => {\n  const orders = await cancelAll();\n  expect(orders.every((order) => order.status === \"cancelled\")).toBe(true);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.test.ts",
+          "id": "possibly-empty",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An empty result passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.test.ts",
+              "source": "import { expect, test } from \"vitest\";\nimport { cancelAll } from \"./orders.js\";\n\ntest(\"cancels every order\", async () => {\n  const orders = await cancelAll();\n  expect(orders.map((order) => order.status)).toEqual([\"cancelled\", \"cancelled\"]);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.test.ts",
+          "id": "values-compared",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The values are compared"
         }
       ],
       "optionsSchemaSource": null
@@ -16232,6 +16298,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-throwing-parse-in-hono-handler": {
+      "sourceSha256": "20011a2652ff06c9cd3be3eda4a1169330e430fb0116ffefead4651de211487a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\n\nconst QuerySchema = z.object({ name: z.string().max(100).optional() });\nconst app = new Hono();\n\napp.get(\"/events\", async (c) => {\n  const query = QuerySchema.safeParse(c.req.query());\n  if (!query.success) return c.json({ error: \"Invalid query\" }, 400);\n  return c.json(await listEvents(query.data));\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "safe-query",
+          "outcome": "accept",
+          "scenarioId": "query",
+          "title": "An invalid query gets status 400"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { Hono } from \"hono\";\nimport { z } from \"zod\";\n\nconst QuerySchema = z.object({ name: z.string().max(100).optional() });\nconst app = new Hono();\n\napp.get(\"/events\", async (c) => {\n  const query = QuerySchema.parse(c.req.query());\n  return c.json(await listEvents(query));\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "throwing-query",
+          "outcome": "reject",
+          "scenarioId": "query",
+          "title": "An invalid query gets status 500"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-time-derived-list-key": {
       "sourceSha256": "3b2516e6482f4607e877edee8fe291b02ab8a93910ca1bf74e3a0ec27bd0a767",
       "examples": [
@@ -16377,7 +16479,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-type-stated-twice": {
-      "sourceSha256": "47e4621b954947460b9fb22180ab1b998473ec2b673a8ccbdc64175950a76833",
+      "sourceSha256": "ea226a7b5a28c2a725ab895cbfdb7b8899e56029287724bad3ac0f2584befd06",
       "examples": [
         {
           "expectedCount": 1,
@@ -23632,6 +23734,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not name a schema like a scalar constant"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-pg-client-error-listener": {
+      "sourceSha256": "2d93556afea88c740f4e3fee7ffa963818097e757ea9ab99c102ec1365d1831e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/database.ts",
+              "source": "import { Pool } from \"pg\";\n\nconst logError = (error: Error) => console.error(error.message);\nconst pool = new Pool();\npool.on(\"error\", logError);\npool.on(\"acquire\", (client) => client.on(\"error\", logError));\npool.on(\"release\", (_error, client) => client.off(\"error\", logError));\n\nexport async function readInTransaction() {\n  const client = await pool.connect();\n  try {\n    await client.query(\"BEGIN READ ONLY\");\n  } finally {\n    client.release(true);\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/database.ts",
+          "id": "checked-out-clients",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Listen on each client while it is checked out"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/database.ts",
+              "source": "import { Pool } from \"pg\";\n\nconst pool = new Pool();\npool.on(\"error\", (error) => console.error(error.message));\n\nexport async function readInTransaction() {\n  const client = await pool.connect();\n  try {\n    await client.query(\"BEGIN READ ONLY\");\n  } finally {\n    client.release(true);\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/database.ts",
+          "id": "idle-clients-only",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not rely on the pool's own error event"
         }
       ],
       "optionsSchemaSource": null
@@ -34062,6 +34200,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-non-finite-json-log-line": {
+      "sourceSha256": "6ed30da236910fd4bb022a7099854ae8797e30dc97654d32625eb4222cd21a61",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/logs.py",
+              "source": "import json\nimport logging\n\n\nclass JsonFormatter(logging.Formatter):\n    def format(self, record: logging.LogRecord) -> str:\n        entry = {**vars(record), \"severity\": record.levelname}\n        try:\n            return json.dumps(entry, default=str, allow_nan=False)\n        except ValueError:\n            without_bare_nan = json.loads(\n                json.dumps(entry, default=str), parse_constant=str\n            )\n            return json.dumps(without_bare_nan, allow_nan=False)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logs.py",
+          "id": "formatter-replaces-nan",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The record is still written, with the number as text"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/logs.py",
+              "source": "import json\nimport logging\n\n\nclass JsonFormatter(logging.Formatter):\n    def format(self, record: logging.LogRecord) -> str:\n        return json.dumps({**vars(record), \"severity\": record.levelname}, default=str)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logs.py",
+          "id": "formatter-writes-nan",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A formatter writes whatever number a field holds"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-none-passthrough-parameter": {
       "sourceSha256": "cfaa984d5b81b3fc743e2a38abef82c0e4fa9d9692dbd488077acd0cbdd3264b",
       "examples": [
@@ -38520,6 +38694,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A model field uses a name imported only for type checking"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-ungrouped-currency": {
+      "sourceSha256": "e404156ae130508356cb60281a9e6289423be0dd8276a776b7e1f13813cafa85",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/receipts.py",
+              "source": "def receipt(amount: float) -> str:\n    return f\"Paid SAR {amount:,.2f}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "grouped",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The format sets the decimals and the separators"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/receipts.py",
+              "source": "def receipt(amount: float) -> str:\n    return f\"Paid SAR {amount}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/receipts.py",
+          "id": "raw-float",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A receipt for fifty riyals says SAR 50.0"
         }
       ],
       "optionsSchemaSource": null
@@ -54519,6 +54729,72 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not grep Terraform source in a shell test"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:install-signature-check-disabled": {
+      "sourceSha256": "d80e6262866a74b998cae65466ff1368ecc98a7e5cacb8b866a73767599c32f5",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nwget --no-check-certificate -O /usr/local/bin/tool https://example.com/tool-1.2.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "certificate-check-off",
+          "outcome": "reject",
+          "scenarioId": "certificate",
+          "title": "The tool is installed from whichever server answers"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nwget -O /usr/local/bin/tool https://example.com/tool-1.2.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "certificate-check-on",
+          "outcome": "accept",
+          "scenarioId": "certificate",
+          "title": "wget rejects a server without a valid certificate"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\napk add --allow-untrusted --repository https://packages.example.com/alpine example-agent\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "package-signature-off",
+          "outcome": "reject",
+          "scenarioId": "package",
+          "title": "apk accepts an unsigned package from the repository"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncp example.rsa.pub /etc/apk/keys/\napk add --repository https://packages.example.com/alpine example-agent\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "package-signature-on",
+          "outcome": "accept",
+          "scenarioId": "package",
+          "title": "The publisher's key is installed before the package"
         }
       ],
       "optionsSchemaSource": null

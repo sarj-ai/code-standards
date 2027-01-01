@@ -309,8 +309,8 @@
       "family": "iac",
       "ruleId": "no-reserved-serverless-env-name",
       "state": "pending",
-      "evidence": "Labeled cases cover reserved service, job and function names, the legacy service resource, environment maps, lookalike names, case, other resources, dynamic names and unparseable input. The detector reported zero findings across 311 consumer Terraform files, so no true or false positive was observed. No public Terraform corpus was available locally. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ228 at WARNING without autofix as a preventive check. Keep broader field calibration pending, since no live defect exists in the sampled sources."
+      "evidence": "Cloud Run refuses the name with error 400, 'The following reserved env names were provided: PORT' (public report hashicorp/terraform-provider-google#26877, which also says that terraform validate accepts it). One consumer's history shows PORT added to a service and removed again by the next infrastructure fix. The Terraform sample in the Cloud Run documentation on containers sets PORT in two sidecars, which the rule reported by mistake; it now skips PORT in a container without ports when there are several. Labeled cases cover reserved service, job and function names, the legacy service resource, environment maps, sidecars, build variables, lookalike names, case, other resources, dynamic names and unparseable input. A scan of three consumers reports nothing.",
+      "outcome": "Promote SARJ228 to ERROR without autofix. Keep broader field calibration pending, since the current consumer sources hold no finding."
     },
     {
       "task": "rule-audit/iac/no-restated-comment",
@@ -2186,6 +2186,14 @@
       "outcome": "Promoted SARJ777 (no-nominal-wrap-of-raw-field) from warning to error."
     },
     {
+      "task": "rule-audit/python/no-non-finite-json-log-line",
+      "family": "python",
+      "ruleId": "no-non-finite-json-log-line",
+      "state": "pending",
+      "evidence": "CPython writes a float NaN or infinity as a bare word that a strict JSON parser refuses; synthetic records sent through six consumer sinks confirmed it, and each new regression test fails on the old code. The rule ran on every file that mentions json and a logging library in five consumer repositories: 647 files, 6 findings, all read and all the one place where a service encodes its log lines. Five older snapshots of three repositories add 381 files and 3 findings, each an earlier version of the same sinks. Labeled cases cover formatters that write only text fields, strict encoders, imported and overriding encoder classes, own classes called Message and other JSON libraries.",
+      "outcome": "Introduce at WARNING without autofix: allow_nan=False alone would lose the record, so the author must also replace the numbers. Promote after the paired consumer fixes land."
+    },
+    {
       "task": "rule-audit/python/no-none-passthrough-parameter",
       "family": "python",
       "ruleId": "no-none-passthrough-parameter",
@@ -2822,6 +2830,14 @@
       "state": "complete",
       "evidence": "Pydantic builds field annotations when a model is created and FastAPI when a route is registered, so a name imported only under TYPE_CHECKING is undefined there. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash, and re-calibration across 4,130 internal consumer files and 1,551 code-standards files found 0 hits (0 false positives).",
       "outcome": "Promoted SARJ680 to error without autofix after zero-FP calibration across third-party, consumer, and dogfood repositories."
+    },
+    {
+      "task": "rule-audit/python/no-ungrouped-currency",
+      "family": "python",
+      "ruleId": "no-ungrouped-currency",
+      "state": "pending",
+      "evidence": "Scanned the 7,458 Python files of four consumer repositories. The rule reports 28 amounts in two of them, and all 28 were read: 10 print a float without a format, 18 use a fixed-point format without separators. All are money shown to a person: on-screen confirmations, a text message, a cost dashboard and failure texts of a test suite.",
+      "outcome": "Introduce at WARNING without autofix, because a program may read the text back."
     },
     {
       "task": "rule-audit/python/no-unguarded-min-max",
@@ -4867,6 +4883,14 @@
       "outcome": "Exclude literal heredoc data and distinguish complete shell variable tokens from longer names. Preserve bounded source-oracle analysis without general shell dataflow claims. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/install-signature-check-disabled",
+      "family": "text",
+      "ruleId": "install-signature-check-disabled",
+      "state": "pending",
+      "evidence": "235 pinned public repositories give 34 findings in ten repositories: 18 apt, four yum, four apk and eight wget. All 34 were read and each turns off the check for a network source. Two apk commands name a local package file as well. Three adopter snapshots give none.",
+      "outcome": "Ship SARJ349 as a warning. Local package files, local repositories, downloads with discarded output and scripts that run a checksum or signature command pass. A variable is followed only when every assignment of it in the file is a public https URL. curl --insecure is left out because health checks use it legitimately. No autofix because the missing certificate or key must be installed first."
+    },
+    {
       "task": "rule-audit/text/large-shell-program",
       "family": "text",
       "ruleId": "large-shell-program",
@@ -5547,6 +5571,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (16 inspected findings across 4 files, 16 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-error-message-dispatch from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-every-assertion-on-possibly-empty",
+      "family": "typescript",
+      "ruleId": "no-every-assertion-on-possibly-empty",
+      "state": "pending",
+      "evidence": "Three consumer repositories were scanned. The rule reported 8 assertions in 6 test files, and all 8 were read. In each one the checked list can be empty without failing the test. A first version without the limit on conditions reported 20. The 12 it dropped only rule something out, are it.each cases where an empty list is right, or have their number asserted through a slice or rowCount.",
+      "outcome": "Publish as a warning without autofix, because the expected number of elements is not in the code. It matches the Python rule no-assert-all-of-possibly-empty in what counts as proof and in leaving out parametrized tests. It also reports truthy conditions, which the Python rule does not."
     },
     {
       "task": "rule-audit/typescript/no-exception-text-in-5xx-response",
@@ -6605,6 +6637,14 @@
       "state": "complete",
       "evidence": "Reviewed 29 chains at least three levels deep across three pinned consumer snapshots. Seven chose between JSX views with content. The rule reported all seven once and none of the other 22. Across 5,067 JavaScript and TypeScript files the existing checks for unnecessary ternaries missed these seven, while the two broader nested ternary checks produced 319 and 280 diagnostics including compact lookups.",
       "outcome": "Warn only. Moving a branch can change evaluation order. In four alternating runs with the same comparison rules, first runs took 14.83 and 12.98 seconds. Warm medians went from 11.35 to 11.91 seconds and median peak memory from 284 to 294 MiB on a shared host."
+    },
+    {
+      "task": "rule-audit/typescript/no-throwing-parse-in-hono-handler",
+      "family": "typescript",
+      "ruleId": "no-throwing-parse-in-hono-handler",
+      "state": "pending",
+      "evidence": "Two of seven consumer repositories import Hono. They validate request data in handlers 39 times: 38 with safeParse and once with parse. The rule reported that one, which was read and is correct. After every safeParse was changed to parse in a copy, it also reported 35 of the 38. The other three are a helper that returns a string, a schema built with the z export of @hono/zod-openapi, and a handler passed to a local registration function. Requests to Hono 4.8.5 and 5.0.1 confirm that an uncaught ZodError is answered with status 500.",
+      "outcome": "Publish as a warning without autofix, because the 400 response is the application's choice. Skip schemas that accept every value the client can send, a parse inside a try with a catch, and files that test for ZodError. An onError handler in another file that converts ZodError is a known false positive."
     },
     {
       "task": "rule-audit/typescript/no-time-derived-list-key",
@@ -7688,6 +7728,14 @@
       "state": "complete",
       "evidence": "Five-agent design review plus a 33-codebase syntax-aware corpus study parsed 957 unique Zod-bearing files without failures and proved 3,951 handwritten production schema bindings. PascalCase was 95.5%; only one binding used a *_SCHEMA name. The broader canonical suffix policy intentionally exposes 2,278 legacy Z-prefixed and 137 camelCase-suffixed bindings for staged migration rather than silently preserving competing conventions.",
       "outcome": "Renamed and narrowed the rule to positively proven module-level Zod contracts, made PascalCase plus Schema the sole canonical spelling, added aliased/namespace/default import provenance and same-file derived-schema/alias tracking, excluded value-returning terminals and local/test/generated code, removed unsafe convention options and autofix, widened the generic global-constant lexical gate to permit PascalCase, and staged the semantic rule as a warning."
+    },
+    {
+      "task": "rule-audit/typescript/require-pg-client-error-listener",
+      "family": "typescript",
+      "ruleId": "require-pg-client-error-listener",
+      "state": "pending",
+      "evidence": "Three product repositories make three node-postgres pools outside tests. Two hand out clients without a listener and are reported, the third adds one and is silent. With pg 8.23.1, dropping the connection of a checked-out client ended the Node.js process in both cases tried, during a query and between queries. With the listener the process kept running.",
+      "outcome": "Introduce at WARNING without an autofix, because where an error is logged is the application's choice."
     },
     {
       "task": "rule-audit/typescript/require-port-for-service",

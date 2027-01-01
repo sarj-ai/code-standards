@@ -69,7 +69,7 @@ export default defineRule({
         const [, end] = expression.range;
         // Without a separator, a next line that starts with `[` or `(` would continue the value.
         const assertion = /^(\s*as\s+const)\s*[;,)\]}]/u.exec(source.text.slice(end))?.[1];
-        const compiles = (!isList || place.type.type === "TSTypeOperator") && !source.getText(expression).includes("...");
+        const compiles = (!isList || place.type.type === "TSTypeOperator") && !/\.\.\.|`/u.test(source.getText(expression));
         context.report({
           node: typeAnnotation,
           messageId: "constAssertion",

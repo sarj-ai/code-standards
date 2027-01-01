@@ -6,6 +6,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-ungrouped-currency"),
+        module="sarj_python_lint.rules.no_ungrouped_currency",
+        class_name="NoUngroupedCurrency",
+        code="SARJ867",
+        description="Show money with thousands separators, not as a raw float or a bare `:.2f`.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-non-finite-json-log-line"),
+        module="sarj_python_lint.rules.no_non_finite_json_log_line",
+        class_name="NoNonFiniteJsonLogLine",
+        code="SARJ868",
+        description="Do not let a log sink write NaN or Infinity into a JSON line.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("async-undo-skips-cancellation"),
         module="sarj_python_lint.rules.async_undo_skips_cancellation",
         class_name="AsyncUndoSkipsCancellation",

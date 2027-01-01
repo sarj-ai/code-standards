@@ -387,6 +387,7 @@ from sarj_python_lint.rules.no_mutable_field_on_frozen_model import NoMutableFie
 from sarj_python_lint.rules.no_mutable_module_state import NoMutableModuleState
 from sarj_python_lint.rules.no_nested_pool_acquisition import NoNestedPoolAcquisition
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
+from sarj_python_lint.rules.no_non_finite_json_log_line import NoNonFiniteJsonLogLine
 from sarj_python_lint.rules.no_none_passthrough_parameter import NoNonePassthroughParameter
 from sarj_python_lint.rules.no_nonempty_only_assertion import NoNonemptyOnlyAssertion
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
@@ -426,6 +427,7 @@ from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentN
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
 from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
+from sarj_python_lint.rules.no_ungrouped_currency import NoUngroupedCurrency
 from sarj_python_lint.rules.no_unguarded_min_max import NoUnguardedMinMax
 from sarj_python_lint.rules.no_unguarded_next import NoUnguardedNext
 from sarj_python_lint.rules.no_unguarded_split_index import NoUnguardedSplitIndex
@@ -536,6 +538,8 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoUngroupedCurrency.id: NoUngroupedCurrency,
+        NoNonFiniteJsonLogLine.id: NoNonFiniteJsonLogLine,
         AsyncUndoSkipsCancellation.id: AsyncUndoSkipsCancellation,
         NoPydanticPopulateByName.id: NoPydanticPopulateByName,
         NoLoguruRenderedTemplate.id: NoLoguruRenderedTemplate,

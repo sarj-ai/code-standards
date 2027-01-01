@@ -120,6 +120,7 @@ RULE_TESTER.run("no-type-stated-twice", rule, {
       output: null,
       errors: [{ messageId: "mutableArray", data: { alternative: ALTERNATIVE } }, { messageId: "mutableArray", data: { alternative: "" } }],
     },
+    { name: "a template literal under a string pattern", code: 'const KEY: Key = { name: `${upper}` } as const;', output: null, errors: CONST_ASSERTION },
     { name: "a next line that would continue the value", code: 'const TABS: readonly Tab[] = ["orders"] as const\n;[1].map(use)\nconst MORE: readonly Tab[] = ["team"] as const\n[1].map(use)', output: 'const TABS: readonly Tab[] = ["orders"]\n;[1].map(use)\nconst MORE: readonly Tab[] = ["team"] as const\n[1].map(use)', errors: [...CONST_ASSERTION, ...CONST_ASSERTION] },
     { name: "a comment inside the assertion", code: 'const TABS: readonly Tab[] = ["orders"] /* first */ as const;', output: null, errors: CONST_ASSERTION },
   ],
