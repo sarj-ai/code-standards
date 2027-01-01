@@ -52,6 +52,7 @@ ruleTester().run("no-leaked-call-room", rule, {
     leak("room inside the returned object", `const room = new Room(); ${CONNECT} ${MICROPHONE} return { kind: "room", room };`),
     leak("listeners don't share the room", `const room = new Room(); room.on("a", stop).on("b", () => show(room.localParticipant.identity)); ${CONNECT} ${MICROPHONE} return room;`),
     leak("catch that forgets the room", `const room = new Room(); try { ${CONNECT} ${MICROPHONE} } catch (error) { report(error); return null; } return room;`),
+    leak("catch after which nothing mentions the room", `try { const room = new Room(); ${CONNECT} ${MICROPHONE} calls.current = room; } catch { calls.failed = true; } return calls;`),
     leak("finally that forgets the room", `const room = new Room(); try { ${CONNECT} ${MICROPHONE} } finally { calls.busy = false; } return room;`),
     leak("disconnects only when all went well", `const room = new Room(); ${CONNECT} ${MICROPHONE} await room.disconnect();`),
     leak("disconnects only in an earlier branch", `const room = new Room(); ${CONNECT} if (calls.stopped) { await room.disconnect(); return null; } ${MICROPHONE} return room;`),

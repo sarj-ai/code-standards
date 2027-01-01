@@ -300,6 +300,7 @@ const RULES = {
   "@sarj/no-inline-zod-refinement": "error",
   "@sarj/no-invalid-web-resource-hints": "error",
   "@sarj/no-leaked-call-room": "warn",
+  "@sarj/no-leaked-media-track": "warn",
   "@sarj/no-magic-arithmetic": "warn",
   "@sarj/no-magic-z-index": "error",
   "@sarj/no-one-sided-normalized-comparison": "error",

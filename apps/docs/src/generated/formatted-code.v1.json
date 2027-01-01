@@ -11576,7 +11576,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"minimumClasses\": {\n      \"description\": \"Number of unique static classes needed in a matching element.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"minimumCopies\": {\n      \"description\": \"Number of matching loading elements before reporting.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-leaked-call-room": {
-      "sourceSha256": "50013c0d2ff6e69db443a8e9173d50f70202bf1fb2aaa363de4fea36688cca90",
+      "sourceSha256": "d08e2b8906879177a55a746dadee034bd4bae5c69feaa00dafe32d274c4a313b",
       "examples": [
         {
           "expectedCount": 0,
@@ -11607,6 +11607,42 @@
           "outcome": "reject",
           "scenarioId": "join-call",
           "title": "A refused microphone leaves the call running"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-leaked-media-track": {
+      "sourceSha256": "3ae4f5e419c3eb91232ac7c8e0059d046f3cf29894e8e161410e901a11f10dbe",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "publish-microphone.ts",
+              "source": "import { createLocalAudioTrack, type LocalAudioTrack, type Room } from \"livekit-client\";\n\nexport async function publishMicrophone(\n  room: Room,\n  call: { microphone?: LocalAudioTrack },\n): Promise<void> {\n  const track = await createLocalAudioTrack();\n  call.microphone = track;\n  await room.localParticipant.publishTrack(track);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "publish-microphone.ts",
+          "id": "accepts-track-stored-before-publish",
+          "outcome": "accept",
+          "scenarioId": "publish-microphone",
+          "title": "The hang-up code can stop the microphone"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "publish-microphone.ts",
+              "source": "import { createLocalAudioTrack, type LocalAudioTrack, type Room } from \"livekit-client\";\n\nexport async function publishMicrophone(\n  room: Room,\n  call: { microphone?: LocalAudioTrack },\n): Promise<void> {\n  const track = await createLocalAudioTrack();\n  await room.localParticipant.publishTrack(track);\n  call.microphone = track;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "publish-microphone.ts",
+          "id": "rejects-track-stored-after-publish",
+          "outcome": "reject",
+          "scenarioId": "publish-microphone",
+          "title": "A failed publish leaves the microphone on"
         }
       ],
       "optionsSchemaSource": null
