@@ -21612,6 +21612,54 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-browser-navigation-base-path": {
+      "sourceSha256": "5ddbc30c929e21f9c10d48c91da8bdaf7c58f565be2e8d89e4fc13450e3a420f",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/account.ts",
+              "source": "import { accountRoute } from \"./routes\";\nwindow.location.assign(accountRoute(\"/settings\"));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/account.ts",
+          "id": "feature-path-only",
+          "outcome": "reject",
+          "ruleOptions": [
+            {
+              "export": "accountRoute",
+              "module": "./routes"
+            }
+          ],
+          "scenarioId": "primary",
+          "title": "A feature-relative route misses the deployment path"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/account.ts",
+              "source": "import { accountRoute } from \"./routes\";\nimport { deploymentPath } from \"./base-path\";\nhistory.replaceState(null, \"\", deploymentPath(accountRoute(\"/settings\")));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/account.ts",
+          "id": "preserve-deployment-path",
+          "outcome": "accept",
+          "ruleOptions": [
+            {
+              "export": "accountRoute",
+              "module": "./routes"
+            }
+          ],
+          "scenarioId": "primary",
+          "title": "Apply the deployment path before replacing history"
+        }
+      ],
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"export\": { \"minLength\": 1, \"type\": \"string\" },\n    \"module\": { \"minLength\": 1, \"type\": \"string\" }\n  },\n  \"required\": [\"module\", \"export\"],\n  \"type\": \"object\"\n}\n"
+    },
     "oxlint:require-button-accessible-name": {
       "sourceSha256": "96853f5477bfd2a72eca4bef10550d737d9e95ca3d901a88eb385142497355b0",
       "examples": [

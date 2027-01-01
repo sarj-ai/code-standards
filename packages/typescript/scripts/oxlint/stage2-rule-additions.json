@@ -136,6 +136,9 @@
     "@sarj/require-branded-id-schema": {
       "level": "error"
     },
+    "@sarj/require-browser-navigation-base-path": {
+      "level": "warn"
+    },
     "@sarj/no-flake-masking": {
       "level": "error"
     },
