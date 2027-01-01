@@ -38262,7 +38262,7 @@
       "optionsSchemaSource": null
     },
     "python:no-vendor-sdk-import-outside-adapter": {
-      "sourceSha256": "6a9db8f95c72966ac2f7698bb42f56fd45825110feee5edf72907313e255b580",
+      "sourceSha256": "bc11282ea6644a639aace761de7b6366fed3ce950cdf522e863141c25a85875c",
       "examples": [
         {
           "expectedCount": 0,

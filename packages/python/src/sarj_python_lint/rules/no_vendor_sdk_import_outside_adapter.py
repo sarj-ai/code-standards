@@ -1,5 +1,7 @@
 import ast
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -12,7 +14,9 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import import_statements
+from sarj_python_lint.rules._ast_index import import_statements, walk
+from sarj_python_lint.rules._ast_names import root_name
+from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.vendor_boundary_options import MANIFEST_NAME
 
@@ -37,6 +41,7 @@ _MESSAGE_ALLOWED: Final = (
 _MESSAGE_FORBIDDEN: Final = (
     "Vendor SDK `{vendor}` has no allowed non-test adapter paths configured; depend on a domain port ABC instead."
 )
+_NAMESPACE_MODULES: Final = frozenset({"__main__", "builtins", "importlib", "sys"})
 
 
 @final
@@ -62,7 +67,12 @@ class NoVendorSdkImportOutsideAdapter(Rule):
                 "`[python.no-vendor-sdk-import-outside-adapter.vendors]` mapping dotted vendor module prefixes to "
                 "allowed repository-relative file or directory paths."
             ),
-            "Checks static `import` and absolute `from ... import` statements; dynamic `__import__` calls and test files are excluded.",
+            (
+                "Checks static `import` and absolute `from ... import` statements, plus calls to a proven "
+                "`importlib.import_module` binding with an absolute literal name as its only argument. Computed names, "
+                "`__import__` calls, uncertain loader bindings and test files are excluded. "
+                "The loader binding must resolve in a supported runtime scope such as a module or named function."
+            ),
         ),
         examples={
             "domain-imports-vendor-sdk": RuleExample(
@@ -132,13 +142,13 @@ class NoVendorSdkImportOutsideAdapter(Rule):
                 message=_format_message(finding.vendor, resolved.options),
                 severity=Severity.WARNING,
             )
-            for finding in _findings(tree, relative_path, resolved.options)
+            for finding in _findings(tree, context, relative_path, resolved.options)
         ]
 
 
 @dataclass(frozen=True, slots=True)
 class _BoundaryViolation:
-    node: ast.Import | ast.ImportFrom
+    node: ast.Import | ast.ImportFrom | ast.Call
     vendor: str
 
 
@@ -158,25 +168,125 @@ def _format_message(vendor: str, options: VendorBoundaryOptions) -> str:
 
 def _findings(
     tree: ast.Module,
+    context: PythonFileContext,
     relative_path: str,
     options: VendorBoundaryOptions,
 ) -> Iterator[_BoundaryViolation]:
-    vendors = tuple(options.vendors)
-    for node in import_statements(tree):
-        for vendor in _matched_vendors(node, vendors):
-            if not options.path_allowed(vendor, relative_path):
+    vendors = tuple(vendor for vendor in options.vendors if not options.path_allowed(vendor, relative_path))
+    if not vendors:
+        return
+    static_targets = ((node, _static_import_targets(node)) for node in import_statements(tree))
+    literal_targets = (
+        (call, (name,)) for call, name in _literal_import_targets(context, tuple(options.vendors)).items()
+    )
+    for node, targets in chain(static_targets, literal_targets):
+        for vendor in vendors:
+            if any(_target_matches_vendor(target, vendor) for target in targets):
                 yield _BoundaryViolation(node=node, vendor=vendor)
 
 
-def _matched_vendors(node: ast.Import | ast.ImportFrom, vendors: tuple[str, ...]) -> tuple[str, ...]:
+def _static_import_targets(node: ast.Import | ast.ImportFrom) -> tuple[str, ...]:
     match node:
         case ast.Import():
-            targets = tuple(alias.name for alias in node.names)
+            return tuple(alias.name for alias in node.names)
         case ast.ImportFrom(module=str(module), level=0):
-            targets = (module, *(f"{module}.{alias.name}" for alias in node.names if alias.name != "*"))
+            return (module, *(f"{module}.{alias.name}" for alias in node.names if alias.name != "*"))
         case _:
             return ()
-    return tuple(vendor for vendor in vendors if any(_target_matches_vendor(target, vendor) for target in targets))
+
+
+def _literal_import_targets(context: PythonFileContext, vendors: tuple[str, ...]) -> dict[ast.Call, str]:
+    if "import_module" not in context.symbol_source:
+        return {}
+    provenance = context.resource_provenance
+    all_calls = context.nodes(ast.Call)
+    calls = [call for call in all_calls if provenance.runtime_import_name(call.func) == "importlib.import_module"]
+    targets = {call: name for call in calls if (name := _absolute_literal_name(call)) is not None}
+    if not targets or not _loader_namespace_untouched(context, calls):
+        return {}
+    ignored = _loader_references(context, all_calls, calls)
+    ignored.update(_vendor_namespace_reads(context, targets, vendors))
+    if dynamic_namespace_access(
+        (node for node in context.nodes(ast.AST) if node not in ignored),
+        context.imports,
+        context.parents,
+    ):
+        return {}
+    return targets
+
+
+def _loader_references(
+    context: PythonFileContext, all_calls: Sequence[ast.Call], calls: Sequence[ast.Call]
+) -> set[ast.AST]:
+    provenance = context.resource_provenance
+    loader_names = {root_name(call.func) for call in calls}
+    injected = (
+        call
+        for call in all_calls
+        if (name := root_name(call.func)) is not None
+        and name in loader_names
+        and isinstance(provenance.runtime_binding(name, call.func), ast.arg)
+    )
+    return {reference for call in chain(calls, injected) for reference in walk(call.func)}
+
+
+def _vendor_namespace_reads(
+    context: PythonFileContext, targets: Mapping[ast.Call, str], vendors: tuple[str, ...]
+) -> Iterator[ast.Name]:
+    if not context.imports.builtin_is_unshadowed("vars"):
+        return
+    for call, name in targets.items():
+        if name.partition(".")[0] in _NAMESPACE_MODULES or not any(
+            _target_matches_vendor(name, vendor) for vendor in vendors
+        ):
+            continue
+        match context.parents.get(call):
+            case ast.Call(func=ast.Name(id="vars") as function, args=[_], keywords=[]):
+                yield function
+            case _:
+                pass
+
+
+def _loader_namespace_untouched(context: PythonFileContext, calls: Sequence[ast.Call]) -> bool:
+    if context.resource_provenance.mock_namespace_patching or not _importlib_module_untouched(context):
+        return False
+    return not any(
+        isinstance(argument, ast.Constant)
+        and isinstance(argument.value, str)
+        and argument.value.partition(".")[0] in _NAMESPACE_MODULES
+        for call in calls
+        if not isinstance(context.parents.get(call), ast.Expr)
+        for argument in chain(call.args, (keyword.value for keyword in call.keywords))
+    )
+
+
+def _importlib_module_untouched(context: PythonFileContext) -> bool:
+    module_aliases = {
+        alias
+        for statement in context.nodes(ast.Import)
+        for alias in statement.names
+        if alias.name == "importlib" or (alias.asname is None and alias.name.startswith("importlib."))
+    }
+    module_names = {alias.asname or "importlib" for alias in module_aliases}
+    provenance = context.resource_provenance
+    return provenance.mutated.isdisjoint(module_names) and not any(
+        node.id in module_names
+        and isinstance(node.ctx, ast.Load)
+        and provenance.runtime_binding(node.id, node) in module_aliases
+        and provenance.runtime_import_name(node) != "importlib"
+        for node in context.nodes(ast.Name)
+    )
+
+
+def _absolute_literal_name(call: ast.Call) -> str | None:
+    match call:
+        case (
+            ast.Call(args=[ast.Constant(value=str() as name)], keywords=[])
+            | ast.Call(args=[], keywords=[ast.keyword(arg="name", value=ast.Constant(value=str() as name))])
+        ) if all(name.split(".")):
+            return name
+        case _:
+            return None
 
 
 def _target_matches_vendor(target: str, vendor: str) -> bool:

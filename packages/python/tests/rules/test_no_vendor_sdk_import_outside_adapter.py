@@ -75,6 +75,158 @@ def test_reports_vendor_sdk_in_deeply_nested_elif_blocks(tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize(
+    ("import_line", "load"),
+    [
+        ("import importlib", "importlib.import_module('sample_sdk.client')"),
+        ("import importlib as loader", "loader.import_module(name='sample_sdk')"),
+        ("from importlib import import_module", "import_module('sample_sdk')"),
+        ("from importlib import import_module as load", "load(name='sample_sdk.client')"),
+        (
+            "from importlib import import_module as load\nimport importlib.resources as resources",
+            "load('sample_sdk') if resources else None",
+        ),
+    ],
+    ids=["qualified", "qualified-alias", "direct", "direct-alias", "other-importlib-submodule"],
+)
+def test_reports_deferred_literal_import_with_configured_boundary(tmp_path: Path, import_line: str, load: str) -> None:
+    manifest = '[python.no-vendor-sdk-import-outside-adapter.vendors]\nsample_sdk = ["app/adapters/sample.py"]\n'
+    source = f"{import_line}\n\ndef load_client():\n    return {load}\n"
+    [finding] = _analyze_with_manifest(tmp_path, "app/services/client.py", source, manifest=manifest)
+    assert (finding.line, finding.col, finding.code, finding.severity) == (
+        len(source.splitlines()),
+        12,
+        "SARJ758",
+        Severity.WARNING,
+    )
+    assert "`sample_sdk`" in finding.message
+
+
+def test_reports_static_and_literal_loads_with_one_warning_per_call(tmp_path: Path) -> None:
+    source = (
+        "import posthog\n"
+        "def load_client(module_name):\n"
+        "    from importlib import import_module as load\n"
+        "    load(module_name)\n"
+        "    return vars(load('google.cloud.storage.blob')).get('Client')\n"
+    )
+    static, deferred = _analyze_with_manifest(tmp_path, "app/services/client.py", source)
+    assert (static.line, static.col, static.severity) == (1, 1, Severity.WARNING)
+    assert (deferred.line, deferred.col, deferred.severity) == (5, 17, Severity.WARNING)
+    assert "`google.cloud.storage`" in deferred.message
+
+
+def test_reports_imported_loader_when_another_scope_injects_the_same_name(tmp_path: Path) -> None:
+    source = (
+        "from importlib import import_module as load\n"
+        "def injected(load):\n    return load('posthog')\n"
+        "def proven():\n    return load('posthog')\n"
+    )
+    [finding] = _analyze_with_manifest(tmp_path, "app/services/client.py", source)
+    assert (finding.line, finding.col) == (5, 12)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import importlib\nimportlib.import_module(module_name)\n",
+        "from importlib import import_module as load\nload(f'posthog.{suffix}')\n",
+        "import importlib\nimportlib.import_module('.posthog', __package__)\n",
+        "import importlib\nimportlib.import_module('.posthog')\n",
+        "import importlib\nimportlib.import_module('posthog.')\n",
+        "import importlib\nimportlib.import_module('posthog_helper')\n",
+        "import importlib\nimportlib.import_module(*('posthog',))\n",
+        "import other as importlib\nimportlib.import_module('posthog')\n",
+        "from .importlib import import_module\nimport_module('posthog')\n",
+        "import importlib\ndef load(importlib):\n    return importlib.import_module('posthog')\n",
+        "from importlib import import_module as load\ndef inside(load):\n    return load('posthog')\n",
+        "from importlib import import_module as load\nload = fake\nload('posthog')\n",
+        "import importlib\nimportlib.import_module = fake\nimportlib.import_module('posthog')\n",
+        (
+            "from importlib import import_module as load\n"
+            "def patch_module():\n    import importlib as alternate\n    alternate.import_module = fake\n"
+            "load('posthog')\n"
+        ),
+        "import importlib\nsetattr(importlib, 'import_module', fake)\nimportlib.import_module('posthog')\n",
+        (
+            "import importlib.util\n"
+            "alternate = importlib\n"
+            "alternate.import_module = fake\n"
+            "from importlib import import_module as load\n"
+            "load('posthog')\n"
+        ),
+        (
+            "import importlib\n"
+            "vars(importlib.import_module('client'))['importlib'] = fake\n"
+            "importlib.import_module('posthog')\n"
+        ),
+        (
+            "import importlib\n"
+            "alternate = importlib.import_module('importlib')\n"
+            "alternate.import_module = fake\n"
+            "importlib.import_module('posthog')\n"
+        ),
+        (
+            "import importlib\n"
+            "alternate = importlib.import_module('.util', package='importlib')\n"
+            "alternate.sys.modules['importlib'].import_module = fake\n"
+            "importlib.import_module('posthog')\n"
+        ),
+        (
+            "from importlib import import_module as load\n"
+            "load('sys').modules['importlib'].import_module = fake\n"
+            "load('posthog')\n"
+        ),
+        (
+            "import importlib\nfrom unittest.mock import patch\n"
+            "with patch('importlib.import_module', fake):\n"
+            "    importlib.import_module('posthog')\n"
+        ),
+        "from importlib import import_module as load\nexec(patch_source)\nload('posthog')\n",
+    ],
+    ids=[
+        "computed",
+        "f-string",
+        "relative-with-package",
+        "relative",
+        "empty-segment",
+        "unrelated-prefix",
+        "starred",
+        "other-module",
+        "relative-loader-import",
+        "shadowed-module",
+        "injected-loader",
+        "rebound-loader",
+        "mutated-loader",
+        "mutated-other-alias",
+        "setattr",
+        "mutated-dotted-root-alias",
+        "mutated-current-namespace",
+        "dynamically-loaded-loader-namespace",
+        "dynamically-loaded-loader-package",
+        "dynamically-loaded-module-cache",
+        "mock-patch",
+        "dynamic-namespace",
+    ],
+)
+def test_ignores_unproven_loads_and_non_absolute_module_names(tmp_path: Path, source: str) -> None:
+    assert _analyze_with_manifest(tmp_path, "app/services/client.py", source) == []
+
+
+@pytest.mark.parametrize(
+    ("rel_path", "module"),
+    [
+        ("app/adapters/posthog_sink.py", "posthog"),
+        ("app/adapters/storage/gcs.py", "google.cloud.storage.blob"),
+        ("app/tests/test_analytics.py", "posthog"),
+        ("app/tests/fakes/posthog.py", "posthog"),
+    ],
+)
+def test_allows_literal_loads_in_adapters_and_tests(tmp_path: Path, rel_path: str, module: str) -> None:
+    source = f"from importlib import import_module\nimport_module({module!r})\n"
+    assert _analyze_with_manifest(tmp_path, rel_path, source) == []
+
+
+@pytest.mark.parametrize(
     ("rel_path", "source"),
     [
         ("app/adapters/posthog_sink.py", "from posthog import Posthog\n"),
@@ -102,7 +254,18 @@ def test_allows_configured_adapters_unrelated_modules_and_tests(tmp_path: Path, 
 
 
 def test_inactive_without_manifest_config(tmp_path: Path) -> None:
-    assert _analyze_with_manifest(tmp_path, "app/services/analytics.py", "import posthog\n", manifest=None) == []
+    source = "import posthog\nfrom importlib import import_module\nimport_module('posthog.client')\n"
+    assert _analyze_with_manifest(tmp_path, "app/services/analytics.py", source, manifest=None) == []
+
+
+def test_literal_load_honors_call_site_suppression(tmp_path: Path) -> None:
+    source = (
+        "from importlib import import_module\n"
+        "import_module('posthog.client')  # sarj-noqa: SARJ758 -- Deliberate test boundary.\n"
+        "import_module('posthog.api')\n"
+    )
+    [finding] = _analyze_with_manifest(tmp_path, "app/services/analytics.py", source)
+    assert (finding.line, finding.code) == (3, "SARJ758")
 
 
 def test_parse_vendor_boundary_options_normalizes_and_matches_paths() -> None:
