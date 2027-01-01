@@ -40,6 +40,7 @@ import noBooleanStateSoup from "./rules/no-boolean-state-soup.js";
 import noBroadReturnType from "./rules/no-broad-return-type.js";
 import noBrowserBlockingDialogs from "./rules/no-browser-blocking-dialogs.js";
 import noBusyLabelInClosingAction from "./rules/no-busy-label-in-closing-action.js";
+import noCheckThenUpdate from "./rules/no-check-then-update.js";
 import noClientServerActionErrorInspection from "./rules/no-client-server-action-error-inspection.js";
 import noClientSideDataFetching from "./rules/no-client-side-data-fetching.js";
 import noCommentCruft from "./rules/no-comment-cruft.js";
@@ -178,6 +179,7 @@ import noServerDataInEffect from "./rules/no-server-data-in-effect.js";
 import noServerDataInHandler from "./rules/no-server-data-in-handler.js";
 import noServerEnvInClientComponent from "./rules/no-server-env-in-client-component.js";
 import noServerFileUploads from "./rules/no-server-file-uploads.js";
+import noServerLocalTime from "./rules/no-server-local-time.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
@@ -235,6 +237,7 @@ import noZodPresenceRefinement from "./rules/no-zod-presence-refinement.js";
 import noZustandUnselectedStore from "./rules/no-zustand-unselected-store.js";
 import preferAwaitInAsyncReturn from "./rules/prefer-await-in-async-return.js";
 import preferAwaitUsing from "./rules/prefer-await-using.js";
+import preferBufferEncoding from "./rules/prefer-buffer-encoding.js";
 import preferCnClassComposition from "./rules/prefer-cn-class-composition.js";
 import preferCodedErrorResult from "./rules/prefer-coded-error-result.js";
 import preferCollectionProjection from "./rules/prefer-collection-projection.js";
@@ -386,6 +389,7 @@ const RULES = {
   "no-broad-return-type": noBroadReturnType,
   "no-browser-blocking-dialogs": noBrowserBlockingDialogs,
   "no-busy-label-in-closing-action": noBusyLabelInClosingAction,
+  "no-check-then-update": noCheckThenUpdate,
   "no-client-server-action-error-inspection": noClientServerActionErrorInspection,
   "no-client-side-data-fetching": noClientSideDataFetching,
   "no-comment-cruft": noCommentCruft,
@@ -524,6 +528,7 @@ const RULES = {
   "no-server-data-in-handler": noServerDataInHandler,
   "no-server-env-in-client-component": noServerEnvInClientComponent,
   "no-server-file-uploads": noServerFileUploads,
+  "no-server-local-time": noServerLocalTime,
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,
@@ -581,6 +586,7 @@ const RULES = {
   "no-zustand-unselected-store": noZustandUnselectedStore,
   "prefer-await-in-async-return": preferAwaitInAsyncReturn,
   "prefer-await-using": preferAwaitUsing,
+  "prefer-buffer-encoding": preferBufferEncoding,
   "prefer-cn-class-composition": preferCnClassComposition,
   "prefer-coded-error-result": preferCodedErrorResult,
   "prefer-collection-projection": preferCollectionProjection,

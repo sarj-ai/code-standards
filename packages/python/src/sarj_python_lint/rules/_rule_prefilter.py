@@ -244,6 +244,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-loguru-diagnose-default": RulePrefilter("prod", ((False, ("loguru",)),)),
         "no-loguru-exc-info": RulePrefilter(None, ((False, ("exc_info",)),)),
         "no-loguru-printf-format": RulePrefilter(None, ((False, ("loguru",)),)),
+        "no-loguru-rendered-template": RulePrefilter("prod", ((False, ("loguru",)),)),
         "no-magic-arithmetic": RulePrefilter("prod"),
         "no-match-for-early-return": RulePrefilter(None, ((False, ("match",)), (False, ("return",)))),
         "no-method-contradicting-route": RulePrefilter(
@@ -354,7 +355,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         ),
         "no-unread-failure-reason": RulePrefilter("test", ((False, ("isinstance",)),)),
         "no-unscoped-async-client-factory": RulePrefilter("prod", ((False, ("httpx",)), (False, ("Client", "client")))),
-        "no-unused-private-default": RulePrefilter(None, ((False, ("def _", "class _")), (False, ("=",)))),
+        "no-unused-private-default": RulePrefilter(None, ((False, ("def", "class _")), (False, ("=",)))),
         "no-unused-underscored-keyword-parameter": RulePrefilter(None, ((False, ("_",)),)),
         "no-unused-value-marker": RulePrefilter(None, ((False, ("_",)), (False, ("=",)))),
         "no-upsert-conflict-key-assignment": RulePrefilter("prod", ((True, ("conflict",)),)),

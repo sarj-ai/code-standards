@@ -607,6 +607,7 @@
   "SARJ855": "sip-create-sent-once",
   "SARJ856": "no-default-server-poll-in-test",
   "SARJ857": "prefer-hashlib-file-digest",
-  "SARJ858": "no-utc-date-as-today",
-  "SARJ859": "no-repeated-route-dependency-annotation"
+  "SARJ858": "no-loguru-rendered-template",
+  "SARJ859": "no-repeated-route-dependency-annotation",
+  "SARJ862": "no-utc-date-as-today"
 }

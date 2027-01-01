@@ -183,6 +183,7 @@
       "no-loguru-diagnose-default",
       "no-loguru-exc-info",
       "no-loguru-printf-format",
+      "no-loguru-rendered-template",
       "no-magic-arithmetic",
       "no-match-for-early-return",
       "no-method-contradicting-route",
@@ -652,6 +653,7 @@
       "no-broad-return-type",
       "no-browser-blocking-dialogs",
       "no-busy-label-in-closing-action",
+      "no-check-then-update",
       "no-client-server-action-error-inspection",
       "no-client-side-data-fetching",
       "no-comment-cruft",
@@ -790,6 +792,7 @@
       "no-server-data-in-handler",
       "no-server-env-in-client-component",
       "no-server-file-uploads",
+      "no-server-local-time",
       "no-shared-mutable-zod-default",
       "no-silent-promise-catch",
       "no-silent-zod-recovery",
@@ -847,6 +850,7 @@
       "no-zustand-unselected-store",
       "prefer-await-in-async-return",
       "prefer-await-using",
+      "prefer-buffer-encoding",
       "prefer-cn-class-composition",
       "prefer-coded-error-result",
       "prefer-collection-projection",
@@ -1464,7 +1468,8 @@
       "SARJ856",
       "SARJ857",
       "SARJ858",
-      "SARJ859"
+      "SARJ859",
+      "SARJ862"
     ],
     "sql": [
       "SARJ101",

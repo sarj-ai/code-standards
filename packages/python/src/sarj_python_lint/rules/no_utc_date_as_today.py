@@ -69,7 +69,7 @@ class _Use(Enum):
 @final
 class NoUtcDateAsToday(Rule):
     id = "no-utc-date-as-today"
-    code = "SARJ858"
+    code = "SARJ862"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
         summary="Do not send or show the UTC date as today's date.",

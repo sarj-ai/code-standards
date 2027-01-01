@@ -68,7 +68,7 @@ def _expand_paths(paths: Sequence[Path]) -> list[Path]:
                 raise ValueError(msg)
             out.append(p)
             continue
-        out.extend(_iter_directory_inputs(p))
+        out.extend(sorted(_iter_directory_inputs(p)))
     return out
 
 
@@ -156,7 +156,7 @@ def _source_diagnostics(rules: Sequence[Rule], path: Path, source: str) -> list[
     for rule in rules:
         if ban_comments and rule.id in {"no-comment-cruft", "no-restated-comment"}:
             continue
-        for diagnostic in rule.check(path, source):
+        for diagnostic in _rule_diagnostics(rule, path, source):
             if diagnostic.suppressible and is_suppressed(lines, diagnostic.line, diagnostic.code, comments=comments):
                 continue
             diagnostics.append(diagnostic)
@@ -175,6 +175,16 @@ def _source_diagnostics(rules: Sequence[Rule], path: Path, source: str) -> list[
     return [
         diagnostic for diagnostic in diagnostics if (diagnostic.line, diagnostic.col, diagnostic.code) not in covered
     ]
+
+
+def _rule_diagnostics(rule: Rule, path: Path, source: str) -> list[Diagnostic]:
+    try:
+        return rule.check(path, source)
+    except ValueError as exc:
+        if str(path) in str(exc):
+            raise
+        message = f"Cannot analyze {path}: {exc}"
+        raise ValueError(message) from exc
 
 
 def _blocking_comment_ban(rules: Sequence[Rule]) -> bool:
@@ -347,9 +357,15 @@ class _Result:
     code: int = 0
 
 
-def _apply_fixes(rule: Sequence[str], files: Sequence[Path]) -> None:
-    for path in _expand_paths(files):
-        fix_file(path, partial(_contextual_fix, path, rule_ids=rule))
+def _apply_fixes(rule: Sequence[str], files: Sequence[Path]) -> list[str]:
+    refusals: list[str] = []
+    for path in dict.fromkeys(_expand_paths(files)):
+        try:
+            fix_file(path, partial(_contextual_fix, path, rule_ids=rule))
+        except (OSError, ValueError) as exc:
+            reason = str(exc)
+            refusals.append(reason if str(path) in reason else f"{path} was not fixed: {reason}")
+    return refusals
 
 
 def _contextual_fix(path: Path, source: str, *, rule_ids: Sequence[str]) -> str:
@@ -404,14 +420,16 @@ def _run_check(
     if fix and (unknown := set(rule) - REGISTRY.keys()):
         sys.stderr.write(f"error: unknown rule(s): {', '.join(sorted(unknown))}\n")
         return 2
+    refusals: list[str] = []
     try:
         if fix:
-            _apply_fixes(rule, files)
+            refusals = _apply_fixes(rule, files)
+            sys.stderr.writelines(f"error: {refusal}\n" for refusal in refusals)
         diags = analyze(rule, files)
     except (OSError, ValueError) as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 2
-    if update_baseline is not None:
+    if update_baseline is not None and not refusals:
         counts = baseline_counts(diags)
         try:
             _atomic_write_text(update_baseline, json.dumps(counts, indent=2, sort_keys=True) + "\n")
@@ -428,6 +446,8 @@ def _run_check(
             return 2
     for d in diags:
         sys.stdout.write(d.format() + "\n")
+    if refusals:
+        return 2
     if exit_zero:
         return 0
     return 1 if any(d.severity is DefaultLevel.ERROR for d in diags) else 0

@@ -237,7 +237,9 @@ class NoDiscardedValidationResult(Rule):
             "Top-level return contracts follow stable lexical aliases, first-party type imports, unions, and Annotated type content through a bounded source-only analysis. Nullable collection elements and annotation metadata do not make the returned collection nullable.",
             "Nullable, object, Any, Never, NoReturn, generic type-parameter, structural protocol, and unresolved return contracts are excluded. No automatic assignment, deletion, or validation rewrite is offered.",
             "A warning also covers a standalone call, bare or directly awaited, whose callee returns exactly bool, TypeGuard or TypeIs and is a predicate: only returns, effect-free if tests and local name assignments, with no await and no call other than a short list of builtins, string and digest methods and hmac, hashlib, re, math and secrets checks. The callee is a source-resolved function, or a method called on the self or cls receiver of a method of a class marked final, defined once in that class or in its single same-file base-class chain. It may carry functools.cache or lru_cache, override or final, and a method staticmethod or classmethod. It need not raise.",
-            "The bool warning excludes classes that are not final, other decorators, abstract methods, methods inherited through several bases or from another file, other receivers, bool aliases, Annotated and optional flags, and method names assigned as attributes anywhere in the file. Assigned results, also to an unused name, belong to other rules. A command that returns a success flag, or a predicate that calls anything outside that list, is not reported, because the call may act and some callers rightly ignore its flag.",
+            "The bool warning excludes classes that are not final, other decorators, abstract methods, methods inherited through several bases or from another file, other receivers, bool aliases, Annotated and optional flags, and method names assigned as attributes anywhere in the file. Assigned results, also to an unused name, belong to other rules. The call of a command that returns a success flag, or of a predicate that calls anything outside that list, is not reported, because the call may act and some callers rightly ignore its flag.",
+            "Two more warnings are placed at the definition of an undecorated function that is private or nested in another function, or of a private method, also a static or class one. One says that every call drops the value it returns, and needs a return annotation. The other says that two or more returns, and no other way out except raising, all give the same literal, and that some call reads it. A single return of a literal is not reported.",
+            "Both stay silent in tests, when the file looks names up dynamically, when the function is passed on instead of called, when another function in the file has its name, and for a method when a base class cannot be read. They also stay silent for a module-level function or a method when another file of the Git checkout uses the name or declares it in a class. A name built at run time is not seen. In a module-level function or a method, both need a Git checkout that can be searched.",
         ),
         examples={
             "discarded-checked-value": RuleExample(
@@ -269,6 +271,50 @@ class NoDiscardedValidationResult(Rule):
                     "app/webhook.py": "def signature_matches(body: bytes, signature: bytes) -> bool:\n    return body == signature\ndef accept(body: bytes, signature: bytes) -> bytes:\n    if not signature_matches(body, signature):\n        raise PermissionError('bad signature')\n    return body\n"
                 },
                 focus_path="app/webhook.py",
+                expected_count=0,
+                public=True,
+            ),
+            "result-nobody-reads": RuleExample(
+                scenario="unread-result",
+                title="No call reads what a nested function returns",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/imports.py": "def import_rows(rows: list[str], seen: set[str]) -> None:\n    def add_row(row: str) -> bool:\n        if row in seen:\n            return False\n        seen.add(row)\n        return True\n\n    for row in rows:\n        add_row(row)\n"
+                },
+                focus_path="app/imports.py",
+                expected_count=1,
+                public=True,
+            ),
+            "result-is-read": RuleExample(
+                scenario="unread-result",
+                title="The caller counts the rows that were added",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/imports.py": "def import_rows(rows: list[str], seen: set[str]) -> int:\n    def add_row(row: str) -> bool:\n        if row in seen:\n            return False\n        seen.add(row)\n        return True\n\n    return sum(add_row(row) for row in rows)\n"
+                },
+                focus_path="app/imports.py",
+                expected_count=0,
+                public=True,
+            ),
+            "same-result-on-every-path": RuleExample(
+                scenario="constant-result",
+                title="Every path returns the same text",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/jobs.py": "def run(items: list[str]) -> str:\n    def send() -> str:\n        if not items:\n            return 'ok'\n        print(*items)\n        return 'ok'\n\n    return send()\n"
+                },
+                focus_path="app/jobs.py",
+                expected_count=1,
+                public=True,
+            ),
+            "caller-writes-the-result": RuleExample(
+                scenario="constant-result",
+                title="The caller writes the text once",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/jobs.py": "def run(items: list[str]) -> str:\n    def send() -> None:\n        if items:\n            print(*items)\n\n    send()\n    return 'ok'\n"
+                },
+                focus_path="app/jobs.py",
                 expected_count=0,
                 public=True,
             ),

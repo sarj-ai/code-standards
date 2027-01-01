@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-loguru-rendered-template"),
+        module="sarj_python_lint.rules.no_loguru_rendered_template",
+        class_name="NoLoguruRenderedTemplate",
+        code="SARJ858",
+        description="Do not pass already rendered text to Loguru as the template for other arguments.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-repeated-route-dependency-annotation"),
         module="sarj_python_lint.rules.no_repeated_route_dependency_annotation",
         class_name="NoRepeatedRouteDependencyAnnotation",
@@ -54,7 +63,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         rule_id=RuleId("no-utc-date-as-today"),
         module="sarj_python_lint.rules.no_utc_date_as_today",
         class_name="NoUtcDateAsToday",
-        code="SARJ858",
+        code="SARJ862",
         description="Do not send or show the UTC date as today's date.",
         aliases=(),
         enabled_by_default=True,
