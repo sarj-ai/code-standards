@@ -33394,7 +33394,7 @@
       "optionsSchemaSource": null
     },
     "python:no-model-dump-json-default": {
-      "sourceSha256": "9933b098f807830f9c413ea3471df70fb1ba0113a4e978b3d8daab1c20f0127c",
+      "sourceSha256": "f72733a2a7fa799444a6c593a3d4ea23a136d5963803bd8cbbc8bbc9967af0f7",
       "examples": [
         {
           "expectedCount": 0,
@@ -33410,36 +33410,6 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The stdlib encoder retries unsupported model dumps in JSON mode"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/orders.py",
-              "source": "import httpx\nfrom pydantic import BaseModel\n\n\nclass Order(BaseModel):\n    order_id: str\n\n\nasync def send(client: httpx.AsyncClient, order: Order) -> httpx.Response:\n    return await client.post(\"/orders\", json=order.model_dump(mode=\"json\"))\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/orders.py",
-          "id": "json-mode-request-body",
-          "outcome": "accept",
-          "scenarioId": "request-body",
-          "title": "A request body is dumped in JSON mode"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/orders.py",
-              "source": "import httpx\nfrom pydantic import BaseModel\n\n\nclass Order(BaseModel):\n    order_id: str\n\n\nasync def send(client: httpx.AsyncClient, order: Order) -> httpx.Response:\n    return await client.post(\"/orders\", json=order.model_dump())\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/orders.py",
-          "id": "python-mode-request-body",
-          "outcome": "reject",
-          "scenarioId": "request-body",
-          "title": "A request body is dumped in Python mode"
         },
         {
           "expectedCount": 1,

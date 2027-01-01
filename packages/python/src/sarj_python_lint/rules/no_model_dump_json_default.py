@@ -114,7 +114,7 @@ class NoModelDumpJsonDefault(Rule):
         limitations=(
             "A dump counts when it is the value given to stdlib `json.dump` or `json.dumps`, the content of a Starlette or FastAPI `JSONResponse`, or the `json=` argument of a method call, directly or inside a literal, a comprehension or a conditional. These are warnings. A dump stored in a variable first is not followed.",
             "A `json.dumps` call with its own `default`, `cls` or unpacked options is not checked for dumps in its value, and neither is a dump with unpacked options or a computed mode. A client with a custom JSON encoder may accept the values.",
-            "A plain `json.dumps(model.model_dump())` is left to prefer-model-validate-json, which suggests `model_dump_json()`.",
+            "A plain `json.dumps(model.model_dump())` is left to prefer-model-validate-json, which suggests `model_dump_json()`. That rule skips tests and generated files, so the call is not reported there.",
             "In stdlib `json.dump` and `json.dumps` calls, the `default` keyword must be an attribute named `model_dump`, or a one-parameter lambda that calls `model_dump()` on its parameter without `mode='json'`.",
             "Errors require an import-resolved `pydantic.BaseModel.model_dump` callback. A visibly JSON-safe literal payload, another receiver or a lambda remains advisory.",
             "Payload types and model field serializers are not inferred. There is no automatic fix because JSON mode may change the serialized representation of model fields.",
@@ -159,7 +159,7 @@ class NoModelDumpJsonDefault(Rule):
                 files={"app/orders.py": _REQUEST},
                 focus_path="app/orders.py",
                 expected_count=1,
-                public=True,
+                public=False,
             ),
             "json-mode-request-body": RuleExample(
                 title="A request body is dumped in JSON mode",
@@ -168,7 +168,7 @@ class NoModelDumpJsonDefault(Rule):
                 files={"app/orders.py": _JSON_REQUEST},
                 focus_path="app/orders.py",
                 expected_count=0,
-                public=True,
+                public=False,
             ),
         },
     )
