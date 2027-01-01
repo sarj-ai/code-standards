@@ -2233,7 +2233,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.prefer_semantic_temporal_types",
         class_name="PreferSemanticTemporalTypes",
         code="SARJ573",
-        description="Use semantic types for temporal fields and function boundaries, and name the unit of a numeric time constant, attribute or result.",
+        description="Use semantic types for temporal values, name the unit of a numeric time constant, attribute or result, and call a timedelta a timeout, not a deadline.",
         aliases=(),
         enabled_by_default=True,
     ),

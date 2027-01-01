@@ -47116,7 +47116,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-semantic-temporal-types": {
-      "sourceSha256": "3caeab990b555ef09b3afb2602d3dd0b787574cac199b5478a5258e8574e4529",
+      "sourceSha256": "925a66cb646621b0c5053161806495b1cfc0a770e0e68674e2bd0619610880d7",
       "examples": [
         {
           "expectedCount": 1,
@@ -47177,6 +47177,21 @@
           "outcome": "accept",
           "scenarioId": "constant-unit",
           "title": "A timedelta, or a name with the unit, tells the reader"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/export.py",
+              "source": "import asyncio\nfrom datetime import timedelta\n\n\nasync def export(deadline: timedelta) -> None:\n    async with asyncio.timeout(deadline.total_seconds()):\n        await upload()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/export.py",
+          "id": "deadline-is-a-duration",
+          "outcome": "reject",
+          "scenarioId": "deadline-duration",
+          "title": "A duration is called a deadline"
         },
         {
           "expectedCount": 2,
@@ -47312,6 +47327,21 @@
           "outcome": "accept",
           "scenarioId": "duration-alias",
           "title": "The durations are timedeltas"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/export.py",
+              "source": "import asyncio\nfrom datetime import timedelta\n\n\nasync def export(time_limit: timedelta) -> None:\n    deadline = asyncio.get_running_loop().time() + time_limit.total_seconds()\n    async with asyncio.timeout_at(deadline):\n        await upload()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/export.py",
+          "id": "timeout-is-a-duration",
+          "outcome": "accept",
+          "scenarioId": "deadline-duration",
+          "title": "The duration is a limit, and the deadline is a point in time"
         },
         {
           "expectedCount": 0,

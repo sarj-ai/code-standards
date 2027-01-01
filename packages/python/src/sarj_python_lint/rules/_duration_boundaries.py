@@ -20,6 +20,7 @@ _TIMEDELTA_UNITS = frozenset({"days", "hours", "microseconds", "milliseconds", "
 _EPOCH_YEAR = 1970
 _DECORATORS_THAT_KEEP_THE_SIGNATURE = frozenset(
     {
+        "abstractmethod",
         "asynccontextmanager",
         "cache",
         "cached_property",
@@ -31,6 +32,7 @@ _DECORATORS_THAT_KEEP_THE_SIGNATURE = frozenset(
         "staticmethod",
     }
 )
+_BASES_WITHOUT_METHODS = frozenset({"abc.ABC", "typing.Protocol", "typing_extensions.Protocol"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +54,7 @@ def functions_returning_seconds(context: PythonFileContext) -> Iterator[Function
             and function not in reported
             and not _says_its_unit(function)
             and not (_converts_parameter(statement.value, function) or _counts_from_epoch(statement.value))
-            and _chooses_its_signature(function, context)
+            and chooses_its_signature(function, context)
         ):
             reported.add(function)
             yield function
@@ -81,7 +83,7 @@ def parameters_made_timedelta(context: PythonFileContext) -> Iterator[NumberPara
             if (
                 function is not None
                 and "timedelta" not in _annotation_names(function.returns)
-                and _chooses_its_signature(function, context)
+                and chooses_its_signature(function, context)
             ):
                 reported.add(binding)
                 yield NumberParameter(binding, function)
@@ -146,7 +148,7 @@ def _converts_parameter(value: ast.expr, function: Function) -> bool:
     )
 
 
-def _chooses_its_signature(function: Function, context: PythonFileContext) -> bool:
+def chooses_its_signature(function: Function, context: PythonFileContext) -> bool:
     if any(
         terminal_name(decorator.func if isinstance(decorator, ast.Call) else decorator)
         not in _DECORATORS_THAT_KEEP_THE_SIGNATURE
@@ -165,6 +167,11 @@ def _chooses_its_signature(function: Function, context: PythonFileContext) -> bo
 
 def _may_inherit(owner: ast.ClassDef, name: str, context: PythonFileContext, seen: frozenset[ast.ClassDef]) -> bool:
     for base in owner.bases:
+        if (
+            context.module_imports.resolved_qualified_name(base.value if isinstance(base, ast.Subscript) else base)
+            in _BASES_WITHOUT_METHODS
+        ):
+            continue
         declaration = (
             context.static_resource_provenance.runtime_binding(base.id, base) if isinstance(base, ast.Name) else None
         )
