@@ -73,7 +73,7 @@ class NoZeroDashboardPosition(Rule):
         limitations=(
             "Only modules that declare a google_monitoring_dashboard are checked, in .tf files, and only if at least one of its dashboards does not ignore changes of dashboard_json. Dashboards in JSON files, heredocs and templates are not read.",
             "A computed position is reported when it uses only numbers, floor() and the index of a surrounding for expression over a list or a range from 0, and the first element gets 0. Positions that read other values are skipped, and so are computed ones where the for expression contains an if or a conditional.",
-            "Other dashboard fields with the value 0 are not checked.",
+            "A zero that a later expression removes again is still reported. Other dashboard fields with the value 0 are not checked.",
         ),
         examples={
             "computed-position": RuleExample(

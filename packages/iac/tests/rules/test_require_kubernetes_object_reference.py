@@ -434,6 +434,25 @@ def test_reports_manifests_that_do_not_need_their_reader(subtests: pytest.Subtes
             assert len(_messages(owner + reader)) == 1
 
 
+def test_skips_reverse_dependencies_through_module_calls(subtests: pytest.Subtests) -> None:
+    account = _typed("kubernetes_service_account_v1", "gcp-store", namespace="module.eso.namespace")
+    member = '"serviceAccount:p.svc.id.goog[${module.eso.namespace}/gcp-store]"'
+    binding = f'resource "google_service_account_iam_member" "eso" {{\n  member = {member}\n}}\n'
+    for link, count in (("depends_on = [google_service_account_iam_member.eso]", 0), ('chart = "eso"', 1)):
+        with subtests.test(link):
+            assert len(_messages(f'module "eso" {{\n  source = "./eso"\n  {link}\n}}\n{account}{binding}')) == count
+
+
+def test_leaves_optional_references_alone(subtests: pytest.Subtests) -> None:
+    owner = _typed("kubernetes_secret_v1", "keys")
+    for optional, count in (("true", 0), ("false", 1)):
+        typed = _deployment(_KEY_REF.replace('key = "a"', f'key = "a"\n optional = {optional}'))
+        listed = f'secretKeyRef = {{ name = "keys", key = "a", optional = {optional} }}'
+        for reader in (typed, _manifest("Deployment", "api", spec=listed)):
+            with subtests.test(reader=reader):
+                assert len(_messages(owner + reader)) == count
+
+
 def test_leaves_the_token_of_a_service_account_alone(subtests: pytest.Subtests) -> None:
     token = _typed("kubernetes_secret_v1", "ci-token")
     for kind in (

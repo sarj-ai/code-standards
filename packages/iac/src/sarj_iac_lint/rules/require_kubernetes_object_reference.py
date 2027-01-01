@@ -184,8 +184,9 @@ class RequireKubernetesObjectReference(Rule):
             "In a google_ resource, a member that spells out namespace/name in svc.id.goog[...] is compared with service accounts declared as typed resources; the namespace is followed through locals, namespace resources and Helm releases. The project of the identity pool is not compared. A members list, a name read from a local and an account declared as a manifest are not.",
             "A declaration with count is matched only by a resource with the same count expression. Those with for_each are skipped.",
             "A typed volume claim counts only with wait_until_bound = false. By default Terraform waits until the claim is bound, and a claim whose storage class waits for its first Pod would then block the workload that reads its name. A claim or Certificate declared as a manifest is skipped when it has wait or wait_for, for the same reason: a certificate can need the Gateway that reads its Secret.",
-            "The secret block of a service account is not read: Kubernetes refuses a token Secret whose account does not exist yet.",
-            "References back to the reader are skipped, including paths through locals, resources, data sources and ephemeral resources in this module. A loop variable that shadows an address can hide a safe suggestion. Dependencies through child modules, provider configurations and variable validations are not followed. The parentRefs of an issuer's HTTP solver are skipped, because the Gateway usually waits for its certificate.",
+            "The secret block of a service account is not read: Kubernetes deletes a token Secret whose account does not exist.",
+            "A reference with optional = true is skipped, because its reader may start before the object exists.",
+            "References back to the reader are skipped, including paths through locals, resources, data sources, ephemeral resources and module calls in this directory. Two reports can close a cycle together: an issuer that reads its Gateway, a Certificate and that Gateway. Fix one and run the check again. A loop variable that shadows an address can hide a safe suggestion. A module call counts as one step, whatever its outputs read. Dependencies through provider configurations and variable validations are not followed. The parentRefs of an issuer's HTTP solver are skipped, because the Gateway usually waits for its certificate.",
             "Modules with an override file are skipped. .tf.json files are not reported.",
         ),
         examples={
@@ -335,7 +336,7 @@ def _reads(owner: Block, reader: Block, module_blocks: Sequence[Block]) -> bool:
     remaining = {
         ("" if block.type == "resource" else f"{block.type}.") + ".".join(block.labels): _block_dependencies(block)
         for block in module_blocks
-        if block.type in {"resource", "data", "ephemeral"}
+        if block.type in {"resource", "data", "ephemeral", "module"}
     }
     remaining.update(
         {f"local.{name}": _dependencies(value) for name, value in local_collections(tuple(module_blocks)).items()}
@@ -488,6 +489,7 @@ def _block_references(block: Block) -> Iterator[_Reference]:
             kind
             and at is not None
             and child.attribute("namespace") is None
+            and not _is_true(child.attribute("optional"))
             and (name := literal_string(at.value.strip())) is not None
         ):
             yield _Reference(child.type, kind, name, at)
@@ -495,6 +497,10 @@ def _block_references(block: Block) -> Iterator[_Reference]:
         if account is not None and (name := literal_string(account.value.strip())) is not None:
             yield _Reference(account.name, "ServiceAccount", name, account)
         yield from _block_references(child)
+
+
+def _is_true(attribute: Attribute | None) -> bool:
+    return attribute is not None and literal_token(attribute.value) == "true"
 
 
 def _manifest_references(attribute: Attribute) -> Iterator[_Reference]:
@@ -518,7 +524,8 @@ def _manifest_references(attribute: Attribute) -> Iterator[_Reference]:
 def _object_reference(key: str, members: Mapping[str, tuple[str, ...]], attribute: Attribute) -> Iterator[_Reference]:
     kind, *fields = _MANIFEST_REFERENCES.get(key, (_name(members.get("kind", ())) or "", "name"))
     foreign = key == "issuerRef" and _name(members.get("group", (f'"{_CERT_MANAGER}"',))) != _CERT_MANAGER
-    if not foreign and "namespace" not in members and (name := _referenced_name(members, fields)) is not None:
+    skipped = foreign or "namespace" in members or members.get("optional") == ("true",)
+    if not skipped and (name := _referenced_name(members, fields)) is not None:
         yield _Reference(key, kind, name, attribute)
 
 
