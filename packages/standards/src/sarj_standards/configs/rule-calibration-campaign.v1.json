@@ -5661,6 +5661,14 @@
       "evidence": "Four findings in one consumer snapshot. All four were actionable. The receiver binding check excludes an unrelated adjacent mutation."
     },
     {
+      "task": "rule-audit/typescript/no-deprecated-tailwind-classes",
+      "family": "typescript",
+      "ruleId": "no-deprecated-tailwind-classes",
+      "state": "pending",
+      "evidence": "Run across 9,003 TSX files with real package manifests in four consumer repositories in 6.2s (0 errors): 558 findings across 285 files (67 across two Tailwind v4.3.5 product repositories and 491 across 36 demo applications: 207 bg-gradient-to-*, 181 flex-shrink-0, 170 break-words). All 39 Tailwind v3.4 demo applications produced 0 false positives on v4-only aliases. Single-pass Oxlint --fix resolved all 558 findings across 285 files to 0 remaining in 0.6s with 0 parse errors; code-standards dogfood reported 0 findings.",
+      "outcome": "Introduce at WARNING with safe autofix covering version-universal Tailwind 3+/4 aliases (`flex-shrink*`, `flex-grow*`, `overflow-ellipsis`, `decoration-slice`/`decoration-clone`) plus package-manifest-gated Tailwind 4.0+ (`bg-gradient-to-*` -> `bg-linear-to-*`) and 4.1+ (`break-words` -> `wrap-break-word`)."
+    },
+    {
       "task": "rule-audit/typescript/no-deprecated-zod-v3-api",
       "family": "typescript",
       "ruleId": "no-deprecated-zod-v3-api",

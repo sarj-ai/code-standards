@@ -8041,6 +8041,80 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-deprecated-tailwind-classes": {
+      "sourceSha256": "9b7b4c41e45fecbea92ae486f1f2efe53463d4b30ea9d4a4571dbe7398a3e724",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/badge.tsx",
+              "source": "export function Badge({ label }: { readonly label: string }) {\n  return (\n    <span className=\"flex-shrink-0 overflow-hidden overflow-ellipsis\">{label}</span>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/badge.tsx",
+          "id": "deprecated-flex-shrink-and-overflow-ellipsis",
+          "outcome": "reject",
+          "scenarioId": "universal-deprecated-aliases",
+          "title": "Report deprecated flex-shrink-0 and overflow-ellipsis"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{\n  \"devDependencies\": {\n    \"tailwindcss\": \"^4.3.0\"\n  }\n}\n"
+            },
+            {
+              "path": "src/card.tsx",
+              "source": "export function Card({ text }: { readonly text: string }) {\n  return (\n    <div className=\"bg-gradient-to-b from-background to-transparent break-words\">\n      {text}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card.tsx",
+          "id": "deprecated-v4-gradient-and-break-words",
+          "outcome": "reject",
+          "scenarioId": "tailwind-v4-deprecated-aliases",
+          "title": "Report bg-gradient-to-b and break-words in Tailwind v4"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/badge.tsx",
+              "source": "export function Badge({ label }: { readonly label: string }) {\n  return <span className=\"shrink-0 overflow-hidden text-ellipsis\">{label}</span>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/badge.tsx",
+          "id": "uses-modern-shrink-and-ellipsis",
+          "outcome": "accept",
+          "scenarioId": "universal-deprecated-aliases",
+          "title": "Use shrink-0 and text-ellipsis"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{\n  \"devDependencies\": {\n    \"tailwindcss\": \"^4.3.0\"\n  }\n}\n"
+            },
+            {
+              "path": "src/card.tsx",
+              "source": "export function Card({ text }: { readonly text: string }) {\n  return (\n    <div className=\"bg-linear-to-b from-background to-transparent wrap-break-word\">\n      {text}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/card.tsx",
+          "id": "uses-tailwind-v4-gradient-and-wrap",
+          "outcome": "accept",
+          "scenarioId": "tailwind-v4-deprecated-aliases",
+          "title": "Use bg-linear-to-b and wrap-break-word in Tailwind v4"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-deprecated-zod-v3-api": {
       "sourceSha256": "16043b2e71d683e122db9c95e2b2676b15cffedebd44a3346e460d9b124ac289",
       "examples": [

@@ -697,6 +697,7 @@
       "no-default-on-nullable-override",
       "no-default-retry-on-post-client",
       "no-delete-from-object-copy",
+      "no-deprecated-tailwind-classes",
       "no-deprecated-zod-v3-api",
       "no-detached-global-fetch",
       "no-dialog-close-while-saving",
