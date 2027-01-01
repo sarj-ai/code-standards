@@ -76,6 +76,16 @@ export function importedComponent(
   return null;
 }
 
+/** The tag of a native element or of its `motion` version; null for any other component. */
+export function tagOf({ openingElement: { name } }: ESTree.JSXElement): string | null {
+  if (name.type === "JSXIdentifier") return /^[a-z]/u.test(name.name) ? name.name : null;
+  return name.type === "JSXMemberExpression" && name.object.type === "JSXIdentifier" && /^(?:motion|m)$/u.test(name.object.name) ? name.property.name : null;
+}
+
+export function hasSpread({ openingElement }: ESTree.JSXElement): boolean {
+  return openingElement.attributes.some((entry) => entry.type === "JSXSpreadAttribute");
+}
+
 export function staticText(node: Node): string | null {
   node = unwrapExpression(node);
   if (node.type === "Literal") {

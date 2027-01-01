@@ -10735,6 +10735,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-keyless-composite-role": {
+      "sourceSha256": "dfd2525f4c2c68b349a225b97ac196153df9589f86c1f72e46f2320badf26610",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/status-filter.tsx",
+              "source": "export function StatusFilter({ items, value, onChange }) {\n  return (\n    <div aria-label=\"Status\" role=\"tablist\">\n      {items.map((item) => (\n        <button\n          aria-selected={item.id === value}\n          key={item.id}\n          onClick={() => onChange(item.id)}\n          role=\"tab\"\n        >\n          {item.label}\n        </button>\n      ))}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status-filter.tsx",
+          "id": "filter-called-tabs",
+          "outcome": "reject",
+          "scenarioId": "filter",
+          "title": "A filter that is announced as tabs"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/status-filter.tsx",
+              "source": "export function StatusFilter({ items, value, onChange }) {\n  return (\n    <fieldset aria-label=\"Status\">\n      {items.map((item) => (\n        <button\n          aria-pressed={item.id === value}\n          key={item.id}\n          onClick={() => onChange(item.id)}\n        >\n          {item.label}\n        </button>\n      ))}\n    </fieldset>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status-filter.tsx",
+          "id": "pressed-buttons",
+          "outcome": "accept",
+          "scenarioId": "filter",
+          "title": "Plain buttons that tell which one is chosen"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-known-value-widening": {
       "sourceSha256": "d7f58f12632da0a3d0cb8d500138deddccebec98d84a26a560e4c045dd0a48ce",
       "examples": [

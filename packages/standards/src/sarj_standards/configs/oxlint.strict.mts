@@ -1057,6 +1057,7 @@ const RULES = {
   "@sarj/no-invalid-zod-custom-parse": "error",
   "@sarj/no-json-stringify-error": "error",
   "@sarj/no-json-stringify-object-equality": "error",
+  "@sarj/no-keyless-composite-role": "warn",
   "@sarj/no-known-value-widening": "error",
   "@sarj/no-legacy-viewport-height-class": "error",
   "@sarj/no-log-only-catch": ["error", {}],

@@ -5905,6 +5905,14 @@
       "outcome": "Retain the type-aware warning without autofix. Report direct equality comparisons between two native JSON serialization calls when either operand may contain objects or unknown values, including static computed access. Preserve proven primitive arrays and tuples, shadowed JSON, tests, generated source and one-sided comparisons; reviewed canonical domain equality remains an explicit comparator or narrow suppression. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. Object serialization equality can depend on property order or collapse distinct values; compare a domain projection or deliberately reviewed canonical serialization, preserving intentional JSON-text contracts explicitly. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
     },
     {
+      "task": "rule-audit/typescript/no-keyless-composite-role",
+      "family": "typescript",
+      "ruleId": "no-keyless-composite-role",
+      "state": "pending",
+      "evidence": "A repository of demo sites has 71 hits, 61 tablists and 10 menus, about a quarter of them copies. One reader judged the designs behind them, and all were right. Two product repositories have none. Another 25 hand-written groups stay silent: 8 handle the arrow keys, 14 are in two copies of one pictured page, and 3, all one design, are missed because their tabs come from another file.",
+      "outcome": "Introduce at WARNING without an autofix, because only the author knows whether the buttons are a filter or real tabs."
+    },
+    {
       "task": "rule-audit/typescript/no-known-value-widening",
       "family": "typescript",
       "ruleId": "no-known-value-widening",
