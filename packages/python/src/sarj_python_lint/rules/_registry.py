@@ -306,7 +306,6 @@ from sarj_python_lint.rules.fastapi_route_declares_security import FastapiRouteD
 from sarj_python_lint.rules.inline_single_use_fixture import InlineSingleUseFixture
 from sarj_python_lint.rules.inline_single_use_local import InlineSingleUseLocal
 from sarj_python_lint.rules.limit_requires_order_by import LimitRequiresOrderBy
-from sarj_python_lint.rules.livekit_sip_create_sent_once import LivekitSipCreateSentOnce
 from sarj_python_lint.rules.merge_converging_adjacent_guards import MergeConvergingAdjacentGuards
 from sarj_python_lint.rules.nan_hidden_by_builtin_min import NanHiddenByBuiltinMin
 from sarj_python_lint.rules.no_all_string_record import NoAllStringRecord
@@ -514,6 +513,7 @@ from sarj_python_lint.rules.require_request_model_length_bounds import RequireRe
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
 from sarj_python_lint.rules.service_singleton_delegates_to_bulk import ServiceSingletonDelegatesToBulk
+from sarj_python_lint.rules.sip_create_sent_once import SipCreateSentOnce
 from sarj_python_lint.rules.stable_retry_idempotency_key import StableRetryIdempotencyKey
 from sarj_python_lint.rules.stale_docstring_parameter import StaleDocstringParameter
 from sarj_python_lint.rules.store_field_update_reuses_upsert import StoreFieldUpdateReusesUpsert
@@ -527,7 +527,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
-        LivekitSipCreateSentOnce.id: LivekitSipCreateSentOnce,
+        SipCreateSentOnce.id: SipCreateSentOnce,
         NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,
         NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,
         PreferLiteralRecordField.id: PreferLiteralRecordField,

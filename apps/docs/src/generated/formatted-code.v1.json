@@ -1749,6 +1749,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-namespace-wide-external-egress": {
+      "sourceSha256": "522aae1a8914c7ee98c89cd9b64343c9111f65dfd975af01fc71e18e9af97b25",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_cron_job_v1\" \"cleanup\" {\n  metadata {\n    name      = \"cleanup\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_network_policy_v1\" \"defaults\" {\n  metadata {\n    name      = \"defaults\"\n    namespace = \"shop\"\n  }\n  spec {\n    pod_selector {}\n    policy_types = [\"Egress\"]\n    egress {\n      to {\n        namespace_selector {\n          match_labels = { \"kubernetes.io/metadata.name\" = \"kube-system\" }\n        }\n      }\n      ports {\n        protocol = \"UDP\"\n        port     = \"53\"\n      }\n    }\n    egress {\n      to {\n        ip_block {\n          cidr = \"0.0.0.0/0\"\n        }\n      }\n      ports {\n        protocol = \"TCP\"\n        port     = \"443\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "internet-for-every-pod",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The cleanup job may reach the internet because the API needs it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_cron_job_v1\" \"cleanup\" {\n  metadata {\n    name      = \"cleanup\"\n    namespace = \"shop\"\n  }\n}\n\nresource \"kubernetes_network_policy_v1\" \"api_to_internet\" {\n  metadata {\n    name      = \"api-to-internet\"\n    namespace = \"shop\"\n  }\n  spec {\n    pod_selector {\n      match_labels = { app = \"api\" }\n    }\n    policy_types = [\"Egress\"]\n    egress {\n      to {\n        ip_block {\n          cidr = \"0.0.0.0/0\"\n        }\n      }\n      ports {\n        protocol = \"TCP\"\n        port     = \"443\"\n      }\n    }\n  }\n}\n\nresource \"kubernetes_network_policy_v1\" \"defaults\" {\n  metadata {\n    name      = \"defaults\"\n    namespace = \"shop\"\n  }\n  spec {\n    pod_selector {}\n    policy_types = [\"Egress\"]\n    egress {\n      to {\n        namespace_selector {\n          match_labels = { \"kubernetes.io/metadata.name\" = \"kube-system\" }\n        }\n      }\n      ports {\n        protocol = \"UDP\"\n        port     = \"53\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "internet-for-one-workload",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only the API may reach the internet; every pod keeps DNS"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-nested-conditional": {
       "sourceSha256": "a7c6e01f3db0ec5d6d4c2e5007f6f55287d6f81f1ec11082af967fc5a29607c5",
       "examples": [
@@ -8720,7 +8756,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-forced-scroll-to-end": {
-      "sourceSha256": "4e627d311fca248ce5ff2ab9833d0c15eaffa8726eb0805a681ec743c7024d0a",
+      "sourceSha256": "dfcf37b726c1bfa893e4f62fe2e46574603847e16cd6ed7dc6f9a86ae720dfef",
       "examples": [
         {
           "expectedCount": 1,
@@ -16506,6 +16542,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not put use client in page.tsx"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-utc-date-as-today": {
+      "sourceSha256": "c066297f5216215fa416f21c934170ae186601ab8239b615b22e82b920baa40d",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/prompt.ts",
+              "source": "const RIYADH_DATE = new Intl.DateTimeFormat(\"en-CA\", {\n  timeZone: \"Asia/Riyadh\",\n  year: \"numeric\",\n  month: \"2-digit\",\n  day: \"2-digit\",\n});\n\nexport function systemPrompt(): string {\n  return `Today is ${RIYADH_DATE.format(new Date())}.`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/prompt.ts",
+          "id": "riyadh-date",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Name the time zone of the date"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/prompt.ts",
+              "source": "export function systemPrompt(): string {\n  const today = new Date().toISOString().slice(0, 10);\n  return `Today is ${today}.`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/prompt.ts",
+          "id": "utc-date",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Until 03:00 in Riyadh this is yesterday"
         }
       ],
       "optionsSchemaSource": null
@@ -24592,72 +24664,6 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A LIMIT picks an arbitrary row"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "python:livekit-sip-create-sent-once": {
-      "sourceSha256": "9417bb5c5c4c1c9bef455d081fdc667212b6bc4ee3ac659d753af7b00410719b",
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/ring.py",
-              "source": "from livekit import api\n\n\nasync def ring(\n    url: str, key: str, secret: str, request: api.CreateSIPParticipantRequest\n) -> None:\n    async with api.LiveKitAPI(url, key, secret, failover=False) as client:\n        await client.sip.create_sip_participant(request)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/ring.py",
-          "id": "client-sending-once",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "The client sends each request once"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/ring.py",
-              "source": "from livekit import api\nfrom livekit.agents import JobContext\n\n\nasync def ring(ctx: JobContext, request: api.CreateSIPParticipantRequest) -> None:\n    await ctx.api.sip.create_sip_participant(request)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/ring.py",
-          "id": "job-context-client",
-          "outcome": "reject",
-          "scenarioId": "job-context",
-          "title": "The client of a job context repeats"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/ring.py",
-              "source": "from livekit import api\n\n\nasync def ring(\n    url: str, key: str, secret: str, request: api.CreateSIPParticipantRequest\n) -> None:\n    async with api.LiveKitAPI(url, key, secret) as client:\n        await client.sip.create_sip_participant(request)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/ring.py",
-          "id": "repeating-client",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "The client may dial again when the reply is lost"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/ring.py",
-              "source": "from livekit import api\nfrom livekit.api.sip_service import SipService\n\n\nasync def ring(\n    sip_sending_once: SipService, request: api.CreateSIPParticipantRequest\n) -> None:\n    await sip_sending_once.create_sip_participant(request)\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/ring.py",
-          "id": "service-of-a-second-client",
-          "outcome": "accept",
-          "scenarioId": "job-context",
-          "title": "The caller passes the SIP service of a client that sends once"
         }
       ],
       "optionsSchemaSource": null
@@ -45789,7 +45795,7 @@
       "optionsSchemaSource": null
     },
     "python:pytest-large-table-as-cases": {
-      "sourceSha256": "182ed7d2c3dea80962767f78583a90c0f6dc697fd15f0cfcd82482e386d5e421",
+      "sourceSha256": "05b3fec6a7e6ad1b8a4ef528410acd236219ff9fe7fe8288cc87f2920b563e8a",
       "examples": [
         {
           "expectedCount": 1,
@@ -48200,6 +48206,72 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The factory creates an independent list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:sip-create-sent-once": {
+      "sourceSha256": "b768d2cbf786d01563ebfb9402f84e398cffe1916edac242b805b1f65df66ca4",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\n\n\nasync def ring(\n    url: str, key: str, secret: str, request: api.CreateSIPParticipantRequest\n) -> None:\n    async with api.LiveKitAPI(url, key, secret, failover=False) as client:\n        await client.sip.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "client-sending-once",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The client sends each request once"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\nfrom livekit.agents import JobContext\n\n\nasync def ring(ctx: JobContext, request: api.CreateSIPParticipantRequest) -> None:\n    await ctx.api.sip.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "job-context-client",
+          "outcome": "reject",
+          "scenarioId": "job-context",
+          "title": "The client of a job context repeats"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\n\n\nasync def ring(\n    url: str, key: str, secret: str, request: api.CreateSIPParticipantRequest\n) -> None:\n    async with api.LiveKitAPI(url, key, secret) as client:\n        await client.sip.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "repeating-client",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The client may dial again when the reply is lost"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ring.py",
+              "source": "from livekit import api\nfrom livekit.api.sip_service import SipService\n\n\nasync def ring(\n    sip_sending_once: SipService, request: api.CreateSIPParticipantRequest\n) -> None:\n    await sip_sending_once.create_sip_participant(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ring.py",
+          "id": "service-of-a-second-client",
+          "outcome": "accept",
+          "scenarioId": "job-context",
+          "title": "The caller passes the SIP service of a client that sends once"
         }
       ],
       "optionsSchemaSource": null

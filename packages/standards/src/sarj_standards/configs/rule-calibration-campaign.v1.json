@@ -227,6 +227,14 @@
       "outcome": "Kept SARJ206 and its established selector for compatibility and replaced block-presence matching with run-scoped flow matching that reports only an assertion directly equating an override_resource, override_data, or override_module literal to the same target attribute. Empty mock providers, transformed assertions, provider-scoped overrides, JSON syntax, dynamic values, malformed HCL, and cross-run flows abstain; public examples and remediation teach layered unit and provider-backed testing. Promote SARJ206 to error after clean warning adoption."
     },
     {
+      "task": "rule-audit/iac/no-namespace-wide-external-egress",
+      "family": "iac",
+      "ruleId": "no-namespace-wide-external-egress",
+      "state": "pending",
+      "evidence": "Five past fixes that moved an egress rule from a namespace-wide policy to the pods that need it were replayed. SARJ294 reports three before the fix; for two the finding is gone afterwards, and for the third the moved address is gone from it. The other two have their workloads in YAML outside Terraform. 30 weekly snapshots of one consumer add no other policy and no wrong finding. The current sources of three consumers give no findings. An earlier draft also counted namespaces with one workload and Helm releases without pods, and was wrong there.",
+      "outcome": "Introduce SARJ294 at WARNING without autofix. Namespaces whose workloads come from Helm, YAML or another module stay out of scope."
+    },
+    {
       "task": "rule-audit/iac/no-nested-conditional",
       "family": "iac",
       "ruleId": "no-nested-conditional",
@@ -963,14 +971,6 @@
       "family": "python",
       "ruleId": "limit-requires-order-by",
       "state": "pending"
-    },
-    {
-      "task": "rule-audit/python/livekit-sip-create-sent-once",
-      "family": "python",
-      "ruleId": "livekit-sip-create-sent-once",
-      "state": "pending",
-      "evidence": "Five past fixes for this mistake in one consumer: two are reported before the fix and not after it; in the other three the client arrives as a parameter, through a Protocol or from a factory. No findings in 5,115 current files. 27 weekly snapshots gave three places, all of which were fixed later. About 32,600 files of installed packages gave no crash. An earlier version also reported clients that arrive as a parameter: all four of its findings in current code were wrong, because they were for a self-hosted server, so that part was removed. An independent reviewer counted the requests that the library sends in nine cases.",
-      "outcome": "Introduce at WARNING without a fixer, because a job context needs a second client. A server address that comes from settings is unknown, so a self-hosted server configured that way is a known false positive; there the advice changes nothing. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/python/merge-converging-adjacent-guards",
@@ -4195,6 +4195,14 @@
       "outcome": "Ship warning without autofix. Require stable module bindings and direct unconfigured Pydantic models; exclude default validation that may copy values. Broader coverage and any error promotion require separate calibration. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. ERROR requires an inert direct model body, bounded inert annotation proof, and inert Field arguments with deferred factory references. Descriptors, effectful or quoted annotations, computed Field metadata and unknown class-creation effects retain WARNING. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
     },
     {
+      "task": "rule-audit/python/sip-create-sent-once",
+      "family": "python",
+      "ruleId": "sip-create-sent-once",
+      "state": "pending",
+      "evidence": "Five past fixes for this mistake in one consumer: two are reported before the fix and not after it; in the other three the client arrives as a parameter, through a Protocol or from a factory. No findings in 5,115 current files. 27 weekly snapshots gave three places, all of which were fixed later. About 32,600 files of installed packages gave no crash. An earlier version also reported clients that arrive as a parameter: all four of its findings in current code were wrong, because they were for a self-hosted server, so that part was removed. An independent reviewer counted the requests that the library sends in nine cases.",
+      "outcome": "Introduce at WARNING without a fixer, because a job context needs a second client. A server address that comes from settings is unknown, so a self-hosted server configured that way is a known false positive; there the advice changes nothing. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/stable-retry-idempotency-key",
       "family": "python",
       "ruleId": "stable-retry-idempotency-key",
@@ -5437,8 +5445,8 @@
       "family": "typescript",
       "ruleId": "no-forced-scroll-to-end",
       "state": "pending",
-      "evidence": "111 findings in 66 of 140 demo applications and three in one of three product repositories: chats, live transcripts and logs that jump to the end for every new row. 30 random ones were read: 29 pull a reader down who has scrolled up, the other shows a single item and does no harm. Many demo applications share copied files, so the number of separate mistakes is smaller. Nine set their own pin back to true for every new row. Effects that check a pin or the position stay silent, as do those that follow only the reader's own message.",
-      "outcome": "Introduce at WARNING without a fixer, because the repair needs a scroll handler and a reset where the reader sends. A list that is replaced as a whole and doesn't grow would be a false positive; none was seen. Lists that another file renders, and keys passed to a hook as text, remain known false negatives. Promote after consumers upgrade."
+      "evidence": "110 findings in 66 demo applications and three in one product repository. Of 30 randomly sampled findings, 29 pull the reader down in a scrollable view and one component is unused. The scan preserves both pin-reset variants that rearm on a new row. It leaves a read-only single-tail length alone while retaining a warning for a dependency on streaming row text.",
+      "outcome": "Introduce at WARNING. The repair follows the end only while the reader is near it and can rearm the pin on send. Loaded-once logs, user-added form rows and non-scrollable tickers remain documented boundaries."
     },
     {
       "task": "rule-audit/typescript/no-form-get-values-in-render",
@@ -6593,6 +6601,14 @@
       "state": "complete",
       "evidence": "Internal consumer repository calibration (2026-12-19): 0 findings across the web application App Router tree and 0 findings in code-standards dogfood. Focused unit tests and executable documentation examples pass with zero inspected false positives.",
       "outcome": "Promoted no-use-client-in-page-or-layout from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-utc-date-as-today",
+      "family": "typescript",
+      "ruleId": "no-utc-date-as-today",
+      "state": "pending",
+      "evidence": "46 findings in 16 of our apps and none in three other codebases. An independent reviewer read every finding: 38 right, 8 a matter of taste (checks and invented data, where the date is wrong but harmless), and one more that was wrong and is now accepted. Attackers wrote 45 samples in two rounds and a third reviewer 23 snippets; false alarms with real sites are fixed and tested, the rest are listed as limitations. 153 one-condition mutants; the one survivor only saves time.",
+      "outcome": "Introduce at WARNING without autofix, because only the author knows the time zone that is meant and whether the other side of a comparison is in UTC."
     },
     {
       "task": "rule-audit/typescript/no-vague-suppression-description",

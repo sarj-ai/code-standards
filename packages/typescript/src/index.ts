@@ -222,6 +222,7 @@ import noUnsafeOmit from "./rules/no-unsafe-omit.js";
 import noUnsafeTestDoubleCast from "./rules/no-unsafe-test-double-cast.js";
 import noUnsignaledPoll from "./rules/no-unsignaled-poll.js";
 import noUseClientInPageOrLayout from "./rules/no-use-client-in-page-or-layout.js";
+import noUtcDateAsToday from "./rules/no-utc-date-as-today.js";
 import noVagueSuppressionDescription from "./rules/no-vague-suppression-description.js";
 import noWideInterface from "./rules/no-wide-interface.js";
 import noZodAnyUnknownField from "./rules/no-zod-any-unknown-field.js";
@@ -562,6 +563,7 @@ const RULES = {
   "no-unsafe-test-double-cast": noUnsafeTestDoubleCast,
   "no-unsignaled-poll": noUnsignaledPoll,
   "no-use-client-in-page-or-layout": noUseClientInPageOrLayout,
+  "no-utc-date-as-today": noUtcDateAsToday,
   "no-vague-suppression-description": noVagueSuppressionDescription,
   "no-wide-interface": noWideInterface,
   "no-zod-any-unknown-field": noZodAnyUnknownField,

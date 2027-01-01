@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 from typing import TYPE_CHECKING
@@ -8,6 +10,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from sarj_standards import api
+from sarj_standards.__main__ import main
+from sarj_standards.libs.adoption import doctor, manifest
 from sarj_standards.libs.diagnostics import TrustMode
 from sarj_standards.libs.linting import external, oxlint_overlay
 from sarj_standards.libs.linting.oxlint_overlay import generated_config, remove_configs_of_killed_checks
@@ -24,6 +28,13 @@ _KILLED_WHILE_OXLINT_RUNS = """
 import os, pathlib, signal, sys
 from sarj_standards.libs.linting.oxlint_overlay import generated_config
 with generated_config(pathlib.Path(sys.argv[1]), {"rules": None}, discover_ignored=sys.argv[2] == "True"):
+    os.kill(os.getpid(), signal.SIGKILL)
+"""
+_KILLED_WITH_REQUIRED_RULES = """
+import os, pathlib, signal, sys
+from sarj_standards.libs.adoption.lifecycle import Command
+from sarj_standards.libs.linting.oxlint import OxlintRequest, selected_config
+with selected_config(Command("oxlint", ("oxlint", "--"), pathlib.Path(sys.argv[1])), OxlintRequest()):
     os.kill(os.getpid(), signal.SIGKILL)
 """
 
@@ -131,6 +142,121 @@ def test_a_file_with_anything_else_in_it_stays(repository: Path, extra: str) -> 
 
     remove_configs_of_killed_checks([repository], root=repository)
     assert edited.exists()
+
+
+def test_a_tagged_config_edited_inside_the_payload_stays(monkeypatch: pytest.MonkeyPatch, repository: Path) -> None:
+    previous_run = "0123456789abcdef"
+    monkeypatch.setenv("SARJ_STANDARDS_RUN", previous_run)
+    edited = _leftover(repository)
+    original = edited.read_text(encoding="utf-8")
+    modified = original.replace('"rules": null', '"rules": []')
+    assert original != modified
+    edited.write_text(modified, encoding="utf-8")
+
+    monkeypatch.setenv("SARJ_STANDARDS_RUN", "fedcba9876543210")
+    oxlint_overlay.remove_configs_of_retried_check(repository, previous_run)
+    remove_configs_of_killed_checks([repository], root=repository)
+
+    assert edited.read_text(encoding="utf-8") == modified
+
+
+def test_cleanup_keeps_a_config_an_editor_replaces_during_the_git_check(
+    monkeypatch: pytest.MonkeyPatch, repository: Path
+) -> None:
+    leftover = _leftover(repository)
+    edited = repository / "editor-save"
+    edited.write_text("export const mine = 1;\n", encoding="utf-8")
+    binaries = repository / "bin"
+    binaries.mkdir()
+    git = binaries / "git"
+    git.write_text(
+        f"#!/bin/sh\n[ ! -e {shlex.quote(str(edited))} ] || mv {shlex.quote(str(edited))} {shlex.quote(str(leftover))}\n"
+        'printf "%s\\0" "$6"\n',
+        encoding="utf-8",
+    )
+    git.chmod(0o755)
+    monkeypatch.setenv("PATH", str(binaries), prepend=os.pathsep)
+    remove_configs_of_killed_checks([repository], root=repository)
+
+    assert leftover.read_text(encoding="utf-8") == "export const mine = 1;\n"
+
+
+@pytest.fixture
+def retired_overlay(monkeypatch: pytest.MonkeyPatch, repository: Path) -> Path:
+    previous_run = "0123456789abcdef"
+    monkeypatch.setenv("SARJ_STANDARDS_RUN", previous_run)
+    killed = subprocess.run((sys.executable, "-c", _KILLED_WITH_REQUIRED_RULES, str(repository)), check=False)
+    assert killed.returncode == -9
+    (leftover,) = repository.glob(".sarj-oxlint-*.mts")
+    authored = repository / "oxlint.config.mts"
+    authored.write_bytes(leftover.read_bytes())
+    _git(repository, "add", authored.name)
+    adopted = manifest.Manifest(
+        version=manifest.adopted_version(), configs=(), python_dest=".", typescript_dest=".", hook_manager="none"
+    )
+    (repository / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+
+    monkeypatch.setenv("SARJ_STANDARDS_RETRY_OF", previous_run)
+    monkeypatch.setenv("SARJ_STANDARDS_RUN", "fedcba9876543210")
+    return leftover
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param(("doctor",), id="read-only-doctor"),
+        pytest.param(("check", "--output", "--trust-repository-code"), id="trust-spelling-used-as-option-value"),
+    ],
+)
+def test_untrusted_invocations_leave_the_orphan(retired_overlay: Path, command: tuple[str, ...]) -> None:
+    main(["--root", str(retired_overlay.parent), *command])
+
+    assert retired_overlay.exists()
+
+
+def test_the_trusted_retry_cleans_its_leftover_before_checking_retired_rules(
+    capsys: pytest.CaptureFixture[str], retired_overlay: Path
+) -> None:
+    repository = retired_overlay.parent
+    root = ["--root", str(repository)]
+    before = [finding for finding in doctor.diagnose(repository) if finding.id == "doctor.rule.retired"]
+    genuine = [finding for finding in before if finding.where.startswith("oxlint.config.mts:")]
+    assert (len(before), len(genuine)) == (6, 3)
+
+    assert main([*root, "check", ".", "--trust-repository-code", "--skip-python-type-check", "--jobs", "1"]) != 0
+
+    output = capsys.readouterr().out
+    assert retired_overlay.name not in output
+    assert output.count("doctor.rule.retired oxlint.config.mts:") == 3
+    after = [finding for finding in doctor.diagnose(repository) if finding.id == "doctor.rule.retired"]
+    assert after == genuine
+    assert not retired_overlay.exists()
+
+
+def test_an_interrupt_during_retry_cleanup_stops_the_check(monkeypatch: pytest.MonkeyPatch, repository: Path) -> None:
+    (repository / manifest.MANIFEST_NAME).touch()
+    binaries = repository / "bin"
+    binaries.mkdir()
+    git = binaries / "git"
+    interrupted = shlex.quote(str(repository / "interrupted"))
+    git.write_text(
+        f'#!/bin/sh\n[ ! -e {interrupted} ] || exit 1\ntouch {interrupted}\nkill -INT "$PPID"\n',
+        encoding="utf-8",
+    )
+    git.chmod(0o755)
+    monkeypatch.setenv("PATH", str(binaries), prepend=os.pathsep)
+    monkeypatch.setenv("SARJ_STANDARDS_RETRY_OF", "0123456789abcdef")
+    monkeypatch.setenv("SARJ_STANDARDS_RUN", "fedcba9876543210")
+
+    result = subprocess.run(
+        (sys.executable, "-m", "sarj_standards", "--root", str(repository), "check", "--trust-repository-code"),
+        check=False,
+        capture_output=True,
+        timeout=15,
+    )
+
+    assert result.returncode == 130
+    assert b"error: interrupted" in result.stderr
 
 
 def _web_project(root: Path) -> Path:

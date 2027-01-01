@@ -55,7 +55,6 @@
       "inline-single-use-local",
       "invalid-pydantic-field-default",
       "limit-requires-order-by",
-      "livekit-sip-create-sent-once",
       "merge-converging-adjacent-guards",
       "mock-without-spec",
       "named-record-at-boundaries",
@@ -463,6 +462,7 @@
       "server-proxied-file-upload",
       "service-singleton-delegates-to-bulk",
       "shared-mutable-pydantic-factory",
+      "sip-create-sent-once",
       "stable-retry-idempotency-key",
       "stale-docstring-parameter",
       "stepdown",
@@ -550,6 +550,7 @@
       "no-managed-service-account-key",
       "no-missing-data-without-duration",
       "no-mocked-terraform-test-oracle",
+      "no-namespace-wide-external-egress",
       "no-nested-conditional",
       "no-nullable-boolean-variable",
       "no-plaintext-secret-env",
@@ -828,6 +829,7 @@
       "no-unsafe-test-double-cast",
       "no-unsignaled-poll",
       "no-use-client-in-page-or-layout",
+      "no-utc-date-as-today",
       "no-vague-suppression-description",
       "no-wide-interface",
       "no-zod-any-unknown-field",
@@ -1582,7 +1584,8 @@
       "SARJ290",
       "SARJ291",
       "SARJ292",
-      "SARJ293"
+      "SARJ293",
+      "SARJ294"
     ],
     "text": [
       "SARJ300",

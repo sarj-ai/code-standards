@@ -342,9 +342,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-unguarded-split-index": RulePrefilter("prod"),
         "no-unimplemented-test-double": RulePrefilter("test", ((False, ("class",)),)),
         "no-uninspected-speech-handle-await": RulePrefilter("prod"),
-        "livekit-sip-create-sent-once": RulePrefilter(
-            "prod", ((False, ("create_", "sip_participant")), (False, ("livekit",)))
-        ),
+        "sip-create-sent-once": RulePrefilter("prod", ((False, ("create_", "sip_participant")), (False, ("livekit",)))),
         "no-unique-violation-message-match": RulePrefilter("prod"),
         "no-unknown-pydantic-validator-field": RulePrefilter(None, ((False, ("field_validator", "field_serializer")),)),
         "no-unobserved-task-exception": RulePrefilter(
