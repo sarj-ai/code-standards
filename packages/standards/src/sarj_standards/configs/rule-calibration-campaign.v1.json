@@ -2186,6 +2186,14 @@
       "outcome": "Promoted SARJ777 (no-nominal-wrap-of-raw-field) from warning to error."
     },
     {
+      "task": "rule-audit/python/no-non-finite-json-log-line",
+      "family": "python",
+      "ruleId": "no-non-finite-json-log-line",
+      "state": "pending",
+      "evidence": "CPython writes a float NaN or infinity as a bare word that a strict JSON parser refuses; synthetic records sent through six consumer sinks confirmed it, and each new regression test fails on the old code. The rule ran on every file that mentions json and a logging library in five consumer repositories: 647 files, 6 findings, all read and all the one place where a service encodes its log lines. Five older snapshots of three repositories add 381 files and 3 findings, each an earlier version of the same sinks. Labeled cases cover formatters that write only text fields, strict encoders, imported and overriding encoder classes, own classes called Message and other JSON libraries.",
+      "outcome": "Introduce at WARNING without autofix: allow_nan=False alone would lose the record, so the author must also replace the numbers. Promote after the paired consumer fixes land."
+    },
+    {
       "task": "rule-audit/python/no-none-passthrough-parameter",
       "family": "python",
       "ruleId": "no-none-passthrough-parameter",
