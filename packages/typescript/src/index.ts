@@ -120,6 +120,7 @@ import noKeylessCompositeRole from "./rules/no-keyless-composite-role.js";
 import noKnownValueWidening from "./rules/no-known-value-widening.js";
 import noLayoutCopyInLoading from "./rules/no-layout-copy-in-loading.js";
 import noLeakedCallRoom from "./rules/no-leaked-call-room.js";
+import noLeakedMediaTrack from "./rules/no-leaked-media-track.js";
 import noLegacyViewportHeightClass from "./rules/no-legacy-viewport-height-class.js";
 import noLengthGuardIndexZero from "./rules/no-length-guard-index-zero.js";
 import noLogOnlyCatch from "./rules/no-log-only-catch.js";
@@ -514,6 +515,7 @@ const RULES = {
   "no-known-value-widening": noKnownValueWidening,
   "no-layout-copy-in-loading": noLayoutCopyInLoading,
   "no-leaked-call-room": noLeakedCallRoom,
+  "no-leaked-media-track": noLeakedMediaTrack,
   "no-legacy-viewport-height-class": noLegacyViewportHeightClass,
   "no-length-guard-index-zero": noLengthGuardIndexZero,
   "no-log-only-catch": noLogOnlyCatch,
