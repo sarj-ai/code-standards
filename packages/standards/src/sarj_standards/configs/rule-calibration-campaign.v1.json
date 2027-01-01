@@ -5517,6 +5517,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Require consumption of proven output-changing validation and preserve resource lifetime across returns. Intentional exceptional contracts need an explained local exception; no call deletion or ownership rewrite is automatic. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/typescript/no-dropped-load-failure",
+      "family": "typescript",
+      "ruleId": "no-dropped-load-failure",
+      "state": "pending",
+      "evidence": "Run on every TypeScript file of four private repositories: 32 findings in 14 applications of one repository, none in the other three. All 32 were read in their whole component, with the request helper, by the author of the rule and by an independent reader: none is wrong, 2 on development pages are arguable. 9 screens keep their loading view after a failed load, and 23 look as if there were no data. Focused cases cover failures stored, thrown, returned or passed on, failures stored as an empty value, drawn defaults, flags that end, polling, optional extras, notices of another state and null answers that can mean no data.",
+      "outcome": "Introduce at WARNING without a fixer, because the message and the way to try again need a decision. States that are renamed by a memo, put in a context, returned from a hook or hold their own loading flag, and failures that another file reports, remain known limits."
+    },
+    {
       "task": "rule-audit/typescript/no-duplicate-lifecycle-refresh-listeners",
       "family": "typescript",
       "ruleId": "no-duplicate-lifecycle-refresh-listeners",

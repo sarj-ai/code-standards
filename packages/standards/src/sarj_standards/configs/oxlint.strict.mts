@@ -1212,6 +1212,7 @@ const RULES = {
   "@sarj/require-port-for-service": "error",
   "@sarj/require-schema-for-server-action-input": "error",
   "@sarj/no-check-then-update": "warn",
+  "@sarj/no-dropped-load-failure": "warn",
   "@sarj/require-sql-access-class": "warn",
   "@sarj/require-static-next-matcher": "error",
   "@sarj/require-svg-accessible-name": "error",

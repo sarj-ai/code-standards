@@ -1120,6 +1120,9 @@
     "@sarj/no-check-then-update": {
       "level": "warn"
     },
+    "@sarj/no-dropped-load-failure": {
+      "level": "warn"
+    },
     "@sarj/no-unproven-zod-custom": {
       "level": "warn"
     },
