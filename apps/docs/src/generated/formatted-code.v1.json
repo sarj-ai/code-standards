@@ -56755,6 +56755,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:openapi-schema-module-path": {
+      "sourceSha256": "fcd40fe504aa650d2975eaba902a6ee812830d23e58b9df5036c3451d37899ef",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"OrderStatus\": { \"enum\": [\"open\", \"paid\"], \"type\": \"string\" },\n      \"RefundStatus\": { \"enum\": [\"asked\", \"sent\"], \"type\": \"string\" }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "own-class-names",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each class has its own name, so the schema names are short and stable"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"shop__orders__Status\": { \"enum\": [\"open\", \"paid\"], \"type\": \"string\" },\n      \"shop__refunds__Status\": { \"enum\": [\"asked\", \"sent\"], \"type\": \"string\" }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "shared-class-name",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two classes named `Status` put their module paths into the schema names"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:pipefail-grep-quiet": {
       "sourceSha256": "a3f457c60f44577d8098e739f73d5d5acfed0d8f1de84b6d9e627b2f2748855a",
       "examples": [

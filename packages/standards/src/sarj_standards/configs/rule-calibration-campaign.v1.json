@@ -5009,6 +5009,14 @@
       "outcome": "Document argument and credential scope. Wrapper names do not establish input validation and this rule does not audit cloud IAM permissions. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/openapi-schema-module-path",
+      "family": "text",
+      "ruleId": "openapi-schema-module-path",
+      "state": "pending",
+      "evidence": "Three adopter repositories hold 19 OpenAPI JSON files outside tests. The rule reported four class names in two of them, each a real pair of Python classes with one name, and nothing in the other 17. All other names with a double underscore there come from path parameters or generic arguments and are accepted.",
+      "outcome": "Ship SARJ350 at warning. Report a class name only when one file holds it under two or more module paths. There is no automatic fix because only the owner knows whether the classes mean the same thing."
+    },
+    {
       "task": "rule-audit/text/pipefail-grep-quiet",
       "family": "text",
       "ruleId": "pipefail-grep-quiet",

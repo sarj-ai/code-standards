@@ -1042,6 +1042,7 @@
       "no-tsconfig-strictness-relaxation",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
+      "openapi-schema-module-path",
       "pipefail-grep-quiet",
       "poll-read-ends-wait",
       "pytest-strict-mode",
@@ -1720,6 +1721,7 @@
       "SARJ347",
       "SARJ348",
       "SARJ349",
+      "SARJ350",
       "SARJ352",
       "SARJ354",
       "SARJ355"
