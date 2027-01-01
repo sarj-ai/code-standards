@@ -29,9 +29,7 @@ _OFFICIAL = frozenset(
     {"alpine", "busybox", "debian", "golang", "nginx", "node", "postgres", "python", "redis", "rust", "ubuntu"}
 )
 _PRELOADED = re.compile(r"gcr\.io/cloud-builders/[\w-]+(?::latest)?")
-_COMMAND_END = re.compile(r"[;&|()\n]+")
-_BUILD = re.compile(r"(?:^\s*|\b(?:docker|podman|buildx)\s+)build\s(?P<options>.*)")
-_BUILT = re.compile(r"(?<!\S)(?:--tag[=\s]|-\w*t\s|-t=?)\s*[\"']?(?P<image>[^\s\"']+)")
+_BUILT = re.compile(r"""(?<!\S)["']?(?:--tag[=\s]|-\w*?t=?)\s*["']?(?P<image>[^\s"';&|()<>]+)""")
 _PINNED = "gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
 
@@ -97,7 +95,7 @@ class BuildImageDigest(Rule):
         limitations=(
             "Checks Cloud Build files named or placed under cloudbuild and Dockerfiles. A FROM argument resolves through a global ARG default; an argument without a default, or a substituted step image, is left to the build that supplies it.",
             "An untagged or latest gcr.io/cloud-builders step passes: the worker already holds that image, and a digest makes every build pull it. Google can still change it between builds.",
-            "A step image that an earlier step of the same file builds with docker build -t passes.",
+            "A step image passes when an earlier step of the same file names it after -t or --tag, as docker build does. The command itself is not parsed, and common Docker Hub official images are always checked.",
             "A FROM without a registry or namespace is checked only for common Docker Hub official images, so a locally built tag such as app-runtime:test passes.",
         ),
     )
@@ -212,10 +210,10 @@ def _is_available(image: str, built: AbstractSet[str]) -> bool:
     return "$" in image or _PRELOADED.fullmatch(image) is not None or image.removesuffix(":latest") in built
 
 
-def _built_images(commands: str) -> Iterator[str]:
-    for command in _COMMAND_END.split(commands.replace("\\\n", " ")):
-        if not command.lstrip().startswith("#") and (build := _BUILD.search(command)) is not None:
-            yield from (match["image"].removesuffix(":latest") for match in _BUILT.finditer(build["options"]))
+def _built_images(command: str) -> Iterator[str]:
+    for match in _BUILT.finditer(command):
+        if match["image"].split(":", 1)[0] not in _OFFICIAL:
+            yield match["image"].removesuffix(":latest")
 
 
 def _command(step: Node) -> str:

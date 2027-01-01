@@ -53282,7 +53282,7 @@
       "optionsSchemaSource": null
     },
     "text:build-image-digest": {
-      "sourceSha256": "82ac3dc3e739d87e02c20357559ffda65f98e360701c00c7d89b269c23679d83",
+      "sourceSha256": "7745a3254c1230bc735e13252837ca8431d85799f3101ce3e171093917eecfc3",
       "examples": [
         {
           "expectedCount": 0,
