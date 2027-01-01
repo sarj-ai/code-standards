@@ -3,7 +3,7 @@
  * a node's own keys, and erase TypeScript-only expression wrappers.
  */
 
-import type { ESTree, Node, SourceCode } from "../types.js";
+import type { ESTree, Identifier, Node, SourceCode } from "../types.js";
 
 export type VisitorKeys = Readonly<Record<string, readonly string[]>>;
 
@@ -178,6 +178,20 @@ export function collectReferencedIdentifiers(node: Node, source: SourceCode, nam
   forEachAstChild(unwrapped, source.visitorKeys, (child) => {
     collectReferencedIdentifiers(child, source, names);
   });
+}
+
+/** The identifiers in `root` that name a variable, without types and names of members and fields. */
+export function variablesIn(root: Node, source: SourceCode): readonly Identifier[] {
+  const found: Identifier[] = [];
+  const visit = (node: Node): void => {
+    if (node.type.startsWith("TS") && !isErasedExpression(node)) return;
+    if (node.type === "Identifier") found.push(node);
+    else if (node.type === "MemberExpression" && !node.computed) visit(node.object);
+    else if (node.type === "Property" && !node.computed) visit(node.value);
+    else forEachAstChild(node, source.visitorKeys, visit);
+  };
+  visit(root);
+  return found;
 }
 
 export function declarationBindsAny(statement: ESTree.Statement, names: ReadonlySet<string>): boolean {

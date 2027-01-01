@@ -1288,3 +1288,91 @@ def read(conn: Connection, options: dict[str, str]):
     conn.info.get_parameters().copy()
 """
     assert _check(source) == []
+
+
+_HANDED_POOL = """
+from string.templatelib import Template
+from psycopg_pool import AsyncConnectionPool
+from app.database import fetch_all
+
+class Store:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self.pool = pool
+
+    async def list(self, key):
+        return await fetch_all(self.pool, Row, t"SELECT id FROM item WHERE key = {key}")
+
+    async def _read(self, query: Template):
+        return await fetch_all(self.pool, Row, query)
+
+    async def list_open(self):
+        return await self._read(t"SELECT name FROM item WHERE open")
+"""
+
+
+def test_query_handed_to_a_helper_with_the_pool_is_an_execution() -> None:
+    context = PythonFileContext(Path("app/store.py"), _HANDED_POOL)
+    assert len(psycopg_execution_calls(context, include_injected=True, include_probes=False)) == 2
+    assert {query.sql.split(" FROM")[0] for query in store_queries(context)} == {"SELECT id", "SELECT name"}
+    assert _check(_HANDED_POOL) == []
+
+
+def test_free_function_may_not_hand_its_pool_to_a_query_helper(subtests: pytest.Subtests) -> None:
+    for call, expected in (
+        ('fetch_all(pool, Row, t"SELECT id FROM item")', 1),
+        ('fetch_all(pool, row=Row, query=t"SELECT id FROM item")', 1),
+        ("fetch_all(pool, Row, query)", 0),
+        ('fetch_all(Row, t"SELECT id FROM item")', 0),
+        ("fetch_all(pool, Row, statement)", 0),
+        ("fetch_all(pool, Row, local)", 1),
+        ('execute(pool, t"SELECT id FROM item")', 1),
+        ('fetch_all(pool, t"SELECT id " + t"FROM item")', 1),
+        ('sql.as_string(t"SELECT id FROM item", pool)', 0),
+        ('log_event(pool, t"Update {statement}")', 0),
+        ('Store(pool, t"SELECT id FROM item")', 0),
+    ):
+        source = "\n".join(
+            (
+                "from string.templatelib import Template",
+                "from psycopg_pool import AsyncConnectionPool",
+                "async def read(pool: AsyncConnectionPool, query: Template, statement):",
+                "    local = t'SELECT id FROM item'",
+                f"    return await {call}",
+            )
+        )
+        with subtests.test(call=call):
+            assert len(_check(source)) == expected
+
+
+def test_a_helper_that_runs_its_callers_template_leaves_ownership_to_the_call(subtests: pytest.Subtests) -> None:
+    for parameters, statement, expected in (
+        ("pool: AsyncConnectionPool, query: Template", "query", 0),
+        ("pool: AsyncConnectionPool, query: str", "query", 1),
+        ("pool: AsyncConnectionPool, query: Template", 't"SELECT id FROM item"', 1),
+        ("query: Template", "query", 1),
+        ("audit: AsyncConnectionPool, query: Template", "query", 1),
+        ("pool: AsyncConnectionPool, query: Template = t'DELETE FROM item'", "query", 1),
+        ("pool: AsyncConnectionPool, *, query: Template", "query", 0),
+    ):
+        source = (
+            "from string.templatelib import Template\n"
+            "from psycopg_pool import AsyncConnectionPool\n"
+            "shared = AsyncConnectionPool('')\n"
+            f"async def fetch_all({parameters}):\n"
+            f"    async with {'pool' if 'pool:' in parameters else 'shared'}.connection() as connection:\n"
+            f"        return await (await connection.execute({statement})).fetchall()\n"
+        )
+        with subtests.test(parameters=parameters, statement=statement):
+            assert len(_check(source)) == expected
+
+
+def test_a_local_that_may_hold_a_query_counts_as_one() -> None:
+    source = """from psycopg_pool import AsyncConnectionPool
+async def read(pool: AsyncConnectionPool, archived):
+    if archived:
+        query = t"SELECT id FROM archive"
+    else:
+        query = t"SELECT id FROM item"
+    return await fetch_all(pool, Row, query)
+"""
+    assert len(_check(source)) == 1

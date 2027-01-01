@@ -106,9 +106,9 @@ function schemaReads(binding: TsVariable, source: SourceCode, depth = 0): boolea
   return safe;
 }
 
-function scalar(input: Node | null): boolean {
-  const node = input === null ? null : unwrapExpression(input);
-  return node === null || node.type === "Literal" && !('regex' in node) &&
+function scalar(input: Node): boolean {
+  const node = unwrapExpression(input);
+  return node.type === "Literal" && !('regex' in node) &&
     (node.value === null || ["string", "number", "boolean", "bigint"].includes(typeof node.value));
 }
 

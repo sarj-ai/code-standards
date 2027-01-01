@@ -30,7 +30,6 @@ const PATTERN_TYPES: ReadonlySet<string> = new Set([
 ]);
 const FIXED_TYPE_RE = /\b(?:false|typeof)\b/u;
 
-/** Whether the test can be either true or false. TypeScript gives `false && {}` the type `false`, which an object cannot spread. */
 function canVary(test: Node, sourceCode: Readonly<SourceCode>, results: Map<Node, boolean> = new Map()): boolean {
   const value = unwrapExpression(test);
   const known = results.get(value);
@@ -64,7 +63,6 @@ function expressionCanVary(value: Node, sourceCode: Readonly<SourceCode>, result
   }
 }
 
-/** A parameter, a global, or a `const` computed from one. Anything else may be a constant with the type `false`. */
 function bindingCanVary(
   identifier: Node & { type: "Identifier" },
   sourceCode: Readonly<SourceCode>,

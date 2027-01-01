@@ -16,6 +16,7 @@ import { DUPLICATE_TEST_BODY_DOCUMENTATION } from "./duplicate-test-body.js";
 import { ENFORCE_FILE_STRUCTURE_DOCUMENTATION } from "./enforce-file-structure.js";
 import { EXCESSIVE_COMMENTARY_DOCUMENTATION } from "./excessive-commentary.js";
 import { FAKES_IN_SHARED_LOCATION_DOCUMENTATION } from "./fakes-in-shared-location.js";
+import { FASTIFY_ERROR_HANDLER_KEEPS_STATUS_DOCUMENTATION } from "./fastify-error-handler-keeps-status.js";
 import { IAC_SOURCE_COUPLED_TEST_DOCUMENTATION } from "./iac-source-coupled-test.js";
 import { INLINE_SINGLE_USE_LOCAL_DOCUMENTATION } from "./inline-single-use-local.js";
 import { INTERFACE_CONTRACT_MEMBERS_PRIVATE_DOCUMENTATION } from "./interface-contract-members-private.js";
@@ -45,6 +46,7 @@ import { NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION } from "./no-cli
 import { NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION } from "./no-client-side-data-fetching.js";
 import { NO_COMMENT_CRUFT_DOCUMENTATION } from "./no-comment-cruft.js";
 import { NO_CONDITIONAL_EMPTY_OBJECT_SPREAD_DOCUMENTATION } from "./no-conditional-empty-object-spread.js";
+import { NO_CONTENT_LENGTH_ONLY_BODY_LIMIT_DOCUMENTATION } from "./no-content-length-only-body-limit.js";
 import { NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION } from "./no-contradictory-overload-return.js";
 import { NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION } from "./no-contradictory-type-predicate.js";
 import { NO_COPIED_GENERATED_ENUM_DOCUMENTATION } from "./no-copied-generated-enum.js";
@@ -60,6 +62,7 @@ import { NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION } from "./no-deprecated-zod-v3-a
 import { NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION } from "./no-detached-global-fetch.js";
 import { NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION } from "./no-discarded-tagged-outcome.js";
 import { NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION } from "./no-discarded-validation-result.js";
+import { NO_DROPPED_LOAD_FAILURE_DOCUMENTATION } from "./no-dropped-load-failure.js";
 import { NO_DUPLICATE_LIFECYCLE_REFRESH_LISTENERS_DOCUMENTATION } from "./no-duplicate-lifecycle-refresh-listeners.js";
 import { NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION } from "./no-duplicate-module-function.js";
 import { NO_DUPLICATE_TEST_CASE_DOCUMENTATION } from "./no-duplicate-test-case.js";
@@ -90,10 +93,12 @@ import { NO_HAND_ROLLED_SPINNER_DOCUMENTATION } from "./no-hand-rolled-spinner.j
 import { NO_HARDCODED_MODEL_ID_LIST_DOCUMENTATION } from "./no-hardcoded-model-id-list.js";
 import { NO_HARDCODED_MODEL_RENDER_CONDITION_DOCUMENTATION } from "./no-hardcoded-model-render-condition.js";
 import { NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION } from "./no-identical-conditional-branches.js";
+import { NO_IGNORED_MAX_DURATION_DOCUMENTATION } from "./no-ignored-max-duration.js";
 import { NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION } from "./no-imperative-enum-subset-rejection.js";
 import { NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION } from "./no-impossible-zod-literal-bounds.js";
 import { NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION } from "./no-in-operator-on-built-in-collections.js";
 import { NO_INDEPENDENT_AWAIT_IN_LOOP_DOCUMENTATION } from "./no-independent-await-in-loop.js";
+import { NO_INHERITED_TABLE_HANDLER_DOCUMENTATION } from "./no-inherited-table-handler.js";
 import { NO_INLINE_ZOD_REFINEMENT_DOCUMENTATION } from "./no-inline-zod-refinement.js";
 import { NO_INSECURE_RANDOM_ID_DOCUMENTATION } from "./no-insecure-random-id.js";
 import { NO_INVALID_TYPED_MUTATION_DOCUMENTATION } from "./no-invalid-typed-mutation.js";
@@ -161,8 +166,10 @@ import { NO_REDUNDANT_MOCK_CLEAR_HOOK_DOCUMENTATION } from "./no-redundant-mock-
 import { NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION } from "./no-redundant-optional-array-default.js";
 import { NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION } from "./no-redundant-or-conflicting-tailwind.js";
 import { NO_REDUNDANT_ROUTE_RUNTIME_DOCUMENTATION } from "./no-redundant-route-runtime.js";
+import { NO_REDUNDANT_STUB_ENV_DOCUMENTATION } from "./no-redundant-stub-env.js";
 import { NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION } from "./no-renamed-default-import.js";
 import { NO_RENAMED_ZOD_BRAND_DOCUMENTATION } from "./no-renamed-zod-brand.js";
+import { NO_REPEATED_SEARCH_DOCUMENTATION } from "./no-repeated-search.js";
 import { NO_REPEATED_STRING_LITERAL_DOCUMENTATION } from "./no-repeated-string-literal.js";
 import { NO_RESTATED_COMMENT_DOCUMENTATION } from "./no-restated-comment.js";
 import { NO_RESTATED_EXTENDED_SCHEMA_TYPE_DOCUMENTATION } from "./no-restated-extended-schema-type.js";
@@ -182,6 +189,7 @@ import { NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION } from "./no-server-data-in-han
 import { NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION } from "./no-server-env-in-client-component.js";
 import { NO_SERVER_FILE_UPLOADS_DOCUMENTATION } from "./no-server-file-uploads.js";
 import { NO_SERVER_LOCAL_TIME_DOCUMENTATION } from "./no-server-local-time.js";
+import { NO_SERVER_ONLY_MOCK_DOCUMENTATION } from "./no-server-only-mock.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
@@ -209,6 +217,7 @@ import { NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION } from "./no-time-derived-list-k
 import { NO_TRAILING_VALUE_NARRATION_DOCUMENTATION } from "./no-trailing-value-narration.js";
 import { NO_TRANSITION_ALL_DOCUMENTATION } from "./no-transition-all.js";
 import { NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION } from "./no-trivial-reexport-module.js";
+import { NO_TYPE_STATED_TWICE_DOCUMENTATION } from "./no-type-stated-twice.js";
 import { NO_TYPED_DOC_SECTIONS_DOCUMENTATION } from "./no-typed-doc-sections.js";
 import { NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION } from "./no-unbounded-promise-all-fanout.js";
 import { NO_UNCHECKED_ERROR_STATUS_IN_RESPONSE_DOCUMENTATION } from "./no-unchecked-error-status-in-response.js";
@@ -252,6 +261,7 @@ import { PREFER_DEPENDENCY_INTERFACE_DOCUMENTATION } from "./prefer-dependency-i
 import { PREFER_DISCRIMINATED_UNION_DOCUMENTATION } from "./prefer-discriminated-union.js";
 import { PREFER_ECMASCRIPT_PRIVATE_MEMBERS_DOCUMENTATION } from "./prefer-ecmascript-private-members.js";
 import { PREFER_EFFECT_EVENT_OVER_LATEST_REF_DOCUMENTATION } from "./prefer-effect-event-over-latest-ref.js";
+import { PREFER_FORM_SUBMIT_DOCUMENTATION } from "./prefer-form-submit.js";
 import { PREFER_GROUP_BY_DOCUMENTATION } from "./prefer-group-by.js";
 import { PREFER_IMMUTABLE_MODULE_CONSTANT_DOCUMENTATION } from "./prefer-immutable-module-constant.js";
 import { PREFER_INJECTED_COLLABORATOR_DOCUMENTATION } from "./prefer-injected-collaborator.js";
@@ -329,6 +339,7 @@ import { REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION } from "./require-br
 import { REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-button-accessible-name.js";
 import { REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION } from "./require-camelcase-properties.js";
 import { REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION } from "./require-constrained-schema-integer.js";
+import { REQUIRE_DIALOG_ROLE_DOCUMENTATION } from "./require-dialog-role.js";
 import { REQUIRE_DISCLOSURE_STATE_DOCUMENTATION } from "./require-disclosure-state.js";
 import { REQUIRE_DRAGGABLE_KEYBOARD_ALTERNATIVE_DOCUMENTATION } from "./require-draggable-keyboard-alternative.js";
 import { REQUIRE_EACH_TITLE_PLACEHOLDER_DOCUMENTATION } from "./require-each-title-placeholder.js";
@@ -374,6 +385,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "enforce-file-structure": ENFORCE_FILE_STRUCTURE_DOCUMENTATION,
   "excessive-commentary": EXCESSIVE_COMMENTARY_DOCUMENTATION,
   "fakes-in-shared-location": FAKES_IN_SHARED_LOCATION_DOCUMENTATION,
+  "fastify-error-handler-keeps-status": FASTIFY_ERROR_HANDLER_KEEPS_STATUS_DOCUMENTATION,
   "iac-source-coupled-test": IAC_SOURCE_COUPLED_TEST_DOCUMENTATION,
   "inline-single-use-local": INLINE_SINGLE_USE_LOCAL_DOCUMENTATION,
   "interface-contract-members-private": INTERFACE_CONTRACT_MEMBERS_PRIVATE_DOCUMENTATION,
@@ -403,6 +415,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-client-side-data-fetching": NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION,
   "no-comment-cruft": NO_COMMENT_CRUFT_DOCUMENTATION,
   "no-conditional-empty-object-spread": NO_CONDITIONAL_EMPTY_OBJECT_SPREAD_DOCUMENTATION,
+  "no-content-length-only-body-limit": NO_CONTENT_LENGTH_ONLY_BODY_LIMIT_DOCUMENTATION,
   "no-contradictory-overload-return": NO_CONTRADICTORY_OVERLOAD_RETURN_DOCUMENTATION,
   "no-contradictory-type-predicate": NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION,
   "no-copied-generated-enum": NO_COPIED_GENERATED_ENUM_DOCUMENTATION,
@@ -418,6 +431,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-detached-global-fetch": NO_DETACHED_GLOBAL_FETCH_DOCUMENTATION,
   "no-discarded-tagged-outcome": NO_DISCARDED_TAGGED_OUTCOME_DOCUMENTATION,
   "no-discarded-validation-result": NO_DISCARDED_VALIDATION_RESULT_DOCUMENTATION,
+  "no-dropped-load-failure": NO_DROPPED_LOAD_FAILURE_DOCUMENTATION,
   "no-duplicate-lifecycle-refresh-listeners": NO_DUPLICATE_LIFECYCLE_REFRESH_LISTENERS_DOCUMENTATION,
   "no-duplicate-module-function": NO_DUPLICATE_MODULE_FUNCTION_DOCUMENTATION,
   "no-duplicate-test-case": NO_DUPLICATE_TEST_CASE_DOCUMENTATION,
@@ -448,10 +462,12 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-hardcoded-model-id-list": NO_HARDCODED_MODEL_ID_LIST_DOCUMENTATION,
   "no-hardcoded-model-render-condition": NO_HARDCODED_MODEL_RENDER_CONDITION_DOCUMENTATION,
   "no-identical-conditional-branches": NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION,
+  "no-ignored-max-duration": NO_IGNORED_MAX_DURATION_DOCUMENTATION,
   "no-imperative-enum-subset-rejection": NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION,
   "no-impossible-zod-literal-bounds": NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION,
   "no-in-operator-on-built-in-collections": NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION,
   "no-independent-await-in-loop": NO_INDEPENDENT_AWAIT_IN_LOOP_DOCUMENTATION,
+  "no-inherited-table-handler": NO_INHERITED_TABLE_HANDLER_DOCUMENTATION,
   "no-inline-zod-refinement": NO_INLINE_ZOD_REFINEMENT_DOCUMENTATION,
   "no-insecure-random-id": NO_INSECURE_RANDOM_ID_DOCUMENTATION,
   "no-invalid-typed-mutation": NO_INVALID_TYPED_MUTATION_DOCUMENTATION,
@@ -519,8 +535,10 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-redundant-optional-array-default": NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION,
   "no-redundant-or-conflicting-tailwind": NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION,
   "no-redundant-route-runtime": NO_REDUNDANT_ROUTE_RUNTIME_DOCUMENTATION,
+  "no-redundant-stub-env": NO_REDUNDANT_STUB_ENV_DOCUMENTATION,
   "no-renamed-default-import": NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION,
   "no-renamed-zod-brand": NO_RENAMED_ZOD_BRAND_DOCUMENTATION,
+  "no-repeated-search": NO_REPEATED_SEARCH_DOCUMENTATION,
   "no-repeated-string-literal": NO_REPEATED_STRING_LITERAL_DOCUMENTATION,
   "no-restated-comment": NO_RESTATED_COMMENT_DOCUMENTATION,
   "no-restated-extended-schema-type": NO_RESTATED_EXTENDED_SCHEMA_TYPE_DOCUMENTATION,
@@ -540,6 +558,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-server-env-in-client-component": NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION,
   "no-server-file-uploads": NO_SERVER_FILE_UPLOADS_DOCUMENTATION,
   "no-server-local-time": NO_SERVER_LOCAL_TIME_DOCUMENTATION,
+  "no-server-only-mock": NO_SERVER_ONLY_MOCK_DOCUMENTATION,
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
@@ -567,6 +586,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-trailing-value-narration": NO_TRAILING_VALUE_NARRATION_DOCUMENTATION,
   "no-transition-all": NO_TRANSITION_ALL_DOCUMENTATION,
   "no-trivial-reexport-module": NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION,
+  "no-type-stated-twice": NO_TYPE_STATED_TWICE_DOCUMENTATION,
   "no-typed-doc-sections": NO_TYPED_DOC_SECTIONS_DOCUMENTATION,
   "no-unbounded-promise-all-fanout": NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION,
   "no-unchecked-error-status-in-response": NO_UNCHECKED_ERROR_STATUS_IN_RESPONSE_DOCUMENTATION,
@@ -610,6 +630,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-discriminated-union": PREFER_DISCRIMINATED_UNION_DOCUMENTATION,
   "prefer-ecmascript-private-members": PREFER_ECMASCRIPT_PRIVATE_MEMBERS_DOCUMENTATION,
   "prefer-effect-event-over-latest-ref": PREFER_EFFECT_EVENT_OVER_LATEST_REF_DOCUMENTATION,
+  "prefer-form-submit": PREFER_FORM_SUBMIT_DOCUMENTATION,
   "prefer-group-by": PREFER_GROUP_BY_DOCUMENTATION,
   "prefer-immutable-module-constant": PREFER_IMMUTABLE_MODULE_CONSTANT_DOCUMENTATION,
   "prefer-injected-collaborator": PREFER_INJECTED_COLLABORATOR_DOCUMENTATION,
@@ -687,6 +708,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-button-accessible-name": REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-camelcase-properties": REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION,
   "require-constrained-schema-integer": REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION,
+  "require-dialog-role": REQUIRE_DIALOG_ROLE_DOCUMENTATION,
   "require-disclosure-state": REQUIRE_DISCLOSURE_STATE_DOCUMENTATION,
   "require-draggable-keyboard-alternative": REQUIRE_DRAGGABLE_KEYBOARD_ALTERNATIVE_DOCUMENTATION,
   "require-each-title-placeholder": REQUIRE_EACH_TITLE_PLACEHOLDER_DOCUMENTATION,

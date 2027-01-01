@@ -148,8 +148,40 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       code: "declare function isOpen(row: unknown): boolean; export function windows(points: { at: number }[], rows: { kind: string; from: number; to: number }[], kind: string): unknown[] { return points.map((point) => [rows.filter((row) => row.from <= point.at && row.to > point.at), rows.find((row) => row.from === point.at && row.to > point.at), rows.some((row) => row.kind === kind && row.to > point.at), rows.find((row) => row.from === point.at && isOpen(row))]); }",
     },
     {
-      name: "composite lookup on an array that the loop changes excluded",
-      code: "interface Row { id: string; lang: string } export class Merge { private rows: Row[] = []; add(items: Row[], merged: Row[], slots: Row[]): void { for (const item of items) { if (!merged.some((row) => row.id === item.id && row.lang === item.lang)) merged.push(item); if (!this.rows.some((row) => row.id === item.id && row.lang === item.lang)) this.rows.push(item); if (!slots.some((row) => row.id === item.id && row.lang === item.lang)) slots[0] = item; } } }",
+      name: "key that never changes on an array that the loop changes excluded",
+      code: "export function assign(jobs: string[], workers: { state: string; job: string }[]): void { for (const job of jobs) { const free = workers.find((worker) => worker.state === 'idle'); if (free) free.job = job; else workers.push({ state: 'busy', job }); } }",
+    },
+    {
+      name: "literal arrays that only a few statements or a short loop extend excluded",
+      code: "export function flags(items: string[], verbose: boolean): string[] { const known = ['a', 'b']; if (verbose) known.push('c', ...['d', 'e']); for (const extra of ['f', 'g']) known.push(extra); known.splice(0, 1); return items.filter((item) => known.includes(item)); }",
+    },
+    {
+      name: "array created for each outer item excluded as the outer iterable and receiver",
+      code: "export function pairs(rows: string[][]): number { let count = 0; for (const row of rows) { const ends = ['a']; if (row.length > 1) ends.push('b'); for (const end of ends) if (row.includes(end)) count += 1; } return count; }",
+    },
+    {
+      name: "counters in a fixed literal excluded",
+      code: "export function peaks(rows: { k: number }[], names: { k: number }[]): unknown[] { const totals = [0, 0, 0]; const counts: Record<string, number> = { low: 0, high: 0 }; for (const row of rows) { totals[row.k]! += 1; counts['low']! += 1; } return [totals.map((_, k) => names.find((x) => x.k === k)), Object.keys(counts).map((k) => names.find((x) => String(x.k) === k))]; }",
+    },
+    {
+      name: "conditional spread of short literals excluded",
+      code: "export function flags(items: string[], verbose: boolean): string[] { const known = ['a']; known.push(...(verbose ? ['b', 'c'] : [])); for (const extra of verbose ? ['d'] : ['e']) known.push(extra); return items.filter((item) => known.includes(item)); }",
+    },
+    {
+      name: "loop with a small literal bound excluded",
+      code: "export function draw(next: () => string, allowed: string[]): string[] { const picked: string[] = []; while (picked.length < 3) { const item = next(); if (!picked.includes(item)) picked.push(item); } for (let i = 0; i < 3; i += 1) { if (!allowed.includes(next())) picked.push(next()); } return picked; }",
+    },
+    {
+      name: "array that loses or moves elements in the loop excluded",
+      code: "export function prune(items: string[], list: string[]): number { const recent: string[] = []; let repeats = 0; for (const item of items) { const at = list.indexOf(item); if (at !== -1) list.splice(at, 1); if (recent.includes(item)) repeats += 1; recent.push(item); if (recent.length > 50) recent.shift(); } return repeats; }",
+    },
+    {
+      name: "push right before the loop ends adds one element",
+      code: "export function first(items: string[], rows: string[]): string[] { const known = ['a']; for (const row of rows) { if (row === '') continue; known.push(row); break; } return items.filter((item) => known.includes(item)); }",
+    },
+    {
+      name: "reduce accumulator that the callback replaces or only reads excluded",
+      code: "export function narrow(filters: string[], rows: { tag: string }[]): unknown { return [filters.reduce((left, tag) => left.filter((row) => row.tag === tag), rows), filters.reduce((all, tag) => (all.includes(tag) ? all : [...all, tag]), [] as string[])]; }",
     },
     {
       name: "composite key that never changes excluded because the loop may change the elements",
@@ -213,7 +245,6 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       errors: [{ messageId: "quadraticIncludes" }, { messageId: "quadraticIncludes" }],
     },
     ...[
-      ["callback that changes the array", "export function dedupe(items: string[], seen: string[]): string[] { return items.filter((item) => !seen.includes(item) && seen.push(item) > 0); }"],
       ["callback that calls an unknown function", "export function keep(items: string[], ids: string[], log: (item: string) => void): string[] { return items.filter((item) => { log(item); return ids.includes(item); }); }"],
       ["callback passed by name earlier in the chain", "export function keep(items: string[], ids: string[], visit: (item: string) => string): string[] { return items.map(visit).filter((item) => ids.includes(item)); }"],
       ["call evaluated earlier in the statement", "export function keep(items: string[], ids: string[], load: () => number): unknown[] { return [load(), items.filter((item) => ids.includes(item))]; }"],
@@ -239,6 +270,40 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       output: null,
       errors: [{ messageId: "quadraticIncludes" }],
     })),
+    ...([
+      ["callback dedupe", "seen", "includes", "export function dedupe(items: string[], seen: string[]): string[] { return items.filter((item) => !seen.includes(item) && seen.push(item) > 0); }"],
+      ["empty local array", "kept", "some", "export function unique(items: { id: string }[]): unknown[] { const kept: { id: string }[] = []; for (const item of items) { if (!kept.some((row) => row.id === item.id)) kept.push(item); } return kept; }"],
+      ["untyped empty local array", "kept", "includes", "export function unique(items: string[]): unknown[] { const kept = []; for (const item of items) { if (!kept.includes(item)) kept.push(item); } return kept; }"],
+      ["two keys", "merged", "some", "interface Row { id: string; lang: string } export function merge(items: Row[], merged: Row[]): void { for (const item of items) { if (!merged.some((row) => row.id === item.id && row.lang === item.lang)) merged.push(item); } }"],
+      ["class member", "this.rows", "find", "export class Totals { private rows: { id: string; n: number }[] = []; add(items: { id: string }[]): void { for (const item of items) { const row = this.rows.find(({ id }) => id === item.id); if (row) row.n += 1; else this.rows.push({ id: item.id, n: 1 }); } } }"],
+      ["reduce accumulator", "acc", "find", "export function totals(rows: { kind: string; n: number }[]) { return rows.reduce<{ kind: string; total: number }[]>((acc, row) => { const known = acc.find((entry) => entry.kind === row.kind); if (known) known.total += row.n; else acc.push({ kind: row.kind, total: row.n }); return acc; }, []); }"],
+      ["typed reduce accumulator field", "acc.ids", "includes", "export function ids(rows: string[]) { return rows.reduce((acc: { ids: string[] }, row) => { if (!acc.ids.includes(row)) acc.ids.push(row); return acc; }, { ids: [] }); }"],
+      ["worklist", "closure", "includes", "export function reach(start: string, next: Map<string, string[]>): string[] { const closure = [start]; for (const current of closure) { for (const step of next.get(current) ?? []) { if (!closure.includes(step)) closure.push(step); } } return closure; }"],
+    ] as const).map(([name, array, method, code]) => ({
+      name: `array that the loop changes: ${name}`,
+      code,
+      output: null,
+      errors: [{ messageId: "quadraticChangingLookup", data: { method, name: array } }],
+    })),
+    ...[
+      ["loop", "const filled = ['a']; for (const row of rows) filled.push(row);"],
+      ["spread", "const filled = ['a']; filled.push(...rows);"],
+    ].map(([name, setup]) => ({
+      name: `literal array filled by an earlier ${name} is not small`,
+      code: `export function late(items: string[], rows: string[]): string[] { ${setup} return items.filter((item) => filled.includes(item)); }`,
+      output: `export function late(items: string[], rows: string[]): string[] { ${setup} const filledSet = new Set(filled); return items.filter((item) => filledSet.has(item)); }`,
+      errors: [{ messageId: "quadraticIncludes" as const }],
+    })),
+    {
+      name: "Set filled by an earlier callback is not a small outer iterable",
+      code: "export function late(rows: string[]): number[] { const seen = new Set<string>(); rows.forEach((row) => seen.add(row)); const out: number[] = []; for (const key of seen) out.push(rows.indexOf(key)); return out; }",
+      errors: [{ messageId: "quadraticIndexOf" }],
+    },
+    {
+      name: "sort in the loop header and writes to element fields leave the array's index valid",
+      code: "export function parents(rows: { id: string; parent: string; order: number }[]): unknown[] { const out: unknown[] = []; let order = 0; for (const row of rows.sort()) { rows[order]!.order = order; order += 1; out.push(rows.find((other) => other.id === row.parent)); } return out; }",
+      errors: [{ messageId: "quadraticFind" }],
+    },
     {
       name: "readonly array includes inside filter callback",
       code: INCLUDES_EXAMPLE,

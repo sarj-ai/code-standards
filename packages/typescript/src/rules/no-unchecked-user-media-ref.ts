@@ -547,12 +547,12 @@ function releases(scan: Scan, code: Node, held?: readonly Node[]): boolean {
 
 /** The code and the local functions it calls or passes on, transitively, up to a fixed bound. */
 function closureOf({ calls, source }: Scan, code: Node): Node[] {
-  const closure = [code];
+  const closure = new Set([code]);
   for (const current of closure) {
     for (const used of calls.flatMap((call) => contains(current, call) ? [call.callee, ...call.arguments] : [])) {
       const local = localFunction(source, used);
-      if (local !== null && !closure.includes(local) && closure.length < MAX_CLEANUP_FUNCTIONS) closure.push(local);
+      if (local !== null && closure.size < MAX_CLEANUP_FUNCTIONS) closure.add(local);
     }
   }
-  return closure;
+  return [...closure];
 }
