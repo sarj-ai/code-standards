@@ -18039,7 +18039,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-discriminated-union": {
-      "sourceSha256": "51e25e257a8f62bb6a570dab2f9b861121856dacc76d9d398793171340d371e2",
+      "sourceSha256": "a8ac9ec954dc5119214f54a9d01be662093aa1bf13ee08b2b692ed2ff3f56f32",
       "examples": [
         {
           "expectedCount": 0,
