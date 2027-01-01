@@ -1442,7 +1442,7 @@ def test_warns_on_list_and_set_default_factories_on_frozen_dataclasses(
     declaration: str, expected_fragment: str
 ) -> None:
     source = (
-        "from collections.abc import AbstractSet, Collection, Iterable, Sequence\n"
+        "from collections.abc import Collection, Iterable, Sequence, Set as AbstractSet\n"
         "from dataclasses import dataclass, field\n\n"
         "@dataclass(frozen=True, slots=True)\n"
         f"class Snapshot:\n    {declaration}\n"
@@ -1455,21 +1455,14 @@ def test_warns_on_list_and_set_default_factories_on_frozen_dataclasses(
 @pytest.mark.parametrize(
     ("declaration", "expected_fragment"),
     [
-        ("items: Sequence[str] = Field(default_factory=list)", "Use an empty tuple default `()` instead."),
-        ("items: Sequence[str] = Field(default=[])", "Use an empty tuple default `()` instead."),
-        ("items: Sequence[str] = []", "Use an empty tuple default `()` instead."),
-        ("items: Sequence[str] = list()", "Use an empty tuple default `()` instead."),
-        ("items: Collection[str] | None = Field(default_factory=list)", "Use an empty tuple default `()` instead."),
         ("tags: AbstractSet[str] = Field(default_factory=set)", "Use `frozenset()` instead."),
         ("tags: AbstractSet[str] = Field(default=set())", "Use `frozenset()` instead."),
         ("tags: AbstractSet[str] = set()", "Use `frozenset()` instead."),
     ],
 )
-def test_warns_on_mutable_list_and_set_defaults_on_frozen_pydantic_models(
-    declaration: str, expected_fragment: str
-) -> None:
+def test_warns_on_mutable_set_defaults_on_frozen_pydantic_models(declaration: str, expected_fragment: str) -> None:
     source = (
-        "from collections.abc import AbstractSet, Collection, Sequence\n"
+        "from collections.abc import Set as AbstractSet\n"
         "from pydantic import BaseModel, ConfigDict, Field\n\n"
         "class Snapshot(BaseModel):\n"
         "    model_config = ConfigDict(frozen=True)\n"
@@ -1481,10 +1474,33 @@ def test_warns_on_mutable_list_and_set_defaults_on_frozen_pydantic_models(
 
 
 @pytest.mark.parametrize(
+    "declaration",
+    [
+        "items: Sequence[str] = Field(default_factory=list)",
+        "items: Sequence[str] = Field(default_factory=list[str])",
+        "items: Sequence[str] = Field(default=[])",
+        "items: Sequence[str] = Field([])",
+        "items: Sequence[str] = []",
+        "items: Sequence[str] = list()",
+        "items: Sequence[str] | None = Field(default_factory=list)",
+    ],
+)
+def test_allows_list_defaults_that_match_validated_sequences(declaration: str) -> None:
+    source = (
+        "from collections.abc import Sequence\n"
+        "from pydantic import BaseModel, ConfigDict, Field\n\n"
+        "class Snapshot(BaseModel):\n"
+        "    model_config = ConfigDict(frozen=True, strict=True)\n"
+        f"    {declaration}\n"
+    )
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
     "source",
     [
         """\
-from collections.abc import AbstractSet, Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 from pydantic import BaseModel, ConfigDict, Field
 
 class Snapshot(BaseModel):
