@@ -35,16 +35,11 @@ const FUNCTION_TYPES: ReadonlySet<string> = new Set([
   "ArrowFunctionExpression",
 ]);
 
-/** True for a nonzero numeric literal — the timing guess, as opposed to a `0` yield. */
 function isNonzeroNumericLiteral(node: Node | undefined): boolean {
   node = node === undefined ? undefined : unwrapExpression(node);
   return node?.type === "Literal" && typeof node.value === "number" && node.value !== 0;
 }
 
-/**
- * True when `node` is `new Promise((r) => setTimeout(r, n))` — including the
- * block-bodied `{ setTimeout(r, n); }` spelling.
- */
 function promiseSleepRoot(node: ESTree.NewExpression): string | null {
   const executor = promiseExecutor(node);
   const body = executor?.body ?? null;
@@ -57,7 +52,6 @@ function promiseSleepRoot(node: ESTree.NewExpression): string | null {
   return root === resolve.name ? null : root;
 }
 
-/** The inline executor function of `new Promise(executor)`, else null. */
 function promiseExecutor(node: ESTree.NewExpression): ESTree.ArrowFunctionExpression | ESTree.Function | null {
   const callee = unwrapExpression(node.callee);
   const executor = node.arguments[0];
@@ -65,7 +59,6 @@ function promiseExecutor(node: ESTree.NewExpression): ESTree.ArrowFunctionExpres
   return executor?.type === "ArrowFunctionExpression" || executor?.type === "FunctionExpression" ? executor : null;
 }
 
-/** The executor's only expression: the concise body or a single expression statement. */
 function executorTimer(body: Node): Node | null {
   if (body.type !== "BlockStatement") return body;
   const statement = body.body.length === 1 ? body.body[0] : null;
@@ -88,7 +81,6 @@ function isTimedSetTimeout(node: ESTree.CallExpression): boolean {
   );
 }
 
-/** True for `sleep(n)` / `delay(n)`, or `setTimeout(n)` from `node:timers/promises`, with a nonzero numeric literal. */
 function isHelperSleep(node: ESTree.CallExpression, source: Readonly<SourceCode>): boolean {
   const callee = unwrapExpression(node.callee);
   if (callee.type !== "Identifier" || !isNonzeroNumericLiteral(node.arguments[0])) return false;
@@ -100,7 +92,6 @@ function isHelperSleep(node: ESTree.CallExpression, source: Readonly<SourceCode>
   return imported?.name === "setTimeout" && TIMER_PROMISE_MODULES.has(imported.module);
 }
 
-/** The nearest enclosing function of `node`, skipping the `new Promise` executor and `act` callbacks. */
 function nearestEnclosingFunction(node: Node, source: Readonly<SourceCode>): Node | null {
   for (let current = node.parent; current != null; current = current.parent) {
     if (!FUNCTION_TYPES.has(current.type)) {
@@ -130,6 +121,7 @@ function awaitedActCall(fn: Node, source: Readonly<SourceCode>): ESTree.CallExpr
 }
 
 function isAwaitedOrReturned(node: Node): boolean {
+  // The function around an awaited or returned node cannot finish first.
   return isImmediatelyConsumedSleep(node) && outerExpression(node).parent?.type !== "ExpressionStatement";
 }
 
@@ -137,7 +129,6 @@ function isPromiseSleep(node: ESTree.NewExpression): boolean {
   return promiseSleepRoot(node) !== null;
 }
 
-/** True when the sleep itself controls the test body rather than serving as injected test data. */
 function isImmediatelyConsumedSleep(node: Node): boolean {
   const parent = outerExpression(node).parent;
   if (parent?.type === "AwaitExpression" ||
@@ -148,7 +139,6 @@ function isImmediatelyConsumedSleep(node: Node): boolean {
   return parent?.type === "ArrowFunctionExpression" && parent.body === node;
 }
 
-/** True when `fn` is the callback argument of an `it`/`test`/per-test-hook call. */
 function isTestBody(fn: Node, source: Readonly<SourceCode>): boolean {
   const call = directArgumentCall(fn);
   if (call === null) return false;

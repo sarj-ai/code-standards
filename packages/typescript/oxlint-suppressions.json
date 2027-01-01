@@ -829,11 +829,6 @@
       "count": 7
     }
   },
-  "src/rules/no-sleep-in-test-body.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 8
-    }
-  },
   "src/rules/no-split-sql-writes.ts": {
     "@sarj/no-frontend-comments": {
       "count": 12
