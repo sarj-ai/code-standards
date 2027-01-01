@@ -471,14 +471,14 @@
       "optionsSchemaSource": null
     },
     "iac:no-comment-cruft": {
-      "sourceSha256": "56881fadfe1166dc529da6d02cad9851a640be07c0630e07b4769317ef198204",
+      "sourceSha256": "4ac576b2fc6f8c9a1b5c974d4d3af0e8cd9ee2fb1d6f325d4a7462fa9507c8fd",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "# resource \"google_storage_bucket\" \"old\" {\n#   name          = \"legacy-artifacts\"\n#   location      = \"US\"\n#   force_destroy = true\n# }\nresource \"google_storage_bucket\" \"new\" {}\n"
+              "source": "# resource \"google_storage_bucket\" \"old\" {\n#   name          = \"legacy-artifacts\"\n#   location      = \"US\"\n#   force_destroy = true\n# }\nresource \"google_storage_bucket\" \"records\" {\n  name                        = \"records\"\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2978,7 +2978,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-terraform-guard-blocks": {
-      "sourceSha256": "b73ea2bbeafae9c2c8e569f37269f91d31aac560c99fc05a43be7c642baa8879",
+      "sourceSha256": "668afb0174f5e5644b02fc77fe9935f58deace3b3538b5913bce886b91daba50",
       "examples": [
         {
           "expectedCount": 1,
@@ -3060,7 +3060,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"replicas\" { type = number }\nresource \"example_service\" \"app\" {\n  count               = var.enabled ? 1 : 0\n  replicas            = var.replicas\n  deletion_protection = true\n  lifecycle { prevent_destroy = true }\n}\n"
+              "source": "variable \"replicas\" { type = number }\nresource \"example_service\" \"app\" {\n  replicas            = var.replicas\n  deletion_protection = true\n  lifecycle { prevent_destroy = true }\n}\n"
             }
           ],
           "fixedFiles": [],
