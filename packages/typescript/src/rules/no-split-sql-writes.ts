@@ -39,11 +39,13 @@ interface Write {
   readonly result: ReadonlySet<Place> | null;
 }
 
-/** A write of a run: a plain one, or the first one of a branch or loop with what each of its writes needs to run. */
+/** A write of a run: a plain one, or the first one of a branch or loop. */
 interface Step {
   readonly write: Write;
+  /** All writes of the branch or loop, or the plain write. */
+  readonly writes: readonly Write[];
+  readonly statement: Node;
   readonly isPlain: boolean;
-  readonly facts: readonly ReturnType<typeof factsOf>[];
   readonly isReported: boolean;
 }
 
@@ -93,7 +95,6 @@ export default defineRule({
   },
 });
 
-/** The write to report in every run of writes that nothing separates. */
 function splitWrites(list: Node, writesIn: ReadonlyMap<Node, readonly Write[]>, reported: ReadonlySet<Write>, source: SourceCode): readonly Write[] {
   let run: Step[] = [];
   const runs = [run];
@@ -107,41 +108,39 @@ function splitWrites(list: Node, writesIn: ReadonlyMap<Node, readonly Write[]>, 
     if (leaves || run.some(({ write: { result } }) => result === null || isUsedIn(statement, result))) startRun();
     // A loop often saves its progress, so that only the rows of a table that was just cleared belong to the write before it.
     const joins = isPlain || !leaves && !isRepeated && (!isLooped || replacesRows(run.at(-1)?.write, writes, source));
-    for (const step of joins ? stepsOf(statement, writes, reported, source) : []) {
+    for (const step of joins ? stepsOf(statement, writes, reported) : []) {
       if (!belongsTo(run, step.write, source)) startRun();
       run.push(step);
     }
     if (!isPlain && (!joins || isLooped || writes.some(({ result }) => result === null || result.size > 0))) startRun();
   }
-  return runs.flatMap((steps) => secondOf(steps));
+  return runs.flatMap((steps) => secondOf(steps, source));
 }
 
-/** Every plain write of the statement. Only one branch may run, so a branch or loop counts as one write. */
-function stepsOf(statement: Node, writes: readonly Write[], reported: ReadonlySet<Write>, source: SourceCode): readonly Step[] {
-  if (writes.every((write) => write.statement === statement)) return writes.map((write) => ({ write, isPlain: true, facts: [[]], isReported: false }));
-  const facts = writes.map((write) => factsOf(write.statement, statement, source));
+function stepsOf(statement: Node, writes: readonly Write[], reported: ReadonlySet<Write>): readonly Step[] {
+  if (writes.every((write) => write.statement === statement)) return writes.map((write) => ({ write, writes: [write], statement, isPlain: true, isReported: false }));
   const isReported = writes.some((write) => reported.has(write));
-  return writes.slice(0, 1).map((write) => ({ write, isPlain: false, facts, isReported }));
+  return writes.slice(0, 1).map((write) => ({ write, writes, statement, isPlain: false, isReported }));
 }
 
-/** Whether the write goes to the database of the run and isn't the update of a row that the run's insert only ensures. */
 function belongsTo(run: readonly Step[], write: Write, source: SourceCode): boolean {
   const first = run[0]?.write;
   return first === undefined || (source.getText(first.handle) === source.getText(write.handle) && !ENSURED_UPDATE.test(`${first.sql};${write.sql}`));
 }
 
-/** The second write that always runs, or else the first that can run after another one, unless a branch or loop has a report already. */
-function secondOf(run: readonly Step[]): readonly Write[] {
-  const second = run.filter(({ isPlain }) => isPlain)[1] ?? (run.some(({ isReported }) => isReported) ? undefined
-    : run.find((step, index) => run.slice(0, index).some((earlier) => canBothRun(earlier, step))));
+function secondOf(run: readonly Step[], source: SourceCode): readonly Write[] {
+  const plain = run.filter(({ isPlain }) => isPlain)[1];
+  if (plain !== undefined) return [plain.write];
+  if (run.length < 2 || run.some(({ isReported }) => isReported)) return [];
+  const facts = run.map(({ statement, writes }) => writes.map((write) => factsOf(write.statement, statement, source)));
+  const second = run.find((_, index) => facts.slice(0, index).some((earlier) => canBothRun(earlier, facts[index] ?? [])));
   return second === undefined ? [] : [second.write];
 }
 
-function canBothRun(one: Step, other: Step): boolean {
-  return one.facts.some((facts) => other.facts.some((others) => !excludeEachOther(facts, others)));
+function canBothRun(one: readonly ReturnType<typeof factsOf>[], other: readonly ReturnType<typeof factsOf>[]): boolean {
+  return one.some((facts) => other.some((others) => !excludeEachOther(facts, others)));
 }
 
-/** Whether the loop only fills the table that the write before it cleared. */
 function replacesRows(cleared: Write | undefined, writes: readonly Write[], source: SourceCode): boolean {
   return cleared !== undefined && writes.every(({ handle, sql }) =>
     source.getText(handle) === source.getText(cleared.handle) && REPLACED_ROWS.test(`${cleared.sql};${sql}`));
@@ -152,7 +151,6 @@ function isInLoop(list: Node): boolean {
   return false;
 }
 
-/** Whether the statement waits for something other than its writes, or may leave the list. */
 function interrupts(node: Node, source: SourceCode, own: ReadonlySet<Node>): boolean {
   switch (node.type) {
     case "AwaitExpression":
@@ -175,7 +173,6 @@ function interrupts(node: Node, source: SourceCode, own: ReadonlySet<Node>): boo
   return !isFunction(node) && forEachAstChild(node, source.visitorKeys, (child) => interrupts(child, source, own));
 }
 
-/** The statement and the branches and loops it is in, up to `outer`. */
 function statementsAround(statement: Node, outer?: Node): readonly Node[] {
   const statements = [statement];
   for (let node = parentOf(statement); node !== null && statements.at(-1) !== outer; node = parentOf(node)) {
@@ -190,7 +187,6 @@ function isUsedIn(statement: Node, result: ReadonlySet<Place>): boolean {
     identifier.range[0] >= statement.range[0] && identifier.range[1] <= statement.range[1]));
 }
 
-/** `await db.prepare(sql).bind(id).run()`, `await sql\`…\``, `await db.query(sql)` or a `Promise.all` of them as a statement of its own, when it writes outside a transaction. */
 function writesOf(node: ESTree.AwaitExpression, source: SourceCode): readonly Write[] {
   const awaited = allOf(node.argument);
   const queries = awaited.map((value) => queryOf(value, source)).filter((query) => query !== null);
@@ -199,7 +195,6 @@ function writesOf(node: ESTree.AwaitExpression, source: SourceCode): readonly Wr
   return place === null ? [] : queries.filter(({ handle }) => !isOpenTransaction(handle, place.statement, source)).map((query) => ({ node, ...query, ...place }));
 }
 
-/** The elements of `Promise.all([...])`, or the awaited value itself. */
 function allOf(awaited: Node): readonly Node[] {
   const call = unwrapChain(awaited);
   if (call.type !== "CallExpression" || calleeName(call) !== "all") return [call];
@@ -208,7 +203,6 @@ function allOf(awaited: Node): readonly Node[] {
   return receiver?.type === "Identifier" && receiver.name === "Promise" && list?.type === "ArrayExpression" ? list.elements.filter((element) => element !== null) : [call];
 }
 
-/** The awaited write and the database that runs it. */
 function queryOf(awaited: Node, source: SourceCode): Pick<Write, "handle" | "sql"> | null {
   const node = unwrapChain(awaited);
   const direct = (handle: Node, sql: string | null): ReturnType<typeof queryOf> => sql === null || isFromParameter(handle, source) ? null : { handle, sql };
@@ -227,13 +221,11 @@ function queryOf(awaited: Node, source: SourceCode): Pick<Write, "handle" | "sql
   return handle === null || prepared === null ? null : { handle, sql: prepared };
 }
 
-/** The SQL without its values and comments, when it is a write that has to succeed together with others. */
 function writtenSql(node: Node | undefined, source: SourceCode): string | null {
   const sql = node === undefined ? "" : stripSqlNoise(queryText(node, source).replaceAll(QUOTED_NAME, "$2"));
   return WRITE.test(sql) && !SWEEP.test(sql) ? sql : null;
 }
 
-/** The statement that holds the `await` and what it does with the result, when the `await` always runs. */
 function placeOf(node: Node, source: SourceCode): Pick<Write, "result" | "statement"> | null {
   let child = node;
   let isDirect = true;
@@ -264,7 +256,6 @@ function placeOf(node: Node, source: SourceCode): Pick<Write, "result" | "statem
   return null;
 }
 
-/** The caller may have opened a transaction on a handle that it passes in. */
 function isFromParameter(handle: Node, source: SourceCode): boolean {
   let root = unwrapChain(handle);
   while (root.type === "MemberExpression") root = unwrapChain(root.object);
@@ -275,14 +266,12 @@ function isFromParameter(handle: Node, source: SourceCode): boolean {
     definition.node.init.range[1] < handle.range[0] && isFromParameter(definition.node.init, source);
 }
 
-/** `tx` and `pool` in `tx ?? pool` and `tx ? tx : pool`, or the node itself. */
 function choicesOf(node: Node): readonly Node[] {
   const value = unwrapChain(node);
   if (value.type === "LogicalExpression") return [value.left, value.right].flatMap(choicesOf);
   return value.type === "ConditionalExpression" ? [value.consequent, value.alternate].flatMap(choicesOf) : [value];
 }
 
-/** Whether the handle comes from a transaction, or from a connection that was checked out to open one. */
 function isOpenTransaction(handle: Node, statement: Node, source: SourceCode): boolean {
   const root = rootOf(handle);
   const init = initializerOf(root, source);
@@ -291,7 +280,6 @@ function isOpenTransaction(handle: Node, statement: Node, source: SourceCode): b
     call.type === "CallExpression" && (opensTransaction(call) || call !== init && receiverOf(call) !== null && calleeName(call) === "connect");
 }
 
-/** Whether a function around the list is run in a transaction or manages one itself. */
 function isInTransaction(list: Node, handle: Node, managed: Map<string, Map<Node, boolean>>, source: SourceCode): boolean {
   const database = source.getText(rootOf(handle));
   const known = managed.get(database) ?? new Map<Node, boolean>();
@@ -311,7 +299,6 @@ function isInTransaction(list: Node, handle: Node, managed: Map<string, Map<Node
   return false;
 }
 
-/** `client.query("BEGIN")` on any client, and `database.beginTransaction()` or `database.commit()`. */
 function managesTransaction(call: ESTree.CallExpression, database: string, source: SourceCode): boolean {
   const name = calleeName(call) ?? "";
   const [sql] = call.arguments;
@@ -320,13 +307,11 @@ function managesTransaction(call: ESTree.CallExpression, database: string, sourc
   return receiver !== null && MANAGES_TRANSACTION.test(name) && source.getText(receiver) === database;
 }
 
-/** `transaction` in `transaction.request().input("id", id)`; `sql()` has no other root. */
 function rootOf(handle: Node): Node {
   const receiver = receiverOf(handle);
   return receiver === null ? handle : rootOf(receiver);
 }
 
-/** The block, module or case that holds the statement, or the statement itself. */
 function listOf(statement: Node): Node {
   const parent = parentOf(statement);
   return parent?.type === "BlockStatement" || parent?.type === "Program" || parent?.type === "SwitchCase" ? parent : statement;
