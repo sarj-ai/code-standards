@@ -11661,6 +11661,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-month-shift-overflow": {
+      "sourceSha256": "6316f9a3c177f1c86ef144991983b32f6dff89167cf3f2dc82f9d4ef04aa327b",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/statement.ts",
+              "source": "export function monthsBefore(now: Date, months: number): Date {\n  const start = new Date(now);\n  start.setMonth(start.getMonth() - months);\n  return start;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/statement.ts",
+          "id": "window-start",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "On 31 March the statement starts on 3 March"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/statement.ts",
+              "source": "export function monthsBefore(now: Date, months: number): Date {\n  const start = new Date(now);\n  start.setMonth(start.getMonth() - months);\n  if (start.getDate() !== now.getDate()) start.setDate(0);\n  return start;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/statement.ts",
+          "id": "window-start-clamped",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "On 31 March the statement starts on the last day of February"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-mutating-container-transform": {
       "sourceSha256": "ad62d2c814b7cff4a9f5cd67ee6e5510a3bc2eba8f61e9d1dc9d940df2160e37",
       "examples": [
