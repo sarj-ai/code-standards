@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._api_contract import call_argument
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
-from sarj_python_lint.rules._regex_backtracking import Backtracking, Growth, find_backtracking
+from sarj_python_lint.rules._regex_backtracking import UNREAD, Backtracking, Growth, find_backtracking
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
@@ -35,6 +35,8 @@ _FLAGS_POSITION: Final[Mapping[str, int]] = {
     "re.sub": 4,
     "re.subn": 4,
 }
+_MAX_PATTERN_STEPS: Final = 256
+_MAX_JOINED_LENGTH: Final = 5_000
 _PATH: Final = "app/amounts.py"
 _BODY: Final = """\
 import re
@@ -44,6 +46,17 @@ _AMOUNT_LABEL = re.compile(r"amount{spaces}$")
 
 def ends_with_label(text: str) -> bool:
     return _AMOUNT_LABEL.search(text) is not None
+"""
+_CURRENCY_BODY: Final = """\
+import re
+
+_CURRENCIES = ("SAR", "USD")
+_SPACES = r"\\s*"
+_AMOUNT = re.compile(rf"\\d+{spaces}(?:{{'|'.join(_CURRENCIES)}})")
+
+
+def amounts(text: str) -> list[str]:
+    return _AMOUNT.findall(text)
 """
 _NESTED: Final = """\
 import re
@@ -76,9 +89,12 @@ class NoSuperLinearRegex(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Reads patterns that are one string literal, or a name assigned to one once, in calls to the standard "
-                "`re` functions with known flags. F-strings, joined patterns, bytes and the `regex` package are not "
-                "read."
+                "Reads string literals, f-strings and `+` in calls to the standard `re` functions with known flags, and "
+                "follows a name that is assigned once and never changed with `+=` or `global`. A part it cannot read, such as `{'|'.join(words)}`, "
+                "counts as text that must be there, so a pattern whose unread part can be empty may be reported. "
+                "Repeats on both sides of an unread character class or repeat count are not compared. Patterns joined "
+                "from very many parts or longer than 5,000 characters, bytes, `%`, `format` and the `regex` package "
+                "are not read."
             ),
             (
                 "Reports two unbounded repeats of single characters when one character fits both and everything between "
@@ -108,6 +124,24 @@ class NoSuperLinearRegex(Rule):
                 title="The second repeat starts only after a colon",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={_PATH: _BODY.format(spaces=r"\s*(?::\s*)?")},
+                focus_path=_PATH,
+                expected_count=0,
+                public=True,
+            ),
+            "spaces-around-an-optional-name": RuleExample(
+                scenario="joined-pattern",
+                title="Spaces in two parts of an f-string meet when the sign is missing",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _CURRENCY_BODY.format(spaces=r"{_SPACES}-?{_SPACES}")},
+                focus_path=_PATH,
+                expected_count=1,
+                public=True,
+            ),
+            "spaces-after-the-sign": RuleExample(
+                scenario="joined-pattern",
+                title="The second spaces in the f-string need the sign",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={_PATH: _CURRENCY_BODY.format(spaces=r"{_SPACES}(?:-{_SPACES})?")},
                 focus_path=_PATH,
                 expected_count=0,
                 public=True,
@@ -160,12 +194,13 @@ class NoSuperLinearRegex(Rule):
 
 
 def _message(found: Backtracking) -> str:
+    parts = [part.replace(UNREAD, "{...}") for part in found.parts]
     if found.growth is Growth.EXPONENTIAL:
         return (
-            f"`{found.parts[0]}` can match a run of {found.repeated!r} in many ways, so the time doubles with every few "
+            f"`{parts[0]}` can match a run of {found.repeated!r} in many ways, so the time doubles with every few "
             "characters when the text does not match. Let only one repeat match that character."
         )
-    first, second = found.parts
+    first, second = parts
     possessive = (
         ""
         if first.endswith("?")
@@ -187,10 +222,29 @@ def _backtracking(call: ast.Call, names: RuntimeNames) -> Backtracking | None:
     return None if flags is None else find_backtracking(pattern, flags, whole=function == "re.fullmatch")
 
 
-def _text(node: ast.expr | None, names: RuntimeNames) -> str | None:
-    if isinstance(node, ast.Name):
-        node = names.assigned_value(node)
-    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+def _text(pattern: ast.expr | None, names: RuntimeNames) -> str | None:
+    pending = [pattern]
+    parts: list[str] = []
+    for _ in range(_MAX_PATTERN_STEPS):
+        if not pending:
+            text = "".join(parts)
+            return text if len(parts) == 1 or len(text) <= _MAX_JOINED_LENGTH else None
+        match pending.pop():
+            case ast.Constant(value=str() as value):
+                parts.append(value)
+            case ast.BinOp(op=ast.Add(), left=left, right=right):
+                pending.extend((right, left))
+            case ast.JoinedStr(values=values):
+                pending.extend(reversed(values))
+            case ast.FormattedValue(value=value, conversion=-1, format_spec=None):
+                pending.append(value)
+            case ast.Name() as name if (
+                len(names.declarations(name)) == 1 and (assigned := names.assigned_value(name)) is not None
+            ):
+                pending.append(assigned)
+            case _:
+                parts.append(UNREAD)
+    return None
 
 
 def _flags(node: ast.expr | None, names: RuntimeNames) -> int | None:

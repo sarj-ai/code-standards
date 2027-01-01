@@ -39758,7 +39758,7 @@
       "optionsSchemaSource": null
     },
     "python:no-super-linear-regex": {
-      "sourceSha256": "a5c09bb28d8bc570f49bafa620ab3e387e0ba70acd411d9914ce585581db260d",
+      "sourceSha256": "ff49be12454ad0516c8978080cb802926493bc3c0aea302c4cf55c1fc0363085",
       "examples": [
         {
           "expectedCount": 1,
@@ -39789,6 +39789,36 @@
           "outcome": "accept",
           "scenarioId": "nested-repeat",
           "title": "Each further word needs its own hyphen"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/amounts.py",
+              "source": "import re\n\n_CURRENCIES = (\"SAR\", \"USD\")\n_SPACES = r\"\\s*\"\n_AMOUNT = re.compile(rf\"\\d+{_SPACES}(?:-{_SPACES})?(?:{'|'.join(_CURRENCIES)})\")\n\n\ndef amounts(text: str) -> list[str]:\n    return _AMOUNT.findall(text)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/amounts.py",
+          "id": "spaces-after-the-sign",
+          "outcome": "accept",
+          "scenarioId": "joined-pattern",
+          "title": "The second spaces in the f-string need the sign"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/amounts.py",
+              "source": "import re\n\n_CURRENCIES = (\"SAR\", \"USD\")\n_SPACES = r\"\\s*\"\n_AMOUNT = re.compile(rf\"\\d+{_SPACES}-?{_SPACES}(?:{'|'.join(_CURRENCIES)})\")\n\n\ndef amounts(text: str) -> list[str]:\n    return _AMOUNT.findall(text)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/amounts.py",
+          "id": "spaces-around-an-optional-name",
+          "outcome": "reject",
+          "scenarioId": "joined-pattern",
+          "title": "Spaces in two parts of an f-string meet when the sign is missing"
         },
         {
           "expectedCount": 0,
