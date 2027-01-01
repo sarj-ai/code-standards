@@ -25,7 +25,7 @@ def test_documented_examples() -> None:
     verify_native_rule(RequireSchedulerRetryCount, analyze)
 
 
-def test_warns_once_for_an_undeclared_retry_policy(subtests: pytest.Subtests) -> None:
+def test_fails_once_for_an_undeclared_retry_policy(subtests: pytest.Subtests) -> None:
     for path, source in [
         (_PATH, _job()),
         (_PATH, _job("# retry_config { retry_count = 3 }")),
@@ -38,7 +38,7 @@ def test_warns_once_for_an_undeclared_retry_policy(subtests: pytest.Subtests) ->
     ]:
         with subtests.test(path=path, source=source):
             findings = _RULE.check(path, source)
-            assert [(d.line, d.code, d.severity) for d in findings] == [(1, "SARJ297", DefaultLevel.WARNING)]
+            assert [(d.line, d.code, d.severity) for d in findings] == [(1, "SARJ297", DefaultLevel.ERROR)]
             assert "google_cloud_scheduler_job.report" in findings[0].message
             assert "retry_count" in findings[0].message
 
