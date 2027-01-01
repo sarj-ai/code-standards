@@ -163,8 +163,7 @@ class Plan:
     migration_paths: set[Path] = field(default_factory=set)
 
 
-DEFAULT_CI_RUNNER: Final = "ubuntu-26.04"
-_RUNNERS_WITH_CURRENT_NODE: Final = frozenset({DEFAULT_CI_RUNNER, "ubuntu-latest"})
+DEFAULT_CI_RUNNER: Final = "ubuntu-24.04"
 _BLACKSMITH_X64_UBUNTU_RUNNER: Final = re.compile(r"blacksmith-\d+vcpu-ubuntu-(?P<release>\d{4})")
 _BLACKSMITH_UBUNTU_RUNNER: Final = re.compile(r"blacksmith-\d+vcpu-ubuntu-\d{4}(?:-arm)?")
 _ACTIONS_CHECKOUT: Final = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
@@ -2512,7 +2511,9 @@ def github_ci_workflow(root: Path, *, ecosystems: Ecosystems | None = None) -> s
             root,
             ecosystems,
             install_root,
-            configured_runner=not ecosystems.swift and runs_on not in _RUNNERS_WITH_CURRENT_NODE,
+            configured_runner=not ecosystems.swift
+            and adopted is not None
+            and adopted.ci_runner not in {None, "ubuntu-latest"},
         )
     if ecosystems.python:
         python_install = python_ci_install_argv(root, python_dest)

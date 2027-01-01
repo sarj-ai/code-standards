@@ -17,7 +17,7 @@ jobs:
     concurrency:
       group: commit-policy-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Harden the runner
