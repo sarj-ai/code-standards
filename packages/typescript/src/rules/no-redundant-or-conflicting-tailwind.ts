@@ -472,7 +472,7 @@ export default defineRule({
       return groupKeys;
     };
 
-    const checkSingleFragment = (value: string, node: Node, duplicateFix: DuplicateFix = "literal"): void => {
+    const checkSingleFragment = (value: string, node: Node, duplicateFix: DuplicateFix): void => {
       const template = node.type === "TemplateElement" && node.parent.type === "TemplateLiteral" ? node.parent : null;
       if (template && template.expressions.length > 0 && template.expressions.every((expression) => expression.type === "Literal")) {
         if (template.quasis[0] !== node) return;
