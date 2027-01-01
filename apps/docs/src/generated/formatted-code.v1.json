@@ -7424,20 +7424,20 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-delete-from-object-copy": {
-      "sourceSha256": "b91eba4f246e67d861998097e21ee3d28e4ccf4ba39de336f014fd632fa5af59",
+      "sourceSha256": "d21a893c5bcb83a3e80b79f7f18ef98171f80d46bd8cbcd2b2775c781209d1a3",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "scenario.ts",
-              "source": "function sanitize(input: { id?: string; title: string }) {\n  const copy = { ...input };\n  delete copy.id;\n  return copy;\n}\n"
+              "source": "function sanitize(input: { id?: string; title: string }) {\n  const copy = { ...input };\n  delete copy.id;\n  return JSON.stringify(copy);\n}\n"
             }
           ],
           "fixedFiles": [
             {
               "path": "scenario.ts",
-              "source": "function sanitize(input: { id?: string; title: string }) {\n  const { id: _id, ...copy } = { ...input };\n  return copy;\n}\n"
+              "source": "function sanitize(input: { id?: string; title: string }) {\n  const { id: _id, ...copy } = { ...input };\n  return JSON.stringify(copy);\n}\n"
             }
           ],
           "focusPath": "scenario.ts",
