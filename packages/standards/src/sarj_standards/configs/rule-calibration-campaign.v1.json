@@ -6089,6 +6089,14 @@
       "outcome": "Introduce at WARNING without an autofix, because the right place for the disconnect depends on who owns the call."
     },
     {
+      "task": "rule-audit/typescript/no-leaked-media-track",
+      "family": "typescript",
+      "ruleId": "no-leaked-media-track",
+      "state": "pending",
+      "evidence": "16 findings in a repository of demo applications, none in three product repositories and none in 16 public repositories with LiveKit or WebRTC code. All 16 were inspected and are real. With livekit-client 2.26.3 and a fake microphone, a rejected publishTrack followed by room.disconnect() leaves the track live.",
+      "outcome": "Introduce at WARNING without an autofix, because the right place to store or stop the track depends on who owns the call."
+    },
+    {
       "task": "rule-audit/typescript/no-legacy-viewport-height-class",
       "family": "typescript",
       "ruleId": "no-legacy-viewport-height-class",

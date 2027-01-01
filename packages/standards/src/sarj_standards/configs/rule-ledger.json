@@ -752,6 +752,7 @@
       "no-known-value-widening",
       "no-layout-copy-in-loading",
       "no-leaked-call-room",
+      "no-leaked-media-track",
       "no-legacy-viewport-height-class",
       "no-length-guard-index-zero",
       "no-log-only-catch",
