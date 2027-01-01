@@ -50201,7 +50201,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-analytical-queries-in-transactional-db": {
-      "sourceSha256": "a9779c8db8952d8c3536e7c537ddc8caa978bd609df5010e22f3cf7b3b8f6440",
+      "sourceSha256": "1c57eed9feceb4149f01544ca93689f572f5a8fb30ddc9c80444de29439fbcb2",
       "examples": [
         {
           "expectedCount": 0,
