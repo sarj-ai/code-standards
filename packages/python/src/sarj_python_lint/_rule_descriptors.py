@@ -6,9 +6,9 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
-        rule_id=RuleId("livekit-sip-create-sent-once"),
-        module="sarj_python_lint.rules.livekit_sip_create_sent_once",
-        class_name="LivekitSipCreateSentOnce",
+        rule_id=RuleId("sip-create-sent-once"),
+        module="sarj_python_lint.rules.sip_create_sent_once",
+        class_name="SipCreateSentOnce",
         code="SARJ855",
         description="Create LiveKit SIP calls, trunks and dispatch rules through a client that sends each request once.",
         aliases=(),
