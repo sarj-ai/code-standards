@@ -1392,6 +1392,31 @@ class Snapshot(BaseModel):
     assert _check(source) == []
 
 
+@pytest.mark.parametrize("default", ["", " = []", " = Field(default_factory=list)"])
+def test_list_default_keeps_the_nested_container_warning(default: str) -> None:
+    source = (
+        "from collections.abc import Sequence\n"
+        "from pydantic import BaseModel, ConfigDict, Field\n\n"
+        "class Snapshot(BaseModel):\n"
+        "    model_config = ConfigDict(frozen=True)\n"
+        f"    rows: Sequence[list[str]]{default}\n"
+    )
+    [finding] = _check(source)
+    assert finding.severity is Severity.WARNING
+    assert "nested mutable sequence" in finding.message
+
+
+def test_warns_on_mutable_items_inside_an_abstract_set() -> None:
+    [finding] = _check(
+        "from collections.abc import Set as AbstractSet\n"
+        "from typing import NamedTuple\n\n"
+        "class Groups(NamedTuple):\n"
+        "    members: AbstractSet[tuple[list[str], ...]]\n"
+    )
+    assert finding.severity is Severity.WARNING
+    assert "nested mutable sequence" in finding.message
+
+
 def test_warns_on_nested_mutable_container_in_frozen_dataclass_and_named_tuple() -> None:
     source = """\
 from collections.abc import Mapping, Sequence
