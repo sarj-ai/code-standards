@@ -23,6 +23,7 @@ import { JSX_NO_FORBIDDEN_NESTING_DOCUMENTATION } from "./jsx-no-forbidden-nesti
 import { MERGE_CONVERGING_ADJACENT_GUARDS_DOCUMENTATION } from "./merge-converging-adjacent-guards.js";
 import { MERGE_IDENTICAL_ADJACENT_CASES_DOCUMENTATION } from "./merge-identical-adjacent-cases.js";
 import { NAMED_CHILD_SCHEMA_TYPE_DOCUMENTATION } from "./named-child-schema-type.js";
+import { NEXT_COMPONENT_NAMES_ITS_ROLE_DOCUMENTATION } from "./next-component-names-its-role.js";
 import { NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION } from "./no-adjacent-boolean-parameters.js";
 import { NO_AMBIENT_LOCALE_FORMAT_DOCUMENTATION } from "./no-ambient-locale-format.js";
 import { NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION } from "./no-arbitrary-tailwind-values.js";
@@ -376,6 +377,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "merge-converging-adjacent-guards": MERGE_CONVERGING_ADJACENT_GUARDS_DOCUMENTATION,
   "merge-identical-adjacent-cases": MERGE_IDENTICAL_ADJACENT_CASES_DOCUMENTATION,
   "named-child-schema-type": NAMED_CHILD_SCHEMA_TYPE_DOCUMENTATION,
+  "next-component-names-its-role": NEXT_COMPONENT_NAMES_ITS_ROLE_DOCUMENTATION,
   "no-adjacent-boolean-parameters": NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION,
   "no-ambient-locale-format": NO_AMBIENT_LOCALE_FORMAT_DOCUMENTATION,
   "no-arbitrary-tailwind-values": NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION,

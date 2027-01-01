@@ -1,8 +1,5 @@
 /**
  * @fileoverview _is-framework-entrypoint — recognize framework-owned paths and runtime export contracts.
- *
- * Verbatim port of the 18.x `_is-framework-entrypoint.ts` helper (only
- * sole-export-matches-filename uses it); it never imported ESLint.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -17,10 +14,30 @@ export function isFrameworkEntrypoint(filename: string, exportKey: string): bool
   if (!/(?:^|\/)(?:app|pages)\/|(?:^|\/)(?:middleware|proxy|instrumentation)\.[jt]s$/u.test(normalized)) return false;
   const owner = packageOwner(normalized);
   if (owner === null) return false;
-  const path = relative(owner.root, normalized).replaceAll("\\", "/");
+  const path = packagePath(owner.root, normalized);
   const entry = { path, exportKey };
   if (declaresFramework(owner.metadata, "next") && isNextEntrypoint(entry)) return true;
   return declaresFramework(owner.metadata, "astro") && isAstroEntrypoint(entry);
+}
+
+/** Whether Next renders this file's default export as part of an App Router route. */
+export function isNextAppComponent(filename: string): boolean {
+  const normalized = filename.replaceAll("\\", "/");
+  if (!/(?:^|\/)app\//u.test(normalized)) return false;
+  const owner = packageOwner(normalized);
+  return owner !== null && declaresFramework(owner.metadata, "next") && isNextComponentPath(packagePath(owner.root, normalized));
+}
+
+function packagePath(root: string, filename: string): string {
+  return relative(root, filename).replaceAll("\\", "/");
+}
+
+function isPrivateAppPath(path: string): boolean {
+  return /^(?:src\/)?app\/(?:.*\/)?_[^/]+\//u.test(path);
+}
+
+function isNextComponentPath(path: string): boolean {
+  return NEXT_COMPONENT.test(path) && !isPrivateAppPath(path);
 }
 
 interface RuntimeExport {
@@ -29,7 +46,7 @@ interface RuntimeExport {
 }
 
 function isNextEntrypoint({ path, exportKey }: RuntimeExport): boolean {
-  const privateAppFolder = /^(?:src\/)?app\/(?:.*\/)?_[^/]+\//u.test(path);
+  const privateAppFolder = isPrivateAppPath(path);
   if (!privateAppFolder && (NEXT_COMPONENT.test(path) || NEXT_METADATA.test(path)) && exportKey === "default" || !privateAppFolder && NEXT_ROUTE.test(path) && HTTP_METHODS.has(exportKey) || /^(?:src\/)?pages\/.*\.[jt]sx?$/u.test(path) && exportKey === "default") return true;
   if (/^(?:src\/)?instrumentation\.[jt]s$/u.test(path)) {
     return exportKey === "register" || exportKey === "onRequestError";

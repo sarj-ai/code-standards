@@ -644,6 +644,7 @@
       "merge-converging-adjacent-guards",
       "merge-identical-adjacent-cases",
       "named-child-schema-type",
+      "next-component-names-its-role",
       "no-adjacent-boolean-parameters",
       "no-ambient-locale-format",
       "no-arbitrary-tailwind-values",
