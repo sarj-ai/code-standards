@@ -78,6 +78,30 @@ void test('a path keeps its own date through two renames, and a reused name keep
   assert.equal(dates.get('untracked'), null);
 });
 
+void test('a merged file dates from its merge, and a file renamed over a deleted one keeps its own date', async (t) => {
+  const { root, git, commit } = await history(t);
+  await writeFile(join(root, 'target.ts'), 'deleted first\n');
+  commit('2025-01-01T12:00:00Z');
+  await writeFile(join(root, 'source.ts'), 'renamed later\n');
+  commit('2025-01-02T12:00:00Z');
+  git('rm', '--quiet', 'target.ts');
+  commit('2025-01-03T12:00:00Z');
+  git('mv', 'source.ts', 'target.ts');
+  commit('2025-01-04T12:00:00Z');
+  git('switch', '--quiet', '--create', 'side');
+  await writeFile(join(root, 'merged.ts'), 'from a branch\n');
+  commit('2025-01-05T12:00:00Z');
+  git('switch', '--quiet', 'main');
+  git('-c', 'user.name=History fixture', '-c', 'user.email=history@example.invalid', 'merge', '--quiet', '--no-ff', '--no-commit', 'side');
+  commit('2025-01-06T12:00:00Z');
+  const dates = await ruleIntroductions(root, [
+    { id: 'renamed', path: 'target.ts' },
+    { id: 'merged', path: 'merged.ts' },
+  ]);
+  assert.equal(dates.get('renamed')?.introducedAt, '2025-01-02T12:00:00.000Z');
+  assert.equal(dates.get('merged')?.introducedAt, '2025-01-06T12:00:00.000Z');
+});
+
 void test('the number of rule files does not change how many Git processes run', async (t) => {
   const { root, commit } = await history(t);
   const names = Array.from({ length: 12 }, (_, index) => `rule-${String(index)}.ts`);
