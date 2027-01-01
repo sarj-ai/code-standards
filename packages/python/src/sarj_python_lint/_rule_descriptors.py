@@ -2332,7 +2332,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.fastapi_route_declares_security",
         class_name="FastapiRouteDeclaresSecurity",
         code="SARJ563",
-        description="Declare an access decision on each state-changing FastAPI route.",
+        description="Declare an access decision on each FastAPI route that reads or changes data.",
         aliases=(),
         enabled_by_default=True,
     ),
