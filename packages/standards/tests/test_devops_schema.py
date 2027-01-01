@@ -24,10 +24,9 @@ def _reports(tmp_path: Path, source: str, *, name: str = "skaffold.yaml") -> tup
 
 
 def test_official_skaffold_schema_accepts_valid_minimal_config(tmp_path: Path) -> None:
-    reports = _reports(tmp_path, "apiVersion: skaffold/v4beta7\nkind: Config\nmetadata:\n  name: example\n")
-    assert len(reports) == 1
-    assert reports[0].completion is Completion.COMPLETE
-    assert reports[0].diagnostics == ()
+    [report] = _reports(tmp_path, "apiVersion: skaffold/v4beta7\nkind: Config\nmetadata:\n  name: example\n")
+    assert report.completion is Completion.COMPLETE
+    assert report.diagnostics == ()
 
 
 def test_official_skaffold_schema_reports_source_field(tmp_path: Path) -> None:
@@ -122,11 +121,10 @@ def test_schema_alias_expansion_fails_coverage_before_construction(
     graph = "a0: &a0 [x]\n" + "".join(
         f"a{level}: &a{level} [{', '.join([f'*a{level - 1}'] * 5)}]\n" for level in range(1, 8)
     )
-    reports = _reports(tmp_path, header + ("unknown: &loop [*loop]\n" if recursive else graph))
-    assert len(reports) == 1
-    assert reports[0].completion is Completion.FAILED
-    assert reports[0].diagnostics == ()
-    assert reports[0].issues[0].kind == "coverage-failure"
+    [report] = _reports(tmp_path, header + ("unknown: &loop [*loop]\n" if recursive else graph))
+    assert report.completion is Completion.FAILED
+    assert report.diagnostics == ()
+    assert report.issues[0].kind == "coverage-failure"
 
 
 @pytest.mark.parametrize(
@@ -151,20 +149,18 @@ def test_selected_json_is_decoded_once(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe the production parser lookup; injecting a parser would bypass the lookup whose repeated calls are under test.
         devops_schema, "parse_unique_json", counted_parse
     )
-    reports = _reports(tmp_path, source, name=name)
-    assert len(reports) == 1
-    assert reports[0].completion is Completion.COMPLETE
-    assert reports[0].diagnostics == ()
+    [report] = _reports(tmp_path, source, name=name)
+    assert report.completion is Completion.COMPLETE
+    assert report.diagnostics == ()
     assert decoded == [source]
 
 
 @pytest.mark.parametrize("suffix", ["json", "yaml"])
 def test_selected_null_remains_an_invalid_object(tmp_path: Path, suffix: str) -> None:
-    reports = _reports(tmp_path, "null", name=f"cloudbuild.{suffix}")
-    assert len(reports) == 1
-    assert reports[0].completion is Completion.COMPLETE
-    assert len(reports[0].diagnostics) == 1
-    assert reports[0].diagnostics[0].message == "None is not of type 'object'"
+    [report] = _reports(tmp_path, "null", name=f"cloudbuild.{suffix}")
+    assert report.completion is Completion.COMPLETE
+    assert len(report.diagnostics) == 1
+    assert report.diagnostics[0].message == "None is not of type 'object'"
 
 
 def test_json_instance_is_not_reused_for_a_following_yaml_file(tmp_path: Path) -> None:

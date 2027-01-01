@@ -39,10 +39,9 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
 
 @pytest.mark.parametrize(("name", "docstring"), RESTATEMENTS)
 def test_flags_name_restating_class_docstring(name: str, docstring: str):
-    diags = _cls(name, docstring)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ085"
-    assert (diags[0].line, diags[0].col) == (2, 5)
+    [diag] = _cls(name, docstring)
+    assert diag.code == "SARJ085"
+    assert (diag.line, diag.col) == (2, 5)
 
 
 def test_inherited_class_is_out_of_scope():

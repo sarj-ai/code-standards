@@ -90,10 +90,9 @@ SECRET_KEYWORDS = [
 @pytest.mark.parametrize("kw", SECRET_KEYWORDS)
 def test_flags_secret_keyword(kw: str):
     src = f'logger.info("msg", {kw}={kw})\n'
-    diags = _check(src)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ012"
-    assert kw in diags[0].message
+    [diag] = _check(src)
+    assert diag.code == "SARJ012"
+    assert kw in diag.message
 
 
 # Family 2: every log-level method is a logging call                           #

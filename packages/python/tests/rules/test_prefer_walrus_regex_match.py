@@ -33,10 +33,9 @@ def test_flags_regex_search_before_if() -> None:
             return m.group(0)
         return None
     """
-    diags = _check(source)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ081"
-    assert "Regex result `m` is assigned only for the following condition" in diags[0].message
+    [diag] = _check(source)
+    assert diag.code == "SARJ081"
+    assert "Regex result `m` is assigned only for the following condition" in diag.message
 
 
 def test_parenthesized_regex_callee_keeps_identical_binding_semantics() -> None:

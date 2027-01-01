@@ -63,10 +63,9 @@ def test_flags_and_autofixes_typed_non_none_mapping(tmp_path: Path, source: str,
     path = tmp_path / "app/lookup.py"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
-    findings = analyze([_RULE], [path])
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ724"
-    assert findings[0].severity is Severity.ERROR
+    [finding] = analyze([_RULE], [path])
+    assert finding.code == "SARJ724"
+    assert finding.severity is Severity.ERROR
     fixed = fix_source(path, source, rule_ids=[_RULE])
     assert fixed == expected_fixed
     path.write_text(fixed, encoding="utf-8")

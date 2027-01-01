@@ -107,11 +107,10 @@ def test_unresolvable_project_yields_nothing(tmp_path: Path):
 
 
 def test_flags_first_party_private_symbol(project: Path):
-    diags = _check(project, _TEST_FILE, "from core.helpers import _row_to_order")
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ048"
-    assert "_row_to_order" in diags[0].message
-    assert "core.helpers" in diags[0].message
+    [diag] = _check(project, _TEST_FILE, "from core.helpers import _row_to_order")
+    assert diag.code == "SARJ048"
+    assert "_row_to_order" in diag.message
+    assert "core.helpers" in diag.message
 
 
 def test_flags_every_private_name_in_one_statement(project: Path):

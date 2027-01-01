@@ -320,10 +320,9 @@ async def apply(cursor: AsyncCursor, actor_id):
 )
 def test_explicit_outer_nullability(annotation: str, imports: str) -> None:
     fields = f"    version_id: {annotation} = None\n    version_number: {annotation} = None\n"
-    findings = _check(_model(fields, imports))
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "version_" in findings[0].message
+    [finding] = _check(_model(fields, imports))
+    assert finding.severity is Severity.ERROR
+    assert "version_" in finding.message
 
 
 def test_exact_supplied_pair_survives_unrelated_field_factories_and_methods() -> None:
@@ -343,12 +342,11 @@ class CallDetail(pydantic.BaseModel):
     def has_version(self):
         return self.scenario_version_id is not None and self.scenario_version_number is not None
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].line == 6
-    assert "scenario_version_" in findings[0].message
-    assert "scenario_data" not in findings[0].message
-    assert "valid partial states" in findings[0].message
+    [finding] = _check(source)
+    assert finding.line == 6
+    assert "scenario_version_" in finding.message
+    assert "scenario_data" not in finding.message
+    assert "valid partial states" in finding.message
 
 
 @pytest.mark.parametrize(

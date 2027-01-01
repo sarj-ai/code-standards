@@ -94,11 +94,10 @@ def test_flags_a_value_constant_in_every_environment(tmp_path: Path) -> None:
         _DECLARED_BOOL,
         {"dev": 'pagerduty_enabled = "false"\n', "prod": 'pagerduty_enabled = "false"\n'},
     )
-    diags = _check_env(root, "dev")
-    assert len(diags) == 1
-    assert "constant-everywhere" in diags[0].message
-    assert diags[0].code == "SARJ205"
-    assert "dev, prod" in diags[0].message
+    [diag] = _check_env(root, "dev")
+    assert "constant-everywhere" in diag.message
+    assert diag.code == "SARJ205"
+    assert "dev, prod" in diag.message
 
 
 def test_constant_everywhere_reports_in_each_environment_file(tmp_path: Path) -> None:
@@ -231,11 +230,10 @@ def test_required_but_constant_names_the_missing_default(tmp_path: Path) -> None
         'variable "region" {\n  type = string\n}\n',
         {"dev": 'region = "me-central2"\n', "prod": 'region = "me-central2"\n'},
     )
-    diags = _check_env(root, "dev")
-    assert len(diags) == 1
-    assert "required-but-constant" in diags[0].message
-    assert "`region`" in diags[0].message
-    assert "dev, prod" in diags[0].message
+    [diag] = _check_env(root, "dev")
+    assert "required-but-constant" in diag.message
+    assert "`region`" in diag.message
+    assert "dev, prod" in diag.message
 
 
 def test_flags_an_orphaned_key_with_no_declaration(tmp_path: Path) -> None:
@@ -244,11 +242,10 @@ def test_flags_an_orphaned_key_with_no_declaration(tmp_path: Path) -> None:
         _DECLARED_TIER,
         {"dev": 'redis_tier = "BASIC"\ngke_enabled = true\n', "prod": 'redis_tier = "STANDARD_HA"\n'},
     )
-    diags = _check_env(root, "dev")
-    assert len(diags) == 1
-    assert "orphaned-key" in diags[0].message
-    assert "`gke_enabled`" in diags[0].message
-    assert (diags[0].line, diags[0].col) == (2, 1)
+    [diag] = _check_env(root, "dev")
+    assert "orphaned-key" in diag.message
+    assert "`gke_enabled`" in diag.message
+    assert (diag.line, diag.col) == (2, 1)
 
 
 def test_never_flags_a_variable_declared_but_never_assigned(tmp_path: Path) -> None:
@@ -450,11 +447,10 @@ def test_a_secret_valued_assignment_is_named_but_never_echoed(tmp_path: Path) ->
         {"dev": f'database_password = "{secret}"\n', "prod": f'database_password = "{secret}"\n'},
     )
 
-    findings = _check_env(root, "dev")
+    [finding] = _check_env(root, "dev")
 
-    assert len(findings) == 1
-    assert "required-but-constant: `database_password`" in findings[0].message
-    assert secret not in findings[0].message
+    assert "required-but-constant: `database_password`" in finding.message
+    assert secret not in finding.message
 
 
 def test_a_boolean_value_is_still_shown(tmp_path: Path) -> None:
@@ -477,14 +473,13 @@ def test_a_sensitive_constant_uses_secret_safe_remediation_and_never_echoes_valu
         {"dev": "api_enabled = true\n", "prod": "api_enabled = true\n"},
     )
 
-    findings = _check_env(root, "dev")
+    [finding] = _check_env(root, "dev")
 
-    assert len(findings) == 1
-    assert findings[0].message.startswith("sensitive-constant: `api_enabled`")
-    assert "shared secret source" in findings[0].message
-    assert "matching values alone do not establish" in findings[0].message
-    assert "do not hard-code a default" in findings[0].message
-    assert "(true)" not in findings[0].message
+    assert finding.message.startswith("sensitive-constant: `api_enabled`")
+    assert "shared secret source" in finding.message
+    assert "matching values alone do not establish" in finding.message
+    assert "do not hard-code a default" in finding.message
+    assert "(true)" not in finding.message
 
 
 def test_sensitive_false_keeps_normal_nonsecret_remediation(tmp_path: Path) -> None:
@@ -494,11 +489,10 @@ def test_sensitive_false_keeps_normal_nonsecret_remediation(tmp_path: Path) -> N
         {"dev": "api_enabled = true\n", "prod": "api_enabled = true\n"},
     )
 
-    findings = _check_env(root, "dev")
+    [finding] = _check_env(root, "dev")
 
-    assert len(findings) == 1
-    assert findings[0].message.startswith("required-but-constant: `api_enabled`")
-    assert "(true)" in findings[0].message
+    assert finding.message.startswith("required-but-constant: `api_enabled`")
+    assert "(true)" in finding.message
 
 
 def test_a_list_value_is_not_compared_without_full_type_normalization(tmp_path: Path) -> None:
@@ -572,11 +566,10 @@ def test_json_orphan_has_the_top_level_key_location(tmp_path: Path) -> None:
     root = _write_root(tmp_path, _DECLARED_REGION, {})
     path = _write(root / "dev.tfvars.json", '{\n  "region": "west",\n  "ghost": {"region": "nested"}\n}\n')
 
-    findings = _check_file(path)
+    [finding] = _check_file(path)
 
-    assert len(findings) == 1
-    assert "orphaned-key: `ghost`" in findings[0].message
-    assert (findings[0].line, findings[0].col) == (3, 3)
+    assert "orphaned-key: `ghost`" in finding.message
+    assert (finding.line, finding.col) == (3, 3)
 
 
 @pytest.mark.parametrize(
@@ -639,11 +632,10 @@ def test_json_sensitive_equals_default_never_prints_value(tmp_path: Path) -> Non
     )
     path = _write(root / "dev.tfvars.json", '{"token":"secret-marker"}')
 
-    findings = _check_file(path)
+    [finding] = _check_file(path)
 
-    assert len(findings) == 1
-    assert "equals-default" in findings[0].message
-    assert "secret-marker" not in findings[0].message
+    assert "equals-default" in finding.message
+    assert "secret-marker" not in finding.message
 
 
 def test_json_decimal_precision_is_preserved(tmp_path: Path) -> None:
@@ -813,11 +805,10 @@ def test_json_escaped_orphan_key_location_and_decoded_name(tmp_path: Path) -> No
     root = _write_root(tmp_path, _DECLARED_REGION, {})
     path = _write(root / "dev.tfvars.json", '{"region":{"ghost":true},"gh\\u006fst":true}')
 
-    findings = _check_file(path)
+    [finding] = _check_file(path)
 
-    assert len(findings) == 1
-    assert "`ghost`" in findings[0].message
-    assert (findings[0].line, findings[0].col) == (1, 26)
+    assert "`ghost`" in finding.message
+    assert (finding.line, finding.col) == (1, 26)
 
 
 def test_unreadable_declaration_suppresses_orphans_and_comparisons(tmp_path: Path) -> None:

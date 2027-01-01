@@ -42,13 +42,12 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
 )
 def test_warns_when_comment_is_the_only_source_of_a_scalar_unit(comment: str, value: str, unit: str) -> None:
-    findings = _check(f"{comment}\nREQUEST_LIMIT = {value}\n")
+    [finding] = _check(f"{comment}\nREQUEST_LIMIT = {value}\n")
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ097"
-    assert findings[0].severity is Severity.ERROR
-    assert unit in findings[0].message
-    assert "Keep non-obvious rationale" in findings[0].message
+    assert finding.code == "SARJ097"
+    assert finding.severity is Severity.ERROR
+    assert unit in finding.message
+    assert "Keep non-obvious rationale" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -315,14 +314,13 @@ def test_private_constant_message_stays_direct() -> None:
     ],
 )
 def test_warns_for_bare_integers_in_status_code_collections(value: str) -> None:
-    findings = _check(
+    [finding] = _check(
         f"# Provider-unavailable HTTP responses include 401 and 403.\n_UNAVAILABLE_STATUS_CODES = {value}\n"
     )
 
-    assert len(findings) == 1
-    assert "http.HTTPStatus" in findings[0].message
-    assert ".value" in findings[0].message
-    assert findings[0].severity is Severity.ERROR
+    assert "http.HTTPStatus" in finding.message
+    assert ".value" in finding.message
+    assert finding.severity is Severity.ERROR
 
 
 def test_proven_builtins_frozenset_is_supported() -> None:

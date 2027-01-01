@@ -943,10 +943,9 @@ def test_prepared_builder_keeps_observed_or_captured_destination(replacement: st
     ],
 )
 def test_boolean_search_loops_warn_for_any_and_all(source: str, expected_snippet: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.WARNING
-    assert expected_snippet in findings[0].message
+    [finding] = _check(source)
+    assert finding.severity is Severity.WARNING
+    assert expected_snippet in finding.message
 
 
 @pytest.mark.parametrize(
@@ -1009,10 +1008,9 @@ def test_computed_filtered_list_detects_reversed_none_identity() -> None:
     ],
 )
 def test_counting_and_first_match_loops_warn(source: str, expected_snippet: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.WARNING
-    assert expected_snippet in findings[0].message
+    [finding] = _check(source)
+    assert finding.severity is Severity.WARNING
+    assert expected_snippet in finding.message
 
 
 def test_counting_and_first_match_loop_boundaries(subtests: pytest.Subtests) -> None:

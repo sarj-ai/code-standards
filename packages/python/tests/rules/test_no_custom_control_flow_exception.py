@@ -26,11 +26,10 @@ def _check(source: str, path: Path = P) -> list[Diagnostic]:
 @pytest.mark.parametrize("base", ["Exception", "ValueError"])
 def test_name_only_raised_markers(body: str, base: str) -> None:
     source = f"class DomainError({base}):\n    {body}\ndef read():\n    raise DomainError('unsupported')\n"
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert findings[0].line == 1
-    assert "typed tagged result" in findings[0].message
+    [finding] = _check(source)
+    assert finding.severity is Severity.ERROR
+    assert finding.line == 1
+    assert "typed tagged result" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -197,10 +196,9 @@ def test_global_rebinding_of_a_direct_marker_abstains() -> None:
 def test_direct_builtin_exception_import_retains_review_identity(imported: str) -> None:
     base = imported.rsplit(" as ", maxsplit=1)[-1]
     source = f"from builtins import {imported}\nclass DomainError({base}): pass\ndef read(): raise DomainError\n"
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert findings[0].fixes == ()
+    [finding] = _check(source)
+    assert finding.severity is Severity.ERROR
+    assert finding.fixes == ()
     documentation = NoCustomControlFlowException.documentation
     assert documentation is not None
     assert documentation.autofix is AutofixPolicy.NONE
@@ -1194,10 +1192,9 @@ _TYPED_DOMAIN_GUARD = (
     ],
 )
 def test_ad_hoc_validation_of_typed_domain_values_is_rejected(source: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "Construct a validated domain value" in findings[0].message
+    [finding] = _check(source)
+    assert finding.severity is Severity.ERROR
+    assert "Construct a validated domain value" in finding.message
 
 
 @pytest.mark.parametrize(

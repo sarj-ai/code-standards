@@ -27,12 +27,11 @@ class ItemStore:
 
 @pytest.mark.parametrize("name", ["insert", "create", "upsert", "write", "append"])
 def test_ordinary_store_insert_methods_declare_policy(name: str) -> None:
-    findings = StoreInsertRequiresExplicitConflictPolicy().check(
+    [finding] = StoreInsertRequiresExplicitConflictPolicy().check(
         P, _source("INSERT INTO item(id) VALUES(%s)", name=name)
     )
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ547"
-    assert findings[0].severity.value == "warning"
+    assert finding.code == "SARJ547"
+    assert finding.severity.value == "warning"
 
 
 @pytest.mark.parametrize(
@@ -208,10 +207,9 @@ def test_replay_precedence_only_consumes_the_same_source_expression() -> None:
     source = _source("INSERT INTO item(id) VALUES(%s)", name="ensure").rstrip()
     source += "; await self.cursor.execute('INSERT INTO item(id) SELECT %s "
     source += "WHERE NOT EXISTS (SELECT 1 FROM item WHERE id=%s)')\n"
-    findings = StoreInsertRequiresExplicitConflictPolicy().check(P, source)
-    assert len(findings) == 1
-    assert findings[0].line == 6
-    assert findings[0].col == source.splitlines()[-1].rindex("'INSERT") + 1
+    [finding] = StoreInsertRequiresExplicitConflictPolicy().check(P, source)
+    assert finding.line == 6
+    assert finding.col == source.splitlines()[-1].rindex("'INSERT") + 1
 
 
 @pytest.mark.parametrize(

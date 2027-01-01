@@ -41,12 +41,11 @@ from tests.illustrative_examples import illustrative_examples
     ],
 )
 def test_warns_for_literal_mutable_module_constants(source: str, replacement: str) -> None:
-    findings = PreferImmutableModuleConstant().check(Path("service.py"), source)
+    [finding] = PreferImmutableModuleConstant().check(Path("service.py"), source)
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ096"
-    assert findings[0].severity is Severity.ERROR
-    assert replacement in findings[0].message
+    assert finding.code == "SARJ096"
+    assert finding.severity is Severity.ERROR
+    assert replacement in finding.message
 
 
 def test_accepts_final_dictionary_bindings(subtests: pytest.Subtests) -> None:
@@ -128,11 +127,10 @@ def test_final_dictionary_expressions_are_accepted(value: str) -> None:
     ],
 )
 def test_final_lookalikes_do_not_hide_dictionary_findings(source: str) -> None:
-    findings = PreferImmutableModuleConstant().check(Path("service.py"), source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "Final[dict" in findings[0].message
-    assert "does not freeze" in findings[0].message
+    [finding] = PreferImmutableModuleConstant().check(Path("service.py"), source)
+    assert finding.severity is Severity.ERROR
+    assert "Final[dict" in finding.message
+    assert "does not freeze" in finding.message
 
 
 @pytest.mark.parametrize("value", ["[1, 2]", "{1, 2}"])

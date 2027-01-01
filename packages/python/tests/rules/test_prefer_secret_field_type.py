@@ -29,11 +29,10 @@ _PATH = Path("app/models.py")
     ],
 )
 def test_plaintext_credentials(source: str, preferred: str, line: int) -> None:
-    findings = PreferSecretFieldType().check(_PATH, source)
-    assert len(findings) == 1
-    assert preferred in findings[0].message
-    assert findings[0].line == line
-    assert findings[0].severity is Severity.ERROR
+    [finding] = PreferSecretFieldType().check(_PATH, source)
+    assert preferred in finding.message
+    assert finding.line == line
+    assert finding.severity is Severity.ERROR
 
 
 def test_imported_settings_base_reports_only_declared_fields(tmp_path: Path) -> None:

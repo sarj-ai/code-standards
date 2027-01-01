@@ -47,9 +47,8 @@ def test_documented_examples() -> None:
     verify_native_rule(NewTableInlineConstraints, analyze, fix=fix)
 
 
-@pytest.mark.parametrize(
-    "action",
-    [
+def test_original_columns_can_have_inline_constraints(subtests: pytest.Subtests) -> None:
+    for action in [
         "ADD PRIMARY KEY (id)",
         "ADD CONSTRAINT child_pkey PRIMARY KEY (id)",
         "ADD UNIQUE (email)",
@@ -63,22 +62,19 @@ def test_documented_examples() -> None:
         "ADD UNIQUE NULLS NOT DISTINCT (email)",
         "ADD CONSTRAINT child_unique UNIQUE NULLS DISTINCT (email)",
         "ADD CONSTRAINT positive CHECK (id > 0), ADD UNIQUE (email)",
-    ],
-)
-def test_original_columns_can_have_inline_constraints(action: str) -> None:
-    findings = _check(_CREATE + f"ALTER TABLE child {action};")
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ121"
-    assert findings[0].severity is DefaultLevel.ERROR
+    ]:
+        with subtests.test(action=action):
+            [finding] = _check(_CREATE + f"ALTER TABLE child {action};")
+            assert finding.code == "SARJ121"
+            assert finding.severity is DefaultLevel.ERROR
 
 
 def test_plain_unique_index_can_use_a_named_unique_constraint() -> None:
     assert len(_check(_CREATE + "CREATE UNIQUE INDEX child_email_key ON child (email);")) == 1
 
 
-@pytest.mark.parametrize(
-    "consumer",
-    [
+def test_standalone_index_consumers_preserve_lifecycle_and_attachment(subtests: pytest.Subtests) -> None:
+    for consumer in [
         "ALTER TABLE child ADD PRIMARY KEY USING INDEX child_key;",
         "ALTER TABLE child ADD CONSTRAINT child_unique UNIQUE USING INDEX child_key;",
         "ALTER TABLE other ADD PRIMARY KEY USING INDEX child_key;",
@@ -88,26 +84,23 @@ def test_plain_unique_index_can_use_a_named_unique_constraint() -> None:
         "DROP INDEX other_key, child_key;",
         "ALTER INDEX child_key RENAME TO renamed_key;",
         "-- migrate:down\nDROP INDEX child_key;",
-    ],
-)
-def test_standalone_index_consumers_preserve_lifecycle_and_attachment(consumer: str) -> None:
-    source = _CREATE + "CREATE UNIQUE INDEX child_key ON child(id);\n" + consumer
-    assert _check(source) == []
+    ]:
+        with subtests.test(consumer=consumer):
+            source = _CREATE + "CREATE UNIQUE INDEX child_key ON child(id);\n" + consumer
+            assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    ("table", "consumer", "expected"),
-    [
+def test_index_consumers_obey_schema_and_quoted_name_identity(subtests: pytest.Subtests) -> None:
+    for table, consumer, expected in [
         ("app.child", "DROP INDEX app.child_key;", 0),
         ("app.child", "DROP INDEX child_key;", 0),
         ("app.child", "DROP INDEX other.child_key;", 1),
         ("child", "DROP INDEX other_key;", 1),
         ("child", 'DROP INDEX "Child_key";', 1),
-    ],
-)
-def test_index_consumers_obey_schema_and_quoted_name_identity(table: str, consumer: str, expected: int) -> None:
-    source = f"CREATE TABLE {table}(id int); CREATE UNIQUE INDEX child_key ON {table}(id); {consumer}"
-    assert len(_check(source)) == expected
+    ]:
+        with subtests.test(table=table, consumer=consumer, expected=expected):
+            source = f"CREATE TABLE {table}(id int); CREATE UNIQUE INDEX child_key ON {table}(id); {consumer}"
+            assert len(_check(source)) == expected
 
 
 @pytest.mark.parametrize(
@@ -197,9 +190,8 @@ def test_unconditional_empty_table_variants(prefix: str) -> None:
     assert len(_check(f"{prefix} child (id BIGINT); ALTER TABLE child ADD PRIMARY KEY(id);")) == 1
 
 
-@pytest.mark.parametrize(
-    ("create_name", "alter_name", "expected"),
-    [
+def test_relation_identity_and_quoted_separators(subtests: pytest.Subtests) -> None:
+    for create_name, alter_name, expected in [
         ("public.child", "public.child", 1),
         ('"child"', "child", 1),
         ('"Child"', "child", 0),
@@ -207,11 +199,10 @@ def test_unconditional_empty_table_variants(prefix: str) -> None:
         ("public.child", "child", 0),
         ('"tenant.name"."child;archive"', '"tenant.name"."child;archive"', 1),
         ('"child""archive"', '"child""archive"', 1),
-    ],
-)
-def test_relation_identity_and_quoted_separators(create_name: str, alter_name: str, expected: int) -> None:
-    source = f"CREATE TABLE {create_name} (id BIGINT); ALTER TABLE {alter_name} ADD PRIMARY KEY (id);"
-    assert len(_check(source)) == expected
+    ]:
+        with subtests.test(create_name=create_name, alter_name=alter_name, expected=expected):
+            source = f"CREATE TABLE {create_name} (id BIGINT); ALTER TABLE {alter_name} ADD PRIMARY KEY (id);"
+            assert len(_check(source)) == expected
 
 
 def test_forward_and_cyclic_foreign_keys_do_not_require_table_reordering() -> None:
@@ -232,24 +223,20 @@ def test_forward_and_cyclic_foreign_keys_do_not_require_table_reordering() -> No
     )
 
 
-@pytest.mark.parametrize(
-    ("created_name", "referenced_name"),
-    [
+def test_mixed_qualification_cannot_prove_a_forward_reference_is_available(subtests: pytest.Subtests) -> None:
+    for created_name, referenced_name in [
         ("parent", "public.parent"),
         ("public.parent", "parent"),
         ("public.parent", "currentdb.public.parent"),
         ("currentdb.public.parent", "public.parent"),
-    ],
-)
-def test_mixed_qualification_cannot_prove_a_forward_reference_is_available(
-    created_name: str, referenced_name: str
-) -> None:
-    source = (
-        _CREATE
-        + f"CREATE TABLE {created_name} (id BIGINT); "
-        + f"ALTER TABLE child ADD FOREIGN KEY (parent_id) REFERENCES {referenced_name}(id);"
-    )
-    assert _check(source) == []
+    ]:
+        with subtests.test(created_name=created_name, referenced_name=referenced_name):
+            source = (
+                _CREATE
+                + f"CREATE TABLE {created_name} (id BIGINT); "
+                + f"ALTER TABLE child ADD FOREIGN KEY (parent_id) REFERENCES {referenced_name}(id);"
+            )
+            assert _check(source) == []
 
 
 @pytest.mark.parametrize("key_statement", _PARENT_KEY_DECLARATIONS)
@@ -556,80 +543,50 @@ def test_autofix_preserves_line_endings_and_unicode_physical_separators(ending: 
     assert _fix(fixed) == fixed
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        pytest.param(
-            _CREATE + "CREATE UNIQUE INDEX child_email_key ON child (email);\n",
-            id="create-unique-index",
-        ),
-        pytest.param(
-            _CREATE + "SET LOCAL lock_timeout = '5s';\nALTER TABLE child ADD PRIMARY KEY (id);\n",
-            id="non-adjacent-timeout",
-        ),
-        pytest.param(
+def test_autofix_bails_out_safely_while_preserving_diagnostics(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("create-unique-index", _CREATE + "CREATE UNIQUE INDEX child_email_key ON child (email);\n"),
+        ("non-adjacent-timeout", _CREATE + "SET LOCAL lock_timeout = '5s';\nALTER TABLE child ADD PRIMARY KEY (id);\n"),
+        (
+            "non-adjacent-index",
             _CREATE + "CREATE INDEX child_email ON child (email);\nALTER TABLE child ADD PRIMARY KEY (id);\n",
-            id="non-adjacent-index",
         ),
-        pytest.param(
-            _CREATE + ";\nALTER TABLE child ADD PRIMARY KEY (id);\n",
-            id="non-adjacent-empty-statement",
-        ),
-        pytest.param(
-            _CREATE + "ALTER TABLE ONLY child ADD PRIMARY KEY (id);\n",
-            id="alter-only",
-        ),
-        pytest.param(
-            _CREATE + "ALTER TABLE IF EXISTS child ADD PRIMARY KEY (id);\n",
-            id="alter-if-exists",
-        ),
-        pytest.param(
-            _CREATE + "ALTER TABLE child * ADD PRIMARY KEY (id);\n",
-            id="alter-descendants",
-        ),
-        pytest.param(
+        ("non-adjacent-empty-statement", _CREATE + ";\nALTER TABLE child ADD PRIMARY KEY (id);\n"),
+        ("alter-only", _CREATE + "ALTER TABLE ONLY child ADD PRIMARY KEY (id);\n"),
+        ("alter-if-exists", _CREATE + "ALTER TABLE IF EXISTS child ADD PRIMARY KEY (id);\n"),
+        ("alter-descendants", _CREATE + "ALTER TABLE child * ADD PRIMARY KEY (id);\n"),
+        (
+            "multi-action-alter",
             _CREATE + "ALTER TABLE child ADD CONSTRAINT positive CHECK (id > 0), ADD UNIQUE (email);\n",
-            id="multi-action-alter",
         ),
-        pytest.param(
+        (
+            "comment-in-create-close-block",
             "CREATE TABLE child (id BIGINT) /* close */ ;\nALTER TABLE child ADD PRIMARY KEY (id);\n",
-            id="comment-in-create-close-block",
         ),
-        pytest.param(
+        (
+            "comment-in-create-close-line",
             "CREATE TABLE child (id BIGINT) -- close\n;\nALTER TABLE child ADD PRIMARY KEY (id);\n",
-            id="comment-in-create-close-line",
         ),
-        pytest.param(
-            _CREATE + "ALTER /* lock */ TABLE child ADD PRIMARY KEY (id);\n",
-            id="comment-in-alter-header",
-        ),
-        pytest.param(
-            _CREATE + "ALTER TABLE child ADD /* pk */ PRIMARY KEY (id);\n",
-            id="comment-after-add-block",
-        ),
-        pytest.param(
-            _CREATE + "ALTER TABLE child ADD -- pk\n    PRIMARY KEY (id);\n",
-            id="comment-after-add-line",
-        ),
-        pytest.param(
-            _CREATE + "ALTER TABLE child ADD PRIMARY KEY (id)",
-            id="missing-alter-semicolon",
-        ),
-        pytest.param(
+        ("comment-in-alter-header", _CREATE + "ALTER /* lock */ TABLE child ADD PRIMARY KEY (id);\n"),
+        ("comment-after-add-block", _CREATE + "ALTER TABLE child ADD /* pk */ PRIMARY KEY (id);\n"),
+        ("comment-after-add-line", _CREATE + "ALTER TABLE child ADD -- pk\n    PRIMARY KEY (id);\n"),
+        ("missing-alter-semicolon", _CREATE + "ALTER TABLE child ADD PRIMARY KEY (id)"),
+        (
+            "unparseable-after-inline",
             _CREATE + "ALTER TABLE child ADD CONSTRAINT child_positive CHECK (id > 0) NO INHERIT;\n",
-            id="unparseable-after-inline",
         ),
-        pytest.param(
-            "CREATE TABLE child (id BIGINT, parent_id BIGINT);\n"
-            "ALTER TABLE child ADD PRIMARY KEY (id);\n"
-            "ALTER TABLE child ADD FOREIGN KEY (parent_id) REFERENCES child(id), ADD CHECK (id > 0);\n",
-            id="would-introduce-unresolved-finding",
+        (
+            "would-introduce-unresolved-finding",
+            (
+                "CREATE TABLE child (id BIGINT, parent_id BIGINT);\n"
+                "ALTER TABLE child ADD PRIMARY KEY (id);\n"
+                "ALTER TABLE child ADD FOREIGN KEY (parent_id) REFERENCES child(id), ADD CHECK (id > 0);\n"
+            ),
         ),
-    ],
-)
-def test_autofix_bails_out_safely_while_preserving_diagnostics(source: str) -> None:
-    assert len(_check(source)) >= 1
-    assert _fix(source) == source
+    ]:
+        with subtests.test(case):
+            assert len(_check(source)) == 1
+            assert _fix(source) == source
 
 
 def test_autofix_bails_out_on_empty_create_table_body_and_section_boundary() -> None:

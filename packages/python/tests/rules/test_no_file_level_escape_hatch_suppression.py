@@ -51,10 +51,9 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
 )
 def test_flags_file_level_escape_hatch_exemption(source: str):
-    diags = _check(source)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ054"
-    assert "TID251" in diags[0].message
+    [diag] = _check(source)
+    assert diag.code == "SARJ054"
+    assert "TID251" in diag.message
 
 
 @pytest.mark.parametrize(

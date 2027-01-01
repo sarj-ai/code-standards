@@ -13,7 +13,7 @@ def _check(source: str, path: str = "service.py"):
 
 
 def test_flags_single_use_call_argument() -> None:
-    diagnostics = _check(
+    [diagnostic] = _check(
         """
         async def store(objects, path, audio):
             payload = encode(audio)
@@ -21,12 +21,11 @@ def test_flags_single_use_call_argument() -> None:
         """
     )
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ592"
-    assert diagnostics[0].severity is Severity.ERROR
-    assert diagnostics[0].line == 3
-    assert "inline `encode(audio)`" in diagnostics[0].message
-    assert diagnostics[0].fixes[0].safety is AutofixPolicy.SUGGESTION
+    assert diagnostic.code == "SARJ592"
+    assert diagnostic.severity is Severity.ERROR
+    assert diagnostic.line == 3
+    assert "inline `encode(audio)`" in diagnostic.message
+    assert diagnostic.fixes[0].safety is AutofixPolicy.SUGGESTION
 
 
 def test_suggests_walrus_for_pr_constructor_identifier() -> None:
