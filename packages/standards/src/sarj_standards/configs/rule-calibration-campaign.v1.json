@@ -5891,6 +5891,14 @@
       "outcome": "Promote no-hardcoded-model-render-condition to error. Include model.model in JSX gates and ignore lists containing only blank strings. The capability to read depends on the control, so there is no automatic fix."
     },
     {
+      "task": "rule-audit/typescript/no-hono-header-before-next",
+      "family": "typescript",
+      "ruleId": "no-hono-header-before-next",
+      "state": "pending",
+      "evidence": "Read every place in three consumer repositories with Hono routers that sets a response header in middleware. Ten middleware functions in one application set it before next() and all ten are reported. Two functions in two other applications set it after next() and neither is reported, nor is any handler that sets a header and answers itself. No header is lost there today, because the handlers behind the ten answer with the context; other handlers in the same application return their own Response through a shared helper. With Hono 4.8.5 and 5.0.1 a header set before next() is missing from Response.json, new Response, Response.redirect and fetch results, and a header set after next() is on all of them. The six other rules that use the shared Hono helper report the same findings as before.",
+      "outcome": "Publish as a warning without autofix, because a header set after next() replaces the value that a handler chose. Skip middleware that answers without next(), reads c.res first or names the header again after next()."
+    },
+    {
       "task": "rule-audit/typescript/no-identical-conditional-branches",
       "family": "typescript",
       "ruleId": "no-identical-conditional-branches",

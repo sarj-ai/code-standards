@@ -10253,6 +10253,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-hono-header-before-next": {
+      "sourceSha256": "4f1550758989ab1e089191717635a5b91e9f6144737e4513efd8b95c232f180b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\n\nconst app = new Hono();\n\napp.use(\"/admin/*\", async (c, next) => {\n  await next();\n  c.header(\"cache-control\", \"no-store\");\n});\n\napp.get(\"/admin/report\", () => Response.json({ total: 3 }));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "header-after-next",
+          "outcome": "accept",
+          "scenarioId": "private-answers",
+          "title": "Every response gets the header"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\n\nconst app = new Hono();\n\napp.use(\"/admin/*\", async (c, next) => {\n  c.header(\"cache-control\", \"no-store\");\n  await next();\n});\n\napp.get(\"/admin/report\", () => Response.json({ total: 3 }));\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "header-before-next",
+          "outcome": "reject",
+          "scenarioId": "private-answers",
+          "title": "The report goes out without the header"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-identical-conditional-branches": {
       "sourceSha256": "28200d04ca5ca26787817f5d0c56f9a6827c5b81aafd8f7cabdc4e86693234be",
       "examples": [

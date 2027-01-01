@@ -300,7 +300,7 @@ export default defineRule({
         catchNames = new Set();
         responseNames = new Set(["Response", ...nextResponseLocals(sourceCode.ast)]);
         hasHonoImport = sourceCode.ast.body.some(statement => statement.type === "ImportDeclaration" &&
-          (statement.source.value === "hono" || statement.source.value === "@hono/zod-openapi"));
+          /^(?:hono|@hono\/zod-openapi)(?:$|\/)/u.test(statement.source.value));
         return undefined;
       },
       CatchClause(node: ESTree.CatchClause): void {
