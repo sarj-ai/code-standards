@@ -860,9 +860,8 @@ class Call(BaseModel):
 """
 
 
-@pytest.mark.parametrize(
-    ("old", "new", "matches"),
-    [
+def test_enum_tag_requires_a_payload_in_some_states(subtests: pytest.Subtests) -> None:
+    cases = (
         ("", "", True),
         ("self.status == Status.DONE", "self.status is Status.DONE", True),
         ("self.status == Status.DONE", "self.status in {Status.DONE, Status.UNKNOWN}", True),
@@ -874,12 +873,11 @@ class Call(BaseModel):
         ("    WAITING = 'waiting'\n", "    WAITING = 'done'\n", False),
         ("class Status(_Open):", "class Status:", False),
         ("application: Application | None", "application: Missing | None", False),
-    ],
-)
-def test_enum_tag_requires_a_payload_in_some_states(old: str, new: str, *, matches: bool) -> None:
-    source = _ENUM_TAGGED.replace(old, new) if old else _ENUM_TAGGED
-    assert old in _ENUM_TAGGED
-    assert bool(_check(source)) is matches
+    )
+    for old, new, matches in cases:
+        with subtests.test(new=new):
+            assert old in _ENUM_TAGGED
+            assert bool(_check(_ENUM_TAGGED.replace(old, new) if old else _ENUM_TAGGED)) is matches
 
 
 def test_enum_tag_and_model_payload_resolve_across_modules(tmp_path: Path) -> None:
