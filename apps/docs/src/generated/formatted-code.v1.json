@@ -38493,7 +38493,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-private-default": {
-      "sourceSha256": "dba4d1ad76e49b5a07447c9868bb96cd62e5f2cafe216e544d772998dbd0431a",
+      "sourceSha256": "211e4ba9bf219353f7a1b8d0cff00d19b7ff2d80f03a2c201626643fa53ac924",
       "examples": [
         {
           "expectedCount": 1,
