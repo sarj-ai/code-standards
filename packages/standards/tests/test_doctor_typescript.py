@@ -82,15 +82,14 @@ def test_a_nested_config_outside_the_preset_shadows_the_policy(tmp_path: Path) -
     shadow.mkdir()
     (shadow / ".oxlintrc.json").write_text("{}\n", encoding="utf-8")
 
-    findings = [
+    [shadowed] = [
         finding
         for finding in doctor.diagnose_adoption_health(tmp_path)
         if finding.id == "doctor.typescript.shadowed-config"
     ]
 
-    assert len(findings) == 1
-    assert "packages/shadow/.oxlintrc.json" in findings[0].detail
-    assert "packages/wired" not in findings[0].detail
+    assert "packages/shadow/.oxlintrc.json" in shadowed.detail
+    assert "packages/wired" not in shadowed.detail
 
 
 @pytest.fixture

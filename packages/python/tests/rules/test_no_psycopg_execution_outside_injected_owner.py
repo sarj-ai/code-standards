@@ -97,10 +97,9 @@ def mark(dsn: str):
     ],
 )
 def test_reports_import_proven_external_psycopg_execution(source: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ415"
-    assert findings[0].severity.value == "error"
+    [finding] = _check(source)
+    assert finding.code == "SARJ415"
+    assert finding.severity.value == "error"
 
 
 @pytest.mark.parametrize(
@@ -760,10 +759,9 @@ class Store:
 """
         + method
     )
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ415"
-    assert findings[0].severity.value == "error"
+    [finding] = _check(source)
+    assert finding.code == "SARJ415"
+    assert finding.severity.value == "error"
 
 
 def test_unrelated_cursor_annotations_and_rebindings_stay_unproven() -> None:

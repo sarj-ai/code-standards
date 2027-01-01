@@ -339,10 +339,9 @@ def test_autofix_deletes_safe_future_annotations(py314_module: Path, source: str
 )
 def test_autofix_bails_out_while_keeping_diagnostic(py314_module: Path, source: str) -> None:
     py314_module.write_text(source, encoding="utf-8", newline="")
-    findings = analyze([_RULE], [py314_module])
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ714"
-    assert findings[0].fixes == ()
+    [finding] = analyze([_RULE], [py314_module])
+    assert finding.code == "SARJ714"
+    assert finding.fixes == ()
     assert fix_source(py314_module, source, rule_ids=[_RULE]) == source
 
 

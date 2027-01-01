@@ -275,6 +275,58 @@ async def history(cursor: AsyncCursor):
     )
 
 
+_CLASS_ROW = """from psycopg.rows import class_row, dict_row
+from psycopg_pool import AsyncConnectionPool
+from pydantic import BaseModel
+
+class Summary(BaseModel):
+    saved_by: str | None
+    saved_by_email: str | None
+
+class Other(BaseModel):
+    id: str
+
+class Store:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self.pool = pool
+
+    async def history(self):
+        async with self.pool.connection() as conn, conn.cursor(row_factory=class_row(Summary)) as cursor:
+            await cursor.execute(
+                '''SELECT version.saved_by::text, author.email AS saved_by_email
+                   FROM version LEFT JOIN author ON author.id = version.saved_by'''
+            )
+            return await cursor.fetchall()
+"""
+
+
+def test_class_row_cursor_reads_the_joined_record() -> None:
+    [finding] = _check(_CLASS_ROW)
+    assert "`saved_by`, `saved_by_email`" in finding.message
+    assigned = _CLASS_ROW.replace(
+        "        async with self.pool.connection() as conn, conn.cursor(row_factory=class_row(Summary)) as cursor:",
+        "        cursor = self.pool.cursor(row_factory=class_row(Summary))\n        if cursor:",
+    )
+    assert len(_check(assigned)) == 1
+
+
+@pytest.mark.parametrize(
+    ("written", "replacement"),
+    [
+        pytest.param("class_row(Summary)", "class_row(Other)", id="another-model"),
+        pytest.param("from psycopg.rows import class_row", "from app.rows import class_row", id="another-class-row"),
+        pytest.param(
+            "conn.cursor(row_factory=class_row(Summary)) as cursor",
+            "conn.cursor(row_factory=class_row(Summary)) as summaries, conn.cursor(row_factory=dict_row) as cursor",
+            id="query-on-another-cursor",
+        ),
+        pytest.param("author.email AS", "version.email AS", id="unjoined-column"),
+    ],
+)
+def test_class_row_without_evidence_for_the_model_is_accepted(written: str, replacement: str) -> None:
+    assert _check(_CLASS_ROW.replace(written, replacement)) == []
+
+
 def test_joined_actor_and_timestamp_written_together() -> None:
     source = """from psycopg import AsyncCursor
 from pydantic import BaseModel
@@ -320,10 +372,9 @@ async def apply(cursor: AsyncCursor, actor_id):
 )
 def test_explicit_outer_nullability(annotation: str, imports: str) -> None:
     fields = f"    version_id: {annotation} = None\n    version_number: {annotation} = None\n"
-    findings = _check(_model(fields, imports))
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "version_" in findings[0].message
+    [finding] = _check(_model(fields, imports))
+    assert finding.severity is Severity.ERROR
+    assert "version_" in finding.message
 
 
 def test_exact_supplied_pair_survives_unrelated_field_factories_and_methods() -> None:
@@ -343,12 +394,11 @@ class CallDetail(pydantic.BaseModel):
     def has_version(self):
         return self.scenario_version_id is not None and self.scenario_version_number is not None
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].line == 6
-    assert "scenario_version_" in findings[0].message
-    assert "scenario_data" not in findings[0].message
-    assert "valid partial states" in findings[0].message
+    [finding] = _check(source)
+    assert finding.line == 6
+    assert "scenario_version_" in finding.message
+    assert "scenario_data" not in finding.message
+    assert "valid partial states" in finding.message
 
 
 @pytest.mark.parametrize(

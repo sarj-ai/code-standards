@@ -427,10 +427,9 @@ def test_native_payload_uses_one_public_contract_path(body: str, separator: str,
     assignment = next(line for line in body.split("\n") if line.startswith("    payload = "))
     original = assignment.removeprefix("    payload = ")
     expected = expected.replace(assignment + newline, "").replace("payload=payload", "payload=" + original)
-    findings = check_source([NoRedundantLocalAlias()], _PATH, source)
-    assert len(findings) == 1
-    assert findings[0].fixes
-    assert apply_fixes(source, findings[0].fixes) == expected
+    [finding] = check_source([NoRedundantLocalAlias()], _PATH, source)
+    assert finding.fixes
+    assert apply_fixes(source, finding.fixes) == expected
     assert fix_source(_PATH, source, rule_ids=[_RULE]) == expected
     assert fix_source(_PATH, source, rule_ids=[]) == source
     assert fix_source(_PATH, expected, rule_ids=[_RULE]) == expected

@@ -237,7 +237,7 @@ _BARE_GENERICS: Final = frozenset(
     {"dict", "frozenset", "list", "set", "tuple", "Dict", "FrozenSet", "List", "Set", "Tuple"}
 )
 _REFLECTION_NAMES: Final = frozenset({"__annotations__", "get_type_hints", "get_annotations"})
-_REFLECTION_QUALIFIED: Final = frozenset(
+REFLECTION_QUALIFIED: Final = frozenset(
     {
         "annotationlib.get_annotations",
         "inspect.get_annotations",
@@ -1355,9 +1355,9 @@ def _is_annotation_reflection_node(
 ) -> bool:
     match node:
         case ast.Name(id=name):
-            return name in _REFLECTION_NAMES or names.qualified(node) in _REFLECTION_QUALIFIED
+            return name in _REFLECTION_NAMES or names.qualified(node) in REFLECTION_QUALIFIED
         case ast.Attribute(attr=attr):
-            if attr in _REFLECTION_NAMES or names.qualified(node) in _REFLECTION_QUALIFIED:
+            if attr in _REFLECTION_NAMES or names.qualified(node) in REFLECTION_QUALIFIED:
                 return True
             return attr == "signature" and isinstance(node.value, ast.Name) and node.value.id == "inspect"
         case ast.Constant(value=str() as text):

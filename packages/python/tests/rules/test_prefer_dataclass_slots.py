@@ -69,11 +69,10 @@ def module(tmp_path: Path) -> Path:
 )
 def test_reports_and_safely_fixes_private_and_final_dataclasses(module: Path, source: str, expected_fixed: str) -> None:
     module.write_text(source, encoding="utf-8")
-    findings = analyze([_RULE], [module])
-    assert len(findings) == 1
-    assert findings[0].severity == Severity.ERROR
-    assert findings[0].code == "SARJ712"
-    assert len(findings[0].fixes) == 1
+    [finding] = analyze([_RULE], [module])
+    assert finding.severity == Severity.ERROR
+    assert finding.code == "SARJ712"
+    assert len(finding.fixes) == 1
     fixed = fix_source(module, source, rule_ids=[_RULE])
     assert fixed == expected_fixed
     module.write_text(fixed, encoding="utf-8")

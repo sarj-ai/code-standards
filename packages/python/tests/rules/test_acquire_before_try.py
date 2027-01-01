@@ -29,13 +29,12 @@ def test_flags_await_commit_between_pg_advisory_lock_and_try() -> None:
         '        await cursor.execute("SELECT pg_advisory_unlock(%s)", (key,))\n'
     )
 
-    findings = _check(source)
+    [finding] = _check(source)
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ799"
-    assert findings[0].severity is Severity.ERROR
-    assert findings[0].line == 2
-    assert "close the connection unless the unlock succeeded" in findings[0].message
+    assert finding.code == "SARJ799"
+    assert finding.severity is Severity.ERROR
+    assert finding.line == 2
+    assert "close the connection unless the unlock succeeded" in finding.message
 
 
 def test_flags_await_between_semaphore_acquire_and_try() -> None:
@@ -49,11 +48,10 @@ def test_flags_await_between_semaphore_acquire_and_try() -> None:
         "        sem.release()\n"
     )
 
-    findings = _check(source)
+    [finding] = _check(source)
 
-    assert len(findings) == 1
-    assert findings[0].line == 2
-    assert "Use `async with`" in findings[0].message
+    assert finding.line == 2
+    assert "Use `async with`" in finding.message
 
 
 def test_flags_await_between_counter_increment_and_try() -> None:

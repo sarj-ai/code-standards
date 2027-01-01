@@ -281,6 +281,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing least-privilege and secret-reference policies within statically resolved Terraform resource blocks. No IAM or secret-reference rewrite is automatic. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/iac/no-redundant-collection-conversion",
+      "family": "iac",
+      "ruleId": "no-redundant-collection-conversion",
+      "state": "pending",
+      "evidence": "Three consumer repositories (Terraform sources of 2027-01-01) give 12 findings in 6 files, all read: each inner tolist() or toset() is the whole argument of sort() or of a set function. About 25 more were removed by hand the day before. Terraform 1.14.8 and 1.17.3 agree with and without the inner call on 3,000 random expressions, except for tolist() of a literal list with mixed element types, which the rule skips.",
+      "outcome": "Introduce SARJ296 at WARNING with a safe autofix. Guard blocks, strings and sort(toset(x)) stay out of scope."
+    },
+    {
       "task": "rule-audit/iac/no-redundant-variable-validation",
       "family": "iac",
       "ruleId": "no-redundant-variable-validation",
@@ -431,6 +439,14 @@
       "state": "pending",
       "evidence": "Google refuses to create or update an alert whose PromQL condition reads a metric without a descriptor, unless disable_metric_validation is true. In 200 days the audit logs of the consumer projects hold six such refusals of Terraform on log-based metrics. On three consumer heads (all Terraform files) the rule reports 11 conditions, all read and all true: 7 read the metric directly and 4 through a local of the file. It is silent on the 51 that set the option. After those 11 were fixed, a second scan of 787 Terraform files found eight policies that use each.value.query. Following literal entries found two more affected policies, both confirmed. Five needed no warning. One still escapes detection because the query and metric share a name through a local without a resource reference.",
       "outcome": "Keep WARNING. The existing fix adds the option for direct queries. Leave each.value findings for manual review because a loop can include unrelated metrics that should still be validated. Threshold and absence conditions fail in the same way and have no option, so they stay out. Evaluate error promotion after consumers are clean."
+    },
+    {
+      "task": "rule-audit/iac/no-zero-dashboard-position",
+      "family": "iac",
+      "ruleId": "no-zero-dashboard-position",
+      "state": "pending",
+      "evidence": "One consumer computed tile positions from a loop index and sent xPos = 0; its plan never became empty until the positions were written out. Replayed over all 21 revisions of modules with tile positions since 2026-06, SARJ295 reports that line in the revision that added it and in the last one before the fix, and nothing else. The current sources of three consumers (871 Terraform files) give no findings.",
+      "outcome": "Introduce SARJ295 at WARNING without autofix. Dashboards in JSON files and positions that read other values stay out of scope."
     },
     {
       "task": "rule-audit/iac/optional-resource-reference",
@@ -671,6 +687,14 @@
       "outcome": "Promote the warning released in sarj-iac-lint 0.169.0 to an error. All 17 current declarations explicitly choose a policy. Leave the choice of lifetime to the subscription owner. No autofix or baseline."
     },
     {
+      "task": "rule-audit/iac/require-scheduler-retry-count",
+      "family": "iac",
+      "ruleId": "require-scheduler-retry-count",
+      "state": "pending",
+      "evidence": "Nine of 23 Cloud Scheduler jobs in five repositories and 181 of 275 in 189 public Terraform files declare no retry limit. An independent parse found the same 181, and 30 randomly sampled findings were all correct. Tests cover zero, null, expressions, backoff without a limit, delegated settings, dynamic blocks, Terraform JSON, overrides and suppression.",
+      "outcome": "Warn for each job whose retry policy is left to the default of no retry. Whether a handler can safely run twice needs a reviewer, so there is no autofix."
+    },
+    {
       "task": "rule-audit/iac/require-uniform-bucket-level-access",
       "family": "iac",
       "ruleId": "require-uniform-bucket-level-access",
@@ -765,6 +789,14 @@
       "state": "pending",
       "evidence": "Locally owned asyncio children need cancellation settlement under the application policy. Standalone warning owner SARJ537 preserves the byte-identical synchronous SARJ464 ERROR owner and its native public-example contract. The corpus contains no legacy synchronous finding; preservation also relies on the separate native controls. There is no automatic termination or pipe-handling rewrite. Fresh revision 4 matched full-registry qualification after the upstream Python/SQL runtime integration of the six new owners has 14 inspected true-positive findings, six labeled true-negative cases and two unsupported numeric positives. There are no inspected false positives, unclassified target findings, returned duplicate tuples, non-target changes or legacy-owner changes. Fifty hash-ranked Python files, ten workflows and nine retained historical self-source controls have no target hits and remain unlabeled, not negatives or recall proof. All 34 workers and 68 analyses complete. Native preflight passes 1,729 Python metadata/new/legacy cases and 584 text cases including 91 Slack cases, with clean strict types and no blocking lint findings. All timing pairs and available process/child RSS are retained; shared-VM variation supplies no causal speedup or general overhead bound. See packages/standards/benchmarks/source-audit-python-slack-qualification-20261026.json. Canonical verification, independent commit review and required head CI remain separate delivery gates; field calibration stays pending. Earlier revision 3 raw observations remain historical. Bytecode caches are not normalized, so first-analysis and cold-total timings do not establish cold-start costs or causal speedups. A later incoming scoped-React parser change is qualified by a separate fresh workflow-only revision5 against its exact new baseline. All10workers/20analyses complete with the same originalSlack1/repair0,1TP/1TN,ten unlabeled sample zeroes and no inspectedFP/non-target changes/unknown/parser failures/duplicate tuples/repeat drift. These confirm existing cases and do not increase combined14TP/6TN totals. Three paired workflow rounds retain all timing/RSS observations; shared-VM and unnormalized caches prevent causal speedup or a worst-case bound. Original Pythonv4/TSv3 and the original full report retain their exact historical timing frames; old Python startup timers also hash changed Standards source, so whole-worker current equivalence is not claimed. Incoming complete native2file lint/types and364React tests pass; full direct canonical verification, normal hooks, immutable-commit review and exact-head requiredCI remain separate. A subsequent two-path verification-only Makefile/mise integration preserves every measured runtime/fixture/worker byte and actualnpm12.2.1 identity. Workflowrevision5 retains its d4d baseline/timestamps; no second benchmark or timing repin is claimed. Qualification preserves the original make's three successful native phases, six completed test groups, exit code 2 and failed fourth phase at their original tree. An exact upstream input comparison carries forward only source-compatible completed checks; fresh affected preflights, Standards tests, TypeScript configuration and repository/privacy/shell checks complete under the current final shared native lease. Every test group was actually executed; an older TypeScript result was not substituted. Inputs outside the reviewed transition remain unchanged. PYTEST_ARGS and PYTEST_ADDOPTS remain empty. The earlier evidence-only tree is linked by an exact scalar transition and fresh metadata checks. A subsequent authored-ESLint hook helper and regression-test repair suppresses only native file-ignored notices; real rule warnings and errors remain blocking. Exact input comparisons and fresh targeted native checks qualify that verification-only repair and these evidence clarifications without repeating unchanged engine tests. No earlier make is claimed to have executed these later changes. Earlier qualification counts and measurements remain historical; see post_a5_reconciliation in source-audit-rule-admission-20261026.json for the integrated source scope and separate verification requirements. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. A bounded native provenance/control-flow check identifies blocking event-loop work, an unsettled owned lifecycle, an ineffective failure guard, an unobserved task outcome or an invalid SQL format call. Existing exclusions and precise suppressions remain available. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/python/async-undo-skips-cancellation",
+      "family": "python",
+      "ruleId": "async-undo-skips-cancellation",
+      "state": "pending",
+      "evidence": "Replayed twelve past fixes for work left behind after a cancelled task. Three had this shape: the rule reports each before its fix and is silent after it. The other nine have other shapes and are not reported. Three consumer source trees give 7 findings. Review found six that leave something behind and one judgement call, where a later run may repeat the cancelled step. An earlier version also reported an undo that another function owned, so an undo behind an ownership condition is now excluded. Nine open-source libraries give 4 findings.",
+      "outcome": "Introduce a warning without autofix, because the safe undo depends on whether the cancelled call may have succeeded. Broader calibration remains pending."
     },
     {
       "task": "rule-audit/python/cancel-owned-task-without-join",
@@ -1945,9 +1977,9 @@
       "task": "rule-audit/python/no-length-assert-before-unpacking",
       "family": "python",
       "ruleId": "no-length-assert-before-unpacking",
-      "state": "pending",
-      "evidence": "Run on every Python test file of three consumer repositories (branches of 2026-12-25) and this repository: 88 findings (49, 35 and 4) and 17 here, now rewritten. All 105 read; none wrong. A first version also read helper modules and reported one whose assertions another module tests with pytest.raises(AssertionError); only test_*.py modules are read now. Extended on 2026-12-26 to also report a local assignment `x = ...` followed by `assert len(x) == 1` and two or more consecutive `assert` statements reading `x[0]` in a `test_` function when `x` is only used there and is not a recognised mapping: 294 total repeated-`[0]` findings across four repositories (20, 16, 3, and 255 here; 216 beyond comparison-only checks); all 21 new consumer findings and 30 random new repository findings read with 0 false positives, and all 292 emitted suggestions apply cleanly and idempotently. Single-read in-place checks (`assert found[0].score == 1`) remain silent.",
-      "outcome": "Keep at WARNING with a safe autofix for direct unpackings and a suggested edit (`[only_match] = ...`) for repeated `[0]` reads. Evaluate error promotion after consumers are clean."
+      "state": "complete",
+      "evidence": "Run on every Python test file of three consumer repositories (branches of 2026-12-25) and this repository: 88 findings (49, 35 and 4) and 17 here, now rewritten. All 105 read; none wrong. A first version also read helper modules and reported one whose assertions another module tests with pytest.raises(AssertionError); only test_*.py modules are read now. Extended on 2026-12-26 to also report a local assignment `x = ...` followed by `assert len(x) == 1` and two or more consecutive `assert` statements reading `x[0]` in a `test_` function when `x` is only used there and is not a recognised mapping: 294 total repeated-`[0]` findings across four repositories (20, 16, 3, and 255 here; 216 beyond comparison-only checks); all 21 new consumer findings and 30 random new repository findings read with 0 false positives, and all 292 emitted suggestions apply cleanly and idempotently. Single-read in-place checks (`assert found[0].score == 1`) remain silent. On 2027-01-01, a scan of 2,696 Python test files in three consumers found no remaining diagnostics, and this repository went from 282 to 0.",
+      "outcome": "Promoted from WARNING to ERROR where unpacking checks the same thing, with unchanged messages. Unittest checks, a list guard, a field assigned next to an indexed assertion, and blocks where a context manager or an awaiting caller may handle AssertionError stay at WARNING, because there the advice depends on something the code does not show. So do modules that show unpacking may differ (integer mapping keys, their own __len__, __getitem__ or __iter__, or a failure filter), where an edit could break a passing test. All 57 errors in open source code were read: 43 help, 14 save little, none is wrong."
     },
     {
       "task": "rule-audit/python/no-literal-flag-argument",
@@ -1986,6 +2018,14 @@
       "state": "complete",
       "evidence": "Native review passes and an independent review cover API ownership, import and mutation proof, formatting boundaries, strict types, corpus calibration and performance. Loguru 0.7.3 runtime controls preserve printf placeholders while brace messages render the supplied values; Ruff 0.17.0 does not own this Loguru API mismatch. Sixty-eight labeled cases contain 25 positives and 43 negatives with zero false positives, misses or duplicate locations. A 4,567-file / 48,888,604-byte fixed-pin corpus runs in 22 fresh processes of at most 250 files. All 220 live matches across ten files were inspected and classified true positive; every final finding matches the reviewed source locations, with zero added findings or duplicates. Public repository, CPython 3.15 stdlib and Loguru 0.7.3 controls have zero findings. A copied 4-file / 34,317-byte bounded project panel uses three alternating cold/warm pairs: rule-only medians 2.23/2.00 ms; normal combined medians 0.289/0.264 seconds without and 0.275/0.260 seconds with the candidate. Shared load prevents a speedup claim. Original-root attempts and their independent whole-project indexing cost are preserved privately. Seventy-three focused tests and 503 combined rule/metadata checks pass, including native registry routing and executable public examples. A malformed-template regression removes overlapping flag/width backtracking; 1,614 explicit format controls preserve recognized conversions. Native self-lint, Ruff and BasedPyright pass. CLI warning, brace-format and exact-suppression controls all exit successfully; lifecycle and generated-artifact checks agree on warning/no-autofix. Canonical repository and release gates are tracked separately and remain required before publication. Private identities, source and pins remain owner-only.",
       "outcome": "Stage SARJ509 as a warning without autofix. Require a proven module-level Loguru logger import or immediate bind/opt chain, a supported literal percent conversion, supplied positional formatting arguments and no real brace fields. Preserve stdlib logging, escaped-percent-only templates, malformed/dynamic templates, unknown wrappers, expanded arguments, keyword-only fields and ambiguous, escaped or visibly mutated imports. Alternate imported aliases must retain proof. Argument types and printf arity are not inferred; interprocedural effects and runtime patches remain manual-review boundaries. SARJ508 and SARJ509 report distinct exception-capture and message-format defects. Finite calibration does not establish universal precision or fleet-wide performance."
+    },
+    {
+      "task": "rule-audit/python/no-loguru-rendered-template",
+      "family": "python",
+      "ruleId": "no-loguru-rendered-template",
+      "state": "pending",
+      "evidence": "Loguru 0.8.0 was run on small calls: when any other argument is passed, a brace in an already rendered message raises ValueError and nothing is written, or the placeholder takes another argument. The rule ran on every file that mentions Loguru in four consumer repositories and five older snapshots of two of them. Current code has 2 findings in 1,117 files, both the text of an exception. The snapshots add 10 places that have since changed: 5 carry the text of an exception or a URL path, 5 carry identifiers. All were read. A first version also reported loop indexes and parameters limited by Literal, which cannot hold a brace; both are now accepted and tested.",
+      "outcome": "Introduce at WARNING without autofix. Identifiers are also reported, because the source does not show what a value can contain; the remedy is the same there. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/python/no-magic-arithmetic",
@@ -2488,6 +2528,14 @@
       "outcome": "Shipped SARJ786 at WARNING in 9.270.0; promoted to ERROR (18/19 meets the error bar). The one false finding already converts at a single boundary function."
     },
     {
+      "task": "rule-audit/python/no-repeated-route-dependency-annotation",
+      "family": "python",
+      "ruleId": "no-repeated-route-dependency-annotation",
+      "state": "pending",
+      "evidence": "An isolated request-cache probe calls the same provider once with matching dependency options and twice when one copy disables caching. Three immutable consumer slices cover 93 Python files. The rule emits 53 warnings for 59 eligible declarations in six groups, with zero duplicate diagnostics and no changes to the comparison rule's findings. The pinned path check loses dependency-only placeholders through aliases, so those routes are excluded. Four paired runs on those slices went from 3.812 to 6.204 seconds cold and from 2.443 to 4.559 seconds in-process. Replacing 39 inline copies with four shared names in one consumer left 20 of its 53 warnings, all for two providers that were not changed.",
+      "outcome": "Introduce a warning without autofix. Keep imports and route registrations unambiguous, require static paths with direct handler parameters, and group within a distribution. Broader calibration remains pending."
+    },
+    {
       "task": "rule-audit/python/no-repeated-structured-string-literal",
       "family": "python",
       "ruleId": "no-repeated-structured-string-literal",
@@ -2783,7 +2831,7 @@
       "ruleId": "no-unimplemented-test-double",
       "state": "pending",
       "evidence": "Platform dev 132ee927 tests have 89 classes with two or more methods raising NotImplementedError, over 65 contracts and 612 stubs; strict all-raising bases are what retired SARJ490 asked authors to share. The rule reports 65; a random sample of 20 was 20 true.",
-      "outcome": "Shipped SARJ753 at WARNING in 9.236.0, replacing retired SARJ490; promoted to ERROR. Platform dev 037758f3 resample: 65 findings, a random 20 all true."
+      "outcome": "Shipped SARJ753 at WARNING in 9.236.0, replacing retired SARJ490; promoted to ERROR. Platform dev 037758f3 resample: 65 findings, a random 20 all true. The advice now keeps the refusal of the stubs: a narrow role, or an autospec whose other methods are asserted unused. Counting stubs that raise a message variable added 8 findings in the consumers; 4 were justified doubles, so that form stays uncounted."
     },
     {
       "task": "rule-audit/python/no-uninspected-speech-handle-await",
@@ -2904,6 +2952,14 @@
       "state": "complete",
       "evidence": "After the fixes, a scan of the 137 Python files with an upsert in three consumers and this repository found no remaining diagnostics and no baseline entries for this rule. All 4 historical findings, in one consumer, were read and fixed: upserts whose only assignment was the conflict key. Three of the four tables are referenced by foreign keys; on the fourth the assignment was only redundant. No false positives found, but four findings are a small sample. On PostgreSQL 18 such an upsert held in an open transaction made an insert of a referencing row wait until its lock timeout, and the same upsert with a column outside every unique index did not. Near misses, including partial and expression indexes and names filled in at run time, are tests.",
       "outcome": "Promoted SARJ846 from WARNING to ERROR with unchanged message text once all four repositories reached zero findings. No autofix, because the column to assign instead depends on the schema."
+    },
+    {
+      "task": "rule-audit/python/no-utc-date-as-today",
+      "family": "python",
+      "ruleId": "no-utc-date-as-today",
+      "state": "pending",
+      "evidence": "Run on the 7,298 Python files of three consumer repositories: 5 findings in one of them, all read, all a local date taken from the UTC clock (two request dates, three current months). 2,329 files of other private repositories: 0 findings. Report file names, backup ages, expiry checks and seed data that use the UTC day stay silent.",
+      "outcome": "Introduce at WARNING without autofix, as for the TypeScript rule of the same name. Dates that are returned, kept as date objects or read from an injected clock remain open."
     },
     {
       "task": "rule-audit/python/no-vague-suppression-description",
@@ -3250,6 +3306,14 @@
       "state": "pending",
       "evidence": "Twenty-eight focused settings checks cover repeated Python field namespaces, environment-alias independence, owned and inherited fields, ClassVar and Final metadata, private fields, generated and test exclusions, imported BaseSettings ancestry, stable locations and exact suppressions. Private source, paths and identifying pins stay outside public artifacts. Follow-up: packages/python/benchmarks/service-contracts-and-ids-100-passes.json records 100 distinct semantic cases (39 true positives, 61 true negatives, no labeled false positives/negatives), five exact motivating blocking findings, deterministic three-trial cold/warm measurements on 296 guarded sample files, and completed local canonical gates. Private source and identifying pins remain local. Exact-head CI and broader review remain separate gates. The second post-merge audit passed 100 distinct native checks against the actual published sarj-python-lint 1.76.0 wheel, 25 per repaired rule, with zero failures or skips.",
       "outcome": "Stage SARJ532 at WARNING without autofix. At least two directly owned public BaseSettings fields must share a complete Python namespace token; environment aliases alone do not qualify. Forty-four matching groups in the private sample remain API/environment review advisories. Preserve existing loading, aliases, defaults and source precedence when grouping manually."
+    },
+    {
+      "task": "rule-audit/python/prefer-hashlib-file-digest",
+      "family": "python",
+      "ruleId": "prefer-hashlib-file-digest",
+      "state": "pending",
+      "evidence": "The 297 Python files that mention hashlib in three consumers hold 14 loops that only hash a whole file. Six are reported, all correct. The other eight are in a project that still allows Python 3.10; without its version declaration they are reported too. Loops that also copy, count or frame the chunks, and hashes over several files, give no findings. The fix rewrites 11 of the 14 and a second pass changes nothing; the others have an unproven path or sit inside another with statement. Original and fixed code give the same SHA-256 for five sizes around the chunk size. An independent review found that the first fix could leave the hash undefined when a handler ignores a failed open, and that a later del of the chunk broke; both now withhold the fix.",
+      "outcome": "Introduce at WARNING with a safe fix for the builtin open and proven pathlib paths. Hashing path.read_bytes() stays accepted, because most of those files are small."
     },
     {
       "task": "rule-audit/python/prefer-immutable-module-constant",
@@ -4635,6 +4699,14 @@
       "outcome": "Introduce SARJ135 at WARNING without autofix. Require a child with an organization column, a single-column reference to a parent that exposes UNIQUE (organization_id, id) in the same or an earlier migration, and no composite reference for the same column. Keep broader calibration pending."
     },
     {
+      "task": "rule-audit/sql/set-not-null-requires-validated-constraint",
+      "family": "sql",
+      "ruleId": "set-not-null-requires-validated-constraint",
+      "state": "complete",
+      "evidence": "Evaluated across 768 SQL files from three repositories: 18 findings in 11 migrations, all read, 0 false positives. Each sets NOT NULL on a table that already holds rows and has no validated constraint for the column. One further SET NOT NULL is withheld because the same migration adds its column without a value and never fills it, which would normally fail unless the table is empty. On PostgreSQL 18 with five million rows, SET NOT NULL took about 2 ms after a validated CHECK or NOT NULL constraint and between 0.4 and 9 seconds without one.",
+      "outcome": "Stage SARJ150 at WARNING without autofix: the constraint has to be validated in a later migration, which a single-file fix cannot create."
+    },
+    {
       "task": "rule-audit/text/agent-instruction-budget",
       "family": "text",
       "ruleId": "agent-instruction-budget",
@@ -4687,7 +4759,7 @@
       "family": "text",
       "ruleId": "compose-port-address",
       "state": "pending",
-      "evidence": "Of 27 published port entries in 20 Compose files across three adopter snapshots, 18 omit the host address and nine name loopback. All 67 entries in 39 files in docker/awesome-compose at 2fee7d3e736cd8a6576bdbc8ac8b85508b5f5959 omit it. All 30 randomly selected findings (seed 5025) were genuine omissions. These counts precede manifest exclusions. The tests cover short and long syntax, explicit IPv6 addresses, overrides, YAML merges and invalid input.",
+      "evidence": "Of 27 published port entries in 20 Compose files across three adopter snapshots, 18 omit the host address and nine name loopback. All 67 entries in 39 files in docker/awesome-compose at 2fee7d3e736cd8a6576bdbc8ac8b85508b5f5959 omit it. All 30 randomly selected findings (seed 5025) were genuine omissions. Reading names that continue with a hyphen or underscore adds 40 findings in 20 files of 235 public repositories, all read and genuine; *-compose.yml stays unread because process-compose files match it. These counts precede manifest exclusions. The tests cover short and long syntax, explicit IPv6 addresses, overrides, YAML merges and invalid input.",
       "outcome": "Ship SARJ339 as a warning. Choose a host address for each fixed port pair before promotion. No autofix because changing the bind address can disconnect clients."
     },
     {
@@ -4737,6 +4809,14 @@
       "state": "complete",
       "evidence": "Three independent reviewers reproduced false positives in valid TOML multiline payloads, case-sensitive scalar values, and values with distinct internal whitespace; malformed YAML and TOML also emitted before validation. The final detector passed 64 focused SARJ300, SARJ301, and SARJ306 interaction cases, including exact positives, rationale and compound-comment negatives, exact suppressions, generated ownership, literal payloads, malformed documents, and scalar spelling near misses. A 77-entry local inventory covered 896 tracked YAML and TOML files and 6,221,586 bytes, with three unavailable-repository or read errors and zero retained SARJ306 findings; the combined config-comment scan completed in 10.618 seconds. Zero retained corpus findings support warning-only rollout, not promotion.",
       "outcome": "Kept the canonical exact-config-comment-restatement name and staged SARJ306 as a warning. The detector now shares one validated literal context with SARJ300, abstains on parse failure or masked comment/candidate lines, preserves case and internal whitespace when comparing scalar values, and excludes files with a strong generated and do-not-edit ownership header. Prose-to-identifier key normalization and exact local suppressions remain. SARJ301 behavior, SARJ300 generated-file behavior, autofix policy, and SARJ420 were unchanged."
+    },
+    {
+      "task": "rule-audit/text/gcloud-secret-out-file",
+      "family": "text",
+      "ruleId": "gcloud-secret-out-file",
+      "state": "pending",
+      "evidence": "Read over 712 shell scripts and Makefiles of this repository and nine others: three findings in one adopter, all read and right, and the scripts that download to a mktemp file or set umask 077 stay silent. A code search for gcloud secrets versions access gave 518 public scripts and Makefiles with 179 findings, 82 of them distinct. Of 45 distinct ones read, two were harmless: a public key, and a helper that writes to a path it receives as a parameter, which the rule now skips. Against a local stand-in for Secret Manager, a refused read empties the old file with a redirect and keeps it with --out-file, the text is the same, and the mode is 600 instead of 644. No existing rule covers this.",
+      "outcome": "Ship SARJ345 at warning, without autofix, because a file that another user or a container reads then needs a chmod. The three sites are fixed in their own repository. Promote to error after a warning release."
     },
     {
       "task": "rule-audit/text/gh-list-filter-without-limit",
@@ -4825,6 +4905,14 @@
       "outcome": "Document argument and credential scope. Wrapper names do not establish input validation and this rule does not audit cloud IAM permissions. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/pipefail-grep-quiet",
+      "family": "text",
+      "ruleId": "pipefail-grep-quiet",
+      "state": "pending",
+      "evidence": "Two past release failures had this shape. The rule reports all seven pipelines in the revisions before their fixes and none after. In four adopter repositories it read 607 shell scripts and workflows and reported eight pipelines, each a service or socket listing read by grep -q under pipefail. On a live host one of these listings failed 150 of 200 times although the pattern was present.",
+      "outcome": "Ship SARJ346 at warning. Report only listings that grow with the host or the repository, and variables that hold them. Format checks of a single value, bounded listings and unknown producers are accepted. There is no automatic fix because the listing needs a variable name."
+    },
+    {
       "task": "rule-audit/text/pytest-strict-mode",
       "family": "text",
       "ruleId": "pytest-strict-mode",
@@ -4847,6 +4935,14 @@
       "state": "complete",
       "evidence": "Read over 939 shell scripts, Dockerfiles, Makefiles and GitHub Actions files of this repository and six consumers. 57 calls download a program or an archive; 46 of them sit in a file that compares a checksum, which shows the practice is already the normal one. The rule reports the other 11, all read: seven release files or packages saved and installed or run as they arrive, three install scripts piped into a shell and one source archive piped into tar. None is wrong. Two known misses are packages in a script that checks a different file. No existing rule asks for a checksum.",
       "outcome": "Enforced at ERROR, without autofix: only a person can choose the version and vouch for its checksum. Before the promotion the rule ran again over 1,014 files of this repository and eleven others: nine findings in six adopters, all read and none wrong. Requests that fetch nothing (HEAD, uploads, output to /dev/null, listing an archive) are left out in more spellings since then; a response piped into a program always counts. Two are fixed alongside the promotion; the other seven need a checksum or a reviewed baseline row when their repository adopts the release."
+    },
+    {
+      "task": "rule-audit/text/require-download-retry",
+      "family": "text",
+      "ruleId": "require-download-retry",
+      "state": "pending",
+      "evidence": "Read over 858 shell scripts, Dockerfiles, Makefiles and GitHub Actions files of this repository and five consumers: 39 downloads of a release file or package are tried once, all read and none wrong. The same check over 599 public files found by a code search for curl and releases/download reports 313 calls. Of 34 random ones read, one was a status probe that saves nothing, which the rule now skips along with uploads and output to stdout. No existing rule asks for a retry. Against a local server, one attempt fails on a 504 and on a cut transfer, and both flags together recover from each.",
+      "outcome": "Ship SARJ343 at warning, without autofix, because how long to keep trying depends on the caller. Two sites in this repository are fixed alongside. Promote to error when the consumers' sites are cleared."
     },
     {
       "task": "rule-audit/text/slack-event-text-in-mrkdwn",
@@ -4903,6 +4999,14 @@
       "state": "pending",
       "evidence": "On five consumer snapshots the rule reported 61 runner jobs without job-level timeout-minutes (platform 14, ai 5, banking 1, automations 30, wiki 11), matching an independent YAML census. Two independent readers labelled a seeded sample of 56 (every finding in four consumers, 25 of 30 in automations) true with full agreement. automations #1400 bounded jobs that had inherited the 360-minute default.",
       "outcome": "Ship SARJ330 at WARNING with 100 % agreed precision in every consumer. No autofix: the bound depends on each job's normal duration. Promotion to error is a separate change."
+    },
+    {
+      "task": "rule-audit/text/workflow-job-wide-secret",
+      "family": "text",
+      "ruleId": "workflow-job-wide-secret",
+      "state": "complete",
+      "evidence": "Scanned 18,702 workflow files of 2,659 public repositories: 196 findings in 81 repositories. The edges were set on the first 11,480 files. Another set of 7,296, from 1,317 mostly new repositories, was then used as a check: 71 findings were read and 2 were wrong (a flag stored as a secret, and a VITE_ value that is published anyway). Before the last change a second reader judged 40 random findings and found 1 wrong. Flags and keys that clients publish are now skipped, which removed 5 findings; 1 of them was right, a token whose name ends in a test suite. 92 workflow files of three consumer repositories give 2 findings, both right; the 12 workflows here give none. Counting sudo installs, cargo install or downloads piped into a shell added no finding, and installs combined with other commands added 3, so they stay limitations.",
+      "outcome": "Ship SARJ347 at WARNING without autofix, because the file does not show which step reads the variable. The rule needs a step in the job that runs outside code and does not mention the variable. It stays silent when most steps may need it, and for registry tokens, build caches, telemetry, GITHUB_TOKEN and identifiers."
     },
     {
       "task": "rule-audit/text/workflow-pull-request-concurrency",
@@ -5064,8 +5168,8 @@
       "family": "typescript",
       "ruleId": "no-ambient-locale-format",
       "state": "pending",
-      "evidence": "Under an Arabic runtime locale, toLocaleDateString(), toLocaleTimeString([]) and toLocaleString(\"default\") all print Arabic digits, so a missing locale, an empty list and \"default\" are the same defect. Linting 4,215 files from three isolated consumer checkouts yields 79 findings, each read in context: 77 put a date, number or download in the viewer's locale inside an English interface, 2 write the same text to a data attribute that no user sees, and none formats with a named locale. A separate syntax scan listed 73 sites; the rule finds all of them and 6 more. Time zone reads through resolvedOptions(), tests and calls with a named locale stay silent.",
-      "outcome": "Introduce at WARNING without autofix, because naming a locale changes the text some viewers see. Promotion waits for the remaining sites to be fixed and a warning release."
+      "evidence": "Under an Arabic runtime locale, toLocaleDateString(), toLocaleTimeString([]) and toLocaleString(\"default\") all print Arabic digits, so a missing locale, an empty list and \"default\" are the same defect. Linting 4,215 files from three isolated consumer checkouts yields 79 findings, each read in context: 77 put a date, number or download in the viewer's locale inside an English interface, 2 write the same text to a data attribute that no user sees, and none formats with a named locale. A separate syntax scan listed 73 sites; the rule finds all of them and 6 more. Time zone reads through resolvedOptions(), tests and calls with a named locale stay silent. The second message covers ar-SA dates without a calendar: Node.js 22.9 (CLDR 45) prints them in Hijri, Node.js 22.12 (CLDR 46) in Gregorian. Linting the 919 files of four consumer repositories that format with a locale yields 44 such findings in one of them, each read: all show a day, month or year. The other lines with ar-SA show numbers, clock times or weekdays or name a calendar, except for a few dates whose locale comes from a parameter or a table or whose options are spread.",
+      "outcome": "Introduce at WARNING without autofix, because naming a locale or a calendar changes the text some viewers see. Promotion waits for the remaining sites to be fixed and a warning release."
     },
     {
       "task": "rule-audit/typescript/no-arbitrary-tailwind-values",
@@ -5180,6 +5284,14 @@
       "outcome": "Introduce at WARNING with no autofix because dialog close timing and error handling belong to the component. Evaluate error promotion after consumers are clean."
     },
     {
+      "task": "rule-audit/typescript/no-check-then-update",
+      "family": "typescript",
+      "ruleId": "no-check-then-update",
+      "state": "pending",
+      "evidence": "Run on every TypeScript file of four private repositories: 31 findings in 17 applications of one repository, none in the other three. All 31 were read. In each, a column that the code has just read decides whether an UPDATE of that column runs, and the WHERE does not repeat that condition; five are copies of another finding. Focused cases cover states named in the WHERE or in a CASE, versions, claims, locks, guarded earlier updates, joins, request bodies, imported readers, computed verdicts, overrides, values that only have to exist and last steps that a second caller only repeats.",
+      "outcome": "Introduce at WARNING without a fixer, because the caller must also handle the case where no row changed. Rows from imported functions, checks inside helpers, upserts, query builders and reads that already filter by the state remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-client-server-action-error-inspection",
       "family": "typescript",
       "ruleId": "no-client-server-action-error-inspection",
@@ -5246,6 +5358,14 @@
       "state": "pending",
       "evidence": "RuleTester cases cover setItem, property and computed assignment on local and session storage through window, constant key aliases, document.cookie templates and concatenation, shadowed storage, other receivers, reads, removals and metadata-named keys. A text survey of one private Next.js corpus found 12 storage writes, none under a credential name.",
       "outcome": "Keep the rule warning-only without autofix. Storage wrappers and neutral key names stay in review."
+    },
+    {
+      "task": "rule-audit/typescript/no-cross-request-promise",
+      "family": "typescript",
+      "ruleId": "no-cross-request-promise",
+      "state": "complete",
+      "evidence": "A pinned Oxlint 1.99.0 scan of 26,028 files in four private TypeScript repositories reported 55 sites: 54 in 30 small applications and one in a product. Every distinct form was read, and each shares pending database or network work between requests. Of 165 synthetic fixtures from six adversarial rounds, 151 match; the rule documents the rest as limits.",
+      "outcome": "Candidate severity is WARNING. Sharing a finished result requires knowing whether the work may safely repeat, so the rule offers no automatic edit."
     },
     {
       "task": "rule-audit/typescript/no-dangerously-allow-svg",
@@ -5443,10 +5563,26 @@
       "outcome": "Retain warning without autofix. Resolve actual runtime vi/vitest exports from Vitest and jest from @jest/globals through lexical bindings. Exclude virtual Jest modules and unknown virtual options. Relative and explicitly configured owned prefixes remain the policy boundary; module-bootstrap contracts may need an exact explained suppression. Keep unimported globals and indirect aliases outside this rule, and defer severity promotion."
     },
     {
+      "task": "rule-audit/typescript/no-fixed-point-currency",
+      "family": "typescript",
+      "ruleId": "no-fixed-point-currency",
+      "state": "pending",
+      "evidence": "A scan of the 480 TypeScript and JavaScript files that call toFixed in four consumer repositories, 1,147 calls, reported 48. Every report was read: 47 are amounts on a page, four of them on developer pages, and one is a cost line of a command-line tool kept inside a frontend package. All 100 unreported lines that also mention a currency were read: they are scaled amounts, exchange rates, request fields, tests, backend and command-line messages and unrelated numbers, plus misses: one currency code chosen by an expression, and HTML pages built as strings in packages without a frontend framework. Repeated scans with and without the rule differ less than the noise of the shared machine.",
+      "outcome": "Publish as a warning without autofix, because the shown text changes and Intl can round a half differently. Keep to a currency sign or code directly beside the call. Leave variables, helper functions and currencies held in an expression outside the matcher."
+    },
+    {
       "task": "rule-audit/typescript/no-flake-masking",
       "family": "typescript",
       "ruleId": "no-flake-masking",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-forced-scroll-to-end",
+      "family": "typescript",
+      "ruleId": "no-forced-scroll-to-end",
+      "state": "pending",
+      "evidence": "110 findings in 66 demo applications and three in one product repository. Of 30 randomly sampled findings, 29 pull the reader down in a scrollable view and one component is unused. The scan preserves both pin-reset variants that rearm on a new row. It leaves a read-only single-tail length alone while retaining a warning for a dependency on streaming row text.",
+      "outcome": "Introduce at WARNING. The repair follows the end only while the reader is near it and can rearm the pin on send. Loaded-once logs, user-added form rows and non-scrollable tickers remain documented boundaries."
     },
     {
       "task": "rule-audit/typescript/no-form-get-values-in-render",
@@ -6214,8 +6350,8 @@
       "family": "typescript",
       "ruleId": "no-sentinel-return-on-catch",
       "state": "complete",
-      "evidence": "Three independent source, test and UI reviews accepted the repair; 75 focused cases pass within the 621-case integrated batch. The single corpus finding is intentional storage recovery, not a proven swallowed-error defect. Representative calibration used 2,963 parsed files across five local consumers and three installed public packages, not complete upstream repositories, with zero rule crashes.",
-      "outcome": "Preserve original error severity at user request; exclude shadowed undefined and review fallback contracts manually."
+      "evidence": "Three independent source, test and UI reviews accepted the repair; 75 focused cases pass within the 621-case integrated batch. The single corpus finding is intentional storage recovery, not a proven swallowed-error defect. Representative calibration used 2,963 parsed files across five local consumers and three installed public packages, not complete upstream repositories, with zero rule crashes. A later check for failed SQL reads that are answered like a missing row added 39 findings in 16 demo applications and none in three product repositories. Every distinct form was read; many are copies of one template: 13 lose the position of an event stream and 13 the room of a running call. In one, a loan shows as unpaid when its payment marker can't be read.",
+      "outcome": "Preserve original error severity at user request; exclude shadowed undefined and review fallback contracts manually. The check for SQL reads needs visible SQL and a no-row value that it can derive; queries behind an ORM or an imported function, and awaited setup inside the try, remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-server-data-in-effect",
@@ -6248,6 +6384,14 @@
       "state": "pending",
       "evidence": "Fifty labeled cases (25 matches and 25 near misses) and four executable examples passed. The complete TypeScript suite passed 13,747 tests; all 146 shipped TypeScript rules produced zero dogfood diagnostics. An initial immutable 214-file public implementation corpus produced zero matches. These fixture and implementation-source results do not establish broad consumer precision or recall; application field calibration remains pending.",
       "outcome": "Promote the published warning-stage rule to the explicitly requested blocking level. Recognize explicit server directives and supported runtime server imports; preserve browser File objects, local definitions, unrelated File imports, Blob and string-only forms. Dedicated multipart-upload dependencies remain owned by LIB120. URL signatures, object authorization, unmarked handlers, raw streams and opaque wrappers require separate application controls. No automatic rewrite is offered. Broader independent application calibration remains pending."
+    },
+    {
+      "task": "rule-audit/typescript/no-server-local-time",
+      "family": "typescript",
+      "ruleId": "no-server-local-time",
+      "state": "pending",
+      "evidence": "A scan of four consumer repositories covered every TypeScript and JavaScript file that formats with a locale or reads a local date part. 36 of them run only on a server, and 76 of their lines hold such a call. The rule reported 12 places, all read and all correct: a copied record named with the server's time, a payslip month, the year that selects a leave balance, and the year that decides whether a spoken date needs one. The unreported lines were read too: they format numbers, name a zone, or move a date by whole days. Two files hold known misses: one counts business days from stored timestamps with setHours and getDay, and one reads the year from a current moment passed in on a context object.",
+      "outcome": "Publish as a warning without autofix, because only the author knows the reader's zone. Keep to modules that run on a server for certain, and report clock parts only for the current moment. Shared helpers, pages, client components and stored dates stay outside the matcher."
     },
     {
       "task": "rule-audit/typescript/no-shared-mutable-zod-default",
@@ -6699,6 +6843,14 @@
       "outcome": "Promote @sarj/prefer-await-using from WARNING to ERROR without autofix, because unwrapping the try block moves its declarations into the outer scope. Types without a disposer, a try with a catch, cleanup of several statements, and resources closed before later statements remain known false negatives; a closer that differs from the disposer remains a known false positive."
     },
     {
+      "task": "rule-audit/typescript/prefer-buffer-encoding",
+      "family": "typescript",
+      "ruleId": "prefer-buffer-encoding",
+      "state": "pending",
+      "evidence": "172 findings in a repository of 140 demo applications and 2 in three product repositories. A random 30 were read and none was wrong; the callers behind all 55 text findings pass only JSON. Focused cases cover browser code, Workers without Buffer, changed or skipped bytes, strings that hold bytes and lists that are used again.",
+      "outcome": "Introduce at WARNING without a fixer, because Buffer encodes text as UTF-8 where btoa refuses it, and a reader may have to change too. Files without proof of a server runtime are not reported."
+    },
+    {
       "task": "rule-audit/typescript/prefer-cn-class-composition",
       "family": "typescript",
       "ruleId": "prefer-cn-class-composition",
@@ -6732,8 +6884,8 @@
       "family": "typescript",
       "ruleId": "prefer-constant-time-secret-compare",
       "state": "complete",
-      "evidence": "On the 2026-12-11 consumer snapshots all 4 findings (banking) were enum-like value-map members such as `MessageType.TOKEN_REFRESH_REQUEST` compared with a selected value; excluding enum and literal value-map members removes those 4 and adds none, and every credential and header case still reports.",
-      "outcome": "Keep at ERROR without autofix; enum and literal value-map members are public constants."
+      "evidence": "On the 2026-12-11 consumer snapshots all 4 findings (banking) were enum-like value-map members such as `MessageType.TOKEN_REFRESH_REQUEST` compared with a selected value; excluding enum and literal value-map members removes those 4 and adds none, and every credential and header case still reports. 2027-01-01: reading credentials from a native Headers value adds 4 findings in 20,399 private demo files, all bearer-token gates, loses none, and adds none in 5,600 product files.",
+      "outcome": "Keep at ERROR without autofix; enum and literal value-map members are public constants. An unresolved receiver of get() stays silent."
     },
     {
       "task": "rule-audit/typescript/prefer-coordinated-react-state",
@@ -7028,6 +7180,14 @@
       "outcome": "Promoted prefer-required-prerequisite from warning to error."
     },
     {
+      "task": "rule-audit/typescript/prefer-required-private-parameters",
+      "family": "typescript",
+      "ruleId": "prefer-required-private-parameters",
+      "state": "complete",
+      "evidence": "Read all 70 findings on current checkouts: 41 in platform, 4 in banking, 10 in ai and 15 in code-standards. Every one was correct: each use in the module passes a value that can't be undefined, or no call passes the parameter. An independent review then tried about 70 snippets. Six kinds of wrong advice it found are now silent and tested, such as an indexed value without noUncheckedIndexedAccess and a prop that a parent injects.",
+      "outcome": "Warn only, without a fix: a default that supplied the type needs an annotation in its place. Findings in code-standards are fixed in the same change."
+    },
+    {
       "task": "rule-audit/typescript/prefer-safe-parse-data",
       "family": "typescript",
       "ruleId": "prefer-safe-parse-data",
@@ -7160,6 +7320,14 @@
       "state": "complete",
       "evidence": "Calibration 2026-09-27: 3,363 pinned TypeScript/JavaScript files / 31,425,146 bytes across six private snapshots and Standards, in 70 fresh processes capped at 50 files. Three oversized/vendor files were skipped. The ten target rules were explicitly enabled, including opt-in UI policies; shipped presets are unchanged. Ten focused rule modules pass 159 tests. TypeScript programs use standard libraries but omit consumer-installed third-party dependencies, so unresolved external types limit typed-rule recall. Seeded known-value, reduce-copy, broad-return and reflection examples each produce the expected typed diagnostic. No live findings; seeded Reflect.get on a known property reports. Existing typed property/call, receiver, unresolved-key and generated-source fixtures pass. TypeScript type checking permits reflection APIs; the narrower contract-preservation rule remains distinct from unsafe-any checks. Three alternating full-custom-runner comparisons on 82 files / 481,141 bytes measured median without-targets/baseline/candidate/targets-only 5.334/5.727/5.223/4.786s; first-pass times 5.309/5.727/5.223/4.493s. Peak worker RSS was 424.7 MiB. Fresh processes do not imply cold OS caches; caches were not flushed and some checks ran concurrently. No speedup or full-fleet performance guarantee is claimed. Samples use the first hits sorted by SHA-256 of seed 20260927-15 plus corpus/path/line/column. Private pins, locations, per-hit labels and runner commands remain in owner-readable local reports; public evidence contains aggregates only. No independent mature public application corpus was available. This completes scoped rule calibration, not downstream migration, policy adoption or proof of zero false negatives.",
       "outcome": "Complete scoped calibration; retain the existing explicitly requested error policy without autofix. Keep unknown inputs and runtime keys excluded. Manual rewrites must preserve receivers, accessors and prototype/property behavior. Zero live findings does not establish broad precision."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-union-from-list",
+      "family": "typescript",
+      "ruleId": "prefer-union-from-list",
+      "state": "pending",
+      "evidence": "198 findings in 53 of our apps and none in three other codebases. The author read 30 random ones: 28 right, 2 harmless (sets that are unlikely to grow), 0 wrong. The better code was applied to every full list in our apps and type checked: no reported list breaks. Attackers wrote 49 samples; the false alarms are fixed and tested, and the rest are listed as limitations. All 83 one-condition mutants are caught.",
+      "outcome": "Introduce at WARNING without autofix, because a readonly tuple narrows reads in other files, which the rule does not see."
     },
     {
       "task": "rule-audit/typescript/prefer-url-search-params-for-view-state",
@@ -7360,6 +7528,14 @@
       "state": "pending",
       "evidence": "Executable examples and focused controls are maintained in packages/typescript/tests/rules/require-constrained-schema-integer.test.ts. Pinned multi-repository field precision/recall and comparative performance calibration remain pending; focused passing tests do not establish those results. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing finite native props contract, stable single-use alias convention or explicit limit/version field-domain policy. Preserve partial type-information abstentions, valid sentinels and existing safe-fix boundaries. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/typescript/require-disclosure-state",
+      "family": "typescript",
+      "ruleId": "require-disclosure-state",
+      "state": "pending",
+      "evidence": "126 findings: 122 in 46 demo applications and 4 in one of the two product repositories that have React code. Two reviewers each read 30 random ones in the code: every button shows and hides content of the same component and sounds the same in both states. One is a filter switch for which aria-pressed is the better repair. Many demo applications share copied files, so there are fewer distinct defects than findings.",
+      "outcome": "Introduce at WARNING without a fixer, because the state can mean closed and one of several buttons may only submit. Buttons under another component name, handlers chosen by a condition, and content hidden by a class or in a child component remain accepted. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/typescript/require-draggable-keyboard-alternative",

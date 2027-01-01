@@ -315,6 +315,290 @@ ruleTester().run("prefer-schema-for-api-payload", rule, {
       filename: "/repo/src/__tests__/client.test.ts",
       code: "async function request<T>(res: Response): Promise<T> { if (res.status === 204) return null as T; return schema.parse(await res.json()); }",
     },
+    {
+      name: "a then handler parses its payload",
+      code: "fetch('/api/market').then((r) => r.json()).then((data: unknown) => { const market = MarketSchema.parse(data); setIndex(market.index); });",
+    },
+    {
+      name: "a then handler checks its payload with a schema result",
+      code: "fetch('/api/market').then((r) => r.json()).then((data) => { const parsed = MarketSchema.safeParse(data); if (!parsed.success) return; setIndex(parsed.data.index); });",
+    },
+    {
+      name: "a then handler reads its payload behind a named guard",
+      code: "fetch('/api/market').then((r) => r.json()).then((data) => { if (!isMarket(data)) return; setIndex(data.index); });",
+    },
+    {
+      name: "a then handler replaces its payload with the parsed value",
+      code: "fetch('/api/market').then((r) => r.json()).then((data) => { data = MarketSchema.parse(data); setIndex(data.index); });",
+    },
+    {
+      name: "a then handler reads a field in the branch that checked it",
+      code: "fetch('/api/market').then((r) => r.json()).then((d: { last?: number }) => { if (typeof d.last === 'number') seek(d.last); });",
+    },
+    {
+      name: "a field check covers the operands after it and the branch",
+      code: "fetch('/api/market').then((r) => r.json()).then((d: { last?: number }) => { if (!stopped && typeof d.last === 'number' && d.last > 0) seek(d.last); });",
+    },
+    {
+      name: "a check joined with others covers a conditional value",
+      code: "fetch('/api/market').then((r) => r.json()).then((d) => seek(ready && typeof d.last === 'number' ? d.last : 0));",
+    },
+    {
+      name: "a check of the whole payload covers the operands after it",
+      code: "fetch('/api/market').then((r) => r.json()).then((rows) => { if (Array.isArray(rows) && rows.length > 0) setSize(1); });",
+    },
+    {
+      name: "a check of a destructured field covers the operands after it",
+      code: "fetch('/api/market').then((r) => r.json()).then(({ last }) => { if (typeof last === 'number' && last > 0) seek(last); });",
+    },
+    {
+      name: "a then handler destructures a field and checks it in a branch",
+      code: "fetch('/api/market').then((r) => r.json()).then(({ last }) => { if (typeof last === 'number') seek(last); });",
+    },
+    {
+      name: "a then handler destructures a field and rejects other types first",
+      code: "fetch('/api/market').then((r) => r.json()).then(({ last }) => { if (typeof last !== 'number') return; seek(last); });",
+    },
+    {
+      name: "other handler parameters don't widen the destructured payload",
+      code: "fetch('/api/market').then((r) => r.json()).then(function handle({ last }, other) { if (typeof last === 'number') seek(last, other); });",
+    },
+    {
+      name: "a then handler hands its payload on whole",
+      code: "fetch('/api/market').then((r) => r.json()).then((data: Row[]) => { setRows(data); });",
+    },
+    {
+      name: "a then handler passed by name is out of scope",
+      code: "fetch('/api/market').then((r) => r.json()).then(setRows);",
+    },
+    {
+      name: "a then handler returns its payload whole",
+      code: "const load = () => fetch('/api/market').then((r) => r.json()).then((data) => data as Market);",
+    },
+    {
+      name: "an opaque step separates the payload from the handler",
+      code: "fetch('/api/market').then((r) => r.json()).then(toMarket).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "an inline transform separates the payload from the handler",
+      code: "fetch('/api/market').then((r) => r.json()).then((data) => MarketSchema.parse(data)).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a JSON callback that parses its body holds no raw payload",
+      code: "fetch('/api/market').then(async (r) => MarketSchema.parse(await r.json())).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a JSON callback that parses on one path is not followed",
+      code: "fetch('/api/market').then((r) => { if (r.ok) return r.json(); return loadCached(); }).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a JSON callback with a parsed conditional branch is not followed",
+      code: "fetch('/api/market').then((r) => r.ok ? r.json() : loadCached()).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a text body is not a JSON payload",
+      code: "fetch('/notes').then((r) => r.text()).then((text) => setSize(text.length));",
+    },
+    {
+      name: "a JSON call with an argument is another method",
+      code: "fetch('/notes').then((r) => r.json(Market)).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a callback without a body holds no JSON payload",
+      code: "fetch('/ping').then((r) => null).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "the JSON of another object is not the response body",
+      code: "fetch('/ping').then((r) => store.json()).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a shadowed response name is another object",
+      code: "fetch('/ping').then((r) => { { const r = openStore(); return r.json(); } }).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a replaced response is not the fetched one",
+      code: "fetch('/ping').then((r) => { r = openStore(); return r.json(); }).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a generator callback returns an iterator",
+      code: "fetch('/ping').then(function* (r) { return r.json(); }).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a destructured response in the JSON callback is not followed",
+      code: "fetch('/ping').then(({ json }) => json()).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a rejection handler gets the error",
+      code: "fetch('/api/market').then((r) => r.json()).then(undefined, (error) => setError(error.message));",
+    },
+    {
+      name: "a catch handler gets the error",
+      code: "fetch('/api/market').then((r) => r.json()).catch((error) => setError(error.message));",
+    },
+    {
+      name: "the response handler itself reads the response",
+      code: "fetch('/ping').then((r) => setStatus(r.status));",
+    },
+    {
+      name: "an annotated response from another promise stays silent in the handler",
+      code: "loadMarket().then((r: Response) => r.json()).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a handler inside the callback of another promise stays silent",
+      code: "loadMarket().then((r) => r.json().then((data) => setIndex(data.index)));",
+    },
+    {
+      name: "a then on another promise stays silent",
+      code: "loadMarket().then((r) => r.json()).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a local fetch is not the native one",
+      code: "import { fetch } from './client'; fetch('/api/market').then((r) => r.json()).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a handler without parameters reads nothing",
+      code: "fetch('/api/market').then((r) => r.json()).then(() => setIndex(market.index));",
+    },
+    {
+      name: "a check covers the operands after it on an awaited payload",
+      code: "async function f(r: Response) { const d = await r.json(); if (ready && typeof d.last === 'number' && d.last > 0) seek(d.last); }",
+    },
+    {
+      name: "a check covers the operands after it on a field destructured from an awaited payload",
+      code: "async function f(r: Response) { const { last } = await r.json(); if (typeof last === 'number' && last > 0) seek(last); }",
+    },
+    {
+      name: "a check covers the expression it guards",
+      code: "async function f(r: Response) { const d = await r.json(); return typeof d.last === 'number' && d.last > 0; }",
+    },
+    {
+      name: "a negated joined check rejects other types first",
+      code: "async function f(r: Response) { const d = await r.json(); if (!(ready && typeof d.last === 'number')) return; seek(d.last); }",
+    },
+    {
+      name: "an awaited fetch callback result goes to a schema",
+      code: "async function f() { const market = MarketSchema.parse(await fetch('/api/market').then((r) => r.json())); setIndex(market.index); }",
+    },
+    {
+      name: "a payload promise in a variable goes to a schema",
+      code: "const body = fetch('/api/market').then((r) => r.json()); body.then((raw: unknown) => { setIndex(MarketSchema.parse(raw).index); });",
+    },
+    {
+      name: "a payload promise in a variable goes to a parser by name",
+      code: "const body = fetch('/api/market').then((r) => r.json()); body.then(MarketSchema.parse).then((market) => setIndex(market.index));",
+    },
+    {
+      name: "the JSON callback of a payload promise in a variable parses it",
+      code: "async function f() { const market = await fetch('/api/market').then(async (r) => MarketSchema.parse(await r.json())); setIndex(market.index); }",
+    },
+    {
+      name: "a payload parsed inside the fetch callback",
+      code: "fetch('/api/market').then((r) => r.json().then((raw: unknown) => setIndex(MarketSchema.parse(raw).index)));",
+    },
+    {
+      name: "an awaited fetch callback result returned whole",
+      code: "async function f() { const market = await fetch('/api/market').then((r) => r.json()); return market as Market; }",
+    },
+    {
+      name: "a reject method of another object is an opaque result",
+      code: "fetch('/api/market').then((r) => r.ok ? r.json() : store.reject()).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a shadowed Promise is an opaque result",
+      code: "function f(Promise) { fetch('/api/market').then((r) => r.ok ? r.json() : Promise.reject()).then((data) => setIndex(data.index)); }",
+    },
+    {
+      name: "another Promise method is an opaque result",
+      code: "fetch('/api/market').then((r) => r.ok ? r.json() : Promise.resolve(cached)).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a filled literal is an opaque result",
+      code: "fetch('/api/market').then((r) => r.ok ? r.json() : { index: 1 }).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a filled list is an opaque result",
+      code: "fetch('/api/market').then((r) => r.ok ? r.json() : [1]).then((data) => setIndex(data.length));",
+    },
+    {
+      name: "only empty results hold no payload",
+      code: "fetch('/api/market').then((r) => r.ok ? {} : []).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "the second callback parameter is not the response",
+      code: "fetch('/api/market').then((first, r) => r.json()).then((data) => setIndex(data.index));",
+    },
+    {
+      name: "a rejection callback does not receive the response",
+      code: "fetch('/api/market').then(null, (r) => r.json().then((data) => setIndex(data.index)));",
+    },
+    {
+      name: "a callback of another promise method does not receive the response",
+      code: "fetch('/api/market').catch((r) => r.json().then((data) => setIndex(data.index)));",
+    },
+    {
+      name: "a joined rejecting check covers its later operands and what follows",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.last !== 'number' || d.last < 0) return; seek(d.last); }",
+    },
+    {
+      name: "a rejecting check after another operand covers what follows",
+      code: "async function f(r: Response) { const d = await r.json(); if (!ready || typeof d.last !== 'number') throw new Error('bad'); seek(d.last); }",
+    },
+    {
+      name: "a joined rejecting check in a then handler",
+      code: "fetch('/api/market').then((r) => r.json()).then((d) => { if (!d || typeof d.last !== 'number' || d.last < 0) return; seek(d.last); });",
+    },
+    {
+      name: "a joined rejecting check of a destructured field",
+      code: "fetch('/api/market').then((r) => r.json()).then(({ last }) => { if (typeof last !== 'number' || last < 0) return; seek(last); });",
+    },
+    {
+      name: "a joined rejecting check covers the other branch",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.last !== 'number' || paused) stop(); else seek(d.last); }",
+    },
+    {
+      name: "a guard call covers the operands after it",
+      code: "async function f(r: Response) { const d = await r.json(); return isMarket(d) && d.index > 0; }",
+    },
+    {
+      name: "a guard call joined with another check covers the branch in a handler",
+      code: "fetch('/api/market').then((r) => r.json()).then((d: unknown) => { if (isMarket(d) && d.index > 0) { seek(d.index); } });",
+    },
+    {
+      name: "a rejecting guard call joined with a null test",
+      code: "async function f(r: Response) { const d = await r.json(); if (!d || !isMarket(d)) return; seek(d.index); }",
+    },
+    {
+      name: "a rejecting guard call joined with a null test in a handler",
+      code: "fetch('/api/market').then((r) => r.json()).then((d: unknown) => { if (!d || !isMarket(d)) return; seek(d.index); });",
+    },
+    {
+      name: "a guard call proves the elements of a list",
+      code: "async function f(r: Response) { const d = await r.json(); return isMarketList(d) && d[0].index > 0; }",
+    },
+    {
+      name: "a list check covers the list methods after it",
+      code: "async function f(r: Response) { const d = await r.json(); return Array.isArray(d) && d.map(toRow); }",
+    },
+    {
+      name: "an optional chain in the check covers the plain read",
+      code: "fetch('/api/market').then((r) => r.json()).then((d) => { if (typeof d?.last === 'number' && d.last > 0) seek(d.last); });",
+    },
+    {
+      name: "a field kept in a constant is checked with other operands",
+      code: "async function f(r: Response) { const d = await r.json(); const last = d.last; if (typeof last === 'number' && last > 0) seek(last); }",
+    },
+    {
+      name: "a new check after a write covers the read after it",
+      code: "async function f(r: Response) { const d = await r.json(); if (ready && typeof d.last === 'number') d.last = 0; if (ready && typeof d.last === 'number') seek(d.last); }",
+    },
+    {
+      name: "a write after the read does not end the check",
+      code: "async function f(r: Response) { const d: unknown = await r.json(); if (ready && typeof d.last === 'number') { seek(d.last); d.last = 0; } }",
+    },
+    {
+      name: "an unawaited body goes to a parser",
+      code: "function f(r: Response) { const body = r.json(); return body.then(MarketSchema.parse); }",
+    },
   ],
   invalid: [
     {
@@ -640,6 +924,406 @@ ruleTester().run("prefer-schema-for-api-payload", rule, {
     {
       name: "reports once when a cast payload both reads an unvalidated field and is returned",
       code: "async function readJob(res: Response): Promise<Job> { const payload = (await res.json()) as Job; if (!res.ok) throw new Error(payload.error); return payload; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a then handler reads a field of its annotated payload",
+      code: "fetch('/api/market').then((r) => r.json()).then((data: MarketReply) => { setIndex(data.market.index); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a then handler without an annotation reads a field",
+      code: "fetch('/api/market').then((r) => r.json()).then((d) => setCount(d.count));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "several reads of one payload are reported once",
+      code: "fetch('/api/market').then((r) => r.json()).then((data: MarketReply) => { if (cancelled) return; if (data.market) setMarket(data.market); setNames(data.names ?? []); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a then handler on a typed response's own payload",
+      code: "function load(response: Response) { return response.json().then((data) => data.index); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a then handler on the payload of an awaited fetch",
+      code: "async function load() { return (await fetch('/api/market')).json().then((data) => data.index); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "an async JSON callback",
+      code: "fetch('/api/market').then(async (r) => r.json()).then((data) => setIndex(data.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "an async JSON callback that throws on failure and casts the body",
+      code: "fetch('/api/market').then(async (r) => { if (!r.ok) throw new Error('failed'); return (await r.json()) as Market; }).then((data) => setIndex(data.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a JSON callback that casts its promise",
+      code: "fetch('/api/market').then((r) => r.json() as Promise<Market>).then((data) => setIndex(data.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a JSON callback that gives null for a failed response",
+      code: "fetch('/api/market').then((r) => (r.ok ? r.json() : null)).then((data) => setIndex(data?.index ?? null));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a JSON callback that returns early for a failed response",
+      code: "fetch('/api/market').then((r) => { if (!r.ok) return; return r.json(); }).then((data) => setIndex(data?.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a JSON callback that ignores values returned by nested functions",
+      code: "fetch('/api/market').then((r) => { rows.forEach((row) => { return touch(row); }); return r.json(); }).then((data) => setIndex(data.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a JSON callback that handles a broken body itself",
+      code: "fetch('/api/market').then((r) => r.json().catch(() => null)).then((data) => setIndex(data?.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "function expressions as JSON callback and handler",
+      code: "fetch('/api/market').then(function (r) { return r.json(); }).then(function (data) { setIndex(data.index); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "catch, finally and identity steps keep the payload",
+      code: "fetch('/api/market').then((r) => r.json()).catch(() => null).finally(stop).then((value) => value).then((data) => setIndex(data?.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a rejection handler next to the payload handler",
+      code: "fetch('/api/market').then((r) => r.json()).then((data) => setIndex(data.index), (error) => setError(error.message));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a then handler destructures its payload",
+      code: "fetch('/api/market').then((r) => r.json()).then(({ index }: Market) => setIndex(index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a then handler destructures a list payload",
+      code: "fetch('/api/market').then((r) => r.json()).then(([first]) => setIndex(first));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a then handler checks only one destructured field",
+      code: "fetch('/api/market').then((r) => r.json()).then(({ last, index }) => { if (typeof last === 'number') setIndex(index); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a then handler with a default for its payload",
+      code: "fetch('/api/market').then((r) => r.json()).then((data = {}) => setIndex(data.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a then handler destructures a payload with a default",
+      code: "fetch('/api/market').then((r) => r.json()).then(({ index } = {}) => setIndex(index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a then handler reads its payload in a nested function",
+      code: "fetch('/api/market').then((r) => r.json()).then((data) => { setTimeout(() => { setIndex(data.index); }, 10); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a then handler casts an unknown payload",
+      code: "fetch('/api/market').then((r) => r.json()).then((data: unknown) => { const market = data as Market; setIndex(market.index); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a check of one field doesn't cover another",
+      code: "fetch('/api/market').then((r) => r.json()).then((d) => { if (ready && typeof d.last === 'number' && d.index > 0) seek(d.last); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a check after the read doesn't cover it",
+      code: "fetch('/api/market').then((r) => r.json()).then((d) => { if (d.last > 0 && typeof d.last === 'number' && ready) seek(1); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a joined check that the field has the wrong type does not cover it",
+      code: "fetch('/api/market').then((r) => r.json()).then((d) => { if (ready && typeof d.last !== 'number') seek(d.last); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a rejecting check does not cover a destructured field read later",
+      code: "fetch('/api/market').then((r) => r.json()).then(({ last }) => { if (typeof last !== 'number') return; defer(() => seek(last)); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a joined check says nothing about the other branch",
+      code: "fetch('/api/market').then((r) => r.json()).then((d) => { if (ready && typeof d.last === 'number') seek(1); else seek(d.last); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "an or after a field check does not protect its right operand",
+      code: "fetch('/api/market').then((r) => r.json()).then((d) => { if (typeof d.last === 'number' || d.last > 0) seek(1); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a check outside a nested function does not cover its reads",
+      code: "fetch('/api/market').then((r) => r.json()).then((d) => { if (ready && typeof d.last === 'number') defer(() => seek(d.last)); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "either side of an or leaves the field unchecked",
+      code: "fetch('/api/market').then((r) => r.json()).then((d) => { if (ready || typeof d.last === 'number') seek(d.last); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a stable binding of the fetch promise",
+      code: "const request = fetch('/api/market'); request.then((r) => r.json()).then((data) => setIndex(data.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "an awaited fetch callback result",
+      code: "async function f() { const d = await fetch('/api/market').then((r) => r.json()); setCount(d.count); setName(d.name); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "an awaited fetch callback result read at once",
+      code: "async function f() { return (await fetch('/api/market').then((r) => r.json())).count; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "an awaited fetch callback result that is destructured",
+      code: "async function f() { const { count } = await fetch('/api/market').then((r) => r.json()); setCount(count); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "an assigned fetch callback result",
+      code: "async function f() { let d; d = await fetch('/api/market').then((r) => r.json()); setCount(d.count); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a payload promise in a variable",
+      code: "const body = fetch('/api/market').then((r) => r.json()); body.then((data: Market) => setIndex(data.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "two handlers on one payload promise are reported once",
+      code: "const body = fetch('/api/market').then((r) => r.json()); body.then((data) => setIndex(data.index)); body.then((data) => setName(data.name));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a payload promise in a variable with a recovery step",
+      code: "async function f(r: Response) { const body = r.json(); const data = await body.catch(() => null); return data?.index; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a handler inside the fetch callback",
+      code: "fetch('/api/market').then(async (r) => r.json().then((data: Market) => { setIndex(data.index); }));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a read inside the fetch callback",
+      code: "fetch('/api/market').then(async (r) => { const data = await r.json(); setIndex(data.index); });",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a JSON callback that rejects a failed response",
+      code: "fetch('/api/market').then((r) => r.ok ? r.json() : Promise.reject(new Error('failed'))).then((data) => setIndex(data.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a JSON callback that gives an empty object for a failed response",
+      code: "fetch('/api/market').then((r) => r.ok ? r.json() : {}).then((data) => setIndex(data.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a JSON callback that gives an empty list for a failed response",
+      code: "fetch('/api/market').then((r) => r.ok ? r.json() : []).then((data) => setSize(data.length));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a cast that the JSON callback returns is the only report",
+      code: "fetch('/api/market').then((r: Response) => r.json() as Promise<Market>).then((data) => { setIndex(data.index); setName(data.name); });",
+      errors: [{ messageId: "assertedResponseCast" }],
+    },
+    {
+      name: "a type argument that the JSON callback returns is the only report",
+      code: "fetch('/api/market').then((r: Response) => r.json<Market>()).then((data) => setIndex(data.index));",
+      errors: [{ messageId: "assertedResponseReturn" }],
+    },
+    {
+      name: "a cast returned after a recovery step is the only report",
+      code: "async function f() { const d = await fetch('/api/market').then((r: Response) => (r.json() as Promise<Market>).catch(() => null)); return d?.index; }",
+      errors: [{ messageId: "assertedResponseCast" }],
+    },
+    {
+      name: "an annotated response without a cast leaves the read to report",
+      code: "fetch('/api/market').then((r: Response) => r.json()).then((data: Market) => setIndex(data.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a cast in one branch has no report of its own",
+      code: "fetch('/api/market').then((r: Response) => r.ok ? (r.json() as Promise<Market>) : null).then((data) => setIndex(data?.index));",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a cast payload handed on by the handler has one report",
+      code: "const load = (r: Response) => (r.json() as Promise<Market>).then((data) => data);",
+      errors: [{ messageId: "assertedResponseCast" }],
+    },
+    {
+      name: "a check for the wrong type does not cover the operands after it",
+      code: "async function f(r: Response) { const d = await r.json(); return typeof d.last !== 'number' && d.last > 0; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a joined rejecting check proves only its own field",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.last !== 'number' || paused) return; seek(d.index); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "another operand of a rejecting check reads an unchecked field",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.last !== 'number' || d.index < 0) return; seek(d.last); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a joined check that does not leave proves nothing after it",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.last !== 'number' || paused) warn(); seek(d.last); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a joined check does not cover the branch taken on failure",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.last !== 'number' || paused) seek(d.last); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a rejecting check that needs both operands proves nothing after it",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.last !== 'number' && paused) return; seek(d.last); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a nullish operand is no check",
+      code: "async function f(r: Response) { const d = await r.json(); return typeof d.last !== 'number' ?? d.last; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "leaving on the right type proves the wrong one",
+      code: "async function f(r: Response) { const d = await r.json(); if (typeof d.last === 'number' || paused) return; seek(d.last); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a parse method of an awaited payload is a field",
+      code: "async function f(r: Response) { const d = await r.json(); return d.parse(x); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a then method of an awaited payload is a field",
+      code: "async function f(r: Response) { const d = await r.json(); return d.then(x); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a catch method of an awaited payload is a field",
+      code: "async function f(r: Response) { const d = await r.json(); return d.catch(x); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a parse method of an unawaited body is a field",
+      code: "function f(r: Response) { const body = r.json(); return body.parse(x); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a body promise replaced later is not followed",
+      code: "function f(r: Response) { let body = r.json(); body = r.json(); return body.then(x); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a promise of parsed text is no promise",
+      code: "function f(raw: string) { const body = JSON.parse(raw); return body.then(x); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a claimed type after a recovery step on a body promise",
+      code: "function f(r: Response) { const b = r.json(); return b.catch(() => null) as Promise<Market>; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a recovered body promise returned as the type parameter",
+      code: "function f<T>(r: Response): Promise<T> { const b = r.json(); return b.catch(() => null); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a claimed type after a recovery step on a request body",
+      code: "const f = (r: Request) => { const b = r.json(); return b.finally(stop) as Promise<Market>; };",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a new payload in the checked branch",
+      code: "async function f(r: Response) { let m = await r.json(); if (ready && typeof m.a === 'number') { m = await r.json(); seek(m.a); } }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a write to the checked field in the branch",
+      code: "async function f(r: Response) { const d = await r.json(); if (ready && typeof d.a === 'number') { d.a = other(); seek(d.a); } }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a write below the checked field in the branch",
+      code: "async function f(r: Response) { const d = await r.json(); if (ready && Array.isArray(d.a)) { d.a[0] = other(); seek(d.a); } }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a write after a joined rejecting check",
+      code: "async function f(r: Response) { const d = await r.json(); if (!ready || typeof d.a !== 'number') return; d.a = other(); seek(d.a); }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "text decoded again into the checked variable",
+      code: "async function f(r: Response) { let d = await r.json(); if (typeof d === 'string' && d.startsWith('{')) { d = JSON.parse(d); seek(d.count); } }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a check of an outer variable with the same name",
+      code: "async function f(r: Response) { const d: unknown = 'x'; if (typeof d === 'string' && r.ok) { const d = await r.json(); seek(d.count); } }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a check of an outer object's field with the same names",
+      code: "async function f(r: Response) { const d = load(); if (typeof d.a === 'string' && r.ok) { const d = await r.json(); seek(d.a); } }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a list check does not prove the elements",
+      code: "async function f(r: Response) { const d = await r.json(); return Array.isArray(d) && d[0].name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a list check of a field does not prove the elements",
+      code: "async function f(r: Response) { const d = await r.json(); return Array.isArray(d.rows) && d.rows[0].name; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a test for undefined proves nothing",
+      code: "async function f(r: Response) { const d = await r.json(); return typeof d.a === 'undefined' && d.a.b; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a dynamic field is not the checked one",
+      code: "async function f(r: Response) { const d = await r.json(); return typeof d[key] === 'number' && d[other] > 0; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a guard call that fails does not cover the operands after it",
+      code: "async function f(r: Response) { const d = await r.json(); return !isMarket(d) && d.index > 0; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a guard call on another value",
+      code: "async function f(r: Response) { const d = await r.json(); return isMarket(other) && d.index > 0; }",
+      errors: [{ messageId: "unparsedJsonAccess" }],
+    },
+    {
+      name: "a promise method that is not called is a read",
+      code: "function f(r: Response) { const body = r.json(); return body.then; }",
       errors: [{ messageId: "unparsedJsonAccess" }],
     },
   ],

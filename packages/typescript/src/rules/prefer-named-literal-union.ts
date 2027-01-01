@@ -62,6 +62,23 @@ function moduleAlias(node: ESTree.TSTypeAliasDeclaration): boolean {
     (parent?.type === "ExportNamedDeclaration" && parentOf(parent)?.type === "Program");
 }
 
+/** The alias, with the line breaks of the union it replaces. */
+function aliasReplacement(node: ESTree.TSUnionType, aliases: readonly ESTree.TSTypeAliasDeclaration[], sourceCode: SourceCode): string | null {
+  const name = aliases.length === 0 ? null : existingTypeAliasFix(sourceCode, node, aliases);
+  if (name === null || !isArrowReturnType(node)) return name === null ? null : name + sourceCode.getText(node).replace(/[^\r\n]/gu, "");
+  // TypeScript reads `(Kind) =>` as the start of a function type.
+  const parenthesized = sourceCode.getTokenBefore(node)?.value === "(" && ["TSTypeAnnotation", "TSParenthesizedType"].includes(parentOf(node)?.type ?? "");
+  return parenthesized ? null : name;
+}
+
+/** No line break may stand between an arrow function's return type and its `=>`. */
+function isArrowReturnType(node: Node): boolean {
+  let current: Node | null = node;
+  while (current !== null && current.type !== "TSTypeAnnotation") current = parentOf(current);
+  const owner = current === null ? null : parentOf(current);
+  return owner?.type === "ArrowFunctionExpression" && owner.returnType === current;
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -108,7 +125,7 @@ export default defineRule({
           const occurrences = hasAlias ? inline : inline.slice(1);
           for (const node of occurrences) {
             if (ownsCallbackDomain(node)) continue;
-            const name = hasAlias ? existingTypeAliasFix(sourceCode, node, aliases) : null;
+            const name = aliasReplacement(node, aliases, sourceCode);
             if (name === null) {
               context.report({ node, messageId });
               continue;
@@ -116,7 +133,7 @@ export default defineRule({
             context.report({
               node,
               messageId,
-              fix: (fixer) => fixer.replaceText(node, name + sourceCode.getText(node).replace(/[^\r\n]/gu, "")),
+              fix: (fixer) => fixer.replaceText(node, name),
             });
           }
         }

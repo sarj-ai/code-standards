@@ -76,6 +76,53 @@ def test_explicit_missing_input_is_an_operator_error(tmp_path: Path, capsys: pyt
     assert f"input does not exist: {missing}" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("rule_id", "broken", "source"),
+    [
+        ("require-deletion-protection", "bad.tf", 'resource "a" "b-${local.suffix}" {}\n'),
+        ("require-deletion-protection", "bad.tf", "locals {\n  a = 1\n  a = 2\n}\n"),
+        ("require-deletion-protection", "bad.tf", "locals {\n"),
+        ("require-deletion-protection", "bad.tf.json", '{"locals": '),
+        ("no-dead-environment-input", "bad.tfvars", 'group "b-${local.suffix}" {}\n'),
+    ],
+)
+def test_an_unparseable_input_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], rule_id: RuleId, broken: str, source: str
+) -> None:
+    checked = tmp_path / "main.tf"
+    checked.write_text('variable "region" {}\n', encoding="utf-8")
+    path = tmp_path / broken
+    path.write_text(source, encoding="utf-8")
+
+    assert main(["check", "--rule", rule_id, str(checked), str(path)]) == 2
+
+    captured = capsys.readouterr()
+    assert captured.err.startswith("error: Cannot analyze Terraform ")
+    assert captured.err.count(str(path)) == 1
+    assert str(checked) not in captured.err
+
+
+def test_a_module_error_names_the_file_at_fault(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    checked = tmp_path / "main.tf"
+    checked.write_text("", encoding="utf-8")
+    sibling = tmp_path / "names.tf"
+    sibling.write_text('resource "a" "b-${local.suffix}" {}\n', encoding="utf-8")
+
+    assert main(["check", "--rule", "no-comment-cruft", str(checked)]) == 2
+
+    reason = "HCL block labels must be static strings with valid escapes"
+    assert capsys.readouterr().err == f"error: Cannot analyze Terraform source {sibling}: {reason}\n"
+
+
+def test_a_terragrunt_file_with_a_rejected_label_is_named(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "terragrunt.hcl"
+    path.write_text('build "b-${local.suffix}" {}\n', encoding="utf-8")
+
+    assert main(["check", "--rule", "no-environment-conditional", str(path)]) == 2
+
+    assert capsys.readouterr().err.startswith(f"error: Cannot analyze {path}: HCL block labels")
+
+
 def test_update_baseline_records_the_counts_and_exits_zero(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     src = tmp_path / "main.tf"
     src.write_text(_TWO_BRANCHES, encoding="utf-8")
@@ -135,15 +182,18 @@ def test_an_unreadable_baseline_is_an_operator_error(tmp_path: Path, capsys: pyt
     assert "invalid baseline" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(
-    "argv",
-    [[], ["check"], ["check", "missing.tf"], ["unknown"]],
-    ids=("missing-command", "missing-files-and-rule", "missing-rule", "unknown-command"),
-)
-def test_cli_usage_errors_exit_two(argv: list[str]) -> None:
-    with pytest.raises(SystemExit) as failure:
-        main(argv)
-    assert failure.value.code == 2
+def test_cli_usage_errors_exit_two(subtests: pytest.Subtests) -> None:
+    cases: dict[str, list[str]] = {
+        "missing-command": [],
+        "missing-files-and-rule": ["check"],
+        "missing-rule": ["check", "missing.tf"],
+        "unknown-command": ["unknown"],
+    }
+    for case, argv in cases.items():
+        with subtests.test(case):
+            with pytest.raises(SystemExit) as failure:
+                main(argv)
+            assert failure.value.code == 2
 
 
 @pytest.mark.parametrize(
@@ -192,10 +242,9 @@ def test_catalog_warning_remains_visible_without_consuming_literal_error_baselin
     )
 
     assert main(["check", "--rule", _RULE, "--baseline", str(baseline), str(src)]) == 0
-    output = capsys.readouterr().out.strip().splitlines()
-    assert len(output) == 1
-    assert "SARJ204 warning:" in output[0]
-    assert "local.catalog.prod.project" in output[0]
+    [line] = capsys.readouterr().out.strip().splitlines()
+    assert "SARJ204 warning:" in line
+    assert "local.catalog.prod.project" in line
 
 
 @pytest.mark.parametrize(

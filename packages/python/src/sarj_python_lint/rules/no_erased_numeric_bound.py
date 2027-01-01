@@ -29,7 +29,12 @@ from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._project_index import SymbolRef
 from sarj_python_lint.rules._pydantic_field_contract import model_namespace_hazards, unique_members
-from sarj_python_lint.rules._scalar_aliases import declares_bound, new_type_scalar_members, scalar_members
+from sarj_python_lint.rules._scalar_aliases import (
+    BOUND_KEYWORDS,
+    declares_bound,
+    new_type_scalar_members,
+    scalar_members,
+)
 from sarj_python_lint.rules._store_writes import own_nodes
 from sarj_python_lint.rules._value_models import stable_native, value_model
 
@@ -62,8 +67,7 @@ _BOUNDED_TYPES: Final = frozenset(
 _BOUNDED_FACTORIES: Final = frozenset({"conint", "confloat"})
 _FIELD_PROVIDERS: Final = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _ANNOTATED_BOUNDS: Final = frozenset(f"annotated_types.{name}" for name in ("Gt", "Ge", "Lt", "Le", "Interval"))
-_BOUND_KEYWORDS: Final = frozenset({"gt", "ge", "lt", "le"})
-_PLAIN_FIELD_KEYWORDS: Final = _BOUND_KEYWORDS | {"default", "description", "examples", "strict", "title"}
+_PLAIN_FIELD_KEYWORDS: Final = BOUND_KEYWORDS | {"default", "description", "examples", "strict", "title"}
 _CONFIG_PROVIDERS: Final = frozenset({"pydantic.ConfigDict", "pydantic.config.ConfigDict"})
 _PLAIN_CONFIG_KEYWORDS: Final = frozenset({"extra", "frozen", "from_attributes", "strict", "validate_assignment"})
 _LOOKUPS: Final = frozenset({"get", "pop", "setdefault"})
@@ -847,7 +851,7 @@ def _bounded_type(node: ast.expr, imports: ImportIndex) -> bool:
 def _bounded_factory(call: ast.Call, imports: ImportIndex) -> bool:
     qualified = imports.resolved_qualified_name(call.func) or ""
     return any(qualified == f"{module}{name}" for module in _PYDANTIC_MODULES for name in _BOUNDED_FACTORIES) and any(
-        keyword.arg in _BOUND_KEYWORDS for keyword in call.keywords
+        keyword.arg in BOUND_KEYWORDS for keyword in call.keywords
     )
 
 
@@ -856,7 +860,7 @@ def _bound_metadata(item: ast.expr, imports: ImportIndex) -> bool:
         case ast.Call(func=provider_node, keywords=keywords):
             provider = imports.resolved_qualified_name(provider_node)
             return provider in _ANNOTATED_BOUNDS or (
-                provider in _FIELD_PROVIDERS and any(keyword.arg in _BOUND_KEYWORDS for keyword in keywords)
+                provider in _FIELD_PROVIDERS and any(keyword.arg in BOUND_KEYWORDS for keyword in keywords)
             )
         case _:
             return False
@@ -911,7 +915,7 @@ def _bounded_provider_kind(node: ast.expr | None, model: DeclaredClass, imports:
             symbol = imports.resolved_qualified_name(node) or ""
             return "int" if symbol.endswith("Int") else "float"
         case ast.Call(func=provider, args=[]) if stable_native(provider, model) and _bounded_factory(node, imports):
-            if all(keyword.arg in _BOUND_KEYWORDS | {"strict", "multiple_of"} for keyword in node.keywords):
+            if all(keyword.arg in BOUND_KEYWORDS | {"strict", "multiple_of"} for keyword in node.keywords):
                 symbol = imports.resolved_qualified_name(provider) or ""
                 return "int" if symbol.endswith("conint") else "float"
         case _:

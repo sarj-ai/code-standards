@@ -13,6 +13,7 @@ from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServer
 from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentinel
 from sarj_iac_lint.rules.no_template_file_data_source import NoTemplateFileDataSource
 from sarj_iac_lint.rules.no_timeout_on_serverless_backend import NoTimeoutOnServerlessBackend
+from sarj_iac_lint.rules.no_zero_dashboard_position import NoZeroDashboardPosition
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.prefer_write_only_sql_password import PreferWriteOnlySqlPassword
@@ -28,6 +29,7 @@ from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricRef
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_pubsub_subscription_expiration_policy import RequirePubsubSubscriptionExpirationPolicy
+from sarj_iac_lint.rules.require_scheduler_retry_count import RequireSchedulerRetryCount
 from sarj_iac_lint.rules.require_uniform_bucket_level_access import RequireUniformBucketLevelAccess
 from sarj_iac_lint.rules.require_uptime_check_create_first import RequireUptimeCheckCreateFirst
 from sarj_iac_lint.rules.shared_pod_labels import SharedPodLabels
@@ -48,6 +50,7 @@ SESSION_RULES: Final = MappingProxyType(
         NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
         NoTemplateFileDataSource.id: NoTemplateFileDataSource,
         NoTimeoutOnServerlessBackend.id: NoTimeoutOnServerlessBackend,
+        NoZeroDashboardPosition.id: NoZeroDashboardPosition,
         PreferWriteOnlySecret.id: PreferWriteOnlySecret,
         PreferWriteOnlySqlPassword.id: PreferWriteOnlySqlPassword,
         RequireArtifactRegistryCleanupMode.id: RequireArtifactRegistryCleanupMode,
@@ -60,6 +63,7 @@ SESSION_RULES: Final = MappingProxyType(
         RequireKubernetesObjectReference.id: RequireKubernetesObjectReference,
         RequireLogMetricReference.id: RequireLogMetricReference,
         RequirePubsubSubscriptionExpirationPolicy.id: RequirePubsubSubscriptionExpirationPolicy,
+        RequireSchedulerRetryCount.id: RequireSchedulerRetryCount,
         RequireUniformBucketLevelAccess.id: RequireUniformBucketLevelAccess,
         RequireUptimeCheckCreateFirst.id: RequireUptimeCheckCreateFirst,
         RequireNamespaceReference.id: RequireNamespaceReference,

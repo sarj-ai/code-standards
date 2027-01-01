@@ -40,14 +40,13 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
 )
 def test_reports_every_attribute_mutation_form(call: str) -> None:
-    diagnostics = _check(f"""
+    [diagnostic] = _check(f"""
         def test_service(monkeypatch):
             {call}
     """)
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ445"
-    assert diagnostics[0].line == 3
-    assert diagnostics[0].col == 5
+    assert diagnostic.code == "SARJ445"
+    assert diagnostic.line == 3
+    assert diagnostic.col == 5
 
 
 def test_reports_each_call_in_source_order() -> None:

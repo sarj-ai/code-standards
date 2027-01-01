@@ -83,7 +83,7 @@ _NEUTRAL_QUALIFIERS = frozenset(
     }
 )
 
-_ENVIRONMENT_LITERAL_SEGMENTS = frozenset(
+ENVIRONMENT_NAMES = frozenset(
     {
         "dev",
         "development",
@@ -216,21 +216,38 @@ class NoEnvironmentConditional(Rule):
                 files={
                     "sandbox.tf": 'resource "google_storage_bucket" "cache" {\n'
                     '  count = var.environment == "sandbox" ? 1 : 0\n'
-                    '  name  = "cache"\n'
-                    "}\n"
+                    "\n"
+                    "  name                        = var.bucket_name\n"
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
+                    "}\n",
+                    "variables.tf": 'variable "environment" { type = string }\n'
+                    'variable "bucket_name" { type = string }\n'
+                    'variable "region" { type = string }\n',
                 },
                 focus_path="sandbox.tf",
                 expected_count=1,
                 public=True,
             ),
             "named-capability-input": RuleExample(
-                title="Resource gated on a named capability input",
+                title="The caller supplies a cache configuration or null to omit the bucket",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
                     "sandbox.tf": 'resource "google_storage_bucket" "cache" {\n'
-                    "  count = var.enable_object_cache ? 1 : 0\n"
-                    '  name  = "cache"\n'
+                    "  count = length(var.object_cache[*])\n"
+                    "\n"
+                    "  name                        = var.object_cache.name\n"
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
+                    "}\n",
+                    "variables.tf": 'variable "object_cache" {\n'
+                    "  type    = object({ name = string })\n"
+                    "  default = null\n"
                     "}\n"
+                    "\n"
+                    'variable "region" { type = string }\n',
                 },
                 focus_path="sandbox.tf",
                 expected_count=0,
@@ -513,9 +530,7 @@ def _catalog_comparison(toks: tuple[str, ...], index: int) -> _Use | None:
         or left_parts[-1] != right_parts[-1]
         or not _is_environment_name(left_parts[-1], literal='"prod"')
         or not any(
-            selector.lower() in _ENVIRONMENT_LITERAL_SEGMENTS
-            for parts in (left_parts, right_parts)
-            for selector in parts[2:-1]
+            selector.lower() in ENVIRONMENT_NAMES for parts in (left_parts, right_parts) for selector in parts[2:-1]
         )
     ):
         return None
@@ -606,7 +621,7 @@ def _fixed_catalog_project(operand: tuple[str, ...], facts: DeploymentFacts) -> 
         case ("jsondecode", "(", "file", "(", path, ")", ")", *tail) if _CATALOG_FILE.fullmatch(path):
             match _static_traversal(("local.catalog", *tail)):
                 case ("local", "catalog", environment, "project" | "project_id"):
-                    return environment in _ENVIRONMENT_LITERAL_SEGMENTS
+                    return environment in ENVIRONMENT_NAMES
                 case _:
                     return False
         case _:
@@ -650,9 +665,7 @@ def _matches_key(key: tuple[str, ...], literal: str, facts: DeploymentFacts) -> 
     identity = _identity(key, facts)
     if identity is not None and identity is not Identity.ENVIRONMENT:
         return identity.matches(literal)
-    return literal in _ENVIRONMENT_LITERAL_SEGMENTS and (
-        identity is Identity.ENVIRONMENT or _single_identity(key) is not None
-    )
+    return literal in ENVIRONMENT_NAMES and (identity is Identity.ENVIRONMENT or _single_identity(key) is not None)
 
 
 def _membership_choice(
@@ -890,7 +903,7 @@ def _literal_names_environment(literal: str) -> bool:
     if not _is_literal_string(literal):
         return False
     segments = frozenset(_LITERAL_SEGMENT_RE.split(literal[1:-1].lower()))
-    return not _ENVIRONMENT_LITERAL_SEGMENTS.isdisjoint(segments)
+    return not ENVIRONMENT_NAMES.isdisjoint(segments)
 
 
 def _is_literal_string(tok: str) -> bool:

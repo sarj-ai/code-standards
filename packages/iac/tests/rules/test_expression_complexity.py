@@ -31,12 +31,11 @@ def test_validation_has_a_tighter_budget_than_an_ordinary_statement() -> None:
         f"locals {{\n  ready = {expression}\n}}\n"
     )
 
-    findings = ExpressionComplexity().check(Path("variables.tf"), source)
+    [finding] = ExpressionComplexity().check(Path("variables.tf"), source)
 
-    assert len(findings) == 1
-    assert findings[0].line == 4
-    assert "validation" in findings[0].message.lower()
-    assert "6" in findings[0].message
+    assert finding.line == 4
+    assert "validation" in finding.message.lower()
+    assert "6" in finding.message
 
 
 @pytest.mark.parametrize(

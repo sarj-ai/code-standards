@@ -39,6 +39,7 @@ import { NO_BOOLEAN_STATE_SOUP_DOCUMENTATION } from "./no-boolean-state-soup.js"
 import { NO_BROAD_RETURN_TYPE_DOCUMENTATION } from "./no-broad-return-type.js";
 import { NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION } from "./no-browser-blocking-dialogs.js";
 import { NO_BUSY_LABEL_IN_CLOSING_ACTION_DOCUMENTATION } from "./no-busy-label-in-closing-action.js";
+import { NO_CHECK_THEN_UPDATE_DOCUMENTATION } from "./no-check-then-update.js";
 import { NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION } from "./no-client-server-action-error-inspection.js";
 import { NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION } from "./no-client-side-data-fetching.js";
 import { NO_COMMENT_CRUFT_DOCUMENTATION } from "./no-comment-cruft.js";
@@ -48,6 +49,7 @@ import { NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION } from "./no-contradictor
 import { NO_COPIED_GENERATED_ENUM_DOCUMENTATION } from "./no-copied-generated-enum.js";
 import { NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION } from "./no-cors-wildcard-with-credentials.js";
 import { NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION } from "./no-credential-in-browser-storage.js";
+import { NO_CROSS_REQUEST_PROMISE_DOCUMENTATION } from "./no-cross-request-promise.js";
 import { NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION } from "./no-dangerously-allow-svg.js";
 import { NO_DECLARATION_COMMENT_WALL_DOCUMENTATION } from "./no-declaration-comment-wall.js";
 import { NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION } from "./no-default-on-nullable-override.js";
@@ -73,7 +75,9 @@ import { NO_EXPLICIT_TYPE_PREDICATE_DOCUMENTATION } from "./no-explicit-type-pre
 import { NO_FAT_TRY_BLOCKS_DOCUMENTATION } from "./no-fat-try-blocks.js";
 import { NO_FILLER_TOAST_DOCUMENTATION } from "./no-filler-toast.js";
 import { NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION } from "./no-first-party-module-mock.js";
+import { NO_FIXED_POINT_CURRENCY_DOCUMENTATION } from "./no-fixed-point-currency.js";
 import { NO_FLAKE_MASKING_DOCUMENTATION } from "./no-flake-masking.js";
+import { NO_FORCED_SCROLL_TO_END_DOCUMENTATION } from "./no-forced-scroll-to-end.js";
 import { NO_FORM_GET_VALUES_IN_RENDER_DOCUMENTATION } from "./no-form-get-values-in-render.js";
 import { NO_FRONTEND_COMMENTS_DOCUMENTATION } from "./no-frontend-comments.js";
 import { NO_GENERIC_JSON_PARSER_DOCUMENTATION } from "./no-generic-json-parser.js";
@@ -175,6 +179,7 @@ import { NO_SERVER_DATA_IN_EFFECT_DOCUMENTATION } from "./no-server-data-in-effe
 import { NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION } from "./no-server-data-in-handler.js";
 import { NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION } from "./no-server-env-in-client-component.js";
 import { NO_SERVER_FILE_UPLOADS_DOCUMENTATION } from "./no-server-file-uploads.js";
+import { NO_SERVER_LOCAL_TIME_DOCUMENTATION } from "./no-server-local-time.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
@@ -232,6 +237,7 @@ import { NO_ZOD_PRESENCE_REFINEMENT_DOCUMENTATION } from "./no-zod-presence-refi
 import { NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION } from "./no-zustand-unselected-store.js";
 import { PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION } from "./prefer-await-in-async-return.js";
 import { PREFER_AWAIT_USING_DOCUMENTATION } from "./prefer-await-using.js";
+import { PREFER_BUFFER_ENCODING_DOCUMENTATION } from "./prefer-buffer-encoding.js";
 import { PREFER_CN_CLASS_COMPOSITION_DOCUMENTATION } from "./prefer-cn-class-composition.js";
 import { PREFER_CODED_ERROR_RESULT_DOCUMENTATION } from "./prefer-coded-error-result.js";
 import { PREFER_COLLECTION_PROJECTION_DOCUMENTATION } from "./prefer-collection-projection.js";
@@ -274,6 +280,7 @@ import { PREFER_READONLY_RECORD_CONSTANT_DOCUMENTATION } from "./prefer-readonly
 import { PREFER_READONLY_RECORD_FIELDS_DOCUMENTATION } from "./prefer-readonly-record-fields.js";
 import { PREFER_REQUIRED_CONSTRUCTOR_PARAMETERS_DOCUMENTATION } from "./prefer-required-constructor-parameters.js";
 import { PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION } from "./prefer-required-prerequisite.js";
+import { PREFER_REQUIRED_PRIVATE_PARAMETERS_DOCUMENTATION } from "./prefer-required-private-parameters.js";
 import { PREFER_SAFE_PARSE_DATA_DOCUMENTATION } from "./prefer-safe-parse-data.js";
 import { PREFER_SCHEMA_FOR_API_PAYLOAD_DOCUMENTATION } from "./prefer-schema-for-api-payload.js";
 import { PREFER_SEMANTIC_COLORS_DOCUMENTATION } from "./prefer-semantic-colors.js";
@@ -291,6 +298,7 @@ import { PREFER_TEST_FIXTURE_REUSE_DOCUMENTATION } from "./prefer-test-fixture-r
 import { PREFER_TOTAL_UNION_RECORD_DOCUMENTATION } from "./prefer-total-union-record.js";
 import { PREFER_TYPED_CLI_DOCUMENTATION } from "./prefer-typed-cli.js";
 import { PREFER_TYPED_REFLECTION_DOCUMENTATION } from "./prefer-typed-reflection.js";
+import { PREFER_UNION_FROM_LIST_DOCUMENTATION } from "./prefer-union-from-list.js";
 import { PREFER_URL_SEARCH_PARAMS_FOR_VIEW_STATE_DOCUMENTATION } from "./prefer-url-search-params-for-view-state.js";
 import { PREFER_USE_OVER_PROMISE_EFFECT_DOCUMENTATION } from "./prefer-use-over-promise-effect.js";
 import { PREFER_WHOLE_OBJECT_ASSERTION_DOCUMENTATION } from "./prefer-whole-object-assertion.js";
@@ -317,6 +325,7 @@ import { REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION } from "./require-br
 import { REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-button-accessible-name.js";
 import { REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION } from "./require-camelcase-properties.js";
 import { REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION } from "./require-constrained-schema-integer.js";
+import { REQUIRE_DISCLOSURE_STATE_DOCUMENTATION } from "./require-disclosure-state.js";
 import { REQUIRE_DRAGGABLE_KEYBOARD_ALTERNATIVE_DOCUMENTATION } from "./require-draggable-keyboard-alternative.js";
 import { REQUIRE_EACH_TITLE_PLACEHOLDER_DOCUMENTATION } from "./require-each-title-placeholder.js";
 import { REQUIRE_EXPLICIT_CONTRACT_IMPLEMENTATION_DOCUMENTATION } from "./require-explicit-contract-implementation.js";
@@ -382,6 +391,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-broad-return-type": NO_BROAD_RETURN_TYPE_DOCUMENTATION,
   "no-browser-blocking-dialogs": NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION,
   "no-busy-label-in-closing-action": NO_BUSY_LABEL_IN_CLOSING_ACTION_DOCUMENTATION,
+  "no-check-then-update": NO_CHECK_THEN_UPDATE_DOCUMENTATION,
   "no-client-server-action-error-inspection": NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION,
   "no-client-side-data-fetching": NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION,
   "no-comment-cruft": NO_COMMENT_CRUFT_DOCUMENTATION,
@@ -391,6 +401,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-copied-generated-enum": NO_COPIED_GENERATED_ENUM_DOCUMENTATION,
   "no-cors-wildcard-with-credentials": NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION,
   "no-credential-in-browser-storage": NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION,
+  "no-cross-request-promise": NO_CROSS_REQUEST_PROMISE_DOCUMENTATION,
   "no-dangerously-allow-svg": NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION,
   "no-declaration-comment-wall": NO_DECLARATION_COMMENT_WALL_DOCUMENTATION,
   "no-default-on-nullable-override": NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION,
@@ -416,7 +427,9 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-fat-try-blocks": NO_FAT_TRY_BLOCKS_DOCUMENTATION,
   "no-filler-toast": NO_FILLER_TOAST_DOCUMENTATION,
   "no-first-party-module-mock": NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION,
+  "no-fixed-point-currency": NO_FIXED_POINT_CURRENCY_DOCUMENTATION,
   "no-flake-masking": NO_FLAKE_MASKING_DOCUMENTATION,
+  "no-forced-scroll-to-end": NO_FORCED_SCROLL_TO_END_DOCUMENTATION,
   "no-form-get-values-in-render": NO_FORM_GET_VALUES_IN_RENDER_DOCUMENTATION,
   "no-frontend-comments": NO_FRONTEND_COMMENTS_DOCUMENTATION,
   "no-generic-json-parser": NO_GENERIC_JSON_PARSER_DOCUMENTATION,
@@ -518,6 +531,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-server-data-in-handler": NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION,
   "no-server-env-in-client-component": NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION,
   "no-server-file-uploads": NO_SERVER_FILE_UPLOADS_DOCUMENTATION,
+  "no-server-local-time": NO_SERVER_LOCAL_TIME_DOCUMENTATION,
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
@@ -575,6 +589,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-zustand-unselected-store": NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION,
   "prefer-await-in-async-return": PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION,
   "prefer-await-using": PREFER_AWAIT_USING_DOCUMENTATION,
+  "prefer-buffer-encoding": PREFER_BUFFER_ENCODING_DOCUMENTATION,
   "prefer-cn-class-composition": PREFER_CN_CLASS_COMPOSITION_DOCUMENTATION,
   "prefer-coded-error-result": PREFER_CODED_ERROR_RESULT_DOCUMENTATION,
   "prefer-collection-projection": PREFER_COLLECTION_PROJECTION_DOCUMENTATION,
@@ -617,6 +632,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-readonly-record-fields": PREFER_READONLY_RECORD_FIELDS_DOCUMENTATION,
   "prefer-required-constructor-parameters": PREFER_REQUIRED_CONSTRUCTOR_PARAMETERS_DOCUMENTATION,
   "prefer-required-prerequisite": PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION,
+  "prefer-required-private-parameters": PREFER_REQUIRED_PRIVATE_PARAMETERS_DOCUMENTATION,
   "prefer-safe-parse-data": PREFER_SAFE_PARSE_DATA_DOCUMENTATION,
   "prefer-schema-for-api-payload": PREFER_SCHEMA_FOR_API_PAYLOAD_DOCUMENTATION,
   "prefer-semantic-colors": PREFER_SEMANTIC_COLORS_DOCUMENTATION,
@@ -634,6 +650,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-total-union-record": PREFER_TOTAL_UNION_RECORD_DOCUMENTATION,
   "prefer-typed-cli": PREFER_TYPED_CLI_DOCUMENTATION,
   "prefer-typed-reflection": PREFER_TYPED_REFLECTION_DOCUMENTATION,
+  "prefer-union-from-list": PREFER_UNION_FROM_LIST_DOCUMENTATION,
   "prefer-url-search-params-for-view-state": PREFER_URL_SEARCH_PARAMS_FOR_VIEW_STATE_DOCUMENTATION,
   "prefer-use-over-promise-effect": PREFER_USE_OVER_PROMISE_EFFECT_DOCUMENTATION,
   "prefer-whole-object-assertion": PREFER_WHOLE_OBJECT_ASSERTION_DOCUMENTATION,
@@ -660,6 +677,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-button-accessible-name": REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-camelcase-properties": REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION,
   "require-constrained-schema-integer": REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION,
+  "require-disclosure-state": REQUIRE_DISCLOSURE_STATE_DOCUMENTATION,
   "require-draggable-keyboard-alternative": REQUIRE_DRAGGABLE_KEYBOARD_ALTERNATIVE_DOCUMENTATION,
   "require-each-title-placeholder": REQUIRE_EACH_TITLE_PLACEHOLDER_DOCUMENTATION,
   "require-explicit-contract-implementation": REQUIRE_EXPLICIT_CONTRACT_IMPLEMENTATION_DOCUMENTATION,

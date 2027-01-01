@@ -97,11 +97,10 @@ def test_checks_direct_none_default_without_field_call() -> None:
             name: str = None
     """
 
-    findings = _check(source)
+    [finding] = _check(source)
 
-    assert len(findings) == 1
-    assert "has a `None` default" in findings[0].message
-    assert "gives `Field`" not in findings[0].message
+    assert "has a `None` default" in finding.message
+    assert "gives `Field`" not in finding.message
 
 
 def test_checks_generic_direct_base_model() -> None:
@@ -372,11 +371,10 @@ def test_imported_annotated_alias_with_valid_default_is_clean(tmp_path: Path) ->
     ],
 )
 def test_reports_proven_invalid_literal_defaults(source: str, message: str) -> None:
-    findings = _check(source)
+    [finding] = _check(source)
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ400"
-    assert message in findings[0].message
+    assert finding.code == "SARJ400"
+    assert message in finding.message
 
 
 @pytest.mark.parametrize(

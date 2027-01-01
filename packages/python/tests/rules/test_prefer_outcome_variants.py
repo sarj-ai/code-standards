@@ -53,10 +53,9 @@ _UPGRADE_READER = (
 )
 def test_nullable_outcomes_across_record_forms(prefix: str, header: str, fields: str) -> None:
     source = "from typing import Annotated, Literal, Optional, Union\n" + prefix + header + "\n" + fields
-    findings = PreferOutcomeVariants().check(Path("app/models.py"), source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "Success[T] | Failure[E]" in findings[0].message
+    [finding] = PreferOutcomeVariants().check(Path("app/models.py"), source)
+    assert finding.severity is Severity.ERROR
+    assert "Success[T] | Failure[E]" in finding.message
 
 
 @pytest.mark.parametrize(

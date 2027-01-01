@@ -31,10 +31,9 @@ def test_flags_while_true_loop_with_assignment_and_break() -> None:
             break
         process(chunk)
     """
-    diags = _check(source)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ077"
-    assert "while (chunk := stream.read(8192))" in diags[0].message
+    [diag] = _check(source)
+    assert diag.code == "SARJ077"
+    assert "while (chunk := stream.read(8192))" in diag.message
 
 
 def test_flags_parenthesized_true_condition() -> None:

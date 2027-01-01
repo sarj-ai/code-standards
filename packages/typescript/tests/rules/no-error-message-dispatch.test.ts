@@ -39,6 +39,14 @@ ruleTester().run(
         `,
       },
       {
+        filename: "src/stringified-union.ts",
+        code: `
+          export function isReady(value: string | number | Error): boolean {
+            return String(value) === "ready";
+          }
+        `,
+      },
+      {
         filename: "src/errors.test.ts",
         code: `
           export function is404(err: Error): boolean {
@@ -341,6 +349,40 @@ ruleTester().run(
           }
         `,
       },
+      {
+        filename: "src/untyped-stringified-value.ts",
+        code: `
+          export function isCode(body: { otp: unknown }): boolean {
+            return /^\\d{4}$/u.test(String(body.otp));
+          }
+        `,
+      },
+      {
+        filename: "src/untyped-shadowed-string.ts",
+        code: `
+          import { String } from "./codes";
+          export function runSafe(fn: () => void): boolean {
+            try {
+              fn();
+              return true;
+            } catch (error) {
+              return String(error) === "E_BUSY";
+            }
+          }
+        `,
+      },
+      {
+        filename: "src/untyped-stringified-error-log.ts",
+        code: `
+          export function runSafe(fn: () => void): void {
+            try {
+              fn();
+            } catch (error) {
+              console.error(String(error));
+            }
+          }
+        `,
+      },
     ],
     invalid: [
       {
@@ -356,6 +398,38 @@ ruleTester().run(
           }
         `,
         errors: [{ messageId: "noErrorMessageDispatch" }],
+      },
+      {
+        filename: "src/untyped-stringified-catch.ts",
+        code: `
+          export function migrate(fn: () => void): void {
+            try {
+              fn();
+            } catch (error) {
+              if (String(error).includes("duplicate column")) return;
+              if (!/no such table/iu.test(String(error))) throw error;
+              if (/constraint/iu.test(String((error as Error).message ?? error))) return;
+              const reason = String(error).toLowerCase();
+              if (reason.startsWith("error: busy")) return;
+            }
+          }
+        `,
+        errors: [
+          { messageId: "noErrorMessageDispatch", line: 6 },
+          { messageId: "noErrorMessageDispatch", line: 7 },
+          { messageId: "noErrorMessageDispatch", line: 8 },
+          { messageId: "noErrorMessageDispatch", line: 10 },
+        ],
+      },
+      {
+        filename: "src/untyped-message-beside-stringified-value.ts",
+        code: `
+          export function isBusy(body: { detail?: unknown }, err: Error): boolean {
+            const message = body.detail ? String(body.detail) : err.message;
+            return message.includes("busy");
+          }
+        `,
+        errors: [{ messageId: "noErrorMessageDispatch", data: { target: "err.message" } }],
       },
       {
         filename: "src/untyped-early-return.ts",

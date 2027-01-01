@@ -7,8 +7,7 @@ import { forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from 
 import { hasCommentInSpan } from "../utils/comment-edits.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { isCommonJsExportReference } from "../utils/runtime-exports.js";
-import { findVariable, getPropertyName, scopedStaticString, staticPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName, isUnshadowedGlobal, staticPropertyName } from "../utils/static-string.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
 
 const NAME = "no-delete-from-object-copy";
@@ -68,18 +67,9 @@ const RESERVED_IDENTIFIERS: ReadonlySet<string> = new Set([
   "yield",
 ]);
 const ASI_HAZARD_STARTS: ReadonlySet<string> = new Set(["(", "[", "`", "/", "+", "-"]);
-const FUNCTION_TYPES: ReadonlySet<string> = new Set([
-  "ArrowFunctionExpression",
-  "FunctionDeclaration",
-  "FunctionExpression",
-]);
-const CONTAINER_EXPRESSION_TYPES: ReadonlySet<string> = new Set([
-  "ArrayExpression",
-  "ObjectExpression",
-  "Property",
-]);
+/** Calls that accept any object and return a type that does not depend on its properties. */
+const TYPE_BLIND_CALLS: ReadonlySet<string> = new Set(["JSON.stringify", "Object.keys"]);
 const FILE_HAS_WITH = new WeakMap<Node, boolean>();
-const EXPORTED_NAMES = new WeakMap<ESTree.Program, ReadonlySet<string>>();
 
 interface MatchContext {
   readonly node: ESTree.UnaryExpression;
@@ -166,8 +156,9 @@ function buildSafeFix(
   if (
     aliasName === match.copyId.name ||
     hasScopeCollision(declScope, aliasName, reservedByScope) ||
-    hasUnsafeCopyReference(match, source) ||
-    isInsideGenericDeclaration(match.previous)
+    !everyUseIgnoresType(match, source) ||
+    isInsideGenericDeclaration(match.previous) ||
+    spreadsThis(match.value)
   ) {
     return null;
   }
@@ -245,7 +236,7 @@ function hasScopeCollision(
   return false;
 }
 
-/** `Omit<T, "key">` is not assignable to a type parameter `T`, although the spread copy was. */
+/** `Omit<T, "key">` hides what TypeScript knew about the properties of a type parameter `T`. */
 function isInsideGenericDeclaration(node: Node): boolean {
   for (let current = parentOf(node); current !== null; current = parentOf(current)) {
     if ("typeParameters" in current && current.typeParameters != null) return true;
@@ -253,212 +244,36 @@ function isInsideGenericDeclaration(node: Node): boolean {
   return false;
 }
 
-function hasUnsafeCopyReference(match: MatchContext, source: SourceCode): boolean {
-  for (const reference of match.binding.references) {
-    if (reference.identifier === match.copyId || reference.identifier === match.access.object) continue;
-    if (
-      (reference.isWrite() && reference.init !== true) ||
-      reference.isTypeReference ||
-      isInsideTypeQuery(reference.identifier) ||
-      accessesDeletedProperty(reference.identifier, match.propName, source) ||
-      escapesUnannotatedExportedReturn(reference.identifier, source)
-    ) {
-      return true;
-    }
-  }
-  return false;
+/** The type of a rest copy of `this` has no methods and no private members. */
+function spreadsThis(value: ESTree.ObjectExpression): boolean {
+  const [spread] = value.properties;
+  return spread?.type === "SpreadElement" && unwrapExpression(spread.argument).type === "ThisExpression";
 }
 
-function isInsideTypeQuery(identifier: Node): boolean {
-  let current: Node | null = parentOf(identifier);
-  while (current !== null && current.type === "TSQualifiedName") {
-    current = parentOf(current);
-  }
-  return current?.type === "TSTypeQuery";
+/** The rest copy lacks the property in its type, so code that takes the copy's type, or declares one, may stop compiling. */
+function everyUseIgnoresType(match: MatchContext, source: SourceCode): boolean {
+  return match.binding.references.every((reference) =>
+    reference.identifier === match.copyId || reference.identifier === match.access.object ||
+    (!reference.isWrite() && !reference.isTypeReference && readsOnlyOtherParts(reference.identifier, match.propName, source)));
 }
 
-function accessesDeletedProperty(identifier: Node, propName: string, source: SourceCode): boolean {
+function readsOnlyOtherParts(identifier: Node, propName: string, source: SourceCode): boolean {
   const expression = outerExpression(identifier);
   const parent = parentOf(expression);
-  if (parent === null) return false;
-  if (parent.type === "MemberExpression" && parent.object === expression) {
+  if (expression !== identifier) return false;
+  if (parent?.type === "MemberExpression" && parent.object === expression) {
     const name = staticPropertyName(parent, source);
-    return name === propName || (parent.computed && name === null);
+    return name !== null && name !== propName && !isCalled(outerExpression(parent));
   }
-  if (parent.type === "VariableDeclarator" && parent.init === expression && parent.id.type === "ObjectPattern") {
-    return patternReadsProperty(parent.id, propName, source);
-  }
-  if (parent.type === "AssignmentExpression" && parent.right === expression && parent.left.type === "ObjectPattern") {
-    return patternReadsProperty(parent.left, propName, source);
-  }
-  return false;
+  if (parent?.type !== "CallExpression" || parent.arguments[0] !== expression) return false;
+  const { callee } = parent;
+  return callee.type === "MemberExpression" && callee.object.type === "Identifier" && isUnshadowedGlobal(source, callee.object) &&
+    TYPE_BLIND_CALLS.has(`${callee.object.name}.${getPropertyName(callee) ?? ""}`);
 }
 
-function patternReadsProperty(
-  pattern: ESTree.ObjectPattern | ESTree.ObjectAssignmentTarget,
-  propName: string,
-  source: SourceCode,
-): boolean {
-  return pattern.properties.some((property) => {
-    if (property.type !== "Property") return false;
-    const direct = getPropertyName(property);
-    if (direct !== null) return direct === propName;
-    const computed = property.computed ? scopedStaticString(property.key, source) : null;
-    return computed === null || computed === propName;
-  });
-}
-
-function escapesUnannotatedExportedReturn(
-  identifier: Node,
-  source: SourceCode,
-  visited: Set<TsVariable> = new Set(),
-): boolean {
-  if (isReturnedFromUnannotatedExport(identifier, source)) return true;
-  const expression = outerExpression(identifier);
-  const parent = parentOf(expression);
-  if (
-    parent?.type !== "VariableDeclarator" ||
-    parent.init !== expression ||
-    parent.id.type !== "Identifier" ||
-    parent.id.typeAnnotation != null
-  ) {
-    return false;
-  }
-  const alias = findVariable(source.getScope(parent.id), parent.id.name);
-  if (alias === null || visited.has(alias)) return false;
-  visited.add(alias);
-  return alias.references.some(
-    (reference) => reference.identifier !== parent.id && escapesUnannotatedExportedReturn(reference.identifier, source, visited),
-  );
-}
-
-function isReturnedFromUnannotatedExport(node: Node, source: SourceCode): boolean {
-  let current: Node = node;
-  let returned = false;
-  for (let parent = parentOf(current); parent !== null; current = parent, parent = parentOf(current)) {
-    if (parent.type === "ReturnStatement") {
-      returned = true;
-      continue;
-    }
-    if (!FUNCTION_TYPES.has(parent.type)) continue;
-    const fn = parent as ESTree.Function | ESTree.ArrowFunctionExpression;
-    const escapesFunction =
-      returned || (fn.type === "ArrowFunctionExpression" && fn.body === current && current.type !== "BlockStatement");
-    if (!escapesFunction || fn.returnType != null) return false;
-    if (isExportedFunction(fn, source)) return true;
-    returned = false;
-  }
-  return false;
-}
-
-function isExportedFunction(
-  fn: ESTree.Function | ESTree.ArrowFunctionExpression,
-  source: SourceCode,
-): boolean {
-  if (fn.type === "FunctionDeclaration") {
-    const parent = parentOf(fn);
-    if (parent?.type === "ExportNamedDeclaration" || parent?.type === "ExportDefaultDeclaration") return true;
-    return fn.id !== null && parent?.type === "Program" && exportedBindingNames(source).has(fn.id.name);
-  }
-  return isExportedExpression(outerExpression(fn), source);
-}
-
-function isExportedExpression(node: Node, source: SourceCode): boolean {
-  let current: Node = node;
-  for (let parent = parentOf(current); parent !== null; current = outerExpression(parent), parent = parentOf(current)) {
-    if (parent.type === "ExportDefaultDeclaration" || parent.type === "ExportNamedDeclaration") return true;
-    if (parent.type === "MethodDefinition" || parent.type === "PropertyDefinition" || parent.type === "AccessorProperty") {
-      return isExportedClassMember(parent, source);
-    }
-    if (parent.type === "VariableDeclarator") return parent.init === current && isExportedDeclarator(parent, source);
-    if (parent.type === "AssignmentExpression") return parent.right === current && isCommonJsExportTarget(parent.left, source);
-    if (!CONTAINER_EXPRESSION_TYPES.has(parent.type)) return false;
-  }
-  return false;
-}
-
-function isExportedClassMember(
-  member: ESTree.MethodDefinition | ESTree.PropertyDefinition | ESTree.AccessorProperty,
-  source: SourceCode,
-): boolean {
-  if (member.accessibility === "private" || member.key.type === "PrivateIdentifier") return false;
-  const classBody = parentOf(member);
-  const classNode = classBody === null ? null : parentOf(classBody);
-  return classNode !== null && isExportedContainer(classNode, source);
-}
-
-function isExportedContainer(node: Node, source: SourceCode): boolean {
-  const parent = parentOf(node);
-  if (parent?.type === "ExportNamedDeclaration" || parent?.type === "ExportDefaultDeclaration") return true;
-  if (node.type === "ClassDeclaration" && node.id !== null && parent?.type === "Program") {
-    return exportedBindingNames(source).has(node.id.name);
-  }
-  if (parent?.type === "VariableDeclarator" && parent.init === node) {
-    return isExportedDeclarator(parent, source);
-  }
-  return false;
-}
-
-function isExportedDeclarator(declarator: ESTree.VariableDeclarator, source: SourceCode): boolean {
-  const declaration = parentOf(declarator);
-  if (declaration?.type !== "VariableDeclaration") return false;
-  const container = parentOf(declaration);
-  if (container?.type === "ExportNamedDeclaration") return true;
-  return (
-    container?.type === "Program" &&
-    declarator.id.type === "Identifier" &&
-    exportedBindingNames(source).has(declarator.id.name)
-  );
-}
-
-function isCommonJsExportTarget(left: Node, source: SourceCode): boolean {
-  let current: Node = left;
-  while (current.type === "MemberExpression") {
-    if (isCommonJsExportReference(current, source)) return true;
-    current = current.object;
-  }
-  return false;
-}
-
-function exportedBindingNames(source: SourceCode): ReadonlySet<string> {
-  const program = source.ast;
-  const cached = EXPORTED_NAMES.get(program);
-  if (cached !== undefined) return cached;
-  const names = new Set<string>();
-  for (const statement of program.body) {
-    if (statement.type === "ExportNamedDeclaration" && statement.source === null && statement.exportKind !== "type") {
-      for (const specifier of statement.specifiers) {
-        if (specifier.exportKind !== "type" && specifier.local.type === "Identifier") {
-          names.add(specifier.local.name);
-        }
-      }
-    } else if (statement.type === "ExportDefaultDeclaration" && statement.declaration.type === "Identifier") {
-      names.add(statement.declaration.name);
-    } else if (
-      statement.type === "ExpressionStatement" &&
-      statement.expression.type === "AssignmentExpression" &&
-      isCommonJsExportTarget(statement.expression.left, source)
-    ) {
-      collectExportedIdentifiers(statement.expression.right, names);
-    }
-  }
-  EXPORTED_NAMES.set(program, names);
-  return names;
-}
-
-function collectExportedIdentifiers(node: Node, names: Set<string>): void {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped.type === "Identifier") {
-    names.add(unwrapped.name);
-    return;
-  }
-  if (unwrapped.type !== "ObjectExpression") return;
-  for (const property of unwrapped.properties) {
-    if (property.type === "Property") {
-      const value = unwrapExpression(property.value);
-      if (value.type === "Identifier") names.add(value.name);
-    }
-  }
+function isCalled(member: Node): boolean {
+  const use = parentOf(member);
+  return (use?.type === "CallExpression" && use.callee === member) || (use?.type === "TaggedTemplateExpression" && use.tag === member);
 }
 
 function needsSemicolon(

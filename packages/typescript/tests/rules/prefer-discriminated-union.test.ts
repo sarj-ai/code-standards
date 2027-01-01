@@ -1,6 +1,8 @@
 import rule from "../../src/rules/prefer-discriminated-union.js";
 import { FIXTURES, ruleTester, typed } from "./_tester.js";
 
+const PART = "type Part = { text: string } | { inlineData: { data: string; mimeType: string } };";
+
 const RULE_TESTER = ruleTester();
 const FAILURE = 'function failure(retry: boolean, saved: boolean): { retriable: boolean; persisted: boolean } { return saved ? { retriable: false, persisted: true } : retry ? { retriable: true, persisted: false } : { retriable: false, persisted: false }; }';
 const FAILURE_VARIANTS = FAILURE.replace('{ retriable: boolean; persisted: boolean }', '{ retriable: false; persisted: true } | { retriable: true; persisted: false } | { retriable: false; persisted: false }');
@@ -395,8 +397,52 @@ ruleTester().run("declared-record-variants", rule, {
     'type Result = { kind: "ready" | "cached"; url: string } | { kind: "failed"; message: string };',
     'import type { External } from "./external.js"; type Result = External | { message: string };',
     'type Props = { href: string } | { onClick: () => void };',
+    'type Started = { ok: true; channel: "web"; token: string } | { ok: true; channel: "phone"; phone: string } | { ok: false; detail: string };',
+    'type Export = { ok: true; bytes: string } | { ok: false; code: "check"; failures: string } | { ok: false; code: "figure"; figure: string };',
+    'type Flow = { phase: "done"; receipt: string } | { phase: "retry"; stage: "waiting"; delay: number } | { phase: "live" | "retry"; stage: "ready"; url: string };',
+    ...[
+      "const send = (parts: Part[]) => post(url, { body: JSON.stringify({ contents: [{ parts }] }) });",
+      "const send = (parts: readonly Part[]) => fetch(url, { body: JSON.stringify({ contents: [{ parts: [...parts, { text: prompt }] }] }) });",
+      "interface Content { parts: Part[] } async function send(contents: Content[]) { const body = { contents }; return post(url, { body: JSON.stringify(body) }); }",
+      "interface Content { parts: Part[] } async function send(contents: Content[]) { const body: Record<string, unknown> = { contents }; return post(url, { body: JSON.stringify(body) }); }",
+      "const send = (parts: Part[]) => { const body = JSON.stringify({ parts }); return post(url, { body }); };",
+      "interface Turn { parts: Part[] } const send = (parts: Turn[\"parts\"]) => post(url, { body: JSON.stringify({ parts }) });",
+      "interface Ask { parts: Part[]; url: string } const send = ({ parts, url }: Ask) => post(url, { body: JSON.stringify({ parts }) });",
+      "interface Ask { parts: Part[]; url: string } const send = (ask: Ask) => post(ask.url, { body: JSON.stringify(build(ask)) }); function build(ask: Ask) { return { contents: ask.parts }; }",
+      "interface Body { parts: Part[] } const send = () => post(url, { body: JSON.stringify(build()) }); function build(): Body { return make(); }",
+    ].map((code) => `${PART} ${code}`),
+    'type Flow = { phase: "live"; stage: 1; url: string } | { phase: "retry"; stage: 2; delay: number } | { phase: "live" | "retry"; stage: 3; detail: string } | { phase: "done"; receipt: string };',
   ],
   invalid: [
+    ...[
+      `${PART} const send = (parts: string[]) => fetch(url, { body: JSON.stringify({ parts }) });`,
+      `${PART} const send = (parts: Part[]) => fetch("/api/chat", { body: JSON.stringify({ parts }) });`,
+      `${PART} const send = (parts: Part[]) => fetch(\`/api/chat/\${id}\`, { body: JSON.stringify({ parts }) });`,
+      `${PART} const send = (parts: Part[]) => fetch(withBase("/api/chat"), { body: JSON.stringify({ parts }) });`,
+      `${PART} const send = (parts: Part[]) => fetch(new URL("/api/chat", origin), { body: JSON.stringify({ parts }) });`,
+      `${PART} const ROUTE = "/api/chat"; const send = (parts: Part[]) => fetch(ROUTE, { body: JSON.stringify({ parts }) });`,
+      `${PART} const send = (parts: Part[]) => request("POST", "/api/chat", { body: JSON.stringify({ parts }) });`,
+      `${PART} const reply = (parts: Part[]) => callback(null, { body: JSON.stringify({ parts }) });`,
+      `${PART} const reply = (parts: Part[]) => push({ body: JSON.stringify({ parts }) });`,
+      `${PART} interface Turn { parts: Part[]; id: string } const send = (id: Turn["id"]) => post(url, { body: JSON.stringify({ id }) });`,
+      `${PART} function walk(node) { ${"if (node.a) return [walk(node.b), walk(node.c)];".repeat(12)} return node.id; } const send = (node) => post(url, { body: JSON.stringify(walk(node)) });`,
+      `${PART} const save = (parts: Part[]) => localStorage.setItem("parts", JSON.stringify(parts));`,
+      `${PART} interface Turn { parts: Part[]; id: string } const send = (turn: Turn) => post(url, { body: JSON.stringify(turn.id) });`,
+      `${PART} const send = (parts: Part[]) => post(url, { body: JSON.stringify(parts.map(toWire)) });`,
+      `${PART} function build(): { ids: string[] } { return { ids: parts }; } const send = () => post(url, { body: JSON.stringify(build()) });`,
+    ].map((code) => ({ code, errors: [{ messageId: "preferDeclaredTag" as const }] })),
+    ...[
+      'type Started = { ok: true; token: string } | { ok: true; phone: string } | { ok: false; detail: string };',
+      'type Started = { ok: true; channel: "web"; token: string } | { ok: true; channel: "web"; phone: string } | { ok: false; detail: string };',
+      'type Started = { ok: true; channel?: "web"; token: string } | { ok: true; channel: "phone"; phone: string } | { ok: false; detail: string };',
+      'type Started = { ok: true; at: Date; token: string } | { ok: true; at: Date; phone: string } | { ok: false; detail: string };',
+      'type Started = { ok: true; token: string } | { ok: false; detail: string } | { ok: true; phone: string };',
+      'type Flow = { phase: "live"; url: string } | { phase: "retry"; delay: number } | { phase: "live" | "retry"; detail: string } | { phase: "done"; receipt: string };',
+      'type Flow = { phase: "live"; stage: 1; url: string } | { phase: "retry"; stage: 2; delay: number } | { phase: "live" | "retry"; stage: 2; detail: string } | { phase: "done"; receipt: string };',
+      'type Ring = { x: "a"; y: "a"; p: string } | { x: "b"; z: "a"; q: string } | { y: "b"; z: "b"; r: string };',
+      'type Draft = { text: string; draftId: string } | { functionCall: string; userId: string };',
+      'type Draft = { text: string } | { fileData: number };',
+    ].map((code) => ({ code, errors: [{ messageId: "preferDeclaredTag" as const }] })),
     { code: "type Result = { url: string } | { message: string };", errors: [{ messageId: "preferDeclaredTag" }] },
     { code: "interface Ready { url: string } interface Failure { message: string } type Result = Ready | Failure;", errors: [{ messageId: "preferDeclaredTag" }] },
   ],

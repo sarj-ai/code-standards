@@ -139,6 +139,12 @@
     "@sarj/require-browser-navigation-base-path": {
       "level": "warn"
     },
+    "@sarj/no-server-local-time": {
+      "level": "warn"
+    },
+    "@sarj/no-fixed-point-currency": {
+      "level": "warn"
+    },
     "@sarj/no-flake-masking": {
       "level": "error"
     },
@@ -573,6 +579,9 @@
     },
     "@sarj/no-time-derived-list-key": {
       "level": "error"
+    },
+    "@sarj/require-disclosure-state": {
+      "level": "warn"
     },
     "@sarj/require-draggable-keyboard-alternative": {
       "level": "error"
@@ -1041,6 +1050,9 @@
     "@sarj/no-redundant-mock-clear-hook": {
       "level": "error"
     },
+    "@sarj/no-cross-request-promise": {
+      "level": "warn"
+    },
     "@sarj/no-split-sql-writes": {
       "level": "warn"
     },
@@ -1072,6 +1084,9 @@
     "@sarj/no-async-tail-recursion": {
       "level": "warn"
     },
+    "@sarj/no-forced-scroll-to-end": {
+      "level": "warn"
+    },
     "@sarj/prefer-await-using": {
       "level": "error"
     },
@@ -1093,6 +1108,9 @@
     "@sarj/require-time-unit-in-name": {
       "level": "warn"
     },
+    "@sarj/no-check-then-update": {
+      "level": "warn"
+    },
     "@sarj/no-unproven-zod-custom": {
       "level": "warn"
     },
@@ -1103,6 +1121,12 @@
       "level": "warn"
     },
     "@sarj/no-utc-date-as-today": {
+      "level": "warn"
+    },
+    "@sarj/prefer-buffer-encoding": {
+      "level": "warn"
+    },
+    "@sarj/prefer-union-from-list": {
       "level": "warn"
     },
     "@sarj/prefer-link-for-navigation": {
@@ -1121,6 +1145,9 @@
       "level": "warn"
     },
     "@sarj/no-three-deep-conditional": {
+      "level": "warn"
+    },
+    "@sarj/prefer-required-private-parameters": {
       "level": "warn"
     },
     "@sarj/no-query-error-before-data": {

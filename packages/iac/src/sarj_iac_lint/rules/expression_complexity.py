@@ -91,10 +91,10 @@ class ExpressionComplexity(Rule):
                 public=True,
             ),
             "small-domain-check": RuleExample(
-                title="A small range validation remains readable",
+                title="A small closed-set validation remains readable",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "variables.tf": 'variable "port" {\n  type = number\n  validation {\n    condition = var.port > 0 && var.port < 65536\n    error_message = "Supply a valid port."\n  }\n}\n'
+                    "variables.tf": 'variable "protocol" {\n  type = string\n  validation {\n    condition     = contains(["TCP", "UDP"], var.protocol)\n    error_message = "Supply TCP or UDP."\n  }\n}\n'
                 },
                 focus_path="variables.tf",
                 expected_count=0,

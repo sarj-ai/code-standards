@@ -655,6 +655,127 @@ def test_skips_grouping_without_independent_repeatable_scans(subtests: pytest.Su
             assert NoQuadraticLookupInLoop().check(Path("app/groups.py"), source) == []
 
 
+_LOOP_GROUPING = """\
+from collections.abc import Mapping, Sequence
+
+async def build(rows: list[Row], keys: Sequence[Parent], named: Mapping[str, Parent]):
+    {setup}
+    for {loop}:
+        own = {own}
+        deliver(own)
+"""
+
+
+@pytest.mark.parametrize(
+    ("setup", "loop", "own"),
+    [
+        ("pass", "key in keys", "[row for row in rows if row.parent == key.id]"),
+        ("pass", "key in keys", "tuple(row for row in rows if key.id == row.parent)"),
+        ("pass", "name, parent in named.items()", "{row.id for row in rows if row.parent == name}"),
+        ("pass", "key in sorted({row.parent for row in rows})", "[row.id for row in rows if row.parent == key]"),
+        ("pass", "key in dict.fromkeys(row.parent for row in rows)", "[row for row in rows if row.parent == key]"),
+        ("found = await cursor.fetchall()", "key in keys", "{row['id'] for row in found if row['parent'] == key.id}"),
+        ("kept = [row for row in rows if row.kept]", "key in keys", "[row for row in kept if row.parent == key.id]"),
+        ("kept = sorted(rows)", "position, key in enumerate(keys)", "[row for row in kept if row.parent == key.id]"),
+        ("chosen = keys", "key in chosen", "[row for row in rows if row.parent == key.id]"),
+        ("pairs = list(zip(rows, rows))", "key in keys", "[row for row, _ in pairs if row.parent == key.id]"),
+    ],
+)
+def test_warns_when_a_for_statement_filters_the_same_rows_for_every_group(setup: str, loop: str, own: str) -> None:
+    source = _LOOP_GROUPING.format(setup=setup, loop=loop, own=own)
+    [finding] = NoQuadraticLookupInLoop().check(Path("app/groups.py"), source)
+    assert (finding.line, finding.col, finding.severity, finding.fixes) == (6, 15, Severity.WARNING, ())
+    assert "is scanned for every group" in finding.message
+
+
+_LOOP_GROUPING_NEAR_MISSES = {
+    "index": ("index = {}", "key in keys", "index.get(key.id, [])"),
+    "enum": ("pass", "key in Status", "[row for row in rows if row.status == key]"),
+    "enum-copy": ("pass", "key in list(Status)", "[row for row in rows if row.status == key]"),
+    "literal": ("pass", "key in ('a', 'b')", "[row for row in rows if row.parent == key]"),
+    "constant": ("names = ('a', 'b')", "key in names", "[row for row in rows if row.parent == key]"),
+    "circular-names": (
+        "first = sorted(last); last = sorted(first)",
+        "key in first",
+        "[row for row in rows if row.parent == key]",
+    ),
+    "enum-comprehension": (
+        "from app.kinds import Status",
+        "key in [kind for kind in Status]",
+        "[row for row in rows if row.status == key]",
+    ),
+    "built-constant": (
+        "names: frozenset[str] = frozenset({'a', 'b'})",
+        "key in names",
+        "[row for row in rows if row.parent == key]",
+    ),
+    "fixed-rows": (
+        "few = [Row(number) for number in range(3)]",
+        "key in keys",
+        "[row for row in few if row.parent == key.id]",
+    ),
+    "alias-changed": ("live = rows", "key in keys", "[row for row in rows if row.parent == key.id]; live.append(key)"),
+    "typed-constant": (
+        "names: tuple[str, ...] = ('a', 'b')",
+        "key in names",
+        "[row for row in rows if row.parent == key]",
+    ),
+    "second-condition": ("pass", "key in keys", "[row for row in rows if row.parent == key.id and row.kept]"),
+    "range": ("pass", "key in keys", "[row for row in rows if row.at >= key.start]"),
+    "fixed-key": ("pass", "key in keys", "[row for row in rows if row.parent == named]"),
+    "own-rows": ("pass", "key in keys", "[row for row in key.rows if row.parent == key.id]"),
+    "one-pass-rows": ("found = iter(rows)", "key in keys", "[row for row in found if row.parent == key.id]"),
+    "unknown-rows": ("found = await fetch()", "key in keys", "[row for row in found if row.parent == key.id]"),
+    "first-match": ("pass", "key in keys", "next(row for row in rows if row.parent == key.id)"),
+    "rows-changed": ("pass", "key in keys", "[row for row in rows if row.parent == key.id]; rows.append(key)"),
+    "key-changed": ("pass", "key in keys", "[row for row in rows if row.parent == key.id]; own[0].parent = None"),
+    "item-key-changed": (
+        "pass",
+        "key in keys",
+        "[row for row in rows if row['parent'] == key.id]; own[0]['parent'] = None",
+    ),
+    "rebound-group": ("pass", "key in keys", "[row for row in rows if row.parent == key]; key = own"),
+}
+
+
+def test_skips_for_statements_where_one_index_would_not_help(subtests: pytest.Subtests) -> None:
+    for name, (setup, loop, own) in _LOOP_GROUPING_NEAR_MISSES.items():
+        with subtests.test(name):
+            source = _LOOP_GROUPING.format(setup=setup, loop=loop, own=own)
+            assert NoQuadraticLookupInLoop().check(Path("app/groups.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [
+        "return own",
+        "if own:\n            return own\n        else:\n            return None",
+        "with lock:\n            return own",
+        "try:\n            return own\n        finally:\n            close()",
+    ],
+)
+def test_skips_a_for_statement_that_leaves_after_its_first_group(ending: str) -> None:
+    source = f"""\
+def build(rows: list[Row], keys: list[Parent]):
+    for key in keys:
+        own = [row for row in rows if row.parent == key.id]
+        {ending}
+"""
+    assert NoQuadraticLookupInLoop().check(Path("app/groups.py"), source) == []
+
+
+def test_a_long_chain_of_copies_is_not_followed_to_its_end() -> None:
+    links = "\n    ".join(f"a{number} = list(a{number - 1})" for number in range(1, 600))
+    source = f"""\
+def build(rows: list[Row], a0: list[Parent]):
+    {links}
+    for key in a599:
+        own = [row for row in rows if row.parent == key.id]
+        deliver(own)
+"""
+    assert NoQuadraticLookupInLoop().check(Path("app/groups.py"), source) == []
+
+
 def test_next_consumes_one_result_but_can_repeat_the_filter_and_run_in_an_outer_loop() -> None:
     source = """\
 def scan(rows: list[str], keys, groups):

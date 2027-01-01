@@ -170,11 +170,10 @@ def test_the_marker_search_stops_at_a_repository_boundary(tmp_path: Path) -> Non
 
 def test_redirect_keeps_every_finding_and_renames_the_fix_site() -> None:
     diags = [Diagnostic(Path("m.sql"), 1, 1, "SARJ101", "Use `TIMESTAMPTZ`.")]
-    out = redirect_to_model(diags, model_owned=True)
-    assert len(out) == 1
-    assert out[0].line == 1
-    assert out[0].message.startswith("Use `TIMESTAMPTZ`.")
-    assert "schema.prisma" in out[0].message
+    [finding] = redirect_to_model(diags, model_owned=True)
+    assert finding.line == 1
+    assert finding.message.startswith("Use `TIMESTAMPTZ`.")
+    assert "schema.prisma" in finding.message
 
 
 def test_redirect_is_a_no_op_on_a_hand_written_migration() -> None:

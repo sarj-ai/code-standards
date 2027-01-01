@@ -360,11 +360,10 @@ async def wait_done(client):
     ],
 )
 def test_flags_unbounded_io_while_loops(source: str) -> None:
-    findings = _check(source)
+    [finding] = _check(source)
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ716"
-    assert findings[0].severity is Severity.WARNING
+    assert finding.code == "SARJ716"
+    assert finding.severity is Severity.WARNING
 
 
 def test_allows_bounded_or_non_io_while_loops(subtests: pytest.Subtests) -> None:

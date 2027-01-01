@@ -56,10 +56,9 @@ def test_compose_disabled_healthcheck_preserves_service_program_and_source(tmp_p
     )
     path = tmp_path / "compose.yaml"
     path.write_text(source, encoding="utf-8")
-    findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"workflow-embedded-program"}))
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ310"
-    assert source.splitlines()[findings[0].line - 1].strip().startswith("command:")
+    [finding] = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"workflow-embedded-program"}))
+    assert finding.code == "SARJ310"
+    assert source.splitlines()[finding.line - 1].strip().startswith("command:")
 
 
 @pytest.mark.parametrize("value", ['"t"', '"T"', '"1"', '"0"', '"  true  "', '"maybe"', "1", "null", '"${FLAG}"'])

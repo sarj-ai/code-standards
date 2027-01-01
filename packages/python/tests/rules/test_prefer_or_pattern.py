@@ -50,10 +50,9 @@ def f(cfg):
 
 
 def test_flags_two_adjacent_arms_with_identical_bodies():
-    diags = _check(_TWO_CLASS_ARMS)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ070"
-    assert "2 consecutive" in diags[0].message
+    [diag] = _check(_TWO_CLASS_ARMS)
+    assert diag.code == "SARJ070"
+    assert "2 consecutive" in diag.message
 
 
 def test_reports_at_the_first_arms_pattern():
@@ -1177,7 +1176,7 @@ def test_diagnostics_are_sorted_by_position():
 
 
 def test_a_long_pattern_uses_a_concise_description_instead_of_invalid_syntax():
-    diags = _check(
+    [diag] = _check(
         """
         def f(v):
             match v:
@@ -1187,9 +1186,8 @@ def test_a_long_pattern_uses_a_concise_description_instead_of_invalid_syntax():
                     stt_model = None
         """
     )
-    assert len(diags) == 1
-    assert "(`case " not in diags[0].message
-    assert "into one or-pattern so" in diags[0].message
+    assert "(`case " not in diag.message
+    assert "into one or-pattern so" in diag.message
 
 
 _PREVIEW_AT_LIMIT = f"C{'x' * 87}() | B()"
@@ -1214,7 +1212,7 @@ def test_a_complete_preview_at_the_render_limit_is_kept_whole():
 
 def test_a_preview_over_the_render_limit_is_omitted_whole():
     assert len(_PREVIEW_OVER_LIMIT) == 97
-    diags = _check(
+    [diag] = _check(
         f"""
         def f(v):
             match v:
@@ -1224,9 +1222,8 @@ def test_a_preview_over_the_render_limit_is_omitted_whole():
                     stt_model = None
         """
     )
-    assert len(diags) == 1
-    assert _PREVIEW_OVER_LIMIT not in diags[0].message
-    assert "(`case " not in diags[0].message
+    assert _PREVIEW_OVER_LIMIT not in diag.message
+    assert "(`case " not in diag.message
 
 
 def test_preview_is_valid_syntax_for_multiline_patterns_with_captures():

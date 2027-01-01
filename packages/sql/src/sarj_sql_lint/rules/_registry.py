@@ -46,6 +46,7 @@ from sarj_sql_lint.rules.require_not_null_with_default import RequireNotNullWith
 from sarj_sql_lint.rules.require_ordered_range_check import RequireOrderedRangeCheck
 from sarj_sql_lint.rules.require_org_column_on_child import RequireOrgColumnOnChild
 from sarj_sql_lint.rules.require_org_composite_fk import RequireOrgCompositeFk
+from sarj_sql_lint.rules.set_not_null_requires_validated_constraint import SetNotNullRequiresValidatedConstraint
 
 
 if TYPE_CHECKING:
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        SetNotNullRequiresValidatedConstraint.id: SetNotNullRequiresValidatedConstraint,
         NoNarrowOneToOneTable.id: NoNarrowOneToOneTable,
         NoUnscopedUniqueOnSoftDeleteTable.id: NoUnscopedUniqueOnSoftDeleteTable,
         NoEmptyStringDefaultSql.id: NoEmptyStringDefaultSql,
