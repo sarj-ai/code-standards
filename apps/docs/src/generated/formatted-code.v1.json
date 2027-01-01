@@ -6637,6 +6637,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-check-then-update": {
+      "sourceSha256": "61b18805d5457aa9a32e954c2ba390c9bcb672ae146ff286f2cf592fce3581e3",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/handover-store.ts",
+              "source": "export async function takeHandover(db: D1Database, id: string): Promise<boolean> {\n  const row = await db\n    .prepare(\"SELECT status FROM handovers WHERE id = ?\")\n    .bind(id)\n    .first<{ status: string }>();\n  if (row?.status !== \"open\") return false;\n  await db.prepare(\"UPDATE handovers SET status = 'taken' WHERE id = ?\").bind(id).run();\n  return true;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/handover-store.ts",
+          "id": "state-checked-in-code",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not check the state in code and update by id"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/handover-store.ts",
+              "source": "export async function takeHandover(db: D1Database, id: string): Promise<boolean> {\n  const taken = await db\n    .prepare(\"UPDATE handovers SET status = 'taken' WHERE id = ? AND status = 'open'\")\n    .bind(id)\n    .run();\n  return taken.meta.changes === 1;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/handover-store.ts",
+          "id": "state-in-where",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let the UPDATE check the state"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-client-server-action-error-inspection": {
       "sourceSha256": "1c77ab0ca7537be15b2d1fcc3550a42baaea18851961a6ccb7454b4a820318ce",
       "examples": [
