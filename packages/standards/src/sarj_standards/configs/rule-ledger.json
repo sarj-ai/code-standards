@@ -290,6 +290,7 @@
       "no-trailing-numeric-unit-assignment-comment",
       "no-transport-error-text-in-log",
       "no-type-checking-only-model-annotation",
+      "no-unclosed-forwarded-async-generator",
       "no-ungrouped-currency",
       "no-unguarded-min-max",
       "no-unguarded-next",
@@ -1543,6 +1544,7 @@
       "SARJ873",
       "SARJ874",
       "SARJ875",
+      "SARJ878",
       "SARJ879",
       "SARJ880"
     ],

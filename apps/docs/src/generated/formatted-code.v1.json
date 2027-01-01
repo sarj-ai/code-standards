@@ -40348,6 +40348,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-unclosed-forwarded-async-generator": {
+      "sourceSha256": "6b5a37323c2185108e26a3a69fd2ddfaca088a3053e2915b4f8ee8e7f757edcd",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import AsyncGenerator\n\n\nasync def frames(voice: Voice) -> AsyncGenerator[bytes]:\n    connection = await voice.connect()\n    try:\n        while frame := await connection.read():\n            yield frame\n    finally:\n        await connection.close()\n\n\nasync def louder(voice: Voice) -> AsyncGenerator[bytes]:\n    quiet = frames(voice)\n    try:\n        async for frame in quiet:\n            yield amplify(frame)\n    finally:\n        await quiet.aclose()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "forwarded-generator-is-closed",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Closing the outer generator also closes the voice connection"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import AsyncGenerator\n\n\nasync def frames(voice: Voice) -> AsyncGenerator[bytes]:\n    connection = await voice.connect()\n    try:\n        while frame := await connection.read():\n            yield frame\n    finally:\n        await connection.close()\n\n\nasync def louder(voice: Voice) -> AsyncGenerator[bytes]:\n    async for frame in frames(voice):\n        yield amplify(frame)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "forwarded-generator-stays-open",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The voice connection outlives the closed generator"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-ungrouped-currency": {
       "sourceSha256": "e404156ae130508356cb60281a9e6289423be0dd8276a776b7e1f13813cafa85",
       "examples": [
