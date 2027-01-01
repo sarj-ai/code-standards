@@ -350,6 +350,20 @@ ruleTester().run(
         `,
       },
       {
+        filename: "src/untyped-shadowed-string.ts",
+        code: `
+          import { String } from "./codes";
+          export function runSafe(fn: () => void): boolean {
+            try {
+              fn();
+              return true;
+            } catch (error) {
+              return String(error) === "E_BUSY";
+            }
+          }
+        `,
+      },
+      {
         filename: "src/untyped-stringified-error-log.ts",
         code: `
           export function runSafe(fn: () => void): void {
@@ -398,6 +412,16 @@ ruleTester().run(
           { messageId: "noErrorMessageDispatch", line: 8 },
           { messageId: "noErrorMessageDispatch", line: 10 },
         ],
+      },
+      {
+        filename: "src/untyped-message-beside-stringified-value.ts",
+        code: `
+          export function isBusy(body: { detail?: unknown }, err: Error): boolean {
+            const message = body.detail ? String(body.detail) : err.message;
+            return message.includes("busy");
+          }
+        `,
+        errors: [{ messageId: "noErrorMessageDispatch", data: { target: "err.message" } }],
       },
       {
         filename: "src/untyped-early-return.ts",

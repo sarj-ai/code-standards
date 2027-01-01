@@ -17,7 +17,7 @@ import { isFunction, outerExpression, parentOf, unwrapExpression } from "../util
 import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
+import { findVariable, getPropertyName, isUnshadowedGlobal, staticString } from "../utils/static-string.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "no-error-message-dispatch";
@@ -72,6 +72,8 @@ const BUILTIN_ERROR_NAMES: ReadonlySet<string> = new Set([
   "AggregateError",
   "DOMException",
 ]);
+
+type OwnerMode = "message" | "stringified";
 
 interface Candidate {
   readonly reportNode: Node;
@@ -163,7 +165,7 @@ export default defineRule({
       SwitchStatement(node: ESTree.SwitchStatement) {
         if (!node.cases.some((branch) => branch.test !== null && isNonEmptyStaticString(branch.test))) return;
         const source = context.sourceCode;
-        const errorNode = resolveErrorMessageOwner(node.discriminant, source, messageAliasNames, new Set());
+        const errorNode = resolveErrorTextOwner(node.discriminant, source, messageAliasNames);
         if (errorNode === null) return;
         recordCandidate(node, errorNode, source);
       },
@@ -203,7 +205,8 @@ function initMentionsMessageOrAlias(node: Node, aliases: ReadonlySet<string>): b
     case "TSNonNullExpression":
     case "TSTypeAssertion": {
       const expr = stripNormalizingCalls(node);
-      return stringCallArgument(expr) !== null || (expr !== node && initMentionsMessageOrAlias(expr, aliases));
+      if (expr.type === "CallExpression") return expr.callee.type === "Identifier" && expr.callee.name === "String";
+      return expr !== node && initMentionsMessageOrAlias(expr, aliases);
     }
     default:
       return false;
@@ -218,7 +221,7 @@ function extractCallErrorOwner(
   aliases: ReadonlySet<string>,
 ): Node | null {
   if (STRING_MATCH_METHODS.has(method)) {
-    const errorNode = resolveErrorMessageOwner(receiver, source, aliases, new Set());
+    const errorNode = resolveErrorTextOwner(receiver, source, aliases);
     if (errorNode !== null && (method === "match" || isInDispatchContext(call))) return errorNode;
   }
 
@@ -238,7 +241,7 @@ function extractArgumentErrorOwner(
   const [arg, extra] = call.arguments;
   if (arg === undefined || extra !== undefined || arg.type === "SpreadElement") return null;
 
-  const errorNode = resolveErrorMessageOwner(arg, source, aliases, new Set());
+  const errorNode = resolveErrorTextOwner(arg, source, aliases);
   if (errorNode === null) return null;
 
   if (method === "test" || method === "exec") {
@@ -366,12 +369,20 @@ function extractEqualityErrorOwner(
   aliases: ReadonlySet<string>,
 ): Node | null {
   if (isNonEmptyStaticString(node.right)) {
-    return resolveErrorMessageOwner(node.left, source, aliases, new Set());
+    return resolveErrorTextOwner(node.left, source, aliases);
   }
   if (isNonEmptyStaticString(node.left)) {
-    return resolveErrorMessageOwner(node.right, source, aliases, new Set());
+    return resolveErrorTextOwner(node.right, source, aliases);
   }
   return null;
+}
+
+// `String(error)` holds the message too, but an `.message` read anywhere in the expression is reported first.
+function resolveErrorTextOwner(node: Node, source: SourceCode, aliases: ReadonlySet<string>): Node | null {
+  return (
+    resolveErrorMessageOwner(node, source, aliases, new Set(), "message") ??
+    resolveErrorMessageOwner(node, source, aliases, new Set(), "stringified")
+  );
 }
 
 function resolveErrorMessageOwner(
@@ -379,6 +390,7 @@ function resolveErrorMessageOwner(
   source: SourceCode,
   aliases: ReadonlySet<string>,
   seen: Set<TsVariable>,
+  mode: OwnerMode,
 ): Node | null {
   const expr = stripNormalizingCalls(node);
   if (expr.type === "MemberExpression" && !expr.computed && getPropertyName(expr) === "message") {
@@ -386,26 +398,32 @@ function resolveErrorMessageOwner(
   }
   if (expr.type === "ConditionalExpression") {
     return (
-      resolveErrorMessageOwner(expr.consequent, source, aliases, seen) ??
-      resolveErrorMessageOwner(expr.alternate, source, aliases, seen)
+      resolveErrorMessageOwner(expr.consequent, source, aliases, seen, mode) ??
+      resolveErrorMessageOwner(expr.alternate, source, aliases, seen, mode)
     );
   }
   if (expr.type === "LogicalExpression" && (expr.operator === "??" || expr.operator === "||")) {
     return (
-      resolveErrorMessageOwner(expr.left, source, aliases, seen) ??
-      resolveErrorMessageOwner(expr.right, source, aliases, seen)
+      resolveErrorMessageOwner(expr.left, source, aliases, seen, mode) ??
+      resolveErrorMessageOwner(expr.right, source, aliases, seen, mode)
     );
   }
   if (expr.type === "Identifier" && aliases.has(expr.name)) {
-    return resolveAliasedErrorOwner(expr, source, aliases, seen);
+    return resolveAliasedErrorOwner(expr, source, aliases, seen, mode);
   }
-  const stringified = stringCallArgument(expr);
-  return stringified === null ? null : (resolveErrorMessageOwner(stringified, source, aliases, seen) ?? stringified);
+  const stringified = mode === "stringified" ? stringCallArgument(expr, source) : null;
+  return stringified === null ? null : (resolveErrorMessageOwner(stringified, source, aliases, seen, mode) ?? stringified);
 }
 
-// `String(error)` is the error's name and message, so matching it is matching the message.
-function stringCallArgument(node: Node): Node | null {
-  if (node.type !== "CallExpression" || node.callee.type !== "Identifier" || node.callee.name !== "String") return null;
+function stringCallArgument(node: Node, source: SourceCode): Node | null {
+  if (
+    node.type !== "CallExpression" ||
+    node.callee.type !== "Identifier" ||
+    node.callee.name !== "String" ||
+    !isUnshadowedGlobal(source, node.callee)
+  ) {
+    return null;
+  }
   const [argument, extra] = node.arguments;
   if (argument === undefined || extra !== undefined || argument.type === "SpreadElement") return null;
   return unwrapExpression(argument);
@@ -416,6 +434,7 @@ function resolveAliasedErrorOwner(
   source: SourceCode,
   aliases: ReadonlySet<string>,
   seen: Set<TsVariable>,
+  mode: OwnerMode,
 ): Node | null {
   const resolved = singleImmutableVarDecl(id, source);
   if (resolved === null || seen.has(resolved.variable)) return null;
@@ -426,7 +445,7 @@ function resolveAliasedErrorOwner(
       : null;
   }
   if (resolved.declarator.id.type === "Identifier") {
-    return resolveErrorMessageOwner(resolved.init, source, aliases, seen);
+    return resolveErrorMessageOwner(resolved.init, source, aliases, seen, mode);
   }
   return null;
 }
