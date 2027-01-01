@@ -1,8 +1,39 @@
 // vitest: shared-module-graph
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { expect, it } from "vitest";
+
 import rule from "../../src/rules/no-sentinel-return-on-catch.js";
 import { ruleTester } from "./_tester.js";
 
 const RULE_TESTER = ruleTester();
+
+const FAILED_READS: readonly (readonly [name: string, code: string])[] = [
+  ["conditional", "export async function getRoomKv<T>(room: string, key: string): Promise<null | T> { try { const db = getDB(); const row = await db.prepare(`SELECT value FROM room_kv WHERE room = ? AND key = ?`).bind(room, key).first<{ value: null | string }>(); return row?.value ? (JSON.parse(row.value) as T) : null; } catch { return null; } }"],
+  ["the row itself", "async function getCustomer(id) { if (!id || !hasDB()) return null; try { return await getDB().prepare(`SELECT id, phone FROM customers WHERE id = ?`).bind(id).first(); } catch { return null; } }"],
+  ["guard", "async function screen(db, room) { try { const row = await db.prepare(`SELECT screen FROM screen_state WHERE room = ?`).bind(room).first(); if (!row) return null; return toScreen(row); } catch { return null; } }"],
+  ["number", "async function lastSeqNow(room: string): Promise<number> { if (!hasDB()) return 0; try { const row = await getDB().prepare(`SELECT COALESCE(MAX(seq), 0) AS m FROM live_events WHERE room = ?`).bind(room).first<{ m: number }>(); return row?.m ?? 0; } catch { return 0; } }"],
+  ["object", "async function readVerified(id) { try { const row = await getDB().prepare(`SELECT customer, phone FROM voice_sessions WHERE id = ?`).bind(id).first(); return { customer: row?.customer ?? null, phone: row?.phone ?? null }; } catch { return { customer: null, phone: null }; } }"],
+  ["name of a private method", "class Store { async #paidAt(db, id) { try { const row = await db.prepare(`SELECT paid_at FROM loans WHERE id = ?`).bind(id).first(); return row?.paid_at ?? null; } catch { return null; } } }"],
+  ["no answer after an unfollowed statement", "async function paidAt(db, id) { try { const row = await db.prepare(`SELECT paid_at FROM loans WHERE id = ?`).bind(id).first(); while (tries < 3) { tries += 1; } return row?.paid_at ?? null; } catch { return null; } }"],
+  ["quoted table", "async function paidAt(db, id) { try { const row = await db.prepare(`SELECT paid_at FROM \"loans\" WHERE id = ?`).bind(id).first(); return row?.paid_at ?? null; } catch { return null; } }"],
+  ["object with a list", "async function loadSession(id) { try { const row = await getDB().prepare(`SELECT history FROM chat_sessions WHERE id = ?`).bind(id).first(); if (!row) return { name: '', history: [] }; return { name: row.name, history: parseHistory(row.history) }; } catch { return { name: '', history: [] }; } }"],
+  ["count of a list", "async function room(db, since) { try { const { results } = await db.prepare(`SELECT DISTINCT room FROM call_logs WHERE started_at > ?`).bind(since).all(); if (results.length === 1) return normalize(results[0].room); return null; } catch { return null; } }"],
+  ["parsed list", "async function room(db) { try { const { results } = await db.prepare(`SELECT room FROM call_logs`).all(); const rooms = rowsOf(RoomSchema, results); const [only] = rooms; return rooms.length === 1 && only !== undefined ? normalize(only.room) : null; } catch { return null; } }"],
+  ["tagged query", "async function lastTickFailure() { try { const row = parseRows(FailureSchema, await sql`SELECT created_at FROM ops_events WHERE kind = ${KIND} LIMIT 1`).at(0); if (row === undefined) return null; return { at: row.created_at }; } catch { return null; } }"],
+  ["gateway that takes a schema", "class Store { #sql; async knownCallRoom(callId) { try { const app = await this.#sql.first(RoomSchema, 'SELECT room FROM call_logs WHERE call_id = ?', callId); return app?.room === null || app?.room === undefined ? null : { room: app.room }; } catch { return null; } } }"],
+  ["return after the try", "async function findOrder(query) { let exact; let rest; try { const db = getDB(); exact = await db.prepare(`SELECT id FROM orders WHERE id = ?`).bind(query).first(); if (exact) { rest = []; } else { const listed = await db.prepare(`SELECT id FROM orders`).all(); rest = listed.results; } } catch { return null; } if (exact) return readOrder(exact); const hit = rest.find((row) => idEq(query, row.id)); return hit ? readOrder(hit) : null; }"],
+  ["query in a constant", "const QUERY = 'SELECT id FROM tenants ' + 'WHERE id = ?'; async function tenant(db, id) { try { const statement = db.prepare(QUERY).bind(id); const row = await statement.first(); return row?.id ?? null; } catch { return null; } }"],
+  ["zero for a count", "async function load(db, id) { if (!id) return 0; try { const row = await db.prepare(`SELECT COUNT(*) AS n FROM messages`).first(); return row?.n ?? 0; } catch { return 0; } }"],
+  ["maximum of nothing", "async function load(db, id) { if (!id) return null; try { const row = await db.prepare(`SELECT MAX(at) AS last FROM visits`).first(); return row?.last ?? null; } catch { return null; } }"],
+  ["maximum of each group", "async function load(db, id) { if (!id) return null; try { const row = await db.prepare(`SELECT MAX(at) AS last FROM visits GROUP BY user_id`).first(); return row?.last ?? null; } catch { return null; } }"],
+  ["comment behind the function", "async function load(db, id) { try { const row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); return row?.v ?? null; } catch { return null; }\n // later\n }"],
+  ["function that writes later", "async function load(db, id) { try { const save = async () => { await store(id); }; const row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); return row?.v ?? null; } catch { return null; } }"],
+  ["directive for another rule", "async function tenant(db, id) { try { const row = await db.prepare(`SELECT id FROM tenants WHERE id = ?`).bind(id).first(); return row ?? null; } catch { // eslint-disable-next-line no-restricted-syntax -- shared style\n return null; } }"],
+];
 
 RULE_TESTER.run("no-sentinel-return-on-catch", rule, {
   valid: [
@@ -408,8 +439,357 @@ RULE_TESTER.run("no-sentinel-return-on-catch", rule, {
         }
       `,
     },
+    {
+      name: "allows a reason in the catch of a SQL read",
+      code: "async function loggedStart(db, callId) { try { const row = await db.prepare(`SELECT started_at FROM call_logs WHERE call_id = ?`).bind(callId).first(); return row?.started_at ?? null; } catch { // no call_logs table yet: the payload's own start time decides\n return null; } }",
+    },
+    {
+      name: "allows a logged failure of a SQL read",
+      code: "async function lastSeq(db) { try { const row = await db.prepare(`SELECT MAX(seq) AS m FROM live_events`).first(); return row?.m ?? 0; } catch (error) { console.error('lastSeq failed', error); return 0; } }",
+    },
+    {
+      name: "allows a catch that inspects the error of a SQL read",
+      code: "async function find(db, id) { try { const row = await db.prepare(`SELECT name FROM customers WHERE id = ?`).bind(id).first(); return row?.name ?? null; } catch (error) { if (!isMissingTable(error)) throw error; return null; } }",
+    },
+    {
+      name: "allows null for a write that was not saved",
+      code: "async function save(db, id) { try { const row = await db.prepare(`INSERT INTO tickets (id) VALUES (?) RETURNING id`).bind(id).first(); return row?.id ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows null when the try reads and writes",
+      code: "async function take(db, id) { try { const row = await db.prepare(`SELECT status FROM jobs WHERE id = ?`).bind(id).first(); if (!row) return null; await db.prepare(`UPDATE jobs SET status = 'taken' WHERE id = ?`).bind(id).run(); return row; } catch { return null; } }",
+    },
+    {
+      name: "allows null when the try also awaits work that may write",
+      code: "async function take(db, id) { try { const row = await db.prepare(`SELECT status FROM jobs WHERE id = ?`).bind(id).first(); if (!row) return null; await openTicket(row); return row; } catch { return null; } }",
+    },
+    {
+      name: "allows null for a query without a table",
+      code: "async function trivialQuery() { try { return parseRows(OneRowSchema, await sql`SELECT 1 AS one`).at(0)?.one ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows null in a named probe",
+      code: "async function databaseHealth(db) { try { const row = await db.prepare(`SELECT id FROM tenants LIMIT 1`).first(); return row?.id ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows version zero before the first migration",
+      code: "async function storedVersion(db) { try { const row = await db.prepare(`SELECT version FROM schema_meta WHERE id = 1`).first(); return row?.version ?? 0; } catch { return 0; } }",
+    },
+    {
+      name: "allows a failed SQL read that differs from a missing row",
+      code: "async function balance(db, id) { try { const row = await db.prepare(`SELECT amount FROM accounts WHERE id = ?`).bind(id).first(); if (row?.closed) return null; return row ? row.amount : undefined; } catch { return null; } } async function count(db) { try { const { results } = await db.prepare(`SELECT id FROM accounts`).all(); return results.length === 0 ? -1 : results.length; } catch { return 0; } }",
+    },
+    {
+      name: "allows a failed SQL read in object form that differs from a missing row",
+      code: "async function verified(db, id) { try { const row = await db.prepare(`SELECT phone FROM sessions WHERE id = ?`).bind(id).first(); return { phone: row?.phone ?? null, isKnown: true }; } catch { return { phone: null, isKnown: false }; } }",
+    },
+    {
+      name: "allows null when only an early exit without a read returns it",
+      code: "async function rows(db, id) { if (!id) return null; try { const { results } = await db.prepare(`SELECT id FROM calls WHERE room = ?`).bind(id).all(); return results; } catch { return null; } }",
+    },
+    {
+      name: "allows null when a missing row throws",
+      code: "async function rows(db, id) { if (!id) return null; try { const row = await db.prepare(`SELECT id FROM calls WHERE room = ?`).bind(id).first(); if (!row) throw new NotFound(id); return row; } catch { return null; } }",
+    },
+    {
+      name: "does not guess what an unknown test decides without a row",
+      code: "async function pick(db) { try { const row = await db.prepare(`SELECT id FROM calls`).first(); if (allows(row)) return null; return describe(row); } catch { return null; } }",
+    },
+    {
+      name: "does not follow a value that a loop may replace",
+      code: "async function last(db, days) { if (!db) return null; try { let best = null; const row = await db.prepare(`SELECT id FROM calls`).first(); for (const day of days) best = day; return best; } catch { return null; } }",
+    },
+    {
+      name: "does not follow an object that a helper fills",
+      code: "async function load(db) { try { const { results } = await db.prepare(`SELECT id FROM calls`).all(); const state = { id: null }; state.id = pick(); return state; } catch { return { id: null }; } }",
+    },
+    {
+      name: "allows null for a failed request",
+      code: "async function quote(symbol) { try { const res = await fetch(`https://quotes.example/${symbol}`); if (!res.ok) return null; return await res.json(); } catch { return null; } }",
+    },
+    {
+      name: "leaves a SQL read whose own handler answers the failure",
+      code: "async function find(db, id) { try { const row = await db.prepare(`SELECT id FROM calls WHERE room = ?`).bind(id).first().catch(() => FAILED); if (!row) return null; return row; } catch { return null; } }",
+    },
+    {
+      name: "leaves a failed list read that its own handler answers",
+      code: "async function room(db) { try { const { results } = await db.prepare(`SELECT id FROM calls`).all().catch(() => ({ results: [] })); if (results.length === 0) return null; return results[0].id; } catch { return null; } }",
+    },
+    {
+      name: "allows a catch that does something before it returns null",
+      code: "async function room(db) { try { const row = await db.prepare(`SELECT id FROM calls`).first(); if (!row) return null; return row.id; } catch { failures.add(1); return null; } }",
+    },
+    {
+      name: "allows null for a write inside a WITH query",
+      code: "async function take(db) { try { const row = await db.prepare(`WITH taken AS (DELETE FROM jobs WHERE id = 1 RETURNING id) SELECT id FROM taken`).first(); if (!row) return null; return row.id; } catch { return null; } }",
+    },
+    {
+      name: "does not follow a continue",
+      code: "async function find(shards, room) { if (!room) return null; for (const db of shards) { try { const row = await db.prepare(\"SELECT id FROM calls WHERE room = ?\").bind(room).first(); if (!row) continue; return row; } catch { return null; } } return 'missing'; }",
+    },
+    {
+      name: "does not follow a break",
+      code: "async function find(shards, room) { if (!room) return null; for (const db of shards) { try { const row = await db.prepare(\"SELECT id FROM calls WHERE room = ?\").bind(room).first(); if (!row) break; return row; } catch { return null; } } return 'missing'; }",
+    },
+    {
+      name: "does not follow a yield",
+      code: "async function* find(db, room) { if (!room) return null; try { const row = await db.prepare(\"SELECT id FROM calls WHERE room = ?\").bind(room).first(); if (!row) yield 'missing'; return row; } catch { return null; } }",
+    },
+    {
+      name: "allows state that tells failure from absence",
+      code: "class Calls { async find(db, room) { if (!room) return null; this.state = 'failed'; try { const row = await db.prepare(\"SELECT id FROM calls WHERE room = ?\").bind(room).first(); this.state = row ? 'ready' : 'missing'; return row; } catch { return null; } } }",
+    },
+    {
+      name: "allows a JSDoc contract that names the failure",
+      code: "/** Null when none is set and also when the read fails: a call must never drop over a greeting. */\nexport async function find(db, room) { try { const row = await db.prepare(\"SELECT id FROM calls WHERE room = ?\").bind(room).first(); return row ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows a cache by its function name",
+      code: "async function getCachedCall(db, room) { try { const row = await db.prepare(\"SELECT id FROM calls WHERE room = ?\").bind(room).first(); return row ?? null; } catch { return null; } }",
+    },
+    {
+      name: "does not follow a try inside a loop",
+      code: "async function firstOpen(db, rooms) { for (const room of rooms) { try { const row = await db.prepare(`SELECT id FROM calls WHERE room = ?`).bind(room).first(); if (row) return row.id; } catch { return null; } } return null; }",
+    },
+    {
+      name: "does not guess what a predicate says about no rows",
+      code: "async function open(db) { try { const { results } = await db.prepare(`SELECT id FROM calls`).all(); if (hasOpen(results)) return null; return results; } catch { return null; } }",
+    },
+    {
+      name: "allows a default that an outage may use too",
+      code: "const DEFAULTS = { language: 'ar' }; async function load(db, id) { try { const row = await db.prepare(\"SELECT language FROM settings WHERE id = ?\").bind(id).first(); return row ?? DEFAULTS; } catch { return DEFAULTS; } }",
+    },
+    {
+      name: "allows an object with text that can name the failure",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT total FROM orders WHERE id = ?\").bind(id).first(); if (!row) return { ok: false, error: 'Could not load the order' }; return { ok: true, total: row.total }; } catch { return { ok: false, error: 'Could not load the order' }; } }",
+    },
+    {
+      name: "allows an object with a number that can name the failure",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT total FROM orders WHERE id = ?\").bind(id).first(); if (!row) return { status: 503 }; return { status: 200 }; } catch { return { status: 503 }; } }",
+    },
+    {
+      name: "allows an object that says true",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT total FROM orders WHERE id = ?\").bind(id).first(); if (!row) return { isClosed: true }; return { isClosed: false }; } catch { return { isClosed: true }; } }",
+    },
+    {
+      name: "allows a wrapped predicate over a SQL read",
+      code: "const isOpen = cache(async (db, id) => { try { const row = await db.prepare(\"SELECT open FROM branches WHERE id = ?\").bind(id).first(); if (!row) return false; return row.open === 1; } catch { return false; } });",
+    },
+    {
+      name: "allows false, which a predicate may answer",
+      code: "async function paid(db, id) { try { const row = await db.prepare(\"SELECT status FROM loans WHERE id = ?\").bind(id).first(); if (!row) return false; return row.status === 'paid'; } catch { return false; } }",
+    },
+    {
+      name: "allows a wrapped probe",
+      code: "const databaseHealth = cache(async (db, id) => { try { const row = await db.prepare(\"SELECT v FROM tenants WHERE id = ?\").bind(id).first(); return row?.v ?? null; } catch { return null; } });",
+    },
+    {
+      name: "allows a probe in a private method",
+      code: "class Store { async #health(db, id) { try { const row = await db.prepare(\"SELECT v FROM tenants WHERE id = ?\").bind(id).first(); return row?.v ?? null; } catch { return null; } } }",
+    },
+    {
+      name: "allows a probe that is assigned",
+      code: "exports.databaseHealth = async (db, id) => { try { const row = await db.prepare(\"SELECT v FROM tenants WHERE id = ?\").bind(id).first(); return row?.v ?? null; } catch { return null; } };",
+    },
+    {
+      name: "allows a status probe",
+      code: "async function databaseStatus(db, id) { try { const row = await db.prepare(\"SELECT v FROM tenants WHERE id = ?\").bind(id).first(); return { up: row !== null }; } catch { return { up: false }; } }",
+    },
+    {
+      name: "allows the migrations of another schema",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT v FROM drizzle.__drizzle_migrations WHERE id = ?\").bind(id).first(); return row?.v ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows quoted migrations",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT v FROM \\\"schema_migrations\\\" WHERE id = ?\").bind(id).first(); return row?.v ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows a schema version among other values",
+      code: "async function load(db) { try { const row = await db.prepare(\"SELECT v FROM meta WHERE key = 'schema_version'\").first(); return row?.v ?? 0; } catch { return 0; } }",
+    },
+    {
+      name: "allows a cache that can't be read",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT v FROM translation_cache WHERE id = ?\").bind(id).first(); return row?.v ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows a reason above the try",
+      code: "async function load(db, id) { // A failed read is fine here: the next poll corrects it.\n try { const row = await db.prepare(\"SELECT v FROM messages WHERE id = ?\").bind(id).first(); return row?.v ?? null; } catch { return null; } }",
+    },
+    {
+      name: "does not take prose for SQL",
+      code: "async function name(model, text) { try { const name = await model.first(`Select the name from the first turn: ${text}`); return name ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows a function in FROM, which may write",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT id FROM claim_next_job(1) WHERE id = ?\").bind(id).first(); return row ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows a finally, which may report",
+      code: "async function load(db, id) { let ok = false; try { const row = await db.prepare(\"SELECT v FROM tenants WHERE id = ?\").bind(id).first(); ok = true; return row?.v ?? null; } catch { return null; } finally { metrics.record(ok); } }",
+    },
+    {
+      name: "does not follow a switch that may return",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT v FROM callers WHERE id = ?\").bind(id).first(); switch (id) { case 0: return 'unknown'; default: break; } return null; } catch { return null; } }",
+    },
+    {
+      name: "does not follow an unknown test that may return",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT v FROM callers WHERE id = ?\").bind(id).first(); if (allows(id)) return UNKNOWN; return row ?? null; } catch { return null; } }",
+    },
+    {
+      name: "does not follow a loop that may throw",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT v FROM callers WHERE id = ?\").bind(id).first(); for (const rule of rules) { if (!rule(row)) throw new Denied(); } return row ?? null; } catch { return null; } }",
+    },
+    {
+      name: "does not follow an object given to a call",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT v FROM contacts WHERE id = ?\").bind(id).first(); const found = { name: null }; Object.assign(found, row ?? fallback); return found; } catch { return { name: null }; } }",
+    },
+    {
+      name: "does not follow an object given to a nested call",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT v FROM contacts WHERE id = ?\").bind(id).first(); const found = { name: null }; if (!row) fill({ found }); return found; } catch { return { name: null }; } }",
+    },
+    {
+      name: "does not follow a variable that a skipped branch writes",
+      code: "async function load(db, id) { if (!id) return null; try { const row = await db.prepare(\"SELECT v FROM contacts WHERE id = ?\").bind(id).first(); let found = null; id && (found = pick()); return found; } catch { return null; } }",
+    },
+    {
+      name: "does not guess what a helper makes of no rows",
+      code: "async function load(db, pending) { try { const { results } = await db.prepare(\"SELECT id FROM orders\").all(); const all = mergeById(results, pending); return all.length === 0 ? null : all; } catch { return null; } }",
+    },
+    {
+      name: "does not guess how a driver wraps its rows",
+      code: "async function load(pool) { try { const [rows] = await pool.query(\"SELECT id FROM loans\"); return rows ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows null when a missing row reads as something else",
+      code: "async function load(db, id) { if (!id) return null; try { const row = await db.prepare(\"SELECT v FROM tenants WHERE id = ?\").bind(id).first(); return row?.v ?? 0; } catch { return null; } }",
+    },
+    {
+      name: "ignores a SQL read in the catch",
+      code: "async function load(db, id) { try { const row = await db.prepare(\"SELECT v FROM tenants WHERE id = ?\").bind(id).first(); return row?.v ?? null; } catch { return await db.prepare(\"SELECT v FROM old_tenants\").first(); } }",
+    },
+    {
+      name: "leaves zero when the try reads nothing",
+      code: "async function size(path) { try { const info = statSync(path); return 0; } catch { return 0; } }",
+    },
+    {
+      name: "allows a private ping",
+      code: "class Store { async #ping(db, id) { try { const row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); return row?.v ?? null; } catch { return null; } } }",
+    },
+    {
+      name: "allows an object that says less without a row",
+      code: "async function load(db, id) { try { const row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); return { v: row?.v ?? null }; } catch { return { v: null, isStale: null }; } }",
+    },
+    {
+      name: "does not follow a try in a loop to its end",
+      code: "async function load(db, ids) { if (!ids) return undefined; for (const id of ids) { try { const row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); if (row) return row; } catch { return undefined; } } return FALLBACK; }",
+    },
+    {
+      name: "does not follow rows that another list replaces",
+      code: "async function load(db, known) { try { const { results } = await db.prepare(`SELECT v FROM tenants`).all(); const rows = parseRows(Schema, known ?? results); return rows.length === 0 ? null : rows; } catch { return null; } }",
+    },
+    {
+      name: "allows a missing row that ends in notFound",
+      code: "async function load(db, id) { if (!id) return null; let row; try { row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); } catch { return null; } if (row === null) notFound(); return row; }",
+    },
+    {
+      name: "allows a missing row that ends in a redirect",
+      code: "async function load(db, id) { if (!id) return null; let row; try { row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); } catch { return null; } if (!row) { redirect('/new'); } return row; }",
+    },
+    {
+      name: "allows a missing row that ends in a short-circuited call",
+      code: "async function load(db, id) { if (!id) return null; let row; try { row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); } catch { return null; } row ?? notFound(); return row; }",
+    },
+    {
+      name: "allows an invariant on the row",
+      code: "async function load(db, id) { if (!id) return null; let row; try { row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); } catch { return null; } invariant(row, 'no such room'); return row; }",
+    },
+    {
+      name: "allows a missing row that is created",
+      code: "async function load(db, id) { if (!id) return null; let row; try { row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); } catch { return null; } if (row === null) await create(db, id); return row; }",
+    },
+    {
+      name: "does not follow a call under an unknown test",
+      code: "async function load(db, id) { if (!id) return null; let row; try { row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); } catch { return null; } if (id.isNew) register(id); return row; }",
+    },
+    {
+      name: "does not follow a list that changes inside an object",
+      code: "async function load(db, id) { try { const notes = []; const result = { notes }; const row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); if (row === null) notes.push('none'); return result; } catch { return { notes: null }; } }",
+    },
+    {
+      name: "allows null for a count, which always has a row",
+      code: "async function load(db, id) { if (!id) return null; try { const row = await db.prepare(`SELECT COUNT(*) AS n FROM messages`).first(); return row?.n ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows null for EXISTS, which always has a row",
+      code: "async function load(db, id) { if (!id) return null; try { const row = await db.prepare(`SELECT EXISTS (SELECT 1 FROM orders) AS found FROM users`).first(); return row?.found ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows null for a list with one count",
+      code: "async function load(pool, id) { if (!id) return null; try { const { rows } = await pool.query('SELECT COUNT(*) AS n FROM messages'); return rows[0] ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows null for a tagged count",
+      code: "async function load(sql, id) { if (!id) return null; try { const [row] = await sql`SELECT COUNT(*) AS n FROM messages`; return row ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows zero for a maximum with another default",
+      code: "async function load(db, id) { if (!id) return 0; try { const row = await db.prepare(`SELECT COALESCE(MAX(seq), -1) AS m FROM events`).first(); return row?.m ?? 0; } catch { return 0; } }",
+    },
+    {
+      name: "does not guess the value of several aggregates",
+      code: "async function load(db, id) { if (!id) return 0; try { const row = await db.prepare(`SELECT MAX(seq) AS m, COUNT(*) AS n FROM events`).first(); return row?.m ?? 0; } catch { return 0; } }",
+    },
+    {
+      name: "does not guess a count over groups",
+      code: "async function load(db, id) { if (!id) return 0; try { const row = await db.prepare(`SELECT COUNT(*) AS n FROM (SELECT id FROM calls GROUP BY id)`).first(); return row?.n ?? 0; } catch { return 0; } }",
+    },
+    {
+      name: "allows null for a count that only has groups in a subquery",
+      code: "async function load(db, id) { if (!id) return null; try { const row = await db.prepare(`SELECT COUNT(*) AS n FROM calls WHERE room IN (SELECT room FROM events GROUP BY room)`).first(); return row?.n ?? null; } catch { return null; } }",
+    },
+    {
+      name: "does not follow a wait that may fail after the try",
+      code: "async function load(db, id) { if (!id) return null; let row; try { row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); } catch { return null; } await saving; return row; }",
+    },
+    {
+      name: "does not follow a number that a skipped branch counts up",
+      code: "async function load(db, id) { try { let found = 0; const row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); if (id) found++; return found; } catch { return 0; } }",
+    },
+    {
+      name: "allows a count that is read by its column",
+      code: "async function load(db, id) { if (!id) return null; try { return await db.prepare(`SELECT COUNT(*) AS n FROM calls`).first('n'); } catch { return null; } }",
+    },
+    {
+      name: "allows a reason above the read",
+      code: "async function load(db, id) { if (!id) return null; try { // Older tenants have no nicknames table.\n const row = await db.prepare(`SELECT v FROM nicknames`).first(); return row?.v ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows a reason behind the closing brace",
+      code: "async function load(db, id) { try { const row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); return row?.v ?? null; } catch { return null; } // the greeting then has no name\n }",
+    },
+    {
+      name: "allows an object that says false",
+      code: "async function load(db, id) { try { const row = await db.prepare(`SELECT v FROM tenants WHERE id = ?`).bind(id).first(); if (row === null) return { ok: false }; return { ok: row.v !== '' }; } catch { return { ok: false }; } }",
+    },
+    {
+      name: "allows a claim that locks",
+      code: "async function load(db, id) { if (!id) return null; try { const row = await db.prepare(`SELECT v FROM jobs LIMIT 1 FOR UPDATE SKIP LOCKED`).first(); return row?.v ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows a query that takes the next number",
+      code: "async function load(db, id) { if (!id) return null; try { const row = await db.prepare(`SELECT nextval('invoice_seq') AS v FROM tenants`).first(); return row?.v ?? null; } catch { return null; } }",
+    },
+    {
+      name: "allows other answers than an empty one for a failed SQL read",
+      code: "async function label(db) { try { const row = await db.prepare(`SELECT name FROM brands`).first(); return row?.name ?? 'Sarj'; } catch { return 'Sarj'; } }",
+    },
+    {
+      name: "ignores a SQL read after the try",
+      code: "async function find(db, id) { if (!id) return null; try { const row = await db.prepare(`SELECT owner FROM calls WHERE id = ?`).bind(id).first(); if (row) return row.owner; } catch { return null; } const old = await db.prepare(`SELECT owner FROM old_calls WHERE id = ?`).bind(id).first(); return old; }",
+    },
   ],
   invalid: [
+    ...FAILED_READS.map(([name, code]) => ({ name: `reports a failed SQL read as no row: ${name}`, code, errors: [{ messageId: "failedReadAsNoRow" as const }] })),
     {
       name: "reports beside a safe parse whose failure throws",
       code: "async function read(url) { try { const reply = await fetch(url); const parsed = Reply.safeParse(await reply.json()); if (!parsed.success) throw new Error('bad'); return parsed.data; } catch { return undefined; } }",
@@ -674,4 +1054,32 @@ ruleTester().run("no-sentinel-return-on-catch", rule, {
   invalid: [
     {"name":"silent-fallback","filename":"src/load.ts","code":"function load() { try { return read(); } catch { return null; } }","errors":1},
   ],
+});
+
+it("ends for constants that refer to themselves or grow with every use", () => {
+  const lookup = (statements: string) => `async function load(id) { try { ${statements} return row?.name ?? null; } catch { return null; } }`;
+  const nested = Array.from({ length: 40 }, (_, index) => `const c${String(index + 1)} = { a: c${String(index)}, b: c${String(index)} };`).join(" ");
+  const text = Array.from({ length: 40 }, (_, index) => `const c${String(index + 1)} = c${String(index)} + c${String(index)};`).join(" ");
+  const directory = mkdtempSync(join(tmpdir(), "no-row-return-"));
+  try {
+    writeFileSync(join(directory, "oxlint.json"), JSON.stringify({
+      categories: { correctness: "off" }, plugins: [], jsPlugins: [{ name: "@sarj", specifier: join(import.meta.dirname, "../../dist/index.js") }],
+      rules: { "@sarj/no-sentinel-return-on-catch": "error", "@sarj/no-split-sql-writes": "error" },
+    }));
+    writeFileSync(join(directory, "load.ts"), [
+      lookup("const stmt = stmt.bind(id); const row = await stmt.first();"),
+      lookup("const next = query.bind(id); const query = next.limit(1); const row = await query.first();"),
+      lookup(`const c0 = { a: null }; ${nested} const row = await db.prepare("SELECT name FROM users").first(); if (!row) return c40;`),
+      lookup(`const c0 = "x"; ${text} const row = await db.prepare("SELECT name FROM users WHERE id = " + c40).first(); if (row === c40) return c40;`),
+      lookup(`const row = await db.prepare("SELECT name FROM users").first(); const x = id${Array.from({ length: 1200 }, (_, index) => `.a${String(index)}(id)`).join("")};`),
+      "async function move(id) { const pool = pool.pick(id); await pool.query(QUERY, id); await pool.query(QUERY, id); } const QUERY = `UPDATE a SET b = 1` + QUERY;",
+    ].join("\n"));
+    const lint = spawnSync(process.execPath, [join(import.meta.dirname, "../../node_modules/oxlint/bin/oxlint"), "-c", "oxlint.json", "--format=json", "load.ts"],
+      { cwd: directory, encoding: "utf8", timeout: 20_000 });
+    expect(lint.error).toBeUndefined();
+    expect(lint.stdout).not.toContain("Error running JS plugin");
+    expect(JSON.parse(lint.stdout)).toMatchObject({ "number_of_files": 1 });
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });

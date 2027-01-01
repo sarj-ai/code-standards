@@ -154,6 +154,7 @@ ruleTester().run("no-split-sql-writes", rule, {
     reported("raw", `await db.prepare(${DELETE}).raw(); ${second}`),
     reported("a prepared statement in a constant", `const add = db.prepare(${INSERT}); await add.bind(1).run(); await add.bind(2).run();`, "await add.bind(2)"),
     reported("a prepared and bound statement in a constant", `const add = db.prepare(${INSERT}).bind(id); ${first} await add.run();`, "await add.run"),
+    reported("a method behind a cast", `await (db.query as Run)(${DELETE}, id); await (db.query as Run)(${INSERT}, id);`, "await (db.query as Run)(\"INSERT"),
     reported("a tag", "const sql = open(); await sql`DELETE FROM carts WHERE id = ${id}`; await sql`INSERT INTO orders (id) VALUES (${id})`;", "await sql`INSERT"),
     reported("a tag that a function returns", "await sql()`DELETE FROM carts`; await sql()`DELETE FROM orders`;", "await sql()`DELETE FROM orders"),
     { name: "a tag in a field", code: "class Store { #sql; async save(id) { await this.#sql`DELETE FROM carts`; await this.#sql`DELETE FROM orders`; } }", errors: 1 },
