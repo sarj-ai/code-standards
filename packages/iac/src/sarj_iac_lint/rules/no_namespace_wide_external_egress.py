@@ -25,7 +25,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._literal_policy import NUMERIC_INDEX, group_body, local_collections
+from sarj_iac_lint.rules._literal_policy import NUMERIC_INDEX, group_body, local_collections, resolve_local_tokens
 from sarj_iac_lint.terraform import TerraformSession
 
 
@@ -103,7 +103,7 @@ class _Module:
         members: list[str] = []
         for _ in range(_MAX_DEPTH):
             value = strip_outer_parentheses(value)
-            if (branch := _literal_ternary_branch(value)) is not None:
+            if (branch := _literal_ternary_branch(value, self.local_values)) is not None:
                 value = branch
             elif local := _LOCAL_PATH.fullmatch("".join(value)):
                 name, *path = local[1].split(".")
@@ -276,8 +276,11 @@ class _Module:
         return first in _DNS_PORTS and first == last
 
     def _port(self, value: _Parts) -> str:
-        text = "".join(self.resolve(value))
-        return literal_string(text) or text if text else ""
+        parts = self.resolve(value)
+        if not parts or parts == ("null",):
+            return ""
+        text = "".join(parts)
+        return literal_string(text) or text
 
 
 def _example(selector: str, internet: str = "") -> str:
@@ -575,11 +578,11 @@ def _elements(parts: _Parts) -> tuple[_Parts, ...]:
     return () if body[:1] == ("for",) else comma_parts(body)
 
 
-def _literal_ternary_branch(parts: _Parts) -> _Parts | None:
+def _literal_ternary_branch(parts: _Parts, local_values: Mapping[str, str]) -> _Parts | None:
     ternary = top_level_ternary(parts) if "?" in parts else None
     if ternary is None:
         return None
-    match strip_outer_parentheses(ternary.condition):
+    match resolve_local_tokens(ternary.condition, local_values):
         case ("true",):
             return ternary.then_branch
         case ("false",):

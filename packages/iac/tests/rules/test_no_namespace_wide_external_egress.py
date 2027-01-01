@@ -200,6 +200,7 @@ def test_accepts_narrow_or_unknown_rules(subtests: pytest.Subtests) -> None:
         _policy(types='false ? ["Egress"] : ["Ingress"]'),
         _policy(extra="count = local.zero") + _locals("zero = 0"),
         _policy(extra="count = false ? 1 : 0"),
+        _policy(extra="count = local.enabled ? 1 : 0") + _locals("enabled = false"),
         _policy(extra="for_each = toset([])"),
         _policy(extra='for_each = toset(false ? ["external"] : [])'),
         _policy(selector='pod_selector {\n match_labels = { app = "api" }\n }'),
@@ -215,6 +216,7 @@ def test_accepts_narrow_or_unknown_rules(subtests: pytest.Subtests) -> None:
         _policy(_EGRESS.replace('"443"', '"dns"')),
         _policy(_EGRESS.replace('"443"', '"dns-tcp"')),
         _policy(_EGRESS.replace('"443"', '"53"\n end_port = 53')),
+        _policy(_EGRESS.replace('"443"', '"53"\n end_port = null')),
         _policy(
             f'egress {{\n {_IP} dynamic "ports" {{\n for_each = toset(["53"])\n content {{\n port = ports.value\n }}\n }}\n }}\n'
         ),
@@ -232,6 +234,7 @@ def test_accepts_narrow_or_unknown_rules(subtests: pytest.Subtests) -> None:
         _policy(namespace="each.key"),
         _policy(namespace="var.names[count.index]"),
         _manifest(f"[{_RULE_HTTPS.replace('443', '53')}]"),
+        _manifest(f"[{_RULE_HTTPS.replace('443', '53, endPort = null')}]"),
         _manifest(f"[{_RULE_HTTPS.replace('[{ port = 443 }]', 'local.network.dns')}]")
         + _locals("network = { dns = [{ port = 53 }] }"),
         _manifest(f"[{_RULE_HTTPS.replace('[{ port = 443 }]', 'var.ports')}]"),
