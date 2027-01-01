@@ -128,19 +128,21 @@ def _prune_suppressions(root: Path, typescript_root: Path, files: FileTransactio
         if not ledger.is_file():
             continue
         files.track(ledger)
-        with oxlint.selected_config(command, oxlint.OxlintRequest()) as configured:
-            request = external.process_request(
-                oxlint.with_options(configured.argv, "-f", "json", "--type-aware", "--prune-suppressions"),
-                cwd=command.cwd,
+        argv = external.local_node_binary_argv("oxlint", command.argv, command.cwd, root) or tuple(command.argv)
+        environment = external.process_request(argv, cwd=command.cwd).environment
+        try:
+            pruned = oxlint.prune_suppressions(
+                replace(command, argv=argv),
+                root=root,
+                runner=external.DEFAULT_EXECUTOR,
+                environment=environment,
             )
-            environment = {**request.environment, **oxlint.oxlint_environment(command.cwd, root)}
-            output = external.DEFAULT_EXECUTOR.run(replace(request, environment=environment))
-        if output.returncode not in {0, 1} or not output.stdout.lstrip().startswith("{"):
-            detail = output.stderr.strip() or output.stdout.strip()
-            msg = f"oxlint --prune-suppressions failed in {command.cwd}: {detail}"
-            raise OSError(msg)
-        files.mark_written(ledger)
-        notes.append(f"pruned {ledger.relative_to(root)} to the findings Oxlint reports")
+        except (OSError, ValueError) as exc:
+            msg = f"oxlint --prune-suppressions failed in {command.cwd}: {exc}"
+            raise OSError(msg) from exc
+        if pruned.changed:
+            files.mark_written(ledger)
+            notes.append(f"pruned {ledger.relative_to(root)} to the findings Oxlint reports")
     return tuple(notes)
 
 
