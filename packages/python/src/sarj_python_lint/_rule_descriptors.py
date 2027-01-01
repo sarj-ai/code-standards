@@ -109,7 +109,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_repeated_route_dependency_annotation",
         class_name="NoRepeatedRouteDependencyAnnotation",
         code="SARJ859",
-        description="Give an identical FastAPI dependency annotation used by several routes one shared definition.",
+        description="Give an identical FastAPI route dependency or dependency annotation used by several routes one shared definition.",
         aliases=(),
         enabled_by_default=True,
     ),
