@@ -90,42 +90,48 @@ export function visitClassExpression(
   node: Node | null | undefined,
   onFragment: (value: string, fragmentNode: Node) => void,
   objectKeys = false,
+  resolveIdentifier?: (identifier: ESTree.IdentifierReference) => Node | null,
 ): void {
   if (node == null) return;
   switch (node.type) {
     case "Literal":
       if (typeof node.value === "string") onFragment(node.value, node);
       break;
+    case "Identifier": {
+      const resolved = resolveIdentifier?.(node as ESTree.IdentifierReference);
+      if (resolved != null) visitClassExpression(resolved, onFragment, objectKeys, resolveIdentifier);
+      break;
+    }
     case "TemplateLiteral":
-      visitTemplateLiteral(node, onFragment, objectKeys);
+      visitTemplateLiteral(node, onFragment, objectKeys, resolveIdentifier);
       break;
     case "ArrayExpression":
       for (const element of node.elements) {
         if (element !== null && element.type !== "SpreadElement") {
-          visitClassExpression(element, onFragment, objectKeys);
+          visitClassExpression(element, onFragment, objectKeys, resolveIdentifier);
         }
       }
       break;
     case "ObjectExpression":
-      visitClassObject(node, onFragment, objectKeys);
+      visitClassObject(node, onFragment, objectKeys, resolveIdentifier);
       break;
     case "ConditionalExpression":
-      visitClassExpression(node.consequent, onFragment, objectKeys);
-      visitClassExpression(node.alternate, onFragment, objectKeys);
+      visitClassExpression(node.consequent, onFragment, objectKeys, resolveIdentifier);
+      visitClassExpression(node.alternate, onFragment, objectKeys, resolveIdentifier);
       break;
     case "LogicalExpression":
-      visitClassExpression(node.right, onFragment, objectKeys);
+      visitClassExpression(node.right, onFragment, objectKeys, resolveIdentifier);
       break;
     case "JSXExpressionContainer":
       if (node.expression.type !== "JSXEmptyExpression") {
-        visitClassExpression(node.expression, onFragment, objectKeys);
+        visitClassExpression(node.expression, onFragment, objectKeys, resolveIdentifier);
       }
       break;
     case "TSAsExpression":
     case "TSSatisfiesExpression":
     case "TSNonNullExpression":
     case "ChainExpression":
-      visitClassExpression(node.expression, onFragment, objectKeys);
+      visitClassExpression(node.expression, onFragment, objectKeys, resolveIdentifier);
       break;
     default:
       break;
@@ -136,12 +142,13 @@ export function visitClassExpression(
 export function visitClassCompositorArgs(
   node: ESTree.CallExpression,
   onFragment: (value: string, fragmentNode: Node) => void,
+  resolveIdentifier?: (identifier: ESTree.IdentifierReference) => Node | null,
 ): void {
   if (!isClassCompositorCall(node)) return;
   const objectKeys = !isVariantBuilderCall(node);
   for (const argument of node.arguments) {
     if (argument.type !== "SpreadElement") {
-      visitClassExpression(argument, onFragment, objectKeys);
+      visitClassExpression(argument, onFragment, objectKeys, resolveIdentifier);
     }
   }
 }
@@ -157,6 +164,7 @@ function visitTemplateLiteral(
   node: ESTree.TemplateLiteral,
   onFragment: (value: string, fragmentNode: Node) => void,
   objectKeys: boolean,
+  resolveIdentifier?: (identifier: ESTree.IdentifierReference) => Node | null,
 ): void {
   for (const quasi of node.quasis) {
     onFragment(quasi.value.cooked ?? "", quasi);
@@ -169,9 +177,11 @@ function visitTemplateLiteral(
     if (
       boundedBefore &&
       boundedAfter &&
-      (expression.type === "ConditionalExpression" || expression.type === "LogicalExpression")
+      (expression.type === "ConditionalExpression" ||
+        expression.type === "LogicalExpression" ||
+        (resolveIdentifier !== undefined && expression.type === "Identifier"))
     ) {
-      visitClassExpression(expression, onFragment, objectKeys);
+      visitClassExpression(expression, onFragment, objectKeys, resolveIdentifier);
     }
   });
 }
@@ -180,6 +190,7 @@ function visitClassObject(
   node: ESTree.ObjectExpression,
   onFragment: (value: string, fragmentNode: Node) => void,
   objectKeys: boolean,
+  resolveIdentifier?: (identifier: ESTree.IdentifierReference) => Node | null,
 ): void {
   for (const property of node.properties) {
     if (property.type !== "Property") continue;
@@ -192,13 +203,15 @@ function visitClassObject(
         continue;
       }
       if (!property.computed && property.key.type === "Literal") {
-        visitClassExpression(property.key, onFragment, false);
+        visitClassExpression(property.key, onFragment, false, resolveIdentifier);
+      } else if (property.computed && resolveIdentifier !== undefined && property.key.type === "Identifier") {
+        visitClassExpression(property.key, onFragment, false, resolveIdentifier);
       }
       continue;
     }
     const keyName = staticPropertyKey(property.key, property.computed);
     if (keyName === "defaultVariants") continue;
-    visitClassExpression(property.value, onFragment, false);
+    visitClassExpression(property.value, onFragment, false, resolveIdentifier);
   }
 }
 
