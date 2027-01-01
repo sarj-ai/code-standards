@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from functools import cache
 from hashlib import sha256
 import importlib.util
@@ -10,7 +11,6 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
-import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed read-only Git tree/index inspection.
 import tempfile
 import tomllib
 from typing import TYPE_CHECKING, Final, NewType
@@ -26,6 +26,7 @@ from sarj_standards.libs.adoption.manifest import (
     terraform_output_contracts,
 )
 from sarj_standards.libs.json_boundary import parse_json
+from sarj_standards.libs.linting.bounded_query import run_bounded_query
 from sarj_standards.libs.linting.result_cache import CachedResult, decode_result, encode_result
 from sarj_standards.libs.staged_git import (
     has_committed_tree,
@@ -46,7 +47,8 @@ _MAX_SOURCE_BYTES: Final = 64 * 1024 * 1024
 _MAX_FILES: Final = 100_000
 _MAX_PATH_BYTES: Final = 4096
 _MAX_TOTAL_PATH_BYTES: Final = 16 * 1024 * 1024
-_GIT_TIMEOUT_SECONDS: Final = 30
+_GIT_LIMIT: Final = timedelta(seconds=30)
+_GIT_WALL_LIMIT: Final = timedelta(minutes=2)
 _BLOB_BATCH: Final = 100
 _GIT_FIELD_COUNT: Final = 3
 _HEX_DIGITS: Final = frozenset("0123456789abcdef")
@@ -455,13 +457,8 @@ def _run_git(
         str(root),
         *arguments,
     )
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git plumbing query.
-        command,
-        input=stdin,
-        env=dict(environment),
-        capture_output=True,
-        check=False,
-        timeout=_GIT_TIMEOUT_SECONDS,
+    result = run_bounded_query(
+        command, environment=environment, stdin=stdin, limit=_GIT_LIMIT, wall_limit=_GIT_WALL_LIMIT
     )
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", errors="replace").strip() or f"git exited {result.returncode}"
