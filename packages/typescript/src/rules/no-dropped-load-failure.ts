@@ -1,7 +1,7 @@
 /** @fileoverview no-dropped-load-failure — a load that an effect starts must give its failure a state of its own. */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { contains, forEachOwnAstChild, outerExpression, parentOf, rootIdentifier, unconditionallyTerminates, unwrapChain, unwrapExpression } from "../utils/ast.js";
+import { contains, forEachOwnAstChild, isNullish, outerExpression, parentOf, rootIdentifier, unconditionallyTerminates, unwrapChain, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { reactHook } from "../utils/react-prop-bindings.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
@@ -385,11 +385,6 @@ function skipsNull(identifier: Node): boolean {
   const [, use, both] = ancestors(outerExpression(identifier));
   return /^(?:ArrayExpression|ArrayPattern|MemberExpression)$/u.test(use?.type ?? "") ||
     (both?.type === "LogicalExpression" && both.right.type === "BinaryExpression");
-}
-
-function isNullish(node: Node): boolean {
-  const value = unwrapExpression(node);
-  return (value.type === "Literal" && value.raw === "null") || (value.type === "Identifier" && value.name === "undefined");
 }
 
 function booleanOf(node: Node | undefined): boolean | null {

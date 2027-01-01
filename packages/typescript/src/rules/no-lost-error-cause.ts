@@ -1,17 +1,20 @@
 /**
  * @fileoverview no-lost-error-cause — report a catch that replaces the caught error with a new error and keeps nothing
- * of the original. A thrown built-in error belongs to `eslint-js/preserve-caught-error`.
+ * of the original. A thrown built-in error belongs to `eslint-js/preserve-caught-error`. A refused `safeParse` of an
+ * answer is the same flaw: the schema says why, and the thrown error drops it.
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable, tsVariable } from "../types.js";
-import { contains, forEachOwnAstChild, isFunction, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
+import { contains, forEachOwnAstChild, isFunction, outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { calleeName } from "../utils/logging.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
+import { refusedAnswer } from "./_refused-answer.js";
 
 const NAME = "no-lost-error-cause";
+const MAY_LOSE_A_CAUSE = /catch|safeParse/u;
 const ERROR_NAME = /(?:Error|Exception)$/u;
 /** These can be thrown but take no `cause`. */
 const NO_CAUSE_NAME = /(?:DOMException|Redirect|Response)$/u;
@@ -51,20 +54,25 @@ export default defineRule({
   meta: {
     type: "problem",
     docs: {
-      description: "Keep the caught error as the `cause` of its replacement when callers may safely receive it.",
+      description: "Keep the caught error or refused schema error as the `cause` of its replacement when callers may safely receive it.",
       url: docsUrl(NAME),
     },
     schema: [],
     messages: {
       lostCause:
         "`{{name}}` replaces the caught error, so nobody can see what failed. Pass `{ cause: error }`, and let the class accept `options?: ErrorOptions` if it does not yet. If the class is not yours, log the error first.",
+      lostIssues:
+        "`{{name}}` drops `{{result}}.error`, which says why the schema refused the answer. Keep it with `{ cause: {{result}}.error }`, so that whoever logs or debugs the error can see it, and let the class accept `options?: ErrorOptions` if it does not yet. If the class is not yours, log the codes of the issues first.",
+      lostIssuesBuiltIn:
+        "`{{name}}` drops `{{result}}.error`, which says why the schema refused the answer. Keep it with `{ cause: {{result}}.error }`, so that whoever logs or debugs the error can see it.",
     },
   },
   createOnce(context) {
     return {
       before() {
         const file = { filename: context.filename, cwd: context.cwd };
-        return !isTestFile(file) && !isStoryFile(file) && !isGeneratedFile(file, context.sourceCode.text);
+        return MAY_LOSE_A_CAUSE.test(context.sourceCode.text) &&
+          !isTestFile(file) && !isStoryFile(file) && !isGeneratedFile(file, context.sourceCode.text);
       },
       CatchClause(node: ESTree.CatchClause): void {
         const source = context.sourceCode;
@@ -78,6 +86,23 @@ export default defineRule({
           ) continue;
           context.report({ node: error, messageId: "lostCause", data: { name: source.getText(error.callee) } });
         }
+      },
+      VariableDeclarator(node: ESTree.VariableDeclarator): void {
+        const source = context.sourceCode;
+        const refused = refusedAnswer(node, source);
+        if (refused === null) return;
+        walkFunction(refused.block, (child) => {
+          if (child.type !== "ThrowStatement") return true;
+          const error = unwrapExpression(child.argument);
+          if (
+            (error.type === "NewExpression" || error.type === "CallExpression") &&
+            createsError(error, source) && !hasCauseOption(error) && refused.isLostAt(child)
+          ) {
+            const messageId = isBuiltInError(error.callee, source) ? "lostIssuesBuiltIn" : "lostIssues";
+            context.report({ node: error, messageId, data: { name: source.getText(error.callee), result: refused.name } });
+          }
+          return false;
+        });
       },
     };
   },
@@ -97,10 +122,19 @@ function createdErrors(body: Node, source: SourceCode): readonly (ESTree.CallExp
 
 function createsError(node: ESTree.CallExpression | ESTree.NewExpression, source: SourceCode): boolean {
   const name = calleeName(node.callee) ?? "";
-  const thrown = parentOf(node)?.type === "ThrowStatement";
+  const thrown = parentOf(outerExpression(node))?.type === "ThrowStatement";
   if (NO_CAUSE_NAME.test(name)) return false;
   if (node.type === "CallExpression") return thrown && ERROR_NAME.test(name);
   return thrown || ERROR_NAME.test(name) || extendsError(node.callee, source);
+}
+
+function hasCauseOption(error: ESTree.CallExpression | ESTree.NewExpression): boolean {
+  return error.arguments.some((argument) => {
+    const value = unwrapExpression(argument);
+    return value.type === "ObjectExpression" && value.properties.some((property) =>
+      property.type === "SpreadElement" || getPropertyName(property) === "cause",
+    );
+  });
 }
 
 function extendsError(callee: Node, source: SourceCode): boolean {

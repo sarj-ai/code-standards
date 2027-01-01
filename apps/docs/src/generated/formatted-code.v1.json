@@ -11775,7 +11775,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-lost-error-cause": {
-      "sourceSha256": "677defc645a159bb681cc7f20f811165cc380b626c4b966460decf5a02baa7fc",
+      "sourceSha256": "97e7b48c784201f265f6b4bd07b86f537b37d831db7e8abc4fe486037ab6fa36",
       "examples": [
         {
           "expectedCount": 1,
@@ -11793,6 +11793,21 @@
           "title": "Every failure becomes the same error"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/read-rate.ts",
+              "source": "import { z } from \"zod\";\n\nconst RateSchema = z.object({ rate: z.number() });\n\nexport async function readRate(url: string): Promise<number> {\n  const response = await fetch(url, { signal: AbortSignal.timeout(5000) });\n  const parsed = RateSchema.safeParse(await response.json());\n  if (!parsed.success) {\n    throw new Error(\"The rate service sent an unexpected reply\");\n  }\n  return parsed.data.rate;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-rate.ts",
+          "id": "drops-the-issues",
+          "outcome": "reject",
+          "scenarioId": "refused-answer",
+          "title": "Nobody sees which field of the answer was wrong"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -11806,6 +11821,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Keep the cause inside a trusted service"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/read-rate.ts",
+              "source": "import { z } from \"zod\";\n\nconst RateSchema = z.object({ rate: z.number() });\n\nexport async function readRate(url: string): Promise<number> {\n  const response = await fetch(url, { signal: AbortSignal.timeout(5000) });\n  const parsed = RateSchema.safeParse(await response.json());\n  if (!parsed.success) {\n    throw new Error(\"The rate service sent an unexpected reply\", {\n      cause: parsed.error,\n    });\n  }\n  return parsed.data.rate;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-rate.ts",
+          "id": "keeps-the-issues",
+          "outcome": "accept",
+          "scenarioId": "refused-answer",
+          "title": "Keep the reason why the schema refused an answer"
         },
         {
           "expectedCount": 0,

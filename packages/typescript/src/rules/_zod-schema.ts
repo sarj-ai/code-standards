@@ -1,7 +1,7 @@
 /** @fileoverview _zod-schema — recognize local Zod constructors, schema chains and object fields. */
 
 import type { ESTree, Identifier, Node, ObjectPropertyNode, SourceCode } from "../types.js";
-import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { parentOf, unwrapChain, unwrapExpression } from "../utils/ast.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
@@ -63,6 +63,7 @@ export const ZOD_PARSE_METHODS: ReadonlySet<string> = new Set([
 export const ZOD_STANDALONE_PARSE_FUNCTIONS: ReadonlySet<string> = new Set([
   "parse", "parseAsync", "safeParse", "safeParseAsync",
 ]);
+const SAFE_PARSE: ReadonlySet<string | null> = new Set(["safeParse", "safeParseAsync"]);
 export const NON_SCHEMA_METHODS: ReadonlySet<string> = new Set([
   "decode", "decodeAsync", "encode", "encodeAsync", "isNullable", "isOptional",
   "parse", "parseAsync", "safeDecode", "safeDecodeAsync", "safeEncode", "safeEncodeAsync",
@@ -235,4 +236,11 @@ function isNumericSchema(input: Node, sourceCode: SourceCode): boolean {
   const method = getPropertyName(callee);
   return method !== null && NUMERIC_REFINEMENTS.has(zodMethodName({ name: method, call: node }, sourceCode)) &&
     isNumericSchema(callee.object, sourceCode);
+}
+
+/** What `schema.safeParse(value)` or `z.safeParse(schema, value)` checks, also in the asynchronous form. */
+export function safeParseInput(call: ESTree.CallExpression, source: SourceCode): Node | null {
+  if (SAFE_PARSE.has(zodFactory(call.callee, source))) return call.arguments[1] ?? null;
+  const callee = unwrapChain(call.callee);
+  return callee.type === "MemberExpression" && SAFE_PARSE.has(getPropertyName(callee)) ? call.arguments[0] ?? null : null;
 }
