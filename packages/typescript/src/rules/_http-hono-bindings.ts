@@ -1,13 +1,20 @@
 /** @fileoverview _http-hono-bindings — Resolve Hono contexts and error handlers through local router bindings. */
 
 import type { ESTree, Node, SourceCode, TsVariable } from "../types.js";
-import { directArgumentCall, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { directArgumentCall, isFunction, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const HANDLER_METHODS: ReadonlySet<string> = new Set([
   "all", "delete", "get", "head", "on", "onError", "openapi", "options", "patch", "post", "put", "use",
+]);
+
+const HONO_NAMES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["hono", new Set(["Context", "Handler", "Hono", "MiddlewareHandler"])],
+  ["hono/factory", new Set(["createMiddleware"])],
+  ["hono/handler", new Set(["defineMiddleware"])],
+  ["@hono/zod-openapi", new Set(["OpenAPIHono"])],
 ]);
 
 function honoImport(node: Node, source: SourceCode, valueOnly: boolean): string | null {
@@ -20,8 +27,7 @@ function honoImport(node: Node, source: SourceCode, valueOnly: boolean): string 
   const declaration = definition.parent;
   if (valueOnly && (specifier.importKind === "type" || declaration.importKind === "type")) return null;
   const imported = importSpecifierName(specifier);
-  if (declaration.source.value === "hono" && (imported === "Context" || imported === "Hono")) return imported;
-  return declaration.source.value === "@hono/zod-openapi" && imported === "OpenAPIHono" ? imported : null;
+  return imported !== null && HONO_NAMES.get(declaration.source.value)?.has(imported) === true ? imported : null;
 }
 
 function isRouterImport(name: string | null): boolean {
@@ -68,15 +74,36 @@ function handlerParameter(binding: TsVariable, source: SourceCode): { readonly m
   if (def?.type !== "Parameter" || !stableValueBinding(binding)) return null;
   const handler = def.node;
   if (handler.type !== "ArrowFunctionExpression" && handler.type !== "FunctionExpression") return null;
+  const index = handler.params.findIndex(parameter => parameter === def.name);
+  if (isTypedHandler(handler, source)) return { method: "use", index };
   const call = directArgumentCall(handler);
   if (call === null) return null;
   const callee = unwrapExpression(call.callee);
+  if (callee.type === "Identifier") return isMiddlewareFactory(honoImport(callee, source, true)) ? { method: "use", index } : null;
   if (callee.type !== "MemberExpression") return null;
   const method = getPropertyName(callee);
   if (method === null || !HANDLER_METHODS.has(method) || !isHonoRouter(callee.object, source)) return null;
   const argument = outerExpression(handler);
   if (method === "openapi" && call.arguments[1] !== argument || method === "onError" && call.arguments[0] !== argument) return null;
-  return { method, index: handler.params.findIndex(parameter => parameter === def.name) };
+  return { method, index };
+}
+
+function isMiddlewareFactory(name: string | null): boolean {
+  return name === "createMiddleware" || name === "defineMiddleware";
+}
+
+function isTypedHandler(handler: Node, source: SourceCode): boolean {
+  // The type is on the variable, or on the function that returns this handler.
+  const node = outerExpression(handler);
+  let owner = parentOf(node);
+  if (owner?.type === "ReturnStatement") {
+    while (owner !== null && !isFunction(owner)) owner = parentOf(owner);
+  }
+  const annotation = owner?.type === "VariableDeclarator" ? owner.id.typeAnnotation
+    : owner !== null && isFunction(owner) ? owner.returnType : null;
+  const type = annotation?.typeAnnotation;
+  const name = type?.type === "TSTypeReference" ? honoImport(type.typeName, source, false) : null;
+  return name === "MiddlewareHandler" || name === "Handler";
 }
 
 export function isHonoContext(binding: TsVariable, source: SourceCode): boolean {

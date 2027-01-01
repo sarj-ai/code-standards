@@ -724,6 +724,7 @@
       "no-hand-rolled-spinner",
       "no-hardcoded-model-id-list",
       "no-hardcoded-model-render-condition",
+      "no-hono-header-before-next",
       "no-identical-conditional-branches",
       "no-ignored-max-duration",
       "no-imperative-enum-subset-rejection",

@@ -96,6 +96,7 @@ import noHandRolledSleep from "./rules/no-hand-rolled-sleep.js";
 import noHandRolledSpinner from "./rules/no-hand-rolled-spinner.js";
 import noHardcodedModelIdList from "./rules/no-hardcoded-model-id-list.js";
 import noHardcodedModelRenderCondition from "./rules/no-hardcoded-model-render-condition.js";
+import noHonoHeaderBeforeNext from "./rules/no-hono-header-before-next.js";
 import noIdenticalConditionalBranches from "./rules/no-identical-conditional-branches.js";
 import noIgnoredMaxDuration from "./rules/no-ignored-max-duration.js";
 import noImperativeEnumSubsetRejection from "./rules/no-imperative-enum-subset-rejection.js";
@@ -474,6 +475,7 @@ const RULES = {
   "no-hand-rolled-spinner": noHandRolledSpinner,
   "no-hardcoded-model-id-list": noHardcodedModelIdList,
   "no-hardcoded-model-render-condition": noHardcodedModelRenderCondition,
+  "no-hono-header-before-next": noHonoHeaderBeforeNext,
   "no-identical-conditional-branches": noIdenticalConditionalBranches,
   "no-ignored-max-duration": noIgnoredMaxDuration,
   "no-imperative-enum-subset-rejection": noImperativeEnumSubsetRejection,

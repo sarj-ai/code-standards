@@ -1065,6 +1065,9 @@
     "@sarj/no-unguarded-async-transition": {
       "level": "error"
     },
+    "@sarj/no-hono-header-before-next": {
+      "level": "warn"
+    },
     "@sarj/no-unguarded-origin-url-parse": {
       "level": "warn"
     },
