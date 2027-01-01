@@ -17,6 +17,7 @@ from sarj_python_lint.rules.docstring_returns_restate_signature import (
 )
 from sarj_python_lint.rules.escape_like_pattern_input import EscapeLikePatternInput
 from sarj_python_lint.rules.excessive_commentary import ExcessiveCommentary
+from sarj_python_lint.rules.failed_close_skips_next import FailedCloseSkipsNext
 from sarj_python_lint.rules.fakes_in_shared_location import FakesInSharedLocation
 from sarj_python_lint.rules.fastapi_class_router_contract import FastapiClassRouterContract
 from sarj_python_lint.rules.fastapi_explicit_openapi_contract import FastapiExplicitOpenapiContract
@@ -545,6 +546,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoImpossibleRetryEnd.id: NoImpossibleRetryEnd,
+        FailedCloseSkipsNext.id: FailedCloseSkipsNext,
         NoUngroupedCurrency.id: NoUngroupedCurrency,
         NoNonFiniteJsonLogLine.id: NoNonFiniteJsonLogLine,
         AsyncUndoSkipsCancellation.id: AsyncUndoSkipsCancellation,

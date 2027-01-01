@@ -919,6 +919,14 @@
       "outcome": "Promoted to error after consumer corpus calibration (4 findings on platform, 100% parity, 7/7 true positives, 0 false positives)."
     },
     {
+      "task": "rule-audit/python/failed-close-skips-next",
+      "family": "python",
+      "ruleId": "failed-close-skips-next",
+      "state": "pending",
+      "evidence": "Replayed four past fixes for resources left open after an earlier close failed. The rule reports each one before its fix and is silent after it. Three consumer source trees give 18 findings. Review found 17 where a later close is skipped when the first one fails or is cancelled, and one judgement call, where a later run repeats the whole cleanup. Earlier versions also reported helpers that handle their own errors, base class closes that do nothing, closes in exclusive branches and domain actions such as closing an order. These shapes are now accepted.",
+      "outcome": "Introduce a warning without autofix, because the right order of the closes depends on which resource uses another. Broader calibration remains pending."
+    },
+    {
       "task": "rule-audit/python/failed-probe-zero-threshold",
       "family": "python",
       "ruleId": "failed-probe-zero-threshold",

@@ -15,6 +15,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("failed-close-skips-next"),
+        module="sarj_python_lint.rules.failed_close_skips_next",
+        class_name="FailedCloseSkipsNext",
+        code="SARJ886",
+        description="Close every resource even when an earlier async close fails.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-ungrouped-currency"),
         module="sarj_python_lint.rules.no_ungrouped_currency",
         class_name="NoUngroupedCurrency",
