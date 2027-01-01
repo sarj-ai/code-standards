@@ -75,6 +75,10 @@ from sarj_standards.libs.yaml_boundary import compose_yaml, mapping_items, parse
 __run_by__ = ".github/scripts/rollout-apply.sh"
 
 _FAILURE_PREVIEW_CHARS = 4_000
+_ADVISORY_DIAGNOSTIC = re.compile(
+    r"^(?:(?:[^\s:]+:\d+:\d+|[^\s:]+/[^\s:]+): (?:warning|info) \S+ .*\[[\w.-]+\]|::(?:warning|notice) .*)(?:\n|\Z)",
+    re.MULTILINE,
+)
 _PORCELAIN_PATH_OFFSET = 3
 _BINARY_PROBE_BYTES = 8_192
 
@@ -2377,11 +2381,17 @@ def process_failure_detail(error: subprocess.CalledProcessError) -> str:
 
 def _both_stream_tails(stdout: str, stderr: str) -> str:
     stdout, stderr = (stdout or "").strip(), (stderr or "").strip()
+    if len(stdout) + len(stderr) >= _FAILURE_PREVIEW_CHARS:
+        stdout, stderr = _without_advisories(stdout), _without_advisories(stderr)
     if not stdout or not stderr:
         return (stdout or stderr)[-_FAILURE_PREVIEW_CHARS:]
     room = _FAILURE_PREVIEW_CHARS - 1
     stdout_tail = stdout[-max(_FAILURE_PREVIEW_CHARS // 2, room - len(stderr)) :]
     return f"{stdout_tail}\n{stderr[-(room - len(stdout_tail)) :]}"
+
+
+def _without_advisories(output: str) -> str:
+    return _ADVISORY_DIAGNOSTIC.sub("", output).strip() or output
 
 
 def prepare_branch(
