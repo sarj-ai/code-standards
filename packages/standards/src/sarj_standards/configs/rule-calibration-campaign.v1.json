@@ -5525,7 +5525,7 @@
       "family": "typescript",
       "ruleId": "no-identical-conditional-branches",
       "state": "pending",
-      "evidence": "41 findings in 146 demo applications and none in three product repositories. All 41 were read and are right: copied text or colors, null on both sides, and leftover conditions. Focused cases cover narrowing for overloads through a constant, a destructured union, an object argument and a spread.",
+      "evidence": "41 findings of equal branches in 146 demo applications and none in three product repositories. All 41 were read and are right: copied text or colors, null on both sides, and leftover conditions. The two later forms, `x === \"a\" ? \"a\" : x` and `if (c) return v; return v;`, gave 13 and 6 findings there and none in the product repositories; all 19 were read, 18 are right and one is a harmless leftover in a test double. Focused cases cover narrowing for overloads through a constant, a destructured union, an object argument and a spread.",
       "outcome": "Introduce at WARNING without a fixer, because only the author knows whether a branch is wrong. A branch that passes a tested value, or one declared with it, to a call is accepted, which hides three known repeats."
     },
     {
