@@ -37,7 +37,7 @@ function caughtRequest(awaited: Node, source: SourceCode): Node | null {
   const [onError] = awaited.arguments;
   if (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "catch" || onError === undefined || onError.type === "SpreadElement") return null;
   const handler = localFunction(onError, source);
-  const dropsError = handler === null ? NO_OP_NAME.test(source.getText(onError)) : isEmptyStep(handler);
+  const dropsError = handler === null ? NO_OP_NAME.test(source.getText(onError)) : isEmptyStep(handler) || handler.body?.type === "Literal";
   return dropsError ? null : callee.object;
 }
 

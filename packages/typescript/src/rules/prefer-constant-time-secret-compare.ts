@@ -9,7 +9,7 @@ import { defineRule, type ESTree, type Node, type SourceCode, type TsDefinition 
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isTestFile } from "../utils/paths.js";
-import { isAuthSecretName, SECRET_WORDS, tokenize } from "../utils/secret-names.js";
+import { FLAG_PREFIXES, isAuthSecretName, leadingWord, SECRET_WORDS, tokenize } from "../utils/secret-names.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 
 const NAME = "prefer-constant-time-secret-compare";
@@ -26,8 +26,8 @@ const SENTINEL_WORDS = /(^|_)(SENTINEL|EMPTY|NONE|NULL|UNSET|MISSING|PLACEHOLDER
 const SENTINEL_PREFIX_RE =
   /^(skip|sentinel|empty|none|missing|unset|placeholder|dummy|fake|example|noop)[A-Z]/;
 const AST_NODE_TYPE_RE = /^(?:TS|JSX)?[A-Z][A-Za-z]*(?:Signature|Keyword|Expression|Declaration|Element|Literal|Identifier)$/;
-/** A server-side variable name; bundlers publish the excluded prefixes to the browser. */
-const ENV_KEY_RE = /^(?!(?:NEXT_PUBLIC|PUBLIC|VITE|EXPO_PUBLIC)_)[A-Z][A-Z0-9_]*$/;
+/** A server-side variable that holds a credential itself, not its header, issuer or length. Bundlers publish `PUBLIC_` and `VITE_` names. */
+const SECRET_ENV_KEY_RE = /^(?!VITE_|(?:[A-Z0-9]+_)*PUBLIC_)(?:[A-Z0-9]+_)*(?:TOKEN|SECRET|PASSWORD|API_?KEY)$/;
 const PASCAL_CASE_RE = /^[A-Z].*[a-z]/;
 
 /**
@@ -161,12 +161,13 @@ export default defineRule({
       return isCredentialHeaderRead(node) || isSecretEnvRead(node);
     }
 
-    /** `getEnvVar("OPERATOR_TOKEN")`: every token that a server keeps in its environment is a credential. */
+    /** `getEnvVar("OPERATOR_TOKEN")`: every token that a server keeps in its environment is a credential. `hasEnv(…)` tells only that it is set. */
     function isSecretEnvRead(node: Node): boolean {
       if (node.type !== "CallExpression" || node.optional || node.arguments.length !== 1) return false;
       const reader = operandName(node.callee);
       const key = staticString(node.arguments[0]);
-      return reader !== null && key !== null && tokenize(reader).includes("env") && ENV_KEY_RE.test(key) && isAuthSecretName(key) && !SENTINEL_WORDS.test(key);
+      return reader !== null && key !== null && tokenize(reader).includes("env") && !FLAG_PREFIXES.has(leadingWord(reader) ?? "") &&
+        SECRET_ENV_KEY_RE.test(key) && !SENTINEL_WORDS.test(key);
     }
 
     /** `get("authorization")` on a native `Headers` value, or on the headers of a native or Next.js request. */
@@ -222,6 +223,7 @@ export default defineRule({
           return;
         }
         const { left, right } = node;
+        if (isSecretEnvRead(left) && isSecretEnvRead(right)) return;
         const derivedLeft = credentialSource(left);
         const derivedRight = credentialSource(right);
         if ((isPublicOperand(left) && !derivedLeft) || (isPublicOperand(right) && !derivedRight)) return;
