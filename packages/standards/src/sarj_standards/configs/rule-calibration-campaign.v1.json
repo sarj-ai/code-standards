@@ -7366,7 +7366,7 @@
       "family": "typescript",
       "ruleId": "require-disclosure-state",
       "state": "pending",
-      "evidence": "126 findings: 122 in 46 demo applications and 4 in one of three product repositories. Two reviewers each read 30 random ones in the code: every button shows and hides content of the same component and sounds the same in both states. One is a filter switch for which aria-pressed is the better repair. Many demo applications share copied files, so there are fewer distinct defects than findings.",
+      "evidence": "126 findings: 122 in 46 demo applications and 4 in one of the two product repositories that have React code. Two reviewers each read 30 random ones in the code: every button shows and hides content of the same component and sounds the same in both states. One is a filter switch for which aria-pressed is the better repair. Many demo applications share copied files, so there are fewer distinct defects than findings.",
       "outcome": "Introduce at WARNING without a fixer, because the state can mean closed and one of several buttons may only submit. Buttons under another component name, handlers chosen by a condition, and content hidden by a class or in a child component remain accepted. Promote after consumers upgrade."
     },
     {

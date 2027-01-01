@@ -22,12 +22,12 @@ const LOOK_OR_HANDLER = /^(?:on[A-Z]|class|style$|variant$|size$|color$|icon|key
 const ICON_NAME = /icon|chevron|arrow|caret/iu;
 const MODAL_NAME = /^(?:dialog|.*(?:Dialog|Modal)(?:\.\w+)?)$/u;
 /** These draw nothing themselves. */
-const WRAPPER_NAME = /(?:Suspense|Portal|AnimatePresence|Fragment)$/u;
+const WRAPPER_NAME = /(?:Suspense|ErrorBoundary|Portal|AnimatePresence|Fragment)$/u;
 const TOOLTIP_NAME = /tooltip/iu;
 const TRIGGER_PROP = /render|trigger/iu;
 const TOGGLE_PROP = /^(?:on|handle)?toggle(.*)$/iu;
 /** A component with one of these has another handler for its content, so a plain `onToggle` is for something else. */
-const OPEN_HANDLER = /^on(?:Open|Expand|Collapse)/u;
+const OPEN_HANDLER = /^on(?:Open|Expand|Collapse)(?:Change|edChange)?$/u;
 const OPEN_PROP = /^(?:is)?(?:open|opened|expanded|collapsed|shown|visible|hidden|minimized)$/iu;
 const MOTION = /^(?:motion|m)$/u;
 const WORD = /[\p{L}\p{N}]/u;
@@ -141,6 +141,7 @@ class ToggleFinder {
     if (next?.type !== "ConditionalExpression") return this.#addedAndDeleted(updater ?? enclosingFunction(call), updater === null ? variableOf(this.#source, argument) : undefined);
     const test = resolve(this.#source, next.test);
     if (test.type === "CallExpression") return memberOf(test, isCurrent);
+    // `open ? false : true`
     const isNegation = isCurrent(test) && this.#source.getText(next.consequent) === "false" && this.#source.getText(next.alternate) === "true";
     if (isNegation) return null;
     if (test.type !== "BinaryExpression" || !EQUALITY.test(test.operator)) return undefined;
@@ -220,6 +221,8 @@ interface ToggledCode {
 class StateReader implements ToggledCode {
   readonly #source: SourceCode;
   readonly #toggle: Toggle;
+  /** The slice of the branches that are read for words, in a condition that has nothing to do with the state. */
+  #branches: readonly [start: number, end: number] = [0, 2];
   /** Two memoized callbacks can name each other. */
   readonly #reading = new Set<Node>();
 
@@ -272,9 +275,13 @@ class StateReader implements ToggledCode {
   }
 
   changesName(named: ESTree.JSXElement): boolean {
-    const on = new Set(this.#wordsOfElement(named, true));
-    const off = new Set(this.#wordsOfElement(named, false));
-    return !on.isSubsetOf(off) && !off.isSubsetOf(on);
+    // `busy ? "Show" : open ? "Hide" : "Show"` has "Show" in both states, unless each branch is read alone.
+    return ([[0, 1], [1, 2], [0, 2]] as const).some((branches) => {
+      this.#branches = branches;
+      const on = new Set(this.#wordsOfElement(named, true));
+      const off = new Set(this.#wordsOfElement(named, false));
+      return !on.isSubsetOf(off) && !off.isSubsetOf(on);
+    });
   }
 
   /** A comparison of the state with its id, which gives `whenId`, or with no id at all. */
@@ -309,7 +316,7 @@ class StateReader implements ToggledCode {
       const holds = this.evaluate(test, isOn);
       // A condition that only one state rules out may hold in the other. One that has nothing to do with the state can show either view.
       const first = holds ?? this.evaluate(test, !isOn) === false ? 0 : 1;
-      const shown = this.#isUnrelated(test) ? views : views.slice(first, first + 1);
+      const shown = this.#isUnrelated(test) ? views.slice(...this.#branches) : views.slice(first, first + 1);
       return shown.flatMap((view) => this.#words(view, isOn));
     }
     if (node.type !== "JSXFragment" && node.type !== "JSXExpressionContainer" && !this.#reads(node)) return [this.#source.getText(node)];
@@ -352,7 +359,7 @@ function drawsContent(source: SourceCode, view: Node): boolean {
     parts.push(part);
     return false;
   });
-  const elements = parts.flatMap((part) => part.type === "JSXElement" ? [part.openingElement] : []);
+  const elements = parts.flatMap((part) => part.type === "JSXElement" && !isInAttribute(part) ? [part.openingElement] : []);
   const outer = elements.map(({ name }) => source.getText(name)).find((name) => MODAL_NAME.test(name) || !WRAPPER_NAME.test(name));
   const isModal = outer !== undefined && MODAL_NAME.test(outer) || elements.some((opening) => effectiveAttribute(opening, ["aria-modal"])?.type === "JSXAttribute" && attributeText(opening, "aria-modal") !== "false");
   return !isModal && (elements.length > 0 || parts.some((part) => part.type === "JSXFragment" || calledName(part) === "children"));
@@ -390,7 +397,9 @@ function isSlotted(button: Node): boolean {
 /** Whether the button can only be used in one of the two states, so that nobody hears it in the other. */
 function isDisabledByState(reader: ToggledCode, button: ESTree.JSXOpeningElement): boolean {
   const disabled = effectiveAttribute(button, ["disabled"]);
-  return disabled?.type === "JSXAttribute" && disabled.value?.type === "JSXExpressionContainer" && reader.changes(disabled.value.expression);
+  if (disabled?.type !== "JSXAttribute" || disabled.value?.type !== "JSXExpressionContainer") return false;
+  const { expression } = disabled.value;
+  return reader.changes(expression) && [true, false].some((isOn) => reader.evaluate(expression, isOn) === true);
 }
 
 /** The tooltip that holds the button. Many kits name an icon button by the text of its tooltip. */
