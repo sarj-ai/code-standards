@@ -54757,6 +54757,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-job-wide-secret": {
+      "sourceSha256": "6cb62d20bf3b56fd391e44d741a5d9f8a9e2603aa1333fd9c507116936f80b3b",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/release.yml",
+              "source": "on: push\njobs:\n  release:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    env:\n      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}\n    steps:\n      - uses: actions/checkout@v7\n      - run: npm ci\n      - run: npm run upload-source-maps\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/release.yml",
+          "id": "job-wide-secret",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The install scripts of every dependency can read the token"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/release.yml",
+              "source": "on: push\njobs:\n  release:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - uses: actions/checkout@v7\n      - run: npm ci\n      - run: npm run upload-source-maps\n        env:\n          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/release.yml",
+          "id": "step-secret",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only the step that uploads the source maps gets the token"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-pull-request-concurrency": {
       "sourceSha256": "e63d3f98c1b74a2deb7de32d1506bd5319cf4da5ca43422fa30a865fb3e33118",
       "examples": [

@@ -4985,6 +4985,14 @@
       "outcome": "Ship SARJ330 at WARNING with 100 % agreed precision in every consumer. No autofix: the bound depends on each job's normal duration. Promotion to error is a separate change."
     },
     {
+      "task": "rule-audit/text/workflow-job-wide-secret",
+      "family": "text",
+      "ruleId": "workflow-job-wide-secret",
+      "state": "complete",
+      "evidence": "Scanned 18,702 workflow files of 2,659 public repositories: 196 findings in 81 repositories. The edges were set on the first 11,480 files. Another set of 7,296, from 1,317 mostly new repositories, was then used as a check: 71 findings were read and 2 were wrong (a flag stored as a secret, and a VITE_ value that is published anyway). Before the last change a second reader judged 40 random findings and found 1 wrong. Flags and keys that clients publish are now skipped, which removed 5 findings; 1 of them was right, a token whose name ends in a test suite. 92 workflow files of three consumer repositories give 2 findings, both right; the 12 workflows here give none. Counting sudo installs, cargo install or downloads piped into a shell added no finding, and installs combined with other commands added 3, so they stay limitations.",
+      "outcome": "Ship SARJ347 at WARNING without autofix, because the file does not show which step reads the variable. The rule needs a step in the job that runs outside code and does not mention the variable. It stays silent when most steps may need it, and for registry tokens, build caches, telemetry, GITHUB_TOKEN and identifiers."
+    },
+    {
       "task": "rule-audit/text/workflow-pull-request-concurrency",
       "family": "text",
       "ruleId": "workflow-pull-request-concurrency",

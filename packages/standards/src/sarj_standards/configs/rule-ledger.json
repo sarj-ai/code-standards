@@ -1011,6 +1011,7 @@
       "workflow-artifact-retention",
       "workflow-embedded-program",
       "workflow-job-timeout",
+      "workflow-job-wide-secret",
       "workflow-pull-request-concurrency",
       "workflow-setup-terraform-wrapper",
       "workflow-tool-version-matches-mise"
@@ -1656,7 +1657,8 @@
       "SARJ343",
       "SARJ344",
       "SARJ345",
-      "SARJ346"
+      "SARJ346",
+      "SARJ347"
     ]
   },
   "retired": [
