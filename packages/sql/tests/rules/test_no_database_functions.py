@@ -111,10 +111,9 @@ def test_database_owned_index_invariant_cannot_waive_the_migration_ban(tmp_path:
     source = (
         "CREATE FUNCTION normalized_key(value text) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(value) $$;"
     )
-    findings = NoDatabaseFunctions().check(Path("supabase/migrations/001.sql"), source)
-    assert len(findings) == 1
-    assert "atomicity" in findings[0].message
-    assert "cannot waive" in findings[0].message
+    [finding] = NoDatabaseFunctions().check(Path("supabase/migrations/001.sql"), source)
+    assert "atomicity" in finding.message
+    assert "cannot waive" in finding.message
     path = tmp_path / "migrations" / "001.sql"
     path.parent.mkdir()
     path.write_text(

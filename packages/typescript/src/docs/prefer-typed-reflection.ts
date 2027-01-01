@@ -18,7 +18,7 @@ export const PREFER_TYPED_REFLECTION_DOCUMENTATION = {
   autofix: "safe",
   limitations: [
     "Requires TypeScript type information. Inspects scope-resolved global Reflect.get with a literal key (including no-substitution templates and erased TypeScript wrappers) on a closed object type, and Reflect.apply with a known call signature and a literal argument array or stable, unmodified const tuple. Stable local Reflect aliases are resolved.",
-    "Dynamic keys, open dictionaries, unknown/any/generic targets, explicit Reflect.get receivers, mutated/escaping aliases, and unknown argument arrays are excluded. Expanded aliases and tuple containers remain manual. Deliberate proxy or metaprogramming calls need a local suppression. Automatic fixes cover comment-free nonoptional Reflect.get calls with a known existing property on an object. Immediate calls/tags, missing keys and Reflect.apply remain manual to preserve receiver and argument contracts.",
+    "Dynamic keys, open dictionaries, unknown/any/generic targets, explicit Reflect.get receivers, mutated/escaping aliases, and unknown argument arrays are excluded. Expanded aliases and tuple containers remain manual. Deliberate proxy or metaprogramming calls need a local suppression. Automatic fixes cover comment-free nonoptional Reflect.get calls with a known public property on an object. Immediate calls/tags, missing keys and Reflect.apply remain manual to preserve receiver and argument contracts.",
   ],
   examples: [
     {
@@ -56,7 +56,7 @@ export const PREFER_TYPED_REFLECTION_DOCUMENTATION = {
       title: "Apply the proven automatic correction",
       outcome: "match",
       files: [{ path: "src/autofix-example.ts", source: "declare const target: { id: string }; const id = Reflect.get(target, \"id\");" }],
-      fixedFiles: [{ path: "src/autofix-example.ts", source: "declare const target: { id: string }; const id = (target)[\"id\"];" }],
+      fixedFiles: [{ path: "src/autofix-example.ts", source: "declare const target: { id: string }; const id = target[\"id\"];" }],
       focusPath: "src/autofix-example.ts",
       expectedCount: 1,
     },

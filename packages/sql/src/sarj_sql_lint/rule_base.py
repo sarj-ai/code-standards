@@ -155,7 +155,7 @@ _DBMATE_OPTION_TRIM = re.compile(r"^[^\S\x1c-\x1f]+|[^\S\x1c-\x1f]+$")
 _DBMATE_PREFIX_SPACE = " \t\n\f\r"
 _SQLITE_RE = re.compile(r"\bAUTOINCREMENT\b", re.IGNORECASE)
 
-_MIGRATION_ROOT_NAMES = frozenset({"changesets", "drizzle", "migrate", "migration", "migrations"})
+MIGRATION_ROOT_NAMES = frozenset({"changesets", "drizzle", "migrate", "migration", "migrations"})
 _NON_PRODUCTION_SQL_PARTS = frozenset(
     {
         "__fixtures__",
@@ -379,7 +379,7 @@ def is_postgres_migration(path: Path, source: str) -> bool:
 
     source_directive = _MIGRATION_SOURCE_DIRECTIVE_RE.search(source) is not None
     migration_path = (
-        any(part in _MIGRATION_ROOT_NAMES for part in parts) or _FLYWAY_MIGRATION_RE.fullmatch(path.name) is not None
+        any(part in MIGRATION_ROOT_NAMES for part in parts) or _FLYWAY_MIGRATION_RE.fullmatch(path.name) is not None
     )
     if not source_directive and not migration_path:
         return False
@@ -396,7 +396,7 @@ def is_migration_source(path: Path, source: str) -> bool:
         return False
     return (
         _MIGRATION_SOURCE_DIRECTIVE_RE.search(source) is not None
-        or any(part in _MIGRATION_ROOT_NAMES for part in parts)
+        or any(part in MIGRATION_ROOT_NAMES for part in parts)
         or _FLYWAY_MIGRATION_RE.fullmatch(path.name) is not None
         or path.name.lower() == "migration.sql"
     )

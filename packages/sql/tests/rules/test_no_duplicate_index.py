@@ -35,11 +35,10 @@ def test_normalizes_table_method_whitespace_order_and_operator_class() -> None:
 CREATE INDEX first_idx ON public.event USING BTREE (owner_id DESC NULLS LAST, name text_pattern_ops);
 CREATE INDEX second_idx ON PUBLIC.event ( owner_id desc nulls last, name TEXT_PATTERN_OPS );
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].line == 3
-    assert "second_idx" in findings[0].message
-    assert "first_idx" in findings[0].message
+    [finding] = _check(source)
+    assert finding.line == 3
+    assert "second_idx" in finding.message
+    assert "first_idx" in finding.message
 
 
 def test_equivalent_btree_column_order_reports_one_exact_duplicate(subtests: pytest.Subtests) -> None:
@@ -178,18 +177,16 @@ CREATE INDEX event_owner_created ON event(owner_id ASC, created_at DESC);
     assert "left prefix" in finding.message
 
 
-@pytest.mark.parametrize(
-    "definitions",
-    [
+def test_does_not_guess_unsafe_prefix_coverage(subtests: pytest.Subtests) -> None:
+    for definitions in [
         "CREATE UNIQUE INDEX short_idx ON event(owner_id);\nCREATE INDEX long_idx ON event(owner_id, created_at);",
         "CREATE INDEX short_idx ON event(owner_id DESC);\nCREATE INDEX long_idx ON event(owner_id, created_at);",
         "CREATE INDEX short_idx ON event(owner_id) WHERE active;\nCREATE INDEX long_idx ON event(owner_id, created_at);",
         "CREATE INDEX short_idx ON event USING hash(owner_id);\nCREATE INDEX long_idx ON event(owner_id, created_at);",
         "CREATE INDEX short_idx ON event(owner_id) INCLUDE(payload);\nCREATE INDEX long_idx ON event(owner_id, created_at);",
-    ],
-)
-def test_does_not_guess_unsafe_prefix_coverage(definitions: str) -> None:
-    assert _check(definitions) == []
+    ]:
+        with subtests.test(definitions=definitions):
+            assert _check(definitions) == []
 
 
 @pytest.mark.parametrize(
@@ -295,30 +292,39 @@ CREATE INDEX second_idx ON event USING "mymethod" (owner_id);
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    "definitions",
-    [
+def test_material_index_options_distinguish_signatures(subtests: pytest.Subtests) -> None:
+    for case, definitions in [
         (
-            "CREATE INDEX first_idx ON ONLY event(owner_id);",
-            "CREATE INDEX second_idx ON event(owner_id);",
+            "only-partitions",
+            (
+                "CREATE INDEX first_idx ON ONLY event(owner_id);",
+                "CREATE INDEX second_idx ON event(owner_id);",
+            ),
         ),
         (
-            "CREATE INDEX first_idx ON event(owner_id) WITH (fillfactor = 70);",
-            "CREATE INDEX second_idx ON event(owner_id) WITH (fillfactor = 80);",
+            "storage-parameters",
+            (
+                "CREATE INDEX first_idx ON event(owner_id) WITH (fillfactor = 70);",
+                "CREATE INDEX second_idx ON event(owner_id) WITH (fillfactor = 80);",
+            ),
         ),
         (
-            "CREATE INDEX first_idx ON event(owner_id) TABLESPACE fast;",
-            "CREATE INDEX second_idx ON event(owner_id) TABLESPACE slow;",
+            "tablespace",
+            (
+                "CREATE INDEX first_idx ON event(owner_id) TABLESPACE fast;",
+                "CREATE INDEX second_idx ON event(owner_id) TABLESPACE slow;",
+            ),
         ),
         (
-            "CREATE UNIQUE INDEX first_idx ON event(owner_id) NULLS DISTINCT;",
-            "CREATE UNIQUE INDEX second_idx ON event(owner_id) NULLS NOT DISTINCT;",
+            "nulls-mode",
+            (
+                "CREATE UNIQUE INDEX first_idx ON event(owner_id) NULLS DISTINCT;",
+                "CREATE UNIQUE INDEX second_idx ON event(owner_id) NULLS NOT DISTINCT;",
+            ),
         ),
-    ],
-    ids=["only-partitions", "storage-parameters", "tablespace", "nulls-mode"],
-)
-def test_material_index_options_distinguish_signatures(definitions: tuple[str, str]) -> None:
-    assert _check("\n".join(definitions)) == []
+    ]:
+        with subtests.test(case):
+            assert _check("\n".join(definitions)) == []
 
 
 def test_explicit_default_nulls_distinct_matches_implicit_unique_default() -> None:
@@ -545,9 +551,8 @@ def test_quoted_btree_column_comparison_keeps_distinct_keys_and_details(first: s
     assert _check(f"CREATE INDEX first_idx ON event({first});\nCREATE INDEX second_idx ON event({second});") == []
 
 
-@pytest.mark.parametrize(
-    ("source", "message"),
-    [
+def test_quoted_btree_column_spelling_keeps_warning_comparisons(subtests: pytest.Subtests) -> None:
+    for source, message in [
         ('CREATE UNIQUE INDEX u ON t("a");\nCREATE INDEX i ON t(a);', "unique access path"),
         ('CREATE TABLE t (a text UNIQUE);\nCREATE INDEX i ON t("a");', "constraint access path"),
         ('CREATE INDEX s ON t("a");\nCREATE INDEX l ON t(a, b);', "strict left prefix"),
@@ -567,12 +572,11 @@ def test_quoted_btree_column_comparison_keeps_distinct_keys_and_details(first: s
             "CREATE INDEX s ON t(name text_pattern_ops);\nCREATE INDEX l ON t(name text_pattern_ops ASC, id);",
             "strict left prefix",
         ),
-    ],
-)
-def test_quoted_btree_column_spelling_keeps_warning_comparisons(source: str, message: str) -> None:
-    [finding] = _check(source)
-    assert (finding.line, finding.severity) == (2, DefaultLevel.WARNING)
-    assert message in finding.message
+    ]:
+        with subtests.test(source=source, message=message):
+            [finding] = _check(source)
+            assert (finding.line, finding.severity) == (2, DefaultLevel.WARNING)
+            assert message in finding.message
 
 
 def test_quoted_btree_column_spelling_respects_drops_names_sources_and_methods(subtests: pytest.Subtests) -> None:
@@ -649,19 +653,17 @@ def test_non_btree_key_spelling_keeps_distinct_keys_and_details(first: str, seco
     assert _check(f"CREATE INDEX first_idx ON event {first};\nCREATE INDEX second_idx ON event {second};") == []
 
 
-@pytest.mark.parametrize(
-    ("first", "second"),
-    [
+def test_quoted_and_bare_include_column_spellings_report_one_exact_duplicate(subtests: pytest.Subtests) -> None:
+    for first, second in [
         ('(owner_id) INCLUDE ("payload")', "(owner_id) INCLUDE (payload)"),
         ("(owner_id) INCLUDE (PAYLOAD)", '(owner_id) INCLUDE ("payload")'),
         ('(owner_id) INCLUDE ("a", b)', '(owner_id) INCLUDE (a, "b")'),
         ('USING gist (span) INCLUDE ("payload")', "USING gist (span) INCLUDE (payload)"),
-    ],
-)
-def test_quoted_and_bare_include_column_spellings_report_one_exact_duplicate(first: str, second: str) -> None:
-    [finding] = _check(f"CREATE INDEX first_idx ON event {first};\nCREATE INDEX second_idx ON event {second};")
-    assert (finding.line, finding.severity) == (2, DefaultLevel.ERROR)
-    assert "duplicates `first_idx`" in finding.message
+    ]:
+        with subtests.test(first=first, second=second):
+            [finding] = _check(f"CREATE INDEX first_idx ON event {first};\nCREATE INDEX second_idx ON event {second};")
+            assert (finding.line, finding.severity) == (2, DefaultLevel.ERROR)
+            assert "duplicates `first_idx`" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -782,17 +784,15 @@ def test_distinct_constraint_access_paths_remain_allowed(index: str) -> None:
     assert _check(f"CREATE TABLE t (id uuid PRIMARY KEY, a text UNIQUE, b text, UNIQUE (a, b));\n{index}") == []
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_constraint_order_sections_drops_and_strict_prefixes_remain_allowed(subtests: pytest.Subtests) -> None:
+    for source in [
         "CREATE INDEX i ON t(a);\nALTER TABLE t ADD CONSTRAINT k UNIQUE (a);\n",
         "-- migrate:up\nALTER TABLE t ADD CONSTRAINT k UNIQUE (a);\n-- migrate:down\nALTER TABLE t DROP CONSTRAINT k;\nCREATE INDEX i ON t(a);\n",
         "CREATE TABLE t (a text UNIQUE);\nCREATE INDEX i ON t(a);\nDROP INDEX i;\n",
         "CREATE TABLE t (a text, b text, UNIQUE (a, b));\nCREATE INDEX i ON t(a);\n",
-    ],
-)
-def test_constraint_order_sections_drops_and_strict_prefixes_remain_allowed(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 def test_constraint_copy_preserves_existing_strict_prefix_diagnostic() -> None:

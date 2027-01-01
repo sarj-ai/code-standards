@@ -13,7 +13,7 @@ export const NO_CONDITIONAL_EMPTY_OBJECT_SPREAD_DOCUMENTATION = {
   autofix: "safe",
   limitations: [
     "Reports ternary expressions with an empty object branch directly spread into an object literal. Does not report array or argument spreads, logical spreads, or two nonempty alternatives.",
-    "This is an explicit readability policy. Comment-free conditionals with exactly one nonempty object-literal branch are automatically rewritten as logical spreads, preserving omission, evaluation order and property ownership. Other expression branches require manual review.",
+    "This is an explicit readability policy. Comment-free conditionals with exactly one nonempty object-literal branch are automatically rewritten as logical spreads, preserving omission, evaluation order and property ownership. The rewrite needs a condition that looks variable: a comparison, a call, a parameter, a global, or a `const` computed from one. An imported value, a constant object, `this` and other expression branches require manual review.",
   ],
   examples: [
     {

@@ -14,7 +14,7 @@ export const NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION = {
   limitations: [
     "Inspects verified Zod schema chains constructed from an imported `zod` binding.",
     "Non-Zod calls sharing method names such as `.strict()`, `.merge()`, `.int()`, or `.url()` and `z.coerce.number().int()` are ignored.",
-    "Autofixes apply only when the transformation is provably semantics-preserving (direct `z.string().<format>()`, `z.number().int()`, `z.object(...).strict()`/`.passthrough()`, and `.nonempty()` on `z.string()` and `z.array(...)`, which Zod v4 defines as `.min(1)`).",
+    "Autofixes apply only when the transformation is provably semantics-preserving (direct `z.string().<format>()`, `z.number().int()`, `z.object(...).strict()`/`.passthrough()`, and `.nonempty()` on `z.string()` and `z.array(...)`, which Zod v4 defines as `.min(1)`). A string format stays when the schema, or the object that holds it, reaches a type annotation, a return or a plain function call, which may expect a `ZodString`.",
     "Schemas built from a `zod/v3` import are skipped, because that entry point has no v4 replacements.",
     "Test files and generated files are excluded.",
   ],

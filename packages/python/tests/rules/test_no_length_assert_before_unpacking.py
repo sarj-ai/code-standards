@@ -77,7 +77,7 @@ def test_unpacks_instead_of_counting(tmp_path: Path, before: str, after: str) ->
     [finding] = _analyze(tmp_path, source)
     fixed = apply_fixes(source, finding.fixes)
 
-    assert (finding.code, finding.severity) == ("SARJ815", Severity.WARNING)
+    assert (finding.code, finding.severity) == ("SARJ815", Severity.ERROR)
     assert fixed == f"{_HEAD}    {after}\n"
     assert _analyze(tmp_path, fixed) == []
 
@@ -888,6 +888,14 @@ def test_decorated(store) -> None:
     first = found[0]
     assert first.done
 """,
+        """\
+@retried
+def test_repeated(store) -> None:
+    found = store.load()
+    assert len(found) == 1
+    assert found[0].done
+    assert found[0].title
+""",
     ],
 )
 def test_reports_without_autofix_in_non_attempt_awaited_blocks(tmp_path: Path, source: str) -> None:
@@ -936,9 +944,9 @@ class TestSuite:
 """
     findings = _analyze(tmp_path, source)
     assert [(f.line, f.code, f.severity) for f in findings] == [
-        (11, "SARJ815", Severity.WARNING),
-        (34, "SARJ815", Severity.WARNING),
-        (17, "SARJ815", Severity.WARNING),
+        (11, "SARJ815", Severity.ERROR),
+        (34, "SARJ815", Severity.ERROR),
+        (17, "SARJ815", Severity.ERROR),
     ]
     fixed = fix_source(tmp_path / "tests/test_search.py", source, rule_ids=[NoLengthAssertBeforeUnpacking.id])
     assert "[match] = found" in fixed
@@ -1068,7 +1076,7 @@ def test_container_still_read_later(persist, expected) -> None:
 def test_reports_repeated_reads_on_attribute_containers(tmp_path: Path, source: str, expected_expr: str) -> None:
     [finding] = _analyze(tmp_path, source)
     assert finding.code == "SARJ815"
-    assert finding.severity == Severity.WARNING
+    assert finding.severity == Severity.ERROR
     assert finding.message == f"unpack the one match instead of repeatedly reading `{expected_expr}[0]`"
     assert finding.fixes == ()
 
@@ -1355,7 +1363,7 @@ def test_single_event() -> None:
     assert event["type"] == "RuntimeError"
 """
     [finding] = _analyze(tmp_path, source, filename="tests/events_test.py")
-    assert (finding.code, finding.severity) == ("SARJ815", Severity.WARNING)
+    assert (finding.code, finding.severity) == ("SARJ815", Severity.ERROR)
     fixed = apply_fixes(source, finding.fixes)
     assert "[event] = sentry_events" in fixed
     assert _analyze(tmp_path, fixed, filename="tests/events_test.py") == []
@@ -2289,3 +2297,281 @@ TestAudit.assertEqual = log_comparison
         "assert len(groups) == 1\n        group = groups[0]", "[group] = groups"
     )
     assert [(item.line, item.fixes) for item in (rows, prices)] == [(9, ()), (14, ())]
+
+
+_UNITTEST_FIELDS: Final = _UNITTEST_SEARCH.replace(
+    'match = found[0]\n        self.assertEqual(match.title, "tea")',
+    'self.assertEqual(found[0]["title"], "tea")\n        self.assertEqual(7, found[0]["score"])',
+)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_UNITTEST_FIELDS, id="literal-keys-on-either-side"),
+        pytest.param(
+            _UNITTEST_FIELDS.replace("[row for row in search() if row.matches]", '[("tea", 7)]')
+            .replace('["title"]', "[0]")
+            .replace('["score"]', "[1]"),
+            id="list-literal",
+        ),
+        pytest.param(
+            _UNITTEST_FIELDS.replace("from unittest import TestCase", "from ..suite import ReportSuite as TestCase")
+            .replace('["title"], "tea"', ".title, expected")
+            .replace('7, found[0]["score"]', "found[0].details.score, report.items[1].score"),
+            id="nested-attributes",
+        ),
+    ],
+)
+def test_requires_preserving_both_unittest_field_checks(tmp_path: Path, source: str) -> None:
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.line, finding.col, finding.severity, finding.fixes) == (7, 9, Severity.WARNING, ())
+    assert finding.message == (
+        "keep both field checks. Unpack `found` into a fresh name only if the list stays stable, "
+        "nothing observes the new local, len and assertEqual behave normally without side effects "
+        "on lookup or call, and a wrong size may raise ValueError instead of AssertionError"
+    )
+    unpacked = source.replace("self.assertEqual(len(found), 1)", "[match] = found").replace("found[0]", "match")
+    assert _analyze(tmp_path, unpacked) == []
+
+
+@pytest.mark.parametrize(
+    ("original", "changed"),
+    [
+        ("[row for row in search() if row.matches]", "search()"),
+        ("[row for row in search() if row.matches]", "{0: result}"),
+        ("found =", "global found\n        found ="),
+        ("found =", "from results import found\n        found ="),
+        pytest.param(
+            "found =",
+            "def advance():\n            nonlocal found\n            from fallback import found\n        found =",
+            id="nonlocal-rebinding-without-name-node",
+        ),
+        pytest.param(
+            "found =",
+            "def redirect():\n            nonlocal self\n            self = Spy()\n        redirect()\n        found =",
+            id="nonlocal-receiver",
+        ),
+        ("found =", "match data:\n            case {**found}: pass\n        found ="),
+        ("found =", "def later(): return found\n        found ="),
+        ("found =", "found = alias ="),
+        ("found =", "self.assertEqual = compare\n        found ="),
+        ("found =", "len = count\n        found ="),
+        ("len(found), 1", "len(found), True"),
+        ("len(found), 1", "len(found), 1, msg='one'"),
+        ("len(found), 1", "len(other), 1"),
+        ('found[0]["title"]', "found[0]"),
+        ('found[0]["title"]', 'found[1]["title"]'),
+        ('found[0]["title"]', 'other[0]["title"]'),
+        ('found[0]["title"]', "found[0][key]"),
+        ('found[0]["title"]', "found[0].title()"),
+        ('found[0]["score"]', 'found[False]["score"]'),
+        ('found[0]["score"]', 'found[0]["score"], msg="score"'),
+        ('found[0]["score"]', 'found[0]["score"], "score"'),
+        ("self.assertEqual(7,", "other.assertEqual(7,"),
+        ("self.assertEqual(7,", "self.assertGreater(7,"),
+        ("self.assertEqual(7,", "refresh()\n        self.assertEqual(7,"),
+        ("self.assertEqual(7,", "self.assertEqual(refresh(),"),
+        ("self.assertEqual(7,", "self.assertEqual(found[0].score,"),
+        ('self.assertEqual(7, found[0]["score"])', ""),
+        ('self.assertEqual(7, found[0]["score"])', 'self.assertEqual(7, found[0]["score"])\n        consume(found)'),
+    ],
+)
+def test_requires_plain_unittest_fields_on_an_unshared_list(tmp_path: Path, original: str, changed: str) -> None:
+    assert _analyze(tmp_path, _UNITTEST_FIELDS.replace(original, changed)) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "alias"),
+    [("__rows", "_TestSearch__rows"), ("_TestSearch__rows", "__rows")],
+)
+def test_skips_unittest_fields_with_mangled_aliases(tmp_path: Path, name: str, alias: str) -> None:
+    source = _UNITTEST_FIELDS.replace(
+        "found =",
+        f"def reset():\n            {alias}.clear()\n        found =",
+    ).replace("found", name)
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize("name", ["_rows", "__rows__", "rows__active"])
+def test_unittest_fields_keep_non_mangled_names(tmp_path: Path, name: str) -> None:
+    [finding] = _analyze(tmp_path, _UNITTEST_FIELDS.replace("found", name))
+    assert f"Unpack `{name}`" in finding.message
+
+
+def test_unrelated_nonlocal_does_not_hide_unittest_fields(tmp_path: Path) -> None:
+    source = (
+        _UNITTEST_FIELDS
+        + """
+        def advance():
+            nonlocal count
+            count += 1
+
+        count = 0
+        advance()
+        self.assertEqual(count, 1)
+"""
+    )
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.line, finding.fixes) == (7, ())
+
+
+def test_unittest_field_warning_uses_the_source_identifier(tmp_path: Path) -> None:
+    name = "\N{FULLWIDTH LATIN SMALL LETTER I}f"
+    [finding] = _analyze(tmp_path, _UNITTEST_FIELDS.replace("found", name))
+    assert f"Unpack `{name}`" in finding.message
+
+
+def test_list_literal_does_not_extend_the_unittest_assignment_case(tmp_path: Path) -> None:
+    source = _UNITTEST_SEARCH.replace("[row for row in search() if row.matches]", "[result]")
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_UNITTEST_FIELDS + "        self.assertEqual(dir(), ['found', 'self'])\n", id="dir"),
+        pytest.param(_UNITTEST_FIELDS + "        inspect_names(dir(*()))\n", id="dir-starred"),
+        pytest.param(_UNITTEST_FIELDS + "        inspect_names(dir(**{}))\n", id="dir-keywords"),
+        pytest.param(_UNITTEST_FIELDS + "        names = dir\n        inspect_names(names())\n", id="dir-value"),
+        pytest.param(_UNITTEST_FIELDS + "        inspect_names(dir)\n", id="dir-callback"),
+        pytest.param(
+            "from builtins import dir as names\n" + _UNITTEST_FIELDS + "        inspect_names(names())\n",
+            id="dir-alias",
+        ),
+        pytest.param(
+            "import builtins as api\n" + _UNITTEST_FIELDS + "        inspect_names(api.dir())\n", id="builtins-dir"
+        ),
+        pytest.param(_UNITTEST_FIELDS + "        self.assertEqual(set(locals()), {'found', 'self'})\n", id="locals"),
+        pytest.param(_UNITTEST_FIELDS + "        self.assertEqual(sorted(vars()), ['found', 'self'])\n", id="vars"),
+        pytest.param(
+            "from builtins import locals as scope\n" + _UNITTEST_FIELDS + "        inspect_names(scope())\n",
+            id="locals-alias",
+        ),
+        pytest.param(_UNITTEST_FIELDS + "\nsetattr(TestSearch, 'assertEqual', compare)\n", id="replace-assert-equal"),
+        pytest.param(_UNITTEST_FIELDS + "\nTestCase.assertEqual = compare\n", id="override-base"),
+        pytest.param(
+            _UNITTEST_FIELDS.replace("from unittest import TestCase", "import unittest").replace(
+                "(TestCase)", "(unittest.TestCase)"
+            )
+            + "\nunittest.TestCase.assertEqual = compare\n",
+            id="override-qualified-base",
+        ),
+        pytest.param(
+            _UNITTEST_FIELDS + "\nsetattr(TestCase, '_baseAssertEqual', compare)\n", id="replace-base-comparison"
+        ),
+        pytest.param(
+            _UNITTEST_FIELDS + "\npatch.object(TestSearch, 'assertEqual', compare).start()\n", id="patch-assert-equal"
+        ),
+        pytest.param(_UNITTEST_FIELDS + "\nglobals()['len'] = count\n", id="global-len"),
+        pytest.param(
+            _UNITTEST_FIELDS.replace("found =", "globals()['len'] = count\n        found ="), id="global-len-in-method"
+        ),
+        pytest.param(
+            _UNITTEST_FIELDS.replace("found =", "self.__dict__['assertEqual'] = compare\n        found ="),
+            id="instance-comparison",
+        ),
+        pytest.param(
+            _UNITTEST_FIELDS.replace("found =", "self.__dict__['_getAssertEqualityFunc'] = select\n        found ="),
+            id="instance-dispatch",
+        ),
+        pytest.param(
+            _UNITTEST_FIELDS.replace(
+                "def test_only_match",
+                "def setUp(self):\n        self.__dict__.update(assertEqual=compare)\n\n    def test_only_match",
+            ),
+            id="setup-comparison",
+        ),
+    ],
+)
+def test_skips_unittest_fields_with_dynamic_names_or_assertions(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+def test_other_suite_namespace_access_does_not_hide_unittest_fields(tmp_path: Path) -> None:
+    source = (
+        _UNITTEST_FIELDS
+        + """
+
+
+class TestAudit(TestCase):
+    def test_audit(self):
+        record(locals(), dir())
+
+
+setattr(TestAudit, "assertEqual", compare)
+setattr(TestSearch, "label", "search")
+TestAudit.assertEqual = TestCase.assertEqual
+TestCase.label = "base"
+"""
+    )
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.line, finding.fixes) == (7, ())
+
+
+@pytest.mark.parametrize("inspection", ["dir(self)", "dir(self, *())", "dir = get_names\n        dir()", "self.dir()"])
+def test_unittest_fields_ignore_unrelated_dir_calls(tmp_path: Path, inspection: str) -> None:
+    [finding] = _analyze(tmp_path, _UNITTEST_FIELDS + f"        {inspection}\n")
+    assert (finding.line, finding.fixes) == (7, ())
+
+
+def test_unittest_assignment_keeps_existing_namespace_policy(tmp_path: Path) -> None:
+    [finding] = _analyze(tmp_path, _UNITTEST_SEARCH + "        record(locals(), dir())\n")
+    assert finding.message.startswith("write `[match] = found`")
+
+
+_UNRELATED: Final = """\
+state: dict[str, int] = {"jobs": 0, **other}
+state["jobs"] = other[0]
+pair: tuple[int, str] = (1, "a")
+state[1] = pytest.mark.parametrize("name", ["ValueError"], ids=["known"])
+"""
+
+
+@pytest.mark.parametrize(
+    "check", ["match = found[0]", "assert found[0].title\n    assert found[0].score"], ids=["named", "repeated"]
+)
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        'state = {"jobs": {0: "a"}}',
+        "class Ring:\n    def __len__(self) -> int:\n        return 7",
+        "class Ring:\n    def __getitem__(self, index: int) -> str:\n        return self.rows[index]",
+        "class Ring:\n    def __iter__(self):\n        yield from self.rows",
+        "class Ring:\n    __len__ = lambda ring: 7",
+        "rows.__len__.return_value = 1",
+        'retried = pytest.mark.flaky(reruns=5, only_rerun=["AssertionError"])',
+        'retried = pytest.mark.flaky(reruns=5, rerun_except="ValueError")',
+        "class State(BaseModel):\n    jobs: dict[int, str]",
+        "class State(BaseModel):\n    jobs: Mapping[int, str]",
+        'jobs, done = {}, []\njobs[0] = "a"',
+        "pytestmark = pytest.mark.xfail(raises=ValueError)",
+    ],
+    ids=[
+        "zero-key",
+        "own-length",
+        "own-index",
+        "own-iteration",
+        "assigned-length",
+        "mocked-length",
+        "retried-failure",
+        "unretried-failure",
+        "integer-keys",
+        "integer-mapping",
+        "stored-first",
+        "expected-failure",
+    ],
+)
+def test_warns_without_an_edit_when_the_module_shows_unpacking_may_differ(
+    tmp_path: Path, evidence: str, check: str
+) -> None:
+    body = f"def test_search(search) -> None:\n    found = search()\n    assert len(found) == 1\n    {check}\n"
+
+    [finding] = _analyze(tmp_path, f"{evidence}\n\n\n{body}")
+    [control] = _analyze(tmp_path, f"{_UNRELATED}\n\n\n{body}")
+
+    assert (finding.severity, finding.fixes) == (Severity.WARNING, ())
+    assert "no fix because this module" in finding.format()
+    assert control.severity is Severity.ERROR
+    assert "no fix" not in control.format()
+    assert control.fixes

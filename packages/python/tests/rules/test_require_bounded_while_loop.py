@@ -360,11 +360,10 @@ async def wait_done(client):
     ],
 )
 def test_flags_unbounded_io_while_loops(source: str) -> None:
-    findings = _check(source)
+    [finding] = _check(source)
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ716"
-    assert findings[0].severity is Severity.WARNING
+    assert finding.code == "SARJ716"
+    assert finding.severity is Severity.WARNING
 
 
 def test_allows_bounded_or_non_io_while_loops(subtests: pytest.Subtests) -> None:
@@ -768,6 +767,45 @@ async def copy(reader, remaining: int, out):
     ]:
         with subtests.test(case):
             assert _check(source) == []
+
+
+_CLOCK_BUDGET = """\
+async def wait_for_answer(read, poll, timing, left: float):
+    end = timing.clock() + left
+    while (answer := await read()) is None:
+        if left <= 0:
+            break
+        left = await poll(end, timing)
+    return answer
+"""
+
+
+def test_allows_a_wait_budget_refreshed_from_its_deadline() -> None:
+    assert not _check(_CLOCK_BUDGET)
+
+
+def test_flags_a_wait_budget_that_does_not_bound_the_loop(subtests: pytest.Subtests) -> None:
+    refresh = "        left = await poll(end, timing)"
+    cases = {
+        "deadline-without-a-clock": ("timing.clock() + left", "timing.offset() + left"),
+        "budget-unrelated-to-the-deadline": ("timing.clock() + left", "timing.clock() + 30"),
+        "refresh-ignores-the-deadline": ("poll(end, timing)", "poll(timing)"),
+        "exit-while-budget-remains": ("left <= 0", "left >= 0"),
+        "exit-never-fires-on-a-clamped-budget": ("left <= 0", "left < 0"),
+        "guard-does-not-exit": ("            break", "            await read()"),
+        "deadline-moves-in-the-loop": (refresh, f"        end = timing.clock() + left\n{refresh}"),
+        "budget-refilled": (refresh, f"{refresh}\n        left = 5"),
+        "continue-skips-the-guard": (
+            "        if left <= 0:",
+            "        if answer is None:\n            continue\n        if left <= 0:",
+        ),
+    }
+    for case, (before, after) in cases.items():
+        with subtests.test(case):
+            assert before in _CLOCK_BUDGET
+            (diagnostic,) = _check(_CLOCK_BUDGET.replace(before, after))
+
+            assert diagnostic.line == 3
 
 
 @pytest.mark.parametrize(

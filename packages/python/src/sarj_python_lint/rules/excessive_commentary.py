@@ -272,7 +272,7 @@ def _reported_paragraph(paragraph: Sequence[PositionedComment], *, budgeted: boo
         and not _LEGAL_NOTICE.match(text)
         and (
             not budgeted
-            or len([item for item in paragraph if item.body.strip()]) > _MAX_COMMENT_LINES
+            or sum(1 for item in paragraph if item.body.strip()) > _MAX_COMMENT_LINES
             or len(text.split()) > _MAX_COMMENT_WORDS
         )
     )

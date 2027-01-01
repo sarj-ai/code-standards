@@ -135,12 +135,11 @@ _SERVICE = textwrap.dedent(
 
 
 def test_flags_concrete_service_with_injected_collaborator() -> None:
-    diags = _check(_SERVICE)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ071"
-    assert diags[0].line == 2
-    assert diags[0].col == 1
-    assert diags[0].severity is Severity.WARNING
+    [diag] = _check(_SERVICE)
+    assert diag.code == "SARJ071"
+    assert diag.line == 2
+    assert diag.col == 1
+    assert diag.severity is Severity.WARNING
 
 
 @pytest.mark.parametrize(
@@ -172,7 +171,7 @@ def test_unrelated_aliased_base_does_not_manufacture_a_local_port() -> None:
 
 
 def test_one_method_service_with_production_consumer_and_test_subclass_needs_port(tmp_path: Path) -> None:
-    diagnostics = _check_project(
+    [diagnostic] = _check_project(
         tmp_path / "project",
         {
             "app/extraction.py": (
@@ -197,9 +196,8 @@ def test_one_method_service_with_production_consumer_and_test_subclass_needs_por
         "app/extraction.py",
     )
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ071"
-    assert "replaced in tests by a subclass or mock spec" in diagnostics[0].message
+    assert diagnostic.code == "SARJ071"
+    assert "replaced in tests by a subclass or mock spec" in diagnostic.message
 
 
 def test_one_method_service_without_test_substitution_does_not_need_port(tmp_path: Path) -> None:
@@ -240,7 +238,7 @@ def test_one_method_service_without_test_substitution_does_not_need_port(tmp_pat
 def test_proven_concrete_service_substitution_needs_port(
     tmp_path: Path, consumer_body: str, substitute_body: str
 ) -> None:
-    diagnostics = _check_project(
+    [diagnostic] = _check_project(
         tmp_path / "project",
         {
             "app/crm.py": (
@@ -256,9 +254,8 @@ def test_proven_concrete_service_substitution_needs_port(
         "app/crm.py",
     )
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ071"
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostic.code == "SARJ071"
+    assert diagnostic.severity is Severity.WARNING
 
 
 @pytest.mark.parametrize(

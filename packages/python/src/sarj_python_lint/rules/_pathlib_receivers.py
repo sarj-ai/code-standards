@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
-_CONSTRUCTORS = frozenset({"pathlib.Path", "pathlib.Path.cwd", "pathlib.Path.home", "importlib.resources.files"})
+_CONSTRUCTORS = frozenset({"pathlib.Path", "pathlib.Path.cwd", "pathlib.Path.home"})
 _RUFF_REPORTED = frozenset({"absolute", "expanduser", "glob", "iterdir", "resolve", "rglob"})
 _PATH_METHODS = _RUFF_REPORTED | {"joinpath", "with_name", "with_suffix"}
 
@@ -25,14 +25,14 @@ class PathReceivers:
         self._context = context
         self._names = names
 
-    def path_sources(self, expression: ast.expr) -> set[ast.AST] | None:
+    def path_sources(self, expression: ast.expr, *, pathlib_only: bool = False) -> set[ast.AST] | None:
         pending: list[ast.AST] = [expression]
         seen: set[ast.AST] = set()
         while pending:
             if (node := pending.pop()) in seen:
                 continue
             seen.add(node)
-            if (sources := self._sources(node)) is None:
+            if (sources := self._sources(node, pathlib_only=pathlib_only)) is None:
                 return None
             pending.extend(sources)
         return seen
@@ -44,10 +44,15 @@ class PathReceivers:
             isinstance(node, ast.Attribute)
             and node.attr in _RUFF_REPORTED
             and node.lineno == method.lineno
+            and (method.attr != "mkdir" or self._is_called(node))
             and self._ruff_infers(node.value, annotated=True)
             for source in self.path_sources(method.value) or ()
             for node in walk(source)
         )
+
+    def _is_called(self, attribute: ast.Attribute) -> bool:
+        parent = self._context.parents.get(attribute)
+        return isinstance(parent, ast.Call) and parent.func is attribute
 
     def _ruff_infers(self, receiver: ast.expr, *, annotated: bool) -> bool:
         if not isinstance(receiver, ast.Name):
@@ -64,7 +69,7 @@ class PathReceivers:
     def _constructs_path(self, value: ast.expr) -> bool:
         return isinstance(value, ast.Call) and self._names.imported_qualified(value.func) == "pathlib.Path"
 
-    def _sources(self, node: ast.AST) -> Sequence[ast.AST] | None:
+    def _sources(self, node: ast.AST, *, pathlib_only: bool) -> Sequence[ast.AST] | None:
         match node:
             case ast.Name(ctx=ast.Load()):
                 return self._names.declarations(node) or None
@@ -80,15 +85,18 @@ class PathReceivers:
                 ast.BinOp(left=value)
                 | ast.Subscript(value=value)
                 | ast.NamedExpr(value=value)
-                | ast.Call(func=ast.Name(id="sorted"), args=[value, *_])
                 | ast.ListComp(elt=value)
                 | ast.GeneratorExp(elt=value)
+            ):
+                return (value,)
+            case ast.Call(func=ast.Name(id="sorted") as function, args=[value, *_]) if (
+                not pathlib_only or self._names.builtin(function)
             ):
                 return (value,)
             case ast.BoolOp(values=values):
                 return values
             case ast.Call(func=function):
-                return self._called(function)
+                return self._called(function, pathlib_only=pathlib_only)
             case _:
                 return None
 
@@ -106,8 +114,9 @@ class PathReceivers:
             case _:
                 return None
 
-    def _called(self, function: ast.expr) -> Sequence[ast.AST] | None:
-        if self._names.imported_qualified(function) in _CONSTRUCTORS:
+    def _called(self, function: ast.expr, *, pathlib_only: bool) -> Sequence[ast.AST] | None:
+        qualified = self._names.imported_qualified(function)
+        if qualified in _CONSTRUCTORS or (not pathlib_only and qualified == "importlib.resources.files"):
             return ()
         if isinstance(function, ast.Attribute):
             return (function.value,) if function.attr in _PATH_METHODS else None

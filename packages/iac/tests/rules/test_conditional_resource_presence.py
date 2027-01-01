@@ -32,11 +32,10 @@ from sarj_iac_lint.rules.conditional_resource_presence import ConditionalResourc
 )
 def test_warns_on_conditional_presence(attribute: str, expression: str) -> None:
     source = f'resource "example_service" "this" {{\n  {attribute} = {expression}\n}}\n'
-    findings = ConditionalResourcePresence().check(Path("main.tf"), source)
+    [finding] = ConditionalResourcePresence().check(Path("main.tf"), source)
 
-    assert len(findings) == 1
-    assert (findings[0].line, findings[0].col) == (2, 3)
-    assert findings[0].severity is DefaultLevel.WARNING
+    assert (finding.line, finding.col) == (2, 3)
+    assert finding.severity is DefaultLevel.WARNING
 
 
 @pytest.mark.parametrize(

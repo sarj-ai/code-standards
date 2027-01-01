@@ -130,11 +130,10 @@ def test_accepts_explicit_lifecycle(description: str) -> None:
 def test_reports_invalid_lifecycle_once(description: str, message: str) -> None:
     source = f'variable "route_enabled" {{\n type = bool\n description = {json.dumps(description)}\n}}\n'
 
-    findings = NoBooleanEnableVariable(today=_TODAY).check(Path("main.tf"), source)
+    [finding] = NoBooleanEnableVariable(today=_TODAY).check(Path("main.tf"), source)
 
-    assert len(findings) == 1
-    assert message in findings[0].message
-    assert (findings[0].line, findings[0].col) == (1, 1)
+    assert message in finding.message
+    assert (finding.line, finding.col) == (1, 1)
 
 
 @pytest.mark.parametrize("default", ["true", "false"])

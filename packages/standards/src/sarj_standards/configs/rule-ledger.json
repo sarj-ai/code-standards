@@ -105,6 +105,7 @@
       "no-custom-control-flow-exception",
       "no-database-programmability",
       "no-default-only-field",
+      "no-default-server-poll-in-test",
       "no-defaulted-environment-setting",
       "no-delete-statement",
       "no-dict-literal-from-dict",
@@ -245,6 +246,7 @@
       "no-redundant-sql-alias",
       "no-repeated-call-arguments",
       "no-repeated-isinstance-unwrap",
+      "no-repeated-route-dependency-annotation",
       "no-repeated-structured-string-literal",
       "no-repeated-test-body",
       "no-repeated-unseeded-stdlib-random-in-test",
@@ -576,6 +578,7 @@
       "no-unused-module-inputs",
       "no-unused-module-outputs",
       "no-validation-of-new-log-metric",
+      "no-zero-dashboard-position",
       "optional-resource-reference",
       "prefer-ephemeral-google-token",
       "prefer-terraform-data",
@@ -657,6 +660,7 @@
       "no-copied-generated-enum",
       "no-cors-wildcard-with-credentials",
       "no-credential-in-browser-storage",
+      "no-cross-request-promise",
       "no-dangerously-allow-svg",
       "no-declaration-comment-wall",
       "no-default-on-nullable-override",
@@ -682,7 +686,9 @@
       "no-fat-try-blocks",
       "no-filler-toast",
       "no-first-party-module-mock",
+      "no-fixed-point-currency",
       "no-flake-masking",
+      "no-forced-scroll-to-end",
       "no-form-get-values-in-render",
       "no-frontend-comments",
       "no-generic-json-parser",
@@ -882,6 +888,7 @@
       "prefer-readonly-record-fields",
       "prefer-required-constructor-parameters",
       "prefer-required-prerequisite",
+      "prefer-required-private-parameters",
       "prefer-safe-parse-data",
       "prefer-schema-for-api-payload",
       "prefer-semantic-colors",
@@ -971,6 +978,7 @@
       "docker-uv-sync-cache",
       "ephemeral-execution-artifact",
       "exact-config-comment-restatement",
+      "gcloud-secret-out-file",
       "gh-list-filter-without-limit",
       "hidden-markdown-heading",
       "iac-source-coupled-test",
@@ -982,9 +990,11 @@
       "no-tsconfig-strictness-relaxation",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
+      "pipefail-grep-quiet",
       "pytest-strict-mode",
       "repeated-instruction-text",
       "require-download-checksum",
+      "require-download-retry",
       "slack-event-text-in-mrkdwn",
       "subshell-masked-pipeline-failure",
       "test-file-outside-testpaths",
@@ -1449,7 +1459,9 @@
       "SARJ851",
       "SARJ853",
       "SARJ854",
-      "SARJ855"
+      "SARJ855",
+      "SARJ856",
+      "SARJ859"
     ],
     "sql": [
       "SARJ101",
@@ -1587,7 +1599,8 @@
       "SARJ291",
       "SARJ292",
       "SARJ293",
-      "SARJ294"
+      "SARJ294",
+      "SARJ295"
     ],
     "text": [
       "SARJ300",
@@ -1626,7 +1639,10 @@
       "SARJ339",
       "SARJ340",
       "SARJ342",
-      "SARJ344"
+      "SARJ343",
+      "SARJ344",
+      "SARJ345",
+      "SARJ346"
     ]
   },
   "retired": [
@@ -2146,7 +2162,7 @@
       "kind": "code",
       "status": "removed",
       "replacement": null,
-      "note": "Remove this selector or suppression. Replace handwritten fakes that stub contract methods with create_autospec(Contract, instance=True, spec_set=True); SARJ753 no-unimplemented-test-double now reports them."
+      "note": "Remove this selector or suppression. Where a handwritten fake stubs contract methods, pass a small role Protocol instead, or use create_autospec(Contract, instance=True, spec_set=True) and assert the other methods were not called; SARJ753 no-unimplemented-test-double now reports them."
     },
     {
       "id": "SARJ499",
@@ -2783,7 +2799,7 @@
       "kind": "python",
       "status": "removed",
       "replacement": null,
-      "note": "Remove this selector or suppression. Replace handwritten fakes that stub contract methods with create_autospec(Contract, instance=True, spec_set=True); SARJ753 no-unimplemented-test-double now reports them."
+      "note": "Remove this selector or suppression. Where a handwritten fake stubs contract methods, pass a small role Protocol instead, or use create_autospec(Contract, instance=True, spec_set=True) and assert the other methods were not called; SARJ753 no-unimplemented-test-double now reports them."
     },
     {
       "id": "replay-named-store-insert-requires-duplicate-policy",

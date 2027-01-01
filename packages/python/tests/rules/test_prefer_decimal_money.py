@@ -47,11 +47,10 @@ _HEADER = "from pydantic import BaseModel, Field\nfrom typing import Annotated, 
     ],
 )
 def test_monetary_float_annotations_warn(source: str) -> None:
-    findings = PreferDecimalMoney().check(Path("app/deals.py"), source)
-    assert len(findings) == 1
-    assert findings[0].code == PreferDecimalMoney.code
-    assert findings[0].severity is Severity.ERROR
-    assert "Decimal" in findings[0].message
+    [finding] = PreferDecimalMoney().check(Path("app/deals.py"), source)
+    assert finding.code == PreferDecimalMoney.code
+    assert finding.severity is Severity.ERROR
+    assert "Decimal" in finding.message
 
 
 @pytest.mark.parametrize(

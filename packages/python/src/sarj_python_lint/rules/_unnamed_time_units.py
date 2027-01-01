@@ -11,7 +11,7 @@ from sarj_python_lint.rules._suppression_comments import comment_lines
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -92,6 +92,8 @@ _MEMBER_BASES = (
 _DJANGO_ENUM = "IntegerChoices"
 _FRAMEWORK_MODULES = frozenset({"celeryconfig", "conf"})
 _HEXADECIMAL = ("0x", "0X")
+_UNBOUND_METHODS = frozenset({"classmethod", "staticmethod"})
+_SAME_UNIT_CALLS = frozenset({"abs", "float", "int", "max", "min", "round"})
 _RUN = 3
 
 
@@ -120,6 +122,53 @@ def unnamed_time_units(context: PythonFileContext) -> Iterator[UnitlessConstant]
         targets = list(_unitless_targets(owner, context))
         if targets and not (isinstance(owner, ast.ClassDef) and _declares_members(owner, context)):
             yield from targets
+
+
+def unnamed_second_attributes(context: PythonFileContext) -> Iterator[ast.Attribute]:
+    if "total_seconds" not in context.source:
+        return
+    first_by_name: dict[tuple[ast.ClassDef, str], ast.Attribute] = {}
+    for statement in context.nodes(ast.Assign, ast.AnnAssign):
+        if statement.value is None or not _is_total_seconds(statement.value):
+            continue
+        for target in statement.targets if isinstance(statement, ast.Assign) else [statement.target]:
+            if not isinstance(target, ast.Attribute) or name_has_time_unit(target.attr):
+                continue
+            owner = _instance_owner(target, context.parents)
+            if owner is not None and (target.attr.startswith("_") or not owner.bases):
+                first_by_name.setdefault((owner, target.attr), target)
+    yield from first_by_name.values()
+
+
+def _is_total_seconds(value: ast.expr) -> bool:
+    match value:
+        case ast.Call(func=ast.Attribute(attr="total_seconds"), args=[], keywords=[]):
+            return True
+        case ast.Call(func=ast.Name(id=name), args=arguments) if name in _SAME_UNIT_CALLS:
+            return any(_is_total_seconds(argument) for argument in arguments)
+        case ast.IfExp(body=body, orelse=orelse):
+            return _is_total_seconds(body) or _is_total_seconds(orelse)
+        case _:
+            return False
+
+
+def _instance_owner(target: ast.Attribute, parents: Mapping[ast.AST, ast.AST]) -> ast.ClassDef | None:
+    method = parents.get(target)
+    while method is not None and not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        method = parents.get(method)
+    if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef) or any(
+        terminal_name(decorator) in _UNBOUND_METHODS for decorator in method.decorator_list
+    ):
+        return None
+    match parents.get(method), [*method.args.posonlyargs, *method.args.args], target.value:
+        case ast.ClassDef() as owner, [ast.arg(arg=receiver), *_], ast.Name(id=name) if name == receiver:
+            return owner
+        case _:
+            return None
+
+
+def name_has_time_unit(name: str) -> bool:
+    return not _SCHEDULE_UNITS.isdisjoint(name.lower().split("_"))
 
 
 def _unitless_targets(owner: ast.Module | ast.ClassDef, context: PythonFileContext) -> Iterator[UnitlessConstant]:

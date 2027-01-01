@@ -91,26 +91,23 @@ def test_flags_concatenated_queries(source: str):
 
 
 def test_message_and_code_fields():
-    diags = _check('q = "SELECT * FROM call"\n')
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ021"
-    assert "SELECT projection uses a wildcard" in diags[0].message
-    assert "result shape" in diags[0].message
-    assert "sarj-noqa: SARJ021" in diags[0].message
+    [diag] = _check('q = "SELECT * FROM call"\n')
+    assert diag.code == "SARJ021"
+    assert "SELECT projection uses a wildcard" in diag.message
+    assert "result shape" in diag.message
+    assert "sarj-noqa: SARJ021" in diag.message
 
 
 def test_line_and_col_single():
-    diags = _check('x = 1\nq = "SELECT * FROM call"\n')
-    assert len(diags) == 1
-    assert diags[0].line == 2
-    assert diags[0].col == 5
+    [diag] = _check('x = 1\nq = "SELECT * FROM call"\n')
+    assert diag.line == 2
+    assert diag.col == 5
 
 
 def test_line_and_col_of_qualified_star():
-    diags = _check('\n\nquery = "SELECT c.* FROM call c"\n')
-    assert len(diags) == 1
-    assert diags[0].line == 3
-    assert diags[0].col == 9
+    [diag] = _check('\n\nquery = "SELECT c.* FROM call c"\n')
+    assert diag.line == 3
+    assert diag.col == 9
 
 
 def test_two_violations_sorted_by_line():

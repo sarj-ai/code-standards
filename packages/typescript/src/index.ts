@@ -50,6 +50,7 @@ import noContradictoryTypePredicate from "./rules/no-contradictory-type-predicat
 import noCopiedGeneratedEnum from "./rules/no-copied-generated-enum.js";
 import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credentials.js";
 import noCredentialInBrowserStorage from "./rules/no-credential-in-browser-storage.js";
+import noCrossRequestPromise from "./rules/no-cross-request-promise.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
 import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
 import noDefaultOnNullableOverride from "./rules/no-default-on-nullable-override.js";
@@ -75,7 +76,9 @@ import noExplicitTypePredicate from "./rules/no-explicit-type-predicate.js";
 import noFatTryBlocks from "./rules/no-fat-try-blocks.js";
 import noFillerToast from "./rules/no-filler-toast.js";
 import noFirstPartyModuleMock from "./rules/no-first-party-module-mock.js";
+import noFixedPointCurrency from "./rules/no-fixed-point-currency.js";
 import noFlakeMasking from "./rules/no-flake-masking.js";
+import noForcedScrollToEnd from "./rules/no-forced-scroll-to-end.js";
 import noFormGetValuesInRender from "./rules/no-form-get-values-in-render.js";
 import noFrontendComments from "./rules/no-frontend-comments.js";
 import noGenericJsonParser from "./rules/no-generic-json-parser.js";
@@ -275,6 +278,7 @@ import preferReadonlyRecordConstant from "./rules/prefer-readonly-record-constan
 import preferReadonlyRecordFields from "./rules/prefer-readonly-record-fields.js";
 import preferRequiredConstructorParameters from "./rules/prefer-required-constructor-parameters.js";
 import preferRequiredPrerequisite from "./rules/prefer-required-prerequisite.js";
+import preferRequiredPrivateParameters from "./rules/prefer-required-private-parameters.js";
 import preferSafeParseData from "./rules/prefer-safe-parse-data.js";
 import preferSchemaForApiPayload from "./rules/prefer-schema-for-api-payload.js";
 import preferSemanticColors from "./rules/prefer-semantic-colors.js";
@@ -393,6 +397,7 @@ const RULES = {
   "no-copied-generated-enum": noCopiedGeneratedEnum,
   "no-cors-wildcard-with-credentials": noCorsWildcardWithCredentials,
   "no-credential-in-browser-storage": noCredentialInBrowserStorage,
+  "no-cross-request-promise": noCrossRequestPromise,
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
   "no-declaration-comment-wall": noDeclarationCommentWall,
   "no-default-on-nullable-override": noDefaultOnNullableOverride,
@@ -418,7 +423,9 @@ const RULES = {
   "no-fat-try-blocks": noFatTryBlocks,
   "no-filler-toast": noFillerToast,
   "no-first-party-module-mock": noFirstPartyModuleMock,
+  "no-fixed-point-currency": noFixedPointCurrency,
   "no-flake-masking": noFlakeMasking,
+  "no-forced-scroll-to-end": noForcedScrollToEnd,
   "no-form-get-values-in-render": noFormGetValuesInRender,
   "no-frontend-comments": noFrontendComments,
   "no-generic-json-parser": noGenericJsonParser,
@@ -618,6 +625,7 @@ const RULES = {
   "prefer-readonly-record-fields": preferReadonlyRecordFields,
   "prefer-required-constructor-parameters": preferRequiredConstructorParameters,
   "prefer-required-prerequisite": preferRequiredPrerequisite,
+  "prefer-required-private-parameters": preferRequiredPrivateParameters,
   "prefer-safe-parse-data": preferSafeParseData,
   "prefer-schema-for-api-payload": preferSchemaForApiPayload,
   "prefer-semantic-colors": preferSemanticColors,

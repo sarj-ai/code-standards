@@ -19,11 +19,10 @@ from sarj_iac_lint.rules.no_nested_conditional import NoNestedConditional
     ],
 )
 def test_reports_nested_selection(expression: str) -> None:
-    findings = NoNestedConditional().check(Path("main.tf"), f"locals {{\n  value = {expression}\n}}\n")
+    [finding] = NoNestedConditional().check(Path("main.tf"), f"locals {{\n  value = {expression}\n}}\n")
 
-    assert len(findings) == 1
-    assert (findings[0].line, findings[0].col) == (2, 3)
-    assert findings[0].severity is DefaultLevel.ERROR
+    assert (finding.line, finding.col) == (2, 3)
+    assert finding.severity is DefaultLevel.ERROR
 
 
 @pytest.mark.parametrize(

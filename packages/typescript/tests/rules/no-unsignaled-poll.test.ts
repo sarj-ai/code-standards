@@ -10,8 +10,8 @@ const SOURCE_FILE = "/repo/src/save.ts";
 const IMPORTS = "import { expect, it, vi } from 'vitest';";
 
 const valid = (name: string, code: string, filename = TEST_FILE) => ({ name, code: `${IMPORTS} ${code}`, filename });
-const invalid = (name: string, code: string, count = 1) => ({
-  name, code: `${IMPORTS} ${code}`, filename: TEST_FILE, errors: Array.from({ length: count }, () => ({ messageId: "noUnsignaledPoll" })),
+const invalid = (name: string, code: string) => ({
+  name, code: `${IMPORTS} ${code}`, filename: TEST_FILE, errors: [{ messageId: "noUnsignaledPoll" }],
 });
 
 ruleTester().run("no-unsignaled-poll", rule, {

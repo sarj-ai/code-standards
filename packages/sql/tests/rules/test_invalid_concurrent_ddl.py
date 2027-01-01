@@ -189,9 +189,8 @@ def test_single_concurrent_drop_keeps_its_own_section(companion: str) -> None:
     assert _check(f"{_UP}\n{_CREATE}\n{_DOWN}\n{companion}\n{_DROP}\n") == []
 
 
-@pytest.mark.parametrize(
-    "companion",
-    [
+def test_other_statement_batches_a_concurrent_drop(subtests: pytest.Subtests) -> None:
+    for companion in [
         "SELECT 1;",
         "DROP INDEX account_id;",
         "REFRESH MATERIALIZED VIEW CONCURRENTLY account_summary;",
@@ -200,12 +199,11 @@ def test_single_concurrent_drop_keeps_its_own_section(companion: str) -> None:
         f"DO $$ BEGIN EXECUTE '{_OTHER_DROP}'; END $$;",
         "DROP INDEX CONCURRENTLY;",
         "DROP INDEX CONCURRENTLY account_id,;",
-    ],
-)
-def test_other_statement_batches_a_concurrent_drop(companion: str) -> None:
-    (finding,) = _check(f"{_UP}\n{_CREATE}\n{_DOWN}\n{companion}\n{_DROP}\n")
-    assert finding.line == 5
-    assert "Another statement" in finding.message
+    ]:
+        with subtests.test(companion=companion):
+            (finding,) = _check(f"{_UP}\n{_CREATE}\n{_DOWN}\n{companion}\n{_DROP}\n")
+            assert finding.line == 5
+            assert "Another statement" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -324,9 +322,10 @@ def test_dbmate_timeout_lookalike_statements_batch_without_timeout_message(other
     assert "timeout statement" not in finding.message
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_timeout_batch_proof_requires_complete_dbmate_boundaries_and_concurrent_indexes(
+    subtests: pytest.Subtests,
+) -> None:
+    for source in [
         f"{_UP}\nSET lock_timeout = '5s'; {_CREATE}",
         f"{_UP}\nSET lock_timeout = '5s'; {_CREATE}\n{_DOWN}\n{_DOWN}",
         f"{_UP}\nSET lock_timeout = '5s'; {_CREATE}\n/*\n{_DOWN}\n*/",
@@ -335,10 +334,9 @@ def test_dbmate_timeout_lookalike_statements_batch_without_timeout_message(other
         f"{_UP}\nSET lock_timeout = '5s'; {_CREATE}\n--\nmigrate:down",
         f"-- +goose Up\nSET lock_timeout = '5s'; {_CREATE}",
         "-- migrate:up\nSET LOCAL lock_timeout = '5s'; CREATE INDEX i ON account(email);\n-- migrate:down\n",
-    ],
-)
-def test_timeout_batch_proof_requires_complete_dbmate_boundaries_and_concurrent_indexes(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 def test_dbmate_timeout_batches_preserve_findings_before_copy_input() -> None:
@@ -351,9 +349,8 @@ def test_dbmate_timeout_batches_preserve_findings_before_copy_input() -> None:
     assert "implicit transaction" in finding.message
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_data_comments_and_unknown_runner_contexts_do_not_prove_transactions(subtests: pytest.Subtests) -> None:
+    for source in [
         f"-- prose mentions -- migrate:up\n{_CREATE}",
         f"SELECT '-- migrate:up';\n{_CREATE}",
         f"/* -- migrate:up */\n{_CREATE}",
@@ -364,10 +361,9 @@ def test_dbmate_timeout_batches_preserve_findings_before_copy_input() -> None:
         f"/* BEGIN; */ {_CREATE}",
         f"SELECT $data$BEGIN; COMMIT AND CHAIN;$data$; {_CREATE}",
         f"DO $$ BEGIN PERFORM 1; END $$; {_CREATE}",
-    ],
-)
-def test_data_comments_and_unknown_runner_contexts_do_not_prove_transactions(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 @pytest.mark.parametrize(
@@ -399,9 +395,8 @@ def test_multiple_restrictions_share_one_command_diagnostic() -> None:
     assert "CASCADE" in finding.message
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_compatible_or_unproved_command_forms_remain_valid(subtests: pytest.Subtests) -> None:
+    for source in [
         "BEGIN; CREATE INDEX account_email ON account(email); COMMIT;",
         "BEGIN; DROP INDEX first_idx, second_idx CASCADE; COMMIT;",
         "DROP INDEX CONCURRENTLY account_email RESTRICT;",
@@ -411,21 +406,20 @@ def test_multiple_restrictions_share_one_command_diagnostic() -> None:
         'REFRESH MATERIALIZED VIEW CONCURRENTLY "WITH NO DATA";',
         'DROP INDEX CONCURRENTLY "CASCADE";',
         "BEGIN ATOMIC; CREATE INDEX CONCURRENTLY account_email ON account(email);",
-    ],
-)
-def test_compatible_or_unproved_command_forms_remain_valid(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
-@pytest.mark.parametrize("relation", ["summary", "public.summary", '"WITH NO DATA"', '"a;b"', "public.नाम"])
-def test_concurrent_refresh_cannot_request_no_data(relation: str) -> None:
-    (finding,) = _check(f"REFRESH MATERIALIZED VIEW CONCURRENTLY {relation} WITH NO DATA;")
-    assert "cannot be combined" in finding.message
+def test_concurrent_refresh_cannot_request_no_data(subtests: pytest.Subtests) -> None:
+    for relation in ["summary", "public.summary", '"WITH NO DATA"', '"a;b"', "public.नाम"]:
+        with subtests.test(relation=relation):
+            (finding,) = _check(f"REFRESH MATERIALIZED VIEW CONCURRENTLY {relation} WITH NO DATA;")
+            assert "cannot be combined" in finding.message
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_incomplete_or_unsupported_commands_abstain(subtests: pytest.Subtests) -> None:
+    for source in [
         "DROP INDEX CONCURRENTLY;",
         "DROP INDEX CONCURRENTLY first_idx,;",
         "DROP INDEX CONCURRENTLY first_idx extra CASCADE;",
@@ -434,10 +428,9 @@ def test_concurrent_refresh_cannot_request_no_data(relation: str) -> None:
         "REFRESH MATERIALIZED VIEW CONCURRENTLY summary WITH NO DATA unexpected;",
         "BEGIN; CREATE INDEX CONCURRENTLY;",
         "BEGIN; CREATE INDEX CONCURRENTLY i ON;",
-    ],
-)
-def test_incomplete_or_unsupported_commands_abstain(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 @pytest.mark.parametrize("line_ending", ["\n", "\r\n", "\r"])
@@ -492,10 +485,9 @@ def test_sql_standard_routine_bodies_do_not_create_top_level_transaction_proof()
 def test_many_dollar_literals_keep_linear_masking_and_original_ddl_location() -> None:
     values = "SELECT $value$; CONCURRENTLY /* data */$value$;\n" * 3000
     source = values + "BEGIN;\nDROP INDEX CONCURRENTLY a, b CASCADE;"
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].line == 3002
-    assert "transaction block" in findings[0].message
+    [finding] = _check(source)
+    assert finding.line == 3002
+    assert "transaction block" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -513,21 +505,19 @@ def test_incomplete_index_definitions_abstain(command: str) -> None:
     assert _check(f"BEGIN; {command}") == []
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
+def test_complete_index_definitions_keep_transaction_findings(subtests: pytest.Subtests) -> None:
+    for command in [
         "CREATE INDEX CONCURRENTLY ON account(email);",
         "CREATE INDEX CONCURRENTLY i ON account ((lower(email)));",
         "CREATE INDEX CONCURRENTLY i ON account(email) WHERE email IS NOT NULL;",
         "CREATE INDEX CONCURRENTLY i ON account(email) INCLUDE (id);",
         "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS i ON account(email);",
         "CREATE INDEX CONCURRENTLY i ON account(email) WITH (fillfactor = 70);",
-    ],
-)
-def test_complete_index_definitions_keep_transaction_findings(command: str) -> None:
-    (finding,) = _check(f"BEGIN; {command}")
-    assert "inside a transaction block" in finding.message
-    assert _check(command) == []
+    ]:
+        with subtests.test(command=command):
+            (finding,) = _check(f"BEGIN; {command}")
+            assert "inside a transaction block" in finding.message
+            assert _check(command) == []
 
 
 @pytest.mark.parametrize(
@@ -555,17 +545,15 @@ def test_copy_native_boundary_preserves_earlier_findings() -> None:
     assert "one index" in finding.message
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
+def test_copy_near_misses_do_not_end_analysis(subtests: pytest.Subtests) -> None:
+    for command in [
         "COPY seed TO STDOUT;",
         "COPY seed FROM 'STDIN';",
         "COPY seed FROM PROGRAM 'STDIN';",
         "SELECT 'COPY seed FROM STDIN';",
         "DO $$ BEGIN PERFORM 'COPY seed FROM STDIN'; END $$;",
-    ],
-)
-def test_copy_near_misses_do_not_end_analysis(command: str) -> None:
-    (finding,) = _check(f"{command}\nBEGIN; {_CREATE}")
-    assert finding.line == 2
-    assert "inside a transaction block" in finding.message
+    ]:
+        with subtests.test(command=command):
+            (finding,) = _check(f"{command}\nBEGIN; {_CREATE}")
+            assert finding.line == 2
+            assert "inside a transaction block" in finding.message

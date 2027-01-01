@@ -116,10 +116,9 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
 )
 def test_reports_proven_method_replacements(source: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ478"
-    assert findings[0].severity is Severity.ERROR
+    [finding] = _check(source)
+    assert finding.code == "SARJ478"
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(

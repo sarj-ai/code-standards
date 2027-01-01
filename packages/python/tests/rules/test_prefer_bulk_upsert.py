@@ -37,7 +37,7 @@ def _check(body: str, contract: str = CONTRACT) -> list[Diagnostic]:
 
 
 def test_flags_one_item_bulk_calls_with_results_and_other_effects() -> None:
-    findings = _check(
+    [finding] = _check(
         """
         async def save(store: UserStore, users):
             saved = {}
@@ -50,9 +50,8 @@ def test_flags_one_item_bulk_calls_with_results_and_other_effects() -> None:
         """,
         BULK_ONLY_CONTRACT,
     )
-    assert len(findings) == 1
-    assert findings[0].severity.value == "error"
-    assert "one item" in findings[0].message
+    assert finding.severity.value == "error"
+    assert "one item" in finding.message
 
 
 def test_follows_one_declared_private_helper_for_singleton_bulk_inputs() -> None:
@@ -205,14 +204,13 @@ def test_singleton_bulk_helper_deduplicates_and_honors_exact_suppression() -> No
 
 @pytest.mark.parametrize("argument", ["user", "UserInput(name=user.name)"])
 def test_flags_discarded_serial_upserts_with_proven_bulk_contract(argument: str) -> None:
-    findings = _check(f"""
+    [finding] = _check(f"""
     async def save(store: UserStore, users: list[UserInput]):
         for user in users:
             await store.upsert({argument})
     """)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ516"
-    assert "upsert_many" in findings[0].message
+    assert finding.code == "SARJ516"
+    assert "upsert_many" in finding.message
 
 
 @pytest.mark.parametrize("member", ["upsert", "upsert_many"])
@@ -797,10 +795,9 @@ def test_flags_source_proven_read_comprehensions(
     contract = imports + READ_CONTRACT.replace("get_many", bulk_name).replace("User | None", scalar).replace(
         "list[User]", result
     )
-    findings = _check(f"async def load(store: UserStore, ids):\n    return {value}", contract)
-    assert len(findings) == 1
-    assert findings[0].severity.value == "error"
-    assert bulk_name in findings[0].message
+    [finding] = _check(f"async def load(store: UserStore, ids):\n    return {value}", contract)
+    assert finding.severity.value == "error"
+    assert bulk_name in finding.message
 
 
 def test_sync_read_and_keyword_key_are_supported() -> None:
@@ -974,13 +971,12 @@ def test_injected_read_receiver_method_replacement_is_excluded(member: str) -> N
 )
 @pytest.mark.parametrize("statement", ["return ", ""], ids=["collected", "discarded"])
 def test_flags_strict_compatible_write_comprehensions(operation: str, expression: str, statement: str) -> None:
-    findings = _check(
+    [finding] = _check(
         f"async def save(store: UserStore, users):\n    {statement}{expression.replace('{operation}', operation)}",
         CONTRACT.replace("upsert", operation),
     )
-    assert len(findings) == 1
-    assert f"{operation}_many" in findings[0].message
-    assert "serial" in findings[0].message
+    assert f"{operation}_many" in finding.message
+    assert "serial" in finding.message
 
 
 def test_sync_write_comprehension_binds_exact_keyword() -> None:
@@ -1061,14 +1057,13 @@ def test_new_write_shapes_keep_strict_result_contracts(replacement: tuple[str, s
     ids=["generator", "list-keyword"],
 )
 def test_flags_import_proven_eager_read_gather_once(imports: str, callee: str, expression: str) -> None:
-    findings = _check(
+    [finding] = _check(
         f"async def load(store: UserStore, ids):\n    return await {callee}(*{expression})", imports + READ_CONTRACT
     )
-    assert len(findings) == 1
-    assert findings[0].severity.value == "error"
-    assert "fan-out" in findings[0].message
-    assert "serial" not in findings[0].message
-    assert "cancellation" in findings[0].message
+    assert finding.severity.value == "error"
+    assert "fan-out" in finding.message
+    assert "serial" not in finding.message
+    assert "cancellation" in finding.message
 
 
 @pytest.mark.parametrize("operation", ["upsert", "create", "insert", "update", "delete"])
@@ -1518,10 +1513,9 @@ def test_shared_context_must_match_and_stay_loop_invariant(body: str, contract: 
     ids=["task-group-for-upsert", "task-group-listcomp-get", "task-group-dictcomp-get"],
 )
 def test_flags_task_group_create_task_fanout_for_declared_bulk_peer(body: str, contract: str) -> None:
-    findings = _check(f"async def run(store: UserStore, users):\n    {body}", contract)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ516"
-    assert "fan-out" in findings[0].message
+    [finding] = _check(f"async def run(store: UserStore, users):\n    {body}", contract)
+    assert finding.code == "SARJ516"
+    assert "fan-out" in finding.message
 
 
 def test_ignores_unproven_task_group_create_task_fanout() -> None:

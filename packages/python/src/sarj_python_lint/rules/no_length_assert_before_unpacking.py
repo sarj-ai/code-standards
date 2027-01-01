@@ -20,6 +20,7 @@ from sarj_python_lint.rules._ast_index import children, walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_name, expression_root, terminal_name, unqualified_name
 from sarj_python_lint.rules._awaited_failures import attempt_blocks, awaited_blocks, is_inside
 from sarj_python_lint.rules._comments import comment_line_numbers
+from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 from sarj_python_lint.rules._one_line import on_one_line
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 
@@ -39,6 +40,8 @@ _EQUALITY_HOOKS: Final = frozenset(
     {"assertEqual", "_getAssertEqualityFunc", "_baseAssertEqual", "failureException", "__getattribute__"}
 )
 _CHECK_HOOKS: Final = _EQUALITY_HOOKS | {"len"}
+_SIZE_HOOKS: Final = frozenset({"__len__", "__getitem__", "__iter__"})
+_FAILURE_FILTERS: Final = frozenset({"only_rerun", "rerun_except", "raises"})
 _PATH: Final = "tests/test_search.py"
 _HEAD: Final = """\
 from app.search import search
@@ -98,6 +101,12 @@ class _Length(NamedTuple):
     size: NonNegativeInt
 
 
+@dataclass(frozen=True, slots=True)
+class _SingletonCheck:
+    target: ast.Name
+    counted: ast.Name
+
+
 class _ListGuard(NamedTuple):
     predicate: ast.Name
     value: ast.Name
@@ -128,7 +137,7 @@ class _RawUnpacking:
 class _RepeatedRead(NamedTuple):
     target: ast.Name | None
     expr_text: str
-    check: ast.Assert
+    check: ast.Assert | ast.Expr
     reads: tuple[ast.Subscript, ...]
     end_line: int
     list_guarded: bool = False
@@ -223,7 +232,7 @@ class NoLengthAssertBeforeUnpacking(Rule):
     id = "no-length-assert-before-unpacking"
     code = "SARJ815"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Unpack a result in a test instead of asserting its length first.",
         rationale=(
             "Unpacking already fails when the number of elements is wrong, so `assert len(found) == 1` in front of "
@@ -235,16 +244,34 @@ class NoLengthAssertBeforeUnpacking(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             (
+                "Blocks when unpacking checks the same thing. Stays a warning where the advice depends on something "
+                "the code does not show: unittest checks, a `list` guard before repeated reads, a field assigned next "
+                "to an indexed assertion, and a block that an awaiting caller, or a context manager in a module that "
+                "defines one which handles failures, may keep from failing."
+            ),
+            (
+                "Also warns without an edit when the module shows that unpacking may differ: a dictionary with the "
+                "key `0`, a type such as `dict[int, str]`, an assignment to `x[0]`, a use of `__len__`, "
+                "`__getitem__` or `__iter__`, or a failure filter (`only_rerun`, `rerun_except` or `raises`). An "
+                "imported container or context manager is not resolved, so it still blocks."
+            ),
+            (
                 "Reports `assert len(x) == n` with a literal `n` when the next statement unpacks `x` into `n` "
                 "plain targets, or when `n` is 1 and the next statement is `name = x[0]`. `x` must be a name, an "
                 "attribute or a literal subscript, so evaluating it once instead of twice changes nothing."
             ),
             (
                 "In an undecorated test method, also checks a list comprehension followed immediately by "
-                "`self.assertEqual(len(rows), 1)` and `row = rows[0]` in the method body. This warning has no edit. "
-                "Imported bases and dynamic patches can customize assertion behavior. Unpack only if "
-                "`len` and `assertEqual` behave normally without side effects on lookup or call, and a wrong size "
-                "may raise `ValueError`."
+                "`self.assertEqual(len(rows), 1)` and `row = rows[0]` in the method body. "
+                "The same check on a local list literal or comprehension also applies when two adjacent "
+                "`self.assertEqual` calls each compare a field of `rows[0]` against a constant or a name, "
+                "possibly with attributes or literal keys. The method must have no other uses of `rows`. "
+                "Skips field checks with potentially mangled list names, `nonlocal self`, visible namespace access "
+                "such as `locals()` or `self.__dict__`, or the built-in `dir` without a definite object argument. "
+                "Keep both comparisons and use a fresh name for the item. Neither case offers an edit. "
+                "Imported bases and dynamic patches can customize assertion behavior. Unpack only if the list "
+                "stays stable, `len` and `assertEqual` behave normally without side effects on lookup or call, "
+                "and a wrong size may raise `ValueError`."
             ),
             (
                 "Also reports a local assignment `x = ...` followed by `assert len(x) == 1` and two or more "
@@ -357,9 +384,9 @@ class NoLengthAssertBeforeUnpacking(Rule):
         if ae_guards.skip_module:
             return []
         raw_found = list(_raw_unpackings(context.tree, context.source, ae_guards))
-        if "assertEqual" in context.symbol_source:
-            raw_found.extend(_unittest_unpackings(context.tree, context, ae_guards))
         raw_repeated = _collect_raw_repeated_reads(context, context.tree, ae_guards)
+        if "assertEqual" in context.symbol_source:
+            _collect_unittest_unpackings(context.tree, context, ae_guards, raw_found, raw_repeated)
         if not raw_found and not raw_repeated:
             return []
         info = _build_module_mapping_info(context.tree)
@@ -421,6 +448,13 @@ def _exception_managers(context: PythonFileContext) -> frozenset[ast.With | ast.
 
 
 @final
+class _UncertainDiagnostic(Diagnostic):
+    @override
+    def format(self) -> str:
+        return f"{super().format()} (no fix because this module has integer keys, its own sizes or a failure filter)"
+
+
+@final
 class _ManagerDiagnostic(Diagnostic):
     @override
     def format(self) -> str:
@@ -452,23 +486,43 @@ def _unpacking_diagnostic(
             severity=Severity.WARNING,
         )
     protected = is_inside(item.check, managers, context)
+    uncertain = _may_change_meaning(context)
+    is_certain = not (protected or is_inside(item.check, awaited, context) or uncertain)
     can_fix = (
-        not protected
+        is_certain
         and item.assignment.end_lineno is not None
         and item.assignment.end_col_offset is not None
         and comments.isdisjoint(range(item.check.lineno, item.assignment.end_lineno + 1))
-        and not is_inside(item.check, awaited, context)
     )
-    diagnostic = _ManagerDiagnostic if protected else Diagnostic
+    diagnostic = _ManagerDiagnostic if protected else _UncertainDiagnostic if uncertain else Diagnostic
     return diagnostic(
         path=context.path,
         line=item.check.lineno,
         col=item.check.col_offset + 1,
         code=code,
         message=f"unpacking already checks the length; write `{item.replacement}` without the assertion",
-        severity=Severity.WARNING,
+        severity=Severity.ERROR if is_certain else Severity.WARNING,
         fixes=_build_fix(item.check, item.assignment, item.replacement, context.source) if can_fix else (),
     )
+
+
+def _may_change_meaning(context: PythonFileContext) -> bool:
+    return (
+        any(key is not None and _is_literal_zero(key) for mapping in context.nodes(ast.Dict) for key in mapping.keys)
+        or any(_shows_integer_keys(subscript) for subscript in context.nodes(ast.Subscript))
+        or any(method.name in _SIZE_HOOKS for method in context.nodes(ast.FunctionDef))
+        or any(name.id in _SIZE_HOOKS for name in context.nodes(ast.Name))
+        or any(attribute.attr in _SIZE_HOOKS for attribute in context.nodes(ast.Attribute))
+        or any(keyword.arg in _FAILURE_FILTERS for keyword in context.nodes(ast.keyword))
+    )
+
+
+def _shows_integer_keys(subscript: ast.Subscript) -> bool:
+    match subscript.slice:
+        case ast.Tuple(elts=[ast.Name(id="int"), _]):
+            return (terminal_name(subscript.value) or "").lower().endswith(("dict", "mapping"))
+        case index:
+            return isinstance(subscript.ctx, ast.Store) and _is_literal_zero(index)
 
 
 def _build_fix(check: ast.Assert, assignment: ast.Assign, replacement: str, source: str) -> tuple[Fix, ...]:
@@ -500,17 +554,27 @@ def _repeated_diagnostic(
     managers: frozenset[ast.With | ast.AsyncWith],
 ) -> Diagnostic:
     protected = is_inside(match.check, managers, context)
-    fixes = (
-        () if protected or is_inside(match.check, awaited, context) else _suggest_unpacking(match, context, comments)
-    )
-    diagnostic = _ManagerDiagnostic if protected else Diagnostic
+    uncertain = _may_change_meaning(context)
+    is_certain = not (protected or is_inside(match.check, awaited, context) or uncertain)
+    fixes = _suggest_unpacking(match, context, comments) if is_certain else ()
+    severity = Severity.ERROR if is_certain else Severity.WARNING
+    diagnostic = _ManagerDiagnostic if protected else _UncertainDiagnostic if uncertain else Diagnostic
     message = f"unpack the one match instead of repeatedly reading `{match.expr_text}[0]`"
-    if match.list_guarded:
+    if isinstance(match.check, ast.Expr):
+        severity = Severity.WARNING
+        message = (
+            f"keep both field checks. Unpack `{match.expr_text}` into a fresh name only if the list stays stable, "
+            "nothing observes the new local, len and assertEqual behave normally without side effects "
+            "on lookup or call, and a wrong size may raise ValueError instead of AssertionError"
+        )
+    elif match.list_guarded:
+        severity = Severity.WARNING
         message = (
             f"keep the list check and unpack `{match.expr_text}` only if the list stays stable, length, iteration "
             "and indexing behave normally, and a wrong size may raise ValueError instead of AssertionError"
         )
     elif match.projected:
+        severity = Severity.WARNING
         message = (
             f"unpack `{match.expr_text}` only if it is a stable sequence, length, iteration and indexing behave "
             "normally, and a wrong size may raise ValueError instead of AssertionError"
@@ -521,7 +585,7 @@ def _repeated_diagnostic(
         col=match.check.col_offset + 1,
         code=code,
         message=message,
-        severity=Severity.WARNING,
+        severity=severity,
         fixes=fixes,
     )
 
@@ -668,9 +732,23 @@ def _raw_unpackings(tree: ast.Module, source: str, ae_guards: _AssertionErrorGua
                 )
 
 
+def _collect_unittest_unpackings(
+    tree: ast.Module,
+    context: PythonFileContext,
+    ae_guards: _AssertionErrorGuards,
+    found: list[_RawUnpacking],
+    repeated: list[_RawRepeatedRead],
+) -> None:
+    for candidate in _unittest_unpackings(tree, context, ae_guards):
+        if isinstance(candidate, _RawRepeatedRead):
+            repeated.append(candidate)
+        else:
+            found.append(candidate)
+
+
 def _unittest_unpackings(
     tree: ast.Module, context: PythonFileContext, ae_guards: _AssertionErrorGuards
-) -> Iterator[_RawUnpacking]:
+) -> Iterator[_RawUnpacking | _RawRepeatedRead]:
     for cls in tree.body:
         if not isinstance(cls, ast.ClassDef) or cls.decorator_list or not cls.name.startswith("Test"):
             continue
@@ -678,29 +756,142 @@ def _unittest_unpackings(
             method = frame.function
             if method.decorator_list or (ae_guards.active and _mentions_assertion_error(method)):
                 continue
-            yield from _method_unpackings(cls, frame, context)
+            for candidate in _method_unpackings(cls, frame, context):
+                if isinstance(candidate, _RawRepeatedRead) and _dynamic_checks(tree, cls, context):
+                    continue
+                yield candidate
 
 
-def _method_unpackings(cls: ast.ClassDef, frame: _ScopeFrame, context: PythonFileContext) -> Iterator[_RawUnpacking]:
+def _dynamic_checks(tree: ast.Module, cls: ast.ClassDef, context: PythonFileContext) -> bool:
+    nodes = (
+        node
+        for statement in tree.body
+        if statement is cls or not isinstance(statement, ast.ClassDef)
+        for node in walk_ast(statement)
+    )
+    if dynamic_namespace_access(nodes, context.imports, context.parents):
+        return True
+    owners = {cls.name, dotted_name(cls.bases[0])}
+    return any(
+        dotted_name(call.args[0]) in owners and _custom_comparison(call)
+        for call in context.nodes(ast.Call)
+        if call.args
+    ) or any(
+        attribute.attr in _EQUALITY_HOOKS
+        and not isinstance(attribute.ctx, ast.Load)
+        and dotted_name(attribute.value) in owners
+        for attribute in context.nodes(ast.Attribute)
+    )
+
+
+def _method_unpackings(
+    cls: ast.ClassDef, frame: _ScopeFrame, context: PythonFileContext
+) -> Iterator[_RawUnpacking | _RawRepeatedRead]:
     method = frame.function
-    for index, (check, assignment) in enumerate(pairwise(method.body)):
-        if not index or not isinstance(check, ast.Expr) or not isinstance(assignment, ast.Assign):
+    for index, (setup, check) in enumerate(pairwise(method.body), start=1):
+        if (
+            not isinstance(check, ast.Expr)
+            or not isinstance(setup, ast.Assign)
+            or not isinstance(setup.value, ast.ListComp | ast.List)
+        ):
             continue
-        counted = _singleton_comprehension(method.body[index - 1], check, context)
-        if counted is None or not _ordinary_assertion(cls, method, context):
+        singleton = _singleton_check(setup, check, context)
+        if singleton is None or not _ordinary_assertion(cls, method, context):
             continue
-        match assignment.targets, assignment.value:
-            case [ast.Name() as target], ast.Subscript() as read if _is_index_zero_read(read, counted.id):
-                replacement = f"[{on_one_line(target, context.source)}] = {on_one_line(counted, context.source)}"
+        counted = singleton.counted
+        match method.body[index + 1 : index + 1 + _MINIMUM_READS]:
+            case [ast.Assign(targets=[ast.Name() as item], value=ast.Subscript() as read) as assignment, *_] if (
+                isinstance(setup.value, ast.ListComp) and _is_index_zero_read(read, counted.id)
+            ):
+                replacement = f"[{on_one_line(item, context.source)}] = {on_one_line(counted, context.source)}"
                 yield _RawUnpacking(check, assignment, replacement, counted, (frame,))
+            case [first, second] if reads := _field_checks(first, second, singleton, method, context):
+                spelling = on_one_line(counted, context.source)
+                match = _RepeatedRead(None, spelling, check, reads, second.end_lineno or second.lineno)
+                yield _RawRepeatedRead(match, counted, frame)
             case _:
                 pass
 
 
-def _singleton_comprehension(setup: ast.stmt, check: ast.Expr, context: PythonFileContext) -> ast.Name | None:
-    match setup, check.value:
+def _field_checks(
+    first: ast.stmt,
+    second: ast.stmt,
+    singleton: _SingletonCheck,
+    method: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+) -> tuple[ast.Subscript, ...]:
+    name = singleton.counted.id
+    left = _field_check(first, name)
+    right = _field_check(second, name)
+    if left is None or right is None:
+        return ()
+    reads = (left, right)
+    if (
+        _ambiguous_local_binding(singleton.target, method, context)
+        or not _uses_only_indexed_reads(method, singleton.target, singleton.counted, reads, None)
+        or _exposes_locals(method, context)
+    ):
+        return ()
+    return reads
+
+
+def _ambiguous_local_binding(
+    target: ast.Name, method: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> bool:
+    name = target.id
+    if name.startswith("_") and "__" in name and not name.endswith("__"):
+        return True
+    return context.binding_inventory.bindings.get(method, {}).get(name) != (target,) or name in _excluded_names(method)
+
+
+def _exposes_locals(method: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    names = RuntimeNames(context)
+    for node in walk_ast(method):
+        if isinstance(node, ast.Nonlocal) and "self" in node.names:
+            return True
+        if not _builtin_dir(node, names):
+            continue
+        parent = context.parents.get(node)
+        if (
+            not isinstance(parent, ast.Call)
+            or parent.func is not node
+            or all(isinstance(arg, ast.Starred) for arg in parent.args)
+        ):
+            return True
+    return False
+
+
+def _builtin_dir(node: ast.AST, names: RuntimeNames) -> bool:
+    if not isinstance(node, ast.Name | ast.Attribute) or not isinstance(node.ctx, ast.Load):
+        return False
+    return (isinstance(node, ast.Name) and node.id == "dir" and names.builtin(node)) or names.qualified(
+        node
+    ) == "builtins.dir"
+
+
+def _field_check(statement: ast.stmt, name: str) -> ast.Subscript | None:
+    match statement:
+        case ast.Expr(
+            value=ast.Call(
+                func=ast.Attribute(value=ast.Name(id="self"), attr="assertEqual"),
+                args=[left, right],
+                keywords=[],
+            )
+        ):
+            for field, expected in ((left, right), (right, left)):
+                if not isinstance(expected, ast.Constant) and not _is_plain(expected):
+                    continue
+                if (read := _field_read(field, name)) is not None:
+                    return read
+        case _:
+            pass
+    return None
+
+
+def _singleton_check(setup: ast.Assign, check: ast.Expr, context: PythonFileContext) -> _SingletonCheck | None:
+    match setup.targets, check.value:
         case (
-            ast.Assign(targets=[ast.Name(id=name)], value=ast.ListComp()),
+            [ast.Name(id=name) as target],
             ast.Call(
                 func=ast.Attribute(value=ast.Name(id="self"), attr="assertEqual"),
                 args=[
@@ -711,7 +902,7 @@ def _singleton_comprehension(setup: ast.stmt, check: ast.Expr, context: PythonFi
             ),
         ) if counted.id == name and size == 1 and not isinstance(size, bool):
             if "len" not in context.binding_inventory.external_bindings and RuntimeNames(context).builtin(predicate):
-                return counted
+                return _SingletonCheck(target, counted)
         case _:
             pass
     return None
@@ -1085,7 +1276,7 @@ def _match_repeated_read(
     resolved_excluded = _excluded_names(function) if excluded is None else excluded
     if (
         target.id in resolved_excluded
-        or not _uses_only_indexed_reads(function, target, counted, indexed, guard)
+        or not _uses_only_indexed_reads(function, target, counted, indexed.reads, guard)
         or (guard is not None and not _uses_builtin_guard(guard, context))
     ):
         return None
@@ -1112,10 +1303,10 @@ def _uses_only_indexed_reads(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     target: ast.Name,
     counted: ast.Name,
-    indexed: _IndexedReads,
+    reads: tuple[ast.Subscript, ...],
     guard: _ListGuard | None,
 ) -> bool:
-    expected = {target, counted} | {read.value for read in indexed.reads}
+    expected = {target, counted} | {read.value for read in reads}
     if guard is not None:
         expected.add(guard.value)
     return expected == {node for node in walk_ast(function) if isinstance(node, ast.Name) and node.id == target.id}
@@ -1272,13 +1463,18 @@ def _indexed_reads(
 
 def _projected_read(statement: ast.stmt, target_chain: str) -> ast.Subscript | None:
     match statement:
-        case ast.Assign(targets=[ast.Name()], value=value) if _is_plain(value):
-            while isinstance(value, ast.Attribute | ast.Subscript):
-                value = value.value
-                if isinstance(value, ast.Subscript) and _is_index_zero_read(value, target_chain):
-                    return value
+        case ast.Assign(targets=[ast.Name()], value=value):
+            return _field_read(value, target_chain)
         case _:
-            pass
+            return None
+
+
+def _field_read(value: ast.expr, target_chain: str) -> ast.Subscript | None:
+    if _is_plain(value):
+        while isinstance(value, ast.Attribute | ast.Subscript):
+            value = value.value
+            if isinstance(value, ast.Subscript) and _is_index_zero_read(value, target_chain):
+                return value
     return None
 
 

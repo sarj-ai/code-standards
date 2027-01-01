@@ -217,10 +217,9 @@ def test_banner_detection_is_unaffected_by_run_dominance():
 # ============================================================
 resource "google_compute_network" "vpc" {}
 """
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "Decorative divider" in diags[0].message
-    assert diags[0].line == 2
+    [diag] = _check(src)
+    assert "Decorative divider" in diag.message
+    assert diag.line == 2
 
 
 def test_each_banner_in_a_file_is_reported_once():

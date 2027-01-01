@@ -33,11 +33,10 @@ from typing import Annotated, Optional
 def choose(value: {annotation}, default_limit: int = 5) -> object:
     return value or {fallback}
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ729"
-    assert findings[0].severity is Severity.ERROR
-    assert expected_falsy in findings[0].message
+    [finding] = _check(source)
+    assert finding.code == "SARJ729"
+    assert finding.severity is Severity.ERROR
+    assert expected_falsy in finding.message
 
 
 def test_flags_annotated_local_and_class_attributes() -> None:
@@ -141,11 +140,10 @@ class Settings:
     def effective(self, raw: str | None) -> object:
         return raw or self.timeout_s or 5.0
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].line == 5
-    assert "check `self.timeout_s is None` explicitly" in findings[0].message
-    assert "default if" not in findings[0].message
+    [finding] = _check(source)
+    assert finding.line == 5
+    assert "check `self.timeout_s is None` explicitly" in finding.message
+    assert "default if" not in finding.message
 
 
 def test_parenthesizes_ternary_rhs_in_binary_diagnostic_message() -> None:

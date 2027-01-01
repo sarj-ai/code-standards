@@ -49,6 +49,7 @@ import { NO_CONTRADICTORY_TYPE_PREDICATE_DOCUMENTATION } from "./no-contradictor
 import { NO_COPIED_GENERATED_ENUM_DOCUMENTATION } from "./no-copied-generated-enum.js";
 import { NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION } from "./no-cors-wildcard-with-credentials.js";
 import { NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION } from "./no-credential-in-browser-storage.js";
+import { NO_CROSS_REQUEST_PROMISE_DOCUMENTATION } from "./no-cross-request-promise.js";
 import { NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION } from "./no-dangerously-allow-svg.js";
 import { NO_DECLARATION_COMMENT_WALL_DOCUMENTATION } from "./no-declaration-comment-wall.js";
 import { NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION } from "./no-default-on-nullable-override.js";
@@ -74,7 +75,9 @@ import { NO_EXPLICIT_TYPE_PREDICATE_DOCUMENTATION } from "./no-explicit-type-pre
 import { NO_FAT_TRY_BLOCKS_DOCUMENTATION } from "./no-fat-try-blocks.js";
 import { NO_FILLER_TOAST_DOCUMENTATION } from "./no-filler-toast.js";
 import { NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION } from "./no-first-party-module-mock.js";
+import { NO_FIXED_POINT_CURRENCY_DOCUMENTATION } from "./no-fixed-point-currency.js";
 import { NO_FLAKE_MASKING_DOCUMENTATION } from "./no-flake-masking.js";
+import { NO_FORCED_SCROLL_TO_END_DOCUMENTATION } from "./no-forced-scroll-to-end.js";
 import { NO_FORM_GET_VALUES_IN_RENDER_DOCUMENTATION } from "./no-form-get-values-in-render.js";
 import { NO_FRONTEND_COMMENTS_DOCUMENTATION } from "./no-frontend-comments.js";
 import { NO_GENERIC_JSON_PARSER_DOCUMENTATION } from "./no-generic-json-parser.js";
@@ -274,6 +277,7 @@ import { PREFER_READONLY_RECORD_CONSTANT_DOCUMENTATION } from "./prefer-readonly
 import { PREFER_READONLY_RECORD_FIELDS_DOCUMENTATION } from "./prefer-readonly-record-fields.js";
 import { PREFER_REQUIRED_CONSTRUCTOR_PARAMETERS_DOCUMENTATION } from "./prefer-required-constructor-parameters.js";
 import { PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION } from "./prefer-required-prerequisite.js";
+import { PREFER_REQUIRED_PRIVATE_PARAMETERS_DOCUMENTATION } from "./prefer-required-private-parameters.js";
 import { PREFER_SAFE_PARSE_DATA_DOCUMENTATION } from "./prefer-safe-parse-data.js";
 import { PREFER_SCHEMA_FOR_API_PAYLOAD_DOCUMENTATION } from "./prefer-schema-for-api-payload.js";
 import { PREFER_SEMANTIC_COLORS_DOCUMENTATION } from "./prefer-semantic-colors.js";
@@ -392,6 +396,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-copied-generated-enum": NO_COPIED_GENERATED_ENUM_DOCUMENTATION,
   "no-cors-wildcard-with-credentials": NO_CORS_WILDCARD_WITH_CREDENTIALS_DOCUMENTATION,
   "no-credential-in-browser-storage": NO_CREDENTIAL_IN_BROWSER_STORAGE_DOCUMENTATION,
+  "no-cross-request-promise": NO_CROSS_REQUEST_PROMISE_DOCUMENTATION,
   "no-dangerously-allow-svg": NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION,
   "no-declaration-comment-wall": NO_DECLARATION_COMMENT_WALL_DOCUMENTATION,
   "no-default-on-nullable-override": NO_DEFAULT_ON_NULLABLE_OVERRIDE_DOCUMENTATION,
@@ -417,7 +422,9 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-fat-try-blocks": NO_FAT_TRY_BLOCKS_DOCUMENTATION,
   "no-filler-toast": NO_FILLER_TOAST_DOCUMENTATION,
   "no-first-party-module-mock": NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION,
+  "no-fixed-point-currency": NO_FIXED_POINT_CURRENCY_DOCUMENTATION,
   "no-flake-masking": NO_FLAKE_MASKING_DOCUMENTATION,
+  "no-forced-scroll-to-end": NO_FORCED_SCROLL_TO_END_DOCUMENTATION,
   "no-form-get-values-in-render": NO_FORM_GET_VALUES_IN_RENDER_DOCUMENTATION,
   "no-frontend-comments": NO_FRONTEND_COMMENTS_DOCUMENTATION,
   "no-generic-json-parser": NO_GENERIC_JSON_PARSER_DOCUMENTATION,
@@ -617,6 +624,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-readonly-record-fields": PREFER_READONLY_RECORD_FIELDS_DOCUMENTATION,
   "prefer-required-constructor-parameters": PREFER_REQUIRED_CONSTRUCTOR_PARAMETERS_DOCUMENTATION,
   "prefer-required-prerequisite": PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION,
+  "prefer-required-private-parameters": PREFER_REQUIRED_PRIVATE_PARAMETERS_DOCUMENTATION,
   "prefer-safe-parse-data": PREFER_SAFE_PARSE_DATA_DOCUMENTATION,
   "prefer-schema-for-api-payload": PREFER_SCHEMA_FOR_API_PAYLOAD_DOCUMENTATION,
   "prefer-semantic-colors": PREFER_SEMANTIC_COLORS_DOCUMENTATION,

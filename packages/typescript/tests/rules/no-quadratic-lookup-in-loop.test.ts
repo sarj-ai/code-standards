@@ -144,6 +144,30 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       code: "export function buckets(keys: readonly string[], rows: readonly { id?: string; alt?: string }[]): unknown[] { return keys.map((key) => [rows.filter((row) => (row.id ?? key) === key), rows.filter((row) => (row.id || '?') === key), rows.filter((row) => (row.id ?? row.alt) === key)]); }",
     },
     {
+      name: "key equality beside a range or computed condition excluded",
+      code: "declare function isOpen(row: unknown): boolean; export function windows(points: { at: number }[], rows: { kind: string; from: number; to: number }[], kind: string): unknown[] { return points.map((point) => [rows.filter((row) => row.from <= point.at && row.to > point.at), rows.find((row) => row.from === point.at && row.to > point.at), rows.some((row) => row.kind === kind && row.to > point.at), rows.find((row) => row.from === point.at && isOpen(row))]); }",
+    },
+    {
+      name: "composite lookup on an array that the loop changes excluded",
+      code: "interface Row { id: string; lang: string } export class Merge { private rows: Row[] = []; add(items: Row[], merged: Row[], slots: Row[]): void { for (const item of items) { if (!merged.some((row) => row.id === item.id && row.lang === item.lang)) merged.push(item); if (!this.rows.some((row) => row.id === item.id && row.lang === item.lang)) this.rows.push(item); if (!slots.some((row) => row.id === item.id && row.lang === item.lang)) slots[0] = item; } } }",
+    },
+    {
+      name: "composite key that never changes excluded because the loop may change the elements",
+      code: "interface Task { status: string; lang: string } export function start(workers: string[], tasks: Task[], pending: string, lang: string): void { for (const worker of workers) { const task = tasks.find((row) => row.status === pending && row.lang === lang); if (task) task.status = worker; } }",
+    },
+    {
+      name: "key equality beside a literal discriminant excluded",
+      code: "type Part = { kind: 'text'; id: string; text: string } | { kind: 'image'; id: string }; export function texts(ids: string[], parts: Part[]): unknown[] { return ids.map((id) => parts.find((part) => part.kind === 'text' && part.id === id)); }",
+    },
+    {
+      name: "alternative conditions excluded",
+      code: "export function either(ids: string[], rows: { id: string; alias: string }[]): unknown[] { return ids.map((id) => [rows.find((row) => row.id === id || row.alias === id), rows.find((row) => (row.id === id || row.alias === id) && row.id !== '')]); }",
+    },
+    {
+      name: "composite key over a small tuple or after a loop exit excluded",
+      code: "export function cells(ids: readonly ['a', 'b'], rows: { id: string; pad: number }[], pad: number): unknown { const few = ids.map((id) => rows.filter((row) => row.id === id && row.pad === pad)); for (const id of rows.map((row) => row.id)) { return [few, rows.find((row) => row.id === id && row.pad === pad)]; } return few; }",
+    },
+    {
       name: "predicate with defaulted destructured parameter excluded",
       code: "export function lookup(items: string[], records: { id?: string }[]): ({ id?: string } | undefined)[] { return items.map((item) => records.find(({ id = 'none' }) => id === item)); }",
     },
@@ -292,6 +316,19 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       code: "export function lastAllowedIndex(items: { name: string }[], names: readonly string[]): number { return items.findLastIndex((item) => names.includes(item.name)); }",
       output: "export function lastAllowedIndex(items: { name: string }[], names: readonly string[]): number { const namesSet = new Set(names); return items.findLastIndex((item) => namesSet.has(item.name)); }",
       errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "composite keys emit one message for each lookup method",
+      code: "export function join(items: { id: string; lang: string }[], rows: { id: string; lang: string }[]): unknown[] { return items.map((item) => [rows.find((row) => row.id === item.id && row.lang === item.lang), rows.findIndex((row) => row.id === item.id && item.lang === row.lang), rows.some(({ id, lang }) => id === item.id && lang === item.lang), rows.filter((row) => { return row.id === item.id && row.lang === item.lang; })]); }",
+      errors: ["find", "findIndex", "some", "filter"].map((method) => ({
+        messageId: method === "findIndex" ? "quadraticCompositeIndex" : "quadraticCompositeLookup",
+        data: { method, name: "rows" },
+      })),
+    },
+    {
+      name: "pivot cell filter with one outer key and one inner key",
+      code: "export function pivot(models: string[], pads: number[], rows: { model: string; pad: number }[]): number[][] { return models.map((model) => pads.map((pad) => rows.filter((row) => row.model === model && row.pad === pad).length)); }",
+      errors: [{ messageId: "quadraticCompositeLookup" }],
     },
     {
       name: "destructured and nested destructured predicate parameters",

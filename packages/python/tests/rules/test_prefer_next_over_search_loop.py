@@ -33,7 +33,7 @@ def _suggestions(source: str) -> list[str]:
 
 
 def test_flags_first_match_loop_with_none_fallback() -> None:
-    diagnostics = _check(
+    [diagnostic] = _check(
         """
         def find(users, name):
             for user in users:
@@ -43,11 +43,10 @@ def test_flags_first_match_loop_with_none_fallback() -> None:
         """
     )
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ590"
-    assert diagnostics[0].severity is Severity.ERROR
-    assert diagnostics[0].line == 3
-    assert "return next((user for user in users if user.name == name), None)" in diagnostics[0].message
+    assert diagnostic.code == "SARJ590"
+    assert diagnostic.severity is Severity.ERROR
+    assert diagnostic.line == 3
+    assert "return next((user for user in users if user.name == name), None)" in diagnostic.message
 
 
 def test_flags_bare_return_projection_and_name_default() -> None:
@@ -460,11 +459,10 @@ def test_autofix_slices_physical_lines_with_unicode_line_separator() -> None:
         "    return next((user for user in users if user.is_admin), None)\n"
     )
 
-    diagnostics = PreferNextOverSearchLoop().check(Path("service.py"), source)
+    [diagnostic] = PreferNextOverSearchLoop().check(Path("service.py"), source)
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].fixes
-    assert apply_fixes(source, diagnostics[0].fixes) == expected
+    assert diagnostic.fixes
+    assert apply_fixes(source, diagnostic.fixes) == expected
 
 
 def test_autofix_respects_suppression_noop() -> None:

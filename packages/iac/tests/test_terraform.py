@@ -379,11 +379,10 @@ def test_json_temporary_flag_expiry_uses_injected_clock() -> None:
 def test_constant_module_gate_requires_preserving_instance_addresses() -> None:
     source = 'module "app" {\n source = "./app"\n count = true ? 2 : 0\n}\n'
 
-    findings = ConditionalResourcePresence().check(Path("main.tf"), source)
+    [finding] = ConditionalResourcePresence().check(Path("main.tf"), source)
 
-    assert len(findings) == 1
-    assert "Boolean-literal" in findings[0].message
-    assert "Keep the count/for_each attribute" in findings[0].message
+    assert "Boolean-literal" in finding.message
+    assert "Keep the count/for_each attribute" in finding.message
 
 
 def test_unknown_external_output_usage_is_not_declared_unused() -> None:
