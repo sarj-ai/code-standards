@@ -54142,7 +54142,7 @@
       "optionsSchemaSource": null
     },
     "sql:mixed-migration-phases": {
-      "sourceSha256": "27c8f448b1e0f5f69e1a6fd2ba20a66c2d7af3761124423a0cff4f78a43ce4b1",
+      "sourceSha256": "4e6b0e1181ea0cf833c2a326c878c17499a72d576a66e98df88c60c168cf4f3a",
       "examples": [
         {
           "expectedCount": 1,
