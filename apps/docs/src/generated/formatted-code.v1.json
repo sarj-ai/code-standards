@@ -15285,7 +15285,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-split-sql-writes": {
-      "sourceSha256": "83adfc50fd478a6ed900497b935737d9a9bb3e4464833fa2aa2e13801f719a1e",
+      "sourceSha256": "515057ab060422fcc621752f8565f0d7806a49b198a79cc42bf574883a497271",
       "examples": [
         {
           "expectedCount": 0,
@@ -15301,6 +15301,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Send both writes in one batch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/order-lines.ts",
+              "source": "export async function replaceLines(\n  db: D1Database,\n  orderId: string,\n  skus: readonly string[],\n): Promise<void> {\n  await db.prepare(\"DELETE FROM lines WHERE order_id = ?\").bind(orderId).run();\n  for (const sku of skus) {\n    await db\n      .prepare(\"INSERT INTO lines (order_id, sku) VALUES (?, ?)\")\n      .bind(orderId, sku)\n      .run();\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-lines.ts",
+          "id": "replaced-list",
+          "outcome": "reject",
+          "scenarioId": "list-loop",
+          "title": "Do not clear a list and then insert its rows one by one"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/order-lines.ts",
+              "source": "export async function replaceLines(\n  db: D1Database,\n  orderId: string,\n  skus: readonly string[],\n): Promise<void> {\n  const insert = db.prepare(\"INSERT INTO lines (order_id, sku) VALUES (?, ?)\");\n  await db.batch([\n    db.prepare(\"DELETE FROM lines WHERE order_id = ?\").bind(orderId),\n    ...skus.map((sku) => insert.bind(orderId, sku)),\n  ]);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-lines.ts",
+          "id": "replaced-list-batch",
+          "outcome": "accept",
+          "scenarioId": "list-loop",
+          "title": "Clear the list and insert its rows in one batch"
         },
         {
           "expectedCount": 1,
