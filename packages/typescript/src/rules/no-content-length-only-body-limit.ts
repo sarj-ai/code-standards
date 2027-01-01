@@ -5,11 +5,11 @@
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { contains, isFunction, outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { isFetchRequestType } from "../utils/is-fetch-request-type.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, scopedStaticString, staticValue } from "../utils/static-string.js";
 import { isHonoContext } from "./_http-hono-bindings.js";
+import { requestHeaderRead } from "./_request-header-read.js";
 
 const NAME = "no-content-length-only-body-limit";
 const BODY_READERS: ReadonlySet<string> = new Set(["arrayBuffer", "blob", "bytes", "formData", "json", "parseBody", "text"]);
@@ -30,33 +30,8 @@ interface DeclaredLength {
 }
 
 function headerRead(call: ESTree.CallExpression, source: SourceCode): DeclaredLength | null {
-  const [name] = call.arguments;
-  if (name === undefined || scopedStaticString(name, source)?.toLowerCase() !== "content-length") return null;
-  const target = memberPath(call.callee, source);
-  if (target === null) return null;
-  const { path, root: request } = target;
-  if (path === "headers.get" && isFetchRequest(request, source) || path === "req.raw.headers.get" && isHonoContext(request, source)) return { request, missing: null, constants: [] };
-  return path === "req.header" && isHonoContext(request, source) ? { request, missing: undefined, constants: [] } : null;
-}
-
-function memberPath(node: Node, source: SourceCode): { readonly root: TsVariable; readonly path: string } | null {
-  const names: string[] = [];
-  let current = unwrapExpression(node);
-  while (current.type === "MemberExpression") {
-    const name = getPropertyName(current);
-    if (name === null) return null;
-    names.unshift(name);
-    current = unwrapExpression(current.object);
-  }
-  const root = current.type === "Identifier" ? findVariable(source.getScope(current), current.name) : null;
-  return root === null ? null : { root, path: names.join(".") };
-}
-
-function isFetchRequest(variable: TsVariable, source: SourceCode): boolean {
-  const definition = variable.defs.length === 1 ? variable.defs[0] : undefined;
-  const type = definition?.type === "Parameter" && definition.name.type === "Identifier"
-    ? definition.name.typeAnnotation?.typeAnnotation : undefined;
-  return type?.type === "TSTypeReference" && type.typeName.type === "Identifier" && isFetchRequestType(type.typeName, source);
+  const read = requestHeaderRead(call, source);
+  return read?.header === "content-length" ? { request: read.request, missing: read.missing, constants: [] } : null;
 }
 
 function declaredLength(input: Node, source: SourceCode): DeclaredLength | null {
