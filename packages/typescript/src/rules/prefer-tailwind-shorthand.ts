@@ -217,15 +217,19 @@ export default defineRule({
         collapsed.updated,
         context.sourceCode,
       );
-      context.report({
+      const report = {
         node: fragment.node,
         messageId: "preferShorthand",
         data: {
           shorthand: collapsed.replacements.join(" "),
           classes: collapsed.originals.join(" "),
         },
-        fix: fixedSource === null ? undefined : (fixer) => fixer.replaceText(fragment.node, fixedSource),
-      });
+      };
+      context.report(
+        fixedSource === null
+          ? report
+          : { ...report, fix: (fixer) => fixer.replaceText(fragment.node, fixedSource) },
+      );
     }
 
     return {
