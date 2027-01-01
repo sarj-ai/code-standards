@@ -526,3 +526,33 @@ def test_query_handed_to_a_helper_per_item(subtests: pytest.Subtests) -> None:
         )
         with subtests.test(iterable=iterable, query=query):
             assert len(NoPsycopgExecutionInLoop().check(Path("app/store.py"), source)) == expected
+
+
+_QUERY_PER_ITEM = """
+from string.templatelib import Template
+from psycopg_pool import AsyncConnectionPool
+
+async def fetch_one(pool: AsyncConnectionPool, statement: Template):
+    async with pool.connection() as connection:
+        await connection.execute(statement)
+
+class Store:
+    def __init__(self, pool: AsyncConnectionPool):
+        self.pool = pool
+
+    async def remove(self, keys):
+        for key in keys:
+            query = t"DELETE FROM item WHERE id = {key}"
+            await fetch_one(self.pool, query)
+"""
+
+
+def test_helper_calls_in_loops_are_reported_once(subtests: pytest.Subtests) -> None:
+    for old, new, expected in (
+        ("", "", 1),
+        ("self.pool, query", 'self.pool, t"DELETE FROM item WHERE id = {key}"', 1),
+        ("await fetch_one(", "await executemany(", 0),
+    ):
+        with subtests.test(new=new):
+            source = _QUERY_PER_ITEM.replace(old, new) if old else _QUERY_PER_ITEM
+            assert len(NoPsycopgExecutionInLoop().check(Path("app/store.py"), source)) == expected

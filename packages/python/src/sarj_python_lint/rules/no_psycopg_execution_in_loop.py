@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
-from sarj_python_lint.rules._ast_names import empty_literal_iterable as _empty, unqualified_name
+from sarj_python_lint.rules._ast_names import empty_literal_iterable as _empty, terminal_name, unqualified_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._sql import spliced_sql, template_parameters
 from sarj_python_lint.rules._store_writes import depends_on_target, discarded_call, known_single_iteration, sql_query
@@ -143,6 +143,7 @@ class NoPsycopgExecutionInLoop(Rule):
                 for found in _helper_calls_in_loops(context, executions)
             }.values()
             if not context.suppressions.is_suppressed(found.call.lineno, self.code)
+            and (found.call.lineno, found.call.col_offset) not in unique
         )
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
 
@@ -418,7 +419,7 @@ def _enclosing_function(node: ast.AST, context: PythonFileContext) -> _Function 
 
 
 def _executes_many(call: ast.Call) -> bool:
-    return isinstance(call.func, ast.Attribute) and call.func.attr == "executemany"
+    return terminal_name(call.func) == "executemany"
 
 
 def _advisory_lock(call: ast.Call, context: PythonFileContext) -> bool:

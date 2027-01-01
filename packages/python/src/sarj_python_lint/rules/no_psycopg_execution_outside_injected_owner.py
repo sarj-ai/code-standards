@@ -202,11 +202,9 @@ def _is_template(argument: ast.expr, context: PythonFileContext) -> bool:
             return is_statement_template(argument)
         case ast.Name(id=name):
             provenance = context.static_resource_provenance
-            binding = provenance.binding(name, argument)
-            if isinstance(binding, ast.Name):
-                assigned = provenance.assignment_value(binding, argument)
-                return assigned is not None and is_statement_template(assigned)
-            return _is_template_parameter(binding, context)
+            return _is_template_parameter(provenance.binding(name, argument), context) or any(
+                is_statement_template(value) for value in provenance.assigned_values(name, argument)
+            )
         case _:
             return False
 
@@ -236,8 +234,19 @@ def _lent_queries(tree: ast.Module, context: PythonFileContext) -> frozenset[ast
             or (isinstance(node, ast.Call) and _database_creator(node, types))
             for node in walk_ast(function)
         )
-        for argument in _arguments(function)
+        for argument in _required_arguments(function)
         if _is_template_parameter(argument, context)
+    )
+
+
+def _required_arguments(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.arg]:
+    arguments = function.args
+    positional = (*arguments.posonlyargs, *arguments.args)
+    yield from positional[: len(positional) - len(arguments.defaults)]
+    yield from (
+        argument
+        for argument, default in zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
+        if default is None
     )
 
 

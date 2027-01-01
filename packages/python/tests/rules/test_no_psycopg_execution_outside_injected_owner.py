@@ -1351,6 +1351,8 @@ def test_a_helper_that_runs_its_callers_template_leaves_ownership_to_the_call(su
         ("pool: AsyncConnectionPool, query: Template", 't"SELECT id FROM item"', 1),
         ("query: Template", "query", 1),
         ("audit: AsyncConnectionPool, query: Template", "query", 1),
+        ("pool: AsyncConnectionPool, query: Template = t'DELETE FROM item'", "query", 1),
+        ("pool: AsyncConnectionPool, *, query: Template", "query", 0),
     ):
         source = (
             "from string.templatelib import Template\n"
@@ -1362,3 +1364,15 @@ def test_a_helper_that_runs_its_callers_template_leaves_ownership_to_the_call(su
         )
         with subtests.test(parameters=parameters, statement=statement):
             assert len(_check(source)) == expected
+
+
+def test_a_local_that_may_hold_a_query_counts_as_one() -> None:
+    source = """from psycopg_pool import AsyncConnectionPool
+async def read(pool: AsyncConnectionPool, archived):
+    if archived:
+        query = t"SELECT id FROM archive"
+    else:
+        query = t"SELECT id FROM item"
+    return await fetch_all(pool, Row, query)
+"""
+    assert len(_check(source)) == 1

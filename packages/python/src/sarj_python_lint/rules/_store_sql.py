@@ -106,8 +106,10 @@ def recover_store_queries(context: PythonFileContext) -> Iterator[StoreQuery]:
         argument = execution_query(call, context)
         if argument is not None:
             yield from _parsed_query(argument, call, context)
+    executed = frozenset(calls)
     for call in context.nodes(ast.Call):
-        yield from _forwarded_query(call, wrappers, context)
+        if call not in executed:
+            yield from _forwarded_query(call, wrappers, context)
 
 
 def _forwarded_query(
