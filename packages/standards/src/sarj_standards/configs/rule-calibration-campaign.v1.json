@@ -4146,6 +4146,14 @@
       "outcome": "Retain SARJ465 at ERROR without autofix. Native retained-callback dispatch and per-call HTTP operations establish a service boundary regardless of Queue/Client suffixes. Reuse an ABC or Protocol that covers the operations. Preserve value/lifecycle exclusions, proven contract ancestry and unresolved/escaping ownership guards."
     },
     {
+      "task": "rule-audit/python/require-explicit-session-recording",
+      "family": "python",
+      "ruleId": "require-explicit-session-recording",
+      "state": "pending",
+      "evidence": "Run on the 7,306 Python files of three consumer repositories: 1 finding, read and real. It starts a customer call without deciding what is recorded, beside another path that turns every upload off. Run on the 1,400 Python files of the public livekit/agents repository: 34 findings in 34 example agents, every one an AgentSession started with a room and no record argument. Avatar and background audio objects, which also have a start method with a room, stay silent. The defaults were checked against livekit-agents 1.8.11 and 1.9.5.",
+      "outcome": "Introduce at WARNING without autofix, because what may be uploaded is a decision about the product. Sessions whose type is only known in another file are found when the call passes agent by keyword."
+    },
+    {
       "task": "rule-audit/python/require-finite-timedelta-input",
       "family": "python",
       "ruleId": "require-finite-timedelta-input",

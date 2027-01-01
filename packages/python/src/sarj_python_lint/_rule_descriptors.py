@@ -96,6 +96,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("require-explicit-session-recording"),
+        module="sarj_python_lint.rules.require_explicit_session_recording",
+        class_name="RequireExplicitSessionRecording",
+        code="SARJ870",
+        description="Say in AgentSession.start(record=...) what LiveKit may upload from a call.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-unknown-error-text-in-log"),
         module="sarj_python_lint.rules.no_unknown_error_text_in_log",
         class_name="NoUnknownErrorTextInLog",

@@ -453,6 +453,7 @@
       "require-explicit-psycopg-transaction",
       "require-explicit-pydantic-model-config",
       "require-explicit-service-contract",
+      "require-explicit-session-recording",
       "require-finite-timedelta-input",
       "require-hidden-settings-input",
       "require-injectable-retry-sleep",
@@ -1499,7 +1500,8 @@
       "SARJ864",
       "SARJ866",
       "SARJ867",
-      "SARJ868"
+      "SARJ868",
+      "SARJ870"
     ],
     "sql": [
       "SARJ101",
