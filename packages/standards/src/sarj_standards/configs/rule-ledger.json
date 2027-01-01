@@ -966,6 +966,7 @@
       "prefer-strict-request-schema",
       "prefer-stub-env-in-tests",
       "prefer-switch-for-repeated-equality",
+      "prefer-tailwind-shorthand",
       "prefer-test-fixture-reuse",
       "prefer-total-union-record",
       "prefer-typed-cli",

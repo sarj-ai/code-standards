@@ -1234,6 +1234,9 @@
     "@sarj/no-static-motion-click-handler": {
       "level": "warn"
     },
+    "@sarj/prefer-tailwind-shorthand": {
+      "level": "warn"
+    },
     "@sarj/no-zod-state-dependent-nullable": {
       "level": "warn"
     },
