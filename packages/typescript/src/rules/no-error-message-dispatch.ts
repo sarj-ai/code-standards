@@ -121,7 +121,7 @@ export default defineRule({
         const text = context.sourceCode.text;
         if (
           text.length > MAX_SOURCE_LENGTH ||
-          (!text.includes(".message") && !(text.includes("message") && DESTRUCTURE_MESSAGE_RE.test(text))) ||
+          (!text.includes(".message") && !text.includes("String(") && !(text.includes("message") && DESTRUCTURE_MESSAGE_RE.test(text))) ||
           !DISPATCH_HINT_RE.test(text) ||
           isGeneratedFile(file, text)
         ) {
@@ -203,7 +203,7 @@ function initMentionsMessageOrAlias(node: Node, aliases: ReadonlySet<string>): b
     case "TSNonNullExpression":
     case "TSTypeAssertion": {
       const expr = stripNormalizingCalls(node);
-      return expr !== node && initMentionsMessageOrAlias(expr, aliases);
+      return stringCallArgument(expr) !== null || (expr !== node && initMentionsMessageOrAlias(expr, aliases));
     }
     default:
       return false;
@@ -399,7 +399,16 @@ function resolveErrorMessageOwner(
   if (expr.type === "Identifier" && aliases.has(expr.name)) {
     return resolveAliasedErrorOwner(expr, source, aliases, seen);
   }
-  return null;
+  const stringified = stringCallArgument(expr);
+  return stringified === null ? null : (resolveErrorMessageOwner(stringified, source, aliases, seen) ?? stringified);
+}
+
+// `String(error)` is the error's name and message, so matching it is matching the message.
+function stringCallArgument(node: Node): Node | null {
+  if (node.type !== "CallExpression" || node.callee.type !== "Identifier" || node.callee.name !== "String") return null;
+  const [argument, extra] = node.arguments;
+  if (argument === undefined || extra !== undefined || argument.type === "SpreadElement") return null;
+  return unwrapExpression(argument);
 }
 
 function resolveAliasedErrorOwner(
