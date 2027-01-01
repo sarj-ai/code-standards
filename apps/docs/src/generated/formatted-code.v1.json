@@ -27464,7 +27464,7 @@
       "optionsSchemaSource": null
     },
     "python:no-custom-control-flow-exception": {
-      "sourceSha256": "8a0f61f2b8c6dc19e338a1ef13a855b157782ceed77c4723574be8c0111b0da3",
+      "sourceSha256": "c79e6e346c05a661f3692b75dc909470f415c0dcd32c93cbc05dfe4acd8cdda1",
       "examples": [
         {
           "expectedCount": 0,

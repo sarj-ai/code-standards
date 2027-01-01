@@ -26,6 +26,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -56,6 +57,10 @@ _FUNCTIONAL_VALIDATORS = frozenset(
     for module in ("pydantic", "pydantic.functional_validators")
     for name in ("AfterValidator", "BeforeValidator", "PlainValidator", "WrapValidator")
 )
+_ANNOTATED = frozenset({"typing.Annotated", "typing_extensions.Annotated"})
+_MODEL_BASES = frozenset({"pydantic.BaseModel", "pydantic.main.BaseModel"})
+_MODEL_CONFIGS = frozenset({"pydantic.ConfigDict", "pydantic.config.ConfigDict"})
+_MODEL_FIELDS = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _RUNTIME_BASE = frozenset({"RuntimeError"})
 _MIN_DISTINCT_HTTP_OUTCOMES = 2
 _HTTP_ERRORS = range(400, 600)
@@ -129,9 +134,9 @@ class NoCustomControlFlowException(ProjectRule):
             "Payload guards can prepare one literal or simple formatted message before raising. Guards under try/except/finally, with, loops and match are excluded, as are generators, decorated or special-method functions, quoted return annotations and import-proven NoReturn/Never functions, including simple nongeneric module aliases. Constructor calls, arbitrary computations, extra methods or behavior, decorated/generic constructors and unknown argument expansion abstain. Source-visible formatting is not a purity proof and never authorizes an automatic rewrite.",
             "Direct module-level from-imports, including renamed and relative imports, are followed to stable first-party exception definitions using the existing bounded local-source resolver. An imported raise must be a simple guard in an explicitly annotated ordinary function, with source-proven Exception/ValueError ancestry and compatible constructor arguments. Import-proven typing.final/typing_extensions.final class decorators preserve this proof. The rule reports once per function and originating exception, at an unsuppressed raise. Source-definition suppressions are also respected.",
             "Imported discovery does not follow re-exports, module-attribute raises, local imports, aliases, unknown or inherited constructors, custom allocation or inherited subclass hooks (including assigned bindings), external source, generated/test/vendor definitions, registrations or namespace mutations. Source ancestry is bounded to eight classes and imported definition modules to 32 per file. A guarded raise is evidence to review, not proof of business expectedness. Preserve genuine infrastructure failure contracts even when a finding matches. Never convert a transaction rejection to a return without reviewing rollback, cleanup, logging, retries and side-effect order. Optional absence and independent outcomes remain valid.",
-            "Raising a ValueError-derived marker from an import-proven Pydantic field/model validator or legacy validator preserves that rejection protocol. Direct synchronous module callbacks used only as Annotated validator metadata on plain direct BaseModel fields, and stable nonescaping direct nested helpers, also preserve rejection; lexical helper ownership is bounded to 32 levels. Unknown external bases and visible mutations or escapes of the class or a local base to registrations, callbacks or other value consumers abstain; HTTPException and other framework-required exception types remain valid.",
+            "Raising a ValueError-derived marker from an import-proven Pydantic field/model validator or legacy validator preserves that rejection protocol. Direct synchronous module callbacks used only as Annotated validator metadata on plain direct BaseModel fields, and stable nonescaping direct nested helpers, also preserve rejection; the annotation may be a variadic tuple element or be wrapped in Annotated with only Field or functional validator metadata, through at most 32 module aliases; lexical helper ownership is bounded to 32 levels. Unknown external bases and visible mutations or escapes of the class or a local base to registrations, callbacks or other value consumers abstain; HTTPException and other framework-required exception types remain valid.",
             "Distinct locally raised first-party RuntimeError markers translated by sibling handlers into distinct fixed FastAPI or Starlette error statuses expose an outcome contract. A single operational error, dynamic translations and handlers with cleanup abstain.",
-            "Expectedness is not inferred from a name, message or prefix. Genuine exceptional markers may also match and require review rather than conversion. Cross-module callers and registrations, indirect raises, dynamically mutated namespaces and class aliases are not inferred. Only simple stable module assignment aliases and nongeneric annotation aliases consumed directly by model fields are followed. Explicit string annotations, custom model hooks, async/generator callbacks, escaped helpers and broader call graphs are not followed. Generic lexical resolution can miss a module marker shadowed only in a method's class namespace.",
+            "Expectedness is not inferred from a name, message or prefix. Genuine exceptional markers may also match and require review rather than conversion. Cross-module callers and registrations, indirect raises, dynamically mutated namespaces and class aliases are not inferred. Only simple stable module assignment aliases and nongeneric annotation aliases consumed only by model fields are followed. Those models may set a literal ConfigDict and Field defaults. Explicit string annotations, custom model hooks, async/generator callbacks, escaped helpers and broader call graphs are not followed. Generic lexical resolution can miss a module marker shadowed only in a method's class namespace.",
             "Framework-mapped outcomes: a first-party exception class registered with a framework exception handler (`exception_handler`/`add_exception_handler`) and raised without a cause directly in an `if` branch is reported at warning even when other code names it. RuntimeError, AssertionError, SystemError and NotImplementedError ancestry, and raises with `from`, abstain; the handler's response status is not inspected.",
             "Tests, generated and vendor code are excluded. Resolve the blocking review with a typed outcome or an exact-code suppression explaining the required exception protocol. No automatic rewrite is safe: a result return must preserve failure handling and transaction/resource unwinding.",
             "The examples illustrate an existing project Result abstraction; do not introduce another Result library or require these class/tag names. SARJ510 owns explicit data discriminators and SARJ548 reviews discarded tagged outcomes; the native type checker owns exhaustive handling. A tag alone cannot guarantee JSON support for arbitrary T/E: qualify the concrete payloads with their codec. Keep established wire discriminators, legitimate absence and independent outcomes. This policy does not mechanically ban scalar unions or require every function to return Result.",
@@ -1318,9 +1323,7 @@ def _callback_alias(read: ast.Name, context: PythonFileContext, provenance: Reso
 def _functional_metadata(read: ast.Name, context: PythonFileContext, provenance: ResourceProvenance) -> bool:
     parent = context.parents.get(read)
     call = context.parents.get(parent) if isinstance(parent, ast.keyword) else parent
-    if not isinstance(call, ast.Call) or not any(
-        provenance.imported(call.func, qualified) for qualified in _FUNCTIONAL_VALIDATORS
-    ):
+    if not isinstance(call, ast.Call) or not _imported_from(call.func, _FUNCTIONAL_VALIDATORS, provenance):
         return False
     if call.args:
         if len(call.args) != 1 or call.args[0] is not read or any(keyword.arg == "func" for keyword in call.keywords):
@@ -1336,66 +1339,123 @@ def _functional_metadata(read: ast.Name, context: PythonFileContext, provenance:
     if not (
         isinstance(annotation, ast.Subscript)
         and annotation.slice is members
-        and any(
-            provenance.imported(annotation.value, f"{module}.Annotated") for module in ("typing", "typing_extensions")
-        )
+        and _imported_from(annotation.value, _ANNOTATED, provenance)
     ):
         return False
     return _validation_annotation(annotation, context, provenance)
 
 
 def _validation_annotation(annotation: ast.expr, context: PythonFileContext, provenance: ResourceProvenance) -> bool:
+    pending = [annotation]
+    seen: set[ast.Name] = set()
+    models: set[ast.ClassDef] = set()
+    while pending:
+        current = pending.pop()
+        if (wrapper := _annotation_wrapper(current, context, provenance)) is not None:
+            pending.append(wrapper)
+        elif (alias := _annotation_alias(current, context, provenance)) is not None:
+            if alias in seen:
+                continue
+            seen.add(alias)
+            reads = _stable_alias_reads(alias, provenance)
+            if not reads or len(seen) > _MAX_VALIDATOR_DEPTH:
+                return False
+            pending.extend(reads)
+        elif (model := _annotated_model(current, context)) is not None:
+            models.add(model)
+        else:
+            return False
+    return bool(models) and all(_passive_model(model, context, provenance) for model in models)
+
+
+def _stable_alias_reads(alias: ast.Name, provenance: ResourceProvenance) -> Sequence[ast.Name]:
+    reads = provenance.reads.get(alias.id, ())
+    return reads if all(provenance.binding(read.id, read) is alias for read in reads) else ()
+
+
+def _annotation_wrapper(
+    annotation: ast.expr, context: PythonFileContext, provenance: ResourceProvenance
+) -> ast.Subscript | None:
+    members = context.parents.get(annotation)
+    if not isinstance(members, ast.Tuple) or members.elts[0] is not annotation:
+        return None
+    wrapper = context.parents.get(members)
+    if not isinstance(wrapper, ast.Subscript):
+        return None
+    match members.elts:
+        case [_, ast.Constant(value=value)] if value is Ellipsis:
+            transparent = context.domain_boundaries.origins.builtin(wrapper.value, "tuple", wrapper)
+        case [_, *metadata]:
+            transparent = _imported_from(wrapper.value, _ANNOTATED, provenance) and all(
+                isinstance(item, ast.Call)
+                and _imported_from(item.func, _FUNCTIONAL_VALIDATORS | _MODEL_FIELDS, provenance)
+                for item in metadata
+            )
+        case _:
+            transparent = False
+    return wrapper if transparent else None
+
+
+def _annotation_alias(
+    annotation: ast.expr, context: PythonFileContext, provenance: ResourceProvenance
+) -> ast.Name | None:
     declaration = context.parents.get(annotation)
     match declaration:
-        case ast.TypeAlias():
-            binding = declaration.name
-        case ast.AnnAssign() if isinstance(declaration.target, ast.Name) and declaration.value is annotation:
-            binding = declaration.target
+        case ast.TypeAlias(name=binding) | ast.AnnAssign(target=ast.Name() as binding) if (
+            context.annotation_semantics.aliases.get(binding.id) is annotation
+        ):
+            pass
+        case ast.Assign(targets=[ast.Name() as binding]):
+            pass
         case _:
-            return _validation_field(annotation, context, provenance)
+            return None
     if not (
         isinstance(context.parents.get(declaration), ast.Module)
-        and context.annotation_semantics.aliases.get(binding.id) is annotation
         and binding.id not in provenance.mutated | provenance.external_bindings
         and provenance.binding(binding.id, binding) is binding
     ):
-        return False
-    reads = provenance.reads.get(binding.id, ())
-    return bool(reads) and all(
-        provenance.binding(read.id, read) is binding and _validation_field(read, context, provenance) for read in reads
-    )
+        return None
+    return binding
 
 
-def _validation_field(annotation: ast.expr, context: PythonFileContext, provenance: ResourceProvenance) -> bool:
+def _imported_from(node: ast.expr, names: frozenset[str], provenance: ResourceProvenance) -> bool:
+    return any(provenance.imported(node, name) for name in names)
+
+
+def _annotated_model(annotation: ast.expr, context: PythonFileContext) -> ast.ClassDef | None:
     field = context.parents.get(annotation)
     if not isinstance(field, ast.AnnAssign) or field.annotation is not annotation:
-        return False
+        return None
     model = context.parents.get(field)
-    if not (
-        isinstance(model, ast.ClassDef)
-        and isinstance(context.parents.get(model), ast.Module)
+    return model if isinstance(model, ast.ClassDef) else None
+
+
+def _passive_model(model: ast.ClassDef, context: PythonFileContext, provenance: ResourceProvenance) -> bool:
+    return (
+        isinstance(context.parents.get(model), ast.Module)
         and len(model.bases) == 1
-        and any(provenance.imported(model.bases[0], f"{module}.BaseModel") for module in ("pydantic", "pydantic.main"))
+        and _imported_from(model.bases[0], _MODEL_BASES, provenance)
         and not (model.decorator_list or model.keywords or model.type_params)
         and model.name not in provenance.mutated | provenance.external_bindings
         and provenance.binding(model.name, model) is model
-    ):
-        return False
-    return all(
-        isinstance(member, ast.Pass)
-        or (
-            isinstance(member, ast.Expr)
-            and isinstance(member.value, ast.Constant)
-            and isinstance(member.value.value, str)
-        )
-        or (
-            isinstance(member, ast.AnnAssign)
-            and isinstance(member.target, ast.Name)
-            and not member.target.id.startswith("__")
-            and (member.value is None or isinstance(member.value, ast.Constant))
-        )
-        for member in model.body
+        and all(_passive_model_member(member, provenance) for member in model.body)
     )
+
+
+def _passive_model_member(member: ast.stmt, provenance: ResourceProvenance) -> bool:
+    match member:
+        case ast.Pass() | ast.Expr(value=ast.Constant(value=str())):
+            return True
+        case ast.AnnAssign(target=ast.Name(id=name), value=None | ast.Constant()):
+            return not name.startswith("__")
+        case ast.AnnAssign(target=ast.Name(id=name), value=ast.Call(func=constructor)):
+            return not name.startswith("__") and _imported_from(constructor, _MODEL_FIELDS, provenance)
+        case ast.Assign(targets=[ast.Name(id="model_config")], value=ast.Call(func=constructor, args=[]) as config):
+            return _imported_from(constructor, _MODEL_CONFIGS, provenance) and all(
+                option.arg is not None and isinstance(option.value, ast.Constant) for option in config.keywords
+            )
+        case _:
+            return False
 
 
 def _escapes(marker: ast.ClassDef, context: PythonFileContext, provenance: ResourceProvenance) -> bool:

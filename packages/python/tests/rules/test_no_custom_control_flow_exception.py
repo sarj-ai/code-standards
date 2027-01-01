@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -353,6 +354,100 @@ def test_nongeneric_annotation_alias_used_only_by_direct_model_fields(*, legacy:
     assert _check(source) == []
     assert len(_check(source + "register(Validated)\n")) == 1
     assert len(_check(source + "Validated = other\n")) == 1
+
+
+_TUPLE_SOURCE = """from typing import Annotated
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+class Record(BaseModel):
+    created: int
+    expires: int | None
+
+def check_expiry(record: Record) -> Record:
+    if record.expires is not None and record.expires <= record.created:
+        message = "expiry must follow creation"
+        raise ValueError(message)
+    return record
+
+def check_batch(records):
+    return records
+
+ValidRecord = Annotated[Record, AfterValidator(check_expiry)]
+ValidRecords = Annotated[tuple[ValidRecord, ...], AfterValidator(check_batch)]
+
+class Document(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    generation: int = Field(ge=1)
+    records: ValidRecords
+"""
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        "ValidRecords",
+        "tuple[ValidRecord, ...]",
+        "Annotated[tuple[ValidRecord, ...], Field(min_length=1), AfterValidator(check_batch)]",
+    ],
+)
+def test_validator_of_a_tuple_element_preserves_rejection(records: str) -> None:
+    source = _TUPLE_SOURCE.replace("records: ValidRecords", f"records: {records}\n    others: ValidRecords")
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(("hops", "findings"), [(30, 0), (31, 1)])
+def test_annotation_aliases_are_bounded(hops: int, findings: int) -> None:
+    names = ["ValidRecord", "ValidRecords", *(f"Hop{hop}" for hop in range(hops))]
+    aliases = "".join(f"{alias} = tuple[{element}, ...]\n" for element, alias in pairwise(names))
+    source = _TUPLE_SOURCE.replace(
+        "ValidRecords = Annotated[tuple[ValidRecord, ...], AfterValidator(check_batch)]\n", aliases
+    ).replace("records: ValidRecords", f"records: Hop{hops - 1}")
+    assert len(_check(source)) == findings
+
+
+def test_tuple_element_validator_used_outside_model_fields_still_warns(subtests: pytest.Subtests) -> None:
+    for suffix in (
+        "check_expiry(record)",
+        "register(check_expiry)",
+        "register(ValidRecord)",
+        "register(ValidRecords)",
+        "ValidRecord = other",
+        "ValidRecords = other",
+        "ValidRecord.flag = other",
+        "def read(record: ValidRecord): return record",
+        "def rebind():\n    global ValidRecord\n    ValidRecord = other",
+        "Unused = tuple[ValidRecord, ...]",
+    ):
+        with subtests.test(suffix=suffix):
+            findings = _check(f"{_TUPLE_SOURCE}\n{suffix}\n")
+            assert [finding.line for finding in findings] == [11]
+
+
+def test_tuple_element_validator_requires_a_passive_pydantic_model(subtests: pytest.Subtests) -> None:
+    for old, new in (
+        ("class Document(BaseModel):", "class Document:"),
+        ("class Document(BaseModel):", "@custom\nclass Document(BaseModel):"),
+        ("records: ValidRecords", "records: ValidRecords\n    descriptor = Descriptor()"),
+        ("records: ValidRecords", "records: ValidRecords\n    def model_post_init(self, context): pass"),
+        ("records: ValidRecords", "records: int"),
+        ('extra="forbid"', "ignored_types=(Descriptor,)"),
+        ('extra="forbid"', "**options"),
+        ("Field(ge=1)", "custom(ge=1)"),
+        ("ConfigDict, Field", "Field\nfrom external import ConfigDict"),
+        ("tuple[ValidRecord, ...]", "Custom[ValidRecord, ...]"),
+        ("tuple[ValidRecord, ...]", "tuple[int, ValidRecord]"),
+        ("AfterValidator(check_batch)", "custom(check_batch)"),
+        ("def check_batch(records):", "tuple = Custom\n\ndef check_batch(records):"),
+    ):
+        with subtests.test(old=old, new=new):
+            assert _TUPLE_SOURCE.count(old) == 1
+            assert len(_check(_TUPLE_SOURCE.replace(old, new))) == 1
+
+
+def test_recursive_annotation_alias_that_never_reaches_a_field_still_warns() -> None:
+    source, _, _ = _TUPLE_SOURCE.partition("ValidRecord = ")
+    recursive = "type Records = Annotated[tuple[Records, ...], AfterValidator(check_expiry)]\n"
+    assert len(_check(source + recursive)) == 1
 
 
 _NESTED_SOURCE = (
