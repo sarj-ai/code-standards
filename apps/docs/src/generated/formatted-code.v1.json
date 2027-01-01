@@ -52361,8 +52361,23 @@
       "optionsSchemaSource": null
     },
     "sql:idempotent-ddl": {
-      "sourceSha256": "d6db422a901121fd4029e4e5e70ade45e6360ad290ba0d83d59a57252b177d7b",
+      "sourceSha256": "47f06ad0928f2ca37b291f812b00f1c136ce2f058265a64204ae235da91869c8",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_orders.sql",
+              "source": "-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n\n-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_orders.sql",
+          "id": "guard-hides-failed-concurrent-build",
+          "outcome": "reject",
+          "scenarioId": "concurrent-index-retry",
+          "title": "A retry that accepts the invalid index of a failed build"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -52392,6 +52407,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Replay-safe table creation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_orders.sql",
+              "source": "-- migrate:up transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n\n-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n\n-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n\n-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_orders.sql",
+          "id": "retry-rebuilds-concurrent-index",
+          "outcome": "accept",
+          "scenarioId": "concurrent-index-retry",
+          "title": "A retry that removes what a failed build left behind"
         },
         {
           "expectedCount": 1,

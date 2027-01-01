@@ -124,7 +124,7 @@ ALTER TABLE retired_scope DROP COLUMN IF EXISTS legacy_a;
 ALTER TABLE retired_scope DROP COLUMN IF EXISTS legacy_b;
 SELECT id FROM scoped_event WHERE deleted_at = NULL;
 DROP INDEX CONCURRENTLY IF EXISTS retired_scope_a, retired_scope_b;
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS invalid_scope_hash
+CREATE UNIQUE INDEX CONCURRENTLY invalid_scope_hash
     ON scoped_event USING hash (id);
 """
 ALL_RULES = _ALL_RULES_TEMPLATE.replace("__LEGACY_UUID_DEFAULT__", _LEGACY_UUID_DEFAULT)
