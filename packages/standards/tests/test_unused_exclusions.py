@@ -85,19 +85,18 @@ def test_points_at_the_entry_that_is_unused(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("other", "selected", "reported"),
+    ("pattern", "selected"),
     [
-        pytest.param(_CLEAN, ["app/a.py"], False, id="part-of-the-pattern-was-checked"),
-        pytest.param(_CLEAN, ["app"], True, id="every-match-is-clean"),
-        pytest.param(_DIRTY, ["app"], False, id="another-match-needs-it"),
+        pytest.param("app/**", ["app"], id="glob"),
+        pytest.param("load.py", ["app", "load.py"], id="name-in-any-folder"),
+        pytest.param("app/load.py", ["app/other.py"], id="file-not-checked"),
     ],
 )
-def test_a_glob_is_judged_only_when_every_match_was_checked(
-    tmp_path: Path, other: str, selected: list[str], *, reported: bool
-) -> None:
-    standards = _repository(tmp_path, {"app/a.py": _CLEAN, "app/b.py": other}, _entry("app/*.py"))
+def test_judges_only_an_entry_that_names_a_checked_file(tmp_path: Path, pattern: str, selected: list[str]) -> None:
+    sources = {"app/load.py": _CLEAN, "app/other.py": _CLEAN, "load.py": _CLEAN}
+    standards = _repository(tmp_path, sources, _entry(pattern))
 
-    assert bool(_unused(standards.analyze(selected))) is reported
+    assert _unused(standards.analyze(selected)) == []
 
 
 @pytest.mark.parametrize("rule", ["iac:SARJ216", "text:SARJ310", "basedpyright:reportAny", "sql:SARJ105"])

@@ -1,14 +1,7 @@
-from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cache
 import json
-import shutil
-import subprocess  # ruff: ignore[suspicious-subprocess-import] -- lists tracked files with a fixed Git argv.
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
-
-from pathspec import PathSpec
-from pathspec.pattern import Pattern
 
 from sarj_standards.libs.adoption.manifest import MANIFEST_NAME
 from sarj_standards.libs.diagnostics import Completion, Diagnostic, Location, Severity, SourceDocument, ToolReport
@@ -38,26 +31,16 @@ class _Evidence:
     hidden: HiddenFindings
     checked: frozenset[str]
     engines: frozenset[str]
-    tracked: Callable[[], frozenset[str] | None]
 
     def unused_rules(self, pattern: str, rules: Sequence[str]) -> tuple[str, ...]:
-        spec = PathSpec.from_lines("gitignore", (pattern,))
-        return tuple(rule for rule in rules if self._is_unused(pattern, spec, rule))
+        path = pattern.removeprefix("/")
+        if "/" not in pattern or path not in self.checked:
+            return ()
+        return tuple(rule for rule in rules if self._is_unused(path, rule))
 
-    def _is_unused(self, pattern: str, spec: PathSpec[Pattern], rule: str) -> bool:
+    def _is_unused(self, path: str, rule: str) -> bool:
         engine = rule.partition(":")[0]
-        if engine not in self.engines:
-            return False
-        suffix = _SUFFIXES[engine]
-        covered = {path for path in self.checked if path.endswith(suffix) and spec.match_file(path)}
-        if not covered or not covered.isdisjoint(self.hidden.paths(rule)):
-            return False
-        if pattern in covered:
-            return True
-        tracked = self.tracked()
-        return tracked is not None and all(
-            path in covered for path in tracked if path.endswith(suffix) and spec.match_file(path)
-        )
+        return engine in self.engines and path.endswith(_SUFFIXES[engine]) and path not in self.hidden.paths(rule)
 
 
 def find(
@@ -65,16 +48,10 @@ def find(
 ) -> ToolReport | None:
     if policy.hidden is None or not overrides:
         return None
-
-    @cache
-    def tracked() -> frozenset[str] | None:
-        return _tracked_files(policy)
-
     evidence = _Evidence(
         policy.hidden,
         frozenset(map(policy.relative, checked)),
         frozenset(engine for engine, tool in _TOOLS.items() if _completed(tools, tool)),
-        tracked,
     )
     unused = tuple(
         _diagnostic(policy.root, index, pattern, rules)
@@ -88,20 +65,6 @@ def find(
 def _completed(tools: Sequence[ToolReport], name: str) -> bool:
     completions = {tool.completion for tool in tools if tool.name == name}
     return completions == {Completion.COMPLETE}
-
-
-def _tracked_files(policy: Policy) -> frozenset[str] | None:
-    if (git := shutil.which("git")) is None:
-        return None
-    listed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv.
-        (git, "-C", str(policy.root), "ls-files", "-z", "--", *(f"*{suffix}" for suffix in set(_SUFFIXES.values()))),
-        check=False,
-        capture_output=True,
-    )
-    if listed.returncode != 0:
-        return None
-    paths = listed.stdout.decode("utf-8", errors="replace").split("\0")
-    return frozenset(path for path in paths if path and policy.allows_path(path))
 
 
 def _diagnostic(root: Path, index: int, pattern: str, rules: Sequence[str]) -> Diagnostic:
