@@ -1414,8 +1414,6 @@ def _yaml_blocks(relative: str, source: str, *, platform: str) -> list[Execution
 
 
 def _json_has_no_consumer_blocks(source: str) -> bool:
-    if 1 + 2 * source.count(":") + source.count("[") + source.count(",") > _MAX_NODES:
-        return False
     try:
         parsed = parse_unique_json(source)
     except ValueError, RecursionError:
