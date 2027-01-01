@@ -39,11 +39,6 @@
       "count": 2
     }
   },
-  "src/rules/_class-composition-fix.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 3
-    }
-  },
   "src/rules/_closed-nominal-inheritance-fix.ts": {
     "@sarj/no-frontend-comments": {
       "count": 5
@@ -696,7 +691,7 @@
   },
   "src/rules/no-redundant-cn-wrapper.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 4
+      "count": 2
     }
   },
   "src/rules/no-redundant-consumer-union.ts": {
