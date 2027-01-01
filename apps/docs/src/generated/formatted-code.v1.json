@@ -39493,6 +39493,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-splitlines-for-json-lines": {
+      "sourceSha256": "c4553a4a91d45f28efa1d2974ddc0d9015cc2112cb6a5f6abebf2f81483b5f55",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/corpus.py",
+              "source": "import json\nfrom pathlib import Path\n\n\ndef read_rows(path: Path) -> list[object]:\n    with path.open(encoding=\"utf-8\") as lines:\n        return [json.loads(line) for line in lines]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/corpus.py",
+          "id": "open-file",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An open file ends a line only at a line break"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/corpus.py",
+              "source": "import json\nfrom pathlib import Path\n\n\ndef read_rows(path: Path) -> list[object]:\n    return [json.loads(line) for line in path.read_text(encoding=\"utf-8\").splitlines()]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/corpus.py",
+          "id": "splitlines",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A U+2028 inside a text cuts its record in two"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-sql-absence-sentinel": {
       "sourceSha256": "7b8dad050a540e99a3db50933f45a8d3191ef75035cb5bdf41fb79ae19214236",
       "examples": [

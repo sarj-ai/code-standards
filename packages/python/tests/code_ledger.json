@@ -625,5 +625,6 @@
   "SARJ878": "no-unclosed-forwarded-async-generator",
   "SARJ879": "no-super-linear-regex",
   "SARJ880": "prefer-query-parameter-model",
+  "SARJ884": "no-splitlines-for-json-lines",
   "SARJ886": "failed-close-skips-next"
 }
