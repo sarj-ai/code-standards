@@ -27,7 +27,7 @@ _CLI_KEYS = (
 _NPM = ("npm", "--prefix", "apps/docs")
 _GENERATOR = ("apps/docs/scripts", "apps/docs/src/lib", "apps/docs/package.json", "apps/docs/package-lock.json")
 _INDEX_OF_A_COMMIT_THAT_NAMES_PATHS = "next-index-"
-_CHANGES_HIDDEN_BY_LEFTHOOK = "info/lefthook-unstaged.patch"
+_CHANGES_HIDDEN_BY_LEFTHOOK = "lefthook-unstaged*.patch"
 
 
 class _DisplayedRule(BaseModel):
@@ -69,8 +69,8 @@ def _commit_names_paths() -> bool:
 
 
 def _partly_staged() -> bool:
-    hidden = _git_path(_CHANGES_HIDDEN_BY_LEFTHOOK)
-    return hidden.is_file() and _DISPLAYED.encode() in hidden.read_bytes()
+    hidden = _git_path("info").glob(_CHANGES_HIDDEN_BY_LEFTHOOK)
+    return any(_DISPLAYED.encode() in patch.read_bytes() for patch in hidden)
 
 
 def _git_path(name: str) -> Path:

@@ -154,7 +154,15 @@ def test_the_regenerated_projection_joins_the_commit(checkout: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "unstaged", [_CATALOG, _CLI, "apps/docs/scripts/generator.ts", "apps/docs/src/lib/projection.ts"]
+    "unstaged",
+    [
+        _CATALOG,
+        _CLI,
+        "apps/docs/scripts/generator.ts",
+        "apps/docs/src/lib/projection.ts",
+        "apps/docs/package.json",
+        "apps/docs/package-lock.json",
+    ],
 )
 def test_an_unstaged_source_keeps_the_projection_out_of_the_commit(checkout: Path, unstaged: str) -> None:
     source = checkout / unstaged
@@ -185,10 +193,11 @@ def test_a_commit_that_names_paths_keeps_its_temporary_index(checkout: Path) -> 
     assert index.read_bytes() == (checkout / ".git/index").read_bytes()
 
 
-def test_changes_that_lefthook_hid_keep_the_projection_out_of_the_commit(checkout: Path) -> None:
+@pytest.mark.parametrize("patch", ["lefthook-unstaged.patch", "lefthook-unstaged.linked-worktree.patch"])
+def test_changes_that_lefthook_hid_keep_the_projection_out_of_the_commit(checkout: Path, patch: str) -> None:
     current = _write_an_older_projection(checkout)
     staged = _git(checkout, "ls-files", "--stage")
-    hidden = checkout / ".git/info/lefthook-unstaged.patch"
+    hidden = checkout / ".git/info" / patch
     hidden.parent.mkdir(exist_ok=True)
     hidden.write_text(f"diff --git a/{_DISPLAYED} b/{_DISPLAYED}\n", encoding="utf-8")
 
