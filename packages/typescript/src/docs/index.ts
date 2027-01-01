@@ -178,6 +178,7 @@ import { NO_SERVER_DATA_IN_EFFECT_DOCUMENTATION } from "./no-server-data-in-effe
 import { NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION } from "./no-server-data-in-handler.js";
 import { NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION } from "./no-server-env-in-client-component.js";
 import { NO_SERVER_FILE_UPLOADS_DOCUMENTATION } from "./no-server-file-uploads.js";
+import { NO_SERVER_LOCAL_TIME_DOCUMENTATION } from "./no-server-local-time.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
@@ -526,6 +527,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-server-data-in-handler": NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION,
   "no-server-env-in-client-component": NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION,
   "no-server-file-uploads": NO_SERVER_FILE_UPLOADS_DOCUMENTATION,
+  "no-server-local-time": NO_SERVER_LOCAL_TIME_DOCUMENTATION,
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,

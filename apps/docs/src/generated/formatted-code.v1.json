@@ -14734,6 +14734,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-server-local-time": {
+      "sourceSha256": "2fc748deb6d8e535aea19c91d686f81e1c37814ebfca69c2fb69eaf0f3fc5c26",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/actions.ts",
+              "source": "\"use server\";\n\nexport async function copyName(name: string): Promise<string> {\n  return `${name} ${new Date().toLocaleString(\"en-US\", { timeZone: \"Asia/Riyadh\" })}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/actions.ts",
+          "id": "named-zone",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The copy is named with the reader's time"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/actions.ts",
+              "source": "\"use server\";\n\nexport async function copyName(name: string): Promise<string> {\n  return `${name} ${new Date().toLocaleString(\"en-US\")}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/actions.ts",
+          "id": "server-zone",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The copy is named with the server's time"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-shared-mutable-zod-default": {
       "sourceSha256": "d6c14effd4551e25f714170c7fea53023c4ad092e5109aa790623033315953d8",
       "examples": [

@@ -791,6 +791,7 @@
       "no-server-data-in-handler",
       "no-server-env-in-client-component",
       "no-server-file-uploads",
+      "no-server-local-time",
       "no-shared-mutable-zod-default",
       "no-silent-promise-catch",
       "no-silent-zod-recovery",

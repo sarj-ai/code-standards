@@ -139,6 +139,9 @@
     "@sarj/require-browser-navigation-base-path": {
       "level": "warn"
     },
+    "@sarj/no-server-local-time": {
+      "level": "warn"
+    },
     "@sarj/no-fixed-point-currency": {
       "level": "warn"
     },

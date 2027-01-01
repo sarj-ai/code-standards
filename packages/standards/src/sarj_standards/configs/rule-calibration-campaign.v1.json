@@ -6330,6 +6330,14 @@
       "outcome": "Promote the published warning-stage rule to the explicitly requested blocking level. Recognize explicit server directives and supported runtime server imports; preserve browser File objects, local definitions, unrelated File imports, Blob and string-only forms. Dedicated multipart-upload dependencies remain owned by LIB120. URL signatures, object authorization, unmarked handlers, raw streams and opaque wrappers require separate application controls. No automatic rewrite is offered. Broader independent application calibration remains pending."
     },
     {
+      "task": "rule-audit/typescript/no-server-local-time",
+      "family": "typescript",
+      "ruleId": "no-server-local-time",
+      "state": "pending",
+      "evidence": "A scan of four consumer repositories covered every TypeScript and JavaScript file that formats with a locale or reads a local date part. 36 of them run only on a server, and 76 of their lines hold such a call. The rule reported 12 places, all read and all correct: a copied record named with the server's time, a payslip month, the year that selects a leave balance, and the year that decides whether a spoken date needs one. The unreported lines were read too: they format numbers, name a zone, or move a date by whole days. Two files hold known misses: one counts business days from stored timestamps with setHours and getDay, and one reads the year from a current moment passed in on a context object.",
+      "outcome": "Publish as a warning without autofix, because only the author knows the reader's zone. Keep to modules that run on a server for certain, and report clock parts only for the current moment. Shared helpers, pages, client components and stored dates stay outside the matcher."
+    },
+    {
       "task": "rule-audit/typescript/no-shared-mutable-zod-default",
       "family": "typescript",
       "ruleId": "no-shared-mutable-zod-default",
