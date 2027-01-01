@@ -163,7 +163,7 @@ class Plan:
     migration_paths: set[Path] = field(default_factory=set)
 
 
-DEFAULT_CI_RUNNER: Final = "ubuntu-latest"
+DEFAULT_CI_RUNNER: Final = "ubuntu-26.04"
 _BLACKSMITH_X64_UBUNTU_RUNNER: Final = re.compile(r"blacksmith-\d+vcpu-ubuntu-(?P<release>\d{4})")
 _BLACKSMITH_UBUNTU_RUNNER: Final = re.compile(r"blacksmith-\d+vcpu-ubuntu-\d{4}(?:-arm)?")
 _ACTIONS_CHECKOUT: Final = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
