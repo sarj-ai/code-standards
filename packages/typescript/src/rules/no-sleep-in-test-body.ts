@@ -121,7 +121,6 @@ function nearestEnclosingFunction(node: Node, source: Readonly<SourceCode>): Nod
   return null;
 }
 
-/** The awaited or returned `act(callback)` call that runs `fn`, else null. */
 function awaitedActCall(fn: Node, source: Readonly<SourceCode>): ESTree.CallExpression | null {
   const call = directArgumentCall(fn);
   if (call === null) return null;
@@ -130,7 +129,6 @@ function awaitedActCall(fn: Node, source: Readonly<SourceCode>): ESTree.CallExpr
   return imported?.name === "act" && ACT_MODULES.has(imported.module) && isAwaitedOrReturned(call) ? call : null;
 }
 
-/** True when `node` is awaited or returned, so the function around it cannot finish first. */
 function isAwaitedOrReturned(node: Node): boolean {
   return isImmediatelyConsumedSleep(node) && outerExpression(node).parent?.type !== "ExpressionStatement";
 }
