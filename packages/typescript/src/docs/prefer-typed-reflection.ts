@@ -56,7 +56,7 @@ export const PREFER_TYPED_REFLECTION_DOCUMENTATION = {
       title: "Apply the proven automatic correction",
       outcome: "match",
       files: [{ path: "src/autofix-example.ts", source: "declare const target: { id: string }; const id = Reflect.get(target, \"id\");" }],
-      fixedFiles: [{ path: "src/autofix-example.ts", source: "declare const target: { id: string }; const id = (target)[\"id\"];" }],
+      fixedFiles: [{ path: "src/autofix-example.ts", source: "declare const target: { id: string }; const id = target[\"id\"];" }],
       focusPath: "src/autofix-example.ts",
       expectedCount: 1,
     },

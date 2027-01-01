@@ -78,10 +78,12 @@ function bindingCanVary(
     if (annotation === "" && parameter.type === "AssignmentPattern") return canVary(parameter.right, sourceCode, results);
     return !FIXED_TYPE_RE.test(annotation);
   }
-  return definition.node.type === "VariableDeclarator" && definition.parent?.type === "VariableDeclaration" &&
-    definition.parent.kind === "const" && definition.node.init !== null &&
-    !FIXED_TYPE_RE.test(annotationText(definition.node.id, sourceCode)) &&
-    canVary(definition.node.init, sourceCode, results);
+  if (definition.node.type !== "VariableDeclarator" || definition.parent?.type !== "VariableDeclaration" ||
+    definition.parent.kind !== "const") return false;
+  const annotation = annotationText(definition.node.id, sourceCode);
+  if (FIXED_TYPE_RE.test(annotation)) return false;
+  // `declare const enabled: boolean` has a type and no value.
+  return definition.node.init === null ? annotation !== "" : canVary(definition.node.init, sourceCode, results);
 }
 
 function outermostPattern(name: Node): Node {
