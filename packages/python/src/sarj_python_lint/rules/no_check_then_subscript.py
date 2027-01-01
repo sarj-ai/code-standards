@@ -333,7 +333,15 @@ def _has_proven_items(value: ast.expr, types: DeclaredTypes) -> bool:
 
 
 def _reads_untyped_data(value: ast.AST) -> bool:
-    return any(isinstance(node, ast.Call) and terminal_name(node.func) in _UNTYPED_READS for node in walk_ast(value))
+    for node in walk_ast(value):
+        match node:
+            case (
+                ast.Call(func=ast.Attribute(attr=name)) | ast.Call(func=ast.Name(id="literal_eval" | "loads" as name))
+            ) if name in _UNTYPED_READS:
+                return True
+            case _:
+                pass
+    return False
 
 
 def _is_field_key(node: ast.expr) -> bool:
