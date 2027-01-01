@@ -251,7 +251,9 @@ def test_peers_command_prints_one_install_command() -> None:
     proc = _cli("show", "peers")
     assert proc.returncode == 0
     assert "npm install --ignore-scripts --no-audit --no-fund" in proc.stdout
-    for name in manifest.typescript_peers():
+    peers = manifest.typescript_peers()
+    assert peers
+    for name in peers:
         assert name in proc.stdout
 
 

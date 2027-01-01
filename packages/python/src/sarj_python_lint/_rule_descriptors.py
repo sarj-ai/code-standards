@@ -532,7 +532,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_assert_all_of_possibly_empty",
         class_name="NoAssertAllOfPossiblyEmpty",
         code="SARJ817",
-        description="Compare the set of values in a test instead of asserting `all(...)` on what may be empty.",
+        description="Compare the set of values in a test instead of asserting `all(...)`, or in a loop, on what may be empty.",
         aliases=(),
         enabled_by_default=True,
     ),
