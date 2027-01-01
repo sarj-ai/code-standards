@@ -16352,7 +16352,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unchecked-error-status-in-response": {
-      "sourceSha256": "bc652a8d87d65f824e8f9405cf316a7abf2cf2d0c3bf5867f07049bb55780de7",
+      "sourceSha256": "f2c6312156a56c9f82ed4e5102a347fdb2fcb02738dc7d5566fb7097150ffc5a",
       "examples": [
         {
           "expectedCount": 0,
@@ -16368,6 +16368,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Answer 500 when the error does not carry a failure status"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/rates/route.ts",
+              "source": "export async function GET() {\n  const upstream = await fetch(\"https://api.example.com/rates\", {\n    headers: { Authorization: `Bearer ${process.env.RATES_API_KEY}` },\n  });\n  if (!upstream.ok) {\n    return Response.json(\n      { error: \"Could not load rates\" },\n      { status: upstream.status === 404 ? 404 : 502 },\n    );\n  }\n  return Response.json(await upstream.json());\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rates/route.ts",
+          "id": "provider-refusal-mapped",
+          "outcome": "accept",
+          "scenarioId": "provider-refusal",
+          "title": "Answer 502 when the provider refuses this server's key"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/rates/route.ts",
+              "source": "export async function GET() {\n  const upstream = await fetch(\"https://api.example.com/rates\", {\n    headers: { Authorization: `Bearer ${process.env.RATES_API_KEY}` },\n  });\n  if (!upstream.ok) {\n    return Response.json(\n      { error: \"Could not load rates\" },\n      { status: upstream.status },\n    );\n  }\n  return Response.json(await upstream.json());\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rates/route.ts",
+          "id": "provider-refusal-repeated",
+          "outcome": "reject",
+          "scenarioId": "provider-refusal",
+          "title": "A revoked server key reaches the caller as their own 401"
         },
         {
           "expectedCount": 1,
