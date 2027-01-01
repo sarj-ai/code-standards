@@ -12261,6 +12261,59 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-next-image-priority": {
+      "sourceSha256": "f6992372ae2ad26bdc24a593a2db51c3482a7038a81dd142852a0b840b5b3060",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/hero.tsx",
+              "source": "import Image from \"next/image\";\n\nexport function HeroLogo() {\n  return <Image alt=\"Brand\" height={40} priority src=\"/logo.png\" width={120} />;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/hero.tsx",
+              "source": "import Image from \"next/image\";\n\nexport function HeroLogo() {\n  return <Image alt=\"Brand\" height={40} preload src=\"/logo.png\" width={120} />;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "focusPath": "app/hero.tsx",
+          "id": "deprecated-priority",
+          "outcome": "reject",
+          "scenarioId": "next-image-preload",
+          "title": "Deprecated priority prop on Next.js 16 Image"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/hero.tsx",
+              "source": "import Image from \"next/image\";\n\nexport function HeroLogo() {\n  return <Image alt=\"Brand\" height={40} preload src=\"/logo.png\" width={120} />;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/hero.tsx",
+          "id": "use-preload",
+          "outcome": "accept",
+          "scenarioId": "next-image-preload",
+          "title": "Explicit preload prop on Next.js 16 Image"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-non-exhaustive-union-branch": {
       "sourceSha256": "c85dd0728b6f09592f5f998d1604edfd553f910d5d3d3a1f06e644fede213630",
       "examples": [

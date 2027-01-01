@@ -769,6 +769,7 @@
       "no-mutating-input-with-result",
       "no-negative-only-http-status-assertion",
       "no-nested-next-dynamic",
+      "no-next-image-priority",
       "no-non-exhaustive-union-branch",
       "no-none-passthrough-parameter",
       "no-null-and-undefined-comparison",
