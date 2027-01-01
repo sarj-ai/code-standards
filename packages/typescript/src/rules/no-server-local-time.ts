@@ -28,7 +28,7 @@ const DATE_OPTION = /^(?:dateStyle|timeStyle|weekday|era|year|month|day|dayPerio
 /** A date moved by hand, such as `Date.now() + RIYADH_OFFSET_MS`. */
 const ZONE_SHIFT = /offset|time_?zone|riyadh|ksa|utc/iu;
 
-/** A date and a time without `Z` or an offset: "2026-12-31T12:00" or `${day}T${time}`. */
+/** A date and a time without `Z` or an offset, such as `${day}T${time}`. */
 const LOCAL_TEXT = /^[`"'].*(?:[T ]|\}T)(?:[\d:.]|\$\{[^}]*\})+[`"']$/u;
 
 const DATE: ReadonlySet<string> = new Set(["Date"]);
@@ -74,7 +74,7 @@ function newDate(source: SourceCode, node: Node): ESTree.NewExpression | null {
 }
 
 /**
- * `new Date(2026, 11, 31)` and `new Date(`${day}T12:00:00`)` are read in the server's zone too, so the zones cancel
+ * `new Date(year, month, day)` and `new Date(`${day}T${time}`)` are read in the server's zone too, so the zones cancel
  * out. A date shifted by an offset already holds the reader's time.
  */
 function holdsLocalTime(node: Node, source: SourceCode, depth = 0): boolean {
@@ -94,7 +94,7 @@ function initialValue(node: Node, source: SourceCode): Node {
   return declaration?.type === "VariableDeclarator" && declaration.init !== null ? unwrapChain(declaration.init) : value;
 }
 
-/** Whether every use of a formatter is `format(new Date(2026, month, 1))`, as for a list of month names. */
+/** Whether every use of a formatter is `format(new Date(year, month, day))`, as for a list of month names. */
 function formatsLocalTimeOnly(formatter: Node, source: SourceCode): boolean {
   const owner = parentOf(outerExpression(formatter));
   const uses = owner?.type === "VariableDeclarator"
