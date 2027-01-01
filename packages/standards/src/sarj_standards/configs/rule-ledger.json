@@ -989,6 +989,7 @@
       "no-tsconfig-strictness-relaxation",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
+      "pipefail-grep-quiet",
       "pytest-strict-mode",
       "repeated-instruction-text",
       "require-download-checksum",
@@ -1639,7 +1640,8 @@
       "SARJ342",
       "SARJ343",
       "SARJ344",
-      "SARJ345"
+      "SARJ345",
+      "SARJ346"
     ]
   },
   "retired": [

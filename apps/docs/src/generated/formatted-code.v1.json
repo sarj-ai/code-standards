@@ -53541,6 +53541,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:pipefail-grep-quiet": {
+      "sourceSha256": "a3f457c60f44577d8098e739f73d5d5acfed0d8f1de84b6d9e627b2f2748855a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "check-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncommits=$(git rev-list origin/main)\nif ! grep -qx \"$RELEASE_SHA\" <<< \"$commits\"; then\n  echo \"the release is not on main\" >&2\n  exit 1\nfi\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "check-release.sh",
+          "id": "captured-listing",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The listing is complete before grep reads it"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "check-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nif ! git rev-list origin/main | grep -qx \"$RELEASE_SHA\"; then\n  echo \"the release is not on main\" >&2\n  exit 1\nfi\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "check-release.sh",
+          "id": "piped-listing",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A commit that is on the branch is reported as missing"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:pytest-strict-mode": {
       "sourceSha256": "85408765acb5434d643858a1c22370fba1532a83f1c7db6cf226aec4300b6584",
       "examples": [
