@@ -27,6 +27,7 @@ _KEYED: Final = frozenset(
 _COPIES: Final = frozenset({"builtins.list", "builtins.sorted", "builtins.tuple"})
 _PASS_THROUGH: Final = _COPIES | {"builtins.enumerate", "builtins.frozenset", "builtins.reversed", "builtins.set"}
 _COLLECTORS: Final = _COPIES | {"builtins.frozenset", "builtins.set"}
+_MAX_LINKS: Final = 8
 _VIEWS: Final = frozenset({"items", "keys", "values"})
 _EXITS: Final = (ast.Break, ast.Raise, ast.Return)
 
@@ -43,7 +44,7 @@ class LoopGroupingScan:
 
     def findings(self) -> Iterator[RepeatedFilter]:
         for loop in self._names.context.nodes(ast.For):
-            if isinstance(loop.body[-1], _EXITS) or not self._size_follows_data(loop.iter):
+            if _always_leaves(loop.body[-1]) or not self._size_follows_data(loop.iter):
                 continue
             targets = _stored(loop.target)
             for statement in loop.body:
@@ -102,7 +103,7 @@ class LoopGroupingScan:
 
     def _can_be_read_again(self, rows: ast.Name) -> bool:
         declarations = self._names.declarations(rows)
-        if len(declarations) != 1:
+        if len(declarations) != 1 or self._fixed_size(rows):
             return False
         if (annotation := self._annotation(declarations[0])) is not None:
             return self._annotated(annotation, _SEQUENCES)
@@ -115,6 +116,8 @@ class LoopGroupingScan:
                 return False
 
     def _size_follows_data(self, iterable: ast.expr, seen: frozenset[ast.AST] = frozenset()) -> bool:
+        if self._fixed_size(iterable):
+            return False
         match iterable:
             case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
                 return True
@@ -128,14 +131,32 @@ class LoopGroupingScan:
                 return self._qualified(builder) in _PASS_THROUGH and self._size_follows_data(inner, seen)
             case ast.Name():
                 declarations = self._names.declarations(iterable)
-                if len(declarations) != 1 or declarations[0] in seen:
-                    return False
-                value = self._names.assigned_value(iterable)
-                if _filled_display(value):
+                if len(declarations) != 1 or declarations[0] in seen or len(seen) == _MAX_LINKS:
                     return False
                 if (annotation := self._annotation(declarations[0])) is not None:
                     return self._annotated(annotation, _SEQUENCES | _KEYED)
+                value = self._names.assigned_value(iterable)
                 return value is not None and self._size_follows_data(value, seen | {declarations[0]})
+            case _:
+                return False
+
+    def _fixed_size(self, iterable: ast.expr, links: int = 0) -> bool:
+        match iterable:
+            case ast.Dict(keys=[_, *_]) | ast.List(elts=[_, *_]) | ast.Set() | ast.Tuple(elts=[_, *_]):
+                return not any(isinstance(part, ast.Starred) for part in ast.iter_child_nodes(iterable))
+            case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
+                return all(self._fixed_size(part.iter, links) for part in iterable.generators)
+            case ast.Call(func=ast.Name(id="range") as builder, args=bounds):
+                return self._names.builtin(builder) and all(isinstance(bound, ast.Constant) for bound in bounds)
+            case ast.Call(func=builder, args=[inner, *_]):
+                return self._qualified(builder) in _PASS_THROUGH and self._fixed_size(inner, links)
+            case ast.Name() if links < _MAX_LINKS:
+                match self._names.declarations(iterable):
+                    case [ast.ClassDef() | ast.alias()]:
+                        return True
+                    case _:
+                        value = self._names.assigned_value(iterable)
+                        return value is not None and self._fixed_size(value, links + 1)
             case _:
                 return False
 
@@ -163,7 +184,7 @@ class LoopGroupingScan:
         for statement in loop.body:
             for node in walk(statement):
                 match node:
-                    case ast.Name(id=name) if name == rows.id and node is not rows:
+                    case ast.Name() if node is not rows and self._same_rows(node, rows):
                         return True
                     case ast.Attribute(attr=attr, ctx=ast.Store() | ast.Del()) if (
                         isinstance(key, ast.Attribute) and attr == key.attr
@@ -175,13 +196,26 @@ class LoopGroupingScan:
                         pass
         return False
 
-
-def _filled_display(value: ast.expr | None) -> bool:
-    match value:
-        case ast.Dict(keys=[_, *_]) | ast.List(elts=[_, *_]) | ast.Set() | ast.Tuple(elts=[_, *_]):
+    def _same_rows(self, used: ast.Name, rows: ast.Name) -> bool:
+        if used.id == rows.id:
             return True
+        match (self._names.assigned_value(used), self._names.assigned_value(rows)):
+            case (ast.Name(id=source), _) if source == rows.id:
+                return True
+            case (_, ast.Name(id=source)):
+                return source == used.id
+            case _:
+                return False
+
+
+def _always_leaves(statement: ast.stmt) -> bool:
+    match statement:
+        case ast.If(body=body, orelse=[*_, last]):
+            return _always_leaves(body[-1]) and _always_leaves(last)
+        case ast.With(body=body) | ast.Try(body=body, handlers=[]):
+            return _always_leaves(body[-1])
         case _:
-            return False
+            return isinstance(statement, _EXITS)
 
 
 def _stored(target: ast.expr) -> frozenset[ast.AST]:

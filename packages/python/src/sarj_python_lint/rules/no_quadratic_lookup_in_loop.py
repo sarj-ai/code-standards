@@ -214,8 +214,9 @@ class NoQuadraticLookupInLoop(Rule):
                 "a warning. The rows must be a local list, an awaited `fetchall()` or a name annotated as a list, "
                 "variable-length tuple or `Sequence`, and the loop must run over a collection whose size follows the "
                 "data, such as an annotated parameter or a comprehension. Loops over an enum class or a constant, "
-                "filters with a second condition, and loops that use the rows elsewhere or write the key are not "
-                "reported."
+                "filters with a second condition, loops that always leave after one group, and loops that use the rows "
+                "elsewhere or assign the key are not reported. Changes made inside a called function are not seen: "
+                "keep the filter when the loop changes the rows or their keys that way."
             ),
             (
                 "The safe fix reverses a private list copy once and pops from the end. Each item is removed in the "

@@ -699,6 +699,22 @@ _LOOP_GROUPING_NEAR_MISSES = {
         "key in first",
         "[row for row in rows if row.parent == key]",
     ),
+    "enum-comprehension": (
+        "from app.kinds import Status",
+        "key in [kind for kind in Status]",
+        "[row for row in rows if row.status == key]",
+    ),
+    "built-constant": (
+        "names: frozenset[str] = frozenset({'a', 'b'})",
+        "key in names",
+        "[row for row in rows if row.parent == key]",
+    ),
+    "fixed-rows": (
+        "few = [Row(number) for number in range(3)]",
+        "key in keys",
+        "[row for row in few if row.parent == key.id]",
+    ),
+    "alias-changed": ("live = rows", "key in keys", "[row for row in rows if row.parent == key.id]; live.append(key)"),
     "typed-constant": (
         "names: tuple[str, ...] = ('a', 'b')",
         "key in names",
@@ -729,12 +745,33 @@ def test_skips_for_statements_where_one_index_would_not_help(subtests: pytest.Su
             assert NoQuadraticLookupInLoop().check(Path("app/groups.py"), source) == []
 
 
-def test_skips_a_for_statement_that_leaves_after_its_first_group() -> None:
-    source = """\
+@pytest.mark.parametrize(
+    "ending",
+    [
+        "return own",
+        "if own:\n            return own\n        else:\n            return None",
+        "with lock:\n            return own",
+        "try:\n            return own\n        finally:\n            close()",
+    ],
+)
+def test_skips_a_for_statement_that_leaves_after_its_first_group(ending: str) -> None:
+    source = f"""\
 def build(rows: list[Row], keys: list[Parent]):
     for key in keys:
         own = [row for row in rows if row.parent == key.id]
-        return own
+        {ending}
+"""
+    assert NoQuadraticLookupInLoop().check(Path("app/groups.py"), source) == []
+
+
+def test_a_long_chain_of_copies_is_not_followed_to_its_end() -> None:
+    links = "\n    ".join(f"a{number} = list(a{number - 1})" for number in range(1, 600))
+    source = f"""\
+def build(rows: list[Row], a0: list[Parent]):
+    {links}
+    for key in a599:
+        own = [row for row in rows if row.parent == key.id]
+        deliver(own)
 """
     assert NoQuadraticLookupInLoop().check(Path("app/groups.py"), source) == []
 
