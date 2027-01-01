@@ -52,7 +52,6 @@ interface Source {
   readonly declaration: VariableDeclaration;
 }
 
-/** `LIST` in `(typeof LIST)[number]`, and `Schema.options` in `z.infer<typeof Schema>`. */
 function originOf({ type }: TypeAliasDeclaration, native: NativeTypes): Source | null {
   const { ast, checker } = native;
   const isZod = ast.isTypeReferenceNode(type) && ZOD_OUTPUT.test(type.typeName.getText());
@@ -66,17 +65,16 @@ function originOf({ type }: TypeAliasDeclaration, native: NativeTypes): Source |
   return { name: isZod ? `${name.text}.options` : name.text, declaration };
 }
 
-/** The constant arrays of a module whose type or `satisfies` names the union. Equal texts alone can be a coincidence. */
 function listsIn(file: SourceFile, { name }: TypeAliasDeclaration, { ast }: NativeTypes): readonly Source[] {
   return file.statements.flatMap((statement) => ast.isVariableStatement(statement) && (statement.declarationList.flags & ast.NodeFlags.Const) !== 0 ? [...statement.declarationList.declarations] : [])
     .filter((declaration) => {
       const text = file.text.slice(declaration.name.end, declaration.end).replace(TEXT, "");
+      // Equal texts alone can be a coincidence, so the list must name the union.
       return /=\s*\[/u.test(text) && /\breadonly\b|\bas const\b/iu.test(text) && text.split(/[^\w$]+/u).includes(name.text);
     })
     .map((declaration) => ({ name: declaration.name.getText(file), declaration }));
 }
 
-/** The texts of a list, of `z.enum([...])` or of a constant that is one of these, in the order of the source. */
 function writtenTexts(value: TsNode | undefined, native: NativeTypes, hops = 1): readonly string[] {
   const { ast } = native;
   let node = value;
@@ -88,7 +86,6 @@ function writtenTexts(value: TsNode | undefined, native: NativeTypes, hops = 1):
   return writtenTexts(declarationsOf(node, native).find(ast.isVariableDeclaration)?.initializer, native, hops - 1);
 }
 
-/** Whether the list's file can import a constant from this file. */
 function canShare(file: SourceFile, native: NativeTypes, cwd: string): boolean {
   const { ast } = native;
   if (file === native.source) return true;
@@ -104,7 +101,6 @@ function canShare(file: SourceFile, native: NativeTypes, cwd: string): boolean {
   });
 }
 
-/** The module that a statement loads at run time. */
 function runtimeImport(statement: TsNode, { ast }: NativeTypes): StringLiteral | null {
   if (!ast.isImportDeclaration(statement) && !ast.isExportDeclaration(statement)) return null;
   const { moduleSpecifier } = statement;
@@ -125,7 +121,6 @@ export function unionAlias(name: TsNode, native: NativeTypes): TypeAliasDeclarat
   return isSecondName ? unionAlias(type.typeName, native) : alias;
 }
 
-/** The declarations a name leads to through imports and re-exports. */
 function declarationsOf(name: TsNode, native: NativeTypes): readonly TsNode[] {
   const { checker, sync } = native;
   const symbol = checker.getSymbolAtLocation(name);

@@ -41,7 +41,6 @@ interface List {
   readonly hasComment: boolean;
 }
 
-/** A declarator with a list of different texts whose type names its element type. */
 function typedList(node: ESTree.VariableDeclarator, aliases: readonly Alias[], source: SourceCode): List | null {
   const list = node.init === null ? null : unwrapExpression(node.init);
   if (list?.type !== "ArrayExpression" || node.id.type !== "Identifier") return null;
@@ -64,7 +63,6 @@ function statementOf({ parent }: ESTree.VariableDeclarator): Node {
   return outer?.type === "ExportNamedDeclaration" ? outer : parent;
 }
 
-/** `U` in `U[]`, `readonly U[]`, `Array<U>`, `ReadonlyArray<U>` and `Readonly<U[]>`. */
 function elementOf(type: Node, source: SourceCode): Node | null {
   if (type.type === "TSArrayType") return type.elementType;
   if (type.type === "TSTypeOperator") return elementOf(type.typeAnnotation, source);
@@ -79,17 +77,13 @@ function textOf(node: Node | null): string | null {
   return node?.type === "Literal" && typeof node.value === "string" ? node.value : null;
 }
 
-/** The texts of a union, with `null` for a member that is not a text. */
 function membersOf(type: Node): readonly (string | null)[] {
   if (type.type === "TSUnionType") return type.types.flatMap(membersOf);
   return [type.type === "TSLiteralType" ? textOf(type.literal) : null];
 }
 
-/**
- * Whether a read of the list normally works the same when the list becomes a readonly tuple. `typeof LIST` is not a
- * safe read: it may be a check that the list is complete.
- */
 function isSafeRead(reference: TsReference, isReadonly: boolean, source: SourceCode): boolean {
+  // `typeof LIST` is not a safe read: it may be a check that the list is complete.
   if (reference.init === true || !reference.isValueReference) return true;
   const parent = parentOf(reference.identifier);
   if (parent === null) return true;
@@ -116,8 +110,8 @@ function isSafeRead(reference: TsReference, isReadonly: boolean, source: SourceC
   }
 }
 
-/** `LIST.map(...)`, `LIST[index]` and `LIST.length > 1`, but not `LIST[0]`, whose type is one member. */
 function isSafeMember(member: ESTree.MemberExpression, source: SourceCode): boolean {
+  // `LIST[0]` has the type of one member, unlike `LIST[index]`.
   const name = getPropertyName(member) ?? "";
   const { parent, property } = member;
   if (name === "length") return parent.type === "BinaryExpression" && !/^[!=]/u.test(parent.operator);

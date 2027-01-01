@@ -1229,11 +1229,6 @@
       "count": 7
     }
   },
-  "src/rules/prefer-union-from-list.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 6
-    }
-  },
   "src/rules/prefer-url-search-params-for-view-state.ts": {
     "@sarj/no-frontend-comments": {
       "count": 5
