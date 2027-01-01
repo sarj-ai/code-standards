@@ -40,6 +40,13 @@ ruleTester({ lang: "tsx", cwd: root }).run("no-inherited-table-handler", rule, w
     { name: "a field of a record in a constant", code: `${TABLE} export function run(item: { id: string }) { const key = item.id; return HANDLERS[key]?.(""); }` },
     { name: "a pathname of a request", code: `${TABLE} export const run = (request: Request) => HANDLERS[new URL(request.url).pathname]?.("");` },
     { name: "a destructured pathname", code: `${TABLE} export function run(request: Request) { const { pathname } = new URL(request.url); return HANDLERS[pathname]?.(""); }` },
+    { name: "the variable of a for...of", code: `${TABLE} export function all() { for (const name of Object.keys(HANDLERS)) HANDLERS[name]?.(""); }` },
+    { name: "the variable of a for...in", code: `${TABLE} export function all() { for (const name in HANDLERS) HANDLERS[name]?.(""); }` },
+    { name: "the entries of a loop", code: `${TABLE} export function all(steps: [string, string][]) { for (const [name, text] of steps) HANDLERS[name]?.(text); }` },
+    { name: "the parameter of a callback", code: `${TABLE} export const all = (names: string[]) => names.filter(Boolean).map((name) => HANDLERS[name]?.(""));` },
+    { name: "a destructured parameter of a callback", code: `${TABLE} export const all = (columns?: { id: string }[]) => columns?.map(({ id }) => HANDLERS[id]?.(""));` },
+    inRun("a template in a constant", "const key = `${input}:${action}`; return HANDLERS[key]?.(input);"),
+    inRun("a cache", 'const cache: Record<string, Handler> = {}; if (!(action in cache)) cache[action] = start; return cache[action]?.(input);'),
 
     inRun("only compared", "const handler = HANDLERS[action]; return handler === undefined || !handler || HANDLERS[action] === start;"),
     inRun("only tested by if", 'if (HANDLERS[action]) return "known"; return input;'),
@@ -68,6 +75,7 @@ ruleTester({ lang: "tsx", cwd: root }).run("no-inherited-table-handler", rule, w
     inRun("the list of keys", "if (!Object.keys(HANDLERS).includes(action)) return unknown(); return HANDLERS[action]?.(input);"),
     { name: "a second lookup that rejects", code: `${TABLE} const OWNERS = new Map([["start", "care"]]); export function run(action: string) { const handler = HANDLERS[action]; const owner = OWNERS.get(action); if (handler === undefined || owner === undefined) return unknown(); return handler(owner); }` },
     { name: "a check in a function", code: `${TABLE} declare function isKnown(key: string): boolean; export const run = (action: string) => isKnown(action) ? HANDLERS[action]?.("") : "";` },
+    { name: "a check in a function that gets the table first", code: `${TABLE} declare function has(table: object, key: string): boolean; export const run = (action: string) => has(HANDLERS, action) ? HANDLERS[action]?.("") : "";` },
   ],
   invalid: [
     caughtInRun("called after a check for undefined", "const handler = HANDLERS[action]; if (handler === undefined) return unknown(); return handler(input);"),
@@ -97,6 +105,16 @@ ruleTester({ lang: "tsx", cwd: root }).run("no-inherited-table-handler", rule, w
     caughtKey("a default for an open key", "action?: string", 'action ?? "start"'),
     { name: "a field of a request in a constant", code: `${TABLE} export function run(body: { action: string }) { const action = body.action; return HANDLERS[action]?.(""); }`, errors: caught() },
     { name: "a part of a pathname", code: `${TABLE} export function run(url: URL) { const pathname = url.pathname.slice(1); return HANDLERS[pathname]?.(""); }`, errors: caught("HANDLERS[pathname]", "HANDLERS", "pathname") },
+
+    { name: "the entries of a request", code: `${TABLE} export function run(body: Record<string, string>) { for (const [action, text] of Object.entries(body)) HANDLERS[action]?.(text); }`, errors: caught() },
+    { name: "the parameter of a callback for a request", code: `${TABLE} export const run = (input: string[]) => input.map((action) => HANDLERS[action]?.(""));`, errors: caught() },
+    { name: "the parameter of an event listener", code: `${TABLE} export const run = (socket: { on(name: string, listener: (action: string) => void): void }) => socket.on("tool", (action) => { HANDLERS[action]?.(""); });`, errors: caught() },
+    { ...inRun("a template without fixed text in a constant", "const key = `${action}`; return HANDLERS[key]?.(input);"), errors: caught("HANDLERS[key]", "HANDLERS", "key") },
+    caughtInRun("a write to another table", "const own: Record<string, Handler> = { start }; own[action] = start; const handler = HANDLERS[action]; return handler?.(input);"),
+    { ...inRun("taken out of a registry", "const own: Record<string, Handler> = { start }; const handler = own[action]; own[action] = start; return handler?.(input);"), errors: caught("own[action]", "own") },
+    caughtInRun("a comparison before the call", "if (HANDLERS[action] === undefined) return unknown(); return HANDLERS[action](input);"),
+    caughtInRun("an assignment of the value", "let handler: Handler | undefined; handler = HANDLERS[action]; console.log(handler === start); return HANDLERS[action]?.(input);"),
+    { name: "a write in another function", code: `${TYPES} const own: Record<string, Handler> = {}; export function add(action: string) { own[action] = start; } export const run = (action: string) => own[action]?.("");`, errors: caught("own[action]", "own") },
 
     caughtInRun("a check that logs", 'if (["start"].includes(action)) console.log(action); return HANDLERS[action]?.(input);'),
     caughtInRun("a call in the same block", "if (input) { console.log(action); return HANDLERS[action]?.(input); } return input;"),
