@@ -6416,7 +6416,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-bool-or-state-coupled-nullable": {
-      "sourceSha256": "28d5be9fef50724d922b912117d3edfc1430bcac5b955fc38f122ca5e649b339",
+      "sourceSha256": "30d54395c1efc91b7689744c1b44f133402ef6e517dbd6e9b08b67d734becd33",
       "examples": [
         {
           "expectedCount": 0,
@@ -6482,6 +6482,21 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "src/send-report.ts",
+              "source": "import { z } from \"zod\";\nexport const SendResponseSchema = z.object({\n  ok: z.boolean(),\n  ts: z.string().optional(),\n  error: z.string().optional(),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/send-report.ts",
+          "id": "flat-wire-response-schema",
+          "outcome": "reject",
+          "scenarioId": "wire-response",
+          "title": "Flat response schema lets an accepted message carry an error"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "src/credential.ts",
               "source": "import { z } from \"zod\";\nconst CredentialStatus = z.enum([\"pending\", \"active\", \"revoked\"]);\nexport const Credential = z.object({\n  status: CredentialStatus,\n  activatedAt: z.string().nullable(),\n  revokedAt: z.string().nullable(),\n});\n"
             }
@@ -6492,6 +6507,21 @@
           "outcome": "reject",
           "scenarioId": "zod-lifecycle",
           "title": "Flat Zod schema lets a pending credential carry a revocation time"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/send-report.ts",
+              "source": "import { z } from \"zod\";\nexport const SendResponseSchema = z.discriminatedUnion(\"ok\", [\n  z.object({ ok: z.literal(true), ts: z.string().optional() }),\n  z.object({ ok: z.literal(false), error: z.string().optional() }),\n]);\nexport type Delivery =\n  | { readonly kind: \"sent\"; readonly ts: string }\n  | { readonly kind: \"unconfirmed\" }\n  | { readonly kind: \"rejected\"; readonly error: string | undefined };\nexport function toDelivery(response: z.infer<typeof SendResponseSchema>): Delivery {\n  if (!response.ok) return { kind: \"rejected\", error: response.error };\n  return response.ts ? { kind: \"sent\", ts: response.ts } : { kind: \"unconfirmed\" };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/send-report.ts",
+          "id": "normalized-wire-response",
+          "outcome": "accept",
+          "scenarioId": "wire-response",
+          "title": "The schema still accepts a rejection without details, and the code names each outcome"
         },
         {
           "expectedCount": 0,
@@ -42914,7 +42944,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-named-state-transition": {
-      "sourceSha256": "d6f87829705b24ea3eb3a9b1cd8ea5e6beac139beb62576c407a909a23dcd43d",
+      "sourceSha256": "64f3bb42d3013966b195a49554a87b2136e2a3c11402e9924e4cced9439d50b9",
       "examples": [
         {
           "expectedCount": 0,
@@ -52427,7 +52457,7 @@
       "optionsSchemaSource": null
     },
     "sql:require-check-on-defaulted-status-text": {
-      "sourceSha256": "8dd519ba309d3e776b765afdbf5911c04dc581a72c5f77509d0e020de8f8f276",
+      "sourceSha256": "1f8db8bb7889f60a2b2e001419bca2d5c97c8421c3ab090eba6dfd495896b8ab",
       "examples": [
         {
           "expectedCount": 0,
