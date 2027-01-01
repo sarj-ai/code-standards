@@ -7074,6 +7074,14 @@
       "outcome": "Promoted prefer-effect-event-over-latest-ref from warning to error."
     },
     {
+      "task": "rule-audit/typescript/prefer-form-submit",
+      "family": "typescript",
+      "ruleId": "prefer-form-submit",
+      "state": "pending",
+      "evidence": "46 findings: 44 in 26 demo applications, 2 in one product repository and none in two others. All 46 were read beside their button. In at least 19 the button can be disabled and Enter ignores that. The two product findings may sit inside an outer form, where the message asks for preventDefault().",
+      "outcome": "Introduce at WARNING without a fixer, because the form becomes a new element in the layout. Equal calls with equal arguments are required, so suggestion buttons, state setters and imported helpers do not count as the same action."
+    },
+    {
       "task": "rule-audit/typescript/prefer-group-by",
       "family": "typescript",
       "ruleId": "prefer-group-by",

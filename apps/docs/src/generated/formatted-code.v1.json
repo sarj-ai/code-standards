@@ -19196,6 +19196,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-form-submit": {
+      "sourceSha256": "9157ce210ed4e7aee08830660f11903b74eec62a89a600c20518e833ed21be40",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/ticket-search.tsx",
+              "source": "export function TicketSearch({ ticket, onChange, onLookup }) {\n  return (\n    <div>\n      <input\n        aria-label=\"Ticket\"\n        value={ticket}\n        onChange={onChange}\n        onKeyDown={(event) => event.key === \"Enter\" && onLookup()}\n      />\n      <button type=\"button\" disabled={ticket === \"\"} onClick={onLookup}>\n        Look up\n      </button>\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/ticket-search.tsx",
+          "id": "enter-handler",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not run the button's action from a key handler"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/ticket-search.tsx",
+              "source": "export function TicketSearch({ ticket, onChange, onLookup }) {\n  return (\n    <form\n      onSubmit={(event) => {\n        event.preventDefault();\n        onLookup();\n      }}\n    >\n      <input aria-label=\"Ticket\" value={ticket} onChange={onChange} />\n      <button type=\"submit\" disabled={ticket === \"\"}>\n        Look up\n      </button>\n    </form>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/ticket-search.tsx",
+          "id": "form-submit",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let the form send Enter to its button"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-group-by": {
       "sourceSha256": "2073b2c54ecc2adb1ce75d1cc9a0f4a1d0b4124a53d5f0b1a7f35d40b8aea51c",
       "examples": [
