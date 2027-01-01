@@ -1043,6 +1043,7 @@
       "workflow-job-timeout",
       "workflow-job-wide-secret",
       "workflow-pull-request-concurrency",
+      "workflow-runner-image-version",
       "workflow-setup-terraform-wrapper",
       "workflow-tool-version-matches-mise"
     ]
@@ -1702,7 +1703,8 @@
       "SARJ347",
       "SARJ348",
       "SARJ349",
-      "SARJ352"
+      "SARJ352",
+      "SARJ354"
     ]
   },
   "retired": [

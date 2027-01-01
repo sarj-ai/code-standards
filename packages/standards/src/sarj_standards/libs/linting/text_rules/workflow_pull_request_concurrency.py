@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 _CODE = "SARJ334"
 _WORKFLOW = ".github/workflows/ci.yml"
 _EVENTS: Final = frozenset({"pull_request", "pull_request_target"})
-_JOB = "  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
+_JOB = "  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
 _GROUP = "concurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n  cancel-in-progress: true\n"
 
 

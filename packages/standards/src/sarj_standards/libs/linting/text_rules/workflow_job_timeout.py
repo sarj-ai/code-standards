@@ -46,7 +46,7 @@ class WorkflowJobTimeout(Rule):
                 title="A runner job without a timeout waits for the 360-minute default",
                 outcome=ExpectedOutcome.MATCH,
                 files={
-                    _WORKFLOW: "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+                    _WORKFLOW: "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: make test\n"
                 },
                 focus_path=_WORKFLOW,
                 expected_count=1,
@@ -56,7 +56,7 @@ class WorkflowJobTimeout(Rule):
                 title="Bounded runner jobs and reusable workflow calls pass",
                 outcome=ExpectedOutcome.NO_MATCH,
                 files={
-                    _WORKFLOW: "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n  deploy:\n    uses: ./.github/workflows/deploy.yml\n"
+                    _WORKFLOW: "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - run: make test\n  deploy:\n    uses: ./.github/workflows/deploy.yml\n"
                 },
                 focus_path=_WORKFLOW,
                 expected_count=0,
