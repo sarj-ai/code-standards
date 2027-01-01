@@ -52660,6 +52660,80 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:set-not-null-requires-validated-constraint": {
+      "sourceSha256": "f59c76858d95fe3fbfc4657fc0dcb4ae206ebed2f818e3889b960257909b3f6c",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/002_retries.sql",
+              "source": "ALTER TABLE job\nADD COLUMN retries INTEGER DEFAULT 0;\n\nALTER TABLE job\nALTER COLUMN retries\nSET NOT NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/002_retries.sql",
+          "id": "default-added-then-required",
+          "outcome": "reject",
+          "scenarioId": "column-added-with-default",
+          "title": "A column added with a DEFAULT is made required by a second, scanning statement"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/002_retries.sql",
+              "source": "ALTER TABLE job\nADD COLUMN retries INTEGER NOT NULL DEFAULT 0;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/002_retries.sql",
+          "id": "default-and-required-together",
+          "outcome": "accept",
+          "scenarioId": "column-added-with-default",
+          "title": "ADD COLUMN with NOT NULL and a constant DEFAULT needs no scan"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "supabase/migrations/002_email.sql",
+              "source": "UPDATE account\nSET\n  email = ''\nWHERE\n  email IS NULL;\n\nALTER TABLE account\nALTER COLUMN email\nSET NOT NULL;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/002_email.sql",
+          "id": "scan-under-exclusive-lock",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "SET NOT NULL scans an existing table while nobody can use it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "supabase/migrations/002_check.sql",
+              "source": "ALTER TABLE account\nADD CONSTRAINT email_present CHECK (email IS NOT NULL) NOT VALID;\n"
+            },
+            {
+              "path": "supabase/migrations/003_validate.sql",
+              "source": "ALTER TABLE account VALIDATE CONSTRAINT email_present;\n"
+            },
+            {
+              "path": "supabase/migrations/004_require.sql",
+              "source": "ALTER TABLE account\nALTER COLUMN email\nSET NOT NULL,\nDROP CONSTRAINT email_present;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "supabase/migrations/004_require.sql",
+          "id": "validated-check-proves-presence",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A validated CHECK lets SET NOT NULL skip the scan"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:agent-instruction-budget": {
       "sourceSha256": "a1d8ec8ecaa242c0537a01a930b80cda4b6d93d27241b7a109cc6c0df9eb60d3",
       "examples": [
