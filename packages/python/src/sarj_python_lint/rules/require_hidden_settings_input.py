@@ -414,6 +414,8 @@ def _neutral_base(base: ast.expr, model: DeclaredClass, imports: ImportIndex) ->
     target = base.value if isinstance(base, ast.Subscript) else base
     if isinstance(target, ast.Name) and target.id == "object":
         return imports.builtin_is_unshadowed("object")
+    if imports.shares_model_config(target):
+        return False
     return stable_native(target, model) and any(
         imports.resolves(target, sources=sources, symbol=symbol) for sources, symbol in _NEUTRAL_BASES
     )

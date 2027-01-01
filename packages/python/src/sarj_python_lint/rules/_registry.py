@@ -17,6 +17,7 @@ from sarj_python_lint.rules.docstring_returns_restate_signature import (
 )
 from sarj_python_lint.rules.escape_like_pattern_input import EscapeLikePatternInput
 from sarj_python_lint.rules.excessive_commentary import ExcessiveCommentary
+from sarj_python_lint.rules.failed_close_skips_next import FailedCloseSkipsNext
 from sarj_python_lint.rules.fakes_in_shared_location import FakesInSharedLocation
 from sarj_python_lint.rules.fastapi_class_router_contract import FastapiClassRouterContract
 from sarj_python_lint.rules.fastapi_explicit_openapi_contract import FastapiExplicitOpenapiContract
@@ -137,6 +138,7 @@ from sarj_python_lint.rules.no_service_behavior_in_settings import NoServiceBeha
 from sarj_python_lint.rules.no_shallow_container_type_guard import NoShallowContainerTypeGuard
 from sarj_python_lint.rules.no_single_arm_class_match import NoSingleArmClassMatch
 from sarj_python_lint.rules.no_single_class_wildcard_match import NoSingleClassWildcardMatch
+from sarj_python_lint.rules.no_splitlines_for_json_lines import NoSplitlinesForJsonLines
 from sarj_python_lint.rules.no_sql_absence_sentinel import NoSqlAbsenceSentinel
 from sarj_python_lint.rules.no_string_concat_in_loop import NoStringConcatInLoop
 from sarj_python_lint.rules.no_stringified_nominal_id import NoStringifiedNominalId
@@ -433,6 +435,7 @@ from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentN
 from sarj_python_lint.rules.no_swallowed_exception import NoSwallowedException
 from sarj_python_lint.rules.no_sys_path_mutation import NoSysPathMutation
 from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
+from sarj_python_lint.rules.no_unclosed_forwarded_async_generator import NoUnclosedForwardedAsyncGenerator
 from sarj_python_lint.rules.no_ungrouped_currency import NoUngroupedCurrency
 from sarj_python_lint.rules.no_unguarded_min_max import NoUnguardedMinMax
 from sarj_python_lint.rules.no_unguarded_next import NoUnguardedNext
@@ -546,8 +549,11 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoSplitlinesForJsonLines.id: NoSplitlinesForJsonLines,
+        NoUnclosedForwardedAsyncGenerator.id: NoUnclosedForwardedAsyncGenerator,
         PreferQueryParameterModel.id: PreferQueryParameterModel,
         NoImpossibleRetryEnd.id: NoImpossibleRetryEnd,
+        FailedCloseSkipsNext.id: FailedCloseSkipsNext,
         NoUngroupedCurrency.id: NoUngroupedCurrency,
         NoNonFiniteJsonLogLine.id: NoNonFiniteJsonLogLine,
         AsyncUndoSkipsCancellation.id: AsyncUndoSkipsCancellation,

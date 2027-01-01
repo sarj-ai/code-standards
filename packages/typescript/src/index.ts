@@ -137,6 +137,7 @@ import noMutatingContainerTransform from "./rules/no-mutating-container-transfor
 import noMutatingInputWithResult from "./rules/no-mutating-input-with-result.js";
 import noNegativeOnlyHttpStatusAssertion from "./rules/no-negative-only-http-status-assertion.js";
 import noNestedNextDynamic from "./rules/no-nested-next-dynamic.js";
+import noNextImagePriority from "./rules/no-next-image-priority.js";
 import noNonExhaustiveUnionBranch from "./rules/no-non-exhaustive-union-branch.js";
 import noNonePassthroughParameter from "./rules/no-none-passthrough-parameter.js";
 import noNullAndUndefinedComparison from "./rules/no-null-and-undefined-comparison.js";
@@ -217,6 +218,7 @@ import noStateUpdateBeforeTransitionAwait from "./rules/no-state-update-before-t
 import noStaticFileParserImport from "./rules/no-static-file-parser-import.js";
 import noStaticHeavyClientImport from "./rules/no-static-heavy-client-import.js";
 import noStaticInlineStyle from "./rules/no-static-inline-style.js";
+import noStaticMotionClickHandler from "./rules/no-static-motion-click-handler.js";
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
@@ -231,6 +233,7 @@ import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
 import noTransitionAll from "./rules/no-transition-all.js";
 import noTrivialReexportModule from "./rules/no-trivial-reexport-module.js";
+import noTruncatedJson from "./rules/no-truncated-json.js";
 import noTypeStatedTwice from "./rules/no-type-stated-twice.js";
 import noTypedDocSections from "./rules/no-typed-doc-sections.js";
 import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout.js";
@@ -368,6 +371,7 @@ import requireHookMemoJustification from "./rules/require-hook-memo-justificatio
 import requireImeSafeEnterHandler from "./rules/require-ime-safe-enter-handler.js";
 import requireJwtLifetime from "./rules/require-jwt-lifetime.js";
 import requireMaximumFractionDigits from "./rules/require-maximum-fraction-digits.js";
+import requireMotionButtonType from "./rules/require-motion-button-type.js";
 import requireOpenapiBodyRequired from "./rules/require-openapi-body-required.js";
 import requireOpenapiValidationHook from "./rules/require-openapi-validation-hook.js";
 import requirePascalCaseZodSchemaName from "./rules/require-pascal-case-zod-schema-name.js";
@@ -523,6 +527,7 @@ const RULES = {
   "no-mutating-input-with-result": noMutatingInputWithResult,
   "no-negative-only-http-status-assertion": noNegativeOnlyHttpStatusAssertion,
   "no-nested-next-dynamic": noNestedNextDynamic,
+  "no-next-image-priority": noNextImagePriority,
   "no-non-exhaustive-union-branch": noNonExhaustiveUnionBranch,
   "no-none-passthrough-parameter": noNonePassthroughParameter,
   "no-null-and-undefined-comparison": noNullAndUndefinedComparison,
@@ -603,6 +608,7 @@ const RULES = {
   "no-static-file-parser-import": noStaticFileParserImport,
   "no-static-heavy-client-import": noStaticHeavyClientImport,
   "no-static-inline-style": noStaticInlineStyle,
+  "no-static-motion-click-handler": noStaticMotionClickHandler,
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
   "no-stuck-busy-flag": noStuckBusyFlag,
@@ -617,6 +623,7 @@ const RULES = {
   "no-trailing-value-narration": noTrailingValueNarration,
   "no-transition-all": noTransitionAll,
   "no-trivial-reexport-module": noTrivialReexportModule,
+  "no-truncated-json": noTruncatedJson,
   "no-type-stated-twice": noTypeStatedTwice,
   "no-typed-doc-sections": noTypedDocSections,
   "no-unbounded-promise-all-fanout": noUnboundedPromiseAllFanout,
@@ -754,6 +761,7 @@ const RULES = {
   "require-ime-safe-enter-handler": requireImeSafeEnterHandler,
   "require-jwt-lifetime": requireJwtLifetime,
   "require-maximum-fraction-digits": requireMaximumFractionDigits,
+  "require-motion-button-type": requireMotionButtonType,
   "require-openapi-body-required": requireOpenapiBodyRequired,
   "require-openapi-validation-hook": requireOpenapiValidationHook,
   "require-pascal-case-zod-schema-name": requirePascalCaseZodSchemaName,

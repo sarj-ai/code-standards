@@ -6,6 +6,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-splitlines-for-json-lines"),
+        module="sarj_python_lint.rules.no_splitlines_for_json_lines",
+        class_name="NoSplitlinesForJsonLines",
+        code="SARJ884",
+        description="Do not cut JSON lines with `str.splitlines()` or httpx's `iter_lines()`.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-unclosed-forwarded-async-generator"),
+        module="sarj_python_lint.rules.no_unclosed_forwarded_async_generator",
+        class_name="NoUnclosedForwardedAsyncGenerator",
+        code="SARJ878",
+        description="Close an async generator whose items another async generator yields on.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-query-parameter-model"),
         module="sarj_python_lint.rules.prefer_query_parameter_model",
         class_name="PreferQueryParameterModel",
@@ -20,6 +38,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         class_name="NoImpossibleRetryEnd",
         code="SARJ875",
         description="Do not end a retry loop with code that cannot run.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("failed-close-skips-next"),
+        module="sarj_python_lint.rules.failed_close_skips_next",
+        class_name="FailedCloseSkipsNext",
+        code="SARJ886",
+        description="Close every resource even when an earlier async close fails.",
         aliases=(),
         enabled_by_default=True,
     ),

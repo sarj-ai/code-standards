@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_MODEL_SOURCES: Final = frozenset({"pydantic", "pydantic.main"})
+MODEL_SOURCES: Final = frozenset({"pydantic", "pydantic.main"})
 _SETTINGS_SOURCES: Final = frozenset({"pydantic_settings", "pydantic_settings.main"})
 
 
@@ -43,9 +43,9 @@ def pydantic_models(context: PythonFileContext) -> dict[str, ModelClass]:
             if context.module_imports.resolves(base, sources=_SETTINGS_SOURCES, symbol="BaseSettings"):
                 found = settings = True
             elif context.module_imports.resolves(
-                base, sources=_MODEL_SOURCES, symbol="BaseModel"
+                base, sources=MODEL_SOURCES, symbol="BaseModel"
             ) or context.module_imports.resolves(
-                base, sources=_MODEL_SOURCES | {"pydantic.root_model"}, symbol="RootModel"
+                base, sources=MODEL_SOURCES | {"pydantic.root_model"}, symbol="RootModel"
             ):
                 found = True
             elif isinstance(base, ast.Name) and base.id in models:

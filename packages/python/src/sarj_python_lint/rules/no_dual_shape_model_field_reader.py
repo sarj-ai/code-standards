@@ -304,7 +304,10 @@ def _local_model(target: ast.expr, context: PythonFileContext, provenance: Resou
         and not model.keywords
         and not model.type_params
         and target.id not in provenance.mutated
-        and any(_imported(model.bases[0], base, provenance) for base in _MODEL_BASES)
+        and (
+            context.module_imports.shares_model_config(model.bases[0])
+            or any(_imported(model.bases[0], base, provenance) for base in _MODEL_BASES)
+        )
     ):
         return None
     if any(

@@ -136,6 +136,7 @@ import { NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION } from "./no-mutating-con
 import { NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION } from "./no-mutating-input-with-result.js";
 import { NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION } from "./no-negative-only-http-status-assertion.js";
 import { NO_NESTED_NEXT_DYNAMIC_DOCUMENTATION } from "./no-nested-next-dynamic.js";
+import { NO_NEXT_IMAGE_PRIORITY_DOCUMENTATION } from "./no-next-image-priority.js";
 import { NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION } from "./no-non-exhaustive-union-branch.js";
 import { NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION } from "./no-none-passthrough-parameter.js";
 import { NO_NULL_AND_UNDEFINED_COMPARISON_DOCUMENTATION } from "./no-null-and-undefined-comparison.js";
@@ -216,6 +217,7 @@ import { NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION } from "./no-stat
 import { NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION } from "./no-static-file-parser-import.js";
 import { NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION } from "./no-static-heavy-client-import.js";
 import { NO_STATIC_INLINE_STYLE_DOCUMENTATION } from "./no-static-inline-style.js";
+import { NO_STATIC_MOTION_CLICK_HANDLER_DOCUMENTATION } from "./no-static-motion-click-handler.js";
 import { NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION } from "./no-storage-in-stateless-modules.js";
 import { NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION } from "./no-string-concat-in-loop.js";
 import { NO_STUCK_BUSY_FLAG_DOCUMENTATION } from "./no-stuck-busy-flag.js";
@@ -230,6 +232,7 @@ import { NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION } from "./no-time-derived-list-k
 import { NO_TRAILING_VALUE_NARRATION_DOCUMENTATION } from "./no-trailing-value-narration.js";
 import { NO_TRANSITION_ALL_DOCUMENTATION } from "./no-transition-all.js";
 import { NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION } from "./no-trivial-reexport-module.js";
+import { NO_TRUNCATED_JSON_DOCUMENTATION } from "./no-truncated-json.js";
 import { NO_TYPE_STATED_TWICE_DOCUMENTATION } from "./no-type-stated-twice.js";
 import { NO_TYPED_DOC_SECTIONS_DOCUMENTATION } from "./no-typed-doc-sections.js";
 import { NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION } from "./no-unbounded-promise-all-fanout.js";
@@ -367,6 +370,7 @@ import { REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION } from "./require-hook-me
 import { REQUIRE_IME_SAFE_ENTER_HANDLER_DOCUMENTATION } from "./require-ime-safe-enter-handler.js";
 import { REQUIRE_JWT_LIFETIME_DOCUMENTATION } from "./require-jwt-lifetime.js";
 import { REQUIRE_MAXIMUM_FRACTION_DIGITS_DOCUMENTATION } from "./require-maximum-fraction-digits.js";
+import { REQUIRE_MOTION_BUTTON_TYPE_DOCUMENTATION } from "./require-motion-button-type.js";
 import { REQUIRE_OPENAPI_BODY_REQUIRED_DOCUMENTATION } from "./require-openapi-body-required.js";
 import { REQUIRE_OPENAPI_VALIDATION_HOOK_DOCUMENTATION } from "./require-openapi-validation-hook.js";
 import { REQUIRE_PASCAL_CASE_ZOD_SCHEMA_NAME_DOCUMENTATION } from "./require-pascal-case-zod-schema-name.js";
@@ -522,6 +526,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-mutating-input-with-result": NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION,
   "no-negative-only-http-status-assertion": NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION,
   "no-nested-next-dynamic": NO_NESTED_NEXT_DYNAMIC_DOCUMENTATION,
+  "no-next-image-priority": NO_NEXT_IMAGE_PRIORITY_DOCUMENTATION,
   "no-non-exhaustive-union-branch": NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION,
   "no-none-passthrough-parameter": NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION,
   "no-null-and-undefined-comparison": NO_NULL_AND_UNDEFINED_COMPARISON_DOCUMENTATION,
@@ -602,6 +607,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-static-file-parser-import": NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION,
   "no-static-heavy-client-import": NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION,
   "no-static-inline-style": NO_STATIC_INLINE_STYLE_DOCUMENTATION,
+  "no-static-motion-click-handler": NO_STATIC_MOTION_CLICK_HANDLER_DOCUMENTATION,
   "no-storage-in-stateless-modules": NO_STORAGE_IN_STATELESS_MODULES_DOCUMENTATION,
   "no-string-concat-in-loop": NO_STRING_CONCAT_IN_LOOP_DOCUMENTATION,
   "no-stuck-busy-flag": NO_STUCK_BUSY_FLAG_DOCUMENTATION,
@@ -616,6 +622,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-trailing-value-narration": NO_TRAILING_VALUE_NARRATION_DOCUMENTATION,
   "no-transition-all": NO_TRANSITION_ALL_DOCUMENTATION,
   "no-trivial-reexport-module": NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION,
+  "no-truncated-json": NO_TRUNCATED_JSON_DOCUMENTATION,
   "no-type-stated-twice": NO_TYPE_STATED_TWICE_DOCUMENTATION,
   "no-typed-doc-sections": NO_TYPED_DOC_SECTIONS_DOCUMENTATION,
   "no-unbounded-promise-all-fanout": NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION,
@@ -753,6 +760,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-ime-safe-enter-handler": REQUIRE_IME_SAFE_ENTER_HANDLER_DOCUMENTATION,
   "require-jwt-lifetime": REQUIRE_JWT_LIFETIME_DOCUMENTATION,
   "require-maximum-fraction-digits": REQUIRE_MAXIMUM_FRACTION_DIGITS_DOCUMENTATION,
+  "require-motion-button-type": REQUIRE_MOTION_BUTTON_TYPE_DOCUMENTATION,
   "require-openapi-body-required": REQUIRE_OPENAPI_BODY_REQUIRED_DOCUMENTATION,
   "require-openapi-validation-hook": REQUIRE_OPENAPI_VALIDATION_HOOK_DOCUMENTATION,
   "require-pascal-case-zod-schema-name": REQUIRE_PASCAL_CASE_ZOD_SCHEMA_NAME_DOCUMENTATION,

@@ -11,6 +11,7 @@ import { isGeneratedFile } from "../utils/paths.js";
 import { enclosingFunction, stableConstInitializer, stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import { importedTestMockNamespace, runtimeNamedImport } from "../utils/test-mock-provenance.js";
+import { fieldClockStart, refClockStart } from "./_held-clock-start.js";
 
 const NAME = "prefer-monotonic-for-elapsed-time";
 
@@ -155,13 +156,22 @@ export default defineRule({
   },
   createOnce(context) {
     let usesFakeDate: boolean | undefined;
+    const reportHeldStart = (start: Node | null): void => {
+      if (start === null || !nativeRuntimeUnchanged(context.sourceCode, "Date") ||
+        (usesFakeDate ??= fileFakesDate(context.sourceCode))) return;
+      context.report({ node: start, messageId: "preferMonotonicForElapsedTime" });
+    };
     return {
       before() {
         usesFakeDate = undefined;
         if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
         return undefined;
       },
+      PropertyDefinition(node: ESTree.PropertyDefinition) {
+        reportHeldStart(fieldClockStart(node, context.sourceCode, wallClock));
+      },
       VariableDeclarator(node: ESTree.VariableDeclarator) {
+        reportHeldStart(refClockStart(node, context.sourceCode, wallClock));
         const declaration = parentOf(node);
         if (node.id.type !== "Identifier" || node.init === null || declaration?.type !== "VariableDeclaration" ||
           declaration.kind !== "const" || parentOf(declaration)?.type === "ExportNamedDeclaration") return;

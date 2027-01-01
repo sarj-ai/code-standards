@@ -24,7 +24,7 @@ from sarj_python_lint.rules._model_scope import (
     pydantic_models,
 )
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
-from sarj_python_lint.rules._restated_model_config import doubled_settings, restated_config
+from sarj_python_lint.rules._restated_model_config import doubled_settings, repeated_configs, restated_config
 
 
 if TYPE_CHECKING:
@@ -111,6 +111,63 @@ class _Receipt(BaseModel):
     total_cents: int
 """
 
+_REPEATED_EXAMPLE = """\
+from pydantic import BaseModel, ConfigDict
+
+
+class OrderPlaced(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    order_id: str
+
+
+class OrderPaid(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    paid_cents: int
+
+
+class OrderPacked(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    parcel_count: int
+
+
+class OrderShipped(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    carrier: str
+
+
+class OrderReturned(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    reason: str
+"""
+
+_SHARED_EXAMPLE = """\
+from pydantic import BaseModel, ConfigDict
+
+
+class _OrderEvent(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class OrderPlaced(_OrderEvent):
+    order_id: str
+
+
+class OrderPaid(_OrderEvent):
+    paid_cents: int
+
+
+class OrderPacked(_OrderEvent):
+    parcel_count: int
+
+
+class OrderShipped(_OrderEvent):
+    carrier: str
+
+
+class OrderReturned(_OrderEvent):
+    reason: str
+"""
+
 
 @final
 class RequireExplicitPydanticModelConfig(Rule):
@@ -128,7 +185,8 @@ class RequireExplicitPydanticModelConfig(Rule):
             "Set `model_config = ConfigDict(frozen=True, extra='forbid')` (or explicitly declare `frozen=False` "
             "or `extra='ignore'` when mutability or open payloads are intentional). On `RootModel`, set `frozen` "
             "explicitly (`extra` is not supported on `RootModel`). A subclass inherits these settings: write only the "
-            "ones that differ from its parent."
+            "ones that differ from its parent. When many models of a module need the same settings, write them once on a "
+            "private base model."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.SUGGESTION,
@@ -161,6 +219,12 @@ class RequireExplicitPydanticModelConfig(Rule):
                 "Pydantic then uses the class keyword and ignores the other. Both must be constants, and the `model_config` a "
                 "`ConfigDict` or `SettingsConfigDict` call or a module constant holding one. A class keyword that changes a "
                 "setting of such a shared constant is not reported."
+            ),
+            (
+                "Five or more models of one module that write the same `model_config` receive one warning, on the first of "
+                "them, and a suppression there covers the group. `BaseModel` must be their only base, and their settings "
+                "constants passed to `ConfigDict` or `SettingsConfigDict`. Models that share a module constant and equal "
+                "settings in different modules are not reported."
             ),
             (
                 "When only `frozen` is missing, the suggested edit sets `frozen=True` on a private model whose file never writes or deletes an "
@@ -218,6 +282,20 @@ class RequireExplicitPydanticModelConfig(Rule):
                 outcome=ExampleOutcome.NO_MATCH,
                 files={"app/orders.py": _INHERITED_EXAMPLE},
                 focus_path="app/orders.py",
+                expected_count=0,
+            ),
+            "models-repeat-config": RuleExample(
+                title="Five models of a module write the same settings",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/order_events.py": _REPEATED_EXAMPLE},
+                focus_path="app/order_events.py",
+                expected_count=1,
+            ),
+            "models-share-base": RuleExample(
+                title="Five models of a module inherit the settings from a private base model",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/order_events.py": _SHARED_EXAMPLE},
+                focus_path="app/order_events.py",
                 expected_count=0,
             ),
             "setting-written-twice": RuleExample(
@@ -308,7 +386,27 @@ class RequireExplicitPydanticModelConfig(Rule):
                     fixes=fixer.fixes(model) if missing == ("frozen",) else (),
                 )
             )
+        findings.extend(_repeated_config_findings(models, context))
         return findings
+
+
+def _repeated_config_findings(models: Mapping[str, ModelClass], context: PythonFileContext) -> list[Diagnostic]:
+    rule = RequireExplicitPydanticModelConfig
+    return [
+        Diagnostic(
+            context.path,
+            repeated.statement.lineno,
+            repeated.statement.col_offset + 1,
+            rule.code,
+            (
+                f"Several models in this module repeat the `model_config` of `{repeated.first_model}`. Write it once "
+                "on a private base model and let them inherit it, so that a different setting stands out."
+            ),
+            severity=Severity.WARNING,
+        )
+        for repeated in repeated_configs(models, context)
+        if not context.suppressions.is_suppressed(repeated.statement.lineno, rule.code)
+    ]
 
 
 def _all_bases_resolved(

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.1073.0",
+    "bundleVersion": "9.1074.0",
     "consumerBaseSha": "ad3cb39eeebc7040a3ec7e1227a72df7fe2ae5d2",
-    "catalogDigest": "84855d7b49fd17b7eee4ebba98b37a90e8ccc57fb489ac9a91c1da6437fd28e9"
+    "catalogDigest": "fb56adb7726c70dea2ada4290b66858ea40bd3eea5c4586c54a026888ae60961"
   },
   "diagnostics": [
     {
@@ -19513,55 +19513,6 @@
       "source": "sarj-python-lint",
       "ruleId": "require-explicit-pydantic-model-config",
       "path": "packages/standards/src/sarj_standards/libs/linting/duplicate_code.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "02cb394165ec5826d4b1c52340b8d8aae6c1bd0905d188b8adbcf17cd1e7dd86",
-      "source": "sarj-python-lint",
-      "ruleId": "require-explicit-pydantic-model-config",
-      "path": "packages/standards/src/sarj_standards/libs/linting/external.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "0c5c88e8016948cccf8bd339d12b8a463684c23b570a2348398be84f7861c9b8",
-      "source": "sarj-python-lint",
-      "ruleId": "require-explicit-pydantic-model-config",
-      "path": "packages/standards/src/sarj_standards/libs/linting/external.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "277a338faa3e371403d9528f71a8ff32f32ccff08e45f2a023918091e559a6de",
-      "source": "sarj-python-lint",
-      "ruleId": "require-explicit-pydantic-model-config",
-      "path": "packages/standards/src/sarj_standards/libs/linting/external.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "8b71fa53e762691c2b8a1400be92c3fe0e3d352937c0823ab1f81764150627da",
-      "source": "sarj-python-lint",
-      "ruleId": "require-explicit-pydantic-model-config",
-      "path": "packages/standards/src/sarj_standards/libs/linting/external.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "aedd065039b227d1b0a3c8b6efe43a57fafeb8b30fc72b7002a1bac3133497a6",
-      "source": "sarj-python-lint",
-      "ruleId": "require-explicit-pydantic-model-config",
-      "path": "packages/standards/src/sarj_standards/libs/linting/external.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "e0663cc944acb89f55292c36da0e2090354169a7e000169a78837ea84c7d7273",
-      "source": "sarj-python-lint",
-      "ruleId": "require-explicit-pydantic-model-config",
-      "path": "packages/standards/src/sarj_standards/libs/linting/external.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "fa2994cd2e8cf062caeb2790f18b07fe43c57546884e1cf4cd67f533eed10919",
-      "source": "sarj-python-lint",
-      "ruleId": "require-explicit-pydantic-model-config",
-      "path": "packages/standards/src/sarj_standards/libs/linting/external.py",
       "count": 1
     },
     {

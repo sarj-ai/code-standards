@@ -53,6 +53,29 @@ def test_reports_a_warning_at_the_call() -> None:
     assert (found.line, found.col, found.code, found.severity) == (8, 16, "SARJ868", Severity.WARNING)
 
 
+def _helper(
+    body: str = "sys.stdout.write(json.dumps(entry, default=str))", call: str = "write_line(vars(record))"
+) -> str:
+    return (
+        f"{_STDLIB}\ndef write_line(entry: dict[str, object]) -> None:\n    {body}\n\n\n"
+        f"class Lines(logging.Handler):\n    def emit(self, record: logging.LogRecord) -> None:\n        {call}\n"
+    )
+
+
+_METHOD_HELPER = """\
+import json
+import logging
+
+
+class Lines(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        self._write(vars(record))
+
+    def _write(self, entry: dict[str, object]) -> None:
+        line = json.dumps(entry, default=str)
+        print(line, flush=True)
+"""
+
 _ENCODER = "class Encoder(json.JSONEncoder):\n    def default(self, o: object) -> str:\n        return str(o)\n\n"
 
 
@@ -78,6 +101,16 @@ _ENCODER = "class Encoder(json.JSONEncoder):\n    def default(self, o: object) -
         pytest.param(
             _sink("send(ENCODER.encode(fields(message)))", "ENCODER = json.JSONEncoder(default=str)\n"),
             id="module-encoder",
+        ),
+        pytest.param(_helper(), id="helper-writes"),
+        pytest.param(_helper("json.dump(entry, sys.stdout, default=str)"), id="helper-dumps"),
+        pytest.param(_METHOD_HELPER, id="method-helper"),
+        pytest.param(
+            _sink(
+                "write_line(dict(message['extra']))",
+                "def write_line(entry: dict[str, object]) -> None:\n    print(json.dumps(entry, default=str))\n\n",
+            ).replace("Message", "Record"),
+            id="loguru-record-helper",
         ),
     ],
 )
@@ -136,6 +169,18 @@ def test_reports_open_ended_log_lines(source: str) -> None:
             _formatter("return json.dumps(vars(record), default=str)").replace("import json", "import orjson as json"),
             id="other-json-library",
         ),
+        pytest.param(
+            _sink("return json.dumps(message['extra'], default=str)").replace("Message", "Record"),
+            id="loguru-console-format",
+        ),
+        pytest.param(_helper("return json.dumps(entry, default=str)"), id="helper-encodes-one-field"),
+        pytest.param(_helper("sys.stdout.write(json.dumps(entry))"), id="helper-with-closed-values"),
+        pytest.param(_helper("sys.stdout.write(json.dumps(entry, default=str, allow_nan=False))"), id="strict-helper"),
+        pytest.param(_helper(call="self.acquire()"), id="helper-not-called-by-the-sink"),
+        pytest.param(
+            _helper(call="write_line = self.release\n        write_line(vars(record))"), id="another-local-function"
+        ),
+        pytest.param(_helper(call="self.write_line(vars(record))"), id="method-with-the-same-name"),
         pytest.param(
             _formatter("return json.dumps(vars(record), default=str)  # sarj-noqa: SARJ868 -- read by people only"),
             id="suppressed",

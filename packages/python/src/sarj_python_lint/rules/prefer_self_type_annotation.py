@@ -417,9 +417,8 @@ def _blocking_after_validator(
     imports = context.imports
     if not _is_after_model_validator(decorator, imports):
         return False
-    if not imports.resolves(base, sources=MODEL_SOURCES, symbol="BaseModel") and not _stable_local_model_base(
-        base, declaration, context
-    ):
+    plain = imports.resolves(base, sources=MODEL_SOURCES, symbol="BaseModel") and not imports.shares_model_config(base)
+    if not plain and not _stable_local_model_base(base, declaration, context):
         return False
     if not stable_class(context, declaration, context.static_resource_provenance):
         return False

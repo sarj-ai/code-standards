@@ -125,7 +125,7 @@ class PythonFileContext:
         runtime = self.imports
         module = self.module_imports
         bindings = {name: target for name, target in module.bindings.items() if name not in runtime.shadowed_names}
-        return ImportIndex(MappingProxyType(bindings), runtime.shadowed_names)
+        return ImportIndex(MappingProxyType(bindings), runtime.shadowed_names, runtime.shared_model_configs)
 
     @cached_property
     def annotation_semantics(self) -> AnnotationSemantics:

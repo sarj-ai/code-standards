@@ -134,3 +134,67 @@ ruleTester().run("prefer-monotonic-for-elapsed-time polling deadlines", rule, {
     },
   ],
 });
+
+const heldInRef = (body: string, initial = "null") =>
+  `import { useRef } from 'react'; function useDelay() { const sentAt = useRef(${initial}); ${body} }`;
+const heldInField = (body: string, initial = "null") =>
+  `class Timer { #sentAt = ${initial}; send() { this.#sentAt = Date.now(); } ${body} }`;
+const sent = "const send = () => { sentAt.current = Date.now(); };";
+
+ruleTester().run("prefer-monotonic-for-elapsed-time held starts", rule, {
+  valid: [
+    heldInRef("const send = () => { sentAt.current = performance.now(); }; show(performance.now() - sentAt.current);"),
+    heldInRef(`${sent} show(Date.now() - sentAt.current); return sentAt;`),
+    heldInRef(`${sent} show(Date.now() - sentAt.current); save(sentAt.current);`),
+    heldInRef(`${sent} show(Date.now() - sentAt.current); sentAt.current = message.createdAt;`),
+    heldInRef(`${sent} show(Date.now() - sentAt.current);`, "message.createdAt"),
+    heldInRef(`${sent} if (Date.now() - sentAt.current > MAX_AGE_MS) refresh();`),
+    heldInRef(`${sent} if ((Date.now() - sentAt.current) / 1000 >= 60) refresh();`),
+    heldInRef(`${sent} const age = Date.now() - sentAt.current; if (age > MAX_AGE_MS) refresh();`),
+    heldInRef(`${sent} if (sentAt.current !== null) stop();`),
+    heldInRef(`${sent} if (Math.floor((Date.now() - sentAt.current) / 1000) >= 30) stop();`),
+    heldInRef(`${sent} const seconds = Math.floor((Date.now() - sentAt.current) / 1000); if (seconds >= 30) stop();`),
+    heldInRef(`${sent} const age = Date.now() - sentAt.current; if (age / 1000 > 30) stop();`),
+    heldInRef(`${sent} const age = sentAt.current === 0 ? 0 : Date.now() - sentAt.current; if (age > 30) stop();`),
+    heldInRef(`${sent} const age = Date.now() - sentAt.current; show(age); if (age > 30) stop();`),
+    heldInRef(`${sent} setTimeout(stop, Math.max(0, 5000 - (Date.now() - sentAt.current)));`),
+    heldInRef(`${sent} const ms = Date.now() - sentAt.current + ms; show(ms);`),
+    heldInRef(`${sent} const a = Date.now() - sentAt.current + b; const b = a + 1; show(b);`),
+    heldInRef(`${sent} if (Number(Date.now() - sentAt.current) > 30) stop();`),
+    heldInRef(`${sent} const age = Number(Date.now() - sentAt.current); if (age > 30) stop();`),
+    heldInRef(`${sent} if (+(Date.now() - sentAt.current).toFixed(0) > 30) stop();`),
+    heldInRef(`${sent} if (expired(Date.now() - sentAt.current)) stop();`),
+    heldInRef(`${sent} const isStale = () => expired(Date.now() - sentAt.current); if (isStale()) stop();`),
+    heldInRef(`${sent} const unused = Date.now() - sentAt.current;`),
+    heldInRef(`${sent} return () => Date.now() - sentAt.current;`),
+    heldInField("get age() { return Date.now() - this.#sentAt; }"),
+    heldInField("hit() { const since = Math.max(0, Date.now() - this.#sentAt); if (since < 1000) return; }"),
+    heldInRef("show(Date.now() - sentAt.current);"),
+    heldInRef("const send = () => save(sentAt.current = Date.now()); show(Date.now() - sentAt.current);"),
+    heldInRef(`${sent} Date.now = mocked; show(Date.now() - sentAt.current);`),
+    `import { useRef } from './refs'; function useDelay() { const sentAt = useRef(0); ${sent} show(Date.now() - sentAt.current); }`,
+    {
+      code: `import { vi as timers } from 'vitest'; ${heldInRef(`timers.useFakeTimers(); ${sent} show(Date.now() - sentAt.current);`)}`,
+      filename: "delay.test.ts",
+    },
+    heldInField("replied() { show(Date.now() - this.#sentAt); } get sentAt() { return this.#sentAt; }"),
+    heldInField("replied() { if (Date.now() - this.#sentAt > MAX_AGE_MS) this.refresh(); }"),
+    heldInField("replied(other: Timer) { show(Date.now() - this.#sentAt); other.#sentAt = 0; }"),
+    heldInField("replied() { show(Date.now() - this.#sentAt); return class { #sentAt = 0; }; }"),
+    "class Timer { sentAt = 0; send() { this.sentAt = Date.now(); } replied() { show(Date.now() - this.sentAt); } }",
+  ],
+  invalid: [
+    { code: heldInRef(`${sent} if (sentAt.current !== null) show(Date.now() - sentAt.current);`), errors },
+    { code: heldInRef(`${sent} const stop = () => { show(Date.now() - sentAt.current!); sentAt.current = null; };`), errors },
+    { code: heldInRef("show(Math.round((Date.now() - sentAt.current) / 1000));", "Date.now()"), errors },
+    { code: heldInRef(`${sent} const resend = () => { sentAt.current = Date.now(); }; show(Date.now() - sentAt.current);`, "0"), errors },
+    {
+      code: `import * as React from 'react'; function useDelay() { const sentAt = React.useRef<number>(undefined); ${sent} show(Date.now() - sentAt.current); }`,
+      errors,
+    },
+    { code: heldInRef(`${sent} const ms = Date.now() - sentAt.current; show(\`${"$"}{ms} ms\`);`), errors },
+    { code: heldInField("replied() { const minutes = ((Date.now() - this.#sentAt) / 60_000).toFixed(1); send(minutes); }", "0"), errors },
+    { code: heldInField("replied() { show((Date.now() - this.#sentAt) / 60_000); }", "0"), errors },
+    { code: "class Timer { readonly #startedAt = Date.now(); stop() { const ms = Date.now() - this.#startedAt; show(ms); } }", errors },
+  ],
+});

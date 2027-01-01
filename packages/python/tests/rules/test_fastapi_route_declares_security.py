@@ -1111,3 +1111,63 @@ def test_submodule_router_resolves_when_two_services_share_a_package_name(tmp_pa
     findings = analyze([FastapiRouteDeclaresSecurity.id], [tmp_path], jobs=1)
 
     assert len(findings) == (0 if guard else 2)
+
+
+_SCHEMES = (
+    _ANNOTATED + "from fastapi.security import HTTPBearer\n"
+    "optional = HTTPBearer(auto_error=False)\nrequired = HTTPBearer()\nchosen = HTTPBearer(auto_error=FLAG)\n"
+    "documented = Security(optional)\n"
+    "def require_user(): raise HTTPException(status_code=401)\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("dependencies", "expected"),
+    [
+        ("[Security(HTTPBearer(auto_error=False))]", 1),
+        ("[Security(optional)]", 1),
+        ("[Security(dependency=optional)]", 1),
+        ("[Depends(optional)]", 1),
+        ("[documented]", 1),
+        ("[Security(HTTPBearer(auto_error=True))]", 0),
+        ("[Security(required)]", 0),
+        ("[Security(chosen)]", 0),
+        ("[Security(unresolved)]", 0),
+        ("[documented, Security(require_user)]", 0),
+    ],
+)
+@pytest.mark.parametrize("on_router", [True, False])
+def test_optional_scheme_in_a_dependency_list_refuses_nobody(
+    dependencies: str, expected: int, *, on_router: bool
+) -> None:
+    router, route = (dependencies, "[]") if on_router else ("[]", dependencies)
+    source = _SCHEMES + f"items = APIRouter(dependencies={router})\n"
+    source += f"@items.post('/items', dependencies={route})\ndef create(): ...\n"
+
+    findings = _check(source)
+
+    assert len(findings) == expected
+    assert all("only documents its credential" in finding.message for finding in findings)
+
+
+@pytest.mark.parametrize("marker", ["Security", "Depends"])
+def test_optional_scheme_as_a_parameter_can_be_checked_by_its_reader(marker: str) -> None:
+    source = _SCHEMES + "@router.post('/items')\n"
+    source += f"def create(token: Annotated[Token | None, {marker}(HTTPBearer(auto_error=False))]): ...\n"
+
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(("auto_error", "expected"), [(False, 1), (True, 0)])
+def test_imported_scheme_on_an_include_keeps_its_auto_error(tmp_path: Path, *, auto_error: bool, expected: int) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="access-fixture"\nversion="0.0.0"\n')
+    (tmp_path / "schemes.py").write_text(
+        f"from fastapi.security import HTTPBearer\nbearer = HTTPBearer(auto_error={auto_error})\n"
+    )
+    (tmp_path / "routes.py").write_text(
+        _ROUTER + "@router.post('/items')\ndef items(): ...\n"
+        "from fastapi import FastAPI\nfrom schemes import bearer\napp = FastAPI()\n"
+        "app.include_router(router, dependencies=[Security(bearer)])\n"
+    )
+
+    assert len(analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])) == expected
