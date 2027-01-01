@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from dataclasses import KW_ONLY, dataclass
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
@@ -31,7 +32,20 @@ class _OpenApiDocument(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
 
     openapi: str
-    paths: Mapping[str, Mapping[str, JsonValue]]
+    paths: Mapping[str, JsonValue]
+
+
+@dataclass(frozen=True, slots=True)
+class _Operation:
+    operation_id: str
+    _: KW_ONLY
+    url: str
+    method: str
+
+    @property
+    def carries_url(self) -> bool:
+        suffix = re.sub(r"\W", "_", f"{self.url}_{self.method}")
+        return len(self.operation_id) > len(suffix) and self.operation_id.endswith(suffix)
 
 
 @final
@@ -79,8 +93,8 @@ class OpenapiOperationIdCarriesUrl(Rule):
         limitations=(
             "Reads JSON files whose name contains `openapi` and that have a top-level `openapi` version.",
             (
-                "Reports a file once, at its first such ID. An ID counts only if it ends with its own complete path and "
-                "method in FastAPI's spelling, so partial overlaps are accepted."
+                "Reports a file once, at its first such ID, when most of its IDs end with their own complete path and "
+                "method in FastAPI's spelling. A few handwritten IDs that end this way are accepted."
             ),
             "Cannot see whether a client is published, so there is no automatic fix.",
         ),
@@ -94,30 +108,26 @@ class OpenapiOperationIdCarriesUrl(Rule):
             document = _OpenApiDocument.model_validate_json(source)
         except ValidationError:
             return []
-        operation_ids = [
-            operation_id
-            for url, operations in document.paths.items()
-            for method, operation in operations.items()
+        operations = [
+            _Operation(operation_id, url=url, method=method)
+            for url, item in document.paths.items()
+            if isinstance(item, dict)
+            for method, operation in item.items()
             if method in _METHODS
             and isinstance(operation, dict)
             and isinstance(operation_id := operation.get("operationId"), str)
-            and _carries_url(operation_id, url=url, method=method)
         ]
-        if not operation_ids:
+        default_ids = [operation.operation_id for operation in operations if operation.carries_url]
+        if len(default_ids) * 2 <= len(operations):
             return []
-        first = re.search(rf'"operationId"\s*:\s*"{re.escape(operation_ids[0])}"', source)
+        first = re.search(rf'"operationId"\s*:\s*"{re.escape(default_ids[0])}"', source)
         return [
             Finding(
                 path,
                 1 if first is None else source.count("\n", 0, first.start()) + 1,
                 self.documentation.code,
-                f"Operation IDs such as `{operation_ids[0]}` repeat the URL and method, so generated clients do too. "
+                f"Operation IDs such as `{default_ids[0]}` repeat the URL and method, so generated clients do too. "
                 "Pass `generate_unique_id_function` to `FastAPI`, return the handler name, then generate this file "
                 "again.",
             )
         ]
-
-
-def _carries_url(operation_id: str, *, url: str, method: str) -> bool:
-    suffix = re.sub(r"\W", "_", f"{url}_{method}")
-    return len(operation_id) > len(suffix) and operation_id.endswith(suffix)

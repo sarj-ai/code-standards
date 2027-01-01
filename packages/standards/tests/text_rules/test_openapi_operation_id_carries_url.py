@@ -49,12 +49,15 @@ def test_documented_examples() -> None:
 def test_reports_the_default_operation_id(
     method: str, url: str, operation_id: str, rule: OpenapiOperationIdCarriesUrl
 ) -> None:
-    source = _document(_Operation("get", "/health", "health"), _Operation(method, url, operation_id))
+    source = _document(
+        _Operation("get", "/health", "health_health_get"),
+        _Operation("get", "/ready", "ready"),
+        _Operation(method, url, operation_id),
+    )
 
     [finding] = rule.check(_PATH, source)
 
-    assert operation_id in source.splitlines()[finding.line - 1]
-    assert f"`{operation_id}`" in finding.message
+    assert "health_health_get" in source.splitlines()[finding.line - 1]
 
 
 def test_reports_a_file_once(rule: OpenapiOperationIdCarriesUrl) -> None:
@@ -73,6 +76,10 @@ def test_reports_a_file_once(rule: OpenapiOperationIdCarriesUrl) -> None:
         pytest.param(_document(_Operation("get", "/v1/orders", "list_orders_get")), id="part-of-the-path"),
         pytest.param(_document(_Operation("post", "/orders", "list_orders_get")), id="another-method"),
         pytest.param(_document(_Operation("get", "/orders", "_orders_get")), id="no-handler-name"),
+        pytest.param(
+            _document(_Operation("get", "/status", "check_status_get"), _Operation("get", "/orders", "list_orders")),
+            id="few-handwritten",
+        ),
         pytest.param(_document(_Operation("get", "/orders", None)), id="no-operation-id"),
         pytest.param(
             '{"openapi": "3.1.0", "paths": {"/a": {"parameters": [{"name": "operationId"}]}}}', id="parameters"
@@ -83,6 +90,12 @@ def test_reports_a_file_once(rule: OpenapiOperationIdCarriesUrl) -> None:
 )
 def test_accepts_other_operation_ids(source: str, rule: OpenapiOperationIdCarriesUrl) -> None:
     assert rule.check(_PATH, source) == []
+
+
+def test_reads_past_a_path_extension(rule: OpenapiOperationIdCarriesUrl) -> None:
+    source = '{"openapi": "3.1.0", "paths": {"x-note": "a", "/a": {"get": {"operationId": "x_a_get"}}}}'
+
+    assert len(rule.check(_PATH, source)) == 1
 
 
 def test_ignores_other_json_files(rule: OpenapiOperationIdCarriesUrl) -> None:
