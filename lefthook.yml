@@ -7,22 +7,28 @@ pre-commit:
   parallel: false
   piped: true
   commands:
+    safe-fixes:
+      priority: 1
+      run: uv run --no-config --project packages/standards --frozen python .github/scripts/stage-safe-fixes.py
+      fail_text: >-
+        The safe fixers stopped after they changed staged files, or Git could not be read.
+        Fix the reported failure, review and stage the changes, and retry.
     # Pre-commit consumers install the ROOT package, so a root version lagging
     # packages/python ships a stale linter under a fresh number.
     version-sync:
-      priority: 1
+      priority: 2
       run: make check-versions-synced
       fail_text: >-
         A version site disagrees with its package manifest. Feature PRs never
         edit versions: restore them to main's values; the release stamp assigns them.
     private-refs:
-      priority: 2
+      priority: 3
       run: make check-no-private-refs
       fail_text: >-
         A private repo/client name or a conflict marker reached the tree.
         This regresses on rebases onto the scrub commit — re-anonymise and retry.
     file-conventions:
-      priority: 3
+      priority: 4
       run: make check-file-conventions
       fail_text: >-
         A file is misnamed, a rule has no test module named after it, markdown
@@ -30,19 +36,19 @@ pre-commit:
         drifted from its packaged source. Fix the reported path and retry.
 
     displayed-examples:
-      priority: 4
+      priority: 5
       run: uv run --no-config --project packages/standards --frozen python .github/scripts/sync-displayed-examples.py
       fail_text: >-
         The documentation site shows formatted copies of rule examples and CLI usage.
         Stage the regenerated file, or fix the reported command, and retry.
     authored-oxlint-fixes:
-      priority: 5
+      priority: 6
       run: uv run --no-config --project packages/standards --frozen python .github/scripts/fix-staged-oxlint.py
       fail_text: >-
         Authored Oxlint fixes require review or a reported failure needs repair.
         Review and stage source changes before retrying.
     standards:
-      priority: 6
+      priority: 7
       run: PYTHONPATH=packages/bootstrap/src uv run --no-config --project packages/standards --frozen python .github/scripts/repeat-killed-check.py code-standards check --staged --fix --trust-repository-code
       fail_text: >-
         Standards staged checks did not pass. If the output says 'Not checked', your code was not judged:
