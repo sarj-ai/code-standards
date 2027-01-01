@@ -49,12 +49,15 @@ from sarj_standards.libs.adoption import (
     transaction as adoption_transaction,
     typescript_migration,
     typescript_tooling,
+    upgrade as adoption_upgrade,
     uvtool as adoption_uvtool,
 )
 from sarj_standards.libs.adoption.configs import (
     BIOME_CONFIG_NAMES,
+    CONFIG_SPECS,
     LEGACY_ESLINT_CONFIG_NAMES,
     LEGACY_ESLINT_SUPPRESSIONS,
+    MOBILE_COMPANION_CONFIGS,
     OXFMT_ENTRYPOINT,
     OXLINT_ENTRYPOINT,
     OXLINT_PRESET,
@@ -2171,6 +2174,7 @@ def managed_rollout_paths(repo: Path, workflow_paths: frozenset[str]) -> frozens
             (repo / adopted.typescript_dest / name).relative_to(repo).as_posix()
             for name in TYPESCRIPT_ROOT_ROLLOUT_NAMES
         )
+        allowed.update(_adopted_preset_paths(repo, adopted))
         if adopted.hook_manager == "lefthook" and (lefthook := adoption_hooks.lefthook_config(repo)) is not None:
             allowed.add(lefthook.relative_to(repo).as_posix())
     for root in roots:
@@ -2178,6 +2182,23 @@ def managed_rollout_paths(repo: Path, workflow_paths: frozenset[str]) -> frozens
     allowed.update({path.as_posix() for path in MISE_CONFIG_PATHS})
     allowed.add("Makefile")
     return frozenset(allowed)
+
+
+def _adopted_preset_paths(repo: Path, adopted: adoption_manifest.Manifest) -> frozenset[str]:
+    root = repo.resolve()
+    destinations = adoption_upgrade.config_destinations(root, adopted)
+    targets = {
+        destinations[spec.destination_kind] / spec.destination_name
+        for name, spec in CONFIG_SPECS.items()
+        if name in adopted.configs
+    }
+    if not {
+        *adoption_manifest.SWIFT_CONFIGS,
+        *adoption_manifest.KOTLIN_CONFIGS,
+        *adoption_manifest.MOBILE_CONFIGS,
+    }.isdisjoint(adopted.configs):
+        targets.update(root / name for _source, name in MOBILE_COMPANION_CONFIGS.values())
+    return frozenset(target.relative_to(root).as_posix() for target in targets if target.is_relative_to(root))
 
 
 def declared_workflow_tools(repo: Path) -> tuple[str, ...]:
