@@ -1154,6 +1154,7 @@ const RULES = {
   "@sarj/no-zod-native-enum": "error",
   "@sarj/no-zod-parse-typed-object": "warn",
   "@sarj/no-zod-presence-refinement": "error",
+  "@sarj/no-zod-state-dependent-nullable": "warn",
   "@sarj/prefer-await-in-async-return": ["error", {"scope": "all-promise-calls"}],
   "@sarj/prefer-coded-error-result": "error",
   "@sarj/prefer-configured-cloud-scope": "warn",

@@ -19257,6 +19257,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-zod-state-dependent-nullable": {
+      "sourceSha256": "fec950940caad70fb30049729fc098459fb70259be8ccb0322c8dea177df00b5",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/job-status.ts",
+              "source": "import { z } from \"zod\";\nexport const JobStatusSchema = z.discriminatedUnion(\"status\", [\n  z.strictObject({ status: z.literal(\"pending\"), failureCode: z.null() }),\n  z.strictObject({ status: z.literal(\"succeeded\"), failureCode: z.null() }),\n  z.strictObject({\n    status: z.literal(\"failed\"),\n    failureCode: z.enum([\"timeout\", \"conflict\"]),\n  }),\n]);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/job-status.ts",
+          "id": "discriminated-union-variants",
+          "outcome": "accept",
+          "scenarioId": "status-failure-code",
+          "title": "A discriminated union makes failureCode non-nullable only in the failed variant"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/job-status.ts",
+              "source": "import { z } from \"zod\";\nexport const JobStatusSchema = z\n  .strictObject({\n    status: z.enum([\"pending\", \"succeeded\", \"failed\"]),\n    failureCode: z.enum([\"timeout\", \"conflict\"]).nullable(),\n  })\n  .refine(\n    (job) =>\n      job.status === \"failed\" ? job.failureCode !== null : job.failureCode === null,\n    \"failureCode is present only when status is failed\",\n  );\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/job-status.ts",
+          "id": "tag-dependent-nullable-refinement",
+          "outcome": "reject",
+          "scenarioId": "status-failure-code",
+          "title": "A refinement hides a status-dependent nullable field from the inferred type"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-zustand-unselected-store": {
       "sourceSha256": "f99d30f65c4b1b8d272793f88fa19d36eff4964f93d15e94268e91078707b7ec",
       "examples": [
