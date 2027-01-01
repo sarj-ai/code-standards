@@ -90,6 +90,13 @@ def test_reports_open_ended_log_lines(source: str) -> None:
     [
         pytest.param(_sink("send(json.dumps(fields(message), default=str, allow_nan=False))"), id="strict"),
         pytest.param(_sink("send(json.dumps(fields(message), default=str, **options))"), id="unpacked-options"),
+        pytest.param(
+            _sink(
+                "fields = json.loads(json.dumps(message.record['extra'], default=str), parse_constant=str)\n"
+                "send(json.dumps(fields, allow_nan=False))"
+            ),
+            id="read-back",
+        ),
         pytest.param(_sink('send(json.dumps({"text": str(message)}))'), id="loguru-known-fields"),
         pytest.param(
             _sink('payload = {"text": str(message)}\nsend(json.dumps(payload))'), id="loguru-known-local-fields"

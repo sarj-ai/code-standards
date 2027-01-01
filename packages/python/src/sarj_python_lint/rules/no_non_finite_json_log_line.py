@@ -28,8 +28,9 @@ _ENCODING_METHODS: Final = frozenset({"__init__", "encode", "iterencode"})
 _FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
 _MESSAGE: Final = (
     "This log line becomes invalid JSON when a field holds NaN or an infinity, because Python writes them as `NaN` and "
-    "`Infinity`. The log reader then loses the severity and every field of the record. Pass `allow_nan=False`, and on "
-    "`ValueError` replace those numbers with text and encode again, so that the record is still written."
+    "`Infinity`. The log reader then loses the severity and every field of the record. Turn those numbers into text "
+    "first, for example with `json.loads(json.dumps(entry, default=str), parse_constant=str)`, and write the line with "
+    "`allow_nan=False`. That option alone raises `ValueError` and loses the record."
 )
 _REJECTED = """\
 import json
@@ -43,19 +44,6 @@ class JsonFormatter(logging.Formatter):
 _ACCEPTED = """\
 import json
 import logging
-import math
-
-
-def finite(value: object) -> object:
-    match value:
-        case float() if not math.isfinite(value):
-            return str(value)
-        case dict():
-            return {key: finite(item) for key, item in value.items()}
-        case list() | tuple():
-            return [finite(item) for item in value]
-        case _:
-            return value
 
 
 class JsonFormatter(logging.Formatter):
@@ -64,7 +52,8 @@ class JsonFormatter(logging.Formatter):
         try:
             return json.dumps(entry, default=str, allow_nan=False)
         except ValueError:
-            return json.dumps(finite(entry), default=str, allow_nan=False)
+            without_bare_nan = json.loads(json.dumps(entry, default=str), parse_constant=str)
+            return json.dumps(without_bare_nan, allow_nan=False)
 """
 
 
@@ -82,14 +71,16 @@ class NoNonFiniteJsonLogLine(Rule):
             "`math.inf` default is enough, and the code that logged it sees nothing wrong."
         ),
         remediation=(
-            "Pass `allow_nan=False` and handle the `ValueError` by replacing the non-finite numbers, for example with "
-            "`str(value)`, and encoding again. `allow_nan=False` alone trades a broken line for a lost one."
+            "Write the line with `allow_nan=False`, after turning the numbers into text. "
+            "`json.loads(json.dumps(entry, default=str), parse_constant=str)` does that at any depth; do it for every "
+            "line, or only on `ValueError` where logging is hot. `allow_nan=False` alone trades a broken line for a "
+            "lost one."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Checks `json.dump` and `json.dumps` inside a function that has a parameter annotated `logging.LogRecord` or `loguru.Message`, and a `json.JSONEncoder(default=...)` created at module or class level in a file that has a Loguru sink. A helper that receives the finished entry is not followed.",
-            "A call counts only when its fields are open-ended: it passes `default=` or `cls=`, or it is in a Loguru sink and the payload is not a dict literal. A payload of known text fields is accepted.",
+            "A call counts only when its fields are open-ended: it passes `default=` or `cls=`, or it is in a Loguru sink and the payload is not a dict literal. A payload of known text fields is accepted, and so is a dump that goes straight into `json.loads`, because it is not the line.",
             "An encoder class is followed only when the same file defines it and it does not override `encode`, `iterencode` or `__init__`. Options passed through `**` are accepted.",
             "Loguru's own `serialize=True` and other JSON libraries are not checked. Tests and generated files are excluded.",
         ),
@@ -141,7 +132,7 @@ def _writes_non_finite_numbers(call: ast.Call, context: PythonFileContext) -> bo
     functions = list(_enclosing_functions(call, context))
     if name == _ENCODER:
         return not functions and "default" in options and _has_loguru_sink(context)
-    if name not in _WRITERS:
+    if name not in _WRITERS or _is_read_back(call, context):
         return False
     records = {record for function in functions for record in _record_types(function, context)}
     if not records:
@@ -171,6 +162,14 @@ def _record_types(function: ast.FunctionDef | ast.AsyncFunctionDef, context: Pyt
         name = context.annotation_imports.resolved_qualified_name(annotation)
         if name in _RECORDS:
             yield name
+
+
+def _is_read_back(call: ast.Call, context: PythonFileContext) -> bool:
+    match context.parents.get(call):
+        case ast.Call(func=reader, args=[text, *_]) if text is call:
+            return context.imports.resolved_qualified_name(reader) == "json.loads"
+        case _:
+            return False
 
 
 def _has_loguru_sink(context: PythonFileContext) -> bool:
