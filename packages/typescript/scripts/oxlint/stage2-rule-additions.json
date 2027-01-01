@@ -1119,7 +1119,7 @@
     "@sarj/agree-noun-with-count": {
       "level": "error"
     },
-    "@sarj/no-letter-spacing-on-arabic": {
+    "@sarj/no-letter-spacing-on-joined-script": {
       "level": "warn"
     },
     "@sarj/no-lost-error-cause": {

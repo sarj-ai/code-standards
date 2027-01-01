@@ -1,8 +1,8 @@
-/** @fileoverview no-letter-spacing-on-arabic — the documentation and executable examples of `@sarj/no-letter-spacing-on-arabic`. */
+/** @fileoverview no-letter-spacing-on-joined-script — the documentation and executable examples of `@sarj/no-letter-spacing-on-joined-script`. */
 
 import type { RuleDocumentation } from "../documentation.js";
 
-export const NO_LETTER_SPACING_ON_ARABIC_DOCUMENTATION = {
+export const NO_LETTER_SPACING_ON_JOINED_SCRIPT_DOCUMENTATION = {
   defaultLevel: "warning",
   summary: "Disallow positive letter-spacing on text with joined Arabic letters.",
   rationale:
