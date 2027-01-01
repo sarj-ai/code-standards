@@ -50,7 +50,7 @@ def test_reports_a_warning_at_the_call() -> None:
         Path("app/logs.py"), _formatter("return json.dumps(vars(record), default=str)")
     )
 
-    assert (found.line, found.col, found.code, found.severity) == (8, 16, "SARJ864", Severity.WARNING)
+    assert (found.line, found.col, found.code, found.severity) == (8, 16, "SARJ868", Severity.WARNING)
 
 
 _ENCODER = "class Encoder(json.JSONEncoder):\n    def default(self, o: object) -> str:\n        return str(o)\n\n"
@@ -137,7 +137,7 @@ def test_reports_open_ended_log_lines(source: str) -> None:
             id="other-json-library",
         ),
         pytest.param(
-            _formatter("return json.dumps(vars(record), default=str)  # sarj-noqa: SARJ864 -- read by people only"),
+            _formatter("return json.dumps(vars(record), default=str)  # sarj-noqa: SARJ868 -- read by people only"),
             id="suppressed",
         ),
     ],

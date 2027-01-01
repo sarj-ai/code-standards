@@ -60,7 +60,7 @@ class JsonFormatter(logging.Formatter):
 @final
 class NoNonFiniteJsonLogLine(Rule):
     id = "no-non-finite-json-log-line"
-    code = "SARJ864"
+    code = "SARJ868"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
         summary="Do not let a log sink write NaN or Infinity into a JSON line.",

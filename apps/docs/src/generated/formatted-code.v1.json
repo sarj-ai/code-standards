@@ -25550,7 +25550,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-route-declares-security": {
-      "sourceSha256": "65a0dae2d59efac50e8b6694cc7a13bfa66955f403e19cd15fc3d6b72187e5ea",
+      "sourceSha256": "0b4992a1df686db7a4cbc94ef3369faf4b1b199db3ba24c69b1f69e6cf6f1f7c",
       "examples": [
         {
           "expectedCount": 0,
@@ -25596,6 +25596,36 @@
           "outcome": "accept",
           "scenarioId": "inherited-router-access",
           "title": "An included router inherits the application's Security declaration"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter, FastAPI\n\n\nclass Items:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n        router.add_api_route(\"/items\", self.create, methods=[\"POST\"])\n        return router\n\n    def create(self) -> Item: ...\n\n\napp = FastAPI()\napp.include_router(Items().build())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "registered-method",
+          "outcome": "reject",
+          "scenarioId": "registered-route",
+          "title": "`add_api_route` registers a method that no check reaches"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter, FastAPI, Security\n\n\nclass Items:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n        router.add_api_route(\n            \"/items\",\n            self.create,\n            methods=[\"POST\"],\n            dependencies=[Security(require_user)],\n        )\n        return router\n\n    def create(self) -> Item: ...\n\n\napp = FastAPI()\napp.include_router(Items().build())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "registered-method-security",
+          "outcome": "accept",
+          "scenarioId": "registered-route",
+          "title": "The `add_api_route` call declares a `Security` dependency"
         },
         {
           "expectedCount": 1,
@@ -33877,7 +33907,7 @@
       "optionsSchemaSource": null
     },
     "python:no-non-finite-json-log-line": {
-      "sourceSha256": "30d352c13a4cd377b7a1a5d9af636d987a2439e2bd679a1532032ed350dde436",
+      "sourceSha256": "6ed30da236910fd4bb022a7099854ae8797e30dc97654d32625eb4222cd21a61",
       "examples": [
         {
           "expectedCount": 0,
@@ -34848,7 +34878,7 @@
       "optionsSchemaSource": null
     },
     "python:no-presence-mirror-flag": {
-      "sourceSha256": "632de31f12a7ce223290bf711d91309cf4ca531085eb206a6a231cd671089ec4",
+      "sourceSha256": "9ea59f0c3d124784472d69e52f0a6cecd0f3613cbd7caf5d8f8ecdff1a25361f",
       "examples": [
         {
           "expectedCount": 0,
@@ -55324,7 +55354,7 @@
       "optionsSchemaSource": null
     },
     "text:workflow-job-timeout": {
-      "sourceSha256": "8576362e14ffa215247b68bf0f43ef29278cc86af2bdc42baa12c9ca3c35c56c",
+      "sourceSha256": "a2f945a2f83e628a94250eb68f3f79625ca445d907bec94fc8c611322b132c69",
       "examples": [
         {
           "expectedCount": 0,
