@@ -46728,7 +46728,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-semantic-temporal-types": {
-      "sourceSha256": "6c93a02c59ca1e0cdd39e5afbd66de491d907411bb3f504c1d38fb79f05fc1b4",
+      "sourceSha256": "3caeab990b555ef09b3afb2602d3dd0b787574cac199b5478a5258e8574e4529",
       "examples": [
         {
           "expectedCount": 1,
@@ -46819,6 +46819,66 @@
           "outcome": "reject",
           "scenarioId": "settings-provider",
           "title": "A native settings model retains an epoch integer"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "from datetime import timedelta\n\n\ndef expired(age: timedelta, ttl: int) -> bool:\n    return age > timedelta(seconds=ttl)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "parameter-becomes-timedelta",
+          "outcome": "reject",
+          "scenarioId": "timedelta-parameter",
+          "title": "A function builds the timedelta its caller could have passed"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "from datetime import timedelta\n\n\ndef expired(age: timedelta, ttl: timedelta) -> bool:\n    return age > ttl\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "parameter-is-timedelta",
+          "outcome": "accept",
+          "scenarioId": "timedelta-parameter",
+          "title": "The caller passes the duration"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/limits.py",
+              "source": "from datetime import timedelta\n\nSHORT = timedelta(seconds=4)\n\n\ndef attempt_timeout() -> float:\n    return SHORT.total_seconds()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/limits.py",
+          "id": "result-hides-its-unit",
+          "outcome": "reject",
+          "scenarioId": "seconds-result",
+          "title": "A function converts a duration and does not say so"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/limits.py",
+              "source": "from datetime import timedelta\n\nSHORT = timedelta(seconds=4)\n\n\ndef attempt_timeout() -> timedelta:\n    return SHORT\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/limits.py",
+          "id": "result-is-timedelta",
+          "outcome": "accept",
+          "scenarioId": "seconds-result",
+          "title": "The function returns the duration"
         },
         {
           "expectedCount": 1,

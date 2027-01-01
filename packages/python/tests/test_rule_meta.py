@@ -82,6 +82,8 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-semantic-temporal-types", "constant-hides-its-unit"): Severity.WARNING,
     ("prefer-semantic-temporal-types", "sleep-parameter-hides-unit"): Severity.WARNING,
     ("prefer-semantic-temporal-types", "attribute-drops-the-unit"): Severity.WARNING,
+    ("prefer-semantic-temporal-types", "result-hides-its-unit"): Severity.WARNING,
+    ("prefer-semantic-temporal-types", "parameter-becomes-timedelta"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "sdk-metadata-condition"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "http-header-coercion"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "opaque-get"): Severity.WARNING,

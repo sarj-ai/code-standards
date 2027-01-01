@@ -129,7 +129,7 @@ def unnamed_second_attributes(context: PythonFileContext) -> Iterator[ast.Attrib
         return
     first_by_name: dict[tuple[ast.ClassDef, str], ast.Attribute] = {}
     for statement in context.nodes(ast.Assign, ast.AnnAssign):
-        if statement.value is None or not _is_total_seconds(statement.value):
+        if statement.value is None or not is_total_seconds(statement.value):
             continue
         for target in statement.targets if isinstance(statement, ast.Assign) else [statement.target]:
             if not isinstance(target, ast.Attribute) or name_has_time_unit(target.attr):
@@ -140,14 +140,14 @@ def unnamed_second_attributes(context: PythonFileContext) -> Iterator[ast.Attrib
     yield from first_by_name.values()
 
 
-def _is_total_seconds(value: ast.expr) -> bool:
+def is_total_seconds(value: ast.expr) -> bool:
     match value:
         case ast.Call(func=ast.Attribute(attr="total_seconds"), args=[], keywords=[]):
             return True
         case ast.Call(func=ast.Name(id=name), args=arguments) if name in _SAME_UNIT_CALLS:
-            return any(_is_total_seconds(argument) for argument in arguments)
+            return any(is_total_seconds(argument) for argument in arguments)
         case ast.IfExp(body=body, orelse=orelse):
-            return _is_total_seconds(body) or _is_total_seconds(orelse)
+            return is_total_seconds(body) or is_total_seconds(orelse)
         case _:
             return False
 
