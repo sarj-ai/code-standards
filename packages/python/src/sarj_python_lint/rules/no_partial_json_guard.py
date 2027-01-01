@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 
 _JSON: Final = frozenset({"json", "json.decoder"})
 _PYDANTIC: Final = frozenset({"pydantic", "pydantic_core"})
-_DECODING_CLIENTS: Final = frozenset({"aiohttp", "fastapi", "httpx", "starlette"})
 _DECODE_ERROR: Final = "UnicodeDecodeError"
 _COVERS_DECODE_ERROR: Final = frozenset({_DECODE_ERROR, "UnicodeError", "ValueError", "Exception", "BaseException"})
 _REJECT = """from json import JSONDecodeError
@@ -102,9 +101,11 @@ class NoPartialJsonGuard(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Reads checked: `.json()` without arguments in a module that imports httpx, aiohttp, Starlette or FastAPI and not requests, whose own error covers both cases; `json.loads` of a direct `read_text()`, `read_bytes()` or `await request.body()`; and Pydantic's JSON validation of a direct `read_text()`.",
-            "Text or bytes that reach the parser through a variable, `json.load`, and tests are not checked.",
-            "A guard is accepted when an enclosing `try` in the same function catches `UnicodeDecodeError`, when it only raises the same error again, or when it names a constant that holds the exception types.",
+            "Reads checked: `.json()` without arguments in a module that imports httpx, no requests module, and defines no `json` method; `json.loads` of a direct `read_text()`, `read_bytes()` or `await request.body()`; and Pydantic's JSON validation of a direct UTF-8 `read_text()`.",
+            "The receiver of `.json()` is not resolved, so another client's response in a module that also imports httpx is reported.",
+            "Text or bytes that reach the parser through a variable, `json.load`, `contextlib.suppress`, and tests are not checked.",
+            "A guard is accepted when an enclosing `try` in the same function catches `UnicodeDecodeError`, when it ends by raising the same error again, or when it names a variable or constant that holds the exception types.",
+            "`read_bytes()` is not advised for `utf-8-sig`, because Pydantic rejects a byte order mark.",
         ),
         examples={
             "error-page-escapes": RuleExample(
@@ -148,8 +149,7 @@ class NoPartialJsonGuard(Rule):
         if context.tree is None or is_test_path(context.path):
             return []
         imports = ImportIndex.from_tree(context.tree, module_scope_only=True)
-        clients = _imported_packages(context)
-        response_json_decodes = bool(clients & _DECODING_CLIENTS) and "requests" not in clients
+        response_json_decodes = _reads_httpx_responses(context)
         findings: list[Diagnostic] = []
         for call in context.nodes(ast.Call):
             expected = _parser_errors(call, imports, response_json_decodes=response_json_decodes)
@@ -177,17 +177,24 @@ class NoPartialJsonGuard(Rule):
         return findings
 
 
-def _imported_packages(context: PythonFileContext) -> frozenset[str]:
-    packages: set[str] = set()
+def _reads_httpx_responses(context: PythonFileContext) -> bool:
+    modules: set[str] = set()
     for node in context.nodes(ast.Import, ast.ImportFrom):
         match node:
             case ast.Import(names=names):
-                packages.update(alias.name.partition(".")[0] for alias in names)
-            case ast.ImportFrom(module=str(module), level=0):
-                packages.add(module.partition(".")[0])
+                modules.update(alias.name for alias in names)
+            case ast.ImportFrom(module=str(module), names=names, level=0):
+                modules.update(f"{module}.{alias.name}" for alias in names)
             case _:
                 continue
-    return frozenset(packages)
+    return (
+        any(module.partition(".")[0] == "httpx" for module in modules)
+        and not any(
+            "requests" in module.split(".") and module.partition(".")[0] not in {"fastapi", "starlette"}
+            for module in modules
+        )
+        and not any(node.name == "json" for node in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef))
+    )
 
 
 def _parser_errors(call: ast.Call, imports: ImportIndex, *, response_json_decodes: bool) -> frozenset[str]:
@@ -199,9 +206,9 @@ def _parser_errors(call: ast.Call, imports: ImportIndex, *, response_json_decode
         ) and (_is_utf8_text(source) or _is_raw_bytes(source)):
             return frozenset({"JSONDecodeError"})
         case ast.Call(func=ast.Attribute(attr="model_validate_json" | "validate_json"), args=[source, *_]) if (
-            _is_utf8_text(source)
+            _is_utf8_text(source) and not _drops_byte_order_mark(source)
         ):
-            return frozenset({"JSONDecodeError", "ValidationError"})
+            return frozenset({"ValidationError"})
         case _:
             return frozenset()
 
@@ -225,6 +232,10 @@ def _is_utf8_text(source: ast.expr) -> bool:
             return encoding.lower().replace("_", "-") in {"utf-8", "utf8", "utf-8-sig"}
         case _:
             return False
+
+
+def _drops_byte_order_mark(source: ast.expr) -> bool:
+    return "sig" in ast.unparse(source).lower().rpartition("read_text")[2]
 
 
 def _is_raw_bytes(source: ast.expr) -> bool:
@@ -274,7 +285,7 @@ def _caught(handler: ast.ExceptHandler) -> Sequence[ast.expr | None]:
 def _may_cover_decode_error(item: ast.expr | None) -> bool:
     match item:
         case ast.Name(id=name) | ast.Attribute(attr=name):
-            return name in _COVERS_DECODE_ERROR or name.isupper()
+            return name in _COVERS_DECODE_ERROR or name.isupper() or name[0].islower()
         case _:
             return True
 

@@ -291,7 +291,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
             (
                 (False, ("try",)),
                 (False, ("JSONDecodeError", "ValidationError")),
-                (False, ("json(", "loads", "validate_json")),
+                (False, ("json",)),
             ),
         ),
         "no-partial-type-is": RulePrefilter(None, ((False, ("TypeIs",)),)),

@@ -58,7 +58,7 @@ def test_reports_a_guard_for_syntax_errors_only(tmp_path: Path, read: str, caugh
     ("read", "caught"),
     [
         ("adapter.validate_json(source.read_text(encoding='utf-8'))", "pydantic.ValidationError"),
-        ("Model.model_validate_json(source.read_text())", "(OSError, json.JSONDecodeError)"),
+        ("Model.model_validate_json(source.read_text())", "(OSError, pydantic.ValidationError)"),
     ],
 )
 def test_pydantic_is_told_to_read_bytes(tmp_path: Path, read: str, caught: str) -> None:
@@ -73,12 +73,13 @@ def test_pydantic_is_told_to_read_bytes(tmp_path: Path, read: str, caught: str) 
         ("source.json()", "ValueError"),
         ("source.json()", "(json.JSONDecodeError, PARSE_ERRORS)"),
         ("source.json()", "KeyError"),
-        ("source.json(indent=2)", "json.JSONDecodeError"),
+        ("source.json()", "(json.JSONDecodeError, parse_errors)"),
         ("json.loads(source)", "json.JSONDecodeError"),
         ("json.loads(source.read_text(errors='replace'))", "json.JSONDecodeError"),
         ("json.loads(source.read_text(encoding='latin-1'))", "json.JSONDecodeError"),
         ("adapter.validate_json(source.read_bytes())", "pydantic.ValidationError"),
-        ("[lambda: source.json()]", "json.JSONDecodeError"),
+        ("adapter.validate_json(source.read_text(encoding='utf-8-sig'))", "pydantic.ValidationError"),
+        ("adapter.validate_json(source.read_text())", "json.JSONDecodeError"),
     ],
 )
 def test_accepts_complete_guards_and_other_reads(tmp_path: Path, read: str, caught: str) -> None:
@@ -91,7 +92,12 @@ def test_accepts_a_guard_that_raises_the_same_error_again(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize(
     "imports",
-    ["import json\nimport requests\n", "import json\nimport httpx\nimport requests\n", "import json\n"],
+    [
+        "import json\nimport fastapi\n",
+        "import json\nimport httpx\nimport requests\n",
+        "import json\nimport httpx\nfrom google.auth.transport.requests import AuthorizedSession\n",
+        "import json\nimport httpx\nclass Saved:\n    def json(self):\n        return json.loads(self.text)\n",
+    ],
 )
 def test_accepts_json_of_other_clients(tmp_path: Path, imports: str) -> None:
     assert _findings(tmp_path, _guard("source.json()", "json.JSONDecodeError"), imports=imports) == []
@@ -121,3 +127,23 @@ def test_ignores_a_read_inside_the_handler(tmp_path: Path) -> None:
         "        return source.json()\n"
     )
     assert _findings(tmp_path, source) == []
+
+
+def test_ignores_a_read_that_runs_later(tmp_path: Path) -> None:
+    assert _findings(tmp_path, _guard("[lambda: source.json()]", "json.JSONDecodeError")) == []
+
+
+def test_exception_groups_and_else_blocks(tmp_path: Path) -> None:
+    source = (
+        "def load(source):\n"
+        "    try:\n"
+        "        first = source.json()\n"
+        "    except* json.JSONDecodeError:\n"
+        "        first = None\n"
+        "    else:\n"
+        "        first = source.json()\n"
+        "    finally:\n"
+        "        source.json()\n"
+        "    return first\n"
+    )
+    assert [finding.line for finding in _findings(tmp_path, source)] == [7]

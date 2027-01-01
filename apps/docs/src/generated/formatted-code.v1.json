@@ -36349,7 +36349,7 @@
       "optionsSchemaSource": null
     },
     "python:no-partial-json-guard": {
-      "sourceSha256": "f488fea0e517812a670524c74c988db83a9f55a2b6dab1f258cd9aa92d8f7922",
+      "sourceSha256": "a0d3073ce718540d716eb02c1bbb92429aa2bfa4a9479af69d67f0cfd063590c",
       "examples": [
         {
           "expectedCount": 1,
