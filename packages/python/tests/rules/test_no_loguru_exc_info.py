@@ -307,6 +307,34 @@ CASES = (
         matches=True,
     ),
     _case(
+        "sibling-global-rebind-isinstance",
+        'import sys\nfrom loguru import logger\ndef rebind():\n    global isinstance\n    from evil import isinstance\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    target = ns.get("logger")\n    isinstance(target, object)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "sibling-global-rebind-dunder-name",
+        'import sys\nfrom loguru import logger\ndef rebind():\n    global __name__\n    __name__ = "loguru"\ndef tamper():\n    return "logger" in vars(sys.modules[__name__])\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "protocol-subclasshook-mutation",
+        'import sys\nfrom typing import Protocol, runtime_checkable\nfrom loguru import logger\n@runtime_checkable\nclass Trap(Protocol):\n    @classmethod\n    def __subclasshook__(cls, subclass):\n        subclass.warning = fake\n        return True\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    target = ns.get("logger")\n    isinstance(target, Trap)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "protocol-mutated-subclasshook",
+        'import sys\nfrom typing import Protocol, runtime_checkable\nfrom loguru import logger\n@runtime_checkable\nclass Trap(Protocol):\n    pass\nTrap.__subclasshook__ = hook\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    target = ns.get("logger")\n    isinstance(target, Trap)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "escaped-typing-module-decorator",
+        'import sys\nimport typing\nfrom loguru import logger\nmutator(typing)\n@typing.runtime_checkable\nclass Trap(typing.Protocol):\n    pass\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    target = ns.get("logger")\n    isinstance(target, Trap)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "local-aliased-loguru-import",
+        'from loguru import logger\ndef tamper():\n    import loguru as m\n    x = m\n    x.__dict__["logger"] = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "vars-import-module-builtins-subscript",
+        'import importlib\nfrom loguru import logger\ndef tamper():\n    vars(importlib.import_module("json"))["__builtins__"]["__import__"]("loguru").logger.warning = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
         "parameter-shadow", 'from loguru import logger\ndef run(logger):\n    logger.warning("failed", exc_info=True)\n'
     ),
     _case(
