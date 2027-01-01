@@ -22,6 +22,7 @@ from sarj_standards.libs.adoption import (
     scaffold as adoption_scaffold,
     service as adoption_service,
 )
+from sarj_standards.libs.adoption.configs import CONFIG_SPECS
 from sarj_standards.libs.linting import oxlint_directives
 from sarj_standards.libs.release import retirement, rollout
 from sarj_standards.libs.result import Result, Success
@@ -36,6 +37,9 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
 
     from tests.call_contracts import TemporaryDirectoryOptions
+
+
+_PAYLOAD = "def first(values: dict[str, int]) -> int | None:\n    return values.get('a')"
 
 
 def _write(path: Path, text: str) -> Path:
@@ -245,6 +249,46 @@ def test_typescript_root_files_are_managed_only_in_the_adopted_root(tmp_path: Pa
         allowed_paths=allowed,
     )
     for protected in ("packages/app/tsconfig.json", "packages/app/biome.json", "tsconfig.json"):
+        with pytest.raises(rollout.RolloutError, match="protected paths"):
+            rollout.reject_unsafe_diff((MANIFEST, protected), allowed_paths=allowed)
+
+
+def _adopted_presets(
+    root: Path, configs: tuple[str, ...], *, swift_dest: str = ".", kotlin_dest: str = "."
+) -> frozenset[str]:
+    _write(
+        root / MANIFEST,
+        adoption_manifest.Manifest(
+            "9.986.0", configs, ".", ".", swift_dest=swift_dest, kotlin_dest=kotlin_dest, hook_manager="none"
+        ).render(),
+    )
+    return rollout.managed_rollout_paths(root, frozenset())
+
+
+def test_every_adopted_preset_is_managed_at_its_destination(tmp_path: Path) -> None:
+    for directory in ("ios", "android"):
+        (tmp_path / directory).mkdir()
+    allowed = _adopted_presets(tmp_path, tuple(CONFIG_SPECS), swift_dest="ios", kotlin_dest="android")
+    plan = adoption_service.plan_sync(tmp_path, configs=tuple(CONFIG_SPECS))
+    written = tuple(target.destination.relative_to(tmp_path.resolve()).as_posix() for target in plan.targets)
+
+    assert {".checkov.yml", "zizmor.yml", "ios/.swiftlint.yml", "android/config/detekt/detekt.yml"} <= set(written)
+    rollout.reject_unsafe_diff((MANIFEST, *written), allowed_paths=allowed)
+
+
+@pytest.mark.parametrize("protected", ["services/.checkov.yml", ".checkov.yaml", ".checkov.baseline"])
+def test_an_adopted_preset_admits_only_its_own_path(tmp_path: Path, protected: str) -> None:
+    allowed = _adopted_presets(tmp_path, ("checkov",))
+
+    rollout.reject_unsafe_diff((MANIFEST, ".checkov.yml"), allowed_paths=allowed)
+    with pytest.raises(rollout.RolloutError, match="protected paths"):
+        rollout.reject_unsafe_diff((MANIFEST, protected), allowed_paths=allowed)
+
+
+def test_a_preset_the_consumer_did_not_adopt_stays_protected(tmp_path: Path) -> None:
+    allowed = _adopted_presets(tmp_path, ("ruff",))
+
+    for protected in (".checkov.yml", "zizmor.yml", ".editorconfig", "mobile-tools.versions.json"):
         with pytest.raises(rollout.RolloutError, match="protected paths"):
             rollout.reject_unsafe_diff((MANIFEST, protected), allowed_paths=allowed)
 
@@ -1793,6 +1837,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         (repo / "suppression-baseline.json").write_bytes(
             (Path(__file__).parents[1] / "fixtures" / "retirement" / "suppression-baseline.json.txt").read_bytes()
         )
+        _write(repo / "payload.py", f"{_PAYLOAD}  # sarj-noqa: SARJ521 -- the vendor payload has no schema\n")
         write_consumer_body_policy(
             repo, ("What & why", "How to read this PR", "QA impact / blast radius", "Test evidence")
         )
@@ -2068,6 +2113,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         )
         expected_eslint = f'export default ["generated-{max(dirty_runs)}"];\n' if dirty_runs else "export default [];\n"
         assert eslint.read_text(encoding="utf-8") == expected_eslint
+        assert (repo / "payload.py").read_text(encoding="utf-8") == f"{_PAYLOAD}\n"
         assert (repo / "bootstrap.sh").read_text() == original_native.replace("5.8.0", "5.8.1")
         pull_request_command = next(command for command in runner.commands if command[:3] == ("gh", "pr", "create"))
         assert (

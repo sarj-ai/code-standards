@@ -74,11 +74,12 @@ class NoReservedServerlessEnvName(Rule):
     id = "no-reserved-serverless-env-name"
     code = "SARJ228"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="A serverless container env block must not set a name the platform reserves.",
         rationale=(
-            "The platform injects names such as `PORT` and `K_SERVICE` itself and rejects a revision that sets them, "
-            "so the whole deploy fails at apply time instead of at review."
+            "The platform injects names such as `PORT` and `K_SERVICE` itself, and its documentation says that they "
+            'cannot be set. Cloud Run refuses them with "The following reserved env names were provided". '
+            "`terraform validate` accepts the name, so the mistake first shows when the apply fails."
         ),
         remediation=(
             "Remove the variable and read the value the platform provides. If the application needs a differently "
@@ -97,6 +98,11 @@ class NoReservedServerlessEnvName(Rule):
                 "or `for` expressions that copy each key and value and test neither of them except for a null or empty "
                 "value; keys set to a literal `null` and objects with a computed key are skipped; a literal name in "
                 'the `content` of a `dynamic "env"` block is checked.'
+            ),
+            (
+                "`PORT` is accepted in a container without a `ports` block when the service has several containers or "
+                'a `dynamic "containers"` block, because Cloud Run injects it only into the container that receives '
+                "the requests."
             ),
             "The reserved list follows the provider documentation and is not configurable.",
         ),
@@ -140,6 +146,34 @@ class NoReservedServerlessEnvName(Rule):
                 public=True,
                 scenario="env-map",
             ),
+            "ingress-port-beside-sidecar": RuleExample(
+                title="The container that receives the requests sets the reserved port variable",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "main.tf": f"{SERVICE_EXAMPLE_START}"
+                    "      ports {\n        container_port = 8080\n      }\n\n"
+                    '      env {\n        name  = "PORT"\n        value = "8080"\n      }\n    }\n\n'
+                    "    containers {\n      image = var.sidecar_image\n    }\n  }\n}\n"
+                },
+                focus_path="main.tf",
+                expected_count=1,
+                public=True,
+                scenario="sidecar",
+            ),
+            "sidecar-port": RuleExample(
+                title="A sidecar listens on its own port",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "main.tf": f"{SERVICE_EXAMPLE_START}"
+                    "      ports {\n        container_port = 8080\n      }\n    }\n\n"
+                    "    containers {\n      image = var.sidecar_image\n\n"
+                    '      env {\n        name  = "PORT"\n        value = "8081"\n      }\n    }\n  }\n}\n'
+                },
+                focus_path="main.tf",
+                expected_count=0,
+                public=True,
+                scenario="sidecar",
+            ),
             "application-setting": RuleExample(
                 title="A service sets an application-specific name",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -172,6 +206,7 @@ class NoReservedServerlessEnvName(Rule):
             if resource.type != "resource" or not resource.labels or resource.labels[0] not in _RESERVED_BY_RESOURCE:
                 continue
             kind = resource.labels[0]
+            sidecar_ports = frozenset(_sidecar_ports(resource, local_values))
             findings.extend(
                 Diagnostic(
                     path,
@@ -180,10 +215,9 @@ class NoReservedServerlessEnvName(Rule):
                     self.code,
                     f"Environment variable {entry.name} is reserved by the platform and makes the deploy fail; "
                     "remove it and read the value the platform provides",
-                    severity=DefaultLevel.WARNING,
                 )
                 for entry in chain(_env_names(resource), _map_names(resource, local_values))
-                if _is_reserved(kind, entry.name)
+                if _is_reserved(kind, entry.name) and entry not in sidecar_ports
             )
         return findings
 
@@ -191,6 +225,27 @@ class NoReservedServerlessEnvName(Rule):
 def _is_reserved(kind: str, name: str) -> bool:
     prefix = _RESERVED_PREFIX_BY_RESOURCE.get(kind)
     return name in _RESERVED_BY_RESOURCE.get(kind, frozenset()) or (prefix is not None and name.startswith(prefix))
+
+
+def _sidecar_ports(resource: Block, local_values: Mapping[str, str]) -> Iterator[_EnvName]:
+    for sidecar in _sidecars(resource):
+        for entry in chain(_env_names(sidecar), _map_names(sidecar, local_values)):
+            if entry.name == "PORT":
+                yield entry
+
+
+def _sidecars(block: Block) -> Iterator[Block]:
+    has_several_containers = _count_writers(block, "containers") > 1
+    for child in block.blocks:
+        if child.type == "containers" and has_several_containers and _count_writers(child, "ports") == 0:
+            yield child
+        elif child.type == "dynamic" and child.labels == ("containers",):
+            yield from (content for content in child.blocks if content.child("ports") is None)
+        yield from _sidecars(child)
+
+
+def _count_writers(block: Block, name: str) -> int:
+    return sum(child.type == name or (child.type == "dynamic" and child.labels == (name,)) for child in block.blocks)
 
 
 def _env_names(block: Block) -> Iterator[_EnvName]:
@@ -205,8 +260,8 @@ def _env_names(block: Block) -> Iterator[_EnvName]:
 def _map_names(block: Block, local_values: Mapping[str, str]) -> Iterator[_EnvName]:
     for entries in (*(loop.entries for loop in env_loops(block)), *_env_attributes(block)):
         members = env_map_members(tokens(entries.value), local_values)
-        for name in dict.fromkeys(member.name for member in members if member.value != ("null",)):
-            yield _EnvName(name, entries.line, entries.col)
+        merged = {member.name: member.value for member in members}
+        yield from (_EnvName(name, entries.line, entries.col) for name, value in merged.items() if value != ("null",))
 
 
 def _env_attributes(block: Block) -> Iterator[Attribute]:
@@ -214,7 +269,8 @@ def _env_attributes(block: Block) -> Iterator[Attribute]:
     if attribute is not None:
         yield attribute
     for child in block.blocks:
-        yield from _env_attributes(child)
+        if child.type != "build_config":
+            yield from _env_attributes(child)
 
 
 def _name_attribute(env: Block) -> Attribute | None:

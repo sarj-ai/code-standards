@@ -321,6 +321,23 @@ def _edited_lines(item: _Candidate) -> baseline.KnownChangedLines:
     )
 
 
+def ruff_formatted_like(root: Path, path: Path, *, before: str, after: str) -> str | None:
+    from .external import (  # ruff: ignore[import-outside-top-level] -- the checking adapter is needed only when a fix changed a file.
+        ruff_config_arguments,
+        ruff_project_groups,
+        run_process_input,
+    )
+
+    [(project, config, _)] = ruff_project_groups([str(path)], root)
+    command = ("ruff", "format", *ruff_config_arguments(config), "--stdin-filename", str(path), "-")
+
+    def formatted(source: str) -> str | None:
+        output = run_process_input(command, source=source, cwd=project)
+        return output.stdout if output.returncode == 0 else None
+
+    return formatted(after) if formatted(before) == before else after
+
+
 def _with_ruff(root: Path, item: _Candidate, *, policy: Policy) -> _Candidate | RefusedFile:
     from sarj_standards.libs.adoption import (  # ruff: ignore[import-outside-top-level] -- adoption loads the lifecycle, which plans these fixes.
         manifest,
@@ -340,10 +357,6 @@ def _with_ruff(root: Path, item: _Candidate, *, policy: Policy) -> _Candidate | 
     location = (*ruff_config_arguments(config), "--stdin-filename", str(item.path), "-")
     run = partial(run_process_input, cwd=project)
 
-    def formatted(source: str) -> str | None:
-        output = run(("ruff", "format", *location), source=source)
-        return output.stdout if output.returncode == 0 else None
-
     def findings(source: str) -> Counter[_RuffFinding] | None:
         ignored = ("--extend-ignore", disabled) if disabled else ()
         argv = ("ruff", "check", "--no-fix", "--no-fix-only", "--output-format", "json", *ignored, *location)
@@ -352,7 +365,7 @@ def _with_ruff(root: Path, item: _Candidate, *, policy: Policy) -> _Candidate | 
             return None
         return Counter(_RuffFindings.model_validate_json(output.stdout).root)
 
-    fixed = formatted(item.fixed) if formatted(item.source) == item.source else item.fixed
+    fixed = ruff_formatted_like(root, item.path, before=item.source, after=item.fixed)
     if fixed is None:
         return RefusedFile(item.path, "Ruff could not format the proposed edit")
     before, after = findings(item.source), findings(fixed)

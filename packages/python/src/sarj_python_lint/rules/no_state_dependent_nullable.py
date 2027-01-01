@@ -77,6 +77,16 @@ _REPEATED = (
     "def transfer_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n"
     "        raise ValueError('A transfer needs a signed-in customer')\n    return ctx.user_id\n"
 )
+_CHECKED_RECORD = (
+    "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass ChatContext:\n    session_id: str\n"
+    "    user_id: str | None\n\n    @property\n    def customer_id(self) -> str:\n        if self.user_id is None:\n"
+    "            raise ValueError('This chat needs a signed-in customer')\n        return self.user_id\n\n"
+)
+_ACCESSOR = (
+    _CHECKED_RECORD + "def deposit_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n"
+    "        raise ValueError('A deposit needs a signed-in customer')\n    return ctx.user_id\n"
+)
+_ACCESSOR_READ = _CHECKED_RECORD + "def deposit_owner(ctx: ChatContext) -> str:\n    return ctx.customer_id\n"
 _SIGNED_IN = (
     "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass SignedInContext:\n    session_id: str\n"
     "    user_id: str\n\n"
@@ -180,7 +190,7 @@ class NoStateDependentNullable(ProjectRule):
             "Construction evidence is reported on the class: a dataclass or direct `BaseModel`/`NamedTuple` record whose two or more constructions in the same module (by class name, or `cls(...)` in its own methods; at least one inside a function, so tables of module-level constants are skipped) all pass one tag field as `Enum.MEMBER` with at least two members, and pass a field annotated with `None` or defaulting to a placeholder (None, '', 0, -1, an empty collection) a real value only for members that never omit it. Calls unpacking `*args`/`**kwargs` skip the class; positional arguments are bound only for classes without other bases; constructions in other modules are not seen. A field is not reported when another field takes a constant (a literal, an upper-case name or an enum member) in every construction and that constant alone fixes the tag, because such a catalog record may key the field on that constant rather than on the tag.",
             "A directly forwarded parameter does not establish a required field for an enum or boolean tag when its annotation is a top-level `|` union or an import-resolved `Optional` or `Union` from `typing` or `typing_extensions` with both a None member and another type. Quoted annotations and type aliases are not expanded. This applies only when the factory body consists of an optional docstring and a return of the constructor call, and the parameter name appears exactly once in the call. Other expressions and multi-statement factories may still supply None.",
             "Keyword-only constructions that pass a `bool` tag as both `True` and `False` warn when two or more nullable fields are always supplied together for one value and always explicitly None or omitted with a None default for the other. Project-indexed producer findings from SARJ510 take precedence at the same class; SARJ571 covers nullable outcomes and SARJ744 covers a flag explicitly derived from a single sibling's presence.",
-            "Warns when two or more functions of the project reject the same nullable field of a record parameter with a built-in `ValueError`, `TypeError`, `RuntimeError`, `LookupError` or `AssertionError`, or an `assert`, because every reader then depends on a state the type does not name. The guard must be a statement of the function body that no earlier return can skip, alone or as an `or` term (`and` in an `assert`), and the parameter must be annotated with a project class that declares the field itself. A guard that raises another exception class is read as an expected outcome. Settings classes, inherited fields, rebound parameters and records held in locals or on `self` are not reported.",
+            "Warns when two or more functions of the project reject the same nullable field of a record parameter with a built-in `ValueError`, `TypeError`, `RuntimeError`, `LookupError` or `AssertionError`, or an `assert`, because every reader then depends on a state the type does not name. The guard must be a statement of the function body that no earlier return can skip, alone or as an `or` term (`and` in an `assert`), and the parameter must be annotated with a project class that declares the field itself. A guard that raises another exception class is read as an expected outcome. One such guard is enough when the class itself has a property or method without arguments that only rejects None in that field and returns it: the warning then names that member. Settings classes, inherited fields, rebound parameters and records held in locals or on `self` are not reported.",
         ),
         examples={
             "status-guarded-none-check": RuleExample(
@@ -217,6 +227,24 @@ class NoStateDependentNullable(ProjectRule):
                 files={"app/contexts.py": _REPEATED},
                 focus_path="app/contexts.py",
                 expected_count=2,
+                public=True,
+            ),
+            "repeated-accessor": RuleExample(
+                scenario="checked-by-the-record",
+                title="A function checks what the context's own property already checks",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/contexts.py": _ACCESSOR},
+                focus_path="app/contexts.py",
+                expected_count=1,
+                public=True,
+            ),
+            "accessor-read": RuleExample(
+                scenario="checked-by-the-record",
+                title="The function reads the context's property",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/contexts.py": _ACCESSOR_READ},
+                focus_path="app/contexts.py",
+                expected_count=0,
                 public=True,
             ),
             "required-field": RuleExample(
@@ -312,6 +340,11 @@ def _required_message(receiver: str, field: str, state: str, members: str) -> st
 
 
 def _repeated_message(guard: PresenceGuard) -> str:
+    if guard.accessor is not None:
+        return (
+            f"`{guard.record}.{guard.accessor}` already returns `{guard.field}` or raises when it is None. Read it "
+            "instead of checking the field again."
+        )
     return (
         f"`{guard.record}.{guard.field}` may be None, yet this function and at least one other raise when it is. "
         f"Check it once where the `{guard.record}` is made, and take a type whose `{guard.field}` is required, or "

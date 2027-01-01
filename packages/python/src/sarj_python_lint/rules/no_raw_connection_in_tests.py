@@ -378,9 +378,17 @@ def _test_sql_calls(context: PythonFileContext) -> list[ast.Call]:
         and node not in matched_calls
         for node in candidates
     ):
-        calls.extend(psycopg_execution_calls(context, include_injected=True, include_probes=True))
+        calls.extend(_direct_execution_calls(context))
     unique = {(call.lineno, call.col_offset): call for call in calls}
     return sorted(unique.values(), key=lambda item: (item.lineno, item.col_offset))
+
+
+def _direct_execution_calls(context: PythonFileContext) -> list[ast.Call]:
+    return [
+        call
+        for call in psycopg_execution_calls(context, include_injected=True, include_probes=True)
+        if isinstance(call.func, ast.Attribute) and call.func.attr in _SQL_METHODS
+    ]
 
 
 def _execution_sql(call: ast.Call, context: PythonFileContext) -> str | None:

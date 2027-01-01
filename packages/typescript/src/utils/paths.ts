@@ -57,6 +57,11 @@ export function isTestFile(filename: FilePath, gates: readonly TestPathGate[] = 
   return gates.includes("fixtureTree") && FIXTURE_TREE_RE.test(normalized);
 }
 
+/** A file that Vitest runs by default, unlike a setup file such as `tests/setup.ts` or `vitest.setup.integration.ts`. */
+export function isVitestTestFile(filename: string): boolean {
+  return /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(filename);
+}
+
 export function isStoryFile(filename: FilePath, gates: readonly StoryPathGate[] = []): boolean {
   const normalized = scopedFilename(filename);
   if (STORY_FILE_RE.test(normalized)) {

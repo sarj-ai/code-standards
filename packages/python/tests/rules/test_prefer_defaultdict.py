@@ -372,6 +372,15 @@ def test_safe_autofix_rewrites_and_converges(rule: Rule, source: str, expected: 
 
 _BAILOUT_CASES = [
     pytest.param(
+        "from collections import defaultdict\nfrom app import Row\n"
+        "def group(rows: list[tuple[str, int]]) -> None:\n"
+        "    groups: dict[str, Row] = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, {})['n'] = value\n"
+        "    print(dict(groups))\n",
+        id="dict-for-a-declared-class",
+    ),
+    pytest.param(
         "def group(rows):\n"
         "    groups = {}\n"
         "    for key, value in rows:\n"
@@ -581,6 +590,24 @@ _BAILOUT_CASES = [
         "        groups.setdefault(*pair, []).append(value)\n"
         "    return dict(groups)\n",
         id="starred-setdefault-key",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def group(rows: list[tuple[str, int]]) -> dict[str, list[int]]:\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="typed-function-with-undeclared-accumulator",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def tally(rows: list[tuple[str, Decimal]]) -> dict[str, Decimal]:\n"
+        "    totals: dict[str, Decimal] = {}\n"
+        "    for key, value in rows:\n"
+        "        totals[key] = totals.get(key, 0) + value\n"
+        "    return dict(totals)\n",
+        id="counter-of-decimals",
     ),
 ]
 

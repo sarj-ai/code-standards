@@ -1,5 +1,6 @@
 import ast
 from collections import Counter, OrderedDict, defaultdict
+from enum import StrEnum
 import re
 from stat import S_ISLNK, S_ISREG
 from string import ascii_letters, digits
@@ -28,10 +29,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
+    from sarj_python_lint._analysis_session import AnalysisSession
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._module_holders import ModuleHolder
     from sarj_python_lint.rules._private_default_edits import Function
-    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
+    from sarj_python_lint.rules._project_index import SourceUnit
 
 
 _TOKEN_GAP: Final = rb"(?:[ \t\f]|\\(?:\r\n?|\n))+"
@@ -68,7 +70,6 @@ def public_functions(context: PythonFileContext) -> list[Function]:
         node
         for node in context.tree.body
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
-        and (node.args.defaults or any(node.args.kw_defaults))
         and not node.name.startswith("_")
         and node.name != "main"
         and node.name.isascii()
@@ -107,10 +108,22 @@ def stable_functions(functions: Sequence[Function], context: PythonFileContext) 
     ]
 
 
+def repository_callers(session: AnalysisSession) -> RepositoryCallers:
+    project = session.project
+    if project not in session.repository_callers:
+        session.repository_callers[project] = RepositoryCallers(() if project is None else project.source_units)
+    return session.repository_callers[project]
+
+
+class CallerSearch(StrEnum):
+    EVERY_CALL = "every call"
+    ONLY_DROPPED = "only calls that drop the result"
+
+
 @final
 class RepositoryCallers:
-    def __init__(self, project: ProjectIndexSet) -> None:
-        self._project = project
+    def __init__(self, source_units: Sequence[SourceUnit]) -> None:
+        self._source_units = source_units
         self._units: Mapping[Path, SourceUnit] | None = None
         self._repositories: dict[Path, _Repository] = {}
         self._published: dict[Path, bool] = {}
@@ -118,8 +131,14 @@ class RepositoryCallers:
         self._callers: OrderedDict[Path, CallerModule | None] = OrderedDict()
 
     def calls(
-        self, path: Path, functions: Sequence[Function], own: Mapping[str, Sequence[ast.Call]]
+        self,
+        path: Path,
+        functions: Sequence[Function],
+        own: Mapping[str, Sequence[ast.Call]],
+        *,
+        search: CallerSearch,
     ) -> Mapping[str, Sequence[ast.Call]]:
+        only_dropped = search is CallerSearch.ONLY_DROPPED
         path = path.absolute()
         if (repository := self._repository_of(path)) is None:
             return {}
@@ -129,7 +148,7 @@ class RepositoryCallers:
         absolute_name = module_name_for_path(
             path, (repository.root,), pyproject_cache=self._project_files, already_resolved=True
         )
-        if absolute_name is None:
+        if absolute_name is None and not only_dropped:
             return {}
         names = frozenset(function.name for function in functions)
         found = repository.files_with(names | {module[-1]})
@@ -139,31 +158,43 @@ class RepositoryCallers:
             own,
             mentions,
             repository.root,
-            absolute_name=absolute_name,
+            absolute_name=absolute_name or "",
             module_owners=repository.module_owners,
             module_parts=repository.module_parts,
+            only_dropped={function.name: function for function in functions} if only_dropped else {},
         )
         uses.unknown |= names - mentions.get(path, set())
         self._read_callers(repository, path, mentions, uses)
         if not repository.is_complete:
             return {}
         settled = uses.settled(functions)
-        if not settled or self._module_escapes(repository, path, found[module[-1]]):
+        if not settled or self._module_escapes(repository, path, found[module[-1]], members_are_visible=only_dropped):
             return {}
-        return self._without_escaped_importers(repository, uses, settled)
+        return self._without_escaped_importers(repository, uses, settled, members_are_visible=only_dropped)
 
     def _without_escaped_importers(
-        self, repository: _Repository, uses: ModuleCalls, settled: Mapping[str, Sequence[ast.Call]]
+        self,
+        repository: _Repository,
+        uses: ModuleCalls,
+        settled: Mapping[str, Sequence[ast.Call]],
+        *,
+        members_are_visible: bool,
     ) -> Mapping[str, Sequence[ast.Call]]:
         importers = {name: {file for file in uses.binding_files(name) if not is_test_module(file)} for name in settled}
         modules = {file: module_of(file, repository.root)[-1] for files in importers.values() for file in files}
         mentions = repository.files_with(frozenset(modules.values()))
-        escaped = {file for file, name in modules.items() if self._module_escapes(repository, file, mentions[name])}
+        escaped = {
+            file
+            for file, name in modules.items()
+            if self._module_escapes(repository, file, mentions[name], members_are_visible=members_are_visible)
+        }
         if not repository.is_complete:
             return {}
         return {name: calls for name, calls in settled.items() if escaped.isdisjoint(importers[name])}
 
-    def _module_escapes(self, repository: _Repository, definition: Path, files: Sequence[Path]) -> bool:
+    def _module_escapes(
+        self, repository: _Repository, definition: Path, files: Sequence[Path], *, members_are_visible: bool
+    ) -> bool:
         module = module_of(definition, repository.root)
         if (holders := repository.holders.get(module[-1])) is None:
             found = ((file, repository.source(file)) for file in files if file.suffix == ".py")
@@ -171,7 +202,8 @@ class RepositoryCallers:
             repository.holders[module[-1]] = holders
         suspects = [file for file, holder in holders.items() if file != definition and holder.may_hold(module)]
         return len(suspects) > _MOST_FILES_WITH_A_NAME or any(
-            (caller := self._caller(repository, file)) is None or caller.exposes(module, repository.root)
+            (caller := self._caller(repository, file)) is None
+            or caller.exposes(module, repository.root, members_are_visible=members_are_visible)
             for file in suspects
         )
 
@@ -211,7 +243,7 @@ class RepositoryCallers:
 
     def _tree(self, path: Path) -> ast.Module | None:
         if self._units is None:
-            self._units = {unit.path.absolute(): unit for unit in self._project.source_units}
+            self._units = {unit.path.absolute(): unit for unit in self._source_units}
         try:
             if (unit := self._units.get(path)) is not None:
                 return unit.tree

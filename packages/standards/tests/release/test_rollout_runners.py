@@ -20,6 +20,7 @@ REGISTRY = (
 @pytest.mark.parametrize(
     "runner",
     [
+        "ubuntu-26.04",
         "ubuntu-latest",
         "ubuntu-24.04",
         "blacksmith-2vcpu-ubuntu-2404",
@@ -52,7 +53,7 @@ def test_registry_routes_only_the_selected_consumer_to_an_allowed_host(tmp_path:
         pytest.param("[]", id="array"),
         pytest.param('"self-hosted"', id="unapproved-host"),
         pytest.param('"blacksmith-8vcpu-ubuntu-2404"', id="unapproved-profile"),
-        pytest.param('"ubuntu-latest\\nself-hosted"', id="multiline"),
+        pytest.param('"ubuntu-26.04\\nself-hosted"', id="multiline"),
         pytest.param('"${{ secrets.TOKEN }}"', id="workflow-expression"),
     ],
 )

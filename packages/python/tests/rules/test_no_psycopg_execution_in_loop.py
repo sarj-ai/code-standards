@@ -507,3 +507,52 @@ def test_helper_fanout_respects_chunking_and_non_taskgroup_managers(body: str) -
         f"    {body}\n"
     )
     assert NoPsycopgExecutionInLoop().check(P, source) == []
+
+
+def test_query_handed_to_a_helper_per_item(subtests: pytest.Subtests) -> None:
+    for iterable, query, expected in (
+        ("keys", "DELETE FROM item WHERE id = {key}", 1),
+        ("range(3)", "DELETE FROM item WHERE id = {key}", 0),
+        ("keys", "SELECT pg_advisory_lock({key})", 0),
+    ):
+        source = (
+            "from psycopg_pool import AsyncConnectionPool\n"
+            "class Store:\n"
+            "    def __init__(self, pool: AsyncConnectionPool):\n"
+            "        self.pool = pool\n"
+            "    async def remove(self, keys):\n"
+            f"        for key in {iterable}:\n"
+            f'            await fetch_one(self.pool, Row, t"{query}")\n'
+        )
+        with subtests.test(iterable=iterable, query=query):
+            assert len(NoPsycopgExecutionInLoop().check(Path("app/store.py"), source)) == expected
+
+
+_QUERY_PER_ITEM = """
+from string.templatelib import Template
+from psycopg_pool import AsyncConnectionPool
+
+async def fetch_one(pool: AsyncConnectionPool, statement: Template):
+    async with pool.connection() as connection:
+        await connection.execute(statement)
+
+class Store:
+    def __init__(self, pool: AsyncConnectionPool):
+        self.pool = pool
+
+    async def remove(self, keys):
+        for key in keys:
+            query = t"DELETE FROM item WHERE id = {key}"
+            await fetch_one(self.pool, query)
+"""
+
+
+def test_helper_calls_in_loops_are_reported_once(subtests: pytest.Subtests) -> None:
+    for old, new, expected in (
+        ("", "", 1),
+        ("self.pool, query", 'self.pool, t"DELETE FROM item WHERE id = {key}"', 1),
+        ("await fetch_one(", "await executemany(", 0),
+    ):
+        with subtests.test(new=new):
+            source = _QUERY_PER_ITEM.replace(old, new) if old else _QUERY_PER_ITEM
+            assert len(NoPsycopgExecutionInLoop().check(Path("app/store.py"), source)) == expected

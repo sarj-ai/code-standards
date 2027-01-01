@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 type PathScope = Literal["test", "prod"] | None
 type TokenClause = tuple[bool, tuple[str, ...]]
 
+_STATEMENT_TOKENS = ("execute", 't"', "t'", 'tr"', "tr'", "template")
+
 
 @dataclass(frozen=True, slots=True)
 class RulePrefilter:
@@ -196,6 +198,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-erased-nominal-argument": RulePrefilter("prod"),
         "no-erased-nominal-return": RulePrefilter("prod"),
         "no-erased-numeric-bound": RulePrefilter("prod"),
+        "no-escaped-json-for-model": RulePrefilter("prod"),
         "no-exception-text-in-500-detail": RulePrefilter("prod", ((False, ("HTTPException",)),)),
         "no-excessive-cognitive-complexity": RulePrefilter(None, ((False, ("def", "async", "lambda")),)),
         "no-fail-open-settings": RulePrefilter("prod", ((False, ("Settings",)),)),
@@ -288,10 +291,10 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-presence-mirror-flag": RulePrefilter("prod", ((False, ("bool",)),)),
         "no-provably-dead-mock-configuration": RulePrefilter("test"),
         "no-psycopg-execution-in-loop": RulePrefilter(
-            None, ((False, ("psycopg",)), (False, ("execute", "executemany")), (False, ("for", "while")))
+            None, ((False, ("psycopg",)), (True, _STATEMENT_TOKENS), (False, ("for", "while")))
         ),
         "no-psycopg-execution-outside-injected-owner": RulePrefilter(
-            None, ((False, ("psycopg",)), (False, ("execute", "executemany", "stream", "copy")))
+            None, ((False, ("psycopg",)), (True, (*_STATEMENT_TOKENS, "stream", "copy")))
         ),
         "no-pydantic-populate-by-name": RulePrefilter(None, ((False, ("populate_by_name",)),)),
         "no-pydantic-validation-opt-out": RulePrefilter("prod"),
@@ -313,7 +316,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-redundant-sql-alias": RulePrefilter(None, ((False, ("import",)),)),
         "no-repeated-isinstance-unwrap": RulePrefilter(None, ((False, ("Unset",)), (False, ("isinstance",)))),
         "no-repeated-route-dependency-annotation": RulePrefilter(
-            "prod", ((False, ("fastapi",)), (False, ("Annotated",)), (False, ("Depends",)))
+            "prod", ((False, ("fastapi",)), (False, ("Annotated",)), (False, ("Depends", "Security")))
         ),
         "no-repeated-test-body": RulePrefilter("test"),
         "no-repeated-unseeded-stdlib-random-in-test": RulePrefilter("test"),
@@ -346,6 +349,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-trailing-bare-return": RulePrefilter(None, ((False, ("return",)),)),
         "no-transport-error-text-in-log": RulePrefilter("prod"),
         "no-type-checking-only-model-annotation": RulePrefilter("prod", ((False, ("TYPE_CHECKING",)),)),
+        "no-ungrouped-currency": RulePrefilter("prod"),
         "no-unguarded-min-max": RulePrefilter("prod"),
         "no-unguarded-next": RulePrefilter("prod"),
         "no-unguarded-split-index": RulePrefilter("prod"),
@@ -485,6 +489,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-walrus-stream-loop": RulePrefilter(
             "prod", ((False, ("while",)), (False, ("True",)), (False, ("break",)))
         ),
+        "prefer-whole-model-comparison": RulePrefilter("test", ((False, ("assert",)),)),
         "prefer-whole-outcome-assertion": RulePrefilter("test", ((False, ("isinstance",)),)),
         "prefer-zoneinfo-type": RulePrefilter(None, ((False, ("ZoneInfoNotFoundError",)), (False, ("try",)))),
         "preserve-json-merge-patch-nulls": RulePrefilter("prod", ((False, ("def", "async")),)),
@@ -507,6 +512,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "require-explicit-psycopg-transaction": RulePrefilter("prod", ((False, ("execute",)),)),
         "require-explicit-pydantic-model-config": RulePrefilter("prod", ((False, ("pydantic",)),)),
         "require-explicit-service-contract": RulePrefilter("prod"),
+        "require-explicit-session-recording": RulePrefilter("prod", ((False, ("livekit",)), (False, ("start",)))),
         "require-finite-timedelta-input": RulePrefilter(None, ((False, ("timedelta",)),)),
         "require-injectable-retry-sleep": RulePrefilter("prod", ((False, ("tenacity",)),)),
         "require-keyword-only-swap-prone-params": RulePrefilter("prod"),

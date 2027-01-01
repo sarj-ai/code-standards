@@ -228,6 +228,59 @@ def test_verification_detail_preserves_both_output_streams(stdout: str, stderr: 
     assert len(detail) <= 4000
 
 
+_BLOCKING = "app/models.py:42:5: error SARJ611 Use Decimal: warning signs are not enough. [sarj-python-lint]"
+
+
+@pytest.mark.parametrize(
+    "advisory",
+    [
+        "app/views.py:7:1: warning SARJ573 `LIMIT` does not say its unit. [sarj-python-lint]",
+        "docs/check.ts: info repository/artifacts/example tracked file is prohibited [repo-standards]",
+        "::warning file=app/views.py,line=7,col=1,title=sarj-python-lint/SARJ573::`LIMIT` does not say its unit.",
+        "::notice title=repo-standards/example::docs/check.ts: tracked file is prohibited",
+    ],
+)
+def test_long_failure_keeps_the_error_that_warnings_follow(advisory: str) -> None:
+    output = f"{_BLOCKING}\n" + f"{advisory}\n" * 400 + "code-standards: 1 error(s), 400 warning(s)"
+
+    detail = rollout.verification_detail(subprocess.CompletedProcess(("verify",), 1, output, "make: *** Error 1"))
+
+    assert detail == f"{_BLOCKING}\ncode-standards: 1 error(s), 400 warning(s)\nmake: *** Error 1"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "ValueError: warning threshold missing for [checkout]",
+        "E   AssertionError: info logs missing for [checkout]",
+        "error: warning SARJ573 is promoted to an error [lint]",
+    ],
+)
+def test_long_failure_keeps_an_error_that_mentions_a_warning(error: str) -> None:
+    output = "collected one item\n" * 400 + error
+
+    detail = rollout.verification_detail(subprocess.CompletedProcess(("verify",), 1, output, ""))
+
+    assert detail.endswith(error)
+
+
+def test_short_failure_keeps_its_warnings() -> None:
+    warning = "app/views.py:7:1: warning SARJ573 `LIMIT` does not say its unit. [sarj-python-lint]"
+
+    detail = rollout.verification_detail(subprocess.CompletedProcess(("verify",), 1, f"{_BLOCKING}\n{warning}", ""))
+
+    assert detail == f"{_BLOCKING}\n{warning}"
+
+
+def test_long_failure_made_only_of_warnings_is_still_shown() -> None:
+    warning = "app/views.py:7:1: warning SARJ573 `LIMIT` does not say its unit. [sarj-python-lint]"
+
+    detail = rollout.verification_detail(subprocess.CompletedProcess(("verify",), 1, f"{warning}\n" * 400, ""))
+
+    assert warning in detail
+    assert len(detail) <= 4000
+
+
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])
 def test_failed_update_keeps_the_installer_error_that_long_drift_follows(stream: str) -> None:
     installer_error = "oxc-parser@0.164.0 was published within the minimumReleaseAge cutoff"

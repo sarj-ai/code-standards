@@ -8,16 +8,18 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import children as child_nodes
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._query_shape import SELECT_SHAPE, QueryShape, clean_sql
 from sarj_python_lint.rules._sql import sql_string_value
+from sarj_python_lint.rules._validator_hook_shapes import imported_functions
+from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import helper_query
 
 
 if TYPE_CHECKING:
@@ -34,7 +36,7 @@ _NESTED_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
 @final
-class RequireBoundedFetchall(Rule):
+class RequireBoundedFetchall(ProjectRule):
     id = "require-bounded-fetchall"
     code = "SARJ800"
     documentation = RuleDocumentation(
@@ -75,6 +77,10 @@ class RequireBoundedFetchall(Rule):
                 "that is small by design is reported unless suppressed. An OR between key filters, a "
                 "parenthesized or quoted key column and a reversed `%s = id` comparison are reported. Only the first "
                 "top-level WHERE is read, so a key filter in the first branch of a UNION passes the whole statement."
+            ),
+            (
+                "A t-string passed with a call to an imported function of the same project is read when that function's "
+                "own body calls `fetchall()`. Helpers that only forward to another function are not followed."
             ),
             "Test, test-support and generated modules are excluded.",
         ),
@@ -145,7 +151,7 @@ class RequireBoundedFetchall(Rule):
                 ),
             )
             for call in context.nodes(ast.Call)
-            if _is_unbounded_fetchall(call, context.parents, tree)
+            if _is_unbounded_fetchall(call, context.parents, tree) or _is_unbounded_helper_read(call, context, tree)
         ]
         diagnostics.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
         return diagnostics
@@ -158,6 +164,20 @@ class _Resolved:
     before: int
 
 
+def _is_unbounded_helper_read(call: ast.Call, context: PythonFileContext, module: ast.Module) -> bool:
+    if (
+        not isinstance(call.func, ast.Name)
+        or (query := helper_query(call, context)) is None
+        or not any(_fetches_all(function) for function in imported_functions(call.func, context))
+    ):
+        return False
+    return _reads_without_bound(query, _Resolved(query, _enclosing_scope(call, context.parents), call.lineno), module)
+
+
+def _fetches_all(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return any(isinstance(node, ast.Attribute) and node.attr == "fetchall" for node in walk_ast(function))
+
+
 def _is_unbounded_fetchall(call: ast.Call, parents: Mapping[ast.AST, ast.AST], module: ast.Module) -> bool:
     if not (isinstance(call.func, ast.Attribute) and call.func.attr == "fetchall" and not call.args):
         return False
@@ -166,7 +186,11 @@ def _is_unbounded_fetchall(call: ast.Call, parents: Mapping[ast.AST, ast.AST], m
         argument := _sql_argument(execution)
     ) is None:
         return False
-    text = _static_sql(argument, _Resolved(argument, scope, execution.lineno + 1), module, 0)
+    return _reads_without_bound(argument, _Resolved(argument, scope, execution.lineno + 1), module)
+
+
+def _reads_without_bound(query: ast.expr, where: _Resolved, module: ast.Module) -> bool:
+    text = _static_sql(query, where, module, 0)
     if text is None or len(text) > _MAX_SQL_CHARS:
         return False
     sql = clean_sql(text)
