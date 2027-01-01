@@ -852,6 +852,7 @@
       "no-unchecked-numeric-parse",
       "no-unchecked-user-media-ref",
       "no-unguarded-async-transition",
+      "no-unguarded-origin-url-parse",
       "no-unhandled-clipboard-write",
       "no-union-in-comment",
       "no-unlocalized-jsx-attributes",

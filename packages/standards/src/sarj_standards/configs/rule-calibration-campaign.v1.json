@@ -6855,6 +6855,14 @@
       "outcome": "Promoted from warning to error, without autofix, because the message shown to the user belongs to the feature. The warning is released and the known sites are fixed. A callback or imported helper that handles its own rejection is still reported; starting the Action through a hook that catches settles it."
     },
     {
+      "task": "rule-audit/typescript/no-unguarded-origin-url-parse",
+      "family": "typescript",
+      "ruleId": "no-unguarded-origin-url-parse",
+      "state": "pending",
+      "evidence": "Read the places in ten consumer repositories that pass the Origin header to new URL (93 TypeScript files that name the header). Eight have no try: one Hono middleware and seven Next.js handlers. The rule reported these eight and nothing else. In a copy with every catch removed it also reported nine of the other 13; one of the four left refuses the text null first, and three take the header as a string parameter. With Hono 4.8.5 and 5.0.1 on Node 24, Origin: null got status 500 from new URL and 403 from URL.parse.",
+      "outcome": "Publish as a warning without autofix, because the comparison with an undefined host needs a look. Skip code in a try with a catch, code that uses the header earlier for anything but a test for a missing value, and new URL with a base. A header passed to another function as text is not followed."
+    },
+    {
       "task": "rule-audit/typescript/no-unhandled-clipboard-write",
       "family": "typescript",
       "ruleId": "no-unhandled-clipboard-write",

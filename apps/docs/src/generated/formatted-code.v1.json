@@ -17216,6 +17216,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unguarded-origin-url-parse": {
+      "sourceSha256": "35952216c99764b492912a439d270d4759d52ae2fbc5d12c74fc228b64635468",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\n\nconst app = new Hono();\n\napp.use(\"*\", async (c, next) => {\n  const origin = c.req.header(\"origin\");\n  if (origin !== undefined && URL.parse(origin)?.host !== new URL(c.req.url).host) {\n    return c.text(\"Bad origin\", 403);\n  }\n  await next();\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "parsed-origin",
+          "outcome": "accept",
+          "scenarioId": "same-origin",
+          "title": "A null origin is refused"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app.ts",
+              "source": "import { Hono } from \"hono\";\n\nconst app = new Hono();\n\napp.use(\"*\", async (c, next) => {\n  const origin = c.req.header(\"origin\");\n  if (origin !== undefined && new URL(origin).host !== new URL(c.req.url).host) {\n    return c.text(\"Bad origin\", 403);\n  }\n  await next();\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app.ts",
+          "id": "throwing-origin",
+          "outcome": "reject",
+          "scenarioId": "same-origin",
+          "title": "A null origin ends with status 500"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unhandled-clipboard-write": {
       "sourceSha256": "d10dcbec1dcaca0a95a255b6eaaa311d7c035d3a13b0eab711619ad11ffdeb63",
       "examples": [
