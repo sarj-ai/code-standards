@@ -45,6 +45,7 @@
       "escape-like-pattern-input",
       "excessive-commentary",
       "exit-stack-requires-lifecycle-owner",
+      "failed-close-skips-next",
       "failed-probe-zero-threshold",
       "fakes-in-shared-location",
       "fastapi-class-router-contract",
@@ -1546,7 +1547,8 @@
       "SARJ875",
       "SARJ878",
       "SARJ879",
-      "SARJ880"
+      "SARJ880",
+      "SARJ886"
     ],
     "sql": [
       "SARJ101",

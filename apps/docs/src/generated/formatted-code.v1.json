@@ -26884,6 +26884,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:failed-close-skips-next": {
+      "sourceSha256": "61ecbb7d30548a88ef189cab7efba1099caf492059a328f76a0f0318c34d1a9f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/session.py",
+              "source": "class Session:\n    async def aclose(self):\n        try:\n            await self.stream.aclose()\n        finally:\n            await self.client.aclose()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/session.py",
+          "id": "close-in-finally",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The client closes even when the stream does not"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/session.py",
+              "source": "class Session:\n    async def aclose(self):\n        await self.stream.aclose()\n        await self.client.aclose()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/session.py",
+          "id": "closes-in-a-row",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A failed stream close leaves the client open"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:failed-probe-zero-threshold": {
       "sourceSha256": "f03cac686f269843c9c473154f3c81699c8aae8dd6fe81adeebf164db0336f32",
       "examples": [

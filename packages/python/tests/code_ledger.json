@@ -624,5 +624,6 @@
   "SARJ875": "no-impossible-retry-end",
   "SARJ878": "no-unclosed-forwarded-async-generator",
   "SARJ879": "no-super-linear-regex",
-  "SARJ880": "prefer-query-parameter-model"
+  "SARJ880": "prefer-query-parameter-model",
+  "SARJ886": "failed-close-skips-next"
 }
