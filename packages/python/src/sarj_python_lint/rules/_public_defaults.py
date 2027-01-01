@@ -1,5 +1,5 @@
 import ast
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 import re
 from stat import S_ISLNK, S_ISREG
 from string import ascii_letters, digits
@@ -11,7 +11,14 @@ from sarj_python_lint._source import python_source_encoding, read_python_source,
 from sarj_python_lint.json_boundary import is_object_mapping
 from sarj_python_lint.rules._ast_index import object_list
 from sarj_python_lint.rules._closed_helpers import plain_call
-from sarj_python_lint.rules._module_calls import ModuleCalls, exposes_module, module_import_keys, module_of
+from sarj_python_lint.rules._module_calls import (
+    CallerModule,
+    ModuleCalls,
+    is_test_module,
+    module_import_keys,
+    module_of,
+)
+from sarj_python_lint.rules._module_holders import module_holder
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._private_default_edits import names_reached
 from sarj_python_lint.rules._project_index import module_name_for_path
@@ -22,13 +29,14 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._module_holders import ModuleHolder
     from sarj_python_lint.rules._private_default_edits import Function
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
 _TOKEN_GAP: Final = rb"(?:[ \t\f]|\\(?:\r\n?|\n))+"
 _PUBLIC_DEFINITION: Final = re.compile(
-    rb"(?:^|\r)(?:\xef\xbb\xbf)?(?:async" + _TOKEN_GAP + rb")?def" + _TOKEN_GAP + rb"([A-Za-z][A-Za-z0-9_]*)",
+    rb"(?:^|\r)(?:\xef\xbb\xbf)?\f*(?:async" + _TOKEN_GAP + rb")?def" + _TOKEN_GAP + rb"([A-Za-z][A-Za-z0-9_]*)",
     re.MULTILINE,
 )
 _ESCAPES: Final = (rb"\n", rb"\r", rb"\t", rb"\b")
@@ -36,8 +44,9 @@ _IDENTIFIER_BYTES: Final = (ascii_letters + digits + "_").encode()
 _WORD_BYTES: Final = bytes(code if code in _IDENTIFIER_BYTES else ord(" ") for code in range(256))
 _SEARCHES_BEFORE_INDEXING: Final = 4
 _MOST_FILES_WITH_A_NAME: Final = 20
+_REMEMBERED_CALLERS: Final = 64
 _LARGEST_TEXT: Final = 5_000_000
-_LARGEST_CALLER_SOURCE: Final = 32_768
+_LARGEST_CALLER_SOURCE: Final = 524_288
 _SETUP_CALL: Final = re.compile(rb"^[ \t]*(?:\w+\.)?setup\(", re.MULTILINE)
 _CANNOT_CALL_PYTHON: Final = re.compile(r".*\.(?:gif|ico|jpg|mp3|pcm|pdf|png|svg|wav|woff2)")
 _DIAGNOSTIC_FILES: Final = frozenset(
@@ -106,6 +115,7 @@ class RepositoryCallers:
         self._repositories: dict[Path, _Repository] = {}
         self._published: dict[Path, bool] = {}
         self._project_files: dict[Path, bool] = {}
+        self._callers: OrderedDict[Path, CallerModule | None] = OrderedDict()
 
     def calls(
         self, path: Path, functions: Sequence[Function], own: Mapping[str, Sequence[ast.Call]]
@@ -123,8 +133,6 @@ class RepositoryCallers:
             return {}
         names = frozenset(function.name for function in functions)
         found = repository.files_with(names | {module[-1]})
-        if self._module_escapes(repository, path, found[module[-1]]):
-            return {}
         mentions = _bounded_mentions(names, found)
         uses = ModuleCalls(
             path,
@@ -139,24 +147,32 @@ class RepositoryCallers:
         self._read_callers(repository, path, mentions, uses)
         if not repository.is_complete:
             return {}
-        return self._without_escaped_bindings(repository, uses, uses.settled(functions))
+        settled = uses.settled(functions)
+        if not settled or self._module_escapes(repository, path, found[module[-1]]):
+            return {}
+        return self._without_escaped_importers(repository, uses, settled)
 
-    def _without_escaped_bindings(
+    def _without_escaped_importers(
         self, repository: _Repository, uses: ModuleCalls, settled: Mapping[str, Sequence[ast.Call]]
     ) -> Mapping[str, Sequence[ast.Call]]:
-        if not settled:
-            return {}
-        bindings = {name: uses.binding_files(name) for name in settled}
-        modules = {file: module_of(file, repository.root)[-1] for files in bindings.values() for file in files}
+        importers = {name: {file for file in uses.binding_files(name) if not is_test_module(file)} for name in settled}
+        modules = {file: module_of(file, repository.root)[-1] for files in importers.values() for file in files}
         mentions = repository.files_with(frozenset(modules.values()))
         escaped = {file for file, name in modules.items() if self._module_escapes(repository, file, mentions[name])}
         if not repository.is_complete:
             return {}
-        return {name: calls for name, calls in settled.items() if escaped.isdisjoint(bindings[name])}
+        return {name: calls for name, calls in settled.items() if escaped.isdisjoint(importers[name])}
 
     def _module_escapes(self, repository: _Repository, definition: Path, files: Sequence[Path]) -> bool:
-        return len(files) > _MOST_FILES_WITH_A_NAME or any(
-            self._exposes_module(repository, definition, file) for file in files if file != definition
+        module = module_of(definition, repository.root)
+        if (holders := repository.holders.get(module[-1])) is None:
+            found = ((file, repository.source(file)) for file in files if file.suffix == ".py")
+            holders = {file: holder for file, source in found if (holder := module_holder(module[-1], source))}
+            repository.holders[module[-1]] = holders
+        suspects = [file for file, holder in holders.items() if file != definition and holder.may_hold(module)]
+        return len(suspects) > _MOST_FILES_WITH_A_NAME or any(
+            (caller := self._caller(repository, file)) is None or caller.exposes(module, repository.root)
+            for file in suspects
         )
 
     def _read_callers(
@@ -168,17 +184,21 @@ class RepositoryCallers:
                 continue
             if other.suffix != ".py":
                 uses.unknown |= mentioned & _words(repository.source(other))
-            elif other in repository.large_callers or (tree := self._tree(other)) is None:
+            elif (caller := self._caller(repository, other)) is None:
                 uses.unknown |= mentioned
             else:
-                uses.read(other, tree, mentioned)
+                uses.read(caller, mentioned)
 
-    def _exposes_module(self, repository: _Repository, definition: Path, other: Path) -> bool:
-        if other.suffix != ".py":
-            return False
-        if other in repository.large_callers or (tree := self._tree(other)) is None:
-            return True
-        return exposes_module(module_of(definition, repository.root), other, tree, repository.root)
+    def _caller(self, repository: _Repository, path: Path) -> CallerModule | None:
+        if path in self._callers:
+            self._callers.move_to_end(path)
+            return self._callers[path]
+        tree = None if path in repository.large_callers else self._tree(path)
+        caller = None if tree is None else CallerModule(path, tree, repository.root)
+        self._callers[path] = caller
+        if len(self._callers) > _REMEMBERED_CALLERS:
+            self._callers.popitem(last=False)
+        return caller
 
     def _repository_of(self, path: Path) -> _Repository | None:
         roots = [parent for parent in path.parents if (parent / ".git").is_file() or (parent / ".git/HEAD").exists()]
@@ -192,11 +212,11 @@ class RepositoryCallers:
     def _tree(self, path: Path) -> ast.Module | None:
         if self._units is None:
             self._units = {unit.path.absolute(): unit for unit in self._project.source_units}
-        if (unit := self._units.get(path)) is not None:
-            return unit.tree
         try:
+            if (unit := self._units.get(path)) is not None:
+                return unit.tree
             return ast.parse(read_python_source(path))
-        except OSError, SyntaxError, ValueError, RecursionError:
+        except OSError, SyntaxError, ValueError, RecursionError, MemoryError:
             return None
 
     def _is_published(self, folder: Path, root: Path) -> bool:
@@ -215,6 +235,7 @@ class _Repository:
         self.root = root
         self.is_complete = not (root / ".gitmodules").exists()
         self.large_callers: set[Path] = set()
+        self.holders: dict[str, Mapping[Path, ModuleHolder]] = {}
         self._files: list[Path] = []
         for file in checkout_files(root):
             self._add_file(file)
@@ -277,8 +298,7 @@ class _Repository:
             source = self.source(file)
             if may_match(source):
                 for name in names & _words(source):
-                    if len(found[name]) <= _MOST_FILES_WITH_A_NAME:
-                        found[name].append(file)
+                    found[name].append(file)
         return found
 
 

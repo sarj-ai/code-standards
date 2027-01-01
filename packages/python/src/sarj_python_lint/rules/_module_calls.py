@@ -1,10 +1,12 @@
 import ast
 from collections import defaultdict
+from functools import cached_property
 import re
 from sys import stdlib_module_names
 from typing import TYPE_CHECKING, Final, final
 
 from sarj_python_lint.rules._ast_index import nodes, share_module
+from sarj_python_lint.rules._ast_names import unqualified_name
 from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._closed_helpers import call_matches, plain_call
 from sarj_python_lint.rules._imports import ImportIndex
@@ -25,6 +27,9 @@ type _Module = tuple[str, ...]
 
 _FROM_ROOT: Final = "/"
 _WORD: Final = re.compile(r"\w+")
+_HELPER_ENDINGS: Final = ("helpers", "support", "utils")
+_IMPORTERS: Final = ("import_module", "__import__")
+_MEMBER_BY_NAME: Final = frozenset({"delattr", "getattr", "hasattr", "object", "setattr"})
 _BINDINGS: Final = (
     ast.Name,
     ast.arg,
@@ -36,6 +41,110 @@ _BINDINGS: Final = (
     ast.MatchStar,
     ast.MatchMapping,
 )
+
+
+@final
+class CallerModule:
+    def __init__(self, path: Path, tree: ast.Module, root: Path) -> None:
+        self.path = path
+        self.is_test = is_test_path(path) or is_test_support_path(path)
+        self.tree = tree
+        self.index = share_module(tree).index
+        self.targets = _targets(path, self.index, root)
+
+    @cached_property
+    def is_dynamic(self) -> bool:
+        return any(
+            alias.name == "*" for alias in nodes(self.tree, ast.alias, index=self.index)
+        ) or dynamic_namespace_access(
+            self.index.query((ast.AST,)), ImportIndex.from_tree(self.tree), self.index.parents
+        )
+
+    @cached_property
+    def imports(self) -> Mapping[str, _Module]:
+        stable = {
+            _imported_name(alias)
+            for statement in self.tree.body
+            if isinstance(statement, ast.Import | ast.ImportFrom)
+            for alias in statement.names
+        } - {name for node in self.index.query(_BINDINGS) for name in binding_names(node)}
+        return {
+            local: next(iter(found)) for local, found in self.targets.items() if len(found) == 1 and local in stable
+        }
+
+    @cached_property
+    def names(self) -> Mapping[str, Sequence[ast.Name]]:
+        found: defaultdict[str, list[ast.Name]] = defaultdict(list)
+        for name in nodes(self.tree, ast.Name, index=self.index):
+            found[name.id].append(name)
+        return found
+
+    @cached_property
+    def attributes(self) -> Mapping[str, Sequence[ast.Attribute]]:
+        found: defaultdict[str, list[ast.Attribute]] = defaultdict(list)
+        for attribute in nodes(self.tree, ast.Attribute, index=self.index):
+            found[attribute.attr].append(attribute)
+        return found
+
+    @cached_property
+    def words_in_text(self) -> frozenset[str]:
+        texts = (_text(constant.value) for constant in nodes(self.tree, ast.Constant, index=self.index))
+        return frozenset[str]().union(*(_WORD.findall(text) for text in texts if text is not None))
+
+    @cached_property
+    def _imports_by_name(self) -> bool:
+        return any(name in self.names or name in self.attributes for name in _IMPORTERS)
+
+    def exposes(self, module: _Module, root: Path) -> bool:
+        imports = {local: next(iter(found)) for local, found in self.targets.items() if len(found) == 1}
+        if _exposed_by_import(module, self.path, self.index, root) and not self._only_reads_members(module, imports):
+            return True
+        return any(
+            _is_same(_dotted(attribute, imports) or (), module) and not self._reads_a_named_member(attribute)
+            for attribute in self.attributes.get(module[-1], ())
+        ) or any(
+            isinstance(constant.value, str)
+            and (
+                "." in constant.value.lstrip(".")
+                or len(module) == 1
+                or (constant.value.startswith(".") and (self._imports_by_name or not is_test_module(self.path)))
+            )
+            and _is_same(tuple(constant.value.lstrip(".").split(".")), module)
+            for constant in nodes(self.tree, ast.Constant, index=self.index)
+        )
+
+    def _only_reads_members(self, module: _Module, imports: Mapping[str, _Module]) -> bool:
+        if not is_test_module(self.path) or self.is_dynamic:
+            return False
+        bound = [local for local, found in self.targets.items() if any(_is_same(target, module) for target in found)]
+        return all(
+            local in imports and all(map(self._reads_a_named_member, self.names.get(local, ()))) for local in bound
+        )
+
+    def _reads_a_named_member(self, reference: ast.expr) -> bool:
+        if not is_test_module(self.path):
+            return False
+        match self.index.parents.get(reference):
+            case ast.Attribute():
+                return True
+            case ast.Call(func=function, args=[first, ast.Constant(value=str()), *_]):
+                return first is reference and unqualified_name(function) in _MEMBER_BY_NAME
+            case _:
+                return False
+
+
+def is_test_module(path: Path) -> bool:
+    return path.stem.startswith("test_") and not path.stem.endswith(_HELPER_ENDINGS) and is_test_path(path)
+
+
+def _text(value: object) -> str | None:
+    match value:
+        case str():
+            return value
+        case bytes():
+            return value.decode("ascii", errors="replace")
+        case _:
+            return None
 
 
 @final
@@ -67,29 +176,20 @@ class ModuleCalls:
         self._calls: Mapping[str, list[ast.Call]] = {name: list(own) for name, own in calls.items()}
         self._external_production_calls: set[str] = set()
 
-    def read(self, path: Path, tree: ast.Module, names: frozenset[str]) -> None:
-        shared = share_module(tree)
-        if any(alias.name == "*" for alias in nodes(tree, ast.alias, index=shared.index)) or dynamic_namespace_access(
-            shared.index.query((ast.AST,)), ImportIndex.from_tree(tree), shared.index.parents
-        ):
+    def read(self, caller: CallerModule, names: frozenset[str]) -> None:
+        if caller.is_dynamic:
             self.unknown |= names
             return
-        imports = self._imports(path, tree, shared.index, names)
-        production = not (is_test_path(path) or is_test_support_path(path))
-        for node in shared.index.query((ast.Name, ast.Attribute, ast.Constant)):
-            match node:
-                case ast.Name(id=local) if (target := imports.get(local)) and target[-1] in names:
-                    name, module = target[-1], target[:-1]
-                case ast.Attribute(attr=name, value=value) if name in names:
-                    module = _dotted(value, imports)
-                case ast.Constant(value=str() | bytes() as text):
-                    decoded = text.decode("ascii", errors="replace") if isinstance(text, bytes) else text
-                    self.unknown |= names.intersection(_WORD.findall(decoded))
-                    continue
-                case _:
-                    continue
-            if self._owns(name, module):
-                self._record_call(name, node, shared.index, production=production)
+        self.unknown |= names & caller.words_in_text
+        imports = self._imports(caller, names)
+        for local, target in imports.items():
+            if target[-1] in names and self._owns(target[-1], target[:-1]):
+                for node in caller.names.get(local, ()):
+                    self._record_call(target[-1], node, caller.index, production=not caller.is_test)
+        for name in names:
+            for node in caller.attributes.get(name, ()):
+                if self._owns(name, _dotted(node.value, imports)):
+                    self._record_call(name, node, caller.index, production=not caller.is_test)
 
     def _record_call(self, name: str, node: ast.Name | ast.Attribute, index: NodeIndex, *, production: bool) -> None:
         if (call := plain_call(node, index.parents)) is None:
@@ -119,23 +219,13 @@ class ModuleCalls:
     def binding_files(self, name: str) -> Collection[Path]:
         return self._importers.get(name, ())
 
-    def _imports(self, path: Path, tree: ast.Module, index: NodeIndex, names: frozenset[str]) -> Mapping[str, _Module]:
-        targets = _targets(path, index, self._root)
-        top_level = {
-            _imported_name(alias)
-            for statement in tree.body
-            if isinstance(statement, ast.Import | ast.ImportFrom)
-            for alias in statement.names
-        }
-        rebound = {name for node in index.query(_BINDINGS) for name in binding_names(node)}
-        stable = top_level - rebound
-        imports = {local: next(iter(found)) for local, found in targets.items() if len(found) == 1 and local in stable}
-        for local, found in targets.items():
+    def _imports(self, caller: CallerModule, names: frozenset[str]) -> Mapping[str, _Module]:
+        for local, found in caller.targets.items():
             for name in self._functions_among(found, names):
-                self._importers[name].add(path)
-                if path.name == "__init__.py" or local != name or local not in imports:
+                self._importers[name].add(caller.path)
+                if caller.path.name == "__init__.py" or local != name or local not in caller.imports:
                     self.unknown.add(name)
-        return imports
+        return caller.imports
 
     def _functions_among(self, targets: Collection[_Module], names: frozenset[str]) -> list[str]:
         return [target[-1] for target in targets if target[-1] in names and self._owns(target[-1], target[:-1])]
@@ -160,23 +250,6 @@ class ModuleCalls:
 
     def _unshadowed_stdlib(self, module: _Module) -> bool:
         return bool(module) and module[0] in stdlib_module_names and module[0] not in self._module_parts
-
-
-def exposes_module(module: _Module, path: Path, tree: ast.Module, root: Path) -> bool:
-    index = share_module(tree).index
-    if _exposed_by_import(module, path, index, root):
-        return True
-    imports = {
-        local: next(iter(targets)) for local, targets in _targets(path, index, root).items() if len(targets) == 1
-    }
-    return any(
-        _is_same(_dotted(attribute, imports) or (), module) for attribute in nodes(tree, ast.Attribute, index=index)
-    ) or any(
-        isinstance(constant.value, str)
-        and ("." in constant.value or len(module) == 1)
-        and _is_same(tuple(constant.value.lstrip(".").split(".")), module)
-        for constant in nodes(tree, ast.Constant, index=index)
-    )
 
 
 def _exposed_by_import(module: _Module, path: Path, index: NodeIndex, root: Path) -> bool:

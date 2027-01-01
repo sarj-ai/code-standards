@@ -189,6 +189,17 @@ class NoUnusedPrivateDefault(ProjectRule):
                 "There is no automatic edit."
             ),
             (
+                "A public module-level function is reported when every call in the Git checkout passes the argument, tests "
+                "included, and at least one call is in another module outside the tests that imports the function by name. "
+                "Callers outside the checkout are not seen: keep the default when there are any. The edit is a suggestion."
+            ),
+            (
+                "For a public function the rule stays silent when a use is not a plain call, when another module may hold "
+                "its module as an object, when a string or a file in another language names it, when its name is in more "
+                "than 20 files, and in a package that is published or whose `pyproject.toml` has publishing metadata. "
+                "A call through a name that is built at run time is not seen."
+            ),
+            (
                 "In tests, the rule reports a parameter that no call passes only on a private module helper that "
                 "forwards a string or boolean default once to a keyword of the same name. It skips conftest files, "
                 "identity, timing and limit options, and the shared synchronous factories checked by SARJ443. "

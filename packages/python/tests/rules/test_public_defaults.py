@@ -47,6 +47,30 @@ def _check(root: Path, files: Mapping[str, str], *, path: str = "app/greeting.py
             id="own-lookup-on-an-object",
         ),
         pytest.param({"app/run.py": _CALL.replace("'dry'", "tone='dry'")}, id="keyword"),
+        pytest.param({"app/run.py": _CALL + "#" + "x" * 32_768 + "\n"}, id="large-caller"),
+        pytest.param(
+            {
+                "app/run.py": _CALL,
+                "app/broken.py": "def broken(greeting:\n",
+                **{f"app/words{number}.py": f"greeting = {number}\n" for number in range(30)},
+                **{f"app/other{number}.py": "from app.greeting import Words\n" for number in range(30)},
+            },
+            id="module-with-a-common-name",
+        ),
+        pytest.param(
+            {
+                "app/run.py": _CALL,
+                "tests/test_run.py": "from app import greeting, run\n\nsetattr(greeting, 'words', [])\nassert greeting.words == run.words\n",
+            },
+            id="test-reads-other-members-of-the-module",
+        ),
+        pytest.param(
+            {
+                "app/run.py": _CALL,
+                "tests/test_units.py": "def stem(unit):\n    return unit.removesuffix('.greeting')\n",
+            },
+            id="file-extension",
+        ),
         pytest.param({"app/run.py": _CALL.replace("app.greeting", ".greeting")}, id="relative-import"),
         pytest.param({"app/api/run.py": _CALL.replace("app.greeting", "..greeting")}, id="relative-import-from-parent"),
         pytest.param(
@@ -109,7 +133,7 @@ def test_reports_a_default_that_every_call_in_the_repository_passes(tmp_path: Pa
             id="package-shadows-module",
         ),
         pytest.param(
-            {"app/run.py": _CALL + "#" + "x" * 32_768 + "\n"},
+            {"app/run.py": _CALL + "#" + "x" * 524_288 + "\n"},
             id="caller-exceeds-analysis-budget",
         ),
         pytest.param(
@@ -143,6 +167,87 @@ def test_reports_a_default_that_every_call_in_the_repository_passes(tmp_path: Pa
                 "app/dynamic.py": "from app.compat import words\ngetattr(words, attribute)('Omar')\n",
             },
             id="module-alias-reexport",
+        ),
+        *(
+            pytest.param({"app/run.py": _CALL, **files}, id=f"module-escape-{name}")
+            for name, files in {
+                "relative-star": {
+                    "app/__init__.py": "from .greeting import *\n",
+                    "cli.py": "import app\n\ngetattr(app, action)('Omar')\n",
+                },
+                "parent-star": {"app/api/cmd.py": "from ..greeting import *\n\nglobals()[action]('Omar')\n"},
+                "star-from-an-importer": {"app/cmd.py": "from .run import *\n\nglobals()[action]('Omar')\n"},
+                "plugin-list": {"app/settings.py": "PLUGINS = ['.greeting', '.words']\n"},
+                "renamed-importer": {
+                    "app/load.py": "from importlib import import_module as load\n\nload('.greeting', __package__)\n"
+                },
+                "run-module": {"app/load.py": "run_module(f'{__package__}.greeting')\n"},
+                "test-helper": {
+                    "tests/helpers.py": _CALL,
+                    "tests/test_a.py": "from tests import helpers\n\ngetattr(helpers, action)('Omar')\n",
+                },
+                "test-helper-named-like-a-test": {
+                    "tests/test_utils.py": _CALL,
+                    "tests/test_a.py": "from tests import test_utils\n\ngetattr(test_utils, action)('Omar')\n",
+                },
+                "test-helper-with-the-module": {
+                    "tests/helpers.py": "from app import greeting\n",
+                    "tests/test_a.py": "from tests.helpers import greeting\n\ngetattr(greeting, action)('Omar')\n",
+                },
+                "named-like-a-test": {
+                    "app/ab_testing.py": _CALL,
+                    "app/other.py": "from app import ab_testing\n\ngetattr(ab_testing, action)('Omar')\n",
+                },
+                "no-space-after-the-dot": {
+                    "app/load.py": "from .import (\n    greeting,\n)\n\ngetattr(greeting, action)('Omar')\n"
+                },
+                "no-space-before-the-dot": {
+                    "app/load.py": "from. import (\n    greeting,\n)\n\ngetattr(greeting, action)('Omar')\n"
+                },
+                "continued-relative-import": {
+                    "app/load.py": "from . \\\n import (\n    greeting,\n)\n\ngetattr(greeting, action)('Omar')\n"
+                },
+                "continued-import": {
+                    "tools/load.py": "import words, \\\n    greeting\n\ngetattr(greeting, action)('Omar')\n"
+                },
+                "renamed-package": {"load.py": "import app as a\n\ngetattr(a.greeting, action)('Omar')\n"},
+                "test-with-namespace-access": {
+                    "tests/test_a.py": "from app import greeting\n\nvars()['greeting'].words\n"
+                },
+            }.items()
+        ),
+        pytest.param(
+            {"app/run.py": _CALL, "tools/load.py": "import greeting\n\ngetattr(greeting, action)('Omar')\n"},
+            id="module-imported-without-its-package",
+        ),
+        pytest.param(
+            {
+                "app/run.py": _CALL,
+                "tools/load.py": "from app import (\n    words,\n    greeting,\n)\n\ngetattr(greeting, action)('Omar')\n",
+            },
+            id="module-object-on-its-own-line",
+        ),
+        pytest.param(
+            {
+                "app/run.py": _CALL,
+                "app/load.py": "from . import words, greeting\n\ngetattr(greeting, action)('Omar')\n",
+            },
+            id="module-object-from-a-relative-import",
+        ),
+        pytest.param(
+            {
+                "app/run.py": _CALL,
+                "tests/test_run.py": "from app import greeting\n\ngetattr(greeting, action)('Omar')\n",
+            },
+            id="test-looks-a-member-up",
+        ),
+        pytest.param(
+            {"app/run.py": _CALL, "tests/test_run.py": "from app import greeting\n\nrun_all(greeting)\n"},
+            id="test-passes-the-module-on",
+        ),
+        pytest.param(
+            {"app/run.py": _CALL, "tests/test_run.py": "import app.greeting\n\nrun_all(app.greeting)\n"},
+            id="test-passes-the-dotted-module-on",
         ),
         pytest.param(
             {
@@ -376,6 +481,11 @@ def test_keeps_a_default_when_a_tracked_python_link_cannot_be_scanned(tmp_path: 
     subprocess.run(["git", "-C", str(tmp_path), "add", "app/linked.py"], check=True)
 
     assert analyze([_RULE], [tmp_path / "app/greeting.py"]) == []
+
+
+def test_reads_a_caller_in_a_folder_with_brackets(tmp_path: Path) -> None:
+    files = {"app/[draft-2]/demo.py": _CALL, "app/other.py": "demo = 1\n"}
+    assert len(_check(tmp_path, files)) == 1
 
 
 def test_silent_without_the_project(tmp_path: Path) -> None:
