@@ -1123,10 +1123,19 @@
     "@sarj/no-check-then-update": {
       "level": "warn"
     },
+    "@sarj/no-dropped-load-failure": {
+      "level": "warn"
+    },
     "@sarj/no-unproven-zod-custom": {
       "level": "warn"
     },
+    "@sarj/no-type-stated-twice": {
+      "level": "warn"
+    },
     "@sarj/no-identical-conditional-branches": {
+      "level": "warn"
+    },
+    "@sarj/no-repeated-search": {
       "level": "warn"
     },
     "@sarj/prefer-safe-parse-data": {
@@ -1136,6 +1145,9 @@
       "level": "warn"
     },
     "@sarj/no-redundant-route-runtime": {
+      "level": "warn"
+    },
+    "@sarj/no-ignored-max-duration": {
       "level": "warn"
     },
     "@sarj/require-pg-client-error-listener": {

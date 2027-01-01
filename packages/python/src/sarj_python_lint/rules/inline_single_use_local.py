@@ -170,7 +170,7 @@ class InlineSingleUseLocal(Rule):
             "The name must be bound exactly once in the function, must not be global, nonlocal or captured by a nested scope, and every read must be in the header of the immediately following statement (the whole simple statement, an if test, for iterable, with items or match subject).",
             "Reads inside lambdas, comprehensions, conditional expressions, non-first boolean operands, while tests and compound-statement bodies are excluded because inlining would change how often or whether the value is evaluated.",
             "The matcher excludes calls, awaits, yields, assignment expressions, comprehensions, subscripts and non-callee attribute reads evaluated before the first read. Callable lookup and implicit operations can still affect evaluation order.",
-            "Single reads have an inline edit when removing the assignment preserves syntax and comments. The edit is applied when only constants, unchanged locals, builtins, names the module binds once, and attributes of imported modules, of classes, of built-in containers and compiled patterns, methods of the same class, or methods that the declared type of a name defines are read first, or when computing the value and what is read first cannot affect each other: a display, f-string, standard-library call or method of a built-in type over values of declared types runs no project code. If the receiver may be a property or has no declared type, the value must also read nothing that can change and be unable to fail. A property in a subclass of another file and values that contradict their annotations are not seen. Other calls moved after a method lookup require manual review. So does an object that could be freed earlier than before: beyond a simple read, the value must be plain data, such as a string, parsed JSON, a validated model, or the result of a function or method, in this file or an imported first-party one, whose return annotation names only plain data.",
+            "Single reads have an inline edit when removing the assignment preserves syntax and comments. The edit is applied when only constants, unchanged locals, builtins, names the module binds once, and attributes of imported modules, of classes, of built-in containers and compiled patterns, methods of the same class, or methods that the declared type of a name defines are read first, or when computing the value and what is read first cannot affect each other: a display, f-string, standard-library call or method of a built-in type over values of declared types runs no project code. If the receiver may be a property or has no declared type, the value must also read nothing that can change and be unable to fail. A property of a class in another file and values that contradict their annotations are not seen. Other calls moved after a method lookup require manual review. So does an object that could be freed earlier than before, which closes a socket or deletes a temporary file: the value must be plain data, such as a string, parsed JSON, a validated model, or the result of a function or method, in this file or an imported first-party one, whose return annotation names only plain data. A value with quotes, a backslash or a `#` is not moved into an f-string when the project supports Python before 3.12.",
             "The fix keeps the assignment when removing it would create code that Ruff asks to fold or simplify (such as SIM102, SIM105, SIM108, SIM110, SIM117, PLR5501, C414, G004), or inline a call with a literal string or f-string argument into a raise, which can trigger Ruff EM101 or EM102.",
             "`return name` is owned by Ruff RET504, assertions are excluded because optimized runs remove them, and exception-constructor arguments in `raise` are excluded because Ruff EM101/EM102 require the message variable.",
             "The `:=` form is suggested only when two or three reads sit inside the next statement's top-level call and the first read is a direct argument of that call. Comments between the statements, suppressions, generated files and stubs are respected.",
@@ -340,7 +340,7 @@ def _fixes(
     if raw[: assignment.col_offset].strip() or raw[assignment.end_col_offset :].strip():
         return ()
     replacement = _replacement(context, finding)
-    if replacement is None:
+    if replacement is None or _breaks_older_fstring(context, finding, replacement):
         return ()
     return (
         Fix(
@@ -352,6 +352,16 @@ def _fixes(
                 TextEdit(read.lineno, read.col_offset + 1, read.lineno, read.end_col_offset + 1, replacement),
             ),
         ),
+    )
+
+
+def _breaks_older_fstring(context: PythonFileContext, finding: _Finding, replacement: str) -> bool:
+    return (
+        any(character in replacement for character in "'\"\\#")
+        and any(
+            isinstance(node, ast.JoinedStr) and _contains(node, finding.read) for node in walk_ast(finding.consumer)
+        )
+        and context.session.python_target.has_declared_support_before(context.path, (3, 12))
     )
 
 
@@ -487,7 +497,7 @@ def _prefix_unaffected(context: PythonFileContext, finding: _Finding, records: P
         return False
     before = [node for node in finding.prefix if isinstance(node, ast.expr) and not isinstance(node, ast.Constant)]
     if all(isinstance(node, ast.Name) and node.id in finding.usage.stable_parameters for node in before):
-        return not _builds_resource(finding.assignment.value) or _plain_data(context, records, finding.assignment.value)
+        return _plain_data(context, records, finding.assignment.value)
     value = finding.assignment.value
     if not _plain_data(context, records, value):
         return False
@@ -543,18 +553,17 @@ def _constant_local(name: str, finding: _Finding) -> bool:
     )
 
 
-def _builds_resource(value: ast.expr) -> bool:
-    names = (terminal_name(node.func) or "" for node in walk_ast(value) if isinstance(node, ast.Call))
-    return any(name.endswith("open") or _CLASS_NAME.fullmatch(name) for name in names)
-
-
 def _plain_data(context: PythonFileContext, records: PlainRecords, value: ast.expr) -> bool:
     match value:
         case ast.JoinedStr():
             return True
         case ast.Await(value=ast.Call() as inner):
             return declares_plain_data(context, value) or records.holds(value) or _plain_data(context, records, inner)
-        case ast.Attribute(value=inner) | ast.Subscript(value=inner) | ast.Starred(value=inner):
+        case ast.Attribute(value=inner, attr=name):
+            return not _may_be_built_on_read(context, name) and _plain_data(context, records, inner)
+        case ast.Subscript(value=inner):
+            return not _may_be_built_on_read(context, "__getitem__") and _plain_data(context, records, inner)
+        case ast.Starred(value=inner):
             return _plain_data(context, records, inner)
         case ast.BinOp(left=left, right=right):
             return _all_plain(context, records, (left, right))
@@ -568,6 +577,25 @@ def _plain_data(context: PythonFileContext, records: PlainRecords, value: ast.ex
             return not any(
                 isinstance(node, ast.Call | ast.Await | ast.Yield | ast.YieldFrom) for node in walk_ast(value)
             )
+
+
+def _may_be_built_on_read(context: PythonFileContext, name: str) -> bool:
+    return any(
+        node.name == name
+        and (
+            name == "__getitem__"
+            or any(terminal_name(decorator) in {"cached_property", "property"} for decorator in node.decorator_list)
+        )
+        and (
+            node.returns is None
+            or any(
+                (isinstance(part, ast.Name) and part.id not in _SCALAR_BUILTINS | _COLLECTIONS)
+                or (isinstance(part, ast.Constant) and isinstance(part.value, str))
+                for part in walk_ast(node.returns)
+            )
+        )
+        for node in context.nodes(ast.FunctionDef)
+    )
 
 
 def _all_plain(context: PythonFileContext, records: PlainRecords, values: Sequence[ast.expr]) -> bool:

@@ -67,8 +67,8 @@ function booleanParameterIndex(identifier: Identifier, owner: FunctionNode, sour
 type ParameterView = TsNode & { readonly type?: TsNode | undefined };
 type SignatureDeclarationView = TsNode & { readonly parameters?: readonly ParameterView[] | undefined };
 
-function resolvedDeclaration(signature: Signature | undefined): SignatureDeclarationView | undefined {
-  return signature?.declaration?.resolve();
+function resolvedDeclaration(signature: Signature): SignatureDeclarationView | undefined {
+  return signature.declaration?.resolve();
 }
 
 type ContractSource = "contextual" | "annotated";

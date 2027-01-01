@@ -84,7 +84,7 @@ function tupleFields(helper: ESTree.Function): TupleFields | null {
     returned.argument.elements.length !== FIELD_COUNT
   )
     return null;
-  const labels: ESTree.IdentifierName[] = [];
+  const labels = new Map<string, ESTree.IdentifierName>();
   const types: Node[] = [];
   const values: ESTree.Expression[] = [];
   for (const [index, field] of tuple.elementTypes.entries()) {
@@ -95,14 +95,14 @@ function tupleFields(helper: ESTree.Function): TupleFields | null {
       value?.type !== "Literal" ||
       !primitiveValue(field.elementType, value.value) ||
       UNSAFE_NAMES.has(field.label.name) ||
-      labels.some((label) => label.name === field.label.name)
+      labels.has(field.label.name)
     )
       return null;
-    labels.push(field.label);
+    labels.set(field.label.name, field.label);
     types.push(field.elementType);
     values.push(value);
   }
-  return { labels, types, values, returned: returned.argument };
+  return { labels: [...labels.values()], types, values, returned: returned.argument };
 }
 
 function primitiveValue(type: Node, value: unknown): boolean {

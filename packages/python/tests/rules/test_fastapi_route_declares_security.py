@@ -407,6 +407,23 @@ def test_imported_security_alias_is_resolved_from_source(tmp_path: Path) -> None
     assert _check(source, str(package / "routes.py")) == []
 
 
+@pytest.mark.parametrize(("marker", "expected"), [("Security", 0), ("Depends", 1)])
+def test_alias_read_through_its_module_is_resolved(tmp_path: Path, marker: str, expected: int) -> None:
+    package = _package(
+        tmp_path,
+        f"from typing import Annotated\nfrom fastapi import {marker}\n"
+        f"type CurrentScope = Annotated[Scope, {marker}(require_user)]\n",
+    )
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "access-fixture"\nversion = "0.0.0"\n')
+    (package / "routes.py").write_text(
+        _ROUTER + "from app import dependencies\n"
+        "@router.post('/items')\ndef items(scope: dependencies.CurrentScope): ...\n"
+        "from fastapi import FastAPI\napp = FastAPI()\napp.include_router(router)\n"
+    )
+
+    assert len(analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])) == expected
+
+
 def test_imported_depends_alias_is_not_security(tmp_path: Path) -> None:
     package = _package(
         tmp_path,
