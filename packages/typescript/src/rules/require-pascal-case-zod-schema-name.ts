@@ -29,6 +29,15 @@ const BENCHMARK_PATH_RE = /(^|[\\/])(?:benchmarks?|bench)[\\/]/;
  * Terminal methods whose results are values, result envelopes, registries,
  * JSON objects, or functions rather than schemas.
  */
+const PLAIN_VALUE_PROPERTIES: ReadonlySet<string> = new Set([
+  "Enum",
+  "Values",
+  "description",
+  "enum",
+  "options",
+  "value",
+  "values",
+]);
 const NON_SCHEMA_TERMINALS: ReadonlySet<string> = new Set([
   "parse",
   "parseAsync",
@@ -91,6 +100,27 @@ const calleeChainRoot = (node: Node): Identifier | null => {
       continue;
     }
     return null;
+  }
+};
+
+/** `z.enum(…).options` and `z.literal(…).value` are plain values, `schema.shape.options` and `union.options[0]` are schemas. */
+const readsPlainValue = (node: Node): boolean => {
+  let current = unwrapExpression(node);
+  let called = true;
+  let indexed = false;
+  for (;;) {
+    if (current.type === "CallExpression") {
+      current = unwrapExpression(current.callee);
+      called = true;
+      indexed = false;
+    } else if (current.type === "MemberExpression") {
+      const object = unwrapExpression(current.object);
+      const fromShape = object.type === "MemberExpression" && getPropertyName(object) === "shape";
+      if (!called && !indexed && !fromShape && PLAIN_VALUE_PROPERTIES.has(getPropertyName(current) ?? "")) return true;
+      called = false;
+      indexed = current.computed;
+      current = object;
+    } else return false;
   }
 };
 
@@ -174,8 +204,10 @@ export default defineRule({
       }
       const terminal = getPropertyName(callee);
       if (terminal === null || NON_SCHEMA_TERMINALS.has(terminal)) return false;
-      const [first, second] = chainMemberNames(callee);
-      if (first === undefined) return false;
+      const names = chainMemberNames(callee);
+      const [first, second] = names;
+      // `schema.parse(raw).split(",")` and `roles.options.map(…)` hold a parsed value.
+      if (first === undefined || names.some((name) => NON_SCHEMA_TERMINALS.has(name)) || readsPlainValue(callee)) return false;
       if (isZodChain(callee)) {
         return ZOD_SCHEMA_FACTORIES.has(first) ||
           (ZOD_FACTORY_NAMESPACES.has(first) && second !== undefined && ZOD_SCHEMA_FACTORIES.has(second));

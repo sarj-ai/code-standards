@@ -1,3 +1,4 @@
+from collections import defaultdict
 from dataclasses import dataclass, field
 from enum import StrEnum
 import json
@@ -246,13 +247,12 @@ class RuleDocumentation:
         self._validate_public_scenarios()
 
     def _validate_public_scenarios(self) -> None:
-        public = tuple(example for example in self.examples.values() if example.public)
-        for scenario in {example.scenario for example in public}:
-            pair = tuple(example for example in public if example.scenario == scenario)
-            if len(pair) != _PUBLIC_PAIR_SIZE or {example.outcome for example in pair} != {
-                ExpectedOutcome.MATCH,
-                ExpectedOutcome.NO_MATCH,
-            }:
+        outcomes: defaultdict[str, list[ExpectedOutcome]] = defaultdict(list)
+        for example in self.examples.values():
+            if example.public:
+                outcomes[example.scenario].append(example.outcome)
+        for scenario, pair in outcomes.items():
+            if len(pair) != _PUBLIC_PAIR_SIZE or set(pair) != {ExpectedOutcome.MATCH, ExpectedOutcome.NO_MATCH}:
                 msg = f"published example scenario {scenario!r} must contain both matching and non-matching cases exactly once"
                 raise ValueError(msg)
 

@@ -120,9 +120,9 @@ def test_dynamic_sql_is_a_visible_nonblocking_coverage_gap(tmp_path: Path) -> No
 
     assert not report.diagnostics
     assert not report.issues
-    assert len(report.coverage) == 1
-    assert report.coverage[0].disposition is CoverageDisposition.UNSUPPORTED
-    assert report.coverage[0].file_count == 1
+    [gap] = report.coverage
+    assert gap.disposition is CoverageDisposition.UNSUPPORTED
+    assert gap.file_count == 1
 
 
 def test_manifest_upgrade_does_not_enable_embedded_sql_implicitly() -> None:

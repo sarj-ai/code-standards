@@ -1,5 +1,5 @@
 /**
- * @fileoverview no-discarded-tagged-outcome — Consume a closed tagged success or failure outcome instead of discarding it.
+ * @fileoverview no-discarded-tagged-outcome — Consume a closed tagged success or failure outcome, or the Response of a changing request, instead of discarding it.
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
@@ -10,6 +10,7 @@ import { stableConstInitializer, stableFunctionDeclaration } from "../utils/stab
 import { findVariable } from "../utils/static-string.js";
 import { typeBinding } from "../utils/type-binding.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
+import { isRequestTest, unreadRequest, unseenRequest } from "./_discarded-response.js";
 
 const NAME = "no-discarded-tagged-outcome";
 type Callable = ESTree.Function | ESTree.ArrowFunctionExpression;
@@ -103,16 +104,25 @@ function returnType(fn: Callable, awaited: boolean, source: SourceCode): Node | 
 export default defineRule({
   meta: {
     type: "problem",
-    docs: { description: 'Consume a closed tagged success or failure outcome instead of discarding it.', url: docsUrl(NAME) },
+    docs: { description: 'Consume a closed tagged success or failure outcome, or the Response of a changing request, instead of discarding it.', url: docsUrl(NAME) },
     schema: [],
-    messages: { noDiscardedTaggedOutcome: 'Consume a closed tagged success or failure outcome instead of discarding it.' },
+    messages: {
+      noDiscardedTaggedOutcome: 'Consume a closed tagged success or failure outcome instead of discarding it.',
+      discardedResponse: "`fetch` also resolves on 4xx and 5xx, so a refused request looks like success here. Keep the response and handle `!response.ok`.",
+    },
   },
   createOnce(context) {
+    let checksRequests = false;
     return {
       before() {
         if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text) ||
           hasIdentifierNamed(context.sourceCode, "eval") || hasIdentifierNamed(context.sourceCode, "Function")) return false;
+        checksRequests = context.sourceCode.text.includes("fetch") && !isRequestTest({ filename: context.filename, cwd: context.cwd });
         return undefined;
+      },
+      CallExpression(node: ESTree.CallExpression) {
+        const request = checksRequests ? unseenRequest(node, context.sourceCode) : null;
+        if (request !== null) context.report({ node: request, messageId: "discardedResponse" });
       },
       ExpressionStatement(statement: ESTree.ExpressionStatement) {
         let expression = unwrapExpression(statement.expression);
@@ -120,6 +130,10 @@ export default defineRule({
         const awaited = expression.type === "AwaitExpression";
         if (expression.type === "AwaitExpression") expression = unwrapExpression(expression.argument);
         if (expression.type !== "CallExpression" || expression.optional) return;
+        if (awaited && checksRequests && unreadRequest(statement, expression, context.sourceCode)) {
+          context.report({ node: expression, messageId: "discardedResponse" });
+          return;
+        }
         const fn = callable(expression.callee, context.sourceCode);
         const type = fn === null ? null : returnType(fn, awaited, context.sourceCode);
         if (type !== null && outcome(type, context.sourceCode, awaited))

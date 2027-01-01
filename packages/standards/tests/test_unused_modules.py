@@ -367,11 +367,10 @@ def test_explicit_knip_request_without_application_intent_stays_inconclusive(tmp
     def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         pytest.fail(f"Undeclared application must not run Knip: {argv!r} in {cwd}")
 
-    reports = analyze_external(
+    [report] = analyze_external(
         (), root=tmp_path, trust="trusted", capabilities=frozenset({"knip"}), runner=FakeProcessExecutor(runner)
     )
 
-    assert len(reports) == 1
-    assert reports[0].completion is Completion.PARTIAL
-    assert reports[0].diagnostics == ()
-    assert reports[0].issues[0].kind == "graph-inconclusive"
+    assert report.completion is Completion.PARTIAL
+    assert report.diagnostics == ()
+    assert report.issues[0].kind == "graph-inconclusive"

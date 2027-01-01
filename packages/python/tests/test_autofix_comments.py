@@ -143,11 +143,10 @@ def test_accumulation_without_exact_ownership_has_only_a_manual_budget_finding(o
     rule_id = "excessive-commentary"
     source = _example(RuleId(rule_id)).focus_source.replace(old, new)
     path = Path("tests/support/service.py")
-    findings = REGISTRY[rule_id]().check(path, source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ434"
-    assert findings[0].severity is Severity.ERROR
-    assert "two comment lines" in findings[0].message
+    [finding] = REGISTRY[rule_id]().check(path, source)
+    assert finding.code == "SARJ434"
+    assert finding.severity is Severity.ERROR
+    assert "two comment lines" in finding.message
     assert fix_source(path, source, rule_ids=[rule_id]) == source
 
 

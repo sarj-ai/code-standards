@@ -149,7 +149,12 @@ class NoNullableBooleanVariable(Rule):
                 title="A nullable type = bool input whose module readers branch on null creates a tri-state boolean",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "variables.tf": 'variable "audio_filter_enabled" {\n  type = bool\n}\n',
+                    "variables.tf": (
+                        'variable "audio_filter_enabled" {\n'
+                        '  description = "Permanent: some audio sources filter noise themselves."\n'
+                        "  type        = bool\n"
+                        "}\n"
+                    ),
                     "main.tf": (
                         "locals {\n"
                         "  env = var.audio_filter_enabled == null ? {} : { FILTER = tostring(var.audio_filter_enabled) }\n"
@@ -165,7 +170,13 @@ class NoNullableBooleanVariable(Rule):
                 title="Declare nullable = false on a required boolean input",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "variables.tf": ('variable "audio_filter_enabled" {\n  type     = bool\n  nullable = false\n}\n'),
+                    "variables.tf": (
+                        'variable "audio_filter_enabled" {\n'
+                        '  description = "Permanent: some audio sources filter noise themselves."\n'
+                        "  type        = bool\n"
+                        "  nullable    = false\n"
+                        "}\n"
+                    ),
                     "main.tf": "locals {\n  env = { FILTER = tostring(var.audio_filter_enabled) }\n}\n",
                 },
                 focus_path="variables.tf",

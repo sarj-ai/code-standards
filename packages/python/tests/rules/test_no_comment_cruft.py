@@ -82,10 +82,9 @@ def test_pep723_metadata_preserves_adjacent_comment_diagnostics_and_line_numbers
 
 def test_pep723_metadata_does_not_hide_later_header_ceremony() -> None:
     source = "# /// script\n# dependencies = []\n# ///\n# alpha\n# beta\n# gamma\n# delta\nvalue = 1\n"
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].line == 4
-    assert "preamble" in findings[0].message
+    [finding] = _check(source)
+    assert finding.line == 4
+    assert "preamble" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -320,10 +319,9 @@ def test_section_labels_inside_an_expression_remain_content() -> None:
 )
 def test_trailing_exception_walkthroughs_are_errors(body: str) -> None:
     source = f"try:\n    run()\nexcept Exception:  # {body}\n    recover()\n"
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].line == 3
-    assert "Exception-handler prose" in findings[0].message
+    [finding] = _check(source)
+    assert finding.line == 3
+    assert "Exception-handler prose" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -507,10 +505,9 @@ def test_three_char_symbol_run_is_not_a_banner():
 
 def test_flags_leading_file_header_preamble():
     src = "# module: ingest\n# author: apham\n# version: 3\n# status: draft\nimport os\n"
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "preamble" in diags[0].message
-    assert (diags[0].line, diags[0].col) == (1, 1)
+    [diag] = _check(src)
+    assert "preamble" in diag.message
+    assert (diag.line, diag.col) == (1, 1)
 
 
 def test_preamble_message_reports_line_count():
@@ -611,10 +608,9 @@ def test_directive_line_breaks_the_preamble_run():
 
 def test_shebang_is_skipped_but_preamble_still_counts_below_it():
     src = "#!/usr/bin/env python\n# alpha\n# beta\n# gamma\n# delta\nimport os\n"
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "preamble" in diags[0].message
-    assert diags[0].line == 2
+    [diag] = _check(src)
+    assert "preamble" in diag.message
+    assert diag.line == 2
 
 
 def test_all_comment_file_with_no_code_flags_preamble():
@@ -759,10 +755,9 @@ def test_arabic_prose_comment_is_not_flagged():
 
 def test_empty_comment_line_counts_toward_preamble():
     src = "# alpha\n#\n# gamma\n# delta\nimport os\n"
-    diags = _check(src)
-    assert len(diags) == 1
-    assert "preamble" in diags[0].message
-    assert "(4 lines)" in diags[0].message
+    [diag] = _check(src)
+    assert "preamble" in diag.message
+    assert "(4 lines)" in diag.message
 
 
 def test_illustration_under_for_example_lead_in_is_not_flagged():
@@ -1291,10 +1286,9 @@ def build_result():
     # Return sorted users
     return sorted_users
 """
-    diags = _check(src)
-    assert len(diags) == 1
-    assert diags[0].line == 2
-    assert "Statement comment wall (4 narrated steps)" in diags[0].message
+    [diag] = _check(src)
+    assert diag.line == 2
+    assert "Statement comment wall (4 narrated steps)" in diag.message
 
 
 def test_walkthrough_wall_needs_comments_on_most_statements():

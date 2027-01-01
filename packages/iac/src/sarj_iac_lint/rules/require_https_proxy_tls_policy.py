@@ -19,6 +19,31 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _PROXY_TYPES = frozenset({"google_compute_target_https_proxy", "google_compute_region_target_https_proxy"})
+_GLOBAL = "google_compute"
+_REGIONAL = "google_compute_region"
+
+
+def _example(prefix: str, outcome: ExampleOutcome) -> str:
+    proxy_region = "  region           = var.region\n" if prefix == _REGIONAL else ""
+    proxy = (
+        f'resource "{prefix}_target_https_proxy" "api" {{\n'
+        '  name             = "api-proxy"\n'
+        f"{proxy_region}"
+        f"  url_map          = {prefix}_url_map.api.id\n"
+        f"  ssl_certificates = [{prefix}_ssl_certificate.api.id]\n"
+    )
+    if outcome is ExampleOutcome.MATCH:
+        return proxy + "}\n"
+    policy_region = "  region          = var.region\n" if prefix == _REGIONAL else ""
+    policy = (
+        f'resource "{prefix}_ssl_policy" "modern" {{\n'
+        '  name            = "api-tls"\n'
+        f"{policy_region}"
+        '  profile         = "MODERN"\n'
+        '  min_tls_version = "TLS_1_2"\n'
+        "}\n\n"
+    )
+    return policy + proxy + f"  ssl_policy       = {prefix}_ssl_policy.modern.id\n}}\n"
 
 
 @final
@@ -33,37 +58,50 @@ class RequireHttpsProxyTlsPolicy(Rule):
             "1.1 handshakes from clients."
         ),
         remediation=(
-            'Declare a google_compute_ssl_policy with min_tls_version = "TLS_1_2" and set the proxy\'s '
-            "ssl_policy to its id."
+            "For a global HTTPS proxy, use google_compute_ssl_policy. For a regional HTTPS proxy, use "
+            "google_compute_region_ssl_policy in the same region as the proxy. "
+            'Set min_tls_version = "TLS_1_2" on the policy and set the proxy\'s ssl_policy to the policy ID.'
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only the presence of ssl_policy is checked; the referenced policy's minimum TLS version is not resolved.",
+            (
+                "The rule checks only for the ssl_policy argument. It does not evaluate its value or verify the "
+                "policy's scope, region or minimum TLS version."
+            ),
             "Proxies created outside Terraform or through third-party modules are not seen.",
         ),
         examples={
             "default-policy": RuleExample(
-                title="HTTPS proxy falls back to the default TLS policy",
+                title="Global HTTPS proxy falls back to the default TLS policy",
                 outcome=ExampleOutcome.MATCH,
-                files={
-                    "lb.tf": 'resource "google_compute_target_https_proxy" "api" {\n'
-                    "  url_map = google_compute_url_map.api.id\n"
-                    "}\n"
-                },
+                files={"lb.tf": _example(_GLOBAL, ExampleOutcome.MATCH)},
                 focus_path="lb.tf",
                 expected_count=1,
                 public=True,
             ),
             "explicit-policy": RuleExample(
-                title="HTTPS proxy uses an explicit TLS policy",
+                title="Attach a global SSL policy to the global HTTPS proxy",
                 outcome=ExampleOutcome.NO_MATCH,
-                files={
-                    "lb.tf": 'resource "google_compute_target_https_proxy" "api" {\n'
-                    "  url_map    = google_compute_url_map.api.id\n"
-                    "  ssl_policy = google_compute_ssl_policy.modern.id\n"
-                    "}\n"
-                },
+                files={"lb.tf": _example(_GLOBAL, ExampleOutcome.NO_MATCH)},
+                focus_path="lb.tf",
+                expected_count=0,
+                public=True,
+            ),
+            "regional-default-policy": RuleExample(
+                title="Regional HTTPS proxy falls back to the default TLS policy",
+                scenario="regional",
+                outcome=ExampleOutcome.MATCH,
+                files={"lb.tf": _example(_REGIONAL, ExampleOutcome.MATCH)},
+                focus_path="lb.tf",
+                expected_count=1,
+                public=True,
+            ),
+            "regional-explicit-policy": RuleExample(
+                title="Attach an SSL policy in the same region as the HTTPS proxy",
+                scenario="regional",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"lb.tf": _example(_REGIONAL, ExampleOutcome.NO_MATCH)},
                 focus_path="lb.tf",
                 expected_count=0,
                 public=True,

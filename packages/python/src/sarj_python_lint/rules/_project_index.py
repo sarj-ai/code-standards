@@ -869,7 +869,7 @@ class ProjectIndexSet:
     def unit_or_source(self, path: Path, source: str, tree: ast.Module) -> SourceUnit | None:
         if (indexed := self.unit(path)) is not None:
             return indexed
-        if (module := _module_name(path, self._roots)) is None:
+        if (module := module_name_for_path(path, self._roots)) is None:
             return None
         return SourceUnit(
             path=path,
@@ -2756,7 +2756,7 @@ def _units(
             continue
         units[path] = SourceUnit.lazy(
             path=path,
-            module=_module_name(
+            module=module_name_for_path(
                 path,
                 roots,
                 pyproject_cache=pyproject_cache,
@@ -3034,7 +3034,7 @@ def _cached_is_file(directory: Path, filename: str, cache: dict[Path, bool] | No
     return hit
 
 
-def _module_name(
+def module_name_for_path(
     path: Path,
     roots: Sequence[Path],
     *,

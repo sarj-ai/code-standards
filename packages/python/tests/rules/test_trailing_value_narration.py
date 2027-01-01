@@ -41,11 +41,10 @@ NARRATIONS = [
 
 @pytest.mark.parametrize("line", NARRATIONS)
 def test_flags_value_narration(line: str):
-    diags = _check(f"{line}\n")
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ051"
-    assert diags[0].severity is Severity.ERROR
-    assert "remove the comment" in diags[0].message
+    [diag] = _check(f"{line}\n")
+    assert diag.code == "SARJ051"
+    assert diag.severity is Severity.ERROR
+    assert "remove the comment" in diag.message
 
 
 KEPT = [

@@ -35,11 +35,10 @@ from typing import Annotated, Optional
 class Snapshot:
     items: {field_annotation}
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ728"
-    assert findings[0].severity is Severity.ERROR
-    assert expected_snippet in findings[0].message
+    [finding] = _check(source)
+    assert finding.code == "SARJ728"
+    assert finding.severity is Severity.ERROR
+    assert expected_snippet in finding.message
 
 
 def test_flags_dict_default_factories_on_mapping_fields_of_frozen_dataclasses() -> None:
@@ -688,10 +687,9 @@ class ConfigWrapper:
     ],
 )
 def test_flags_module_level_frozen_config_constants(source: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ728"
-    assert "items" in findings[0].message
+    [finding] = _check(source)
+    assert finding.code == "SARJ728"
+    assert "items" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -787,10 +785,9 @@ class ItemBatch(RootModel[list[str]]):
     model_config = ConfigDict(frozen=True)
     root: list[str]
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].line == 6
-    assert "`root`" in findings[0].message
+    [finding] = _check(source)
+    assert finding.line == 6
+    assert "`root`" in finding.message
 
 
 def test_generic_pep695_type_aliases_and_cycle_guard() -> None:
@@ -806,11 +803,10 @@ class ApiPayload(BaseModel):
     labels: Localized[str]
     cycle: Loop[int]
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].line == 9
-    assert "`labels`" in findings[0].message
-    assert "Mapping[K, V]" in findings[0].message
+    [finding] = _check(source)
+    assert finding.line == 9
+    assert "`labels`" in finding.message
+    assert "Mapping[K, V]" in finding.message
 
 
 def test_dataclass_private_init_and_stringified_non_field_precision() -> None:
@@ -1338,10 +1334,9 @@ class SelectionRequest(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True)
     words: list[str]
 """
-    findings = _check(source)
-    assert len(findings) == 1
-    assert "use `Sequence[T]`" in findings[0].message
-    assert "strict mode rejects a list for `tuple[T, ...]`" in findings[0].message
+    [finding] = _check(source)
+    assert "use `Sequence[T]`" in finding.message
+    assert "strict mode rejects a list for `tuple[T, ...]`" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -1390,6 +1385,31 @@ class Snapshot(BaseModel):
     data: {annotation}
 """
     assert _check(source) == []
+
+
+@pytest.mark.parametrize("default", ["", " = []", " = Field(default_factory=list)"])
+def test_list_default_keeps_the_nested_container_warning(default: str) -> None:
+    source = (
+        "from collections.abc import Sequence\n"
+        "from pydantic import BaseModel, ConfigDict, Field\n\n"
+        "class Snapshot(BaseModel):\n"
+        "    model_config = ConfigDict(frozen=True)\n"
+        f"    rows: Sequence[list[str]]{default}\n"
+    )
+    [finding] = _check(source)
+    assert finding.severity is Severity.WARNING
+    assert "nested mutable sequence" in finding.message
+
+
+def test_warns_on_mutable_items_inside_an_abstract_set() -> None:
+    [finding] = _check(
+        "from collections.abc import Set as AbstractSet\n"
+        "from typing import NamedTuple\n\n"
+        "class Groups(NamedTuple):\n"
+        "    members: AbstractSet[tuple[list[str], ...]]\n"
+    )
+    assert finding.severity is Severity.WARNING
+    assert "nested mutable sequence" in finding.message
 
 
 def test_warns_on_nested_mutable_container_in_frozen_dataclass_and_named_tuple() -> None:
@@ -1442,7 +1462,7 @@ def test_warns_on_list_and_set_default_factories_on_frozen_dataclasses(
     declaration: str, expected_fragment: str
 ) -> None:
     source = (
-        "from collections.abc import AbstractSet, Collection, Iterable, Sequence\n"
+        "from collections.abc import Collection, Iterable, Sequence, Set as AbstractSet\n"
         "from dataclasses import dataclass, field\n\n"
         "@dataclass(frozen=True, slots=True)\n"
         f"class Snapshot:\n    {declaration}\n"
@@ -1455,21 +1475,14 @@ def test_warns_on_list_and_set_default_factories_on_frozen_dataclasses(
 @pytest.mark.parametrize(
     ("declaration", "expected_fragment"),
     [
-        ("items: Sequence[str] = Field(default_factory=list)", "Use an empty tuple default `()` instead."),
-        ("items: Sequence[str] = Field(default=[])", "Use an empty tuple default `()` instead."),
-        ("items: Sequence[str] = []", "Use an empty tuple default `()` instead."),
-        ("items: Sequence[str] = list()", "Use an empty tuple default `()` instead."),
-        ("items: Collection[str] | None = Field(default_factory=list)", "Use an empty tuple default `()` instead."),
         ("tags: AbstractSet[str] = Field(default_factory=set)", "Use `frozenset()` instead."),
         ("tags: AbstractSet[str] = Field(default=set())", "Use `frozenset()` instead."),
         ("tags: AbstractSet[str] = set()", "Use `frozenset()` instead."),
     ],
 )
-def test_warns_on_mutable_list_and_set_defaults_on_frozen_pydantic_models(
-    declaration: str, expected_fragment: str
-) -> None:
+def test_warns_on_mutable_set_defaults_on_frozen_pydantic_models(declaration: str, expected_fragment: str) -> None:
     source = (
-        "from collections.abc import AbstractSet, Collection, Sequence\n"
+        "from collections.abc import Set as AbstractSet\n"
         "from pydantic import BaseModel, ConfigDict, Field\n\n"
         "class Snapshot(BaseModel):\n"
         "    model_config = ConfigDict(frozen=True)\n"
@@ -1481,10 +1494,33 @@ def test_warns_on_mutable_list_and_set_defaults_on_frozen_pydantic_models(
 
 
 @pytest.mark.parametrize(
+    "declaration",
+    [
+        "items: Sequence[str] = Field(default_factory=list)",
+        "items: Sequence[str] = Field(default_factory=list[str])",
+        "items: Sequence[str] = Field(default=[])",
+        "items: Sequence[str] = Field([])",
+        "items: Sequence[str] = []",
+        "items: Sequence[str] = list()",
+        "items: Sequence[str] | None = Field(default_factory=list)",
+    ],
+)
+def test_allows_list_defaults_that_match_validated_sequences(declaration: str) -> None:
+    source = (
+        "from collections.abc import Sequence\n"
+        "from pydantic import BaseModel, ConfigDict, Field\n\n"
+        "class Snapshot(BaseModel):\n"
+        "    model_config = ConfigDict(frozen=True, strict=True)\n"
+        f"    {declaration}\n"
+    )
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
     "source",
     [
         """\
-from collections.abc import AbstractSet, Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 from pydantic import BaseModel, ConfigDict, Field
 
 class Snapshot(BaseModel):

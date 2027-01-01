@@ -10,10 +10,10 @@ const read = (schema: string, choice: string, declaration = "const p = S.safePar
 const inlined = (schema: string, choice: string): string =>
   `import { z } from "zod"; const S = ${schema}; export function read(v: unknown) { ${choice} }`;
 const ternary = (schema: string, fallback: string): string => read(schema, `return p.success ? p.data : ${fallback};`);
-const fieldChoice = (schema: string, fallback = "null"): string =>
+const fieldChoice = (schema: string, fallback: string): string =>
   read(schema, `return p.success ? p.data.value : ${fallback};`);
 const numberField = "z.object({ value: z.number() })";
-const imported = (choice: string, path = "./schemas"): string => `import { OrderSchema } from "${path}"; export function read(v: unknown) { ${choice} }`;
+const imported = (choice: string): string => `import { OrderSchema } from "./schemas"; export function read(v: unknown) { ${choice} }`;
 
 const silent = (schema: string, fallback: string) => ({ name: `${schema} may give what ${fallback} replaces`, code: ternary(schema, fallback) });
 const fixed = (schema: string, fallback: string) => ({

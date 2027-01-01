@@ -143,7 +143,8 @@ class _FrozenModel(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(
         extra="forbid",
         frozen=True,
-        populate_by_name=True,
+        validate_by_name=True,
+        validate_by_alias=True,
         strict=True,
     )
 

@@ -76,6 +76,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "async-subprocess-cancellation-cleanup": RulePrefilter(
             None, ((False, ("create_subprocess_exec", "create_subprocess_shell")),)
         ),
+        "async-undo-skips-cancellation": RulePrefilter("prod", ((False, ("await",)), (False, ("Exception",)))),
         "cancel-owned-task-without-join": RulePrefilter(None, ((False, ("cancel",)),)),
         "complex-postgres-query-requires-architecture-review": RulePrefilter(
             "prod",
@@ -147,6 +148,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-credential-delete-on-any-error-status": RulePrefilter("prod"),
         "no-database-programmability": RulePrefilter(None, ((True, ("function", "trigger")),)),
         "no-default-only-field": RulePrefilter(None, ((False, ("Field",)), (False, ("class",)))),
+        "no-default-server-poll-in-test": RulePrefilter(None, ((False, ("serve_forever",)),)),
         "no-delete-statement": RulePrefilter(None, ((False, ("del",)),)),
         "no-dict-literal-from-dict": RulePrefilter("prod", ((False, ("from_dict", "model_validate")),)),
         "no-dual-shape-model-field-reader": RulePrefilter(None, ((False, ("getattr",)),)),
@@ -243,6 +245,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-loguru-diagnose-default": RulePrefilter("prod", ((False, ("loguru",)),)),
         "no-loguru-exc-info": RulePrefilter(None, ((False, ("exc_info",)),)),
         "no-loguru-printf-format": RulePrefilter(None, ((False, ("loguru",)),)),
+        "no-loguru-rendered-template": RulePrefilter("prod", ((False, ("loguru",)),)),
         "no-magic-arithmetic": RulePrefilter("prod"),
         "no-match-for-early-return": RulePrefilter(None, ((False, ("match",)), (False, ("return",)))),
         "no-method-contradicting-route": RulePrefilter(
@@ -288,6 +291,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-psycopg-execution-outside-injected-owner": RulePrefilter(
             None, ((False, ("psycopg",)), (False, ("execute", "executemany", "stream", "copy")))
         ),
+        "no-pydantic-populate-by-name": RulePrefilter(None, ((False, ("populate_by_name",)),)),
         "no-pydantic-validation-opt-out": RulePrefilter("prod"),
         "no-pydantic-validator-decorator": RulePrefilter(None, ((False, ("pydantic",)),)),
         "no-raise-in-result-function": RulePrefilter("prod", ((False, ("raise",)),)),
@@ -306,6 +310,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-redundant-module-alias-exports": RulePrefilter(None, ((False, ("=",)),)),
         "no-redundant-sql-alias": RulePrefilter(None, ((False, ("import",)),)),
         "no-repeated-isinstance-unwrap": RulePrefilter(None, ((False, ("Unset",)), (False, ("isinstance",)))),
+        "no-repeated-route-dependency-annotation": RulePrefilter(
+            "prod", ((False, ("fastapi",)), (False, ("Annotated",)), (False, ("Depends",)))
+        ),
         "no-repeated-test-body": RulePrefilter("test"),
         "no-repeated-unseeded-stdlib-random-in-test": RulePrefilter("test"),
         "no-restated-closed-domain-description": RulePrefilter("prod"),
@@ -350,10 +357,11 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         ),
         "no-unread-failure-reason": RulePrefilter("test", ((False, ("isinstance",)),)),
         "no-unscoped-async-client-factory": RulePrefilter("prod", ((False, ("httpx",)), (False, ("Client", "client")))),
-        "no-unused-private-default": RulePrefilter(None, ((False, ("def _", "class _")), (False, ("=",)))),
+        "no-unused-private-default": RulePrefilter(None, ((False, ("def", "class _")), (False, ("=",)))),
         "no-unused-underscored-keyword-parameter": RulePrefilter(None, ((False, ("_",)),)),
         "no-unused-value-marker": RulePrefilter(None, ((False, ("_",)), (False, ("=",)))),
         "no-upsert-conflict-key-assignment": RulePrefilter("prod", ((True, ("conflict",)),)),
+        "no-utc-date-as-today": RulePrefilter("prod", ((False, ("now",)),)),
         "no-vague-suppression-description": RulePrefilter(
             None, ((False, ("#",)), (True, ("noqa", "pyright", "ruff", "type:")))
         ),
@@ -402,6 +410,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-immutable-module-constant": RulePrefilter("prod"),
         "prefer-injected-dependency-over-monkeypatch": RulePrefilter("test"),
         "prefer-injected-service": RulePrefilter("prod"),
+        "prefer-hashlib-file-digest": RulePrefilter(None, ((False, ("hashlib",)), (False, ("update",)))),
         "prefer-itertools-batched": RulePrefilter(None, ((False, ("range",)),)),
         "prefer-literal-argument-domain": RulePrefilter("prod"),
         "prefer-literal-mapping-value": RulePrefilter("prod"),

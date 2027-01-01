@@ -628,10 +628,10 @@ def test_ci_base_detects_growth_from_an_earlier_pr_commit(tmp_path: Path, monkey
     assert local.exit_code == 0
     assert local.diagnostics == ()
     assert compared.exit_code == int(_makefile_severity() == "error")
-    assert len(compared.diagnostics) == 1
-    assert compared.diagnostics[0].rule_id == "repository/artifacts/makefile-growth"
-    assert compared.diagnostics[0].severity.value == _makefile_severity()
-    assert any(note.startswith(f"Git comparison: explicit; base {base}/") for note in compared.diagnostics[0].notes)
+    [growth] = compared.diagnostics
+    assert growth.rule_id == "repository/artifacts/makefile-growth"
+    assert growth.severity.value == _makefile_severity()
+    assert any(note.startswith(f"Git comparison: explicit; base {base}/") for note in growth.notes)
     assert compared.tools[-1].baselined_count == 0
 
 
@@ -792,13 +792,13 @@ def test_canonical_repository_gate_enforces_only_opted_in_new_warnings(
     assert report.exit_code == int(include_warnings)
     assert report.completion.value == "complete"
     assert report.issues == ()
-    assert len(report.diagnostics) == 1
-    assert report.diagnostics[0].rule_id == _OPERATIONAL_TEST_RULE
-    assert report.diagnostics[0].severity.value == "warning"
+    [diagnostic] = report.diagnostics
+    assert diagnostic.rule_id == _OPERATIONAL_TEST_RULE
+    assert diagnostic.severity.value == "warning"
     native = next(tool for tool in report.tools if tool.name == "repo-standards")
     assert native.policy_failed is include_warnings
     if include_warnings:
-        fingerprint = report.diagnostics[0].fingerprint
+        fingerprint = diagnostic.fingerprint
         assert fingerprint is not None
         visible = api._without_baselined_diagnostics(report, {fingerprint: 1})  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- A real native warning must survive an exact central budget.
         assert visible.exit_code == 1

@@ -48,11 +48,10 @@ RESTATEMENTS = [
 
 @pytest.mark.parametrize(("signature", "docstring"), RESTATEMENTS)
 def test_flags_name_restating_docstring(signature: str, docstring: str):
-    diags = _fn(signature, docstring)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ050"
-    assert (diags[0].line, diags[0].col) == (2, 5)
-    assert "only repeats its declaration" in diags[0].message
+    [diag] = _fn(signature, docstring)
+    assert diag.code == "SARJ050"
+    assert (diag.line, diag.col) == (2, 5)
+    assert "only repeats its declaration" in diag.message
 
 
 def test_one_novel_word_keeps_the_docstring():

@@ -54,10 +54,9 @@ def _legacy_uuid_sql(template: str) -> str:
     ],
 )
 def test_flags_gen_random_uuid(source: str):
-    diags = _check(source)
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ109"
-    assert "uuidv7()" in diags[0].message
+    [diag] = _check(source)
+    assert diag.code == "SARJ109"
+    assert "uuidv7()" in diag.message
 
 
 def test_reports_each_occurrence():

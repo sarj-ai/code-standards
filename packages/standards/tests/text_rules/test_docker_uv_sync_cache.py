@@ -11,11 +11,11 @@ from sarj_standards.libs.rules import DefaultLevel, RuleSelector
 
 def test_documented_examples() -> None:
     rule = selected(RuleSelector.parse("text:docker-uv-sync-cache"))
-    assert rule.spec.default_level is DefaultLevel.WARNING
+    assert rule.spec.default_level is DefaultLevel.ERROR
     verify_examples(rule.spec.examples, rule.analyze)
 
 
-def test_only_final_stage_installs_warn(tmp_path: Path) -> None:
+def test_only_final_stage_installs_are_reported(tmp_path: Path) -> None:
     dockerfile = tmp_path / "Dockerfile.api"
     dockerfile.write_text(
         "FROM python AS builder\nRUN uv sync\n"
@@ -26,7 +26,24 @@ def test_only_final_stage_installs_warn(tmp_path: Path) -> None:
     )
     findings = textlint.check_paths([str(dockerfile)], root=tmp_path, rule_ids=frozenset({DockerUvSyncCache.id}))
     assert [(finding.line, finding.code) for finding in findings] == [(4, "SARJ342"), (7, "SARJ342")]
-    assert all(" warning:" in finding.render() and "--no-cache" in finding.message for finding in findings)
+    assert all("--no-cache" in finding.message for finding in findings)
+
+
+@pytest.mark.parametrize(
+    ("install", "exit_code"),
+    [
+        ("RUN uv sync --frozen", 1),
+        ("RUN uv sync --frozen --no-cache", 0),
+        ("RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen", 0),
+    ],
+    ids=["persistent-cache", "no-cache", "cache-mount"],
+)
+def test_exit_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, install: str, exit_code: int) -> None:
+    monkeypatch.chdir(tmp_path)
+    dockerfile = Path("Dockerfile")
+    dockerfile.write_text(f"FROM python\n{install}\n", encoding="utf-8")
+
+    assert textlint.run([str(dockerfile)], rule_ids=frozenset({DockerUvSyncCache.id})) == exit_code
 
 
 @pytest.fixture

@@ -24,7 +24,11 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._scalar_aliases import scalar_members
 from sarj_python_lint.rules._test_composition import call_arguments
 from sarj_python_lint.rules._typer_cli import registered_typer_commands
-from sarj_python_lint.rules._unnamed_time_units import name_has_time_unit, unnamed_time_units
+from sarj_python_lint.rules._unnamed_time_units import (
+    name_has_time_unit,
+    unnamed_second_attributes,
+    unnamed_time_units,
+)
 from sarj_python_lint.rules._value_models import value_model
 
 
@@ -54,9 +58,7 @@ _CLI_REGISTRATIONS = frozenset({"callback", "command"})
 _STRING_TYPE = frozenset({"str"})
 _STRING_INSTANT_SUFFIXES = ("_at", "_timestamp")
 _HEADER = "from pydantic import BaseModel\nclass CacheEntry(BaseModel):\n"
-_SUMMARY = (
-    "Use semantic types for temporal fields and function boundaries, and name the unit of a numeric time constant."
-)
+_SUMMARY = "Use semantic types for temporal fields and function boundaries, and name the unit of a numeric time constant or attribute."
 
 
 @final
@@ -73,6 +75,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
         limitations=(
             "Name-based numeric annotation checks require both a temporal role token and an explicit unit suffix; nanosecond units are excluded because timedelta and datetime hold only microseconds. Named aliases over int or float (type statements, TypeAlias, plain Annotated assignments, local or imported) are resolved, so a DurationSeconds alias is still a number. A timedelta field in a Pydantic model serializes as an ISO 8601 duration by default, which changes a published JSON schema: keep the wire format with a PlainSerializer or a separate wire model when consumers expect seconds. The rule checks parameters, return annotations using the function name, and annotated fields of import-proven dataclasses, Pydantic models and settings, and NamedTuples. TypedDict fields are skipped: nothing converts a typed dictionary on its way to JSON, SQL or logs, so its numbers are already the serialized form.",
             "The rule also warns once at a bare int or float parameter named interval or ending in _interval when it has a positive literal default, its name has no unit token, and its original value goes directly to time.sleep or awaited asyncio.sleep. The call must resolve to the standard library import. Computed defaults, argument conversions, Click and Typer commands, test support files and rebound names are outside this check. A function decorated with any .command or .callback attribute counts as a command, but one registered by a plain call such as app.command()(main) does not. The check stays silent when the file also uses sleep, or asyncio.CancelledError for the asyncio form, as a value, because the function called can then no longer be proven. For an internal parameter, use timedelta and call total_seconds at the sleep boundary.",
+            "An attribute that a method sets on its own instance to total_seconds() is a warning when its name has no unit token, because the name then reads like the timedelta it came from. The result may pass through int, float, round, abs, min, max or a conditional expression. Arithmetic is skipped because it can change the unit or build a clock reading. A public attribute of a class with a base is skipped because the base may fix its name; a private name that a base fixes is still reported. Each attribute is reported once per class. Local variables, return values, tuple assignments, functions nested in a method, static and class methods, and test support files are outside this check.",
             "A function that takes a timedelta and returns a number in its named unit is the conversion this rule asks for, so its return type is skipped. Names such as sent_seconds count an amount of time that was sent or received rather than an instant. Pydantic numbers such as NonNegativeInt and PositiveFloat are reported as warnings.",
             "String fields ending in _at or _timestamp receive ISO datetime advice only on import-proven Pydantic models and settings. Names identify candidates for review. The rule supports transparent Optional and Annotated forms and excludes class metadata, generated files, tests, and signed numeric defaults.",
             "Parameters declared as Typer or Click options or arguments are skipped because those parsers read numbers, not timedelta. Numeric durations are errors; numeric instants and ISO string instants are warnings, because their names are weaker evidence. A numeric timestamp in milliseconds is not reported: in practice it counts from the start of a call or recording, not from an epoch. Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The rule has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
@@ -151,6 +154,31 @@ class PreferSemanticTemporalTypes(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "attribute-drops-the-unit": RuleExample(
+                scenario="seconds-attribute",
+                title="An attribute keeps the name but loses the unit",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/cache.py": "from datetime import timedelta\n\nclass KeyCache:\n"
+                    "    def __init__(self, max_age: timedelta) -> None:\n        self._max_age = max_age.total_seconds()\n"
+                },
+                focus_path="app/cache.py",
+                expected_count=1,
+                public=True,
+            ),
+            "attribute-keeps-the-duration": RuleExample(
+                scenario="seconds-attribute",
+                title="The attribute stays a timedelta",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/cache.py": "from datetime import timedelta\n\nclass KeyCache:\n"
+                    "    def __init__(self, max_age: timedelta) -> None:\n        self._max_age = max_age\n\n"
+                    "    def expired(self, age: timedelta) -> bool:\n        return age > self._max_age\n"
+                },
+                focus_path="app/cache.py",
+                expected_count=0,
+                public=True,
+            ),
             "primitive-temporal-boundaries": RuleExample(
                 scenario="temporal-boundaries",
                 title="A model instant and a function timeout use primitives",
@@ -226,6 +254,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
             *self._constant_findings(context),
             *self._annotation_findings(context),
             *_sleep_interval_findings(context, self.code),
+            *_second_attribute_findings(context, self.code),
         ]
 
     def _constant_findings(self, context: PythonFileContext) -> list[Diagnostic]:
@@ -352,6 +381,21 @@ def _sleep_interval_findings(context: PythonFileContext, code: str) -> Iterator[
             f"`{binding.arg}` is passed to sleep in seconds. Use timedelta and convert with total_seconds() at the sleep call.",
             severity=Severity.WARNING,
         )
+
+
+def _second_attribute_findings(context: PythonFileContext, code: str) -> Iterator[Diagnostic]:
+    if is_test_support_path(context.path):
+        return
+    for target in unnamed_second_attributes(context):
+        if not context.suppressions.is_suppressed(target.lineno, code):
+            yield Diagnostic(
+                context.path,
+                target.lineno,
+                target.col_offset + 1,
+                code,
+                f"`{target.attr}` holds a plain number of seconds. Store the timedelta and call total_seconds() where the number is needed, or name it `{target.attr}_seconds`.",
+                severity=Severity.WARNING,
+            )
 
 
 def _sleep_interval_parameters(

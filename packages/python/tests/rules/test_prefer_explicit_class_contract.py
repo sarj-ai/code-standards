@@ -36,10 +36,9 @@ _LEASE_PROTOCOL = (
 @pytest.mark.parametrize("base", ["", "(object)"], ids=["implicit-object", "explicit-object"])
 def test_state_and_behavior_need_an_explicit_contract(base: str) -> None:
     source = "from httpx import AsyncClient\n" + _BEHAVIOR.replace("class Execution:", f"class Execution{base}:")
-    findings = PreferExplicitClassContract().check(Path("app/runner.py"), source)
-    assert len(findings) == 1
-    assert "Protocol" in findings[0].message
-    assert "final" in findings[0].message
+    [finding] = PreferExplicitClassContract().check(Path("app/runner.py"), source)
+    assert "Protocol" in finding.message
+    assert "final" in finding.message
 
 
 def test_annotated_collaborator_and_lifecycle_assignments_need_a_contract() -> None:

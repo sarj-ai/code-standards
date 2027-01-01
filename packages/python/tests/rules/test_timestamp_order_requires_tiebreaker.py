@@ -62,13 +62,12 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
 )
 def test_reports_timestamp_as_final_same_depth_order_item(query: str) -> None:
-    findings = _check(f"QUERY = {query!r}\n")
+    [finding] = _check(f"QUERY = {query!r}\n")
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ407"
-    assert findings[0].severity is Severity.ERROR
-    assert "unique secondary key" in findings[0].message
-    assert "cursor predicate" in findings[0].message
+    assert finding.code == "SARJ407"
+    assert finding.severity is Severity.ERROR
+    assert "unique secondary key" in finding.message
+    assert "cursor predicate" in finding.message
 
 
 def test_reports_nested_order_clause_at_its_own_depth() -> None:

@@ -81,9 +81,8 @@ def test_ordered_aggregate_accepts_postgres_json_extraction(function: str) -> No
     assert "aggregate" in finding.message
 
 
-@pytest.mark.parametrize(
-    "query",
-    [
+def test_near_misses_are_not_policy_violations(subtests: pytest.Subtests) -> None:
+    for query in [
         "SELECT id FROM event WHERE id = $1 LIMIT 1;",
         "SELECT EXISTS(SELECT 1 FROM event WHERE id = $1);",
         "SELECT id FROM event WHERE cost IS DISTINCT FROM 0;",
@@ -103,15 +102,13 @@ def test_ordered_aggregate_accepts_postgres_json_extraction(function: str) -> No
         "SELECT \"JSONB_AGG\"(v->'language' ORDER BY n) FROM event;",
         "SELECT jsonb_agg(v-> ORDER BY n) FROM event;",
         "SELECT format('%s', v->'jsonb_agg') FROM event ORDER BY n;",
-    ],
-)
-def test_near_misses_are_not_policy_violations(query: str) -> None:
-    assert _check(query) == []
+    ]:
+        with subtests.test(query=query):
+            assert _check(query) == []
 
 
-@pytest.mark.parametrize(
-    "query",
-    [
+def test_aggregates_over_one_values_elements_are_allowed(subtests: pytest.Subtests) -> None:
+    for query in [
         "UPDATE t SET f = (SELECT jsonb_agg(elem)::json FROM (SELECT elem FROM jsonb_array_elements(f::jsonb) AS elem WHERE elem->>'id' != 'x' UNION ALL SELECT '{}'::jsonb) sub) WHERE id = 1;",
         "UPDATE t SET f = (SELECT COALESCE(jsonb_agg(e.v ORDER BY e.o), '[]') FROM jsonb_array_elements(t.f) WITH ORDINALITY AS e(v, o));",
         "SELECT id, (SELECT count(*) FROM jsonb_array_elements(event.items)) FROM event WHERE id = $1;",
@@ -125,15 +122,13 @@ def test_near_misses_are_not_policy_violations(query: str) -> None:
         "SELECT id, (SELECT string_agg(x, ',') FROM unnest(event.tags) AS x) FROM event;",
         "SELECT id, (SELECT jsonb_agg(k) FROM jsonb_object_keys(event.x) k) FROM event;",
         "SELECT id, (SELECT max(n.v) FROM LATERAL (SELECT value AS v FROM jsonb_array_elements(event.x)) AS n) FROM event;",
-    ],
-)
-def test_aggregates_over_one_values_elements_are_allowed(query: str) -> None:
-    assert _check(query) == []
+    ]:
+        with subtests.test(query=query):
+            assert _check(query) == []
 
 
-@pytest.mark.parametrize(
-    "query",
-    [
+def test_expanded_values_do_not_hide_table_aggregates(subtests: pytest.Subtests) -> None:
+    for query in [
         "SELECT count(*) FROM event, jsonb_array_elements(event.items) AS e;",
         "SELECT jsonb_agg(e) FROM event CROSS JOIN LATERAL jsonb_array_elements(event.items) AS e;",
         "SELECT (SELECT jsonb_agg(event.id) FROM jsonb_array_elements('[1]'::jsonb) AS e) FROM event;",
@@ -155,10 +150,9 @@ def test_aggregates_over_one_values_elements_are_allowed(query: str) -> None:
         "SELECT ARRAY(SELECT id FROM unnest(array_agg(id ORDER BY created_at DESC)) AS id LIMIT 5) FROM event;",
         "SELECT (SELECT max(value) FROM jsonb_object_keys(event.x) AS k) FROM event;",
         "SELECT (SELECT sum(value) FROM unnest(ARRAY[1]) AS x) FROM event;",
-    ],
-)
-def test_expanded_values_do_not_hide_table_aggregates(query: str) -> None:
-    assert len(_check(query)) == 1
+    ]:
+        with subtests.test(query=query):
+            assert len(_check(query)) == 1
 
 
 @pytest.mark.parametrize("dialect", ["mysql", "sqlite"])
@@ -166,10 +160,11 @@ def test_value_expansion_is_only_proven_for_postgres(dialect: str) -> None:
     assert len(_check(f"-- dialect: {dialect}\nSELECT COUNT(*) FROM jsonb_array_elements('[1]');")) == 1
 
 
-@pytest.mark.parametrize("dialect", ["postgres", "postgresql", "mysql", "mariadb", "sqlite"])
-def test_explicit_transactional_dialects(dialect: str) -> None:
-    [finding] = _check(f"-- sql-dialect: {dialect}\nSELECT DISTINCT id FROM event;")
-    assert finding.line == 2
+def test_explicit_transactional_dialects(subtests: pytest.Subtests) -> None:
+    for dialect in ["postgres", "postgresql", "mysql", "mariadb", "sqlite"]:
+        with subtests.test(dialect=dialect):
+            [finding] = _check(f"-- sql-dialect: {dialect}\nSELECT DISTINCT id FROM event;")
+            assert finding.line == 2
 
 
 @pytest.mark.parametrize(
@@ -352,9 +347,8 @@ def test_exception_on_allowed_union_all_does_not_suppress_later_deduplication(tm
     assert (finding.line, finding.col) == (3, 1)
 
 
-@pytest.mark.parametrize(
-    ("query", "count"),
-    [
+def test_builtin_function_identity_uses_original_sql(subtests: pytest.Subtests) -> None:
+    for query, count in [
         ("SELECT pg_catalog.sum(cost) FROM event", 1),
         ('SELECT "pg_catalog"."sum"(cost) FROM event', 1),
         ("SELECT pg_catalog.count(*) FROM event", 1),
@@ -386,10 +380,9 @@ def test_exception_on_allowed_union_all_does_not_suppress_later_deduplication(tm
         ('SELECT custom.json_agg(NULL); SELECT "JSON_AGG"(NULL)', 0),
         ("SELECT ';' AS marker; SELECT \"JSON_AGG\"(NULL), custom.json_agg(NULL)", 0),
         ("SELECT $$;$$ AS marker; SELECT JSON_AGG(NULL), JSON_AGG(NULL)", 1),
-    ],
-)
-def test_builtin_function_identity_uses_original_sql(query: str, count: int) -> None:
-    assert len(_check(query)) == count
+    ]:
+        with subtests.test(query=query, count=count):
+            assert len(_check(query)) == count
 
 
 def test_metadata_free_function_location_uses_matching_native_call() -> None:
@@ -458,20 +451,18 @@ def test_temporary_ctas_executes_its_policy_query(table: str, on_commit: str, qu
     assert finding.severity is DefaultLevel.ERROR
 
 
-@pytest.mark.parametrize(
-    "query",
-    [
+def test_temporary_ctas_does_not_promote_query_data_or_operational_reads(subtests: pytest.Subtests) -> None:
+    for query in [
         "SELECT id FROM event WHERE id = $1",
         "SELECT EXISTS(SELECT 1 FROM event WHERE id = $1)",
         "SELECT 'SELECT DISTINCT id FROM event; ON COMMIT DROP AS' AS example",
         'SELECT "DISTINCT", "COUNT" FROM event',
         "SELECT $$SELECT DISTINCT id FROM event;$$ AS example",
         "SELECT id /* COUNT(*) DISTINCT */ FROM event",
-    ],
-)
-def test_temporary_ctas_does_not_promote_query_data_or_operational_reads(query: str) -> None:
-    source = f"CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS ({query}) SELECT * FROM rows;"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
-    assert _check(source) == []
+    ]:
+        with subtests.test(query=query):
+            source = f"CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS ({query}) SELECT * FROM rows;"  # ruff: ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
+            assert _check(source) == []
 
 
 def test_temporary_ctas_comments_crlf_and_physical_locations() -> None:
@@ -494,17 +485,15 @@ def test_copy_stdin_ctas_text_is_not_executable_and_later_query_keeps_its_locati
     assert (finding.line, finding.col) == (4, source.splitlines()[3].index("DISTINCT") + 1)
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_ctas_fallback_does_not_promote_malformed_or_opaque_commands(subtests: pytest.Subtests) -> None:
+    for source in [
         "CREATE TEMP TABLE report ON COMMIT DROP AS SELECT DISTINCT FROM;",
         "CREATE VIEW report ON COMMIT DROP AS SELECT DISTINCT id FROM event;",
         "SELECT 'CREATE TEMP TABLE report ON COMMIT DROP AS WITH rows AS (SELECT DISTINCT id FROM event) SELECT * FROM rows';",
         "COPY event FROM STDIN;\nCREATE TEMP TABLE payload ON COMMIT DROP AS WITH rows AS (SELECT DISTINCT id FROM event) SELECT * FROM rows;\n",
-    ],
-)
-def test_ctas_fallback_does_not_promote_malformed_or_opaque_commands(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 @pytest.mark.parametrize("payload", ["raw'quote", 'raw"quote'])
@@ -715,18 +704,16 @@ def test_postgres_parameter_casts_keep_operational_reads(parameter: str, query: 
     assert _check(sql) == []
 
 
-@pytest.mark.parametrize(
-    ("sql", "count"),
-    [
+def test_postgres_parameter_formats_preserve_percent_data_and_reject_invalid_formats(subtests: pytest.Subtests) -> None:
+    for sql, count in [
         ("SELECT DISTINCT id FROM event WHERE (sequence %% 2)=%s", 1),
         ("SELECT COUNT(*) FROM event WHERE label='%%s' AND (sequence %% 2)=%(parity)b", 1),
         ("SELECT id FROM event WHERE (sequence %% 2)=%t", 0),
         ("SELECT 'DISTINCT COUNT(*) %%s' AS example FROM event WHERE (sequence %% 2)=%s /* GROUP BY %% */", 0),
         ("SELECT COUNT(*) FROM event WHERE id=ANY(%d::uuid[])", 0),
-    ],
-)
-def test_postgres_parameter_formats_preserve_percent_data_and_reject_invalid_formats(sql: str, count: int) -> None:
-    assert len(_check(sql)) == count
+    ]:
+        with subtests.test(sql=sql, count=count):
+            assert len(_check(sql)) == count
 
 
 @pytest.mark.parametrize("dialect", ["sqlite", "mysql"])
@@ -820,3 +807,23 @@ def test_ctas_raw_copy_payload_is_masked_before_tokenization(monkeypatch: pytest
 
     masked_prefix = "".join(char if char in {"\r", "\n"} else " " for char in prefix)
     assert normalized == masked_prefix + query.replace("ON COMMIT DROP", " " * len("ON COMMIT DROP"))
+
+
+def test_psql_commands_do_not_hide_the_sql_around_them(subtests: pytest.Subtests) -> None:
+    for source, lines in [
+        ("SELECT COUNT(*) = 0 AS empty FROM event \\gset\n\\if :empty\n\\i rows.sql\n\\endif\n", [1]),
+        ("SELECT COUNT(*) FROM event \\gx\nSELECT MAX(id) FROM event;\n", [1, 2]),
+        ("SELECT COUNT(*) FROM event WHERE id = $1 \\bind 7 \\g\nSELECT 1;\n", [1]),
+        ("\\set ON_ERROR_STOP on\r\nSELECT id FROM event;\r\nSELECT MAX(id) FROM event;\r\n", [3]),
+        ("SELECT NOT EXISTS (SELECT 1 FROM event) AS empty \\gset\n", []),
+        ("\\echo SELECT COUNT(*) FROM event\nSELECT 1;\n", []),
+        ("SELECT E'it\\'s \\\\gset' FROM event;\nSELECT COUNT(*) FROM event;\n", [2]),
+        ("SELECT '\\gset', $$\\if$$, COUNT(*) FROM event;\n", [1]),
+        ("DO $$ s/\\d// $$ LANGUAGE plperl;\nSELECT COUNT(*) FROM event;\n", [2]),
+        ("SELECT 1\\; SELECT COUNT(*) FROM event;\n", [1]),
+        ("BEGIN \\;\nSELECT COUNT(*) FROM event\\; COMMIT;\n", [2]),
+        ("\\copy event FROM STDIN\nSELECT COUNT(*) FROM event;\n\\.\nSELECT MAX(id) FROM event;\n", [4]),
+        ("COPY event FROM STDIN;\n1\t\\N\n\\.\nSELECT COUNT(*) FROM event;\n", [4]),
+    ]:
+        with subtests.test(source=source):
+            assert [finding.line for finding in _check(source)] == lines

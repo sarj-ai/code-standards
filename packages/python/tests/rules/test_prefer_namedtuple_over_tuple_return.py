@@ -46,11 +46,10 @@ def test_rule_identity_keeps_compatibility_alias() -> None:
     ],
 )
 def test_flags_fixed_tuple_returns_everywhere(source: str) -> None:
-    findings = _check(source, "tests/test_profile.py")
+    [finding] = _check(source, "tests/test_profile.py")
 
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "dataclass or validation model" in findings[0].message
+    assert finding.severity is Severity.ERROR
+    assert "dataclass or validation model" in finding.message
 
 
 @pytest.mark.parametrize(

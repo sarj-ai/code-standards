@@ -37,6 +37,12 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, wi
   ],
   invalid: [
     {
+      name: "keeps duplicates whose order a component can depend on",
+      code: '<><Card className="px-4 p-2 px-4" /><Card className="flex flex p-2" /></>',
+      output: '<><Card className="px-4 p-2 px-4" /><Card className="flex p-2" /></>',
+      errors: [{ messageId: "duplicateClass" }, { messageId: "duplicateClass" }],
+    },
+    {
       name: "autofixes exact duplicate class in literal",
       code: '<div className="flex items-center flex" />',
       output: '<div className="flex items-center" />',

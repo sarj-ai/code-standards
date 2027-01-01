@@ -62,12 +62,11 @@ def test_rule_identity_and_ui_match_advisory_list_boundary() -> None:
     ],
 )
 def test_flags_proven_single_empty_list_collapse(source: str) -> None:
-    diagnostics = _check(source)
+    [diagnostic] = _check(source)
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ082"
-    assert diagnostics[0].severity is Severity.ERROR
-    assert "identity or mutation" in diagnostics[0].message
+    assert diagnostic.code == "SARJ082"
+    assert diagnostic.severity is Severity.ERROR
+    assert "identity or mutation" in diagnostic.message
 
 
 @pytest.mark.parametrize(
@@ -162,7 +161,6 @@ def test_allows_empty_or_invalid_source(source: str) -> None:
 def test_flags_empty_list_collapse_with_deep_nullable_union() -> None:
     annotation = " | ".join(["list[str]", *(["None"] * 1500)])
     source = f"def resolve(items: {annotation} = None):\n    return items or []\n"
-    diagnostics = _check(source)
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ082"
-    assert diagnostics[0].severity is Severity.ERROR
+    [diagnostic] = _check(source)
+    assert diagnostic.code == "SARJ082"
+    assert diagnostic.severity is Severity.ERROR

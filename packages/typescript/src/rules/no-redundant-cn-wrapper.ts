@@ -2,11 +2,13 @@
  * @fileoverview no-redundant-cn-wrapper — report single-string `cn`/`clsx` wrappers, empty-alternate ternaries inside them, and redundant boolean JSX prop ternaries.
  */
 
+import { twMerge } from "tailwind-merge";
+
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { isErasedExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, isUnshadowedGlobal } from "../utils/static-string.js";
 import { classTokens, tailwindBase, tailwindVariantPrefix } from "../utils/tailwind.js";
 import { conflictGroupsFor } from "./no-redundant-or-conflicting-tailwind.js";
 
@@ -63,7 +65,6 @@ function negateConditionText(node: Node, sourceCode: Readonly<SourceCode>): stri
 }
 
 const COMPARISON_RE = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
-const BOOLEAN_NAME_RE = /^(?:are|can|did|has|is|should|was|will)[A-Z]/u;
 const NUMERIC_UTILITY_RE = /^([a-z][a-z-]*-)(?:\d|\[|px$|auto$|full$)/u;
 const COLOR_ROOT_RE = /^(text-|bg-)[a-z]/u;
 const BARE_UTILITY_RE = /^(?:border|blur|outline|ring|shadow)$/u;
@@ -74,35 +75,75 @@ const WIDER_GROUPS: readonly (readonly [RegExp, string])[] = [
   [/^[hw]-/u, "size"],
   [/^-?(?:top|right|bottom|left|start|end|inset-[xy])-/u, "inset"],
 ];
-const MERGING_CALLEES: ReadonlySet<string> = new Set(["cn", "cx", "twMerge"]);
+const JOINING_CALLEES: ReadonlySet<string> = new Set(["clsx", "classnames", "classNames"]);
+const JOINING_MODULE_RE = /^(?:clsx|classnames)(?:\/|$)/u;
 
-function isBoolean(node: Node, sourceCode: Readonly<SourceCode>): boolean {
-  const value = unwrapExpression(node);
+/** `optional` also covers null and undefined, which a class list drops but a prop does not. */
+type BooleanProof = "boolean" | "optional" | null;
+
+function booleanProof(
+  value: Node,
+  sourceCode: Readonly<SourceCode>,
+  proofs: Map<Node, BooleanProof> = new Map(),
+): BooleanProof {
+  const known = proofs.get(value);
+  if (known !== undefined) return known;
+  // A value that refers to itself proves nothing.
+  proofs.set(value, null);
+  const proof = expressionProof(value, sourceCode, proofs);
+  proofs.set(value, proof);
+  return proof;
+}
+
+function expressionProof(
+  value: Node,
+  sourceCode: Readonly<SourceCode>,
+  proofs: Map<Node, BooleanProof>,
+): BooleanProof {
   switch (value.type) {
+    case "Literal":
+      return typeof value.value === "boolean" ? "boolean" : null;
     case "BinaryExpression":
-      return COMPARISON_RE.test(value.operator);
+      return COMPARISON_RE.test(value.operator) ? "boolean" : null;
     case "UnaryExpression":
-      return value.operator === "!";
-    case "LogicalExpression":
-      return isBoolean(value.left, sourceCode) && isBoolean(value.right, sourceCode);
+      return value.operator === "!" ? "boolean" : null;
+    case "CallExpression":
+      return value.callee.type === "Identifier" && value.callee.name === "Boolean" && isUnshadowedGlobal(sourceCode, value.callee)
+        ? "boolean"
+        : null;
+    case "LogicalExpression": {
+      const left = booleanProof(value.left, sourceCode, proofs);
+      const right = booleanProof(value.right, sourceCode, proofs);
+      if (left === null || right === null) return null;
+      if (left === "boolean" && right === "boolean") return "boolean";
+      return value.operator === "??" ? right : "optional";
+    }
     case "Identifier":
-      return declaredBoolean(value, sourceCode) ?? BOOLEAN_NAME_RE.test(value.name);
+      return declaredBoolean(value, sourceCode, proofs);
     default:
-      return false;
+      return null;
   }
 }
 
-/** Whether the declaration makes the value a plain boolean, or null when it says nothing. */
-function declaredBoolean(identifier: Node & { type: "Identifier" }, sourceCode: Readonly<SourceCode>): boolean | null {
+/** What the declaration proves about the value, or null when it proves nothing. */
+function declaredBoolean(
+  identifier: Node & { type: "Identifier" },
+  sourceCode: Readonly<SourceCode>,
+  proofs: Map<Node, BooleanProof>,
+): BooleanProof {
   const definition = findVariable(sourceCode.getScope(identifier), identifier.name)?.defs[0];
   const name = definition?.name;
   if (name?.type !== "Identifier") return null;
   const annotation = "typeAnnotation" in name ? name.typeAnnotation : null;
-  if (annotation != null) return annotation.typeAnnotation.type === "TSBooleanKeyword";
-  if (definition?.node.type === "VariableDeclarator" && isBooleanState(definition.node, name)) return true;
+  if (annotation != null) return typeProof(annotation.typeAnnotation, "optional" in name && name.optional);
+  if (definition?.node.type === "VariableDeclarator") {
+    if (isBooleanState(definition.node, name)) return "boolean";
+    if (definition.node.id === name) return constantProof(definition.node, sourceCode, proofs);
+  }
   const target = parentOf(name);
-  const hasDefault = target?.type === "AssignmentPattern" && target.left === name;
-  const property = hasDefault ? parentOf(target) : target;
+  const withDefault = target?.type === "AssignmentPattern" && target.left === name ? target : null;
+  const hasDefault = withDefault !== null && booleanProof(withDefault.right, sourceCode, proofs) === "boolean";
+  const property = withDefault === null ? target : parentOf(withDefault);
   const pattern = property === null ? null : parentOf(property);
   if (property?.type !== "Property" || property.computed || property.key.type !== "Identifier" || pattern?.type !== "ObjectPattern") {
     return null;
@@ -111,7 +152,24 @@ function declaredBoolean(identifier: Node & { type: "Identifier" }, sourceCode: 
   const member = typeMembers(pattern.typeAnnotation?.typeAnnotation, sourceCode)?.find((candidate) =>
     candidate.type === "TSPropertySignature" && candidate.key.type === "Identifier" && candidate.key.name === key.name);
   if (member?.type !== "TSPropertySignature") return null;
-  return (hasDefault || !member.optional) && member.typeAnnotation?.typeAnnotation.type === "TSBooleanKeyword";
+  return typeProof(member.typeAnnotation?.typeAnnotation, member.optional && !hasDefault);
+}
+
+function constantProof(
+  declarator: ESTree.VariableDeclarator,
+  sourceCode: Readonly<SourceCode>,
+  proofs: Map<Node, BooleanProof>,
+): BooleanProof {
+  const declaration = parentOf(declarator);
+  if (declarator.init === null || declaration?.type !== "VariableDeclaration" || declaration.kind !== "const") return null;
+  return booleanProof(declarator.init, sourceCode, proofs);
+}
+
+function typeProof(type: Node | undefined, optional: boolean): BooleanProof {
+  const parts = type?.type === "TSUnionType" ? type.types : [type];
+  const kept = parts.filter((part) => part?.type !== "TSNullKeyword" && part?.type !== "TSUndefinedKeyword");
+  if (kept.length !== 1 || kept[0]?.type !== "TSBooleanKeyword") return null;
+  return optional || kept.length < parts.length ? "optional" : "boolean";
 }
 
 /** `const [open, setOpen] = useState(false)` */
@@ -141,10 +199,14 @@ function isPlainClassHelper(callee: Node & { type: "Identifier" }, sourceCode: R
 }
 
 /** `cn("px-2 px-4")` drops `px-2`; the plain string keeps both. */
-function mayMergeClasses(callee: string, argument: Node): boolean {
-  if (!MERGING_CALLEES.has(callee)) return false;
+function mayMergeClasses(
+  callee: Node & { type: "Identifier" },
+  argument: Node,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
+  if (onlyJoinsClasses(callee, sourceCode)) return false;
   const text = argument.type === "Literal" ? argument.value : argument.type === "TemplateLiteral" ? argument.quasis[0]?.value.cooked : null;
-  if (typeof text !== "string") return true;
+  if (typeof text !== "string" || twMerge(text) !== text) return true;
   const seen = new Set<string>();
   for (const token of classTokens(text)) {
     const variant = tailwindVariantPrefix(token);
@@ -155,6 +217,11 @@ function mayMergeClasses(callee: string, argument: Node): boolean {
     if (wider !== undefined) seen.add(`${variant}|${wider}`);
   }
   return false;
+}
+
+function onlyJoinsClasses(callee: Node & { type: "Identifier" }, sourceCode: Readonly<SourceCode>): boolean {
+  const source = findVariable(sourceCode.getScope(callee), callee.name)?.defs[0]?.parent;
+  return source?.type === "ImportDeclaration" ? JOINING_MODULE_RE.test(source.source.value) : JOINING_CALLEES.has(callee.name);
 }
 
 function mergeGroups(token: string): readonly string[] {
@@ -277,7 +344,7 @@ export default defineRule({
             node,
             messageId: "singleStaticClass",
             data: { callee: callee.name },
-            ...(keepsText && !mayMergeClasses(callee.name, onlyStatic) && {
+            ...(keepsText && !mayMergeClasses(callee, onlyStatic, context.sourceCode) && {
               fix: (fixer) => fixer.replaceText(replacement.target, replacement.text),
             }),
           });
@@ -289,6 +356,8 @@ export default defineRule({
           const emptyConsequent = isEmptyClassAlternate(arg.consequent);
           const emptyAlternate = isEmptyClassAlternate(arg.alternate);
           if (emptyConsequent === emptyAlternate) continue;
+          const parent = parentOf(arg);
+          const canFix = keepsText && parent !== null && !isErasedExpression(parent);
           if (emptyAlternate) {
             const testText = formatWithParens(arg.test, context.sourceCode, NEEDS_LOGICAL_PARENS);
             const consequentText = formatWithParens(arg.consequent, context.sourceCode, NEEDS_LOGICAL_PARENS);
@@ -296,12 +365,14 @@ export default defineRule({
               node: arg,
               messageId: "redundantEmptyTernary",
               data: { callee: callee.name },
-              ...(keepsText && { fix: (fixer) => fixer.replaceText(arg, `${testText} && ${consequentText}`) }),
+              ...(canFix && booleanProof(arg.test, context.sourceCode) !== null && {
+                fix: (fixer) => fixer.replaceText(arg, `${testText} && ${consequentText}`),
+              }),
             });
           } else {
             const negatedTest = negateConditionText(arg.test, context.sourceCode);
             const alternateText = formatWithParens(arg.alternate, context.sourceCode, NEEDS_LOGICAL_PARENS);
-            if (negatedTest === null || !keepsText) {
+            if (negatedTest === null || !canFix) {
               context.report({
                 node: arg,
                 messageId: "redundantEmptyTernary",
@@ -336,7 +407,8 @@ export default defineRule({
           node: expression,
           messageId: "redundantBooleanProp",
           data: { prop: node.name.name },
-          ...((alternate || isBoolean(expression.test, context.sourceCode)) &&
+          ...((alternate || booleanProof(expression.test, context.sourceCode) === "boolean") &&
+            expression === containerExpr &&
             context.sourceCode.getCommentsInside(containerExpr).length === 0 &&
             { fix: (fixer) => fixer.replaceText(containerExpr, replacement) }),
         });

@@ -41,13 +41,12 @@ def test_public_examples(example: RuleExample) -> None:
 def test_reports_model_mapping_reader_once_for_multiple_fixed_fields() -> None:
     source = _MODEL + _READER + _CALL + "\nvalue = _field({}, 'is_default')\n"
 
-    findings = _check(source)
+    [finding] = _check(source)
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ522"
-    assert findings[0].severity is Severity.ERROR
-    assert "Route" in findings[0].message
-    assert "model_validate" in findings[0].message
+    assert finding.code == "SARJ522"
+    assert finding.severity is Severity.ERROR
+    assert "Route" in finding.message
+    assert "model_validate" in finding.message
 
 
 def test_casts_do_not_hide_the_reader() -> None:

@@ -128,9 +128,9 @@ function createValidationFlow(startupOnly = false): ValidationFlow {
 function reachesValidation(
   node: Node,
   sourceCode: SourceCode,
-  seen: ReadonlySet<TsVariable> = new Set(),
-  depth = 0,
-  flow = createValidationFlow(),
+  seen: ReadonlySet<TsVariable>,
+  depth: number,
+  flow: ValidationFlow,
 ): boolean {
   // Complex flows are deliberately unreported, rather than guessed invalid.
   if (depth >= 24 || flow.charge() <= 0) return true;

@@ -15,7 +15,7 @@ import { forEachAstChild, forEachOwnAstChild, isErasedExpression, isFunction, ou
 import { docsUrl } from "../utils/docs-url.js";
 import { nativeFetchReference } from "../utils/native-fetch-reference.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
-import { enclosingFunction, stableFunctionDeclaration } from "../utils/stable-value-binding.js";
+import { enclosingFunction, stableFunctionDeclaration, writtenMember } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "prefer-schema-for-api-payload";
@@ -34,15 +34,25 @@ const unwrap = (node: Node | null | undefined): Node | null => {
 /** Promise methods that preserve an unvalidated payload. */
 const PROMISE_CHAIN_METHODS: ReadonlySet<string> = new Set(["then", "catch", "finally"]);
 
+/** The value or promise before `await` and steps that keep its payload. */
+const beforePassthrough = (node: Node | null | undefined, context: Context): Node | null => {
+  const current = unwrap(node);
+  if (current?.type === "AwaitExpression") return beforePassthrough(current.argument, context);
+  const callee = current?.type === "CallExpression" ? unwrap(current.callee) : null;
+  if (current?.type !== "CallExpression" || callee?.type !== "MemberExpression") return current;
+  const method = getPropertyName(callee);
+  const keepsPayload = method === "then" ? preservesFulfilledPayload(current.arguments[0], context) : method === "catch" || method === "finally";
+  return keepsPayload ? beforePassthrough(callee.object, context) : current;
+};
+
 /** Match optionally awaited `.json()` calls and non-local `JSON.parse()` calls. */
 const rawPayloadKind = (
   node: Node | null | undefined,
   context: Context,
   isKnownLocalText: IsKnownLocalText,
-  responseUse: ResponseUse = "field-access",
+  responseUse: ResponseUse,
 ): RawPayloadKind | null => {
-  let current = unwrap(node);
-  if (current?.type === "AwaitExpression") current = unwrap(current.argument);
+  const current = beforePassthrough(node, context);
   if (current?.type !== "CallExpression") return null;
   const callee = unwrap(current.callee);
   if (callee?.type !== "MemberExpression") return null;
@@ -52,9 +62,9 @@ const rawPayloadKind = (
       ? "response-json"
       : null;
   }
-  if (property !== null && PROMISE_CHAIN_METHODS.has(property)) {
-    if (property === "then" && !preservesFulfilledPayload(current.arguments[0], context)) return null;
-    return rawPayloadKind(callee.object, context, isKnownLocalText, responseUse);
+  if (property === "then") {
+    return responseUse === "field-access" && isResponseSource(callee.object, context, "field-access") &&
+      returnsRawJson(current.arguments[0], context, isKnownLocalText) ? "response-json" : null;
   }
   // Other `.parse()` calls may be the requested schema validation.
   return property === "parse" && isJsonParseOfPeerText(current, callee.object, context, isKnownLocalText)
@@ -66,8 +76,7 @@ const isRawPayloadSource = (
   node: Node | null | undefined,
   context: Context,
   isKnownLocalText: IsKnownLocalText,
-  responseUse: ResponseUse = "field-access",
-): boolean => rawPayloadKind(node, context, isKnownLocalText, responseUse) !== null;
+): boolean => rawPayloadKind(node, context, isKnownLocalText, "field-access") !== null;
 
 /** Prove passthrough without guessing what an opaque fulfillment callback returns. */
 const preservesFulfilledPayload = (node: Node | null | undefined, context: Context): boolean => {
@@ -84,6 +93,42 @@ const preservesFulfilledPayload = (node: Node | null | undefined, context: Conte
   if (parameter?.type !== "Identifier" || returned?.type !== "Identifier") return false;
   const binding = findVariable(context.sourceCode.getScope(parameter), parameter.name);
   return binding !== null && findVariable(context.sourceCode.getScope(returned), returned.name) === binding;
+};
+
+/** An inline callback whose every return is a raw `response.json()`, or no payload for a failed response. */
+const returnsRawJson = (node: Node | null | undefined, context: Context, isKnownLocalText: IsKnownLocalText): boolean => {
+  const callback = unwrap(node);
+  if (callback === null || !isFunction(callback) || callback.generator || callback.body === null) return false;
+  const { visitorKeys } = context.sourceCode;
+  // A cast that the callback returns has its own report; the payload behind it needs no second one.
+  const isReported = (child: Node): boolean =>
+    child.type === "CallExpression" &&
+    (returnsAssertedResponseJson(child, context) || directReturnCastKind(child, context, isKnownLocalText) !== null) ||
+    forEachAstChild(child, visitorKeys, isReported);
+  let readsJson = false;
+  const isOpaque = (returned: Node | null): boolean => {
+    const value = unwrap(returned);
+    if (value === null || isEmptyResult(value, context)) return false;
+    if (value.type === "ConditionalExpression") return isOpaque(value.consequent) || isOpaque(value.alternate);
+    readsJson = true;
+    return rawPayloadKind(value, context, isKnownLocalText, "field-access") !== "response-json" || isReported(value);
+  };
+  const hasOpaqueReturn = (child: Node): boolean =>
+    child.type === "ReturnStatement"
+      ? isOpaque(child.argument)
+      : !isFunction(child) && forEachAstChild(child, visitorKeys, hasOpaqueReturn);
+  const { body } = callback;
+  return !(body.type === "BlockStatement" ? hasOpaqueReturn(body) : isOpaque(body)) && readsJson;
+};
+
+/** Null, undefined, an empty literal or `Promise.reject(...)`: nothing a handler could read unvalidated. */
+const isEmptyResult = (value: Node, context: Context): boolean => {
+  if (value.type === "ObjectExpression") return value.properties.length === 0;
+  if (value.type === "ArrayExpression") return value.elements.length === 0;
+  const callee = value.type === "CallExpression" ? value.callee : null;
+  return isNullishLiteral(value, context) ||
+    callee?.type === "MemberExpression" && getPropertyName(callee) === "reject" &&
+    callee.object.type === "Identifier" && callee.object.name === "Promise" && isUnshadowedGlobal(callee.object, context);
 };
 
 /** `JSON.parse(text)` where `text` is neither `JSON.stringify(...)` nor repository-local file text. */
@@ -118,7 +163,7 @@ const isResponseGlobal = (node: Node, context: Context): boolean =>
 
 type ResponseUse = "field-access" | "typed-return" | "wrapper";
 
-const isResponseSource = (node: Node, context: Context, use: ResponseUse = "field-access", seen = new Set<Node>()): boolean => {
+const isResponseSource = (node: Node, context: Context, use: ResponseUse, seen = new Set<Node>()): boolean => {
   let current = unwrap(node);
   if (current?.type === "AwaitExpression") current = unwrap(current.argument);
   if (current === null || seen.has(current)) return false;
@@ -139,9 +184,21 @@ const isResponseBinding = (identifier: Identifier, context: Context, use: Respon
   if (definition === undefined) return false;
   if ((use === "field-access" || use === "typed-return" && definition.type === "Parameter") &&
     hasResponseAnnotation(definition.name, context, use === "field-access")) return true;
+  if (use === "field-access" && definition.type === "Parameter") {
+    const callback = definition.node;
+    const promise = isFunction(callback) && callback.params[0] === definition.name ? promiseOfCallback(callback) : null;
+    return promise !== null && isResponseSource(promise, context, use, seen);
+  }
   if (definition.type !== "Variable" || (definition.parent as ESTree.VariableDeclaration | null)?.kind !== "const") return false;
   const declarator = definition.node as ESTree.VariableDeclarator;
   return declarator.init !== null && isResponseSource(declarator.init, context, use, seen);
+};
+
+/** The promise whose value an inline `then` callback receives. */
+const promiseOfCallback = (callback: Node): Node | null => {
+  const call = parentOf(outerExpression(callback));
+  const callee = call?.type === "CallExpression" && unwrap(call.arguments[0]) === callback ? unwrap(call.callee) : null;
+  return callee?.type === "MemberExpression" && getPropertyName(callee) === "then" ? callee.object : null;
 };
 
 /** `name: Request` or `name: Response`, naming the globals. */
@@ -255,7 +312,7 @@ function isJsonIdentifier(node: Node): boolean {
 }
 
 function climbReturnWrappers(
-  call: ESTree.CallExpression,
+  call: Node,
   kind: RawPayloadKind,
   context: Context,
 ): { readonly returned: Node; readonly asserted: boolean } {
@@ -360,6 +417,9 @@ const isLocalFileRead = (node: Node | null | undefined): boolean => {
   return found;
 };
 
+/** Reads an assertion consumes or a validator inspects. */
+const isExemptRead = (node: Node): boolean => isInsideAssertion(node) || isValidationRead(node);
+
 /** Validation and promise methods called on a payload are not field reads. */
 const isPayloadMethodCall = (node: ESTree.MemberExpression): boolean => {
   const parent = parentOf(node);
@@ -367,9 +427,6 @@ const isPayloadMethodCall = (node: ESTree.MemberExpression): boolean => {
   return parent?.type === "CallExpression" && parent.callee === node && method !== null &&
     (method === "parse" || method === "safeParse" || PROMISE_CHAIN_METHODS.has(method));
 };
-
-/** Reads an assertion consumes or a validator inspects. */
-const isExemptRead = (node: Node): boolean => isInsideAssertion(node) || isValidationRead(node);
 
 /** Assertion helpers whose argument is being checked, not consumed. */
 const ASSERTION_CALLEE_RE = /^(expect|assert|should|invariant)$/;
@@ -450,6 +507,13 @@ const validationPolarity = (test: Node, isSubject: (node: Node) => boolean): Val
     : null;
 };
 
+/** What a check proves for the operands after it: `&&` reaches them when it is true, `||` when it is false. */
+const OPERAND_POLARITY: Readonly<Record<ESTree.LogicalExpression["operator"], ValidationPolarity | null>> = {
+  "&&": "valid-when-true",
+  "||": "valid-when-false",
+  "??": null,
+};
+
 const isPrimitiveTypeLiteral = (node: Node): boolean =>
   node.type === "Literal" && typeof node.value === "string" && PRIMITIVE_TYPEOF_RESULTS.has(node.value);
 
@@ -481,11 +545,11 @@ const isSamePlainMember = (node: Node, access: PlainMemberAccess): boolean => {
 const nodeWithin = (node: Node, container: Node): boolean =>
   node.range[0] >= container.range[0] && node.range[1] <= container.range[1];
 
-/** Walk enclosing branches up to the function boundary, asking `polarityOf` for each test. */
+/** Walk enclosing branches, and with `joined` the operands before `node`, up to the function boundary, asking `polarityOf` for each test. */
 const withinValidatedBranch = (
   node: Node,
   polarityOf: (test: Node) => ValidationPolarity | null,
-  variable?: TsVariable,
+  { variable, joined }: { readonly variable?: TsVariable | undefined; readonly joined?: true },
 ): boolean => {
   for (let current = parentOf(node); current !== null; current = parentOf(current)) {
     const validatedByBranch =
@@ -494,7 +558,10 @@ const withinValidatedBranch = (
     const validatedByGuard =
       (current.type === "BlockStatement" || current.type === "Program") &&
       hasPrecedingRejectingGuard(node, current, polarityOf, variable);
-    if (validatedByBranch || validatedByGuard) return true;
+    const validatedByOperand =
+      joined && current.type === "LogicalExpression" && nodeWithin(node, current.right) &&
+      OPERAND_POLARITY[current.operator] !== null && polarityOf(current.left) === OPERAND_POLARITY[current.operator];
+    if (validatedByBranch || validatedByGuard || validatedByOperand) return true;
     if (isFunction(current)) return false;
   }
   return false;
@@ -524,16 +591,56 @@ function hasWriteBetween(variable: TsVariable | undefined, start: number, end: n
   );
 }
 
+/** Whether a check joined with `&&` or `||` covers this binding or field of one, with no direct write to it in between. */
+function followsJoinedCheck(
+  subject: Node,
+  variable: TsVariable,
+  sourceCode: SourceCode,
+  namedGuards: readonly Node[] = [],
+): boolean {
+  const property = subject.type === "MemberExpression" ? getPropertyName(subject) : undefined;
+  if (property === null) return false;
+  const isSubject = (node: Node): boolean => {
+    const value = unwrap(node);
+    if (property !== undefined && (value?.type !== "MemberExpression" || getPropertyName(value) !== property)) return false;
+    const root = value?.type === "MemberExpression" && property !== undefined ? unwrap(value.object) : value;
+    return root?.type === "Identifier" && findVariable(sourceCode.getScope(root), root.name) === variable;
+  };
+  const reader = parentOf(outerExpression(subject));
+  const readsElement = reader?.type === "MemberExpression" && reader.computed && unwrap(reader.object) === subject;
+  const polarityOf = (test: Node): ValidationPolarity | null => {
+    if (test.type === "UnaryExpression" && test.operator === "!") return invertValidationPolarity(polarityOf(test.argument));
+    if (test.type === "LogicalExpression") {
+      const proven = OPERAND_POLARITY[test.operator];
+      return polarityOf(test.left) === proven || polarityOf(test.right) === proven ? proven : null;
+    }
+    if (namedGuards.includes(test)) return "valid-when-true";
+    return readsElement || comparesUndefined(test) ? null : validationPolarity(test, isSubject);
+  };
+  return withinValidatedBranch(subject, (test) => isWrittenBetween(variable, test.range[0], subject.range[0]) ? null : polarityOf(test), { joined: true });
+}
+
+/** `typeof value === "undefined"` tells a missing value from a present one and proves no shape. */
+const comparesUndefined = (test: Node): boolean =>
+  test.type === "BinaryExpression" && [test.left, test.right].some((side) => side.type === "Literal" && side.value === "undefined");
+
+/** Whether the binding or one of its members is written between two offsets. */
+const isWrittenBetween = (variable: TsVariable, start: number, end: number): boolean =>
+  hasWriteBetween(variable, start, end) || variable.references.some(({ identifier }) => {
+    const member = parentOf(outerExpression(identifier));
+    return identifier.range[0] > start && identifier.range[1] < end && member?.type === "MemberExpression" && writtenMember(member);
+  });
+
 /** Whether this use is dominated by a branch that validates the whole binding. */
 const isUseWithinValidatedBranch = (node: Node, bindingName: string, variable?: TsVariable): boolean =>
-  withinValidatedBranch(node, (test) => bindingValidationPolarity(test, bindingName), variable);
+  withinValidatedBranch(node, (test) => bindingValidationPolarity(test, bindingName), { variable });
 
 /** Whether this field use is dominated by validation of the identical field. */
 const isMemberUseWithinValidatedBranch = (
   node: ESTree.MemberExpression,
   access: PlainMemberAccess,
-  variable?: TsVariable,
-): boolean => withinValidatedBranch(node, (test) => memberValidationPolarity(test, access), variable);
+  variable: TsVariable,
+): boolean => withinValidatedBranch(node, (test) => memberValidationPolarity(test, access), { variable });
 
 /** Whether a branch test validates one plain member access. */
 const memberValidationPolarity = (test: Node, access: PlainMemberAccess): ValidationPolarity | null =>
@@ -553,18 +660,18 @@ const isFullyValidatedExtractedBinding = (
   const declaration = parentOf(declarator);
   if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const") return false;
   const declared = context.sourceCode.getDeclaredVariables(declarator)[0];
-  return declared !== undefined && declared.scope === source.scope && onlyValidatedUses(tsVariable(declared), declarator);
+  return declared !== undefined && declared.scope === source.scope && onlyValidatedUses(tsVariable(declared), declarator, context.sourceCode);
 };
 
 /** Every use of `extracted` outside its declarator validates it or sits in its proven-valid branch, and at least one is such a branch use. */
-const onlyValidatedUses = (extracted: TsVariable, declarator: ESTree.VariableDeclarator): boolean => {
+const onlyValidatedUses = (extracted: TsVariable, declarator: ESTree.VariableDeclarator, sourceCode: SourceCode): boolean => {
   let hasValueUse = false;
   for (const reference of extracted.references) {
     const identifier = reference.identifier as Node;
     if (identifier.type !== "Identifier") return false;
     if (nodeWithin(identifier, declarator) || isValidationReference(identifier)) continue;
     hasValueUse = true;
-    if (!isUseWithinValidatedBranch(identifier, identifier.name)) return false;
+    if (!isUseWithinValidatedBranch(identifier, identifier.name) && !followsJoinedCheck(identifier, extracted, sourceCode)) return false;
   }
   return hasValueUse;
 };
@@ -775,31 +882,17 @@ export default defineRule({
     };
 
     /** Require every destructured binding to be validated. */
-    const isFullyNarrowedPattern = (declarator: ESTree.VariableDeclarator): boolean => {
-      const sourceCode = context.sourceCode;
-      const declared = declaredVariables(declarator);
-      const statement = parentOf(declarator);
-      const block = statement === null ? null : parentOf(statement);
-      const followsRejectingGuard = (identifier: Identifier): boolean => {
-        if (block?.type !== "BlockStatement" && block?.type !== "Program" || sourceCode.getScope(identifier).variableScope !== sourceCode.getScope(declarator).variableScope) return false;
-        return (block.body as readonly Node[]).some((candidate) => {
-          if (candidate.type !== "IfStatement" || candidate.range[1] >= identifier.range[0] ||
-            bindingValidationPolarity(candidate.test, identifier.name) !== "valid-when-false") return false;
-          return isAbruptTerminal(terminalStatement(candidate));
-        });
-      };
-      return (
-        declared.length > 0 &&
-        declared.every((variable) =>
-          variable.references.some((reference) => isValidationRead(reference.identifier)) && variable.references.every((reference) => {
-            const identifier = reference.identifier as Node;
-            if (reference.init === true) return true;
-            if (reference.isWrite() || identifier.type !== "Identifier") return false;
-            return isValidationRead(identifier) || isUseWithinValidatedBranch(identifier, identifier.name) || followsRejectingGuard(identifier);
-          }),
-        )
+    const isFullyNarrowedPattern = (declared: readonly TsVariable[]): boolean =>
+      declared.length > 0 &&
+      declared.every((variable) =>
+        variable.references.some((reference) => isValidationRead(reference.identifier)) && variable.references.every((reference) => {
+          const identifier = reference.identifier as Node;
+          if (reference.init === true) return true;
+          if (reference.isWrite() || identifier.type !== "Identifier") return false;
+          return isValidationRead(identifier) || isUseWithinValidatedBranch(identifier, identifier.name) ||
+            followsJoinedCheck(identifier, variable, context.sourceCode);
+        }),
       );
-    };
 
     const trackBindingValue = (
       variable: TsVariable,
@@ -858,10 +951,9 @@ export default defineRule({
     }
 
     function trackedVariableRef(node: Node | null | undefined, scope: Scope): TsVariable | null {
-      let unwrapped = unwrap(node);
-      if (unwrapped?.type === "AwaitExpression") unwrapped = unwrap(unwrapped.argument);
-      if (unwrapped?.type !== "Identifier") return null;
-      const variable = findVariable(scope, unwrapped.name);
+      const source = beforePassthrough(node, context);
+      if (source?.type !== "Identifier") return null;
+      const variable = findVariable(scope, source.name);
       return variable !== null && (unvalidatedVariables.has(variable) || typedReturnKind.has(variable))
         ? variable
         : null;
@@ -873,6 +965,40 @@ export default defineRule({
         ? !narrowed()
         : unvalidatedVariableRef(value, scope, unvalidatedVariables) !== null;
 
+    /** Bind the first parameter of an inline `then` handler to the payload of its promise. */
+    const trackFulfilledParameter = (node: ESTree.CallExpression): void => {
+      const handler = unwrap(node.arguments[0]);
+      if (handler === null || !isFunction(handler)) return;
+      const promise = promiseOfCallback(handler);
+      if (promise === null) return;
+      const [first] = handler.params;
+      const target = first?.type === "AssignmentPattern" ? first.left : first;
+      const scope = context.sourceCode.getScope(node);
+      const variables = context.sourceCode.getDeclaredVariables(handler).map(tsVariable)
+        .filter((variable) => target !== undefined && variable.defs.some((definition) => nodeWithin(definition.name, target)));
+      const [variable] = variables;
+      if (target?.type === "Identifier" && variable !== undefined) {
+        trackBindingValue(variable, promise, scope, false);
+        typedReturnKind.delete(variable); // Handing the payload on whole is not checked here.
+      } else if ((target?.type === "ObjectPattern" || target?.type === "ArrayPattern") &&
+        isUnvalidatedDestructuring(promise, scope, () => isFullyNarrowedPattern(variables))) {
+        context.report({ node: target, messageId: "unparsedJsonAccess" });
+      }
+    };
+
+    /** A `then`, `catch` or `finally` call on a variable holding a payload promise, unless the function returns it under a claimed type. */
+    const isPromiseStep = (node: ESTree.MemberExpression, variable: TsVariable): boolean => {
+      const [definition] = variable.defs;
+      const method = getPropertyName(node);
+      if (definition?.type !== "Variable" || method === null || !PROMISE_CHAIN_METHODS.has(method) || !isPayloadMethodCall(node) ||
+        variable.references.some((reference) => reference.isWrite() && reference.init !== true)) return false;
+      const value = unwrap((definition.node as ESTree.VariableDeclarator).init);
+      if (value?.type !== "CallExpression" || rawPayloadKind(value, context, () => false, "field-access") !== "response-json") return false;
+      const { returned, asserted } = climbReturnWrappers(node.object, "response-json", context);
+      const owner = returnOwnerOf(returned);
+      return owner === null || !asserted && !returnsTypeParameter(owner);
+    };
+
     const isGuardedVariable = (variable: TsVariable, use: Node): boolean =>
       Boolean(namedGuards.get(variable)?.some((call) => guardDominates(context.sourceCode, use, call))) ||
       isUseWithinValidatedBranch(use, variable.name, variable);
@@ -881,6 +1007,8 @@ export default defineRule({
       if (isGuardedVariable(variable, node)) return true;
       const access = plainMemberAccess(node);
       return (access !== null && isMemberUseWithinValidatedBranch(node, access, variable)) ||
+        followsJoinedCheck(node.object, variable, context.sourceCode, namedGuards.get(variable)) ||
+        followsJoinedCheck(node, variable, context.sourceCode) ||
         isFullyValidatedExtractedBinding(node, variable, context);
     };
 
@@ -945,7 +1073,7 @@ export default defineRule({
           return;
         }
         if ((node.id.type === "ObjectPattern" || node.id.type === "ArrayPattern") &&
-          isUnvalidatedDestructuring(node.init, scope, () => isFullyNarrowedPattern(node))) {
+          isUnvalidatedDestructuring(node.init, scope, () => isFullyNarrowedPattern(declaredVariables(node)))) {
           context.report({ node: node.id, messageId: "unparsedJsonAccess" });
         }
       },
@@ -965,6 +1093,7 @@ export default defineRule({
         }
       },
       CallExpression(node) {
+        trackFulfilledParameter(node);
         if (returnsAssertedResponseJson(node, context)) context.report({ node, messageId: "assertedResponseReturn" });
         const castKind = directReturnCastKind(
           node,
@@ -1020,7 +1149,7 @@ export default defineRule({
           return;
         }
         const variable = unvalidatedVariableRef(obj, scope, unvalidatedVariables);
-        if (variable === null || isExemptRead(node) || isValidatedUse(node, variable)) return;
+        if (variable === null || isExemptRead(node) || isPromiseStep(node, variable) || isValidatedUse(node, variable)) return;
         context.report({ node, messageId: "unparsedJsonAccess" });
         clearAliasGroup(variable);
       },

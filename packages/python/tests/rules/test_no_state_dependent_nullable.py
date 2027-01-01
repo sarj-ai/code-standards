@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentNullable
 
 
@@ -347,3 +348,111 @@ def test_skips_untied_sequential_raise_preconditions(tmp_path: Path) -> None:
 )
 def test_reports_optional_annotated_and_reversed_literal_guards(tmp_path: Path, body: str) -> None:
     assert len(_lines(tmp_path, body)) == 1
+
+
+_CONTEXT = (
+    "from dataclasses import dataclass\nfrom typing import Optional\n\n@dataclass(frozen=True)\nclass ChatContext:\n"
+    "    session_id: str\n    user_id: str | None\n    agent: Optional[str] = None\n\n"
+)
+_TRANSFER = (
+    "from app.context import ChatContext\n\ndef transfer(ctx: ChatContext):\n"
+    "    if ctx.user_id is None:\n        raise ValueError('sign in')\n    return ctx.user_id\n"
+)
+
+
+def _repeated_lines(root: Path, body: str, *, other: str = _TRANSFER, context: str = _CONTEXT) -> list[int]:
+    (root / "pyproject.toml").write_text('[project]\nname = "example"\n', encoding="utf-8")
+    (root / "app").mkdir()
+    (root / "app/context.py").write_text(context, encoding="utf-8")
+    (root / "app/transfer.py").write_text(other, encoding="utf-8")
+    path = root / "app/deposit.py"
+    path.write_text("from app.context import ChatContext\n" + body, encoding="utf-8")
+    found = analyze([NoStateDependentNullable.id], [root])
+    assert all(item.severity is Severity.WARNING for item in found)
+    return [item.line for item in found if item.path == path]
+
+
+@pytest.mark.parametrize(
+    ("body", "line"),
+    [
+        ("def f(ctx: ChatContext):\n    if ctx.user_id is None:\n        raise ValueError('x')\n", 3),
+        (
+            (
+                "async def f(ctx: ChatContext | None):\n    'Doc.'\n    started = now()\n"
+                "    if ctx.user_id is None:\n        raise RuntimeError\n"
+            ),
+            5,
+        ),
+        (
+            (
+                "def f(ctx: 'ChatContext', amount):\n    if amount < 0:\n        raise ValueError\n"
+                "    if amount > 9 or ctx.user_id is None:\n        msg = 'x'\n        raise TypeError(msg)\n"
+            ),
+            5,
+        ),
+        ("class S:\n    def f(self, ctx: ChatContext):\n        assert ctx.user_id is not None and self.ready\n", 4),
+    ],
+    ids=["same-guard", "after-assignment", "or-term", "assert"],
+)
+def test_reports_a_presence_guard_repeated_in_another_module(tmp_path: Path, body: str, line: int) -> None:
+    assert _repeated_lines(tmp_path, body) == [line]
+
+
+def test_follows_a_record_reexported_by_a_package(tmp_path: Path) -> None:
+    (tmp_path / "facade").mkdir()
+    (tmp_path / "facade/__init__.py").write_text(
+        "from app.context import ChatContext as ChatContext\n", encoding="utf-8"
+    )
+    body = "def f(ctx: ChatContext):\n    assert ctx.user_id is not None\n"
+    assert _repeated_lines(tmp_path, body, other=_TRANSFER.replace("from app.context", "from facade")) == [3]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def f(ctx: ChatContext):\n    if ctx.agent is None:\n        raise ValueError\n",
+        "def f(ctx: ChatContext):\n    if ctx.user_id is None:\n        return None\n",
+        "def f(ctx: ChatContext):\n    if ctx.user_id is None:\n        raise SignInRequired\n",
+        "def f(ctx: ChatContext):\n    if ctx.user_id is None and ctx.agent is None:\n        raise ValueError\n",
+        "def f(ctx: ChatContext, mock):\n    if mock:\n        return 1\n    if ctx.user_id is None:\n        raise ValueError\n",
+        "def f(ctx: ChatContext):\n    if ctx.agent:\n        if ctx.user_id is None:\n            raise ValueError\n",
+        "def f(ctx: ChatContext):\n    try:\n        go()\n    except Exception:\n        if ctx.user_id is None:\n            raise\n",
+        "def f(ctx: ChatContext):\n    ctx = signed_in(ctx)\n    if ctx.user_id is None:\n        raise ValueError\n",
+        "def f(ctx):\n    if ctx.user_id is None:\n        raise ValueError\n",
+        "class ValueError(Exception):\n    pass\n\ndef f(ctx: ChatContext):\n    if ctx.user_id is None:\n        raise ValueError\n",
+    ],
+    ids=[
+        "guard-of-one-function",
+        "absence-returned",
+        "named-outcome",
+        "either-is-enough",
+        "after-early-return",
+        "conditional",
+        "reraise",
+        "rebound",
+        "unannotated",
+        "shadowed-builtin",
+    ],
+)
+def test_keeps_a_presence_guard_that_is_not_a_shared_requirement(tmp_path: Path, body: str) -> None:
+    assert _repeated_lines(tmp_path, body) == []
+
+
+@pytest.mark.parametrize(
+    ("context", "other"),
+    [
+        (_CONTEXT.replace("user_id: str | None", "user_id: str"), _TRANSFER),
+        (_CONTEXT, _TRANSFER.replace("from app.context", "from vendor.context")),
+        (
+            (
+                "from pydantic_settings import BaseSettings\n\n"
+                "class ChatContext(BaseSettings):\n    user_id: str | None = None\n"
+            ),
+            _TRANSFER,
+        ),
+    ],
+    ids=["required-field", "another-class-of-the-same-name", "settings"],
+)
+def test_keeps_guards_without_a_shared_nullable_record(tmp_path: Path, context: str, other: str) -> None:
+    body = "def f(ctx: ChatContext):\n    if ctx.user_id is None:\n        raise ValueError\n"
+    assert _repeated_lines(tmp_path, body, context=context, other=other) == []

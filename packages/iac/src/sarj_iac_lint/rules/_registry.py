@@ -36,6 +36,7 @@ from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
 from sarj_iac_lint.rules.no_project_basic_privilege import NoProjectBasicPrivilege
 from sarj_iac_lint.rules.no_project_privileged_role_for_service_account import NoProjectPrivilegedRoleForServiceAccount
 from sarj_iac_lint.rules.no_project_secret_access_for_service_account import NoProjectSecretAccessForServiceAccount
+from sarj_iac_lint.rules.no_redundant_collection_conversion import NoRedundantCollectionConversion
 from sarj_iac_lint.rules.no_redundant_variable_validation import NoRedundantVariableValidation
 from sarj_iac_lint.rules.no_replace_on_file import NoReplaceOnFile
 from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServerlessEnvName
@@ -55,6 +56,7 @@ from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
 from sarj_iac_lint.rules.no_validation_of_new_log_metric import NoValidationOfNewLogMetric
+from sarj_iac_lint.rules.no_zero_dashboard_position import NoZeroDashboardPosition
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_ephemeral_google_token import PreferEphemeralGoogleToken
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
@@ -85,6 +87,7 @@ from sarj_iac_lint.rules.require_pinned_env_secret_version import RequirePinnedE
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
 from sarj_iac_lint.rules.require_pubsub_subscription_expiration_policy import RequirePubsubSubscriptionExpirationPolicy
+from sarj_iac_lint.rules.require_scheduler_retry_count import RequireSchedulerRetryCount
 from sarj_iac_lint.rules.require_uniform_bucket_level_access import RequireUniformBucketLevelAccess
 from sarj_iac_lint.rules.require_uptime_check_create_first import RequireUptimeCheckCreateFirst
 from sarj_iac_lint.rules.service_account_member import ServiceAccountMember
@@ -102,9 +105,12 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoRedundantCollectionConversion.id: NoRedundantCollectionConversion,
+        NoZeroDashboardPosition.id: NoZeroDashboardPosition,
         NoNamespaceWideExternalEgress.id: NoNamespaceWideExternalEgress,
         RequireConfigChecksum.id: RequireConfigChecksum,
         RequireCloudRunJobRetries.id: RequireCloudRunJobRetries,
+        RequireSchedulerRetryCount.id: RequireSchedulerRetryCount,
         RequireArtifactRegistryCleanupMode.id: RequireArtifactRegistryCleanupMode,
         RequirePubsubSubscriptionExpirationPolicy.id: RequirePubsubSubscriptionExpirationPolicy,
         RequireUniformBucketLevelAccess.id: RequireUniformBucketLevelAccess,

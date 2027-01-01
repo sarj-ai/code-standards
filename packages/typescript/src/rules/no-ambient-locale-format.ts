@@ -2,16 +2,18 @@
  * @fileoverview no-ambient-locale-format — an English page must not show dates and numbers in the viewer's own locale.
  *
  * Without a locale, `toLocaleString()` and the `Intl` formatters follow the runtime: 03/12 or 12/03, Latin or Arabic
- * digits, and a server render that differs from the browser's.
+ * digits, and a server render that differs from the browser's. `ar-SA` names a locale but not a calendar: CLDR 46 changed
+ * its default from Hijri to Gregorian, so the calendar follows the runtime's version.
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
+import { isGlobalName, isIntl, neverFormats } from "../utils/intl.js";
 import { isFrontendSource } from "../utils/is-frontend-source.js";
 import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile } from "../utils/paths.js";
-import { getPropertyName, staticString } from "../utils/static-string.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 
 const NAME = "no-ambient-locale-format";
 const LOCALE_METHODS: ReadonlySet<string> = new Set(["toLocaleString", "toLocaleDateString", "toLocaleTimeString"]);
@@ -19,45 +21,80 @@ const LOCALE_METHODS: ReadonlySet<string> = new Set(["toLocaleString", "toLocale
 const FORMATTERS: ReadonlySet<string> = new Set([
   "DateTimeFormat", "NumberFormat", "RelativeTimeFormat", "ListFormat", "DurationFormat", "DisplayNames",
 ]);
-const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const AMBIENT_LOCALE_TEXT = /\.\s*toLocale(?:Date|Time)?String\b|\[\s*["'`]toLocale|\bIntl\b/u;
 
-function isGlobal(source: SourceCode, node: Node, names: ReadonlySet<string>): boolean {
-  return node.type === "Identifier" && names.has(node.name) && !hasLocalValueBinding(source, node);
-}
-
+/** Saudi Arabic without `-u-ca-gregory` or another calendar. */
+const SAUDI_WITHOUT_CALENDAR = /^ar-SA(?![a-z\d])(?!.*-u-(?:.*-)?ca-)/iu;
+/** Parts that differ between calendars. A weekday and a clock time are the same in all of them. */
+const CALENDAR_PARTS: readonly string[] = ["dateStyle", "era", "year", "month", "day"];
+const CLOCK_PARTS: readonly string[] = ["timeStyle", "dayPeriod", "hour", "minute", "second", "fractionalSecondDigits"];
+/** Options that only a date has, so they prove that `toLocaleString` does not format a number. */
+const DATE_ONLY_OPTIONS: readonly string[] = ["timeZone", "timeZoneName", "hour12", "hourCycle"];
+const DATE: ReadonlySet<string> = new Set(["Date"]);
 const UNDEFINED: ReadonlySet<string> = new Set(["undefined"]);
-const INTL: ReadonlySet<string> = new Set(["Intl"]);
 
 /** `[]` and `"default"` name no locale either: both resolve to the runtime's own. */
 function namesNoLocale(source: SourceCode, argument: ESTree.Argument | undefined): boolean {
   if (argument === undefined) return true;
   const value = unwrapExpression(argument);
-  return isGlobal(source, value, UNDEFINED) || staticString(value) === "default" ||
+  return isGlobalName(source, value, UNDEFINED) || staticString(value) === "default" ||
     (value.type === "ArrayExpression" && value.elements.length === 0);
 }
 
-function isIntl(source: SourceCode, node: Node): boolean {
+type MessageId = "noAmbientLocaleFormat" | "ambientCalendar";
+type Format = ESTree.CallExpression | ESTree.NewExpression;
+
+/** Whether the text holds a date in the calendar that the runtime picks for `ar-SA`. */
+function followsRuntimeCalendar(source: SourceCode, node: Format, name: string, receiver: Node): boolean {
+  const [locale, options] = node.arguments;
+  if (locale === undefined || !canBeSaudi(source, locale)) return false;
+  const given = optionNames(source, options);
+  if (given === null || given.has("calendar")) return false;
+  const shows = (parts: readonly string[]): boolean => parts.some((part) => given.has(part));
+  if (shows(CALENDAR_PARTS)) return true;
+  // Without any part, all but `toLocaleTimeString` add the date themselves. `toLocaleString` also formats numbers.
+  if (name === "toLocaleTimeString" || given.has("weekday")) return false;
+  return name === "toLocaleDateString" || (!shows(CLOCK_PARTS) && (name === "DateTimeFormat" || shows(DATE_ONLY_OPTIONS) || isNewDate(source, receiver)));
+}
+
+/** Whether a locale, or a branch of it, is Saudi Arabic without a calendar. */
+function canBeSaudi(source: SourceCode, locale: Node): boolean {
+  const value = constantValue(source, locale);
+  if (value.type === "ConditionalExpression") return canBeSaudi(source, value.consequent) || canBeSaudi(source, value.alternate);
+  if (value.type === "LogicalExpression") return canBeSaudi(source, value.left) || canBeSaudi(source, value.right);
+  // The first locale of a list decides.
+  const [first] = value.type === "ArrayExpression" ? value.elements : [value];
+  return SAUDI_WITHOUT_CALENDAR.test(staticString(first) ?? "");
+}
+
+/** The names of the given options, or `null` when some of them are out of sight. */
+function optionNames(source: SourceCode, options: Node | undefined): ReadonlySet<string> | null {
+  const value = options === undefined ? null : constantValue(source, options);
+  if (value === null || isGlobalName(source, value, UNDEFINED)) return new Set();
+  if (value.type !== "ObjectExpression" || (options !== undefined && isChangedLater(source, options))) return null;
+  const names = value.properties.map((property) => property.type === "Property" ? getPropertyName(property) : null);
+  return names.includes(null) ? null : new Set(names.filter((name) => name !== null));
+}
+
+/** `options.calendar = "gregory"` and `Object.assign(options, more)` add options out of sight. */
+function isChangedLater(source: SourceCode, options: Node): boolean {
+  const name = unwrapExpression(options);
+  const variable = name.type === "Identifier" ? findVariable(source.getScope(name), name.name) : null;
+  return variable?.references.some(({ identifier }) => {
+    const use = outerExpression(identifier);
+    const parent = parentOf(use);
+    return parent?.type === "MemberExpression" || (parent?.type === "CallExpression" && parent.arguments[0] === use);
+  }) === true;
+}
+
+function isNewDate(source: SourceCode, node: Node): boolean {
+  const value = constantValue(source, node);
+  return value.type === "NewExpression" && isGlobalName(source, value.callee, DATE);
+}
+
+function constantValue(source: SourceCode, node: Node): Node {
   const value = unwrapExpression(node);
-  if (value.type !== "MemberExpression") return isGlobal(source, value, INTL);
-  return getPropertyName(value) === "Intl" && isGlobal(source, unwrapExpression(value.object), GLOBAL_RECEIVERS);
-}
-
-function readsOptionsOnly(node: Node): boolean {
-  const value = outerExpression(node);
-  const parent = parentOf(value);
-  return parent?.type === "MemberExpression" && parent.object === value && getPropertyName(parent) === "resolvedOptions";
-}
-
-/** Whether a formatter only reports its resolved time zone or validates its options, so its locale never shows. */
-function neverFormats(source: SourceCode, formatter: Node): boolean {
-  if (readsOptionsOnly(formatter)) return true;
-  const owner = parentOf(outerExpression(formatter));
-  if (owner?.type === "ExpressionStatement") return true;
-  if (owner?.type !== "VariableDeclarator" || owner.id.type !== "Identifier" ||
-    parentOf(owner)?.parent?.type === "ExportNamedDeclaration") return false;
-  return source.getDeclaredVariables(owner).every((variable) =>
-    variable.references.every((reference) => reference.init === true || readsOptionsOnly(reference.identifier)));
+  return value.type === "Identifier" ? unwrapExpression(stableConstInitializer(source, value)?.value ?? value) : value;
 }
 
 export default defineRule({
@@ -67,19 +104,27 @@ export default defineRule({
     schema: [],
     messages: {
       noAmbientLocaleFormat: "`{{name}}` without a locale follows each viewer's browser, so dates, digits and separators change per viewer and can differ from the server render. Pass the interface's locale, or use the app's shared formatter.",
+      ambientCalendar: "`{{name}}` in `ar-SA` without a calendar shows Hijri dates in older browsers and Node.js versions and Gregorian dates in newer ones. Pass `calendar: \"gregory\"`, or `calendar: \"islamic-umalqura\"` if you mean Hijri.",
     },
   },
   createOnce(context) {
     let source: SourceCode;
-    let calls: { readonly node: ESTree.CallExpression; readonly name: string }[] = [];
+    let calls: { readonly node: ESTree.CallExpression; readonly name: string; readonly messageId: MessageId }[] = [];
     const ownMethods = new Set<string>();
 
-    function checkFormatter(node: ESTree.CallExpression | ESTree.NewExpression): void {
+    function checkFormatter(node: Format): void {
       const callee = unwrapExpression(node.callee);
       if (callee.type !== "MemberExpression" || !isIntl(source, callee.object)) return;
       const name = getPropertyName(callee);
-      if (name === null || !FORMATTERS.has(name) || !namesNoLocale(source, node.arguments[0]) || neverFormats(source, node)) return;
-      context.report({ node, messageId: "noAmbientLocaleFormat", data: { name: `Intl.${name}` } });
+      if (name === null || !FORMATTERS.has(name)) return;
+      const messageId = messageFor(node, name, callee.object);
+      if (messageId !== null && !neverFormats(source, node)) context.report({ node, messageId, data: { name: `Intl.${name}` } });
+    }
+
+    function messageFor(node: Format, name: string, receiver: Node): MessageId | null {
+      if (namesNoLocale(source, node.arguments[0])) return "noAmbientLocaleFormat";
+      const formatsDates = name === "DateTimeFormat" || LOCALE_METHODS.has(name);
+      return formatsDates && followsRuntimeCalendar(source, node, name, receiver) ? "ambientCalendar" : null;
     }
 
     function recordOwnMethod(node: Node): void {
@@ -107,12 +152,13 @@ export default defineRule({
         const callee = unwrapExpression(node.callee);
         if (callee.type !== "MemberExpression") return;
         const name = getPropertyName(callee);
-        if (name !== null && LOCALE_METHODS.has(name) && namesNoLocale(source, node.arguments[0])) calls.push({ node, name });
+        const messageId = name !== null && LOCALE_METHODS.has(name) ? messageFor(node, name, callee.object) : null;
+        if (name !== null && messageId !== null) calls.push({ node, name, messageId });
       },
       "Program:exit"() {
         // A file that defines the method itself gives it another meaning.
-        for (const { node, name } of calls) {
-          if (!ownMethods.has(name)) context.report({ node, messageId: "noAmbientLocaleFormat", data: { name } });
+        for (const { node, name, messageId } of calls) {
+          if (!ownMethods.has(name)) context.report({ node, messageId, data: { name } });
         }
       },
     };

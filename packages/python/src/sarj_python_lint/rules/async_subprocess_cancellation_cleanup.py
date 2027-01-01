@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._async_lifecycle import (
+    GLOBAL_REAPERS,
     AsyncApiProof,
     child_owner_member as _child_owner_member,
     child_owner_namespaces as _child_owner_namespaces,
@@ -30,7 +31,6 @@ _BAD = "import asyncio\n\nasync def run(args):\n    process = await asyncio.crea
 _GOOD = "import asyncio\nfrom contextlib import suppress\n\nasync def run(args):\n    process = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)\n    try:\n        return await process.communicate()\n    except asyncio.CancelledError:\n        if process.returncode is None:\n            with suppress(ProcessLookupError):\n                process.kill()\n        await process.communicate()\n        raise\n"
 
 _WAIT_METHODS = frozenset({"wait", "communicate"})
-_GLOBAL_REAPERS = frozenset({"wait", "waitpid", "waitid", "wait3", "wait4"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +203,6 @@ def _global_child_owner(context: PythonFileContext) -> bool:
 
 
 def _imports_child_owner(node: ast.ImportFrom) -> bool:
-    return (node.module == "os" and any(alias.name in _GLOBAL_REAPERS for alias in node.names)) or (
+    return (node.module == "os" and any(alias.name in GLOBAL_REAPERS for alias in node.names)) or (
         node.module == "signal" and any(alias.name == "SIGCHLD" for alias in node.names)
     )

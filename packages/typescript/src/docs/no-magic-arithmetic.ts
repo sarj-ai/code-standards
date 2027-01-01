@@ -8,12 +8,13 @@ export const NO_MAGIC_ARITHMETIC_DOCUMENTATION = {
   remediation: "Extract a constant or use validated configuration. Reuse an existing name for the same factor or interval. Preserve multiplication order when the input can be fractional.",
   category: "maintainability",
   limitations: [
-    "Checks numeric delays in source-resolved timers and chained clock factors used in a Date constructor inside production functions.",
-    "Also checks 86_400_000 in offsets from direct Date.parse or Date.now calls and as the divisor of a difference between those calls. It does not infer timestamps from variable names.",
+    "Checks numeric delays in source-resolved timers and chained clock products used in a Date constructor inside production functions.",
+    "A product gets its report on the amount, such as 30 in 30 * 24 * 60 * 60 * 1000. Standard time factors (24, 60, 1000, 3600, 60_000, 86_400, 3_600_000 and 86_400_000) are accepted beside an amount, and beside an operand whose name has its unit, such as hours or OFFSET_H. A constant for the unit itself, such as HOUR_MS or MINUTES_PER_HOUR, names no amount, and neither does a name beside another number, such as days - 30. Otherwise the first one is reported.",
+    "Also checks products with 86_400_000 in offsets from direct Date.parse or Date.now calls, and 86_400_000 as the divisor of a difference between those calls. It does not infer timestamps from variable names.",
     "Named constants, const-asserted tables, defaults and the trivial numbers -2, -1, 0, 1 and 2 are accepted.",
   ],
   examples: [
-    { id: "unnamed-clock-scale", title: "An unnamed factor hides the scale", outcome: "match", files: [{ path: "clock.ts", source: "function earlier(now: Date, hours: number): Date { return new Date(now.getTime() - hours * 60 * 60 * 1000); }" }], focusPath: "clock.ts", expectedCount: 3, public: true },
-    { id: "named-clock-scale", title: "The named factor carries the unit", outcome: "no-match", files: [{ path: "clock.ts", source: "const MINUTES_PER_HOUR = 60; const SECONDS_PER_MINUTE = 60; const MILLISECONDS_PER_SECOND = 1000; function earlier(now: Date, hours: number): Date { return new Date(now.getTime() - hours * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MILLISECONDS_PER_SECOND); }" }], focusPath: "clock.ts", expectedCount: 0, public: true },
+    { id: "unnamed-clock-scale", title: "The amount has no name", outcome: "match", files: [{ path: "clock.ts", source: "function expired(now: Date): Date { return new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000); }" }], focusPath: "clock.ts", expectedCount: 1, public: true },
+    { id: "named-clock-scale", title: "The name carries the amount and its unit", outcome: "no-match", files: [{ path: "clock.ts", source: "const RETENTION_DAYS = 30; function expired(now: Date): Date { return new Date(now.getTime() - RETENTION_DAYS * 24 * 60 * 60 * 1000); }" }], focusPath: "clock.ts", expectedCount: 0, public: true },
   ],
 } as const satisfies RuleDocumentation;

@@ -25,7 +25,7 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
 
 
 def test_flags_compact_awaited_none_guard() -> None:
-    diagnostics = _check(
+    [diagnostic] = _check(
         """
         async def load(store, call_id):
             call_detail = await store.get_detail(call_id)
@@ -35,10 +35,9 @@ def test_flags_compact_awaited_none_guard() -> None:
         """
     )
 
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ432"
-    assert diagnostics[0].severity is Severity.ERROR
-    assert "`if (call_detail := await store.get_detail(call_id)) is None:`" in diagnostics[0].message
+    assert diagnostic.code == "SARJ432"
+    assert diagnostic.severity is Severity.ERROR
+    assert "`if (call_detail := await store.get_detail(call_id)) is None:`" in diagnostic.message
 
 
 def test_flags_awaited_none_guard_that_raises() -> None:

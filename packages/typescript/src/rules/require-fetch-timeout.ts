@@ -11,8 +11,9 @@ import { docsUrl } from "../utils/docs-url.js";
 import { nativeFetchReference } from "../utils/native-fetch-reference.js";
 import { hasNodeRuntimeProof, isScriptFile, isTestFile, matchesAnyPattern } from "../utils/paths.js";
 import { isConstDeclaration, stableConstInitializer } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName, staticPropertyName, staticString } from "../utils/static-string.js";
+import { findVariable, getPropertyName, leadingText, staticPropertyName } from "../utils/static-string.js";
 import { deadlineEndsBeforeBody } from "./_deadline-ends-before-body.js";
+import { importBinding } from "./_import-binding.js";
 import { privateCalls } from "./_type-shapes-closed-callers.js";
 
 const NAME = "require-fetch-timeout";
@@ -21,7 +22,12 @@ type Identifier = Extract<Node, { type: "Identifier" }>;
 type EmptySignal = "null" | "undefined";
 type SignalState = EmptySignal | "absent" | "unknown";
 type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
-type Options = readonly [{ allowIn?: readonly string[] }?];
+interface FetchImport {
+  readonly module: string;
+  readonly export: string;
+}
+
+type Options = readonly [{ allowIn?: readonly string[]; fetchImports?: readonly FetchImport[] }?];
 
 /** Helpers that call each other would otherwise be followed along every path. */
 const MAX_FORWARDS = 3;
@@ -164,11 +170,6 @@ function isUrlBuilder({ callee }: ESTree.CallExpression): boolean {
   return URL_BUILDER.test(splitIdentifier(name ?? "").join(" "));
 }
 
-function leadingText(node: Node): string {
-  const value = unwrapExpression(node);
-  return value.type === "TemplateLiteral" ? (value.quasis[0]?.value.cooked ?? "") : (staticString(value) ?? "");
-}
-
 function localFunction(callee: Node, sourceCode: SourceCode): FunctionNode | null {
   const definition = callee.type === "Identifier" ? findVariable(sourceCode.getScope(callee), callee.name)?.defs[0] : null;
   const value = definition?.type === "FunctionName" ? definition.node
@@ -189,13 +190,21 @@ function writesNonSignalField(ref: Node): boolean {
     assignment.left === member;
 }
 
+function isConfiguredFetch(callee: Node, imports: readonly FetchImport[], sourceCode: SourceCode): boolean {
+  const member = callee.type === "MemberExpression" ? callee : null;
+  const binding = importBinding(sourceCode, member?.object ?? callee);
+  if (binding === null || (member !== null) !== (binding.namespace === true)) return false;
+  const name = member === null ? binding.imported : staticPropertyName(member, sourceCode);
+  return imports.some((entry) => entry.module === binding.source && entry.export === name);
+}
+
 export default defineRule({
   meta: {
     defaultOptions: [{}],
     type: "problem",
     docs: {
       description:
-        "Require an explicit abort signal on locally analyzable global fetch calls.",
+        "Require an explicit abort signal on analyzable native fetch calls and configured fetch clients.",
       url: docsUrl(NAME),
     },
     schema: [
@@ -209,18 +218,34 @@ export default defineRule({
             type: "array",
             items: { type: "string" },
           },
+          fetchImports: {
+            description: "Exact imports of fetch-compatible clients that rely on the caller's signal.",
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["module", "export"],
+              properties: {
+                module: { type: "string", minLength: 1 },
+                export: { type: "string", minLength: 1 },
+              },
+            },
+          },
         },
       },
     ],
     messages: {
       missingSignal:
         "This `fetch()` has no explicit abort signal. Pass `AbortSignal.timeout(ms)` for a deadline, or an owner-managed signal for cancellation.",
+      missingClientSignal:
+        "This fetch client call has no explicit abort signal. Pass `AbortSignal.timeout(ms)` for a deadline, or an owner-managed signal for cancellation.",
       deadlineEndsEarly:
         "This deadline is cleared before the body is read, so a stalled response can hang forever. Pass `AbortSignal.timeout(ms)`, which covers the body too.",
     },
   },
   createOnce(context) {
     let sourceCode: SourceCode;
+    let fetchImports: readonly FetchImport[];
 
     /** True when `identifier` resolves to the global (no local binding shadows it). */
     function resolvesToGlobal(identifier: Identifier): boolean {
@@ -335,12 +360,15 @@ export default defineRule({
         // local pattern this rule used to keep for it decided nothing.
         const file = { filename: context.filename, cwd: context.cwd };
         if (isTestFile(file) || (isScriptFile(file) && !hasNodeRuntimeProof(sourceCode))) return false;
-        const allowIn = (context.options[0] as Options[0])?.allowIn ?? [];
+        const options = context.options[0] as Options[0];
+        fetchImports = options?.fetchImports ?? [];
+        const allowIn = options?.allowIn ?? [];
         return !(allowIn.length > 0 && matchesAnyPattern(context.filename, allowIn));
       },
       CallExpression(node: ESTree.CallExpression): void {
         const unwrappedNodeCallee = unwrapExpression(node.callee);
-        if (!nativeFetchReference(unwrappedNodeCallee, sourceCode)) {
+        const native = nativeFetchReference(unwrappedNodeCallee, sourceCode);
+        if (!native && (fetchImports.length === 0 || !isConfiguredFetch(unwrappedNodeCallee, fetchImports, sourceCode))) {
           return;
         }
 
@@ -348,6 +376,7 @@ export default defineRule({
         // equivalent) being forwarded — the inbound request owns the
         // lifetime, and a fresh signal cannot be attached without an init.
         const [first, rawInit] = node.arguments;
+        if (!native && (first === undefined || rawInit?.type === "SpreadElement")) return;
         const init =
           rawInit === undefined ? undefined : unwrapExpression(rawInit);
         const state =
@@ -370,12 +399,12 @@ export default defineRule({
             isUrl(first, resolvesToGlobal, sourceCode) &&
             emptySignal(init, resolvesToGlobal) !== null)
         ) {
-          context.report({ node, messageId: "missingSignal" });
+          context.report({ node, messageId: native ? "missingSignal" : "missingClientSignal" });
           return;
         }
         const signal = init.type === "ObjectExpression"
           ? init.properties.findLast((prop) => prop.type === "SpreadElement" || staticPropertyName(prop, sourceCode) === "signal") : undefined;
-        if (signal?.type === "Property" && deadlineEndsBeforeBody(node, signal.value, sourceCode))
+        if (native && signal?.type === "Property" && deadlineEndsBeforeBody(node, signal.value, sourceCode))
           context.report({ node, messageId: "deadlineEndsEarly" });
       },
     };

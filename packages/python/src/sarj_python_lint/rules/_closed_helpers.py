@@ -13,6 +13,8 @@ from sarj_python_lint.rules._pydantic_field_contract import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
@@ -105,7 +107,11 @@ def has_member_import(tree: ast.Module | None, name: str, *, node_index: NodeInd
 
 
 def direct_call(reference: ast.Name | ast.Attribute, context: PythonFileContext) -> ast.Call | None:
-    parent = context.parents.get(reference)
+    return plain_call(reference, context.parents)
+
+
+def plain_call(reference: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> ast.Call | None:
+    parent = parents.get(reference)
     if not isinstance(parent, ast.Call) or parent.func is not reference:
         return None
     if any(isinstance(argument, ast.Starred) for argument in parent.args) or any(
