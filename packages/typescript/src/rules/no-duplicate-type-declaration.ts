@@ -13,6 +13,7 @@ import { defineRule, type ESTree } from "../types.js";
 import { forEachOwnAstChild } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { canImport } from "./_can-import.js";
 import {
   candidatePaths,
   DECLARATION_FILE,
@@ -169,7 +170,7 @@ function normalizeFormatting(text: string): string {
 
 /** Other files' declarations with the same name and body, unless `own` is the one exported copy. */
 function copies(own: Declaration, ownSource: string, index: TypeIndex): Declaration[] {
-  const otherPaths = candidatePaths(index, own.kind, own.name).filter((path) => path !== own.path);
+  const otherPaths = candidatePaths(index, own.kind, own.name).filter((path) => path !== own.path && canImport({ from: own.path, to: path }));
   if (otherPaths.length === 0) return [];
   const tokens = bodyTokens(own.body, ownSource);
   const others = otherPaths.flatMap((path) => matchingDeclarationsInFile(own, tokens, path, index));

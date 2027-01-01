@@ -50,6 +50,22 @@ const manyComments = "/** note */\n".repeat(200);
 files["src/comment-runs.ts"] = `const z = 1;\nexport const lowercaseCount = z ${manyComments}+ 1;\nexport const type = z;\nexport { type ${manyComments}};\n`;
 files["src/external.ts"] = "export type Reexported = number;";
 
+const app = (name: string, more: object = {}): string => JSON.stringify({ name, ...more });
+const PLAN = "export interface Plan { id: string; price: number }";
+Object.assign(files, {
+  "apps/one/package.json": app("one"), "apps/one/src/plan.ts": PLAN,
+  "apps/two/package.json": app("two"), "apps/two/src/keep.ts": "export const keep = 1;",
+  "apps/three/package.json": app("three", { dependencies: { one: "file:../one" } }), "apps/three/src/keep.ts": "export const keep = 1;",
+  "linked/package.json": app("linked", { workspaces: ["*"] }),
+  "linked/one/package.json": app("linked-one"), "linked/one/src/plan.ts": PLAN.replace("Plan", "LinkedPlan"),
+  "linked/two/package.json": app("linked-two"), "linked/two/src/keep.ts": "export const keep = 1;",
+  "pnpm/pnpm-workspace.yaml": "packages: ['*']",
+  "pnpm/one/package.json": app("pnpm-one"), "pnpm/one/src/plan.ts": PLAN.replace("Plan", "PnpmPlan"),
+  "pnpm/two/package.json": app("pnpm-two"), "pnpm/two/src/keep.ts": "export const keep = 1;",
+  "needs/package.json": "{ not json",
+  "needs/src/plan.ts": PLAN.replace("Plan", "BrokenPlan"),
+});
+
 for (const [path, source] of Object.entries(files)) {
   mkdirSync(join(root, path, ".."), { recursive: true });
   writeFileSync(join(root, path), source);
@@ -76,6 +92,9 @@ it("compares a deeply chained schema with its same-name peer", () => {
 
 ruleTester({ cwd: root }).run("no-duplicate-type-declaration", rule, {
   valid: [
+    { name: "a copy in a separate application", filename: at("apps/two/src/copy.ts"), code: PLAN },
+    { name: "a copy beside a manifest that is not JSON", filename: at("apps/two/src/copy.ts"), code: PLAN.replace("Plan", "BrokenPlan") },
+    { name: "a copy of a workspace package outside the workspace", filename: at("apps/two/src/copy.ts"), code: PLAN.replace("Plan", "LinkedPlan") },
     { filename: at("src/brand-other-copy.ts"), code: schema("const InviteIdSchema = z.uuid().brand<'TeamInviteId'>();") },
     { filename: at("src/brand-base-copy.ts"), code: schema("const InviteIdSchema = z.string().brand<'InviteId'>();") },
     { filename: at("src/unbranded-copy.ts"), code: schema("const PlainIdSchema = z.uuid();\nconst OpenIdSchema = z.uuid().brand();") },
@@ -94,6 +113,10 @@ ruleTester({ cwd: root }).run("no-duplicate-type-declaration", rule, {
     { filename: at("src/editor/direction.ts"), code: "export type Direction = 'ltr' | 'rtl';\n" },
   ],
   invalid: [
+    { name: "a copy inside one package", filename: at("apps/one/src/copy.ts"), code: PLAN, errors: [{ messageId: "duplicateType" }] },
+    { name: "a copy of a listed dependency", filename: at("apps/three/src/copy.ts"), code: PLAN, errors: [{ messageId: "duplicateType" }] },
+    { name: "a copy in another package of the npm workspace", filename: at("linked/two/src/copy.ts"), code: PLAN.replace("Plan", "LinkedPlan"), errors: [{ messageId: "duplicateType" }] },
+    { name: "a copy in another package of the pnpm workspace", filename: at("pnpm/two/src/copy.ts"), code: PLAN.replace("Plan", "PnpmPlan"), errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/branded-copy.ts"), code: schema('const InviteIdSchema = z\n  .uuid()\n  .brand<"InviteId">();'), errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/listed-copy.ts"), code: "type Listed = { id: string; count: number };", errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/semicolon-copy.ts"), code: "type Terminated = 'a' | 'b'", errors: [{ messageId: "duplicateType" }] },
