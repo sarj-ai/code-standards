@@ -49397,14 +49397,44 @@
       "optionsSchemaSource": null
     },
     "python:require-constrained-api-integer": {
-      "sourceSha256": "4f1b1bc1b8b184dcde342716341093dc997bf1c86f9dd73f178a18cbded541a7",
+      "sourceSha256": "1d7a02063486e596bee2c982df6ed6c079cfce96530805d9bd26b08f49aac8d7",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "api.py",
+              "source": "from typing import Annotated\nfrom fastapi import APIRouter, Query\nfrom pydantic import PositiveInt\n\nrouter = APIRouter()\n\n\n@router.get(\"/versions\")\ndef versions(limit: Annotated[PositiveInt, Query(le=100)] = 25):\n    return limit\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "history-limit-with-maximum",
+          "outcome": "accept",
+          "scenarioId": "page-size-maximum",
+          "title": "One request reads at most 100 versions"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.py",
               "source": "from fastapi import APIRouter\nfrom pydantic import PositiveInt\n\nrouter = APIRouter()\n\n\n@router.get(\"/versions\")\ndef versions(limit: PositiveInt = 25):\n    return limit\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "history-limit-without-maximum",
+          "outcome": "reject",
+          "scenarioId": "page-size-maximum",
+          "title": "The history API has no largest page"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from typing import Annotated\nfrom fastapi import APIRouter, Query\n\nrouter = APIRouter()\n\n\n@router.get(\"/versions\")\ndef versions(limit: Annotated[int, Query(ge=1, le=100)] = 25):\n    return limit\n"
             }
           ],
           "fixedFiles": [],
