@@ -21,6 +21,7 @@ from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredCo
 from sarj_python_lint.rules._enum_declarations import class_enum_members, stdlib_enum_base
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pydantic_strictness import single_non_none
+from sarj_python_lint.rules._repeated_presence_guards import repeated_presence_guards
 from sarj_python_lint.rules._state_machine_ast import scope_expressions, scope_statements, statement_blocks
 from sarj_python_lint.rules._tag_dependent_constructions import tag_dependent_records
 
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
+    from sarj_python_lint.rules._repeated_presence_guards import PresenceGuard
 
 
 _PYDANTIC = frozenset({"pydantic", "pydantic.functional_validators", "pydantic.class_validators", "pydantic.v1"})
@@ -66,6 +68,20 @@ _CONSTRUCTED_INDEPENDENT = (
     "def export(data: bytes | None) -> Export:\n    if data is None:\n        return Export(Status.PENDING)\n"
     "    if len(data) < 10:\n        return Export(Status.PENDING, len(data))\n    return Export(Status.READY, len(data))\n\n"
     "TABLE = {'a': Export(Status.READY, 1), 'b': Export(Status.PENDING)}\n"
+)
+_REPEATED = (
+    "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass ChatContext:\n    session_id: str\n"
+    "    user_id: str | None\n\n"
+    "def deposit_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n"
+    "        raise ValueError('A deposit needs a signed-in customer')\n    return ctx.user_id\n\n"
+    "def transfer_owner(ctx: ChatContext) -> str:\n    if ctx.user_id is None:\n"
+    "        raise ValueError('A transfer needs a signed-in customer')\n    return ctx.user_id\n"
+)
+_SIGNED_IN = (
+    "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass SignedInContext:\n    session_id: str\n"
+    "    user_id: str\n\n"
+    "def deposit_owner(ctx: SignedInContext) -> str:\n    return ctx.user_id\n\n"
+    "def transfer_owner(ctx: SignedInContext) -> str:\n    return ctx.user_id\n"
 )
 
 
@@ -164,6 +180,7 @@ class NoStateDependentNullable(ProjectRule):
             "Construction evidence is reported on the class: a dataclass or direct `BaseModel`/`NamedTuple` record whose two or more constructions in the same module (by class name, or `cls(...)` in its own methods; at least one inside a function, so tables of module-level constants are skipped) all pass one tag field as `Enum.MEMBER` with at least two members, and pass a field annotated with `None` or defaulting to a placeholder (None, '', 0, -1, an empty collection) a real value only for members that never omit it. Calls unpacking `*args`/`**kwargs` skip the class; positional arguments are bound only for classes without other bases; constructions in other modules are not seen. A field is not reported when another field takes a constant (a literal, an upper-case name or an enum member) in every construction and that constant alone fixes the tag, because such a catalog record may key the field on that constant rather than on the tag.",
             "A directly forwarded parameter does not establish a required field for an enum or boolean tag when its annotation is a top-level `|` union or an import-resolved `Optional` or `Union` from `typing` or `typing_extensions` with both a None member and another type. Quoted annotations and type aliases are not expanded. This applies only when the factory body consists of an optional docstring and a return of the constructor call, and the parameter name appears exactly once in the call. Other expressions and multi-statement factories may still supply None.",
             "Keyword-only constructions that pass a `bool` tag as both `True` and `False` warn when two or more nullable fields are always supplied together for one value and always explicitly None or omitted with a None default for the other. Project-indexed producer findings from SARJ510 take precedence at the same class; SARJ571 covers nullable outcomes and SARJ744 covers a flag explicitly derived from a single sibling's presence.",
+            "Warns when two or more functions of the project reject the same nullable field of a record parameter with a built-in `ValueError`, `TypeError`, `RuntimeError`, `LookupError` or `AssertionError`, or an `assert`, because every reader then depends on a state the type does not name. The guard must be a statement of the function body that no earlier return can skip, alone or as an `or` term (`and` in an `assert`), and the parameter must be annotated with a project class that declares the field itself. A guard that raises another exception class is read as an expected outcome. Settings classes, inherited fields, rebound parameters and records held in locals or on `self` are not reported.",
         ),
         examples={
             "status-guarded-none-check": RuleExample(
@@ -190,6 +207,24 @@ class NoStateDependentNullable(ProjectRule):
                 outcome=ExampleOutcome.NO_MATCH,
                 files={"app/exports.py": _CONSTRUCTED_INDEPENDENT},
                 focus_path="app/exports.py",
+                expected_count=0,
+                public=True,
+            ),
+            "repeated-presence-guard": RuleExample(
+                scenario="required-by-every-reader",
+                title="Two functions each refuse a context without a user",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/contexts.py": _REPEATED},
+                focus_path="app/contexts.py",
+                expected_count=2,
+                public=True,
+            ),
+            "required-field": RuleExample(
+                scenario="required-by-every-reader",
+                title="A signed-in context always has its user",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/contexts.py": _SIGNED_IN},
+                focus_path="app/contexts.py",
                 expected_count=0,
                 public=True,
             ),
@@ -243,7 +278,24 @@ class NoStateDependentNullable(ProjectRule):
             for record in tag_dependent_records(context.tree, context)
             if not context.suppressions.is_suppressed(record.cls.lineno, self.code)
         )
+        diagnostics.extend(self._repeated(context, contracts, reported=frozenset(found)))
         return diagnostics
+
+    def _repeated(
+        self, context: PythonFileContext, contracts: DeclaredContracts, *, reported: AbstractSet[ast.AST]
+    ) -> Iterator[Diagnostic]:
+        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+            for guard in repeated_presence_guards(function, contracts):
+                if guard.node in reported or context.suppressions.is_suppressed(guard.node.lineno, self.code):
+                    continue
+                yield Diagnostic(
+                    context.path,
+                    guard.node.lineno,
+                    guard.node.col_offset + 1,
+                    self.code,
+                    _repeated_message(guard),
+                    severity=Severity.WARNING,
+                )
 
 
 def _is_pydantic_validator(function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
@@ -256,6 +308,14 @@ def _required_message(receiver: str, field: str, state: str, members: str) -> st
         f"{members}, but its type allows None. Give each state its own type with `{field}` "
         "required where it exists: frozen dataclasses for in-process state, Pydantic variants with "
         "`Field(discriminator=...)` for rows, or a dedicated input type for a write."
+    )
+
+
+def _repeated_message(guard: PresenceGuard) -> str:
+    return (
+        f"`{guard.record}.{guard.field}` may be None, yet this function and at least one other raise when it is. "
+        f"Check it once where the `{guard.record}` is made, and take a type whose `{guard.field}` is required, or "
+        f"the `{guard.field}` value itself, so a caller without one fails type checking."
     )
 
 
