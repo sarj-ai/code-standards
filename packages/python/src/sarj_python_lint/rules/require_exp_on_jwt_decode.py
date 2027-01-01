@@ -157,7 +157,9 @@ class RequireExpOnJwtDecode(Rule):
             return []
         imports = context.imports
         diagnostics: list[Diagnostic] = []
-        _check_scope(context.tree.body, _ScopeEnv(MappingProxyType({}), MappingProxyType({})), imports, context, diagnostics)
+        _check_scope(
+            context.tree.body, _ScopeEnv(MappingProxyType({}), MappingProxyType({})), imports, context, diagnostics
+        )
         diagnostics.sort(key=lambda finding: (finding.line, finding.col))
         return diagnostics
 
@@ -341,7 +343,12 @@ def _record_binding_or_mutation(
         case ast.Assign(targets=targets) | ast.Delete(targets=targets):
             for target in targets:
                 _record_target_writes(target, writes, mutated)
-        case ast.AnnAssign(target=target) | ast.AugAssign(target=target) | ast.For(target=target) | ast.AsyncFor(target=target):
+        case (
+            ast.AnnAssign(target=target)
+            | ast.AugAssign(target=target)
+            | ast.For(target=target)
+            | ast.AsyncFor(target=target)
+        ):
             _record_target_writes(target, writes, mutated)
         case ast.With(items=items) | ast.AsyncWith(items=items):
             for item in items:
@@ -384,7 +391,9 @@ def _record_target_writes(target: ast.expr, writes: Counter[str], mutated: set[s
                 writes[name] += 1
             case ast.Subscript(value=ast.Name(id=name), ctx=ast.Store() | ast.Del()):
                 mutated.add(name)
-            case ast.Subscript(value=ast.Attribute(value=ast.Name(id=name), attr="options"), ctx=ast.Store() | ast.Del()):
+            case ast.Subscript(
+                value=ast.Attribute(value=ast.Name(id=name), attr="options"), ctx=ast.Store() | ast.Del()
+            ):
                 mutated.add(name)
             case ast.Attribute(value=ast.Name(id=name), attr="options", ctx=ast.Store() | ast.Del()):
                 mutated.add(name)
