@@ -42,6 +42,11 @@ function reported(name: string, codes: readonly string[], messageId = "tablist")
 
 ruleTester({ lang: "tsx" }).run("no-keyless-composite-role", rule, {
   valid: [
+    ...silent("an element that is given away", ["const node = row.current; if (node === null) return; attach(node);", "attach(row.current!);", "attach([row]);", "attach(row.current);", "const held = { row };"].map((code) => tabs("ref={row}", TAB, `const row = useRef<HTMLDivElement>(null); other(() => { ${code} });`))),
+    ...silent("an element that a callback ref gives away", [tabs("ref={(node) => { attach(node); }}"), tabs("ref={(node) => { held.current = node; }}")]),
+    ...silent("an element that another component gets", [component(`<><div role="tablist" ref={row}>${each(TAB)}</div><ArrowKeys target={row} /></>`, "const row = useRef(null);")]),
+    ...silent("a custom element brings its keys", [around("<tab-container>", "</tab-container>"), component(`<details-menu role="menu">${each(ITEM)}</details-menu>`)]),
+    ...silent("keys that a destructured event hands on", [tabs("onKeyDown={({ key }) => go(key)}"), tabs("onKeyDown={({ ...event }) => go(event)}"), tabs("onKeyDown={({ key }) => { if (key === NEXT) go(1); }}")]),
     ...silent("keys that are not written out", ["switch (event.keyCode) { case 37: go(1); }", "switch (event.key) { case KEYS.LEFT: go(1); }", "if ([LEFT, RIGHT].includes(event.key)) go(1);", "if ([37, 39].includes(event.keyCode)) go(1);"].map(keys)),
     ...silent("a hook or a wrapper that brings the keys", [tabs("", TAB, "useListNavigation();"), around("<Slot onKeyDown={other}>", "</Slot>"), around("<KeyboardNav>", "</KeyboardNav>"), around("<FloatingList>", "</FloatingList>")]),
     ...silent("other groups", [component(`<div role="radiogroup">${each("<button role=\"radio\" onClick={go} />")}</div>`, "const text = <p role=\"tablist\" />;"), tabs("", ITEM), menu(TAB)]),
@@ -72,6 +77,8 @@ ruleTester({ lang: "tsx" }).run("no-keyless-composite-role", rule, {
     { name: "a story", filename: "src/view.stories.tsx", code: tabs() },
   ],
   invalid: [
+    ...reported("an element that is only read", ["row.current?.scrollTo({ left: 0 });", "if (!row.current) return;", "if (row.current === null) return;", "row.current && row.current.focus();"].map((code) => tabs("ref={row}", TAB, `const row = useRef(null); other(() => { ${code} });`))),
+    ...reported("other keys of a destructured event", [tabs("onKeyDown={({ key }) => { if (key === \"Escape\") close(); }}"), keys("if (event.keyCode === 13) go(1);")]),
     ...reported("a focus trap moves no arrow keys", [tabs("", TAB, "useFocusTrap();")]),
     ...reported("a switch with a default", [keys("switch (event.key) { case \"Enter\": go(1); break; default: close(); }")]),
     ...reported("tabs without keys", [tabs(), component(`<div role={"tablist"}>${each(TAB)}</div>`), component(`<motion.div role="tablist">${each("<m.button role=\"tab\" onPointerDown={go} />")}</motion.div>`)]),

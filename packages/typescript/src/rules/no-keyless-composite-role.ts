@@ -16,16 +16,25 @@ const BUTTON = /(?:Button|Press)$/u;
 const LINK = /^Link$/u;
 const PRESS_HANDLER = /^on(?:Click|MouseDown|PointerDown|Press|Select|Tap)$/u;
 const KEY_HANDLER = /^onKey(?:Down|Up|Press)(?:Capture)?$/u;
-const LISTENER = /^(?:add|use)EventListener$/u;
+const LISTENER = /^(?:addEventListener|use\w*Event(?:Listener)?)$/u;
 const ARROW = /^Arrow(?:Left|Right|Up|Down)$/u;
 const KEY_HOOK = /^use\w*(?:Arrow|Focus(?!Trap)|[kK]ey|(?<!^use)Navigation|Roving|Tabs)/u;
 const KEY_WRAPPER = /^(?:Composite|FloatingList|FocusGroup|FocusZone|KeyboardNav\w*|Roving\w*|Slot)$/u;
 // The parts of an event that tell which key it was.
 const KEY_SOURCE = /^(?:key|code|keyCode|which|nativeEvent)$/u;
+const ARROW_CODE = /^(?:37|38|39|40)$/u;
 const EQUALITY = /^[!=]==?$/u;
 
 const ITEM_ROLES = { menu: /^menuitem(?:checkbox|radio)?$/u, tablist: /^tab$/u } as const;
 type Composite = keyof typeof ITEM_ROLES;
+
+function isCustomElement(element: ESTree.JSXElement): boolean {
+  return tagOf(element)?.includes("-") === true;
+}
+
+function isNative(element: ESTree.JSXElement): boolean {
+  return tagOf(element) !== null && !isCustomElement(element);
+}
 
 function valuesOf({ openingElement }: ESTree.JSXElement, name: RegExp): readonly Node[] {
   return openingElement.attributes.flatMap((entry) => {
@@ -50,7 +59,7 @@ function areOwnItems(items: readonly ESTree.JSXElement[], group: ESTree.JSXEleme
   if (first === undefined || items.length === 1 && enclosingFunction(first) === enclosingFunction(group)) return false;
   const areLinks = items.some((item) => valuesOf(item, /^href$/u).length > 0);
   return !(areLinks && role === "tablist") && (areLinks || items.some((item) => valuesOf(item, PRESS_HANDLER).length > 0)) &&
-    items.every((item) => !hasSpread(item) && (tagOf(item) !== null || isButtonOrLink(item)));
+    items.every((item) => !hasSpread(item) && (isNative(item) || isButtonOrLink(item)));
 }
 
 function isButtonOrLink({ openingElement: { name } }: ESTree.JSXElement): boolean {
@@ -58,19 +67,29 @@ function isButtonOrLink({ openingElement: { name } }: ESTree.JSXElement): boolea
 }
 
 function isWritten(node: Node | null): boolean {
-  return node === null || node.type === "Literal" && typeof node.value === "string";
+  return node === null || node.type === "Literal" && (typeof node.value === "string" || typeof node.value === "number" && !ARROW_CODE.test(String(node.value)));
 }
 
-// Whether a part of a key event does more than being compared with written keys.
-function isHandedOn(event: Node): boolean {
-  const member = parentOf(event);
-  if (member?.type !== "MemberExpression") return true;
-  if (!KEY_SOURCE.test(calledName(member) ?? "key")) return false;
-  const use = parentOf(outerExpression(member));
+// Whether the key does more than being compared with written keys.
+function isKeyHandedOn(key: Node): boolean {
+  const use = parentOf(outerExpression(key));
   if (use?.type === "BinaryExpression" && EQUALITY.test(use.operator)) return ![use.left, use.right].some(isWritten);
   if (use?.type === "SwitchStatement") return !use.cases.every((option) => isWritten(option.test));
   const list = use?.type === "CallExpression" && calledName(use.callee) === "includes" && use.callee.type === "MemberExpression" ? use.callee.object : null;
   return list?.type !== "ArrayExpression" || !list.elements.every(isWritten);
+}
+
+function isEventHandedOn(event: Node): boolean {
+  const member = parentOf(event);
+  return member?.type !== "MemberExpression" || KEY_SOURCE.test(calledName(member) ?? "key") && isKeyHandedOn(member);
+}
+
+// Whether an element is only read or tested here, and not given to code that could add the keys.
+function isOnlyRead(element: Node): boolean {
+  const node = outerExpression(element);
+  const use = parentOf(node);
+  return use?.type === "MemberExpression" && use.object === node || use?.type === "LogicalExpression" && use.left === node ||
+    use?.type === "UnaryExpression" || use?.type === "BinaryExpression" || use?.type === "IfStatement";
 }
 
 class KeyboardReader {
@@ -84,10 +103,10 @@ class KeyboardReader {
   }
 
   isKeyless(group: ESTree.JSXElement, role: Composite): boolean {
-    if (tagOf(group) === null || hasSpread(group) || isHidden(group.openingElement, this.#source) || hasHiddenAncestor(group, this.#source) || isPassedAsProp(group, this.#source) || this.#sharesRef(group)) return false;
+    if (!isNative(group) || hasSpread(group) || isHidden(group.openingElement, this.#source) || hasHiddenAncestor(group, this.#source) || isPassedAsProp(group, this.#source) || this.#sharesRef(group)) return false;
     const around: ESTree.JSXElement[] = [];
     for (let parent = parentOf(group); parent !== null; parent = parentOf(parent)) if (parent.type === "JSXElement") around.push(parent);
-    if (around[0] !== undefined && valuesOf(around[0], /^asChild$/u).length > 0) return false;
+    if (around.some(isCustomElement) || around[0] !== undefined && valuesOf(around[0], /^asChild$/u).length > 0) return false;
     const inside = this.#elementsIn(group);
     const items = inside.filter((element) => ITEM_ROLES[role].test(roleOf(element)));
     const handlers = [...around, ...inside].flatMap((element) => valuesOf(element, KEY_HANDLER));
@@ -113,13 +132,15 @@ class KeyboardReader {
   // Whether code that we can't see gets the element, and could add the keys to it.
   #sharesRef(group: ESTree.JSXElement): boolean {
     const [ref] = valuesOf(group, /^ref$/u);
-    if (ref === undefined || this.#functions.functionOf(ref) !== null) return false;
+    if (ref === undefined) return false;
+    const callback = this.#functions.functionOf(ref);
+    if (callback !== null) return this.#referencesTo(callback.params[0]).some((element) => !isOnlyRead(element));
     const init = ref.type === "Identifier" ? localValue(this.#source, ref) : null;
     if (init?.type !== "CallExpression" || calledName(init.callee) !== "useRef") return true;
     return this.#functions.variable(ref)?.references.some(({ identifier }) => {
-      const parent = parentOf(identifier);
-      const use = parent?.type === "MemberExpression" ? parentOf(parent) : parent;
-      return use?.type === "CallExpression" || use?.type === "Property";
+      const use = parentOf(identifier);
+      if (use?.type === "MemberExpression") return !isOnlyRead(use);
+      return use?.type !== "VariableDeclarator" && !(use?.type === "JSXExpressionContainer" && identifier === ref);
     }) === true;
   }
 
@@ -149,9 +170,13 @@ class KeyboardReader {
     const fn = this.#functions.functionOf(handler);
     if (fn === null) return true;
     const [event] = fn.params;
-    if (event === undefined) return false;
-    const variable = this.#source.getDeclaredVariables(fn).find(({ identifiers }) => identifiers.some((identifier) => identifier === event));
-    return variable?.references.some(({ identifier }) => isHandedOn(identifier)) !== false;
+    if (event?.type !== "ObjectPattern") return event !== undefined && (event.type !== "Identifier" || this.#referencesTo(event).some(isEventHandedOn));
+    return event.properties.some((property) => property.type === "RestElement" ||
+      property.key.type === "Identifier" && KEY_SOURCE.test(property.key.name) && this.#referencesTo(property.value).some(isKeyHandedOn));
+  }
+
+  #referencesTo(parameter: Node | undefined): readonly Node[] {
+    return parameter === undefined ? [] : this.#functions.variable(parameter)?.references.map(({ identifier }) => identifier) ?? [];
   }
 }
 
