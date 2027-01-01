@@ -51178,7 +51178,7 @@
       "optionsSchemaSource": null
     },
     "python:require-exp-on-jwt-decode": {
-      "sourceSha256": "623d36603ec79475df4c6ed9fc9f20993445dd04e3212b9dffdb308b25c92647",
+      "sourceSha256": "412f3283affbf8c6d74738429aea5ebd05b3aefb9aac31534c9a9a7737614e56",
       "examples": [
         {
           "expectedCount": 1,
@@ -51209,6 +51209,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The verifier requires exp"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "auth.py",
+              "source": "from jwt import PyJWT\n\n\ndef claims(token: str, key: str) -> dict[str, object]:\n    decoder = PyJWT(options={\"require\": [\"exp\"]})\n    return decoder.decode(token, key, algorithms=[\"HS256\"])\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "auth.py",
+          "id": "pyjwt-instance-required",
+          "outcome": "accept",
+          "scenarioId": "verify-exp-disabled",
+          "title": "A PyJWT instance configured with require=['exp'] enforces expiration"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "auth.py",
+              "source": "import jwt\n\n\ndef claims(token: str, key: str) -> dict[str, object]:\n    return jwt.decode(\n        token,\n        key,\n        algorithms=[\"HS256\"],\n        options={\"require\": [\"exp\"], \"verify_exp\": False},\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "auth.py",
+          "id": "verify-exp-disabled",
+          "outcome": "reject",
+          "scenarioId": "verify-exp-disabled",
+          "title": "verify_exp=False accepts expired tokens even when exp is required"
         }
       ],
       "optionsSchemaSource": null
