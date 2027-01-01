@@ -3176,7 +3176,9 @@ def _inactive_config_run_leader(
         for line, body in run
         if _SARJ_SUPPRESSION_RE.match(body) is None and not _CONFIG_TOOL_DIRECTIVE_RE.match(body)
     ]
-    if not effective or any(_PROTECTED_RE.search(body) for _line, body in effective):
+    if all(body.startswith("NOTE:") for _line, body in effective) or any(
+        _PROTECTED_RE.search(body) for _line, body in effective
+    ):
         return None
     shaped = [line for line, body in effective if _commented_config_key(path, body) is not None]
     if len(shaped) != len(effective):
