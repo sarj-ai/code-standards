@@ -335,6 +335,7 @@ import requireBrowserNavigationBasePath from "./rules/require-browser-navigation
 import requireButtonAccessibleName from "./rules/require-button-accessible-name.js";
 import requireCamelcaseProperties from "./rules/require-camelcase-properties.js";
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
+import requireDialogRole from "./rules/require-dialog-role.js";
 import requireDisclosureState from "./rules/require-disclosure-state.js";
 import requireDraggableKeyboardAlternative from "./rules/require-draggable-keyboard-alternative.js";
 import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.js";
@@ -698,6 +699,7 @@ const RULES = {
   "require-button-accessible-name": requireButtonAccessibleName,
   "require-camelcase-properties": requireCamelcaseProperties,
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,
+  "require-dialog-role": requireDialogRole,
   "require-disclosure-state": requireDisclosureState,
   "require-draggable-keyboard-alternative": requireDraggableKeyboardAlternative,
   "require-each-title-placeholder": requireEachTitlePlaceholder,
