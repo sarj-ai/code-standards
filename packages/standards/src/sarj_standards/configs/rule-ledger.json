@@ -881,6 +881,7 @@
       "prefer-discriminated-union",
       "prefer-ecmascript-private-members",
       "prefer-effect-event-over-latest-ref",
+      "prefer-form-submit",
       "prefer-group-by",
       "prefer-immutable-module-constant",
       "prefer-injected-collaborator",

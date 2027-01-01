@@ -256,6 +256,7 @@ import { PREFER_DEPENDENCY_INTERFACE_DOCUMENTATION } from "./prefer-dependency-i
 import { PREFER_DISCRIMINATED_UNION_DOCUMENTATION } from "./prefer-discriminated-union.js";
 import { PREFER_ECMASCRIPT_PRIVATE_MEMBERS_DOCUMENTATION } from "./prefer-ecmascript-private-members.js";
 import { PREFER_EFFECT_EVENT_OVER_LATEST_REF_DOCUMENTATION } from "./prefer-effect-event-over-latest-ref.js";
+import { PREFER_FORM_SUBMIT_DOCUMENTATION } from "./prefer-form-submit.js";
 import { PREFER_GROUP_BY_DOCUMENTATION } from "./prefer-group-by.js";
 import { PREFER_IMMUTABLE_MODULE_CONSTANT_DOCUMENTATION } from "./prefer-immutable-module-constant.js";
 import { PREFER_INJECTED_COLLABORATOR_DOCUMENTATION } from "./prefer-injected-collaborator.js";
@@ -618,6 +619,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-discriminated-union": PREFER_DISCRIMINATED_UNION_DOCUMENTATION,
   "prefer-ecmascript-private-members": PREFER_ECMASCRIPT_PRIVATE_MEMBERS_DOCUMENTATION,
   "prefer-effect-event-over-latest-ref": PREFER_EFFECT_EVENT_OVER_LATEST_REF_DOCUMENTATION,
+  "prefer-form-submit": PREFER_FORM_SUBMIT_DOCUMENTATION,
   "prefer-group-by": PREFER_GROUP_BY_DOCUMENTATION,
   "prefer-immutable-module-constant": PREFER_IMMUTABLE_MODULE_CONSTANT_DOCUMENTATION,
   "prefer-injected-collaborator": PREFER_INJECTED_COLLABORATOR_DOCUMENTATION,

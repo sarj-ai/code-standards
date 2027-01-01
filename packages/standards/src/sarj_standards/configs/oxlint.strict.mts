@@ -341,6 +341,7 @@ const RULES = {
   "@sarj/no-type-stated-twice": "warn",
   "@sarj/no-unnecessary-div-wrapper": "error",
   "@sarj/prefer-collection-projection": "error",
+  "@sarj/prefer-form-submit": "warn",
   "@sarj/prefer-group-by": "error",
   "@sarj/prefer-msw-over-fetch-stub": "error",
   "@sarj/prefer-strict-request-schema": "error",

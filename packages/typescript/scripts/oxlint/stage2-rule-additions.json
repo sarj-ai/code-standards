@@ -1135,6 +1135,9 @@
     "@sarj/no-repeated-search": {
       "level": "warn"
     },
+    "@sarj/prefer-form-submit": {
+      "level": "warn"
+    },
     "@sarj/prefer-safe-parse-data": {
       "level": "warn"
     },
