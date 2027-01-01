@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import children
-from sarj_python_lint.rules._ast_names import expression_root, is_none, terminal_name
+from sarj_python_lint.rules._ast_names import is_none, terminal_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -66,7 +66,7 @@ _UNDO_PREFIXES = ("clean_up", "roll_back_", "rollback_", "tear_down")
 _CALL_WRAPPERS = frozenset({"create_task", "ensure_future", "gather", "shield", "wait_for"})
 _THREAD_RUNNERS = MappingProxyType({"run_in_executor": 1, "run_in_threadpool": 0, "run_sync": 0, "to_thread": 0})
 _LOGGERS = frozenset({"log", "logger", "logging"})
-_CANCELLATIONS = frozenset({"BaseException", "CancelledError"})
+_CANCELLATIONS = frozenset({"BaseException", "Cancelled", "CancelledError"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +99,7 @@ class AsyncUndoSkipsCancellation(Rule):
             "Recognizes an undo by the first word of the awaited function's name, such as delete, release or disconnect, so a call like stop_timer also counts. Other names, bare transaction rollbacks and calls that are not awaited are not reported.",
             "Only handlers for Exception that also raise are checked. A handler that always swallows the error, handles named exceptions only or uses `except*` is not reported.",
             "Not reported when the handler tests or copies the caught exception before the undo, when the undo depends on a condition other than whether a value exists, or when the body only waits for shielded work.",
-            "Not reported when the same or an enclosing try statement in the function handles cancellation with more than a log line, or calls the same undo in `finally`. An undo in `finally` under another name is not recognized.",
+            "Not reported when the same or an enclosing try statement in the function handles cancellation by calling something other than a logger, or calls the same undo in `finally`. An undo in `finally` under another name is not recognized.",
             "Cannot see cleanup that a caller or a context manager performs. Tests, test support and generated files are excluded.",
         ),
         examples={
@@ -205,8 +205,19 @@ def _catches_cancellation(handler: ast.ExceptHandler, context: PythonFileContext
 
 def _does_more_than_log(handler: ast.ExceptHandler) -> bool:
     return any(
-        isinstance(item, ast.Call) and expression_root(item.func) not in _LOGGERS for item in _own_nodes(handler.body)
+        isinstance(item, ast.Call)
+        for statement in handler.body
+        if not _logs(statement)
+        for item in _own_nodes([statement])
     )
+
+
+def _logs(statement: ast.stmt) -> bool:
+    match statement:
+        case ast.Expr(value=ast.Call(func=ast.Attribute(value=receiver))):
+            return (terminal_name(receiver) or "").strip("_") in _LOGGERS
+        case _:
+            return False
 
 
 def _caught_names(handler: ast.ExceptHandler, context: PythonFileContext) -> set[str | None]:
@@ -253,6 +264,8 @@ def _undo_names(expression: ast.expr) -> list[str]:
     match expression:
         case ast.Call(func=function, args=arguments):
             called = terminal_name(function)
+        case ast.Starred(value=ast.GeneratorExp(elt=repeated) | ast.ListComp(elt=repeated)):
+            return _undo_names(repeated)
         case _:
             return []
     if called in _CALL_WRAPPERS:

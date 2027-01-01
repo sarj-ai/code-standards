@@ -275,6 +275,58 @@ async def history(cursor: AsyncCursor):
     )
 
 
+_CLASS_ROW = """from psycopg.rows import class_row, dict_row
+from psycopg_pool import AsyncConnectionPool
+from pydantic import BaseModel
+
+class Summary(BaseModel):
+    saved_by: str | None
+    saved_by_email: str | None
+
+class Other(BaseModel):
+    id: str
+
+class Store:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self.pool = pool
+
+    async def history(self):
+        async with self.pool.connection() as conn, conn.cursor(row_factory=class_row(Summary)) as cursor:
+            await cursor.execute(
+                '''SELECT version.saved_by::text, author.email AS saved_by_email
+                   FROM version LEFT JOIN author ON author.id = version.saved_by'''
+            )
+            return await cursor.fetchall()
+"""
+
+
+def test_class_row_cursor_reads_the_joined_record() -> None:
+    [finding] = _check(_CLASS_ROW)
+    assert "`saved_by`, `saved_by_email`" in finding.message
+    assigned = _CLASS_ROW.replace(
+        "        async with self.pool.connection() as conn, conn.cursor(row_factory=class_row(Summary)) as cursor:",
+        "        cursor = self.pool.cursor(row_factory=class_row(Summary))\n        if cursor:",
+    )
+    assert len(_check(assigned)) == 1
+
+
+@pytest.mark.parametrize(
+    ("written", "replacement"),
+    [
+        pytest.param("class_row(Summary)", "class_row(Other)", id="another-model"),
+        pytest.param("from psycopg.rows import class_row", "from app.rows import class_row", id="another-class-row"),
+        pytest.param(
+            "conn.cursor(row_factory=class_row(Summary)) as cursor",
+            "conn.cursor(row_factory=class_row(Summary)) as summaries, conn.cursor(row_factory=dict_row) as cursor",
+            id="query-on-another-cursor",
+        ),
+        pytest.param("author.email AS", "version.email AS", id="unjoined-column"),
+    ],
+)
+def test_class_row_without_evidence_for_the_model_is_accepted(written: str, replacement: str) -> None:
+    assert _check(_CLASS_ROW.replace(written, replacement)) == []
+
+
 def test_joined_actor_and_timestamp_written_together() -> None:
     source = """from psycopg import AsyncCursor
 from pydantic import BaseModel

@@ -39,6 +39,7 @@ import { NO_BOOLEAN_STATE_SOUP_DOCUMENTATION } from "./no-boolean-state-soup.js"
 import { NO_BROAD_RETURN_TYPE_DOCUMENTATION } from "./no-broad-return-type.js";
 import { NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION } from "./no-browser-blocking-dialogs.js";
 import { NO_BUSY_LABEL_IN_CLOSING_ACTION_DOCUMENTATION } from "./no-busy-label-in-closing-action.js";
+import { NO_CHECK_THEN_UPDATE_DOCUMENTATION } from "./no-check-then-update.js";
 import { NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION } from "./no-client-server-action-error-inspection.js";
 import { NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION } from "./no-client-side-data-fetching.js";
 import { NO_COMMENT_CRUFT_DOCUMENTATION } from "./no-comment-cruft.js";
@@ -177,6 +178,7 @@ import { NO_SERVER_DATA_IN_EFFECT_DOCUMENTATION } from "./no-server-data-in-effe
 import { NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION } from "./no-server-data-in-handler.js";
 import { NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION } from "./no-server-env-in-client-component.js";
 import { NO_SERVER_FILE_UPLOADS_DOCUMENTATION } from "./no-server-file-uploads.js";
+import { NO_SERVER_LOCAL_TIME_DOCUMENTATION } from "./no-server-local-time.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
 import { NO_SILENT_PROMISE_CATCH_DOCUMENTATION } from "./no-silent-promise-catch.js";
 import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION } from "./no-silent-zod-recovery.js";
@@ -234,6 +236,7 @@ import { NO_ZOD_PRESENCE_REFINEMENT_DOCUMENTATION } from "./no-zod-presence-refi
 import { NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION } from "./no-zustand-unselected-store.js";
 import { PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION } from "./prefer-await-in-async-return.js";
 import { PREFER_AWAIT_USING_DOCUMENTATION } from "./prefer-await-using.js";
+import { PREFER_BUFFER_ENCODING_DOCUMENTATION } from "./prefer-buffer-encoding.js";
 import { PREFER_CN_CLASS_COMPOSITION_DOCUMENTATION } from "./prefer-cn-class-composition.js";
 import { PREFER_CODED_ERROR_RESULT_DOCUMENTATION } from "./prefer-coded-error-result.js";
 import { PREFER_COLLECTION_PROJECTION_DOCUMENTATION } from "./prefer-collection-projection.js";
@@ -385,6 +388,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-broad-return-type": NO_BROAD_RETURN_TYPE_DOCUMENTATION,
   "no-browser-blocking-dialogs": NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION,
   "no-busy-label-in-closing-action": NO_BUSY_LABEL_IN_CLOSING_ACTION_DOCUMENTATION,
+  "no-check-then-update": NO_CHECK_THEN_UPDATE_DOCUMENTATION,
   "no-client-server-action-error-inspection": NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION,
   "no-client-side-data-fetching": NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION,
   "no-comment-cruft": NO_COMMENT_CRUFT_DOCUMENTATION,
@@ -523,6 +527,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-server-data-in-handler": NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION,
   "no-server-env-in-client-component": NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION,
   "no-server-file-uploads": NO_SERVER_FILE_UPLOADS_DOCUMENTATION,
+  "no-server-local-time": NO_SERVER_LOCAL_TIME_DOCUMENTATION,
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,
   "no-silent-promise-catch": NO_SILENT_PROMISE_CATCH_DOCUMENTATION,
   "no-silent-zod-recovery": NO_SILENT_ZOD_RECOVERY_DOCUMENTATION,
@@ -580,6 +585,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-zustand-unselected-store": NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION,
   "prefer-await-in-async-return": PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION,
   "prefer-await-using": PREFER_AWAIT_USING_DOCUMENTATION,
+  "prefer-buffer-encoding": PREFER_BUFFER_ENCODING_DOCUMENTATION,
   "prefer-cn-class-composition": PREFER_CN_CLASS_COMPOSITION_DOCUMENTATION,
   "prefer-coded-error-result": PREFER_CODED_ERROR_RESULT_DOCUMENTATION,
   "prefer-collection-projection": PREFER_COLLECTION_PROJECTION_DOCUMENTATION,

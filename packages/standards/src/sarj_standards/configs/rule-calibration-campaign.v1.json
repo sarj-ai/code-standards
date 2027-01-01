@@ -2004,6 +2004,14 @@
       "outcome": "Stage SARJ509 as a warning without autofix. Require a proven module-level Loguru logger import or immediate bind/opt chain, a supported literal percent conversion, supplied positional formatting arguments and no real brace fields. Preserve stdlib logging, escaped-percent-only templates, malformed/dynamic templates, unknown wrappers, expanded arguments, keyword-only fields and ambiguous, escaped or visibly mutated imports. Alternate imported aliases must retain proof. Argument types and printf arity are not inferred; interprocedural effects and runtime patches remain manual-review boundaries. SARJ508 and SARJ509 report distinct exception-capture and message-format defects. Finite calibration does not establish universal precision or fleet-wide performance."
     },
     {
+      "task": "rule-audit/python/no-loguru-rendered-template",
+      "family": "python",
+      "ruleId": "no-loguru-rendered-template",
+      "state": "pending",
+      "evidence": "Loguru 0.8.0 was run on small calls: when any other argument is passed, a brace in an already rendered message raises ValueError and nothing is written, or the placeholder takes another argument. The rule ran on every file that mentions Loguru in four consumer repositories and five older snapshots of two of them. Current code has 2 findings in 1,117 files, both the text of an exception. The snapshots add 10 places that have since changed: 5 carry the text of an exception or a URL path, 5 carry identifiers. All were read. A first version also reported loop indexes and parameters limited by Literal, which cannot hold a brace; both are now accepted and tested.",
+      "outcome": "Introduce at WARNING without autofix. Identifiers are also reported, because the source does not show what a value can contain; the remedy is the same there. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/no-magic-arithmetic",
       "family": "python",
       "ruleId": "no-magic-arithmetic",
@@ -3274,6 +3282,14 @@
       "state": "pending",
       "evidence": "Twenty-eight focused settings checks cover repeated Python field namespaces, environment-alias independence, owned and inherited fields, ClassVar and Final metadata, private fields, generated and test exclusions, imported BaseSettings ancestry, stable locations and exact suppressions. Private source, paths and identifying pins stay outside public artifacts. Follow-up: packages/python/benchmarks/service-contracts-and-ids-100-passes.json records 100 distinct semantic cases (39 true positives, 61 true negatives, no labeled false positives/negatives), five exact motivating blocking findings, deterministic three-trial cold/warm measurements on 296 guarded sample files, and completed local canonical gates. Private source and identifying pins remain local. Exact-head CI and broader review remain separate gates. The second post-merge audit passed 100 distinct native checks against the actual published sarj-python-lint 1.76.0 wheel, 25 per repaired rule, with zero failures or skips.",
       "outcome": "Stage SARJ532 at WARNING without autofix. At least two directly owned public BaseSettings fields must share a complete Python namespace token; environment aliases alone do not qualify. Forty-four matching groups in the private sample remain API/environment review advisories. Preserve existing loading, aliases, defaults and source precedence when grouping manually."
+    },
+    {
+      "task": "rule-audit/python/prefer-hashlib-file-digest",
+      "family": "python",
+      "ruleId": "prefer-hashlib-file-digest",
+      "state": "pending",
+      "evidence": "The 297 Python files that mention hashlib in three consumers hold 14 loops that only hash a whole file. Six are reported, all correct. The other eight are in a project that still allows Python 3.10; without its version declaration they are reported too. Loops that also copy, count or frame the chunks, and hashes over several files, give no findings. The fix rewrites 11 of the 14 and a second pass changes nothing; the others have an unproven path or sit inside another with statement. Original and fixed code give the same SHA-256 for five sizes around the chunk size. An independent review found that the first fix could leave the hash undefined when a handler ignores a failed open, and that a later del of the chunk broke; both now withhold the fix.",
+      "outcome": "Introduce at WARNING with a safe fix for the builtin open and proven pathlib paths. Hashing path.read_bytes() stays accepted, because most of those files are small."
     },
     {
       "task": "rule-audit/python/prefer-immutable-module-constant",
@@ -4857,6 +4873,14 @@
       "outcome": "Document argument and credential scope. Wrapper names do not establish input validation and this rule does not audit cloud IAM permissions. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/pipefail-grep-quiet",
+      "family": "text",
+      "ruleId": "pipefail-grep-quiet",
+      "state": "pending",
+      "evidence": "Two past release failures had this shape. The rule reports all seven pipelines in the revisions before their fixes and none after. In four adopter repositories it read 607 shell scripts and workflows and reported eight pipelines, each a service or socket listing read by grep -q under pipefail. On a live host one of these listings failed 150 of 200 times although the pattern was present.",
+      "outcome": "Ship SARJ346 at warning. Report only listings that grow with the host or the repository, and variables that hold them. Format checks of a single value, bounded listings and unknown producers are accepted. There is no automatic fix because the listing needs a variable name."
+    },
+    {
       "task": "rule-audit/text/pytest-strict-mode",
       "family": "text",
       "ruleId": "pytest-strict-mode",
@@ -5218,6 +5242,14 @@
       "state": "pending",
       "evidence": "Run on every tracked TypeScript and TSX file of three consumer repositories (4,332 files total): 5 findings (5, 0 and 0) on current branches and 12 findings on an earlier snapshot, all inspected: every match is an AlertDialogAction whose disabled prop and conditional label or indicator share the same pending flag without calling preventDefault(). Zero false positives across all three repositories and zero findings after converting those dialogs to controlled buttons.",
       "outcome": "Introduce at WARNING with no autofix because dialog close timing and error handling belong to the component. Evaluate error promotion after consumers are clean."
+    },
+    {
+      "task": "rule-audit/typescript/no-check-then-update",
+      "family": "typescript",
+      "ruleId": "no-check-then-update",
+      "state": "pending",
+      "evidence": "Run on every TypeScript file of four private repositories: 31 findings in 17 applications of one repository, none in the other three. All 31 were read. In each, a column that the code has just read decides whether an UPDATE of that column runs, and the WHERE does not repeat that condition; five are copies of another finding. Focused cases cover states named in the WHERE or in a CASE, versions, claims, locks, guarded earlier updates, joins, request bodies, imported readers, computed verdicts, overrides, values that only have to exist and last steps that a second caller only repeats.",
+      "outcome": "Introduce at WARNING without a fixer, because the caller must also handle the case where no row changed. Rows from imported functions, checks inside helpers, upserts, query builders and reads that already filter by the state remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-client-server-action-error-inspection",
@@ -6306,6 +6338,14 @@
       "outcome": "Promote the published warning-stage rule to the explicitly requested blocking level. Recognize explicit server directives and supported runtime server imports; preserve browser File objects, local definitions, unrelated File imports, Blob and string-only forms. Dedicated multipart-upload dependencies remain owned by LIB120. URL signatures, object authorization, unmarked handlers, raw streams and opaque wrappers require separate application controls. No automatic rewrite is offered. Broader independent application calibration remains pending."
     },
     {
+      "task": "rule-audit/typescript/no-server-local-time",
+      "family": "typescript",
+      "ruleId": "no-server-local-time",
+      "state": "pending",
+      "evidence": "A scan of four consumer repositories covered every TypeScript and JavaScript file that formats with a locale or reads a local date part. 36 of them run only on a server, and 76 of their lines hold such a call. The rule reported 12 places, all read and all correct: a copied record named with the server's time, a payslip month, the year that selects a leave balance, and the year that decides whether a spoken date needs one. The unreported lines were read too: they format numbers, name a zone, or move a date by whole days. Two files hold known misses: one counts business days from stored timestamps with setHours and getDay, and one reads the year from a current moment passed in on a context object.",
+      "outcome": "Publish as a warning without autofix, because only the author knows the reader's zone. Keep to modules that run on a server for certain, and report clock parts only for the current moment. Shared helpers, pages, client components and stored dates stay outside the matcher."
+    },
+    {
       "task": "rule-audit/typescript/no-shared-mutable-zod-default",
       "family": "typescript",
       "ruleId": "no-shared-mutable-zod-default",
@@ -6753,6 +6793,14 @@
       "state": "complete",
       "evidence": "Initial audit across three consumer TypeScript repositories found six test-file sites (four in one repository, two in another, zero in the third), all true positives and converted to await using. Follow-up verification across all three consumer TypeScript repositories and this repository (1,258 files across packages/typescript, packages/standards, .github/scripts, and apps/docs) found zero live warnings, zero errors, and zero inline suppressions. Unit tests (30/30) and executable documentation examples pass.",
       "outcome": "Promote @sarj/prefer-await-using from WARNING to ERROR without autofix, because unwrapping the try block moves its declarations into the outer scope. Types without a disposer, a try with a catch, cleanup of several statements, and resources closed before later statements remain known false negatives; a closer that differs from the disposer remains a known false positive."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-buffer-encoding",
+      "family": "typescript",
+      "ruleId": "prefer-buffer-encoding",
+      "state": "pending",
+      "evidence": "172 findings in a repository of 140 demo applications and 2 in three product repositories. A random 30 were read and none was wrong; the callers behind all 55 text findings pass only JSON. Focused cases cover browser code, Workers without Buffer, changed or skipped bytes, strings that hold bytes and lists that are used again.",
+      "outcome": "Introduce at WARNING without a fixer, because Buffer encodes text as UTF-8 where btoa refuses it, and a reader may have to change too. Files without proof of a server runtime are not reported."
     },
     {
       "task": "rule-audit/typescript/prefer-cn-class-composition",

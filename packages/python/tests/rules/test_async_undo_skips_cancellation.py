@@ -56,6 +56,7 @@ _REPORTED = {
         "        raise\n", "        raise\n    finally:\n        await catalog.close()\n"
     ),
     "gathered-undo": _PUBLISH.replace("storage.delete(path)", "asyncio.gather(storage.delete(path), catalog.flush())"),
+    "gathered-loop": _PUBLISH.replace("storage.delete(path)", "asyncio.gather(*(storage.delete(p) for p in path))"),
     "shielded-task": _PUBLISH.replace(
         "storage.delete(path)", "asyncio.shield(asyncio.create_task(storage.delete(path)))"
     ),
@@ -77,6 +78,9 @@ _ACCEPTED = {
     "base-exception": _PUBLISH.replace("except Exception:", "except BaseException:"),
     "bare-except": _PUBLISH.replace("except Exception:", "except:"),
     "names-both": _PUBLISH.replace("except Exception:", "except (Exception, asyncio.CancelledError):"),
+    "trio-cancellation": _PUBLISH.replace(
+        "    except Exception:", f"    except trio.Cancelled:\n{_UNDO}        raise\n    except Exception:"
+    ),
     "own-cancellation-handler": _PUBLISH.replace(
         "    except Exception:",
         f"    except asyncio.CancelledError:\n{_UNDO}        raise\n    except Exception:",
@@ -191,7 +195,9 @@ def test_an_enclosing_handler_does_not_cover_its_own_body() -> None:
     assert _lines(source) == [7]
 
 
-@pytest.mark.parametrize("handled", ["raise", "logger.info('cut off')\n        raise"], ids=["bare", "logged"])
+@pytest.mark.parametrize(
+    "handled", ["raise", "self._logger.info('cut off', path=str(path))\n        raise"], ids=["bare", "logged"]
+)
 def test_a_cancellation_handler_that_undoes_nothing_does_not_count(handled: str) -> None:
     source = _PUBLISH.replace(
         "    except Exception:", f"    except asyncio.CancelledError:\n        {handled}\n    except Exception:"

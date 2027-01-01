@@ -376,6 +376,7 @@ from sarj_python_lint.rules.no_length_assert_before_unpacking import NoLengthAss
 from sarj_python_lint.rules.no_literal_flag_argument import NoLiteralFlagArgument
 from sarj_python_lint.rules.no_logical_or_fallback import NoLogicalOrFallback
 from sarj_python_lint.rules.no_loguru_diagnose_default import NoLoguruDiagnoseDefault
+from sarj_python_lint.rules.no_loguru_rendered_template import NoLoguruRenderedTemplate
 from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_model_dump_json_default import NoModelDumpJsonDefault
 from sarj_python_lint.rules.no_model_dump_revalidate import NoModelDumpRevalidate
@@ -461,6 +462,7 @@ from sarj_python_lint.rules.prefer_explicit_state_union import PreferExplicitSta
 from sarj_python_lint.rules.prefer_explicit_value_model_construction import PreferExplicitValueModelConstruction
 from sarj_python_lint.rules.prefer_frozen_dataclass import PreferFrozenDataclass
 from sarj_python_lint.rules.prefer_grouped_settings import PreferGroupedSettings
+from sarj_python_lint.rules.prefer_hashlib_file_digest import PreferHashlibFileDigest
 from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatched
 from sarj_python_lint.rules.prefer_literal_record_field import PreferLiteralRecordField
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
@@ -531,7 +533,9 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         AsyncUndoSkipsCancellation.id: AsyncUndoSkipsCancellation,
+        NoLoguruRenderedTemplate.id: NoLoguruRenderedTemplate,
         NoRepeatedRouteDependencyAnnotation.id: NoRepeatedRouteDependencyAnnotation,
+        PreferHashlibFileDigest.id: PreferHashlibFileDigest,
         NoDefaultServerPollInTest.id: NoDefaultServerPollInTest,
         SipCreateSentOnce.id: SipCreateSentOnce,
         NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,

@@ -184,6 +184,7 @@
       "no-loguru-diagnose-default",
       "no-loguru-exc-info",
       "no-loguru-printf-format",
+      "no-loguru-rendered-template",
       "no-magic-arithmetic",
       "no-match-for-early-return",
       "no-method-contradicting-route",
@@ -345,6 +346,7 @@
       "prefer-frozen-dataclass",
       "prefer-fstring-over-concat",
       "prefer-grouped-settings",
+      "prefer-hashlib-file-digest",
       "prefer-immutable-module-constant",
       "prefer-injected-dependency-over-monkeypatch",
       "prefer-injected-service",
@@ -651,6 +653,7 @@
       "no-broad-return-type",
       "no-browser-blocking-dialogs",
       "no-busy-label-in-closing-action",
+      "no-check-then-update",
       "no-client-server-action-error-inspection",
       "no-client-side-data-fetching",
       "no-comment-cruft",
@@ -789,6 +792,7 @@
       "no-server-data-in-handler",
       "no-server-env-in-client-component",
       "no-server-file-uploads",
+      "no-server-local-time",
       "no-shared-mutable-zod-default",
       "no-silent-promise-catch",
       "no-silent-zod-recovery",
@@ -846,6 +850,7 @@
       "no-zustand-unselected-store",
       "prefer-await-in-async-return",
       "prefer-await-using",
+      "prefer-buffer-encoding",
       "prefer-cn-class-composition",
       "prefer-coded-error-result",
       "prefer-collection-projection",
@@ -990,6 +995,7 @@
       "no-tsconfig-strictness-relaxation",
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
+      "pipefail-grep-quiet",
       "pytest-strict-mode",
       "repeated-instruction-text",
       "require-download-checksum",
@@ -1460,6 +1466,8 @@
       "SARJ854",
       "SARJ855",
       "SARJ856",
+      "SARJ857",
+      "SARJ858",
       "SARJ859",
       "SARJ860"
     ],
@@ -1641,7 +1649,8 @@
       "SARJ342",
       "SARJ343",
       "SARJ344",
-      "SARJ345"
+      "SARJ345",
+      "SARJ346"
     ]
   },
   "retired": [

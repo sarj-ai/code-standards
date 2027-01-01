@@ -6637,6 +6637,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-check-then-update": {
+      "sourceSha256": "61b18805d5457aa9a32e954c2ba390c9bcb672ae146ff286f2cf592fce3581e3",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/handover-store.ts",
+              "source": "export async function takeHandover(db: D1Database, id: string): Promise<boolean> {\n  const row = await db\n    .prepare(\"SELECT status FROM handovers WHERE id = ?\")\n    .bind(id)\n    .first<{ status: string }>();\n  if (row?.status !== \"open\") return false;\n  await db.prepare(\"UPDATE handovers SET status = 'taken' WHERE id = ?\").bind(id).run();\n  return true;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/handover-store.ts",
+          "id": "state-checked-in-code",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not check the state in code and update by id"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/handover-store.ts",
+              "source": "export async function takeHandover(db: D1Database, id: string): Promise<boolean> {\n  const taken = await db\n    .prepare(\"UPDATE handovers SET status = 'taken' WHERE id = ? AND status = 'open'\")\n    .bind(id)\n    .run();\n  return taken.meta.changes === 1;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/handover-store.ts",
+          "id": "state-in-where",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let the UPDATE check the state"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-client-server-action-error-inspection": {
       "sourceSha256": "1c77ab0ca7537be15b2d1fcc3550a42baaea18851961a6ccb7454b4a820318ce",
       "examples": [
@@ -7388,20 +7424,20 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-delete-from-object-copy": {
-      "sourceSha256": "b91eba4f246e67d861998097e21ee3d28e4ccf4ba39de336f014fd632fa5af59",
+      "sourceSha256": "d21a893c5bcb83a3e80b79f7f18ef98171f80d46bd8cbcd2b2775c781209d1a3",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "scenario.ts",
-              "source": "function sanitize(input: { id?: string; title: string }) {\n  const copy = { ...input };\n  delete copy.id;\n  return copy;\n}\n"
+              "source": "function sanitize(input: { id?: string; title: string }) {\n  const copy = { ...input };\n  delete copy.id;\n  return JSON.stringify(copy);\n}\n"
             }
           ],
           "fixedFiles": [
             {
               "path": "scenario.ts",
-              "source": "function sanitize(input: { id?: string; title: string }) {\n  const { id: _id, ...copy } = { ...input };\n  return copy;\n}\n"
+              "source": "function sanitize(input: { id?: string; title: string }) {\n  const { id: _id, ...copy } = { ...input };\n  return JSON.stringify(copy);\n}\n"
             }
           ],
           "focusPath": "scenario.ts",
@@ -14698,6 +14734,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-server-local-time": {
+      "sourceSha256": "2fc748deb6d8e535aea19c91d686f81e1c37814ebfca69c2fb69eaf0f3fc5c26",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/actions.ts",
+              "source": "\"use server\";\n\nexport async function copyName(name: string): Promise<string> {\n  return `${name} ${new Date().toLocaleString(\"en-US\", { timeZone: \"Asia/Riyadh\" })}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/actions.ts",
+          "id": "named-zone",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The copy is named with the reader's time"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/actions.ts",
+              "source": "\"use server\";\n\nexport async function copyName(name: string): Promise<string> {\n  return `${name} ${new Date().toLocaleString(\"en-US\")}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/actions.ts",
+          "id": "server-zone",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The copy is named with the server's time"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-shared-mutable-zod-default": {
       "sourceSha256": "d6c14effd4551e25f714170c7fea53023c4ad092e5109aa790623033315953d8",
       "examples": [
@@ -17342,6 +17414,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-buffer-encoding": {
+      "sourceSha256": "a6171cced3794005668d0dbe56c798085ea4a18a54bff769de0298fc176c9c73",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/token.ts",
+              "source": "import \"server-only\";\n\nexport function newToken() {\n  const bytes = crypto.getRandomValues(new Uint8Array(32));\n  return Buffer.from(bytes).toString(\"base64url\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/token.ts",
+          "id": "buffer-base64url",
+          "outcome": "accept",
+          "scenarioId": "base64url",
+          "title": "Let `Buffer` write base64url"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server/fingerprint.ts",
+              "source": "export async function fingerprint(text: string) {\n  const digest = await crypto.subtle.digest(\"SHA-256\", new TextEncoder().encode(text));\n  return Buffer.from(digest).toString(\"hex\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/fingerprint.ts",
+          "id": "buffer-hex",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let `Buffer` write hex"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server/fingerprint.ts",
+              "source": "export async function fingerprint(text: string) {\n  const digest = await crypto.subtle.digest(\"SHA-256\", new TextEncoder().encode(text));\n  return [...new Uint8Array(digest)]\n    .map((byte) => byte.toString(16).padStart(2, \"0\"))\n    .join(\"\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/fingerprint.ts",
+          "id": "converts-each-byte",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not convert each byte to hex"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/token.ts",
+              "source": "import \"server-only\";\n\nexport function newToken() {\n  const bytes = crypto.getRandomValues(new Uint8Array(32));\n  return btoa(String.fromCharCode(...bytes))\n    .replaceAll(\"+\", \"-\")\n    .replaceAll(\"/\", \"_\")\n    .replace(/=+$/, \"\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/token.ts",
+          "id": "repairs-btoa",
+          "outcome": "reject",
+          "scenarioId": "base64url",
+          "title": "Do not turn the output of `btoa` into base64url"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-cn-class-composition": {
       "sourceSha256": "1b1d1b4181205ee53c0a4af3797ff0496b5446e30b9427c4d449c0bd4270439e",
       "examples": [
@@ -18003,7 +18141,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-discriminated-union": {
-      "sourceSha256": "51e25e257a8f62bb6a570dab2f9b861121856dacc76d9d398793171340d371e2",
+      "sourceSha256": "a8ac9ec954dc5119214f54a9d01be662093aa1bf13ee08b2b692ed2ff3f56f32",
       "examples": [
         {
           "expectedCount": 0,
@@ -23880,7 +24018,7 @@
       "optionsSchemaSource": null
     },
     "python:async-undo-skips-cancellation": {
-      "sourceSha256": "577d76dd722944ff6c4000dcbb46b5ae06c250901504e6ec27a3085556023a34",
+      "sourceSha256": "cd436fe32d5f70e35de03e3dfb412daf7e7ec692835dd957d7864abe32289569",
       "examples": [
         {
           "expectedCount": 0,
@@ -28628,8 +28766,23 @@
       "optionsSchemaSource": null
     },
     "python:no-discarded-validation-result": {
-      "sourceSha256": "d2f5c2fe084da79d5e04f0b11a16b17e76f72b2b23f5bc46d502f194681debee",
+      "sourceSha256": "2f124e03a771acfc16f15925348189e445b33e7daf928d7ba5c3323912242db9",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "def run(items: list[str]) -> str:\n    def send() -> None:\n        if items:\n            print(*items)\n\n    send()\n    return \"ok\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "caller-writes-the-result",
+          "outcome": "accept",
+          "scenarioId": "constant-result",
+          "title": "The caller writes the text once"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -28689,6 +28842,51 @@
           "outcome": "reject",
           "scenarioId": "flag",
           "title": "A returned validity flag is ignored"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/imports.py",
+              "source": "def import_rows(rows: list[str], seen: set[str]) -> int:\n    def add_row(row: str) -> bool:\n        if row in seen:\n            return False\n        seen.add(row)\n        return True\n\n    return sum(add_row(row) for row in rows)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/imports.py",
+          "id": "result-is-read",
+          "outcome": "accept",
+          "scenarioId": "unread-result",
+          "title": "The caller counts the rows that were added"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/imports.py",
+              "source": "def import_rows(rows: list[str], seen: set[str]) -> None:\n    def add_row(row: str) -> bool:\n        if row in seen:\n            return False\n        seen.add(row)\n        return True\n\n    for row in rows:\n        add_row(row)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/imports.py",
+          "id": "result-nobody-reads",
+          "outcome": "reject",
+          "scenarioId": "unread-result",
+          "title": "No call reads what a nested function returns"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "def run(items: list[str]) -> str:\n    def send() -> str:\n        if not items:\n            return \"ok\"\n        print(*items)\n        return \"ok\"\n\n    return send()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "same-result-on-every-path",
+          "outcome": "reject",
+          "scenarioId": "constant-result",
+          "title": "Every path returns the same text"
         }
       ],
       "optionsSchemaSource": null
@@ -32188,6 +32386,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Loguru leaves printf placeholders unchanged"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-loguru-rendered-template": {
+      "sourceSha256": "1a2fe1a79e6e221e177021a1ff3b98dc2a1966124907b581b88dfbf095f3a368",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "jobs/upload.py",
+              "source": "from loguru import logger\n\n\ndef report(job_id: str, error: OSError) -> None:\n    logger.warning(\"upload failed: {}\", error, job_id=job_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/upload.py",
+          "id": "fixed-message-with-field",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The message is fixed and the text is an argument"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "jobs/upload.py",
+              "source": "from loguru import logger\n\n\ndef report(job_id: str, error: OSError) -> None:\n    logger.warning(f\"upload failed: {error}\", job_id=job_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/upload.py",
+          "id": "rendered-message-with-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An f-string becomes the template for the keyword argument"
         }
       ],
       "optionsSchemaSource": null
@@ -38061,8 +38295,38 @@
       "optionsSchemaSource": null
     },
     "python:no-unread-constructor-dependency": {
-      "sourceSha256": "06fba6e958fbf7c2c543d5a3d564c1e8d885286a33298e25f56cc4500116a7a5",
+      "sourceSha256": "1276ee69604a0d0caf1f468dbe710b5979d9b4dcb704853bf7d2b27ecfff3bab",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/summaries.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass LoanSummary:\n    title: str\n    due: str\n    branch_code: str\n\n\ndef summarize(loan: Loan) -> LoanSummary:\n    return LoanSummary(\n        title=loan.book.title, due=loan.due.isoformat(), branch_code=loan.branch.code\n    )\n\n\ndef describe(loan: Loan) -> str:\n    summary = summarize(loan)\n    return f\"{summary.title}, due {summary.due}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "dataclass-field-not-read",
+          "outcome": "reject",
+          "scenarioId": "dataclass-field",
+          "title": "No code reads one field of a dataclass"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/summaries.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass LoanSummary:\n    title: str\n    due: str\n\n\ndef summarize(loan: Loan) -> LoanSummary:\n    return LoanSummary(title=loan.book.title, due=loan.due.isoformat())\n\n\ndef describe(loan: Loan) -> str:\n    summary = summarize(loan)\n    return f\"{summary.title}, due {summary.due}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/summaries.py",
+          "id": "dataclass-fields-read",
+          "outcome": "accept",
+          "scenarioId": "dataclass-field",
+          "title": "Code reads every field"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -38265,7 +38529,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-private-default": {
-      "sourceSha256": "dba4d1ad76e49b5a07447c9868bb96cd62e5f2cafe216e544d772998dbd0431a",
+      "sourceSha256": "211e4ba9bf219353f7a1b8d0cff00d19b7ff2d80f03a2c201626643fa53ac924",
       "examples": [
         {
           "expectedCount": 1,
@@ -41062,6 +41326,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-hashlib-file-digest": {
+      "sourceSha256": "edff88a11efb50529103856d388e28f85c630aea02be4fd3c02cd8d15b7b2771",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "checksums.py",
+              "source": "import hashlib\nfrom pathlib import Path\n\n\ndef copy(source: Path, target: Path) -> str:\n    digest = hashlib.sha256()\n    with source.open(\"rb\") as reader, target.open(\"wb\") as writer:\n        while chunk := reader.read(65536):\n            digest.update(chunk)\n            writer.write(chunk)\n    return digest.hexdigest()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "checksums.py",
+          "id": "copy-and-hash",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The loop also writes each chunk"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "checksums.py",
+              "source": "import hashlib\nfrom pathlib import Path\n\n\ndef sha256_file(path: Path) -> str:\n    digest = hashlib.sha256()\n    with path.open(\"rb\") as stream:\n        while chunk := stream.read(65536):\n            digest.update(chunk)\n    return digest.hexdigest()\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "checksums.py",
+              "source": "import hashlib\nfrom pathlib import Path\n\n\ndef sha256_file(path: Path) -> str:\n    with path.open(\"rb\") as stream:\n        digest = hashlib.file_digest(stream, \"sha256\")\n    return digest.hexdigest()\n"
+            }
+          ],
+          "focusPath": "checksums.py",
+          "id": "read-loop",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The function repeats what file_digest does"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-immutable-module-constant": {
       "sourceSha256": "390818f37de67d35e7599c2b7d51737681a8b0de8beff59a7854f61564a4bf08",
       "examples": [
@@ -43335,7 +43640,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-optional-composite": {
-      "sourceSha256": "95fab99db892cf0fbddcaac8239863dd2cbaedb93e19daf9635e63aa7a90457c",
+      "sourceSha256": "4e368d569d5498e05805c2472d75c7f840732d26fe874cc28409b9147ce644c5",
       "examples": [
         {
           "expectedCount": 0,
@@ -53573,6 +53878,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not preapprove every secret-value read"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:pipefail-grep-quiet": {
+      "sourceSha256": "a3f457c60f44577d8098e739f73d5d5acfed0d8f1de84b6d9e627b2f2748855a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "check-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncommits=$(git rev-list origin/main)\nif ! grep -qx \"$RELEASE_SHA\" <<< \"$commits\"; then\n  echo \"the release is not on main\" >&2\n  exit 1\nfi\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "check-release.sh",
+          "id": "captured-listing",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The listing is complete before grep reads it"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "check-release.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nif ! git rev-list origin/main | grep -qx \"$RELEASE_SHA\"; then\n  echo \"the release is not on main\" >&2\n  exit 1\nfi\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "check-release.sh",
+          "id": "piped-listing",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A commit that is on the branch is reported as missing"
         }
       ],
       "optionsSchemaSource": null
