@@ -1129,6 +1129,9 @@
     "@sarj/fastify-error-handler-keeps-status": {
       "level": "warn"
     },
+    "@sarj/no-dialog-close-while-saving": {
+      "level": "warn"
+    },
     "@sarj/require-dialog-role": {
       "level": "warn"
     },

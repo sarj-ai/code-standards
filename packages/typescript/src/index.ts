@@ -61,6 +61,7 @@ import noDefaultRetryOnPostClient from "./rules/no-default-retry-on-post-client.
 import noDeleteFromObjectCopy from "./rules/no-delete-from-object-copy.js";
 import noDeprecatedZodV3Api from "./rules/no-deprecated-zod-v3-api.js";
 import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
+import noDialogCloseWhileSaving from "./rules/no-dialog-close-while-saving.js";
 import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
 import noDroppedLoadFailure from "./rules/no-dropped-load-failure.js";
@@ -432,6 +433,7 @@ const RULES = {
   "no-delete-from-object-copy": noDeleteFromObjectCopy,
   "no-deprecated-zod-v3-api": noDeprecatedZodV3Api,
   "no-detached-global-fetch": noDetachedGlobalFetch,
+  "no-dialog-close-while-saving": noDialogCloseWhileSaving,
   "no-discarded-tagged-outcome": noDiscardedTaggedOutcome,
   "no-discarded-validation-result": noDiscardedValidationResult,
   "no-dropped-load-failure": noDroppedLoadFailure,

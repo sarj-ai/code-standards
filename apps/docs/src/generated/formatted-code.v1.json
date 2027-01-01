@@ -7878,6 +7878,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-dialog-close-while-saving": {
+      "sourceSha256": "0d16a0b789e4bca726a0907f84877b814429e53527ef5a8ad4faf0603f2a8d96",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "rename-dialog.tsx",
+              "source": "export function RenameDialog({ open, setOpen, isPending, save }: RenameDialogProps) {\n  return (\n    <Dialog open={open} onOpenChange={setOpen}>\n      <DialogContent>\n        <NameField />\n        <DialogFooter>\n          <Button onClick={() => setOpen(false)}>Cancel</Button>\n          <Button disabled={isPending} onClick={save}>\n            {isPending ? \"Saving...\" : \"Save\"}\n          </Button>\n        </DialogFooter>\n      </DialogContent>\n    </Dialog>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rename-dialog.tsx",
+          "id": "cancel-closes-during-the-save",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Cancel closes the dialog while the save is running"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "rename-dialog.tsx",
+              "source": "export function RenameDialog({ open, setOpen, isPending, save }: RenameDialogProps) {\n  return (\n    <Dialog\n      open={open}\n      onOpenChange={(next) => {\n        if (!isPending) setOpen(next);\n      }}\n    >\n      <DialogContent>\n        <NameField />\n        <DialogFooter>\n          <Button disabled={isPending} onClick={() => setOpen(false)}>\n            Cancel\n          </Button>\n          <Button disabled={isPending} onClick={save}>\n            {isPending ? \"Saving...\" : \"Save\"}\n          </Button>\n        </DialogFooter>\n      </DialogContent>\n    </Dialog>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rename-dialog.tsx",
+          "id": "cancel-waits-for-the-save",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Cancel waits until the save has ended"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-discarded-tagged-outcome": {
       "sourceSha256": "8be00228b1d2fa648e99a7bf8099201e3ca2eff2d1e32db2467487cc986b3720",
       "examples": [
