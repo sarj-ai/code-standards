@@ -63,6 +63,12 @@ def is_dockerfile_name(name: str) -> bool:
     )
 
 
+def is_dockerfile_path(path: Path) -> bool:
+    return is_dockerfile_name(path.name) and (
+        _DOCKERFILE_VARIANT_RE.fullmatch(path.name) is None or shell_dialect(path) is None
+    )
+
+
 def is_text_path(path: Path) -> bool:
     if path.name.lower().endswith(".dockerignore"):
         return False

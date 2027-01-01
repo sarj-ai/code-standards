@@ -60,6 +60,11 @@ def test_docker_carriage_return_maps_a_heredoc_body_to_editor_coordinates() -> N
     assert (block.line, block.source_line, block.end_line) == (4, 5, 6)
 
 
+def test_docker_heredoc_body_can_start_with_another_marker() -> None:
+    [block] = execution_blocks("Dockerfile", "FROM scratch\nRUN <<EOF\n<<EOF_INNER cat\ntext\nEOF_INNER\nEOF\n")
+    assert (block.source, block.source_line) == ("<<EOF_INNER cat\ntext\nEOF_INNER", 3)
+
+
 @pytest.mark.parametrize("separator", _SEPARATORS)
 def test_docker_native_formatter_anchor_follows_real_instruction(tmp_path: Path, separator: str) -> None:
     source = f'FROM scratch\n# inert{separator}SHELL ["python3", "-c"]\nRUN printf "%s" $value;printf next\n'

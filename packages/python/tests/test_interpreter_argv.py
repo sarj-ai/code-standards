@@ -63,6 +63,7 @@ _CASES: tuple[tuple[str, tuple[str, ...], ProgramKind], ...] = (
     ("perl-include", ("perl", "-I", ".", "-e", "print 1"), "inline"),
     ("php-source", ("php", "-r", "echo 1;"), "inline"),
     ("php-arguments-boundary", ("php", "--", "--install-dir=/usr/bin"), "stdin"),
+    ("php-dash-file", ("php", "-"), "external"),
     ("php-file", ("php", "scripts/import.php", "--", "--quiet"), "external"),
     ("perl-option-boundary", ("perl", "--", "scripts/import.pl"), "external"),
     ("dumb-init-bare-child", ("dumb-init", "python3", "-c", "1"), "inline"),

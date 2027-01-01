@@ -8,6 +8,7 @@ import pytest
 
 from sarj_standards.libs.adoption import devops, doctor, lifecycle, manifest
 from sarj_standards.libs.linting import devops_tools
+from sarj_standards.libs.linting.devops_source import select_sources
 from sarj_standards.libs.linting.devops_tools import NativeToolError, checked_tool, installed_compose_version
 from sarj_standards.libs.linting.external import ProcessOutput, run_process
 from sarj_standards.libs.linting.process import ProcessCapabilities, ProcessRequest, RequestExecutor
@@ -23,6 +24,13 @@ def test_dash_named_dockerfile_needs_its_native_tools(tmp_path: Path) -> None:
     variant = tmp_path / "Dockerfile-arm"
     variant.write_text("FROM scratch\nRUN make build\n", encoding="utf-8")
     assert devops.required_tools(tmp_path, (variant,), capabilities=("hadolint",)) == ("hadolint", "shfmt")
+
+
+def test_dash_named_shell_entrypoint_skips_hadolint(tmp_path: Path) -> None:
+    entrypoint = tmp_path / "Dockerfile-lint"
+    entrypoint.write_text("#!/bin/bash\nprintf '%s\\n' ready\n", encoding="utf-8")
+    assert select_sources(tmp_path, (entrypoint.name,)).dockerfiles == ()
+    assert devops.required_tools(tmp_path, (entrypoint,), capabilities=("hadolint", "shellcheck")) == ("shfmt",)
 
 
 def test_required_tools_match_dockerfile_variants_and_skip_ignore_files(tmp_path: Path) -> None:

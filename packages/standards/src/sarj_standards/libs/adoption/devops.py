@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- only catch bounded native runner failures.
 from typing import TYPE_CHECKING, Final
 
-from sarj_standards.libs.linting.text_paths import is_dockerfile_name
+from sarj_standards.libs.linting.text_paths import is_dockerfile_name, is_dockerfile_path
 
 from . import manifest
 from .doctor import Finding
@@ -71,7 +71,7 @@ def _file_tools(path: Path, relative: str, selected: frozenset[str], *, probe_sh
         names.update(selected & {"actionlint"})
         if "actionlint" in selected:
             names.add("shellcheck")
-    if is_dockerfile_name(path.name) and "hadolint" in selected:
+    if "hadolint" in selected and is_dockerfile_path(path):
         names.add("hadolint")
     if path.suffix == ".tf" or path.name.endswith(".tf.json"):
         names.update(selected & {"terraform", "tflint"})
