@@ -1742,6 +1742,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "no-tsconfig-strictness-relaxation",
         "no-unsafe-command-argument-interpolation",
         "no-wildcard-secret-read-permission",
+        "pipefail-grep-quiet",
         "pytest-strict-mode",
         "repeated-instruction-text",
         "slack-event-text-in-mrkdwn",

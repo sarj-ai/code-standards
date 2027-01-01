@@ -10,6 +10,7 @@ export const NO_REDUNDANT_CN_WRAPPER_DOCUMENTATION = {
   category: "maintainability",
   limitations: [
     "Checks direct `cn(...)` and `clsx(...)` calls for single static string arguments and conditional arguments with an empty/falsy consequent or alternate (`\"\"`, `undefined`, `null`, `false`), plus JSX attributes whose expression is a `? true : false` or `? false : true` ternary.",
+    "The autofix needs proof. It drops `? true : false` only when the value is provably a boolean, writes `&&` only when the condition is boolean or missing, and keeps a single-string call that `tailwind-merge` changes with its default configuration, unless the helper comes from `clsx` or `classnames`. Other findings are reported without a fix. An imported helper must accept `false`, because the rule does not read its signature.",
     "Skips test and generated files.",
   ],
   examples: [

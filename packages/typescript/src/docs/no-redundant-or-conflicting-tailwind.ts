@@ -11,7 +11,7 @@ export const NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION = {
   remediation: "Remove exact duplicate classes (auto-fixable) and keep only the intended utility for each CSS property and variant.",
   category: "correctness",
   limitations: [
-    "Only compares tokens sharing the exact same variant prefix within a single unconditional class list; responsive variants (`sm:p-2` vs `p-4`), shorthand utilities with axis-specific overrides (`p-2` with `px-4`, `size-auto` with `w-full`), and conditional branches do not conflict. Only exact duplicate tokens in plain literals are auto-fixed. Tests, stories, and generated files are excluded.",
+    "Only compares tokens sharing the exact same variant prefix within a single unconditional class list; responsive variants (`sm:p-2` vs `p-4`), shorthand utilities with axis-specific overrides (`p-2` with `px-4`, `size-auto` with `w-full`), and conditional branches do not conflict. Only exact duplicate tokens in plain literals are auto-fixed. On a component, a duplicate stays when removing it would change which class comes last. Tests, stories, and generated files are excluded.",
   ],
   examples: [
     {

@@ -21,23 +21,85 @@ function isEmptyObject(node: Node): boolean {
   return node.type === "ObjectExpression" && node.properties.length === 0;
 }
 
-const CONSTANT_NAME_RE = /^[A-Z][A-Z0-9_]*$/u;
+const PATTERN_TYPES: ReadonlySet<string> = new Set([
+  "ArrayPattern",
+  "AssignmentPattern",
+  "ObjectPattern",
+  "Property",
+  "RestElement",
+]);
+const FIXED_TYPE_RE = /\b(?:false|typeof)\b/u;
 
-/** TypeScript gives `false && {}` the type `false`, which an object cannot spread. */
-function hasFixedValue(test: Node, sourceCode: Readonly<SourceCode>, seen: Set<Node> = new Set()): boolean {
+/** Whether the test can be either true or false. TypeScript gives `false && {}` the type `false`, which an object cannot spread. */
+function canVary(test: Node, sourceCode: Readonly<SourceCode>, results: Map<Node, boolean> = new Map()): boolean {
   const value = unwrapExpression(test);
-  if (seen.has(value)) return false;
-  seen.add(value);
-  if (value.type === "Literal") return true;
-  if (value.type === "UnaryExpression" && value.operator === "!") return hasFixedValue(value.argument, sourceCode, seen);
-  if (value.type === "LogicalExpression") {
-    return hasFixedValue(value.left, sourceCode, seen) || (value.operator !== "??" && hasFixedValue(value.right, sourceCode, seen));
+  const known = results.get(value);
+  if (known !== undefined) return known;
+  results.set(value, false);
+  const result = expressionCanVary(value, sourceCode, results);
+  results.set(value, result);
+  return result;
+}
+
+function expressionCanVary(value: Node, sourceCode: Readonly<SourceCode>, results: Map<Node, boolean>): boolean {
+  switch (value.type) {
+    case "AwaitExpression":
+    case "BinaryExpression":
+      return true;
+    case "CallExpression":
+      return sourceCode.getText(value.callee) !== "Object.freeze";
+    case "UnaryExpression":
+      return value.operator === "!" && canVary(value.argument, sourceCode, results);
+    case "LogicalExpression":
+      return canVary(value.left, sourceCode, results) &&
+        (value.operator === "??" || canVary(value.right, sourceCode, results));
+    case "ChainExpression":
+      return canVary(value.expression, sourceCode, results);
+    case "MemberExpression":
+      return canVary(value.object, sourceCode, results);
+    case "Identifier":
+      return bindingCanVary(value, sourceCode, results);
+    default:
+      return false;
   }
-  if (value.type !== "Identifier") return false;
-  const definition = findVariable(sourceCode.getScope(value), value.name)?.defs[0]?.node;
-  if (definition?.type === "ImportSpecifier") return CONSTANT_NAME_RE.test(value.name);
-  return definition?.type === "VariableDeclarator" && definition.init !== null &&
-    definition.id.type === "Identifier" && hasFixedValue(definition.init, sourceCode, seen);
+}
+
+/** A parameter, a global, or a `const` computed from one. Anything else may be a constant with the type `false`. */
+function bindingCanVary(
+  identifier: Node & { type: "Identifier" },
+  sourceCode: Readonly<SourceCode>,
+  results: Map<Node, boolean>,
+): boolean {
+  const definition = findVariable(sourceCode.getScope(identifier), identifier.name)?.defs[0];
+  if (definition === undefined) return true;
+  if (definition.type === "Parameter") {
+    const parameter = outermostPattern(definition.name);
+    const annotation = annotationText(parameter, sourceCode);
+    if (annotation === "" && parameter.type === "AssignmentPattern") return canVary(parameter.right, sourceCode, results);
+    return !FIXED_TYPE_RE.test(annotation);
+  }
+  if (definition.node.type !== "VariableDeclarator" || definition.parent?.type !== "VariableDeclaration" ||
+    definition.parent.kind !== "const") return false;
+  const annotation = annotationText(definition.node.id, sourceCode);
+  if (FIXED_TYPE_RE.test(annotation)) return false;
+  // `declare const enabled: boolean` has a type and no value.
+  return definition.node.init === null ? annotation !== "" : canVary(definition.node.init, sourceCode, results);
+}
+
+function outermostPattern(name: Node): Node {
+  let pattern = name;
+  for (let parent = parentOf(pattern); parent !== null && PATTERN_TYPES.has(parent.type); parent = parentOf(parent)) pattern = parent;
+  return pattern;
+}
+
+function annotationText(pattern: Node, sourceCode: Readonly<SourceCode>): string {
+  const target = pattern.type === "AssignmentPattern" ? pattern.left : pattern;
+  if ((target.type !== "Identifier" && target.type !== "ObjectPattern" && target.type !== "ArrayPattern") || !("typeAnnotation" in target) || target.typeAnnotation == null) return "";
+  const type = target.typeAnnotation.typeAnnotation;
+  const declaration = type.type === "TSTypeReference" && type.typeName.type === "Identifier"
+    ? findVariable(sourceCode.getScope(type), type.typeName.name)?.defs[0]?.node
+    : undefined;
+  return sourceCode.getText(declaration ?? type);
 }
 
 export default defineRule({
@@ -67,7 +129,7 @@ export default defineRule({
         const { sourceCode } = context;
         const populated = emptyConsequent ? conditional.alternate : conditional.consequent;
         const canFix = populated.type === "ObjectExpression" && populated.properties.length > 0 &&
-          sourceCode.getCommentsInside(conditional).length === 0 && !hasFixedValue(conditional.test, sourceCode);
+          sourceCode.getCommentsInside(conditional).length === 0 && canVary(conditional.test, sourceCode);
         context.report({
           node,
           messageId: "avoid",
