@@ -36023,7 +36023,7 @@
       "optionsSchemaSource": null
     },
     "python:no-model-dump-json-default": {
-      "sourceSha256": "f72733a2a7fa799444a6c593a3d4ea23a136d5963803bd8cbbc8bbc9967af0f7",
+      "sourceSha256": "0c45d69d9fd5cb0f51e67bc7f594569ba481fc2b03ea2aa81d443dee6dd2e723",
       "examples": [
         {
           "expectedCount": 0,
