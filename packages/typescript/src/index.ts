@@ -159,6 +159,7 @@ import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
 import noRedundantMockClearHook from "./rules/no-redundant-mock-clear-hook.js";
 import noRedundantOptionalArrayDefault from "./rules/no-redundant-optional-array-default.js";
 import noRedundantOrConflictingTailwind from "./rules/no-redundant-or-conflicting-tailwind.js";
+import noRedundantRouteRuntime from "./rules/no-redundant-route-runtime.js";
 import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
 import noRenamedZodBrand from "./rules/no-renamed-zod-brand.js";
 import noRepeatedStringLiteral from "./rules/no-repeated-string-literal.js";
@@ -336,6 +337,7 @@ import requireFieldAccessibleName from "./rules/require-field-accessible-name.js
 import requireHookMemoJustification from "./rules/require-hook-memo-justification.js";
 import requireImeSafeEnterHandler from "./rules/require-ime-safe-enter-handler.js";
 import requireJwtLifetime from "./rules/require-jwt-lifetime.js";
+import requireOpenapiBodyRequired from "./rules/require-openapi-body-required.js";
 import requirePascalCaseZodSchemaName from "./rules/require-pascal-case-zod-schema-name.js";
 import requirePortForService from "./rules/require-port-for-service.js";
 import requireRequestSchemaLengthBounds from "./rules/require-request-schema-length-bounds.js";
@@ -510,6 +512,7 @@ const RULES = {
   "no-redundant-mock-clear-hook": noRedundantMockClearHook,
   "no-redundant-optional-array-default": noRedundantOptionalArrayDefault,
   "no-redundant-or-conflicting-tailwind": noRedundantOrConflictingTailwind,
+  "no-redundant-route-runtime": noRedundantRouteRuntime,
   "no-renamed-default-import": noRenamedDefaultImport,
   "no-renamed-zod-brand": noRenamedZodBrand,
   "no-repeated-string-literal": noRepeatedStringLiteral,
@@ -687,6 +690,7 @@ const RULES = {
   "require-hook-memo-justification": requireHookMemoJustification,
   "require-ime-safe-enter-handler": requireImeSafeEnterHandler,
   "require-jwt-lifetime": requireJwtLifetime,
+  "require-openapi-body-required": requireOpenapiBodyRequired,
   "require-pascal-case-zod-schema-name": requirePascalCaseZodSchemaName,
   "require-port-for-service": requirePortForService,
   "require-request-schema-length-bounds": requireRequestSchemaLengthBounds,

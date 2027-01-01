@@ -158,6 +158,7 @@ import { NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION } from "./no-redundant-local-ali
 import { NO_REDUNDANT_MOCK_CLEAR_HOOK_DOCUMENTATION } from "./no-redundant-mock-clear-hook.js";
 import { NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION } from "./no-redundant-optional-array-default.js";
 import { NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION } from "./no-redundant-or-conflicting-tailwind.js";
+import { NO_REDUNDANT_ROUTE_RUNTIME_DOCUMENTATION } from "./no-redundant-route-runtime.js";
 import { NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION } from "./no-renamed-default-import.js";
 import { NO_RENAMED_ZOD_BRAND_DOCUMENTATION } from "./no-renamed-zod-brand.js";
 import { NO_REPEATED_STRING_LITERAL_DOCUMENTATION } from "./no-repeated-string-literal.js";
@@ -335,6 +336,7 @@ import { REQUIRE_FIELD_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-field-acc
 import { REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION } from "./require-hook-memo-justification.js";
 import { REQUIRE_IME_SAFE_ENTER_HANDLER_DOCUMENTATION } from "./require-ime-safe-enter-handler.js";
 import { REQUIRE_JWT_LIFETIME_DOCUMENTATION } from "./require-jwt-lifetime.js";
+import { REQUIRE_OPENAPI_BODY_REQUIRED_DOCUMENTATION } from "./require-openapi-body-required.js";
 import { REQUIRE_PASCAL_CASE_ZOD_SCHEMA_NAME_DOCUMENTATION } from "./require-pascal-case-zod-schema-name.js";
 import { REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION } from "./require-port-for-service.js";
 import { REQUIRE_REQUEST_SCHEMA_LENGTH_BOUNDS_DOCUMENTATION } from "./require-request-schema-length-bounds.js";
@@ -509,6 +511,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-redundant-mock-clear-hook": NO_REDUNDANT_MOCK_CLEAR_HOOK_DOCUMENTATION,
   "no-redundant-optional-array-default": NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION,
   "no-redundant-or-conflicting-tailwind": NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION,
+  "no-redundant-route-runtime": NO_REDUNDANT_ROUTE_RUNTIME_DOCUMENTATION,
   "no-renamed-default-import": NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION,
   "no-renamed-zod-brand": NO_RENAMED_ZOD_BRAND_DOCUMENTATION,
   "no-repeated-string-literal": NO_REPEATED_STRING_LITERAL_DOCUMENTATION,
@@ -686,6 +689,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-hook-memo-justification": REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION,
   "require-ime-safe-enter-handler": REQUIRE_IME_SAFE_ENTER_HANDLER_DOCUMENTATION,
   "require-jwt-lifetime": REQUIRE_JWT_LIFETIME_DOCUMENTATION,
+  "require-openapi-body-required": REQUIRE_OPENAPI_BODY_REQUIRED_DOCUMENTATION,
   "require-pascal-case-zod-schema-name": REQUIRE_PASCAL_CASE_ZOD_SCHEMA_NAME_DOCUMENTATION,
   "require-port-for-service": REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION,
   "require-request-schema-length-bounds": REQUIRE_REQUEST_SCHEMA_LENGTH_BOUNDS_DOCUMENTATION,

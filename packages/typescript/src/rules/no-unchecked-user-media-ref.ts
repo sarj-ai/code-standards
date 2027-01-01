@@ -67,7 +67,7 @@ export default defineRule({
   meta: {
     type: "problem",
     docs: {
-      description: "Check that a microphone stream is still wanted before storing it in a ref that unmount cleanup releases",
+      description: "Check that a media stream, LiveKit track or room is still wanted before storing it for another function to release",
       url: docsUrl(NAME),
     },
     schema: [],

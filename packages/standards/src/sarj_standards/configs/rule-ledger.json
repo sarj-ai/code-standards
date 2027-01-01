@@ -156,6 +156,7 @@
       "no-frozen-after-validator-field-write",
       "no-future-annotations-py314",
       "no-gather-first-exception-reraise",
+      "no-gathered-cancellation-as-success",
       "no-generic-json-parser",
       "no-generic-single-export-module",
       "no-guarded-flag-pair",
@@ -228,6 +229,7 @@
       "no-provably-dead-mock-configuration",
       "no-psycopg-execution-in-loop",
       "no-psycopg-execution-outside-injected-owner",
+      "no-pydantic-populate-by-name",
       "no-pydantic-validation-opt-out",
       "no-pydantic-validator-decorator",
       "no-quadratic-lookup-in-loop",
@@ -464,6 +466,7 @@
       "require-pydantic-for-structured-payload",
       "require-pydantic-ordinal-lower-bound",
       "require-request-model-length-bounds",
+      "require-server-shutdown-timeout",
       "require-total-enum-mapping",
       "restated-test-docstring",
       "server-proxied-file-upload",
@@ -777,6 +780,7 @@
       "no-redundant-mock-clear-hook",
       "no-redundant-optional-array-default",
       "no-redundant-or-conflicting-tailwind",
+      "no-redundant-route-runtime",
       "no-renamed-default-import",
       "no-renamed-zod-brand",
       "no-repeated-string-literal",
@@ -954,6 +958,7 @@
       "require-hook-memo-justification",
       "require-ime-safe-enter-handler",
       "require-jwt-lifetime",
+      "require-openapi-body-required",
       "require-pascal-case-zod-schema-name",
       "require-port-for-service",
       "require-request-schema-length-bounds",
@@ -1003,6 +1008,7 @@
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
       "pipefail-grep-quiet",
+      "poll-read-ends-wait",
       "pytest-strict-mode",
       "repeated-instruction-text",
       "require-download-checksum",
@@ -1478,7 +1484,10 @@
       "SARJ858",
       "SARJ859",
       "SARJ860",
+      "SARJ861",
       "SARJ862",
+      "SARJ863",
+      "SARJ864",
       "SARJ864"
     ],
     "sql": [
@@ -1664,7 +1673,8 @@
       "SARJ344",
       "SARJ345",
       "SARJ346",
-      "SARJ347"
+      "SARJ347",
+      "SARJ348"
     ]
   },
   "retired": [

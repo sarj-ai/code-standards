@@ -53,7 +53,7 @@ class _Jobs(BaseModel):
 
 
 class ReleaseJobStatus(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(populate_by_name=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(validate_by_name=True, validate_by_alias=True)
 
     name: str
     status: str
@@ -61,7 +61,7 @@ class ReleaseJobStatus(BaseModel):
 
 
 class ReleaseStage(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(populate_by_name=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(validate_by_name=True, validate_by_alias=True)
 
     workflow: str
     status: str
