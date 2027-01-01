@@ -1,8 +1,8 @@
-/** @fileoverview no-leaked-livekit-room — the documentation and executable examples of `@sarj/no-leaked-livekit-room`. */
+/** @fileoverview no-leaked-call-room — the documentation and executable examples of `@sarj/no-leaked-call-room`. */
 
 import type { RuleDocumentation } from "../documentation.js";
 
-export const NO_LEAKED_LIVEKIT_ROOM_DOCUMENTATION = {
+export const NO_LEAKED_CALL_ROOM_DOCUMENTATION = {
   defaultLevel: "warning",
   summary: "Disconnect a LiveKit room when a later step of the same function fails",
   rationale:

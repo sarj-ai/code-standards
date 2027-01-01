@@ -25,7 +25,7 @@
     "@sarj/no-layout-copy-in-loading": {
       "level": "error"
     },
-    "@sarj/no-leaked-livekit-room": {
+    "@sarj/no-leaked-call-room": {
       "level": "warn"
     },
     "@sarj/require-schema-for-server-action-input": {

@@ -1,4 +1,4 @@
-import rule from "../../src/rules/no-leaked-livekit-room.js";
+import rule from "../../src/rules/no-leaked-call-room.js";
 import { ruleTester } from "./_tester.js";
 
 const IMPORT = 'import { Room } from "livekit-client";';
@@ -9,10 +9,10 @@ const inFunction = (body: string) => `async function join(url, token, calls) { $
 const safe = (name: string, body: string, head = IMPORT) => ({ name, code: `${head}\n${inFunction(body)}`, filename: "src/join.ts" });
 const leak = (name: string, body: string, head = IMPORT, room = "room") => ({
   ...safe(name, body, head),
-  errors: [{ messageId: "noLeakedLivekitRoom" as const, data: { room } }],
+  errors: [{ messageId: "noLeakedCallRoom" as const, data: { room } }],
 });
 
-ruleTester().run("no-leaked-livekit-room", rule, {
+ruleTester().run("no-leaked-call-room", rule, {
   valid: [
     safe("disconnects and throws again", `const room = new Room(); try { ${CONNECT} ${MICROPHONE} } catch (error) { await room.disconnect(); throw error; } return room;`),
     safe("catch gives the room to a helper", `const room = new Room(); ${CONNECT} try { ${MICROPHONE} } catch { hangUp(room); return null; } return room;`),

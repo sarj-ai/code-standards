@@ -1,5 +1,5 @@
 /**
- * @fileoverview no-leaked-livekit-room — report a step that can fail after a LiveKit room has connected, while the function
+ * @fileoverview no-leaked-call-room — report a step that can fail after a LiveKit room has connected, while the function
  * that made the room is the only one that can disconnect it.
  *
  * `setMicrophoneEnabled(true)` rejects when the user refuses the microphone. The error leaves the function, the room stays
@@ -14,7 +14,7 @@ import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { liveKitExport } from "./_live-kit-export.js";
 
-const NAME = "no-leaked-livekit-room";
+const NAME = "no-leaked-call-room";
 /** These return the room, so the result of the call is the room again. */
 const CHAINED_METHODS: ReadonlySet<string | null> = new Set(["addListener", "off", "on", "once", "removeListener"]);
 
@@ -31,7 +31,7 @@ export default defineRule({
     docs: { description: "Disconnect a LiveKit room when a later step of the same function fails", url: docsUrl(NAME) },
     schema: [],
     messages: {
-      noLeakedLivekitRoom:
+      noLeakedCallRoom:
         "If this fails, for example because the user refuses the microphone, `{{room}}` stays connected and no other code can hang up. Put the steps after `new Room()` in a `try`, and in its `catch` call `await {{room}}.disconnect()` before you throw the error again.",
     },
   },
@@ -49,7 +49,7 @@ export default defineRule({
         const owner = enclosingFunction(node);
         if (owner === null || declaration?.type !== "VariableDeclarator" || declaration.id.type !== "Identifier") return;
         const step = unguardedStep(usesOf(declaration, source), owner);
-        if (step !== null) context.report({ node: step, messageId: "noLeakedLivekitRoom", data: { room: declaration.id.name } });
+        if (step !== null) context.report({ node: step, messageId: "noLeakedCallRoom", data: { room: declaration.id.name } });
       },
     };
   },
