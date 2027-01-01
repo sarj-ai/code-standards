@@ -2116,6 +2116,14 @@
       "outcome": "Shipped SARJ783 at WARNING in 9.260.1; promoted to ERROR (15/15 meets the error bar)."
     },
     {
+      "task": "rule-audit/python/no-module-reexport",
+      "family": "python",
+      "ruleId": "no-module-reexport",
+      "state": "pending",
+      "evidence": "Run on every tracked Python file of three consumer repositories (7,301 files): 125 findings (122, 3 and 0). A separate script that resolves importers found the same 122 in the first: 104 are used by other modules, 18 by none. For the 109 whose both modules could be resolved, the static import closure is 276 first-party modules (median) through the re-export and 65 from the defining module. No finding was a package facade, a pytest fixture or a third-party name. This repository has 64 findings.",
+      "outcome": "Introduce at WARNING without autofix, because the callers are in other files. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-mutable-field-on-frozen-model",
       "family": "python",
       "ruleId": "no-mutable-field-on-frozen-model",
@@ -4144,6 +4152,14 @@
       "state": "pending",
       "evidence": "Precision follow-up (2026-10-02): two independent policy/contract reviews reproduced existing Protocol, ABCMeta, abstract-declaration, value-dependency and unreachable-call misclassification. The refined rule passes 466 focused cases with SARJ071/466/467, full Python type checking, Ruff and all registered native rules on its source/tests. Generic adversarial regressions preserve services backed by stores and pools, a single operation and no substitution consumer. Private corpus evaluation is scoped separately; no fleet-wide precision claim. The pinned local-code reviewer caught a false negative where child-state assignment was mistaken for collaborator replacement; the fix preserves direct injected identity and four additional mutation regressions. The 96-case focused/combined/precedence suite passes after that correction. Follow-up 2026-10-12 additional thirty-pass campaign: Five judge rounds review strict typing and maintainability admission; bounded native WARNING tiers preserve runtime special signatures, source-visible model effects, variance/Self and frame/regex lifetime where relevant. Exact verification, corpus controls, sampling, performance and CI gate evidence is recorded in packages/python/benchmarks/error-promotion-next-30-passes.json. Follow-up: packages/python/benchmarks/service-contracts-and-ids-100-passes.json records 100 distinct semantic cases (39 true positives, 61 true negatives, no labeled false positives/negatives), five exact motivating blocking findings, deterministic three-trial cold/warm measurements on 296 guarded sample files, and completed local canonical gates. Private source and identifying pins remain local. Exact-head CI and broader review remain separate gates. Follow-up whole-consumer adoption audit found diagnostic-wording churn invalidating 24 existing native baseline identities. Restored the legacy message header without changing detector coverage; one external-diagnostic regression and the existing callback/HTTP controls verify compatibility. Follow-up generated HTTP wrapper calibration: packages/python/benchmarks/service-http-callbacks-followup.json records 44 additional labels (nine positives, 35 controls, zero false positives or negatives), three before/after cold/warm trials, unchanged semantic closures and deterministic complete diagnostic tuples. Both linked service reproductions emit ERROR. All 24 preexisting consumer findings retain identical diagnostics; no new consumer finding requires inspection. Declared distribution ownership, generated/type-only re-exports, active resource lifetime, callback typing, full and partial contracts, mutation and escape exclusions have independent semantic reviews. The earlier two 100-case campaigns remain separate historical evidence; finite labels and selected-rule shared-VM measurements do not establish universal precision or full-preset fleet overhead.",
       "outcome": "Retain SARJ465 at ERROR without autofix. Native retained-callback dispatch and per-call HTTP operations establish a service boundary regardless of Queue/Client suffixes. Reuse an ABC or Protocol that covers the operations. Preserve value/lifecycle exclusions, proven contract ancestry and unresolved/escaping ownership guards."
+    },
+    {
+      "task": "rule-audit/python/require-explicit-session-recording",
+      "family": "python",
+      "ruleId": "require-explicit-session-recording",
+      "state": "pending",
+      "evidence": "Run on the 7,306 Python files of three consumer repositories: 1 finding, read and real. It starts a customer call without deciding what is recorded, beside another path that turns every upload off. Run on the 1,400 Python files of the public livekit/agents repository: 34 findings in 34 example agents, every one an AgentSession started with a room and no record argument. Avatar and background audio objects, which also have a start method with a room, stay silent. The defaults were checked against livekit-agents 1.8.11 and 1.9.5.",
+      "outcome": "Introduce at WARNING without autofix, because what may be uploaded is a decision about the product. Sessions whose type is only known in another file are found when the call passes agent by keyword."
     },
     {
       "task": "rule-audit/python/require-finite-timedelta-input",
@@ -6685,6 +6701,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (1 inspected finding, 1 true positive, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-trivial-reexport-module from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-type-stated-twice",
+      "family": "typescript",
+      "ruleId": "no-type-stated-twice",
+      "state": "pending",
+      "evidence": "193 findings in a repository of 140 demo applications and 34 in three product repositories. A random 30 and all 18 found on members were read and none was wrong. The fix changed 211 of them, compiled in TypeScript strict without a new error, and a second run changed nothing. No other rule reported more afterwards. Focused cases cover narrower type arguments, objects, Maps, satisfies, mutable arrays, destructured names, spreads and code without semicolons.",
+      "outcome": "Introduce at WARNING with a fixer for Sets of literals and for as const on objects, literal members and arrays with a readonly annotation. A mutable array annotation gets its own advice without a fix, because it must become readonly first. Spreads and other array annotations also have no fix, because they can need the assertion."
     },
     {
       "task": "rule-audit/typescript/no-typed-doc-sections",

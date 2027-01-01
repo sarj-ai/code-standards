@@ -509,6 +509,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "require-explicit-psycopg-transaction": RulePrefilter("prod", ((False, ("execute",)),)),
         "require-explicit-pydantic-model-config": RulePrefilter("prod", ((False, ("pydantic",)),)),
         "require-explicit-service-contract": RulePrefilter("prod"),
+        "require-explicit-session-recording": RulePrefilter("prod", ((False, ("livekit",)), (False, ("start",)))),
         "require-finite-timedelta-input": RulePrefilter(None, ((False, ("timedelta",)),)),
         "require-injectable-retry-sleep": RulePrefilter("prod", ((False, ("tenacity",)),)),
         "require-keyword-only-swap-prone-params": RulePrefilter("prod"),

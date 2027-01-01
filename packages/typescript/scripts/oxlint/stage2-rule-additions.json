@@ -1123,6 +1123,9 @@
     "@sarj/no-unproven-zod-custom": {
       "level": "warn"
     },
+    "@sarj/no-type-stated-twice": {
+      "level": "warn"
+    },
     "@sarj/no-identical-conditional-branches": {
       "level": "warn"
     },
