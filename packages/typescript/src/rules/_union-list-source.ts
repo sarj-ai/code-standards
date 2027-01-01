@@ -70,7 +70,7 @@ function listsIn(file: SourceFile, { name }: TypeAliasDeclaration, { ast }: Nati
     .filter((declaration) => {
       const text = file.text.slice(declaration.name.end, declaration.end).replace(TEXT, "");
       // Equal texts alone can be a coincidence, so the list must name the union.
-      return /=\s*\[/u.test(text) && /\breadonly\b|\bas const\b/iu.test(text) && text.split(/[^\w$]+/u).includes(name.text);
+      return /=\s*\[/u.test(text) && /\breadonly(?:Array)?\b|\bas const\b/iu.test(text) && text.split(/[^\w$]+/u).includes(name.text);
     })
     .map((declaration) => ({ name: declaration.name.getText(file), declaration }));
 }
