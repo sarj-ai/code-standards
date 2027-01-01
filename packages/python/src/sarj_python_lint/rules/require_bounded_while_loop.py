@@ -224,7 +224,7 @@ class RequireBoundedWhileLoop(Rule):
         limitations=(
             "Inspects `while` loops inside production functions and methods that execute `await`, `sleep`, or recognized HTTP/DB/subprocess I/O calls (including HTTP `.get(...)` calls with request keywords).",
             "Exempts loops bounded by a monotonic/clock deadline, `asyncio.timeout`, private helpers whose every same-module call site is wrapped in `asyncio.timeout` or `asyncio.wait_for`, `-> Never`/`NoReturn` and daemon-named functions, modified or derived counters checked in the condition or an exiting branch (including `else:` exits and inverted `continue` + trailing exit), grown-collection `len(...)` caps, visited-set cycle checks, shrinking collection drains (`pop`/`popleft`/`clear`/slice), `anext(...)` drain loops, pure `.wait()` / `asyncio.shield(...)` waits, or lifecycle stop/cancel/shutdown/running signals.",
-            "Also exempts a condition variable that is reassigned in the loop and passed to `asyncio.timeout(...)` there, a flag that only a clock comparison sets and whose value forces an exit, an exit when an ordered cursor does not advance, and `while True` loops in `keep_*` functions that sleep first, or that sleep and never exit.",
+            "Also exempts a condition variable that is reassigned in the loop and passed to `asyncio.timeout(...)` there, a flag that only a clock comparison sets and whose value forces an exit, a wait budget that a deadline was built from and that a call refreshes from that deadline before an exit at zero, an exit when an ordered cursor does not advance, and `while True` loops in `keep_*` functions that sleep first, or that sleep and never exit.",
             "A `while (page := await fetch(cursor))` loop is reported when a whole call argument is a name that the loop replaces or increases, because that is pagination and not a stream drain. Names inside a larger argument expression, such as a remaining byte count, are not cursors.",
             "The safe fix moves an awaited `is None` sentinel guard from the top of a `while True` drain into the loop condition. It applies only when the receiver is a plain dotted name and the call takes no arguments or integer constants. It abstains when the loop sleeps, rebinds the receiver or stores to its attributes or items, on comments, on `else` branches, and on a `return` that is not the last step of the function.",
             "Inner `break` statements inside nested `for`/`while` loops do not exempt an outer `while` loop. Test files, test-support modules, and generated files are excluded.",
@@ -283,8 +283,10 @@ class RequireBoundedWhileLoop(Rule):
         for candidate in _production_io_loops(context, hints):
             node, func = candidate.node, candidate.function
             facts = _collect_loop_facts(node, context)
-            if _is_keeper_loop(node, func, facts) or _loop_has_termination_bound(
-                node, facts, context, cursor=candidate.cursor
+            if (
+                _is_keeper_loop(node, func, facts)
+                or _loop_has_termination_bound(node, facts, context, cursor=candidate.cursor)
+                or _spends_clock_budget(node, func)
             ):
                 continue
             if _is_private_helper_bounded(func, context, hints, bounded_helpers):
@@ -701,6 +703,63 @@ def _flag_forces(test: ast.expr, name: str, *, value: bool) -> bool:
             return any(_flag_forces(item, name, value=value) for item in values)
         case _:
             return False
+
+
+def _spends_clock_budget(loop: ast.While, func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    budgets = {budget for stmt in loop.body if (budget := _exhausted_budget(stmt)) is not None}
+    if not budgets or any(isinstance(node, ast.Continue) for node in walk_ast(loop)):
+        return False
+    return any(_refreshes_budget(stmt, budgets, loop, func) for stmt in loop.body)
+
+
+def _exhausted_budget(stmt: ast.stmt) -> str | None:
+    match stmt:
+        case ast.If(
+            test=ast.Compare(left=ast.Name(id=budget), ops=[ast.LtE()], comparators=[ast.Constant(value=0)]),
+            body=[*_, ast.Break() | ast.Return() | ast.Raise()],
+        ):
+            return budget
+        case _:
+            return None
+
+
+def _refreshes_budget(
+    stmt: ast.stmt, budgets: AbstractSet[str], loop: ast.While, func: ast.FunctionDef | ast.AsyncFunctionDef
+) -> bool:
+    match stmt:
+        case ast.Assign(
+            targets=[ast.Name(id=budget)], value=ast.Await(value=ast.Call(args=args)) | ast.Call(args=args)
+        ) if budget in budgets and _stores_once(loop, budget):
+            return any(isinstance(arg, ast.Name) and _is_deadline_for(arg.id, budget, loop, func) for arg in args)
+        case _:
+            return False
+
+
+def _is_deadline_for(name: str, budget: str, loop: ast.While, func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    if not _stores_once(func, name):
+        return False
+    for node in walk_ast(func):
+        match node:
+            case ast.Assign(targets=[ast.Name(id=target)], value=ast.BinOp(left=left, op=ast.Add(), right=right)) if (
+                target == name and node.lineno < loop.lineno
+            ):
+                return any(
+                    _expr_key(amount) == budget and _expr_reads_clock(clock)
+                    for clock, amount in ((left, right), (right, left))
+                )
+            case _:
+                pass
+    return False
+
+
+def _stores_once(scope: ast.AST, name: str) -> bool:
+    return (
+        sum(
+            isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Store)
+            for node in walk_ast(scope)
+        )
+        == 1
+    )
 
 
 def _requires_cursor_progress(guard: ast.If, facts: _LoopFacts) -> bool:

@@ -147,6 +147,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-credential-delete-on-any-error-status": RulePrefilter("prod"),
         "no-database-programmability": RulePrefilter(None, ((True, ("function", "trigger")),)),
         "no-default-only-field": RulePrefilter(None, ((False, ("Field",)), (False, ("class",)))),
+        "no-default-server-poll-in-test": RulePrefilter(None, ((False, ("serve_forever",)),)),
         "no-delete-statement": RulePrefilter(None, ((False, ("del",)),)),
         "no-dict-literal-from-dict": RulePrefilter("prod", ((False, ("from_dict", "model_validate")),)),
         "no-dual-shape-model-field-reader": RulePrefilter(None, ((False, ("getattr",)),)),

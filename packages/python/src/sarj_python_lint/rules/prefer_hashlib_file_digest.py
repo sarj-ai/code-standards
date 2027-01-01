@@ -63,7 +63,7 @@ class _HashedFile:
 @final
 class PreferHashlibFileDigest(Rule):
     id = "prefer-hashlib-file-digest"
-    code = "SARJ856"
+    code = "SARJ857"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
         summary="Hash a whole file with hashlib.file_digest instead of a hand-written read loop.",

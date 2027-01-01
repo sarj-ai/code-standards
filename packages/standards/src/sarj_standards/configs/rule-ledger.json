@@ -105,6 +105,7 @@
       "no-custom-control-flow-exception",
       "no-database-programmability",
       "no-default-only-field",
+      "no-default-server-poll-in-test",
       "no-defaulted-environment-setting",
       "no-delete-statement",
       "no-dict-literal-from-dict",
@@ -1450,7 +1451,8 @@
       "SARJ853",
       "SARJ854",
       "SARJ855",
-      "SARJ856"
+      "SARJ856",
+      "SARJ857"
     ],
     "sql": [
       "SARJ101",

@@ -94,7 +94,7 @@ _ACCEPTED = {
     "size-has-effects": _function(loop=_WHILE.replace("SIZE", "next(sizes)")),
     "shadowed-iter": f"def iter(*_): ...\n{_function(loop=_FOR)}",
     "wildcard-import": f"from io import *\n{_function()}",
-    "suppressed": _function(loop=_WHILE.replace("SIZE):", "SIZE):  # sarj-noqa: SARJ856 -- needs our own chunks")),
+    "suppressed": _function(loop=_WHILE.replace("SIZE):", "SIZE):  # sarj-noqa: SARJ857 -- needs our own chunks")),
 }
 
 
