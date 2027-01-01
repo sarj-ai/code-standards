@@ -438,6 +438,123 @@ ruleTester().run(
         errors: [{ messageId: "noMapHasThenGet" }],
       },
       {
+        filename: "src/ternary-coercing-concatenation.ts",
+        code: `
+          let reads = 0;
+          const key = { [Symbol.toPrimitive]() { return ++reads; } };
+          const map = new Map([["p1", 1], ["p2", 2]]);
+          export const value = map.has("p" + key) ? map.get("p" + key)! : 0;
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      ...[
+        ["template", "`p${key}`"],
+        ["unary-plus", "+(key as unknown as number)"],
+        ["exponentiation", "2 ** (key as unknown as number)"],
+        ["nested-interpolation", "`p${~(key as unknown as number)}`"],
+        ["loose-equality", "(key as unknown as number) == 1"],
+        ["proxy-has", "'name' in key"],
+      ].map(([name, expression]) => ({
+        filename: `src/negated-coercion-${name}.ts`,
+        code: `
+          export function read(map: Map<string | number | boolean, number>, key: object): number {
+            if (!map.has(${expression})) return 0;
+            return map.get(${expression})!;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" as const }],
+      })),
+      {
+        filename: "src/ternary-instanceof-hook.ts",
+        code: `
+          export function read(map: Map<boolean, number>, key: object, matcher: { [Symbol.hasInstance](value: object): boolean }): number {
+            return map.has(key instanceof matcher) ? map.get(key instanceof matcher)! : 0;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-primitive-interpolation.ts",
+        code: `
+          export function read(map: Map<string, number> | undefined, key: string | number, index: number): number {
+            return map?.has(\`p\${key}:\${2 ** index}\`) ? map.get(\`p\${key}:\${2 ** index}\`)! : 0;
+          }
+        `,
+        output: `
+          export function read(map: Map<string, number> | undefined, key: string | number, index: number): number {
+            return map?.get(\`p\${key}:\${2 ** index}\`) ?? 0;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/ternary-coercing-this.ts",
+        code: `
+          const map = new Map([["p1", 1], ["p2", 2]]);
+          function read(this: string): number {
+            return map.has("p" + this) ? map.get("p" + this)! : 0;
+          }
+          function readAliased(this: string): number {
+            const key = this;
+            return map.has("p" + key) ? map.get("p" + key)! : 0;
+          }
+          read.call("x");
+          readAliased.call("x");
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }, { messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-strict-script.ts",
+        code: `
+          "use strict";
+          const key: string = "item";
+          const map = new Map([["pitem", 1]]);
+          const value = map.has("p" + key) ? map.get("p" + key)! : 0;
+        `,
+        output: `
+          "use strict";
+          const key: string = "item";
+          const map = new Map([["pitem", 1]]);
+          const value = map.get("p" + key) ?? 0;
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-constrained-primitive-key.ts",
+        code: `
+          type Index = number & { readonly brand: unique symbol };
+          export function read<Key extends string | number>(map: Map<string, number>, key: Key, index: Index): number {
+            return map.has(\`p\${key}:\${2 ** index}\`) ? map.get(\`p\${key}:\${2 ** index}\`)! : 0;
+          }
+        `,
+        output: `
+          type Index = number & { readonly brand: unique symbol };
+          export function read<Key extends string | number>(map: Map<string, number>, key: Key, index: Index): number {
+            return map.get(\`p\${key}:\${2 ** index}\`) ?? 0;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-object-identity-key.ts",
+        code: `
+          export function read(map: Map<boolean, number>, key: object, other: object): number {
+            if (!map.has(key === other)) return 0;
+            return map.get(key === other)!;
+          }
+        `,
+        output: `
+          export function read(map: Map<boolean, number>, key: object, other: object): number {
+            return map.get(key === other) ?? 0;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
         filename: "src/autofix-ternary-positive-map.ts",
         code: `
           export function read(map: Map<string, number>, key: string): number {
