@@ -6187,6 +6187,14 @@
       "outcome": "Promoted no-redundant-or-conflicting-tailwind from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-redundant-route-handler-config",
+      "family": "typescript",
+      "ruleId": "no-redundant-route-handler-config",
+      "state": "pending",
+      "evidence": "1,781 findings in 1,708 route handlers of a repository of demo applications: 1,230 repeat the default runtime and 551 force a route without GET to be dynamic. One finding in the 44 route handlers of a product repository. The counts match an independent text search, and 30 random files of the second kind export no GET.",
+      "outcome": "Introduce at WARNING. The runtime autofix removed 1,229 of 1,230 exports, one line each, and a second run changed nothing. The dynamic export has only an editor suggestion, because it also changes a fetch with revalidate: false in an imported module."
+    },
+    {
       "task": "rule-audit/typescript/no-renamed-default-import",
       "family": "typescript",
       "ruleId": "no-renamed-default-import",
