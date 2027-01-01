@@ -24,7 +24,7 @@ concurrency:
 jobs:
   size:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Harden the runner
@@ -59,7 +59,7 @@ jobs:
       contents: read
       actions: read
       pull-requests: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       test-event: ${{ steps.scope.outputs.test-event }}
@@ -151,7 +151,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.bootstrap != 'false')
     name: bootstrap package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     defaults:
       run:
@@ -199,7 +199,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-26, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -222,7 +222,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.14.0'
-          enable-cache: ${{ matrix.os == 'windows-latest' }}
+          enable-cache: ${{ matrix.os == 'windows-2025' }}
           cache-dependency-glob: 'packages/bootstrap/uv.lock'
       - run: uv python install 3.15
       - run: uv sync --locked --dev
@@ -232,7 +232,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.python != 'false')
     name: rule contracts package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     defaults:
       run:
@@ -281,7 +281,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.python != 'false')
     name: python package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     defaults:
       run:
@@ -334,7 +334,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.sql != 'false')
     name: sql package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     defaults:
       run:
@@ -385,7 +385,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.iac != 'false')
     name: iac package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     defaults:
       run:
@@ -442,7 +442,7 @@ jobs:
     # Expand required check names even when their expensive steps are skipped.
     if: always()
     name: typescript plugin (${{ matrix.node }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -527,7 +527,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.tsconfig != 'false')
     name: tsconfig package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     defaults:
       run:
@@ -556,9 +556,9 @@ jobs:
   portability-smoke:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
-    name: standards portability (ubuntu-latest)
+    name: standards portability (ubuntu-26.04)
     # Exact-SHA macOS and Windows portability runs gate publication in release.yml.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     defaults:
       run:
@@ -607,7 +607,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.mobile != 'false')
     name: managed Kotlin mobile analyzers
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     defaults:
       run:
@@ -688,7 +688,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
     name: standards static analysis
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     defaults:
       run:
@@ -967,7 +967,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
     name: standards adoption smoke
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     defaults:
       run:
@@ -1126,7 +1126,7 @@ jobs:
     name: standards package
     needs: [changes, static-analysis, package-tests, adoption-smoke]
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Harden the runner
@@ -1141,7 +1141,7 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.docs != 'false')
     name: documentation build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     defaults:
       run:
@@ -1241,7 +1241,7 @@ jobs:
   docs-deploy:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [docs-build, npm-audit]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     # One site: deploy one commit at a time. The `live` step skips a commit that a newer one has overtaken.
     concurrency:
@@ -1310,7 +1310,7 @@ jobs:
         run: npm run verify:deployment
 
   gitleaks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Harden the runner
@@ -1332,7 +1332,7 @@ jobs:
         run: bash .github/scripts/ci-gitleaks-scan.sh
   dependency-review:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -1350,7 +1350,7 @@ jobs:
     name: npm-audit (apps/docs)
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.docs-audit != 'false')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     defaults:
       run:
@@ -1380,7 +1380,7 @@ jobs:
   codeql:
     needs: changes
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -1471,7 +1471,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -1501,7 +1501,7 @@ jobs:
     # Publication waits for this job. The minimum-runtime lane and CodeQL report in `CI complete`.
     needs: [size, changes, bootstrap, bootstrap-portability, contracts, python, sql, iac, typescript, tsconfig, portability-smoke, mobile-kotlin-smoke, mobile-swift-smoke, static-analysis, package-tests, adoption-smoke, gitleaks, dependency-review, scorecard, reuse]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Harden the runner
@@ -1516,7 +1516,7 @@ jobs:
     name: CI complete
     needs: [size, changes, bootstrap, bootstrap-portability, contracts, python, sql, iac, typescript, tsconfig, portability-smoke, mobile-kotlin-smoke, mobile-swift-smoke, static-analysis, package-tests, adoption-smoke, python-compatibility, standards, docs-build, docs-deploy, gitleaks, dependency-review, npm-audit, codeql, scorecard, reuse]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Harden the runner
@@ -1548,7 +1548,7 @@ jobs:
     name: nightly audit report
     needs: complete
     if: always() && github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read

@@ -1,0 +1,1537 @@
+{
+  "scripts/oxlint/compare.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "scripts/oxlint/local-deferred-setters.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "scripts/oxlint/local-parent-state.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "scripts/oxlint/local-presence-queries.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "scripts/oxlint/local-stable-query-client.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "scripts/project-oxlint-rules.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/documentation.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_awaited-query.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/_class-composition-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/_closed-nominal-inheritance-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/_contextual-mock-type.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_contradictory-array-predicate.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/_create-source-coupled-rule.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/_deadline-ends-before-body.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/_declaration-index.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_discarded-response.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 11
+    }
+  },
+  "src/rules/_discriminated-union-accumulators.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/_discriminated-union-projections.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/_discriminated-union-returns.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 13
+    }
+  },
+  "src/rules/_existing-domain-comparison-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_existing-overload-brand-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_existing-string-constant-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_get-static-value.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/_has-buffer.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/_incompatible-write.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_is-sent-outside.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 6
+    }
+  },
+  "src/rules/_labeled-tuple-object-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/_literal-selector-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_module-bindings.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/_module-mock-members.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 16
+    }
+  },
+  "src/rules/_no-boolean-selector-parameter-contract.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/_no-contradictory-overload-return-proof.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_no-row-return.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 10
+    }
+  },
+  "src/rules/_owned-sql-projection-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_positional-flags-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/_prefer-zod-parse-output-type-contracts.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_private-legacy-array-default-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/_quadratic-includes-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/_require-explicit-contract-implementation-typed.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/_server-action-error-results.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/_service-class.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 32
+    }
+  },
+  "src/rules/_settling-helper.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/_shadcn-project.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_successful-parse-read.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/_syntax-shape.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/_type-shapes-closed-callers.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/_type-shapes-declared-union.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/_updater-function-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/_upstream-status.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 21
+    }
+  },
+  "src/rules/_uuid-predicate-witness.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/_zod-output.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/_zod-schema.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/agree-noun-with-count.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/directive-no-duplicate-disable.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/duplicate-test-body.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/enforce-file-structure.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/fastify-error-handler-keeps-status.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/interface-contract-members-private.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/named-child-schema-type.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-adjacent-boolean-parameters.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-ambient-locale-format.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/no-arbitrary-tailwind-values.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-async-reduce.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-async-tail-recursion.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 10
+    }
+  },
+  "src/rules/no-bare-return-from-test-catch.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/no-barrel-icon-import.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-bespoke-api-case-conversion.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-bool-or-state-coupled-nullable.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-boolean-selector-parameter.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-boolean-state-soup.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-broad-return-type.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-check-then-update.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 23
+    }
+  },
+  "src/rules/no-client-server-action-error-inspection.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-comment-cruft.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 19
+    }
+  },
+  "src/rules/no-contradictory-overload-return.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-contradictory-type-predicate.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/no-copied-generated-enum.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-cors-wildcard-with-credentials.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-credential-in-browser-storage.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-cross-request-promise.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 35
+    }
+  },
+  "src/rules/no-declaration-comment-wall.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-default-on-nullable-override.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-delete-from-object-copy.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-deprecated-zod-v3-api.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-discarded-validation-result.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-dropped-load-failure.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 8
+    }
+  },
+  "src/rules/no-duplicate-lifecycle-refresh-listeners.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-duplicate-module-function.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-duplicate-type-declaration.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 6
+    }
+  },
+  "src/rules/no-dynamic-sql.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/no-erased-zod-literal-union.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-erased-zod-number-domain.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/no-every-assertion-on-possibly-empty.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 10
+    }
+  },
+  "src/rules/no-exception-text-in-5xx-response.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-excess-jsx-props.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 13
+    }
+  },
+  "src/rules/no-excessive-cognitive-complexity.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-explicit-type-predicate.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-fat-try-blocks.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 16
+    }
+  },
+  "src/rules/no-filler-toast.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-fixed-point-currency.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-flake-masking.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 10
+    }
+  },
+  "src/rules/no-forced-scroll-to-end.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 6
+    }
+  },
+  "src/rules/no-form-get-values-in-render.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-generic-json-parser.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 8
+    }
+  },
+  "src/rules/no-growing-array-spread-in-loop.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 17
+    }
+  },
+  "src/rules/no-hand-rolled-sleep.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/no-hardcoded-model-id-list.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-hardcoded-model-render-condition.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/no-identical-conditional-branches.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/no-impossible-zod-literal-bounds.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-independent-await-in-loop.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 14
+    }
+  },
+  "src/rules/no-insecure-random-id.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-invalid-typed-mutation.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/no-invalid-zod-custom-parse.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-inverted-type-predicate.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-json-stringify-error.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 10
+    }
+  },
+  "src/rules/no-json-stringify-object-equality.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-known-value-widening.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-log-only-catch.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/no-logical-or-fallback.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 10
+    }
+  },
+  "src/rules/no-lost-error-cause.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 16
+    }
+  },
+  "src/rules/no-magic-arithmetic.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-mutating-input-with-result.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-negative-only-http-status-assertion.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-nested-next-dynamic.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-non-exhaustive-union-branch.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/no-numeric-search-param-coercion.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-one-sided-normalized-comparison.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 6
+    }
+  },
+  "src/rules/no-open-record-in-domain-model.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-overlapping-state-reset-timer.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 16
+    }
+  },
+  "src/rules/no-partial-type-predicate.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-placeholder-analytics-id.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-positional-boolean-option.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-positional-tuple-return.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/no-quadratic-lookup-in-loop.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-query-error-before-data.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 8
+    }
+  },
+  "src/rules/no-raw-env.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 24
+    }
+  },
+  "src/rules/no-raw-fetch-outside-clients.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/no-readonly-prop-state.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-redeclared-zod-brand.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 6
+    }
+  },
+  "src/rules/no-reduce-accumulator-copy.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-redundant-cn-wrapper.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-redundant-consumer-union.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/no-redundant-local-alias.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 6
+    }
+  },
+  "src/rules/no-redundant-mock-clear-hook.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 16
+    }
+  },
+  "src/rules/no-redundant-route-runtime.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-redundant-stub-env.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-renamed-zod-brand.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-repeated-search.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/no-repeated-string-literal.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-restated-comment.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-restated-extended-schema-type.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-restated-jsdoc.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/no-router-refresh-after-revalidating-action.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/no-rsc-sequential-data-waterfalls.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-runtime-typeof.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-search-param-filter-read-outside-parser.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-secret-in-log.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/no-select-star.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-sentinel-return-on-catch.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 22
+    }
+  },
+  "src/rules/no-server-data-in-handler.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-server-local-time.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/no-server-only-mock.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-shared-mutable-zod-default.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-silent-promise-catch.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 10
+    }
+  },
+  "src/rules/no-silent-zod-recovery.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/no-sleep-in-test-body.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 8
+    }
+  },
+  "src/rules/no-split-sql-writes.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 12
+    }
+  },
+  "src/rules/no-spy-outliving-test.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 13
+    }
+  },
+  "src/rules/no-stale-effect-answer.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 8
+    }
+  },
+  "src/rules/no-stale-search-params-in-timer.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-state-update-before-transition-await.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-static-file-parser-import.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-static-inline-style.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-storage-in-stateless-modules.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-string-concat-in-loop.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 15
+    }
+  },
+  "src/rules/no-stuck-busy-flag.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-tautological-expect.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 6
+    }
+  },
+  "src/rules/no-test-comments.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-throwing-parse-in-hono-handler.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-time-derived-list-key.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-trailing-value-narration.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-type-stated-twice.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/no-typed-doc-sections.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-unchecked-error-status-in-response.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 6
+    }
+  },
+  "src/rules/no-unchecked-user-media-ref.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 30
+    }
+  },
+  "src/rules/no-unguarded-async-transition.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 6
+    }
+  },
+  "src/rules/no-union-in-comment.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/no-unnecessary-div-wrapper.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-unnecessary-use-client.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/no-unproven-zod-custom.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 11
+    }
+  },
+  "src/rules/no-unreleased-object-url-state.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 11
+    }
+  },
+  "src/rules/no-unsafe-omit.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-unsignaled-poll.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-utc-date-as-today.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 14
+    }
+  },
+  "src/rules/no-zod-empty-string-default.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/no-zod-native-enum.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-zod-parse-typed-object.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/no-zod-presence-refinement.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 10
+    }
+  },
+  "src/rules/prefer-abort-signal-any.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/prefer-await-in-async-return.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/prefer-await-using.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/prefer-buffer-encoding.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 13
+    }
+  },
+  "src/rules/prefer-cn-class-composition.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/prefer-coded-error-result.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/prefer-collection-projection.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/prefer-configured-cloud-scope.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/prefer-constant-time-secret-compare.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 14
+    }
+  },
+  "src/rules/prefer-coordinated-react-state.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/prefer-dependency-interface.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/prefer-discriminated-union.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/prefer-effect-event-over-latest-ref.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/prefer-form-submit.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/prefer-group-by.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/prefer-immutable-module-constant.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/prefer-link-for-navigation.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/prefer-logical-tailwind-utilities.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/prefer-minimal-parameter-contract.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/prefer-module-level-constant.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/prefer-module-level-refined-schema.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/prefer-module-level-schema.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/prefer-msw-over-fetch-stub.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/prefer-multi-value-zod-literal.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/prefer-named-literal-union.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/prefer-native-random-uuid.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/prefer-node-crypto-hash.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/prefer-nominal-id-members.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/prefer-nominal-id-types.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/prefer-non-nullable-collection.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/prefer-nullish-filter-predicate.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/prefer-readonly-array-parameter.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 13
+    }
+  },
+  "src/rules/prefer-readonly-component-props.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/prefer-readonly-record-constant.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/prefer-required-private-parameters.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 12
+    }
+  },
+  "src/rules/prefer-safe-parse-data.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/prefer-schema-for-api-payload.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 46
+    }
+  },
+  "src/rules/prefer-semantic-colors.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 8
+    }
+  },
+  "src/rules/prefer-server-actions.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/prefer-server-data-preparation.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/prefer-shadcn-primitives.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/prefer-shared-zod-enum.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/prefer-strict-request-schema.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/prefer-switch-for-repeated-equality.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/prefer-test-fixture-reuse.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/prefer-total-union-record.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/prefer-typed-reflection.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/prefer-union-from-list.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 6
+    }
+  },
+  "src/rules/prefer-url-search-params-for-view-state.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/prefer-whole-object-assertion.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/prefer-zod-array-parse.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/prefer-zod-discriminated-union.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/prefer-zod-email-field.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/prefer-zod-enum-validator.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/prefer-zod-field-bounds.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/prefer-zod-infer.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 15
+    }
+  },
+  "src/rules/prefer-zod-instant-schema.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/prefer-zod-parse-output-type.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 14
+    }
+  },
+  "src/rules/production-derived-test-cases.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/rules/react-prefer-updater-function.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/repeated-static-call-cases.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/require-assert-never.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/require-branded-id-schema.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/require-button-accessible-name.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/require-dialog-role.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/rules/require-disclosure-state.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/require-draggable-keyboard-alternative.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/require-fetch-timeout.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 8
+    }
+  },
+  "src/rules/require-field-accessible-name.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 10
+    }
+  },
+  "src/rules/require-hook-memo-justification.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 8
+    }
+  },
+  "src/rules/require-jwt-lifetime.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/require-openapi-body-required.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/require-pascal-case-zod-schema-name.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/rules/require-pg-client-error-listener.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/require-port-for-service.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 8
+    }
+  },
+  "src/rules/require-request-schema-length-bounds.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/rules/require-schema-for-server-action-input.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/rules/require-time-unit-in-name.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 6
+    }
+  },
+  "src/rules/require-use-form-default-values.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/rules/require-zod-form-validation.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
+  "src/rules/stepdown.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 13
+    }
+  },
+  "src/stylelint.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/utils/checked-native-source.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/utils/closed-object-contract.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/utils/comments.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/utils/exported-next-config-property.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/utils/has-local-value-binding.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/utils/is-wire-property.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 7
+    }
+  },
+  "src/utils/jsx-accessibility.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/utils/loop-flow.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/utils/native-runtime-unchanged.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/utils/ordinary-object-effects.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 11
+    }
+  },
+  "src/utils/paths.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/utils/private-consumer-fix.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  },
+  "src/utils/private-scalar-consumer.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 3
+    }
+  },
+  "src/utils/pure-call.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/utils/rule-id-matcher.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/utils/scalar-parameter-view.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/utils/sql-transaction.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/utils/sql.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 5
+    }
+  },
+  "src/utils/stable-value-binding.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/utils/tailwind-fragments.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/utils/test-mock-provenance.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/utils/tsrs-services.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 4
+    }
+  },
+  "src/utils/type-binding.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/utils/vitest-major.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 1
+    }
+  },
+  "src/utils/vitest-settings.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 6
+    }
+  },
+  "src/verify-rule-examples.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 2
+    }
+  }
+}

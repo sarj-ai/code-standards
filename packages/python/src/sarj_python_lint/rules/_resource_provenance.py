@@ -10,7 +10,7 @@ from sarj_python_lint.rules._ast_names import root_name as _root_name
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -389,6 +389,19 @@ class ResourceProvenance:
             )
             else None
         )
+
+    def assigned_values(self, name: str, at: ast.expr) -> Iterator[ast.expr]:
+        scope = self.scope(at)
+        while scope is not None and not self.bindings.get(scope, {}).get(name):
+            scope = self.scope(scope)
+        for target in self.bindings.get(scope, {}).get(name, ()) if scope is not None else ():
+            statement = self.parents.get(target)
+            if (
+                isinstance(statement, ast.Assign | ast.AnnAssign | ast.NamedExpr)
+                and statement.value is not None
+                and statement.lineno < at.lineno
+            ):
+                yield statement.value
 
     def async_function(self, value: ast.expr, at: ast.AST) -> ast.AsyncFunctionDef | None:
         if self.dynamic_namespace:

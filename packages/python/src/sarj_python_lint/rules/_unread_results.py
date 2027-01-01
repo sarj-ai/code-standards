@@ -39,13 +39,13 @@ def unread_results(context: PythonFileContext, is_explained: Callable[[ast.Expr]
     dropped = {
         call.func: statement
         for statement in context.nodes(ast.Expr)
-        if isinstance(call := _awaited(statement.value), ast.Call)
+        if isinstance(call := awaited(statement.value), ast.Call)
     }
     names = frozenset(map(unqualified_name, dropped))
     candidates = [
         function
         for function in private_functions(context)
-        if function.name in names and _returns_a_value(function, context)
+        if function.name in names and returns_a_value(function, context)
     ]
     if not candidates or dynamic_namespace(context):
         return []
@@ -61,7 +61,7 @@ def unread_results(context: PythonFileContext, is_explained: Callable[[ast.Expr]
     )
 
 
-def _awaited(value: ast.expr) -> ast.expr:
+def awaited(value: ast.expr | None) -> ast.expr | None:
     return value.value if isinstance(value, ast.Await) else value
 
 
@@ -94,7 +94,7 @@ def _origin(base: ast.expr) -> ast.expr:
     return base.value if isinstance(base, ast.Subscript) else base
 
 
-def _returns_a_value(function: Function, context: PythonFileContext) -> bool:
+def returns_a_value(function: Function, context: PythonFileContext) -> bool:
     returns = AnnotationSemantics.parse(function.returns)
     return (
         returns is not None

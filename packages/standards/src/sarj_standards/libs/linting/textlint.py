@@ -1368,7 +1368,10 @@ def _disabled_config_group_edit(path: Path, lines: Sequence[str], offsets: list[
             break
         last += 1
     comments = [_standalone_comment(path, line) for line in lines[first - 1 : last]]
-    active = {_commented_config_key(path, line.strip()): line for line in (*lines[first - 2 : first - 1], *lines[last : last + 1])}
+    active = {
+        _commented_config_key(path, line.strip()): line
+        for line in (*lines[first - 2 : first - 1], *lines[last : last + 1])
+    }
     if all(
         comment is not None
         and (key := _commented_config_key(path, comment.body)) is not None

@@ -1027,3 +1027,23 @@ class OrderStore:
 """
     [finding] = _check(source)
     assert finding.severity is Severity.ERROR
+
+
+def test_a_private_reader_given_its_connection_still_counts_one_query_per_method() -> None:
+    source = """from string.templatelib import Template
+from psycopg import AsyncConnection
+class OrderStore:
+    def __init__(self, conn: AsyncConnection) -> None:
+        self._conn = conn
+    async def _fetch_one(self, query: Template, conn: AsyncConnection):
+        return await (await conn.execute(query)).fetchone()
+    async def _fetch_all(self, query: Template, conn: AsyncConnection):
+        return await (await conn.execute(query)).fetchall()
+    async def get_by_order_id(self, order_id: OrderId) -> Order | None:
+        return await self._fetch_one(t"SELECT id, total FROM orders WHERE id = {order_id}", conn=self._conn)
+    async def list_by_order_ids(self, order_ids: list[OrderId]) -> dict[OrderId, Order]:
+        rows = await self._fetch_all(t"SELECT id, total FROM orders WHERE id = ANY({order_ids})", conn=self._conn)
+        return {row.id: row for row in rows}
+"""
+    [finding] = _check(source)
+    assert "get_by_order_id" in finding.message

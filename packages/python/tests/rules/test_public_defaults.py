@@ -144,6 +144,16 @@ def test_reports_a_default_that_every_call_in_the_repository_passes(tmp_path: Pa
         pytest.param({"app/run.py": "import app.greeting\n\napp.greeting.greet('Omar', 'dry')\n"}, id="dotted-module"),
         pytest.param({"app/run.py": "import app.greeting as g\n\ng.greet('Omar', 'dry')\n"}, id="module-alias"),
         pytest.param({"scripts/run.py": _CALL.replace("app.greeting", "greeting")}, id="script-path"),
+        pytest.param(
+            {"app/run.py": "from greeting import greet\n\ngreet('Omar', 'dry')\n"}, id="import-from-the-same-folder"
+        ),
+        pytest.param(
+            {"app/run.py": _CALL, "load.py": "import app as a\n\na.greeting.greet('Omar', 'dry')\n"},
+            id="member-of-a-renamed-package",
+        ),
+        pytest.param(
+            {"app/run.py": _CALL, "app/main.py": "from app import run\n\nrun.start()\n"}, id="importer-held-as-a-module"
+        ),
         pytest.param({"app/run.py": _CALL, "app/public.py": "from app.greeting import *\n"}, id="star-without-name"),
         pytest.param(
             {

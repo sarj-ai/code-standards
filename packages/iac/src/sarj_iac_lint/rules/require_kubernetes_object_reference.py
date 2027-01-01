@@ -7,6 +7,7 @@ from sarj_iac_lint._hcl import (
     blocks,
     group_at,
     literal_string,
+    literal_token,
     nested_attributes,
     object_members,
     template_expressions,
@@ -175,6 +176,7 @@ class RequireKubernetesObjectReference(Rule):
             "A Secret counts as declared by a Secret, by an ExternalSecret that owns its target, or by a Certificate. The last two are skipped when their spec or target is not a plain object.",
             "In a google_ resource, a member that spells out namespace/name in svc.id.goog[...] is compared with service accounts declared as typed resources; the namespace is followed through locals, namespace resources and Helm releases. The project of the identity pool is not compared. A members list, a name read from a local and an account declared as a manifest are not.",
             "A declaration with count is matched only by a resource with the same count expression. Those with for_each are skipped.",
+            "A typed volume claim counts only with wait_until_bound = false. By default Terraform waits until the claim is bound, and a claim whose storage class waits for its first Pod would then block the workload that reads its name.",
             "References back to the reader are skipped, including paths through locals, resources, data sources and ephemeral resources in this module. A loop variable that shadows an address can hide a safe suggestion. Dependencies through child modules, provider configurations and variable validations are not followed. The parentRefs of an issuer's HTTP solver are skipped, because the Gateway usually waits for its certificate.",
             "Modules with an override file are skipped. .tf.json files are not reported.",
         ),
@@ -412,8 +414,17 @@ def _owners(module_blocks: Sequence[Block], local_values: Mapping[str, str]) -> 
     return {
         declared: owners[0]
         for declared, owners in found.items()
-        if len(owners) == 1 and owners[0].block.attribute("for_each") is None
+        if len(owners) == 1
+        and owners[0].block.attribute("for_each") is None
+        and not _waits_for_a_pod(declared.kind, owners[0].block)
     }
+
+
+def _waits_for_a_pod(kind: str, owner: Block) -> bool:
+    if kind != "PersistentVolumeClaim" or owner.labels[0] == _MANIFEST:
+        return False
+    waits = owner.attribute("wait_until_bound")
+    return waits is None or literal_token(waits.value) != "false"
 
 
 def _typed_owner(block: Block) -> _Declaration | None:

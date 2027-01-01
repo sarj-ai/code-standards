@@ -426,6 +426,7 @@
       "prefer-walrus-comprehension-filter",
       "prefer-walrus-regex-match",
       "prefer-walrus-stream-loop",
+      "prefer-whole-model-comparison",
       "prefer-whole-outcome-assertion",
       "prefer-zoneinfo-type",
       "preserve-json-merge-patch-nulls",
@@ -642,6 +643,7 @@
       "enforce-file-structure",
       "excessive-commentary",
       "fakes-in-shared-location",
+      "fastify-error-handler-keeps-status",
       "iac-source-coupled-test",
       "inline-single-use-local",
       "interface-contract-members-private",
@@ -1007,6 +1009,7 @@
       "commented-out-config",
       "compose-port-address",
       "config-comment-wall",
+      "cronjob-deadline",
       "curl-without-fail",
       "declarative-deployment-boundary",
       "docker-uv-sync-cache",
@@ -1510,7 +1513,8 @@
       "SARJ867",
       "SARJ868",
       "SARJ870",
-      "SARJ872"
+      "SARJ872",
+      "SARJ873"
     ],
     "sql": [
       "SARJ101",
@@ -1697,7 +1701,8 @@
       "SARJ346",
       "SARJ347",
       "SARJ348",
-      "SARJ349"
+      "SARJ349",
+      "SARJ352"
     ]
   },
   "retired": [

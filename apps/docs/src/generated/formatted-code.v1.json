@@ -4268,7 +4268,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-config-checksum": {
-      "sourceSha256": "5ca0be539e759575a486c3d0819939d98bba728ac37b4ddca8c3d202a8437ff0",
+      "sourceSha256": "ddaa8305b1b588f4c56a225a453bc1c35f9b814fe2a5343ea628d821684652cf",
       "examples": [
         {
           "expectedCount": 1,
@@ -4610,7 +4610,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-kubernetes-object-reference": {
-      "sourceSha256": "857ec7bbc4d5c454d575af4c1ef2786c68af0c1c66f9903a04d4ac99d8bdf54e",
+      "sourceSha256": "208472eada0ec1e22395b0d092b6e2e0b01915b9bd3fd33f95d37ca434e3281f",
       "examples": [
         {
           "expectedCount": 0,
@@ -5741,6 +5741,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Reuse the error and classifier from test support"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:fastify-error-handler-keeps-status": {
+      "sourceSha256": "cd9af61560053f2e6b97c5d0ca525e1dc6f14004b4d7115c888b56f45356966f",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nimport { OrderError } from \"./errors.js\";\nimport { createOrder } from \"./orders.js\";\nconst app = fastify();\napp.post(\"/orders\", createOrder);\napp.setErrorHandler((error, request, reply) => {\n  if (error instanceof OrderError)\n    return reply.status(error.statusCode).send({ code: error.code });\n  request.log.error({ err: error }, \"order request failed\");\n  return reply.status(500).send({ code: \"internal_error\" });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "fixed-server-error",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Malformed JSON from the caller becomes a 500"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server.ts",
+              "source": "import fastify from \"fastify\";\nimport { z } from \"zod\";\nimport { OrderError } from \"./errors.js\";\nimport { createOrder } from \"./orders.js\";\nconst RequestErrorSchema = z.object({\n  code: z.string().startsWith(\"FST_ERR_\"),\n  statusCode: z.literal([400, 413, 415]),\n});\nconst app = fastify();\napp.post(\"/orders\", createOrder);\napp.setErrorHandler((error, request, reply) => {\n  if (error instanceof OrderError)\n    return reply.status(error.statusCode).send({ code: error.code });\n  const invalid = RequestErrorSchema.safeParse(error);\n  if (invalid.success)\n    return reply.status(invalid.data.statusCode).send({ code: \"invalid_request\" });\n  request.log.error({ err: error }, \"order request failed\");\n  return reply.status(500).send({ code: \"internal_error\" });\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server.ts",
+          "id": "request-errors-first",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Answer Fastify's request errors with their own status"
         }
       ],
       "optionsSchemaSource": null
@@ -9415,7 +9451,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-frontend-comments": {
-      "sourceSha256": "b2272b652e514070e6691aaaa3f1211faaa84e5548572fb83a5947348a00b184",
+      "sourceSha256": "540e51d5b7927626e4013e67f08db02c5c843bb80315d4f2296831f217f59ce4",
       "examples": [
         {
           "expectedCount": 0,
@@ -9519,9 +9555,49 @@
           "outcome": "accept",
           "scenarioId": "package",
           "title": "The helper expresses its behavior in code"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/worker.ts",
+              "source": "/** Turn the count into a label. */\nfunction countLabel(count: number) {\n  return `${count} jobs`;\n}\nexport const label = countLabel(2);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/worker.ts",
+          "id": "private-jsdoc",
+          "outcome": "reject",
+          "ruleOptions": [
+            {
+              "privateJsDoc": true
+            }
+          ],
+          "scenarioId": "private-jsdoc",
+          "title": "A private helper documents no public contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/worker.ts",
+              "source": "function countLabel(count: number) {\n  return `${count} jobs`;\n}\nexport const label = countLabel(2);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/worker.ts",
+          "id": "private-jsdoc-removed",
+          "outcome": "accept",
+          "ruleOptions": [
+            {
+              "privateJsDoc": true
+            }
+          ],
+          "scenarioId": "private-jsdoc",
+          "title": "The helper's name says what it returns"
         }
       ],
-      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allFiles\": {\n      \"description\": \"Check comments without requiring frontend framework ownership.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allFiles\": {\n      \"description\": \"Check comments without requiring frontend framework ownership.\",\n      \"type\": \"boolean\"\n    },\n    \"privateJsDoc\": {\n      \"description\": \"Check JSDoc on functions the file does not export, without requiring frontend framework ownership.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-generic-json-parser": {
       "sourceSha256": "836a20dfef28a4ff59b9955c0facc2d6131722652ff72d0abe269e5bd40f308f",
@@ -15501,8 +15577,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-sleep-in-test-body": {
-      "sourceSha256": "914c4248986232f40d3cf4cbf77274f9267d8caef6fc5d7e3e93f490b42e8aac",
+      "sourceSha256": "960213714fdcd73b8b53e0982197373b8a442b12a1018bce455614bf9da58576",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/search.test.tsx",
+              "source": "import { act } from \"react\";\nit(\"sends nothing\", async () => {\n  await act(() => vi.advanceTimersByTimeAsync(450));\n  expect(sent()).toEqual([]);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/search.test.tsx",
+          "id": "fake-time-in-act",
+          "outcome": "accept",
+          "scenarioId": "act",
+          "title": "Advance fake time inside act"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -15562,6 +15653,21 @@
           "outcome": "accept",
           "scenarioId": "fixture-runner",
           "title": "Await the signal while reusing fixture setup"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/search.test.tsx",
+              "source": "import { setTimeout } from \"node:timers/promises\";\nimport { act } from \"react\";\nit(\"sends nothing\", async () => {\n  await act(() => setTimeout(450));\n  expect(sent()).toEqual([]);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/search.test.tsx",
+          "id": "sleep-in-act",
+          "outcome": "reject",
+          "scenarioId": "act",
+          "title": "Waiting inside act is still a fixed sleep"
         }
       ],
       "optionsSchemaSource": null
@@ -26192,7 +26298,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-route-declares-security": {
-      "sourceSha256": "0b4992a1df686db7a4cbc94ef3369faf4b1b199db3ba24c69b1f69e6cf6f1f7c",
+      "sourceSha256": "352da736b2c1b9d8ae88ecee64cb79513aba33e961b5080e19930e74064706af",
       "examples": [
         {
           "expectedCount": 0,
@@ -29981,7 +30087,7 @@
       "optionsSchemaSource": null
     },
     "python:no-discarded-validation-result": {
-      "sourceSha256": "2f124e03a771acfc16f15925348189e445b33e7daf928d7ba5c3323912242db9",
+      "sourceSha256": "a3ab0f107348d933343d3e2e67149f8931a7885b212dbda02308afd6630c9318",
       "examples": [
         {
           "expectedCount": 0,
@@ -35676,7 +35782,7 @@
       "optionsSchemaSource": null
     },
     "python:no-psycopg-execution-in-loop": {
-      "sourceSha256": "fb5f2d15fbb1c1340a702a7ef7d24d423b96d513c1778f427759aa17ce913ece",
+      "sourceSha256": "18925b7061ce66a98e4302c08edd37b85e98b662a327b3640cfef272a0762e99",
       "examples": [
         {
           "expectedCount": 0,
@@ -35742,7 +35848,7 @@
       "optionsSchemaSource": null
     },
     "python:no-psycopg-execution-outside-injected-owner": {
-      "sourceSha256": "182f1794d92fecf554f99d4fb88a978a1de0d0e2248d928ccc19b72bdcfbae7b",
+      "sourceSha256": "fda4732826af8196775680281d49e6149065b8720ff4acebf4f9d2b67c1d5aa3",
       "examples": [
         {
           "expectedCount": 1,
@@ -37675,7 +37781,7 @@
       "optionsSchemaSource": null
     },
     "python:no-select-star": {
-      "sourceSha256": "30334275b0db06503e1eaec8378c2b284ab4d3c690ea6a70690664c769ee0f13",
+      "sourceSha256": "ea0acf27bf7621a354b9d4b147bdba5ab53d8a781552b5f59d643026c864bc10",
       "examples": [
         {
           "expectedCount": 0,
@@ -48213,6 +48319,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-whole-model-comparison": {
+      "sourceSha256": "62750031f1aaf0a766234eb85db89e7dcabc0eb7e2695d032ea510aec2dd24c5",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_users.py",
+              "source": "from pydantic import BaseModel\n\nfrom app.users import UserStore\n\n\nclass User(BaseModel):\n    id: int\n    name: str\n    email: str\n\n\ndef rename(user: User, name: str) -> User: ...\n\n\ndef test_a_new_name_keeps_the_rest(created: User) -> None:\n    renamed = rename(created, \"Sara\")\n\n    assert renamed.name == \"Sara\"\n    assert renamed.id == created.id\n    assert renamed.email == created.email\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_users.py",
+          "id": "field-by-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two fields are compared, the third can change unnoticed"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_users.py",
+              "source": "from pydantic import BaseModel\n\nfrom app.users import UserStore\n\n\nclass User(BaseModel):\n    id: int\n    name: str\n    email: str\n\n\ndef rename(user: User, name: str) -> User: ...\n\n\ndef test_a_new_name_keeps_the_rest(created: User) -> None:\n    renamed = rename(created, \"Sara\")\n\n    assert renamed == created.model_copy(update={\"name\": \"Sara\"})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_users.py",
+          "id": "whole-record",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One comparison names the only change"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-whole-outcome-assertion": {
       "sourceSha256": "ad0f79f4cc63bc00e8f46993018e8e4a8e816e5c59feb341366d9650fc2c11fd",
       "examples": [
@@ -48973,7 +49115,7 @@
       "optionsSchemaSource": null
     },
     "python:replay-contract-insert-requires-duplicate-policy": {
-      "sourceSha256": "e44a046e8b192e27c1c1b5cfb70f9f7f97390b18ec8c7b3c5a5f2b122cbe2eb6",
+      "sourceSha256": "b4b0803c982109bf80241d33f9ae29ed4f28dfd2caa43e26af657173823904fc",
       "examples": [
         {
           "expectedCount": 0,
@@ -49009,7 +49151,7 @@
       "optionsSchemaSource": null
     },
     "python:require-bounded-fetchall": {
-      "sourceSha256": "55a3e9e70f09269d6754edf70edd0bbdb0c0df51e1fc6851d7de3712afd8cac3",
+      "sourceSha256": "e5ae28ce35aec284e0525eee95652de00ae7f66caf09b67de67719faae0c40af",
       "examples": [
         {
           "expectedCount": 1,
@@ -54829,6 +54971,42 @@
           "outcome": "accept",
           "scenarioId": "comment-wall-suppression-provenance",
           "title": "A real exact-code comment retains its local wall waiver"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:cronjob-deadline": {
+      "sourceSha256": "5f9c647880447a86ea42e954667d87ed5681d2de0af4e0067fe7d00861833212",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "backup.yaml",
+              "source": "apiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: backup\nspec:\n  schedule: \"0 2 * * *\"\n  concurrencyPolicy: Forbid\n  jobTemplate:\n    spec:\n      activeDeadlineSeconds: 3600\n      template:\n        spec:\n          restartPolicy: Never\n          containers:\n            - name: dump\n              image: example/backup\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "backup.yaml",
+          "id": "deadline",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each run ends after an hour at the latest"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "backup.yaml",
+              "source": "apiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: backup\nspec:\n  schedule: \"0 2 * * *\"\n  concurrencyPolicy: Forbid\n  jobTemplate:\n    spec:\n      template:\n        spec:\n          restartPolicy: Never\n          containers:\n            - name: dump\n              image: example/backup\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "backup.yaml",
+          "id": "no-deadline",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A nightly backup can hang and block every later run"
         }
       ],
       "optionsSchemaSource": null

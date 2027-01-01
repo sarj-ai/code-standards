@@ -99,7 +99,7 @@ def _with_numbered_values(query: StoreQuery, numbers: dict[str, int]) -> exp.Exp
 def _bound_values(query: StoreQuery) -> dict[str, ast.expr]:
     call = query.execution
     given = [*call.args[1:2], *(keyword.value for keyword in call.keywords if keyword.arg == "params")]
-    match given[0] if given else template_parameters(query.node):
+    match template_parameters(query.node) or (given[0] if given else None):
         case ast.Tuple(elts=values) | ast.List(elts=values) if not any(
             isinstance(value, ast.Starred) for value in values
         ):
