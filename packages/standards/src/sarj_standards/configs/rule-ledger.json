@@ -195,6 +195,7 @@
       "no-model-dump-json-default",
       "no-model-dump-revalidate",
       "no-model-fields-set-merge",
+      "no-module-reexport",
       "no-mutable-field-on-frozen-model",
       "no-mutable-module-state",
       "no-mutable-shared-cache-value",
@@ -1496,6 +1497,7 @@
       "SARJ862",
       "SARJ863",
       "SARJ864",
+      "SARJ866",
       "SARJ867",
       "SARJ868"
     ],

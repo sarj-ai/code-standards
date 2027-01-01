@@ -960,6 +960,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-module-reexport"),
+        module="sarj_python_lint.rules.no_module_reexport",
+        class_name="NoModuleReexport",
+        code="SARJ866",
+        description="Import a name from the module that defines it, not through another module that re-exports it.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-mutable-module-state"),
         module="sarj_python_lint.rules.no_mutable_module_state",
         class_name="NoMutableModuleState",
