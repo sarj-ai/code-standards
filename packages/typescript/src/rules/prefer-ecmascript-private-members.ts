@@ -34,7 +34,7 @@ function isConvertible(member: PrivateConvertibleMember): boolean {
     (member.decorators?.length ?? 0) === 0 &&
     !("declare" in member && member.declare) &&
     !member.override &&
-    !(member.type === "MethodDefinition" && (member.value.body ?? null) === null)
+    !(member.type === "MethodDefinition" && member.value.body == null)
   );
 }
 

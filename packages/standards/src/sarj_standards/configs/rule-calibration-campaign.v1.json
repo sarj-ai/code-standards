@@ -5526,6 +5526,14 @@
       "state": "complete"
     },
     {
+      "task": "rule-audit/typescript/no-default-before-comparison",
+      "family": "typescript",
+      "ruleId": "no-default-before-comparison",
+      "state": "pending",
+      "evidence": "53 findings in a repository of demo applications, 13 in one of three product repositories and none in the other two: 50 null checks and 16 empty defaults before another fixed value. Every line was read, the 13 and a random part of the others with their surroundings, and the default decides nothing in any of them. Of 25,392 generated comparisons the fix changed 568, and none gave another result for 30 different values. The fix changes 49 of the 66 places. A second run changes nothing, and no other syntax rule reports more on the fixed files. Named defaults such as GET or open were reported at first and are now left alone, because they say what a missing value means.",
+      "outcome": "Introduce at WARNING with a safe autofix. There is no fix where the same function contains the same expression again or uses its owner in a way that the narrower type could turn into an error, or where TypeScript could infer a type predicate."
+    },
+    {
       "task": "rule-audit/typescript/no-default-on-nullable-override",
       "family": "typescript",
       "ruleId": "no-default-on-nullable-override",

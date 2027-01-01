@@ -7688,6 +7688,82 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"maxNovelWords\": {\n      \"description\": \"Most content words a comment may add beyond its member's own source and still count as a restatement.\",\n      \"minimum\": 0,\n      \"type\": \"integer\"\n    },\n    \"minCommentedMembers\": {\n      \"description\": \"Fewest commented members that can count as a wall.\",\n      \"minimum\": 2,\n      \"type\": \"integer\"\n    },\n    \"minCommentedRatio\": {\n      \"description\": \"Least share of the members that must be commented; below it the comments are group labels.\",\n      \"maximum\": 1,\n      \"minimum\": 0,\n      \"type\": \"number\"\n    },\n    \"minRestatedRatio\": {\n      \"description\": \"Least share of the member comments that must be restatements.\",\n      \"maximum\": 1,\n      \"minimum\": 0,\n      \"type\": \"number\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-default-before-comparison": {
+      "sourceSha256": "597879a3c72256dc6a1fbf23147db28e722c4615f923778cbba577e202f5aaee",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/calls.ts",
+              "source": "interface Call {\n  readonly endedAt?: string | null;\n}\n\nexport const isActive = (call: Call) => (call.endedAt ?? null) === null;\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/calls.ts",
+              "source": "interface Call {\n  readonly endedAt?: string | null;\n}\n\nexport const isActive = (call: Call) => call.endedAt == null;\n"
+            }
+          ],
+          "focusPath": "src/calls.ts",
+          "id": "default-before-null-check",
+          "outcome": "reject",
+          "scenarioId": "missing-value",
+          "title": "Do not turn a missing value into null to compare it with null"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/claim.ts",
+              "source": "interface Result {\n  readonly changes?: number;\n}\n\nexport const isUnchanged = (result: Result) => (result.changes ?? 0) === 0;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/claim.ts",
+          "id": "default-that-matches",
+          "outcome": "accept",
+          "scenarioId": "fixed-value",
+          "title": "Keep a default that equals the compared value"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/claim.ts",
+              "source": "interface Result {\n  readonly changes?: number;\n}\n\nexport const isClaimed = (result: Result) => (result.changes ?? 0) === 1;\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/claim.ts",
+              "source": "interface Result {\n  readonly changes?: number;\n}\n\nexport const isClaimed = (result: Result) => result.changes === 1;\n"
+            }
+          ],
+          "focusPath": "src/claim.ts",
+          "id": "default-that-never-matches",
+          "outcome": "reject",
+          "scenarioId": "fixed-value",
+          "title": "Do not add a default that never matches"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/calls.ts",
+              "source": "interface Call {\n  readonly endedAt?: string | null;\n}\n\nexport const isActive = (call: Call) => call.endedAt == null;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/calls.ts",
+          "id": "loose-null-check",
+          "outcome": "accept",
+          "scenarioId": "missing-value",
+          "title": "Use `== null` for null and undefined"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-default-on-nullable-override": {
       "sourceSha256": "eba729422156f270d37b3b37b2a9eb69b6ddd5b47210276c087aa47d7867f344",
       "examples": [

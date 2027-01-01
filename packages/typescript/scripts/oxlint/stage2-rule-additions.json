@@ -595,6 +595,9 @@
     "@sarj/require-draggable-keyboard-alternative": {
       "level": "error"
     },
+    "@sarj/no-default-before-comparison": {
+      "level": "warn"
+    },
     "@sarj/no-default-on-nullable-override": {
       "level": "error"
     },
