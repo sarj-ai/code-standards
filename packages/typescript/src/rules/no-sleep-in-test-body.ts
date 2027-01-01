@@ -10,7 +10,7 @@ import { directArgumentCall, outerExpression, unwrapExpression } from "../utils/
 import { docsUrl } from "../utils/docs-url.js";
 import { isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
-import { runtimeTestFrameworkName, vitestFixtureTestName } from "../utils/test-mock-provenance.js";
+import { runtimeNamedImport, runtimeTestFrameworkName, vitestFixtureTestName } from "../utils/test-mock-provenance.js";
 
 const NAME = "no-sleep-in-test-body";
 
@@ -23,6 +23,11 @@ const TEST_CALLERS: ReadonlySet<string> = new Set([
   "beforeEach",
   "afterEach",
 ]);
+
+const TIMER_PROMISE_MODULES: ReadonlySet<string> = new Set(["node:timers/promises", "timers/promises"]);
+
+/** Modules whose `act` runs its callback at once, so a sleep inside it holds up the test itself. */
+const ACT_MODULES: ReadonlySet<string> = new Set(["@testing-library/react", "react", "react-dom/test-utils"]);
 
 const FUNCTION_TYPES: ReadonlySet<string> = new Set([
   "FunctionDeclaration",
@@ -83,16 +88,20 @@ function isTimedSetTimeout(node: ESTree.CallExpression): boolean {
   );
 }
 
-/** The helper name when `node` is `sleep(n)` / `delay(n)` with a nonzero numeric literal. */
-function helperSleepName(node: ESTree.CallExpression): string | null {
+/** True for `sleep(n)` / `delay(n)`, or `setTimeout(n)` from `node:timers/promises`, with a nonzero numeric literal. */
+function isHelperSleep(node: ESTree.CallExpression, source: Readonly<SourceCode>): boolean {
   const callee = unwrapExpression(node.callee);
-  return callee.type === "Identifier" && SLEEP_HELPERS.has(callee.name) && isNonzeroNumericLiteral(node.arguments[0])
-    ? callee.name
-    : null;
+  if (callee.type !== "Identifier" || !isNonzeroNumericLiteral(node.arguments[0])) return false;
+  if (SLEEP_HELPERS.has(callee.name)) {
+    const variable = findVariable(source.getScope(node), callee.name);
+    return variable?.defs.every((definition) => definition.type === "ImportBinding") ?? true;
+  }
+  const imported = runtimeNamedImport(source, callee);
+  return imported?.name === "setTimeout" && TIMER_PROMISE_MODULES.has(imported.module);
 }
 
-/** The nearest enclosing function of `node`, skipping the `new Promise` executor. */
-function nearestEnclosingFunction(node: Node): Node | null {
+/** The nearest enclosing function of `node`, skipping the `new Promise` executor and `act` callbacks. */
+function nearestEnclosingFunction(node: Node, source: Readonly<SourceCode>): Node | null {
   for (let current = node.parent; current != null; current = current.parent) {
     if (!FUNCTION_TYPES.has(current.type)) {
       continue;
@@ -100,11 +109,30 @@ function nearestEnclosingFunction(node: Node): Node | null {
     const grandparent = current.parent;
     const isPromiseExecutor =
       grandparent?.type === "NewExpression" && isPromiseSleep(grandparent);
-    if (!isPromiseExecutor) {
+    if (isPromiseExecutor) {
+      continue;
+    }
+    const act = awaitedActCall(current, source);
+    if (act === null) {
       return current;
     }
+    current = act;
   }
   return null;
+}
+
+/** The awaited or returned `act(callback)` call that runs `fn`, else null. */
+function awaitedActCall(fn: Node, source: Readonly<SourceCode>): ESTree.CallExpression | null {
+  const call = directArgumentCall(fn);
+  if (call === null) return null;
+  const callee = unwrapExpression(call.callee);
+  const imported = callee.type === "Identifier" ? runtimeNamedImport(source, callee) : null;
+  return imported?.name === "act" && ACT_MODULES.has(imported.module) && isAwaitedOrReturned(call) ? call : null;
+}
+
+/** True when `node` is awaited or returned, so the function around it cannot finish first. */
+function isAwaitedOrReturned(node: Node): boolean {
+  return isImmediatelyConsumedSleep(node) && outerExpression(node).parent?.type !== "ExpressionStatement";
 }
 
 function isPromiseSleep(node: ESTree.NewExpression): boolean {
@@ -169,7 +197,7 @@ export default defineRule({
       if (!isImmediatelyConsumedSleep(node)) {
         return;
       }
-      const enclosing = nearestEnclosingFunction(node);
+      const enclosing = nearestEnclosingFunction(node, context.sourceCode);
       if (enclosing === null || !isTestBody(enclosing, context.sourceCode)) {
         return;
       }
@@ -191,11 +219,7 @@ export default defineRule({
         }
       },
       CallExpression(node: ESTree.CallExpression): void {
-        const helper = helperSleepName(node);
-        if (helper === null) return;
-        const variable = findVariable(context.sourceCode.getScope(node), helper);
-        if (variable?.defs.some((definition) => definition.type !== "ImportBinding")) return;
-        report(node);
+        if (isHelperSleep(node, context.sourceCode)) report(node);
       },
     };
   },

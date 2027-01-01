@@ -121,7 +121,7 @@ function hasLocalAxiosOptions(node: Node | undefined, context: Ctx): boolean {
 }
 
 function isApiUrl(
-  node: Node | null | undefined,
+  node: Node,
   context: Ctx,
   apiPrefixes: readonly string[],
 ): boolean {
@@ -147,7 +147,7 @@ function isApiUrl(
 }
 
 function isMutationMethod(
-  node: Node | null | undefined,
+  node: Node,
   context: Ctx,
 ): boolean {
   const resolved = resolveNode(node, context);

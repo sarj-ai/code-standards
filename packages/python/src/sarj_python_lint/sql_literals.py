@@ -11,7 +11,7 @@ import tokenize
 from typing import TYPE_CHECKING, ClassVar, Final, Literal
 
 from sarj_python_lint._file_context import PythonFileContext
-from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
+from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import execution_query, psycopg_execution_calls
 
 
 if TYPE_CHECKING:
@@ -89,12 +89,7 @@ def extract_sql_literals(path: Path, source: str) -> SQLExtraction:
     gaps: list[SQLExtractionGap] = []
     renderer: _Renderer | None = None
     for call in psycopg_execution_calls(context, include_injected=True, include_probes=True):
-        argument = (
-            call.args[0]
-            if call.args
-            else next((keyword.value for keyword in call.keywords if keyword.arg == "query"), None)
-        )
-        if argument is None:
+        if (argument := execution_query(call, context)) is None:
             gaps.append(SQLExtractionGap(call.lineno, _source_column(call, source), "query argument is not explicit"))
             continue
         if renderer is None:

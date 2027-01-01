@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   release-ready:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - name: Harden the runner

@@ -27,18 +27,18 @@ function isInput(node: Node | null | undefined, name: string): boolean {
   return value.type === "Identifier" && value.name === name;
 }
 
-function singleStatement(node: ESTree.Statement | null): ESTree.Statement | null {
-  if (node?.type !== "BlockStatement") return node;
+function singleStatement(node: ESTree.Statement): ESTree.Statement | null {
+  if (node.type !== "BlockStatement") return node;
   const [only, extra] = node.body;
   return only !== undefined && extra === undefined ? only : null;
 }
 
-function returnsInput(node: ESTree.Statement | null, name: string): boolean {
+function returnsInput(node: ESTree.Statement, name: string): boolean {
   const statement = singleStatement(node);
   return statement?.type === "ReturnStatement" && isInput(statement.argument, name);
 }
 
-function throws(node: ESTree.Statement | null): boolean {
+function throws(node: ESTree.Statement): boolean {
   return singleStatement(node)?.type === "ThrowStatement";
 }
 
@@ -85,7 +85,7 @@ function switchDomain(node: ESTree.SwitchStatement, trailing: ESTree.Statement |
   return switchCaseDomain(node.cases, trailing, name);
 }
 
-function switchCaseDomain(branches: readonly ESTree.SwitchCase[], fallback: ESTree.Statement | null, name: string): string[] | null {
+function switchCaseDomain(branches: readonly ESTree.SwitchCase[], fallback: ESTree.Statement, name: string): string[] | null {
   const mode = throws(fallback) ? "parse" : booleanReturn(fallback, false) ? "predicate" : null;
   if (mode === null || branches.at(-1)?.consequent.length !== 1) return null;
   const domain: string[] = [];
@@ -120,7 +120,7 @@ function comparisonDomain(node: Node, name: string, reject: boolean): string[] |
   return value === null ? null : [value];
 }
 
-function booleanReturn(node: ESTree.Statement | null, expected: boolean): boolean {
+function booleanReturn(node: ESTree.Statement, expected: boolean): boolean {
   const statement = singleStatement(node);
   if (statement?.type !== "ReturnStatement" || statement.argument === null) return false;
   const value = unwrapExpression(statement.argument);

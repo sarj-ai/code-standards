@@ -121,6 +121,15 @@ def plain_call(reference: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> ast.Ca
     return parent
 
 
+def drops_result(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, call: ast.Call, parents: Mapping[ast.AST, ast.AST]
+) -> bool:
+    parent = parents.get(call)
+    if isinstance(function, ast.AsyncFunctionDef):
+        parent = parents.get(parent) if isinstance(parent, ast.Await) else None
+    return isinstance(parent, ast.Expr)
+
+
 def call_matches(
     function: ast.FunctionDef | ast.AsyncFunctionDef, call: ast.Call, *, receivers: int = 0, is_complete: bool = True
 ) -> bool:
