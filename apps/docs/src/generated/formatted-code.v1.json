@@ -56233,7 +56233,7 @@
       "optionsSchemaSource": null
     },
     "text:gcloud-secret-out-file": {
-      "sourceSha256": "12eedd37a2b54a507bbc72c6ea2404708a4f0d623189d3dd7c0656072bba57ae",
+      "sourceSha256": "a8fbebebf61e63ad78118a188517cdb3fa17d7fdadd2e05e4db1ce46b23a2ff0",
       "examples": [
         {
           "expectedCount": 0,
