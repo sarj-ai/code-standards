@@ -26,14 +26,14 @@ export const NO_REDUNDANT_ROUTE_RUNTIME_DOCUMENTATION = {
       id: "default-runtime",
       title: "Do not repeat the default runtime",
       outcome: "match",
-      files: [NEXT, {
+      files: [{
         path: "app/api/orders/route.ts",
         source: 'export const runtime = "nodejs";\n\nexport async function GET() {\n  return Response.json({ orders: [] });\n}\n',
-      }],
-      fixedFiles: [NEXT, {
+      }, NEXT],
+      fixedFiles: [{
         path: "app/api/orders/route.ts",
         source: '\nexport async function GET() {\n  return Response.json({ orders: [] });\n}\n',
-      }],
+      }, NEXT],
       focusPath: "app/api/orders/route.ts",
       expectedCount: 1,
       public: true,
@@ -42,10 +42,10 @@ export const NO_REDUNDANT_ROUTE_RUNTIME_DOCUMENTATION = {
       id: "no-runtime",
       title: "Export only the handlers",
       outcome: "no-match",
-      files: [NEXT, {
+      files: [{
         path: "app/api/orders/route.ts",
         source: "export async function GET() {\n  return Response.json({ orders: [] });\n}\n",
-      }],
+      }, NEXT],
       focusPath: "app/api/orders/route.ts",
       expectedCount: 0,
       public: true,
