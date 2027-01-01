@@ -22684,6 +22684,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"signedDurationFields\": {\n      \"description\": \"Exact duration field names whose wire contracts allow signed integers.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:require-dialog-role": {
+      "sourceSha256": "39f2bcdce97a14e673e3e4203b86b5a83228870d88c91ad40bd452239913edbc",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/remove-person.tsx",
+              "source": "import {\n  AlertDialog,\n  AlertDialogContent,\n  AlertDialogTitle,\n} from \"@/components/ui/alert-dialog\";\n\nexport function RemovePerson({ onClose, onRemove }) {\n  return (\n    <AlertDialog open onOpenChange={onClose}>\n      <AlertDialogContent>\n        <AlertDialogTitle>Remove this person?</AlertDialogTitle>\n        <button onClick={onRemove}>Remove</button>\n      </AlertDialogContent>\n    </AlertDialog>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/remove-person.tsx",
+          "id": "library-dialog",
+          "outcome": "accept",
+          "scenarioId": "confirm",
+          "title": "The shared dialog brings the role, the name and the focus"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/remove-person.tsx",
+              "source": "export function RemovePerson({ onClose, onRemove }) {\n  return (\n    <div\n      className=\"fixed inset-0 grid place-items-center bg-black/50\"\n      onClick={onClose}\n    >\n      <div\n        className=\"rounded-xl bg-white p-5\"\n        onClick={(event) => event.stopPropagation()}\n      >\n        <h2>Remove this person?</h2>\n        <button onClick={onRemove}>Remove</button>\n      </div>\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/remove-person.tsx",
+          "id": "silent-panel",
+          "outcome": "reject",
+          "scenarioId": "confirm",
+          "title": "Nothing says that the panel is a dialog"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-disclosure-state": {
       "sourceSha256": "90e2efc439eec46c0c3529203484bebfaa8e6fc0bc4b65f0897191ee52b2413c",
       "examples": [

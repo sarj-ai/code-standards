@@ -328,6 +328,7 @@ import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-
 import requireDisclosureState from "./rules/require-disclosure-state.js";
 import requireDraggableKeyboardAlternative from "./rules/require-draggable-keyboard-alternative.js";
 import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.js";
+import requireDialogRole from "./rules/require-dialog-role.js";
 import requireExplicitContractImplementation from "./rules/require-explicit-contract-implementation.js";
 import requireExplicitServiceContract from "./rules/require-explicit-service-contract.js";
 import requireFastifyBodyLimitUnit from "./rules/require-fastify-body-limit-unit.js";
@@ -679,6 +680,7 @@ const RULES = {
   "require-disclosure-state": requireDisclosureState,
   "require-draggable-keyboard-alternative": requireDraggableKeyboardAlternative,
   "require-each-title-placeholder": requireEachTitlePlaceholder,
+  "require-dialog-role": requireDialogRole,
   "require-explicit-contract-implementation": requireExplicitContractImplementation,
   "require-explicit-service-contract": requireExplicitServiceContract,
   "require-fastify-body-limit-unit": requireFastifyBodyLimitUnit,
