@@ -311,6 +311,7 @@ const RULES = {
   "@sarj/no-redeclared-zod-brand": "error",
   "@sarj/no-redundant-cn-wrapper": "error",
   "@sarj/no-renamed-zod-brand": "error",
+  "@sarj/no-rounding-after-unit-choice": "warn",
   "@sarj/no-router-refresh-after-revalidating-action": "error",
   "@sarj/no-redundant-route-runtime": "warn",
   "@sarj/next-component-names-its-role": "warn",
