@@ -40304,7 +40304,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unread-constructor-dependency": {
-      "sourceSha256": "1276ee69604a0d0caf1f468dbe710b5979d9b4dcb704853bf7d2b27ecfff3bab",
+      "sourceSha256": "93e76b47a123ebf077e5f5aa58511a894fe81dc2b37cbc80508aff34c52c7c32",
       "examples": [
         {
           "expectedCount": 1,
@@ -40395,6 +40395,36 @@
           "outcome": "accept",
           "scenarioId": "router",
           "title": "The router takes only what its routes use"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "import time\n\n\nclass LoanCache:\n    def __init__(self) -> None:\n        self._loans: dict[str, Loan] = {}\n        self._refreshed_at = 0.0\n\n    def refresh(self, loans: dict[str, Loan]) -> None:\n        self._loans = loans\n        self._refreshed_at = time.monotonic()\n\n    def get(self, loan_id: str) -> Loan | None:\n        return self._loans.get(loan_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "written-attribute-not-read",
+          "outcome": "reject",
+          "scenarioId": "written-attribute",
+          "title": "Methods write a private attribute and none reads it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/cache.py",
+              "source": "import time\n\n\nclass LoanCache:\n    def __init__(self) -> None:\n        self._loans: dict[str, Loan] = {}\n        self._refreshed_at = 0.0\n\n    def refresh(self, loans: dict[str, Loan]) -> None:\n        self._loans = loans\n        self._refreshed_at = time.monotonic()\n\n    def get(self, loan_id: str) -> Loan | None:\n        return (\n            self._loans.get(loan_id)\n            if time.monotonic() - self._refreshed_at < 60\n            else None\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/cache.py",
+          "id": "written-attribute-read",
+          "outcome": "accept",
+          "scenarioId": "written-attribute",
+          "title": "A method reads the attribute"
         }
       ],
       "optionsSchemaSource": null

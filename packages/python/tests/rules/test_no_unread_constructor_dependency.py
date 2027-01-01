@@ -655,3 +655,90 @@ def test_finds_the_same_fields_for_one_file_and_for_all(tmp_path: Path) -> None:
     alone = _check_records(tmp_path, _records(), others)
 
     assert alone == analyze([NoUnreadConstructorDependency.id], sorted(tmp_path.glob("app/*.py")))
+
+
+_CACHE = """\
+import asyncio
+from tempfile import TemporaryDirectory
+import time
+from external import Base
+
+
+class LoanCache{bases}:
+    def __init__(self, path: str) -> None:
+        self._loans = {{}}
+        {write}
+
+    async def refresh(self, loans: list[str], worker: asyncio.Task[None], folder: TemporaryDirectory[str]) -> None:
+        self._loans = loans
+        {again}
+
+    def get(self, loan_id):
+        return {result}
+"""
+
+
+_SETTER = "\n    @_at.setter\n    def _at(self, value):\n        print(value)\n"
+_INNER = "class Handler(Base):\n            def setup(self):\n                self._sent = False"
+
+
+def _cache(*, write: str, again: str = "", bases: str = "", result: str = "self._loans[loan_id]") -> str:
+    return _CACHE.format(write=write, again=again, bases=bases, result=result)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_cache(write="self._at = 0.0", again="self._at = time.monotonic()"), id="clock"),
+        pytest.param(_cache(write="self._count = 0", again="self._count += 1"), id="counter"),
+        pytest.param(_cache(write="self._last: list[str] | None = None", again="self._last = loans"), id="parameter"),
+        pytest.param(_cache(write="self._path = path; self._name = f'{path}!'; print(self._name)"), id="used-twice"),
+    ],
+)
+def test_reports_a_private_attribute_that_is_only_written(source: str) -> None:
+    [finding] = _check(source)
+
+    assert finding.line == 10
+    assert "and never reads it; delete the attribute and every write" in finding.message
+
+
+def test_ignores_an_attribute_that_may_be_read_or_kept_alive(subtests: pytest.Subtests) -> None:
+    sources = {
+        "read": _cache(write="self._at = 0.0", result="self._at"),
+        "read-by-name": _cache(write="self._at = 0.0", result="getattr(self, '_at')"),
+        "read-from-another-object": _cache(write="self._at = 0.0", result="other._at"),
+        "outside-base": _cache(write="self._at = 0.0", bases="(Base)"),
+        "passes-itself-on": _cache(write="self._at = 0.0", result="vars(self)"),
+        "public": _cache(write="self.at = 0.0"),
+        "may-own-a-resource": _cache(write="self._file = open('loans')"),
+        "keeps-a-task-alive": _cache(write="self._task = None", again="self._task = worker"),
+        "deleted": _cache(write="self._at = 0.0", again="del self._at"),
+        "unpacked": _cache(write="self._at = 0.0", again="self._at, rest = loans"),
+        "keeps-an-owner-alive": _cache(write="self._from = None", again="self._from = folder"),
+        "quoted-type": _cache(write="self._task: Optional['asyncio.Task[None]'] = None"),
+        "rebound-parameter": _cache(write="path = open(path); self._file = path"),
+        "property-setter": _cache(write="self._at = 0.0") + _SETTER,
+        "inner-class-with-an-outside-base": _cache(write=_INNER),
+    }
+    for name, source in sources.items():
+        with subtests.test(name):
+            assert _check(source) == []
+
+
+def test_looks_for_reads_of_a_written_attribute_in_other_modules(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    module = tmp_path / "cache.py"
+    module.write_text(_cache(write="self._at = 0.0"))
+    assert len(_check(module.read_text(), str(module))) == 1
+
+    (tmp_path / "test_cache.py").write_text("from cache import LoanCache\n\nassert LoanCache('a')._at == 0.0\n")
+    assert _check(module.read_text(), str(module)) == []
+
+
+def test_ignores_a_class_that_another_module_extends(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    module = tmp_path / "cache.py"
+    module.write_text(_cache(write="self._at = 0.0"))
+    (tmp_path / "branches.py").write_text("from cache import LoanCache\n\n\nclass BranchCache(LoanCache):\n    pass\n")
+
+    assert _check(module.read_text(), str(module)) == []

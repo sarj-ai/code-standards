@@ -18,6 +18,7 @@ from sarj_python_lint.rules._ast_names import self_field, unqualified_name
 from sarj_python_lint.rules._class_uses import sources_naming
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._plain_writes import plain_writes
 from sarj_python_lint.rules._unread_fields import unread_fields
 
 
@@ -59,6 +60,22 @@ class LoanReminders:
     async def due(self) -> list[Loan]:
         return await self._loans.due_before({now})
 """
+_COUNTER: Final = """\
+import time
+
+
+class LoanCache:
+    def __init__(self) -> None:
+        self._loans: dict[str, Loan] = {{}}
+        self._refreshed_at = 0.0
+
+    def refresh(self, loans: dict[str, Loan]) -> None:
+        self._loans = loans
+        self._refreshed_at = time.monotonic()
+
+    def get(self, loan_id: str) -> Loan | None:
+        return {result}
+"""
 _SUMMARY: Final = """\
 from dataclasses import dataclass
 
@@ -83,6 +100,11 @@ class _StoredParameter(NamedTuple):
     parameter: ast.arg
     field: str
     target: ast.expr
+
+
+class _WrittenAttribute(NamedTuple):
+    target: ast.Attribute
+    field: str
 
 
 @final
@@ -136,6 +158,12 @@ class NoUnreadConstructorDependency(Rule):
                 "such use. A function without type annotations and a field typed `Any` can hide one. A field read only by code outside the "
                 "repository is reported."
             ),
+            (
+                "Also reports a private attribute that methods only write, when every value written is a constant, a "
+                "clock reading or a parameter with a plain type such as `str`. Any other value, such as a task or an "
+                "open connection, may be stored to keep it alive, so it stays silent. So does a class that another "
+                "module extends. An attribute that a library looks up on any object is reported."
+            ),
             "Tests, test support and generated files are not checked.",
         ),
         examples={
@@ -177,6 +205,28 @@ class NoUnreadConstructorDependency(Rule):
                 public=True,
                 scenario="private-attribute",
             ),
+            "written-attribute-not-read": RuleExample(
+                title="Methods write a private attribute and none reads it",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/cache.py": _COUNTER.format(result="self._loans.get(loan_id)")},
+                focus_path="app/cache.py",
+                expected_count=1,
+                public=True,
+                scenario="written-attribute",
+            ),
+            "written-attribute-read": RuleExample(
+                title="A method reads the attribute",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/cache.py": _COUNTER.format(
+                        result="self._loans.get(loan_id) if time.monotonic() - self._refreshed_at < 60 else None"
+                    )
+                },
+                focus_path="app/cache.py",
+                expected_count=0,
+                public=True,
+                scenario="written-attribute",
+            ),
             "dataclass-field-not-read": RuleExample(
                 title="No code reads one field of a dataclass",
                 outcome=ExampleOutcome.MATCH,
@@ -208,34 +258,49 @@ class NoUnreadConstructorDependency(Rule):
         path = context.path
         if context.generated or context.tree is None or is_test_path(path) or is_test_support_path(path):
             return []
-        return [
-            Diagnostic(
-                path,
-                stored.parameter.lineno,
-                stored.parameter.col_offset + 1,
-                self.code,
-                (
-                    f"{owner.name} stores `{stored.parameter.arg}` in `self.{stored.field}` and never reads it; "
-                    "remove the parameter and stop passing it"
-                ),
-                severity=Severity.WARNING,
-            )
-            for owner in context.nodes(ast.ClassDef)
-            for stored in _unread_parameters(owner, context)
-        ] + [
-            Diagnostic(
-                path,
-                unread.declaration.lineno,
-                unread.declaration.col_offset + 1,
-                self.code,
-                (
-                    f"no code outside the tests reads `{unread.name}` of {unread.owner.name}; "
-                    "delete the field and stop passing it, or use it"
-                ),
-                severity=Severity.WARNING,
-            )
-            for unread in unread_fields(context)
-        ]
+        return (
+            [
+                Diagnostic(
+                    path,
+                    stored.parameter.lineno,
+                    stored.parameter.col_offset + 1,
+                    self.code,
+                    (
+                        f"{owner.name} stores `{stored.parameter.arg}` in `self.{stored.field}` and never reads it; "
+                        "remove the parameter and stop passing it"
+                    ),
+                    severity=Severity.WARNING,
+                )
+                for owner in context.nodes(ast.ClassDef)
+                for stored in _unread_parameters(owner, context)
+            ]
+            + [
+                Diagnostic(
+                    path,
+                    written.target.lineno,
+                    written.target.col_offset + 1,
+                    self.code,
+                    f"{owner.name} writes `self.{written.field}` and never reads it; delete the attribute and every write",
+                    severity=Severity.WARNING,
+                )
+                for owner in context.nodes(ast.ClassDef)
+                for written in _unread_attributes(owner, context)
+            ]
+            + [
+                Diagnostic(
+                    path,
+                    unread.declaration.lineno,
+                    unread.declaration.col_offset + 1,
+                    self.code,
+                    (
+                        f"no code outside the tests reads `{unread.name}` of {unread.owner.name}; "
+                        "delete the field and stop passing it, or use it"
+                    ),
+                    severity=Severity.WARNING,
+                )
+                for unread in unread_fields(context)
+            ]
+        )
 
 
 def _unread_parameters(owner: ast.ClassDef, context: PythonFileContext) -> list[_StoredParameter]:
@@ -269,6 +334,40 @@ def _stored_parameters(owner: ast.ClassDef) -> Iterator[_StoredParameter]:
                     yield _StoredParameter(parameters[name], field, target)
             case _:
                 pass
+
+
+def _unread_attributes(owner: ast.ClassDef, context: PythonFileContext) -> list[_WrittenAttribute]:
+    stored = {item.field for item in _stored_parameters(owner)}
+    writes = {field: nodes for field, nodes in plain_writes(owner, context).items() if field not in stored}
+    if not writes or (family := _family(owner, context)) is None:
+        return []
+    unread = [
+        _WrittenAttribute(nodes[0], field)
+        for field, nodes in writes.items()
+        if not _is_named(field, len(nodes), context)
+    ]
+    if not unread or _passes_itself_on(family, context):
+        return []
+    return [item for item in unread if not _is_named_elsewhere(item.field, owner, context)]
+
+
+def _is_named(field: str, writes: int, context: PythonFileContext) -> bool:
+    return (
+        sum(node.attr == field for node in context.nodes(ast.Attribute)) > writes
+        or any(node.name == field for node in context.nodes(ast.FunctionDef))
+        or any(
+            isinstance(node.value, str) and re.search(rf"\b{re.escape(field)}\b", node.value)
+            for node in context.nodes(ast.Constant)
+        )
+    )
+
+
+def _is_named_elsewhere(field: str, owner: ast.ClassDef, context: PythonFileContext) -> bool:
+    extends_owner = rf"^\s*class\s+\w+[^(:\n]*\([^)]*\b{re.escape(owner.name)}\b"
+    return any(
+        re.search(rf"\b{re.escape(field)}\b", source) or re.search(extends_owner, source, re.MULTILINE)
+        for source in sources_naming([owner.name], context) or ()
+    )
 
 
 def _family(owner: ast.ClassDef, context: PythonFileContext) -> Sequence[ast.ClassDef] | None:
