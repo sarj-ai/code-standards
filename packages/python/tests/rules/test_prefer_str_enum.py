@@ -2907,6 +2907,155 @@ def complete(other: Other) -> bool:
     assert _check(source, "app/records.py") == []
 
 
+@pytest.mark.parametrize(
+    ("guard", "expected"),
+    [
+        ("isinstance(call.func, syntax.Name) and ", 0),
+        ("isinstance(call.func, syntax.Name) or ", 1),
+        ("isinstance(call.other, syntax.Name) and ", 1),
+    ],
+    ids=["same-receiver", "other-arm", "other-receiver"],
+)
+def test_field_comparison_requires_the_syntax_guard_to_apply(guard: str, expected: int) -> None:
+    source = f"""import ast as syntax
+
+class Rule(syntax.NodeVisitor):
+    id: str
+
+def uses_explicit_format(call: syntax.Call) -> bool:
+    return {guard}call.func.id in {{'str', 'repr'}}
+"""
+    assert len(_check(source, "app/records.py")) == expected
+
+
+def test_field_comparison_keeps_owned_literals_beside_guarded_syntax() -> None:
+    source = """from ast import Call, Name
+
+class Rule:
+    id: str
+
+def check(rule: Rule, call: Call) -> bool:
+    return rule.id in {'queued', 'done'} or (isinstance(call.func, Name) and call.func.id == 'repr')
+"""
+    [finding] = _check(source, "app/records.py")
+    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
+
+
+@pytest.mark.parametrize(
+    "base_declaration",
+    [
+        "class Symbol(ast.Name):",
+        "Base = ast.Name\n\nclass Symbol(Base):",
+        "class Syntax:\n    Base = ast.Name\n\nclass Symbol(Syntax.Base):",
+    ],
+    ids=["direct-base", "aliased-base", "class-qualified-base"],
+)
+def test_field_comparison_keeps_evidence_for_a_local_syntax_subclass(base_declaration: str) -> None:
+    source = f"""import ast
+
+{base_declaration}
+    pass
+
+class Keyword(Symbol):
+    id: str
+
+def matches(node: Keyword) -> bool:
+    return isinstance(node, ast.Name) and node.id in {{'queued', 'done'}}
+"""
+    [finding] = _check(source, "app/records.py")
+    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        ("\ndef matches(rule: Rule) -> bool:\n    return isinstance(rule, ast.Name) and rule.id in {'queued', 'done'}"),
+        (
+            "\n    def matches(self) -> bool:\n"
+            "        return isinstance(self, ast.Name) and self.id in {'queued', 'done'}"
+        ),
+    ],
+    ids=["typed-argument", "method-receiver"],
+)
+def test_field_comparison_keeps_proven_ownership_with_an_imported_base(method: str) -> None:
+    source = f"""import ast
+from imported_models import Symbol
+
+class Rule(Symbol):
+    id: str
+{method}
+"""
+    [finding] = _check(source, "app/records.py")
+    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
+
+
+@pytest.mark.parametrize("parameter", ["syntax", "isinstance"])
+def test_field_comparison_abstains_from_using_shadowed_syntax_guard(parameter: str) -> None:
+    source = f"""import ast as syntax
+
+class Rule:
+    id: str
+
+def matches(call, {parameter}) -> bool:
+    return isinstance(call.func, syntax.Name) and call.func.id in {{'queued', 'done'}}
+"""
+    [finding] = _check(source, "app/records.py")
+    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
+
+
+def test_field_comparison_preserves_a_value_read_through_an_application_property() -> None:
+    source = """import ast
+
+class Rule:
+    id: str
+
+class Slot:
+    @property
+    def current(self) -> ast.Name | Rule: ...
+
+def matches(slot: Slot) -> bool:
+    return isinstance(slot.current, ast.Name) and slot.current.id in {'queued', 'done'}
+"""
+    [finding] = _check(source, "app/records.py")
+    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
+
+
+def test_field_comparison_preserves_evidence_in_a_patched_namespace() -> None:
+    source = """import ast
+from unittest.mock import patch
+
+class Rule:
+    id: str
+
+def matches(node: ast.Call) -> bool:
+    with patch.object(ast, 'Name', Rule):
+        return isinstance(node.func, ast.Name) and node.func.id in {'queued', 'done'}
+"""
+    [finding] = _check(source, "app/records.py")
+    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
+
+
+def test_field_comparison_resolves_syntax_guard_in_the_runtime_scope() -> None:
+    source = """import ast
+
+class Rule:
+    id: str
+
+class Provider:
+    Name = Rule
+
+syntax = Provider()
+
+class Checker:
+    import ast as syntax
+
+    def matches(self, node: ast.Call) -> bool:
+        return isinstance(node.func, syntax.Name) and node.func.id in {'queued', 'done'}
+"""
+    [finding] = _check(source, "app/records.py")
+    assert finding.message.startswith("Field `id` is compared with 2 fixed tokens")
+
+
 @pytest.mark.parametrize(("suppression", "expected_code"), [("", "SARJ006"), ("  # sarj-noqa: SARJ006", "SARJ530")])
 def test_specific_closed_field_advice_takes_precedence(tmp_path: Path, suppression: str, expected_code: str) -> None:
     source = _write(
