@@ -19509,8 +19509,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-immutable-module-constant": {
-      "sourceSha256": "3857f87fdb6af17315b104c6e6ffde36c289ef9972fbbbdf5ffb828884e31818",
+      "sourceSha256": "bca34bfd42fef6a7ad1c9aaf2924b296708b09b87715b14de06feeddb7512ee7",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/constants.ts",
+              "source": "export const CITIES: string[] = [\"Riyadh\", \"Jeddah\"] as const;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/constants.ts",
+          "id": "mutable-annotation-as-const",
+          "outcome": "reject",
+          "scenarioId": "as-const-type",
+          "title": "A mutable annotation undoes as const"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -19525,6 +19540,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A module constant exposes a mutable array"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/constants.ts",
+              "source": "export const CITIES: readonly string[] = [\"Riyadh\", \"Jeddah\"] as const;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/constants.ts",
+          "id": "readonly-annotation-as-const",
+          "outcome": "accept",
+          "scenarioId": "as-const-type",
+          "title": "A readonly annotation keeps the list readonly"
         },
         {
           "expectedCount": 0,
