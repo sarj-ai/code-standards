@@ -26,6 +26,7 @@ _MAX_LOCAL_ALIAS_DEPTH = 16
 _MAX_STATIC_EXPRESSION_DEPTH = 32
 _EACH_VALUE_FIELD = "each.value."
 _KEY_INTERPOLATION = re.compile(r"\$\{\s*([A-Za-z_]\w*)\s*\}")
+NUMERIC_INDEX = re.compile(r"(?<=[\w\]-])\.(\d+)\b")
 _UNSAFE_KEY_TEXT = re.compile(r'[\\$%"]')
 
 DEPLOYMENT_SCOPE_ATTRIBUTES = MappingProxyType(

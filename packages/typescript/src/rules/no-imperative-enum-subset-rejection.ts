@@ -14,8 +14,8 @@ import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
-import type { TsrsFile, TsrsServices, TsrsType, TsrsTypeFlags } from "../utils/tsrs-services.js";
-import { tsrsServices } from "../utils/tsrs-services.js";
+import type { TsrsFile, TsrsServices, TsrsType } from "../utils/tsrs-services.js";
+import { finiteCaseFlags, tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "no-imperative-enum-subset-rejection";
 const MAX_DISPLAY = 3;
@@ -319,10 +319,6 @@ function indexTypes(
     }
   }
   return { symbolIds, names };
-}
-
-function finiteCaseFlags(flags: TsrsTypeFlags): number {
-  return flags.StringLiteral | flags.NumberLiteral | flags.EnumLiteral | flags.BigIntLiteral | flags.UniqueESSymbol;
 }
 
 function formatLiterals(names: readonly string[]): string {

@@ -2,17 +2,14 @@
 
 import type { Context, ESTree, Node } from "../types.js";
 import { defineRule } from "../types.js";
-import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
+import { callSettles, contains, isTimerDelay, rethrows } from "./_settling-helper.js";
 
 const NAME = "no-stuck-busy-flag";
 const SETTER = /^set[A-Z]/;
-
-function isFunction(node: Node): boolean {
-  return node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression" || node.type === "FunctionDeclaration";
-}
 
 function flagWrite(statement: Node, setter: string): boolean | null {
   if (statement.type !== "ExpressionStatement") return null;
@@ -22,17 +19,8 @@ function flagWrite(statement: Node, setter: string): boolean | null {
   return value?.type === "Literal" && typeof value.value === "boolean" ? value.value : null;
 }
 
-function contains(node: Node, found: (child: Node) => boolean, scope: "current-function" | "all-functions" = "current-function"): boolean {
-  if (found(node)) return true;
-  return forEachOwnAstChild(node, (child) => (scope === "all-functions" || !isFunction(child)) && contains(child, found, scope));
-}
-
 function resets(node: Node | null | undefined, setter: string): boolean {
   return node != null && contains(node, (child) => flagWrite(child, setter) === false);
-}
-
-function rethrows(handler: ESTree.CatchClause | null): boolean {
-  return handler === null || contains(handler.body, (child) => child.type === "ThrowStatement");
 }
 
 /** An `await` that can reject past the statement list, so the reset after it is skipped. */
@@ -52,27 +40,15 @@ function settles(argument: Node, context: Context): boolean {
   const callee = unwrapExpression(awaited.callee);
   if (callee.type === "MemberExpression" && callee.property.type === "Identifier" &&
     (callee.property.name === "catch" || callee.property.name === "allSettled" || (callee.property.name === "then" && awaited.arguments.length === 2))) return true;
-  return awaited.arguments.some((value) => isFunction(value)) || settlingFunction(awaited, context);
-}
-
-/** `new Promise((resolve) => setTimeout(resolve, ms))` has no path to a rejection. */
-function isTimerDelay(node: ESTree.NewExpression): boolean {
-  const [executor] = node.arguments;
-  if (node.callee.type !== "Identifier" || node.callee.name !== "Promise" ||
-    (executor?.type !== "ArrowFunctionExpression" && executor?.type !== "FunctionExpression")) return false;
-  const [resolve, reject] = executor.params;
-  const statement = executor.body?.type === "BlockStatement" && executor.body.body.length === 1 ? executor.body.body[0] : executor.body;
-  const timer = statement?.type === "ExpressionStatement" ? statement.expression : statement;
-  if (resolve?.type !== "Identifier" || reject !== undefined || timer?.type !== "CallExpression") return false;
-  const [callback] = timer.arguments;
-  return timer.callee.type === "Identifier" && timer.callee.name === "setTimeout" &&
-    callback?.type === "Identifier" && callback.name === resolve.name;
+  return awaited.arguments.some((value) => isFunction(value)) || settlingFunction(awaited, context) ||
+    callSettles(awaited, context.filename, context.sourceCode);
 }
 
 /** A same-module function that catches without rethrowing somewhere in its body may settle instead of rejecting. */
 function settlingFunction(call: ESTree.CallExpression, context: Context): boolean {
   if (call.callee.type !== "Identifier") return false;
-  const definition = findVariable(context.sourceCode.getScope(call), call.callee.name)?.defs[0]?.node;
+  const binding = findVariable(context.sourceCode.getScope(call), call.callee.name)?.defs[0];
+  const definition = binding?.type === "Parameter" ? null : binding?.node;
   const body = definition?.type === "FunctionDeclaration" ? definition.body
     : definition?.type === "VariableDeclarator" ? definition.init : null;
   return body != null &&

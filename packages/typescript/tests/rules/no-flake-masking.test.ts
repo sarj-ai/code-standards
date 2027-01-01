@@ -15,6 +15,13 @@ const valid = (name: string, code: string, filename = TEST_FILE) => ({ name, cod
 const invalid = (name: string, code: string, messageId: "retry" | "timeout", filename = TEST_FILE, count = 1) => ({
   name, code, filename, errors: Array.from({ length: count }, () => ({ messageId })),
 });
+const restoreDefault = (name: string, code: string, output: string) => ({
+  name, code, filename: TEST_FILE, output: null,
+  errors: [{ messageId: "timeout", suggestions: [{ messageId: "restoreDefaultTimeout", output }] }],
+});
+const reportOnlyTimeout = (name: string, code: string) => ({
+  name, code, filename: TEST_FILE, errors: [{ messageId: "timeout", suggestions: [] }],
+});
 
 ruleTester().run("no-flake-masking", rule, {
   valid: [
@@ -54,6 +61,11 @@ ruleTester().run("no-flake-masking", rule, {
     valid("hook timeout is outside per-test policy", "import { beforeAll } from 'vitest'; beforeAll(async () => { await boot(); }, 60_000);"),
     valid("local test helper", "function it(name: string, fn: () => void, timeout: number) { return [name, fn, timeout]; } it('x', () => {}, 60_000);"),
     valid("unrelated test import", "import { it } from './harness.js'; it('x', () => {}, 60_000);"),
+    valid("unrelated test with a named callback", "import { it } from './harness.js'; it('x', check, 60_000);"),
+    valid("named callback at the default budget", "import { test } from 'vitest'; function check() {} test('syncs', check, 5000);"),
+    valid("named options are not a callback", "import { test } from 'vitest'; const options = { retry: 0 }; test('syncs', options, 30_000);"),
+    valid("reassigned callback has unknown provenance", "import { test } from 'vitest'; let check = () => {}; check = options; test('syncs', check, 30_000);"),
+    valid("no override remains after removing the options object", "import { it } from 'vitest'; it('syncs', async () => {});"),
     valid("non-test file test call", "it('x', () => {}, 60_000);", SOURCE_FILE),
     valid("playwright test details are not unit options", "import { test } from '@playwright/test'; test('logs in', { tag: '@smoke' }, async () => {});", PLAYWRIGHT_TEST),
     valid("playwright default timeout", "import { test } from '@playwright/test'; test.setTimeout(30_000);", PLAYWRIGHT_TEST),
@@ -80,12 +92,25 @@ ruleTester().run("no-flake-masking", rule, {
     invalid("CI-conditional retry", "import { it } from 'vitest'; it('syncs', { retry: process.env.CI ? 2 : 0 }, async () => {});", "retry"),
     { name: "trailing retry and timeout options", filename: TEST_FILE, code: "import { test } from 'vitest'; test('syncs', async () => {}, { retry: 1, timeout: 20_000 });", errors: [{ messageId: "retry" }, { messageId: "timeout" }] },
     invalid("suite retry", "import { describe } from 'vitest'; describe('sync', { retry: 3 }, () => {});", "retry"),
-    invalid("raised trailing timeout", "import { it } from 'vitest'; it('syncs', async () => {}, 30_000);", "timeout"),
+    restoreDefault("raised trailing timeout", "import { it } from 'vitest'; it('syncs', async () => {}, 30_000);",
+      "import { it } from 'vitest'; it('syncs', async () => {});"),
+    restoreDefault("raised budget with a named callback and an aliased import",
+      "import { test as check } from 'vitest'; function sync() {} check('syncs', sync, 30_000);",
+      "import { test as check } from 'vitest'; function sync() {} check('syncs', sync);"),
+    restoreDefault("raised budget with a constant arrow callback",
+      "import { test } from 'vitest'; const sync = () => {}; test('syncs', sync, 30_000);",
+      "import { test } from 'vitest'; const sync = () => {}; test('syncs', sync);"),
     invalid("first raised unit timeout", "import { it } from 'vitest'; it('syncs', async () => {}, 5001);", "timeout"),
     invalid("vitest timeout beside a node:test import", "import test from 'node:test'; import { it } from 'vitest'; it('syncs', { timeout: 30_000 }, async () => {});", "timeout"),
     invalid("first raised playwright timeout", "import { test } from '@playwright/test'; test.setTimeout(30_001);", "timeout", PLAYWRIGHT_TEST),
-    invalid("raised timeout through const", "import { it } from 'vitest'; const SLOW = 15_000; it('syncs', async () => {}, SLOW);", "timeout"),
-    invalid("raised timeout option", "import { it } from 'vitest'; it('syncs', { timeout: 30_000 }, async () => {});", "timeout"),
+    reportOnlyTimeout("raised timeout through const", "import { it } from 'vitest'; const SLOW = 15_000; it('syncs', async () => {}, SLOW);"),
+    restoreDefault("raised timeout option", "import { it } from 'vitest'; it('syncs', { timeout: 30_000 }, async () => {});",
+      "import { it } from 'vitest'; it('syncs', async () => {});"),
+    restoreDefault("trailing options with a trailing comma", "import { it } from 'vitest'; it('syncs', async () => {}, { timeout: 30_000 },);",
+      "import { it } from 'vitest'; it('syncs', async () => {},);"),
+    reportOnlyTimeout("another option must be preserved", "import { it } from 'vitest'; it('syncs', { timeout: 30_000, retry: 0 }, async () => {});"),
+    reportOnlyTimeout("a comment inside the options is preserved", "import { it } from 'vitest'; it('syncs', { /* manual review */ timeout: 30_000 }, async () => {});"),
+    reportOnlyTimeout("a comment before the timeout is preserved", "import { it } from 'vitest'; it('syncs', async () => {}, /* manual review */ 30_000);"),
     invalid("global test with modifier", "it.concurrent('syncs', async () => {}, 10_000);", "timeout"),
     invalid("each table", "import { it } from 'vitest'; it.each([1, 2])('syncs %i', async () => {}, 10_000);", "timeout"),
     invalid("vitest fixture test", "import { test as base } from 'vitest'; const test = base.extend({ port: 3000 }); test('syncs', async () => {}, 10_000);", "timeout"),

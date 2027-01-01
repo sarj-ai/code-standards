@@ -4,7 +4,7 @@ import ast
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, ClassVar, final, override
+from typing import TYPE_CHECKING, ClassVar, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -27,6 +27,8 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
 
+
+type _NativeKind = Literal["pool", "connection", "cursor"]
 
 _POOL_MODULES = frozenset({"psycopg_pool"})
 _POOL_TYPES = frozenset({"AsyncConnectionPool", "ConnectionPool"})
@@ -324,7 +326,7 @@ def _annotation_kind(
             return None
 
 
-def _native_annotation_kind(node: ast.expr, types: _TypeIndex) -> str | None:
+def _native_annotation_kind(node: ast.expr, types: _TypeIndex) -> _NativeKind | None:
     if any(types.imports.resolves(node, sources=_POOL_MODULES, symbol=name) for name in _POOL_TYPES):
         return "pool"
     if any(types.imports.resolves(node, sources=_CONNECTION_MODULES, symbol=name) for name in _CONNECTION_TYPES):

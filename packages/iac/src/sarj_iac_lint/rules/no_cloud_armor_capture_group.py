@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_rule_contracts import TextEdit, apply_edits
 
-from sarj_iac_lint._hcl import literal_string, physical_lines, tokens
+from sarj_iac_lint._hcl import literal_string, physical_lines, template_pieces, tokens
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -37,6 +37,7 @@ _POLICY_RESOURCES = frozenset(
 )
 _MATCHES_RE = re.compile(r"""\.matches\(\s*(?:'(?P<single>(?:[^'\\]|\\.)*)'|"(?P<double>(?:[^"\\]|\\.)*)")\s*\)""")
 _CEL_ESCAPE_RE = re.compile(r"\\(.)")
+_FIRST_PLACEHOLDER: Final = 0xF0000
 _NAMED_GROUP_PREFIXES = ("?P<", "?<")
 _NAMED_GROUP_RE = re.compile(r"\(\?P?<[A-Za-z0-9_]+>")
 _RE2_FLAG_GROUP_RE = re.compile(r"\(\?(?:[imsU]+(?:-[imsU]+)?|-[imsU]+)(?P<term>[:)])")
@@ -181,8 +182,7 @@ class NoCloudArmorCaptureGroup(Rule):
             for block in blocks
             if block.type == "resource" and block.labels[:1] and block.labels[0] in _POLICY_RESOURCES
             for expression in _expressions(block)
-            for pattern in _patterns(expression.value)
-            if _has_capture_group(pattern)
+            for pattern in _capturing_patterns(expression.value)
         ]
 
 
@@ -193,8 +193,18 @@ def _expressions(block: Block) -> Iterator[Attribute]:
         yield from _expressions(child)
 
 
-def _patterns(value: str) -> Iterator[str]:
-    text = value.strip()
+def _capturing_patterns(value: str) -> Iterator[str]:
+    pieces = template_pieces(value.strip())
+    placeholders = {_FIRST_PLACEHOLDER + index: piece for index, piece in enumerate(pieces) if index % 2}
+    text = "".join(chr(_FIRST_PLACEHOLDER + index) if index % 2 else piece for index, piece in enumerate(pieces))
+    for pattern in _patterns(text):
+        if _has_capture_group(pattern):
+            yield pattern.translate(placeholders)
+    for piece in placeholders.values():
+        yield from _capturing_patterns(piece[len("${") : -1])
+
+
+def _patterns(text: str) -> Iterator[str]:
     if text.startswith("<<"):
         cel = text.partition("\n")[2].rpartition("\n")[0]
     else:

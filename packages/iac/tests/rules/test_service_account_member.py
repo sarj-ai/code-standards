@@ -22,6 +22,23 @@ def _fix(source: str) -> str:
         ('google_service_account.api["db"].email', 'google_service_account.api["db"].member'),
         ("google_service_account.api[each.key].email", "google_service_account.api[each.key].member"),
         (" data.google_service_account.api.email ", "data.google_service_account.api.member"),
+        ("resource.google_service_account.api.email", "resource.google_service_account.api.member"),
+        (
+            'google_service_account.api[split(",", each.key)[0]].email',
+            'google_service_account.api[split(",", each.key)[0]].member',
+        ),
+        (
+            'google_service_account.api[join("-", [\n    each.key,\n  ])].email',
+            'google_service_account.api[join("-", [\n    each.key,\n  ])].member',
+        ),
+        (
+            "google_service_account.api[local.a[local.b[0]]].email",
+            "google_service_account.api[local.a[local.b[0]]].member",
+        ),
+        (
+            'google_service_account.api["${each.key}-db"].email',
+            'google_service_account.api["${each.key}-db"].member',
+        ),
     ],
 )
 def test_fix_reads_the_member_attribute(built: str, member: str) -> None:
@@ -60,6 +77,12 @@ def test_fix_rewrites_values_inside_expressions(value: str, expected: str) -> No
         '"serviceAccount:${google_project_service_identity.deploy.email}"',
         '"serviceAccount:${google_service_account.api.account_id}@p.iam.gserviceaccount.com"',
         '"serviceAccount:${google_service_account.api.email},allUsers"',
+        '"serviceAccount:${google_service_account.api[0].email}${google_service_account.db[0].email}"',
+        '"serviceAccount:${google_service_account.api[0].email == "" ? var.a : google_service_account.db[0].email}"',
+        '"serviceAccount:${google_service_account.api["["].email == "" ? var.a : google_service_account.db["]"].email}"',
+        '"serviceAccount:${google_service_account.api[*].email}"',
+        '"serviceAccount:${module.google_service_account.api.email}"',
+        '"serviceAccount:${google_service_account.api.metadata.email}"',
         '"deleted:serviceAccount:${google_service_account.api.email}"',
         '"principal://${google_service_account.api.email}"',
         '<<-EOT\n    "serviceAccount:${google_service_account.api.email}"\n  EOT',
@@ -80,9 +103,8 @@ def _loop(accounts: str, member: str, extra: str = "") -> str:
     return f'resource "google_project_iam_member" "x" {{\n  for_each = {accounts}\n  member = {member}\n{extra}}}\n'
 
 
-@pytest.mark.parametrize(
-    ("accounts", "fixed"),
-    [
+def test_fix_loops_over_members(subtests: pytest.Subtests) -> None:
+    for accounts, fixed in [
         ("{ a = google_service_account.a.email }", "{ a = google_service_account.a.member }"),
         ("{ api_email = google_service_account.a.email }", "{ api_email = google_service_account.a.member }"),
         ("{ email = google_service_account.email.email }", "{ email = google_service_account.email.member }"),
@@ -95,16 +117,23 @@ def _loop(accounts: str, member: str, extra: str = "") -> str:
             '{ for r in local.roles : r => google_service_account.a[r].member if r != "x" }',
         ),
         (
+            "{ a = resource.google_service_account.a.email }",
+            "{ a = resource.google_service_account.a.member }",
+        ),
+        (
+            '{ for r in local.roles : r => google_service_account.a[split(",", r)[0]].email }',
+            '{ for r in local.roles : r => google_service_account.a[split(",", r)[0]].member }',
+        ),
+        (
             "merge({ for r in local.roles : r => google_service_account.a[r].email }, { b = google_service_account.b.email },)",
             "merge({ for r in local.roles : r => google_service_account.a[r].member }, { b = google_service_account.b.member },)",
         ),
-    ],
-)
-def test_fix_loops_over_members(accounts: str, fixed: str) -> None:
-    built = _loop(accounts, '"serviceAccount:${each.value}"')
+    ]:
+        with subtests.test(accounts=accounts, fixed=fixed):
+            built = _loop(accounts, '"serviceAccount:${each.value}"')
 
-    assert _fix(built) == _loop(fixed, "each.value")
-    assert _fix(_fix(built)) == _fix(built)
+            assert _fix(built) == _loop(fixed, "each.value")
+            assert _fix(_fix(built)) == _fix(built)
 
 
 @pytest.mark.parametrize(
@@ -142,6 +171,7 @@ def test_fix_reads_the_member_of_looped_accounts(accounts: str) -> None:
         ("toset([google_service_account.a.email])", '"serviceAccount:${each.value}"', ""),
         ("local.accounts", '"serviceAccount:${each.value.email}"', ""),
         ("{}", '"serviceAccount:${each.value}"', ""),
+        ("{}", '"serviceAccount:${each.value.email}"', ""),
         ("{ a = google_service_account.a.email }", '"serviceAccount:${each.value}"', "  title = each . value\n"),
         ("{ a = google_service_account.a.email }", '"serviceAccount:${each.value}"', '  title = "${each .value}"\n'),
         (

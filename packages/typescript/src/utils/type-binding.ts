@@ -1,6 +1,6 @@
 /** @fileoverview type-binding — resolve type names without value-only shadowing. */
 
-import type { Node, Scope, SourceCode, TsReference, TsVariable } from "../types.js";
+import type { ESTree, Node, Scope, SourceCode, TsReference, TsVariable } from "../types.js";
 import { tsReference, tsVariable } from "../types.js";
 import { parentOf } from "./ast.js";
 
@@ -130,4 +130,10 @@ function publicTypeUse(identifier: Node): boolean {
 
 function insideTypeRange(node: Node, range: Node): boolean {
   return node.range[0] >= range.range[0] && node.range[1] <= range.range[1];
+}
+
+export function leftmostEntityIdentifier(node: Node): ESTree.IdentifierReference | null {
+  let current: Node = node;
+  while (current.type === "TSQualifiedName") current = current.left;
+  return current.type === "Identifier" ? current as ESTree.IdentifierReference : null;
 }

@@ -76,7 +76,7 @@ _RULE_INTEGRATION = frozenset(
 
 @dataclass(slots=True)
 class _CommandState:
-    exit_code: int = 0
+    exit_code: int
 
 
 class _Document(RootModel[dict[str, JsonValue]]):

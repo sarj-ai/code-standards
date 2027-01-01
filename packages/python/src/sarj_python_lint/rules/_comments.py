@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 import io
 import re
 import tokenize
@@ -340,23 +341,43 @@ class PositionedComment(NamedTuple):
 _SCRIPT_METADATA_RE = re.compile(r"^# /// script\n(?P<content>(?:#(?: .*)?\n)+)# ///(?=\n|$)", re.MULTILINE)
 
 
-def script_metadata_lines(source: str, standalone: Sequence[PositionedComment]) -> frozenset[int]:
+@dataclass(frozen=True, slots=True)
+class ScriptMetadata:
+    lines: frozenset[int]
+    requires_python: str | None
+
+
+def script_metadata(source: str, standalone: Sequence[PositionedComment] | None = None) -> ScriptMetadata | None:
+    if "# /// script" not in source:
+        return None
     normalized = "\n".join(source.splitlines())
-    matches = list(_SCRIPT_METADATA_RE.finditer(normalized))
-    if len(matches) != 1:
-        return frozenset()
-    match = matches[0]
-    first = normalized.count("\n", 0, match.start()) + 1
-    lines = frozenset(range(first, first + match.group().count("\n") + 1))
-    top_level = {line for line, col, _ in standalone if col == 0}
-    if not lines <= top_level:
-        return frozenset()
-    content = "\n".join(line[2:] if line.startswith("# ") else "" for line in match.group("content").splitlines())
+    comments = standalone_comments(source).comments if standalone is None else standalone
+    top_level = {line for line, col, _ in comments if col == 0}
+    metadata_match: re.Match[str] | None = None
+    metadata_lines: frozenset[int] = frozenset()
+    for match in _SCRIPT_METADATA_RE.finditer(normalized):
+        first = normalized.count("\n", 0, match.start()) + 1
+        lines = frozenset(range(first, first + match.group().count("\n") + 1))
+        if not lines <= top_level:
+            continue
+        if metadata_match is not None:
+            return None
+        metadata_match, metadata_lines = match, lines
+    if metadata_match is None:
+        return None
+    content = "\n".join(
+        line[2:] if line.startswith("# ") else "" for line in metadata_match.group("content").splitlines()
+    )
     try:
-        tomllib.loads(content)
+        requirement: object = tomllib.loads(content).get("requires-python")
     except tomllib.TOMLDecodeError:
-        return frozenset()
-    return lines
+        return None
+    return ScriptMetadata(metadata_lines, requirement if isinstance(requirement, str) else None)
+
+
+def script_metadata_lines(source: str, standalone: Sequence[PositionedComment]) -> frozenset[int]:
+    metadata = script_metadata(source, standalone)
+    return metadata.lines if metadata is not None else frozenset()
 
 
 class _OrderedComment(NamedTuple):

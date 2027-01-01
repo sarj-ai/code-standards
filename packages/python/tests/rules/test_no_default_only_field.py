@@ -1,10 +1,8 @@
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 
-from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.no_default_only_field import NoDefaultOnlyField
@@ -79,13 +77,43 @@ def test_keeps_field_info_read_during_class_creation() -> None:
     assert NoDefaultOnlyField().check(_PATH, source) == []
 
 
-def test_suggests_only_the_call_and_preserves_source_spelling() -> None:
-    header = "from pydantic import Field as F\nfrom pydantic_settings import BaseSettings as Settings\nclass Policy(Settings):\n"
-    source = header + "    café: str = F('thé')  # label\n    active: bool | None = F(default=None)\n"
-    first, second = NoDefaultOnlyField().check(_PATH, source)
-    fixes = [*first.fixes, *second.fixes]
-    assert [fix.safety for fix in fixes] == [AutofixPolicy.SUGGESTION, AutofixPolicy.SUGGESTION]
-    fixed = apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE) for fix in fixes])
+def test_replaces_only_the_call_and_preserves_source_spelling() -> None:
+    header = "from pydantic import Field as F\nfrom pydantic_settings import BaseSettings as Settings\nclass Policy(Settings):\n    kept: int = F(3, ge=1)\n"
+    source = header + "    café: str = F(default='thé')  # label\n    active: bool | None = F(default=None)\n"
+    fixed = fix_source(_PATH, source, rule_ids=["no-default-only-field"])
     assert fixed == header + "    café: str = 'thé'  # label\n    active: bool | None = None\n"
-    assert NoDefaultOnlyField().check(_PATH, fixed) == []
-    assert fix_source(_PATH, source, rule_ids=["no-default-only-field"]) == source
+    assert fix_source(_PATH, fixed, rule_ids=["no-default-only-field"]) == fixed
+
+
+def test_only_suggests_edits_that_leave_another_finding(subtests: pytest.Subtests) -> None:
+    kept = "    kept: int = Field(3, ge=1)\n"
+    for case, source in (
+        ("unused-import", _HEADER + _FIELD + _FIELD.replace("count", "limit")),
+        ("credential", _HEADER + kept + "    api_token: str = Field(default='local')\n"),
+        ("positional", _HEADER + kept + "    count: int = Field(3)\n"),
+        ("type-ignore", _HEADER + kept + _FIELD.rstrip() + "  # pyright: ignore[reportArgumentType]\n"),
+        ("noqa", _HEADER + kept + _FIELD.rstrip() + "  # NOQA: FBT003\n"),
+        ("line-above", _HEADER + kept + "    # ruff: ignore[FBT003] -- reason\n" + _FIELD),
+        ("region", "# ruff: disable[FBT003]\n" + _HEADER + kept + _FIELD),
+        ("file", "# ruff: noqa: FBT003\n" + _HEADER + kept + _FIELD),
+        ("type-parameter", _HEADER + _FIELD + "def same[Field](value: Field) -> Field: ...\n"),
+        (
+            "submodule",
+            "import pydantic\nimport pydantic.fields\nclass Policy(pydantic.BaseModel):\n    count: int = pydantic.fields.Field(default=3)\n",
+        ),
+    ):
+        with subtests.test(case):
+            findings = NoDefaultOnlyField().check(_PATH, source)
+            assert {fix.safety for finding in findings for fix in finding.fixes} == {AutofixPolicy.SUGGESTION}
+            assert fix_source(_PATH, source, rule_ids=["no-default-only-field"]) == source
+
+
+def test_keeps_the_import_that_a_suppressed_call_still_needs() -> None:
+    source = _HEADER + _FIELD + "    limit: int = Field(3)  # sarj-noqa: SARJ820 -- inspected by a custom tool\n"
+    fixed = fix_source(_PATH, source, rule_ids=["no-default-only-field"])
+    assert fixed == source.replace("count: int = Field(default=3)", "count: int = 3")
+
+
+def test_reports_a_file_with_carriage_return_line_ends() -> None:
+    source = (_HEADER + "    kept: int = Field(3, ge=1)\n" + _FIELD).replace("\n", "\r")
+    assert [finding.line for finding in NoDefaultOnlyField().check(_PATH, source)] == [4]

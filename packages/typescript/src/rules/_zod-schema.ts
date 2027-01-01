@@ -63,7 +63,7 @@ export const ZOD_PARSE_METHODS: ReadonlySet<string> = new Set([
 export const ZOD_STANDALONE_PARSE_FUNCTIONS: ReadonlySet<string> = new Set([
   "parse", "parseAsync", "safeParse", "safeParseAsync",
 ]);
-const NON_SCHEMA_METHODS: ReadonlySet<string> = new Set([
+export const NON_SCHEMA_METHODS: ReadonlySet<string> = new Set([
   "decode", "decodeAsync", "encode", "encodeAsync", "isNullable", "isOptional",
   "parse", "parseAsync", "safeDecode", "safeDecodeAsync", "safeEncode", "safeEncodeAsync",
   "safeParse", "safeParseAsync", "spa", "toJSONSchema",

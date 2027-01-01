@@ -3,7 +3,7 @@
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { forEachAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachAstChild, outerExpression, parentOf, unwrapChain } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer, writtenMember } from "../utils/stable-value-binding.js";
@@ -115,14 +115,6 @@ interface CandidateTypes {
 interface ConstituentKinds {
   readonly isArrayMap: ReadonlyMap<number, boolean>;
   readonly tupleKindMap: ReadonlyMap<number, "small" | "large">;
-}
-
-function unwrapChain(node: Node): Node {
-  let current = unwrapExpression(node);
-  while (current.type === "ChainExpression") {
-    current = unwrapExpression(current.expression);
-  }
-  return current;
 }
 
 function unwrapNonExpandingIterable(node: Node): Node {

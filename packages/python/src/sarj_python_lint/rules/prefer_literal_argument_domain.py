@@ -38,6 +38,17 @@ _OPEN_PARAMETER: Final = re.compile(
     r"(^|_)(attr|attribute|builtin|code|description|env|event|field|key|label|lang|language|locale|log|member|message|"
     r"method|msg|name|path|prefix|prompt|query|suffix|symbol|template|text|title|url)s?$"
 )
+_OUTCOME_CODE_PARAMETER: Final = re.compile(r"(([a-z_]+_)?(err|error|failure|reason|refusal|rejection)_)?code")
+_LOCALE_CODE: Final = re.compile(r"[a-z]{2,3}(_[a-z]{2,4})?")
+_SEGMENT: Final = re.compile(r"[a-z][a-z_]{0,40}")
+_OPEN_SEGMENTED_PARAMETER: Final = re.compile(
+    r"(^|_)(binary|bucket|class|code|command|distribution|domain|executable|file|filename|font|header|host|icon|id|"
+    r"image|model|module|package|ref|region|script|selector|skill|tag|topic|version|voice)s?$"
+)
+_FILE_SUFFIXES: Final = frozenset(
+    {"cfg", "conf", "css", "csv", "env", "html", "ini", "js", "json", "lock", "log", "md", "py", "sh", "spec", "sql"}
+    | {"toml", "ts", "tsv", "txt", "xml", "yaml", "yml", "zip"}
+)
 _HTTP_METHOD_PARAMETERS: Final = frozenset({"method", "http_method"})
 _HTTP_METHODS: Final = frozenset(method.value for method in HTTPMethod)
 _RPC_METHOD: Final = re.compile(r"[a-z][a-z0-9_]{0,40}(?:/[a-z][a-z0-9_]{0,40})*")
@@ -187,7 +198,12 @@ class PreferLiteralArgumentDomain(Rule):
             ),
             (
                 "Reports errors for at least two distinct lowercase token values on parameters with names other "
-                "than open-text names (message, label, name, key, text, path, url and similar). A `method` or "
+                "than open-text names (message, label, name, key, text, path, url and similar). A `code` "
+                "parameter, or one ending in `err_code`, `error_code`, `failure_code`, `reason_code`, `refusal_code` "
+                "or `rejection_code`, that is never reassigned gets a warning when a value contains "
+                "an underscore and the values are not all shaped like a locale; other `*_code` names are skipped, and "
+                "its values are not followed into another helper. "
+                "A `method` or "
                 "`http_method` parameter gets a warning when every proven value is a standard uppercase HTTP "
                 "method and there are at least two distinct values. Findings that use module `Final` constants "
                 "are warnings too. Public functions, tests and generated files are skipped."
@@ -201,7 +217,10 @@ class PreferLiteralArgumentDomain(Rule):
             (
                 "A required `kind: str` gets a warning when every direct call passes a string literal and the "
                 "values include at least two distinct hyphenated tokens or dotted tokens with the same prefix before the "
-                "last dot. This covers module functions and ordinary instance methods on classes without bases. "
+                "last dot. Any other required `str` parameter gets it when all values are lowercase words without "
+                "digits, either all dotted or at least one hyphenated. File names and parameters named like an "
+                "identifier, file, command, host, header, model, module, icon, tag, topic or version are skipped. "
+                "This covers module functions and ordinary instance methods on classes without bases. "
                 "A helper named in a string literal, including an export or a dotted reference, is skipped."
             ),
         ),
@@ -255,10 +274,14 @@ class PreferLiteralArgumentDomain(Rule):
         if len(strings) < _MIN_VALUES:
             return None
         is_method = parameter.node.arg in _HTTP_METHOD_PARAMETERS
+        is_code = _is_outcome_code(parameter.node.arg)
         segmented = not is_method and not all(_TOKEN.fullmatch(value) for value in strings)
-        if segmented and not domains.direct_kind(candidate.function, parameter, strings):
+        if (segmented and not domains.direct_segmented(candidate.function, parameter, strings)) or (
+            is_code and not domains.keeps_argument(candidate.function, parameter)
+        ):
             return None
-        severity = Severity.WARNING if is_method or segmented or inference.uses_module_final else Severity.ERROR
+        newly_proven = is_method or is_code or segmented or inference.uses_module_final
+        severity = Severity.WARNING if newly_proven else Severity.ERROR
         shown = ", ".join(f'"{value}"' for value in sorted(strings)[:_PREVIEW])
         more = ", ..." if len(strings) > _PREVIEW else ""
         return Diagnostic(
@@ -336,21 +359,23 @@ class _Domains:
         if rpc:
             if not result or not all(isinstance(value, str) and _RPC_METHOD.fullmatch(value) for value in result):
                 return None
-        elif parameter.node.arg in _HTTP_METHOD_PARAMETERS and not result <= _HTTP_METHODS:
+        elif not _named_domain(parameter.node.arg, result):
             return None
         inferred = _Inference(result, uses_module_final)
         memo[key] = inferred
         return inferred
 
-    def direct_kind(self, function: _Function, parameter: _Parameter, strings: frozenset[str]) -> bool:
+    def keeps_argument(self, function: _Function, parameter: _Parameter) -> bool:
+        return self._context.binding_inventory.bindings.get(function, {}).get(parameter.node.arg) == (parameter.node,)
+
+    def direct_segmented(self, function: _Function, parameter: _Parameter, strings: frozenset[str]) -> bool:
         context = self._context
         node = parameter.node
         if (
-            node.arg != "kind"
-            or not isinstance(node.annotation, ast.Name)
+            not isinstance(node.annotation, ast.Name)
             or _default(function, parameter) is not None
-            or not _kind_tokens(strings)
-            or not _plain_kind_helper(function, context)
+            or not (_kind_tokens(strings) if node.arg == "kind" else _segmented_tokens(node.arg, strings))
+            or not _plain_helper(function, context)
         ):
             return False
         reads = context.binding_inventory.reads.get(node.arg, ())
@@ -451,7 +476,7 @@ class _Domains:
         ):
             return _Inference(domain)
         candidate = self._candidates.get(caller.name)
-        if candidate is None or candidate.function is not caller:
+        if candidate is None or candidate.function is not caller or _is_outcome_code(parameter.arg):
             return None
         forwarded = next((item for item in candidate.parameters if item.node is parameter), None)
         return None if forwarded is None else self.parameter(candidate, forwarded, rpc=rpc)
@@ -555,7 +580,31 @@ def _kind_tokens(strings: frozenset[str]) -> bool:
     return len(prefixes) == 1 and (prefixes != {""} or all("-" in value for value in strings))
 
 
-def _plain_kind_helper(function: _Function, context: PythonFileContext) -> bool:
+def _segmented_tokens(name: str, strings: frozenset[str]) -> bool:
+    if _OPEN_SEGMENTED_PARAMETER.search(name):
+        return False
+    dotted = [value for value in strings if "." in value]
+    if dotted and (len(dotted) != len(strings) or any(value.rpartition(".")[2] in _FILE_SUFFIXES for value in dotted)):
+        return False
+    return all(_SEGMENT.fullmatch(part) for value in strings for part in _KIND_SEPARATOR.split(value))
+
+
+def _named_domain(name: str, values: frozenset[str | None]) -> bool:
+    if name in _HTTP_METHOD_PARAMETERS:
+        return values <= _HTTP_METHODS
+    return not _is_outcome_code(name) or _outcome_codes(values)
+
+
+def _is_outcome_code(name: str) -> bool:
+    return _OUTCOME_CODE_PARAMETER.fullmatch(name) is not None
+
+
+def _outcome_codes(values: frozenset[str | None]) -> bool:
+    codes = [value for value in values if value is not None]
+    return any("_" in code for code in codes) and not all(_LOCALE_CODE.fullmatch(code) for code in codes)
+
+
+def _plain_helper(function: _Function, context: PythonFileContext) -> bool:
     if (
         function.decorator_list
         or context.dynamic_namespace
@@ -693,7 +742,9 @@ def _interpolated(value: ast.expr) -> ast.expr:
 
 
 def _candidate_parameter(node: ast.arg) -> bool:
-    return _is_str(node.annotation) and (node.arg in _HTTP_METHOD_PARAMETERS or not _OPEN_PARAMETER.search(node.arg))
+    return _is_str(node.annotation) and (
+        node.arg in _HTTP_METHOD_PARAMETERS or _is_outcome_code(node.arg) or not _OPEN_PARAMETER.search(node.arg)
+    )
 
 
 def _static(function: _Function) -> bool:

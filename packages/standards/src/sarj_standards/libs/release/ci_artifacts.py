@@ -49,7 +49,7 @@ _JOB_LIST_RETRY_DELAYS = (timedelta(seconds=5), timedelta(seconds=10), timedelta
 
 @dataclass(slots=True)
 class _CommandState:
-    exit_code: int = 0
+    exit_code: int
 
 
 class _Repository(BaseModel):

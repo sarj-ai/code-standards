@@ -7,7 +7,7 @@ from io import StringIO
 import json
 import re
 from types import MappingProxyType
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from sarj_iac_lint.json_boundary import parse_json
 
@@ -72,9 +72,12 @@ def analysis_session(sources: Iterable[str]) -> Generator[None]:
         yield
 
 
+type _FrameKind = Literal["expression", "heredoc", "string"]
+
+
 @dataclass(slots=True)
 class _TemplateFrame:
-    kind: str
+    kind: _FrameKind
     start: int
     marker: str = ""
     body_start: int = 0
@@ -574,6 +577,15 @@ def _member_value_end(parts: tuple[str, ...], *, start: int) -> int:
         depth += (lexeme in _OPENERS) - (lexeme in _CLOSERS)
         index += 1
     return index
+
+
+def group_at(parts: tuple[str, ...], start: int) -> tuple[str, ...]:
+    depth = 0
+    for end in range(start, len(parts)):
+        depth += (parts[end] in _OPENERS) - (parts[end] in _CLOSERS)
+        if depth <= 0:
+            return parts[start : end + 1]
+    return ()
 
 
 def literal_token(value: str) -> str | None:

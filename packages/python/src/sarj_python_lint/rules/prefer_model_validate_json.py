@@ -136,7 +136,7 @@ class _MatchTarget:
     replace_node: ast.expr | ast.keyword
     raw_arg: ast.expr
     replacement_method: str
-    replacement_keyword: str | None = None
+    replacement_keyword: str | None
 
 
 @dataclass(frozen=True, slots=True)

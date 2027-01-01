@@ -19,7 +19,14 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-_PRIVILEGED_ROLES = frozenset({"roles/iam.serviceAccountTokenCreator", "roles/storage.objectAdmin"})
+_PRIVILEGED_ROLES = frozenset(
+    {
+        "roles/iam.serviceAccountTokenCreator",
+        "roles/storage.admin",
+        "roles/storage.folderAdmin",
+        "roles/storage.objectAdmin",
+    }
+)
 
 
 @final

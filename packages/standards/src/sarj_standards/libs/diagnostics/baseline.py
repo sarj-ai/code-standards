@@ -137,7 +137,7 @@ class _LoadedBaseline:
     entries: Sequence[JsonValue]
     fingerprints: Mapping[str, int]
     provenance: Provenance | None
-    paths: frozenset[str] = frozenset()
+    paths: frozenset[str]
 
 
 def changed_line_scope(root: Path, *, staged: bool, paths: Iterable[str] | None = None) -> ChangedLineScope | None:

@@ -147,7 +147,7 @@ export default defineRule({
       }
     }
 
-    function recordRegistration(node: ESTree.CallExpression, member: ESTree.MemberExpression, method: string): void {
+    function recordRegistration(node: ESTree.CallExpression, member: ESTree.MemberExpression, method: "addEventListener" | "removeEventListener"): void {
       const listener = lifecycleListener(node, member);
       if (listener === null) return;
       // isUnshadowedGlobal

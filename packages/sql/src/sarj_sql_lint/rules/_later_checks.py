@@ -104,7 +104,7 @@ class _ColumnHistory:
     table: str
     columns: tuple[str, ...]
     accepts: Callable[[Sequence[Token], tuple[str, ...]], bool]
-    default: str = ""
+    default: str
     checks: set[str] = field(default_factory=set)
     dropped: bool = False
     retyped: bool = False

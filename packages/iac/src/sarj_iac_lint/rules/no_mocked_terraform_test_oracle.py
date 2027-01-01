@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 import re
-from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
+from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, final, override
 
 from sarj_iac_lint._hcl import blocks, literal_string, strip_outer_parentheses, tokens
 from sarj_iac_lint.rule_base import (
@@ -26,8 +26,11 @@ _IDENTIFIER_RE = re.compile(r"[A-Za-z_][\w-]*")
 _NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
 
 
+type _ValueKind = Literal["keyword", "number", "string"]
+
+
 class _LiteralValue(NamedTuple):
-    kind: str
+    kind: _ValueKind
     value: str | Decimal
 
 

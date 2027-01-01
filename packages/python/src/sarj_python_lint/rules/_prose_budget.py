@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import io
 import re
 import tokenize
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from sarj_python_lint.rule_base import ColumnEncoding, parse_or_none
 from sarj_python_lint.rules._ast_index import nodes, walk as walk_ast
@@ -59,14 +59,18 @@ _SCHEMA_BASES: Final = frozenset({"BaseModel", "BaseSettings", "RootModel", "Typ
 _SCHEMA_DECORATORS: Final = frozenset({"pydantic", "strawberry", "graphene", "msgspec"})
 
 
+type ProseOwnerKind = Literal["class", "function", "module"]
+type ProseKind = Literal["comment", "docstring"]
+
+
 @dataclass(frozen=True, slots=True)
 class ProseGroup:
     line: int
     col: int
     text: str
-    kind: str
+    kind: ProseKind
     typed_sections: frozenset[str] = frozenset()
-    owner_kind: str | None = None
+    owner_kind: ProseOwnerKind | None = None
     owner_name: str | None = None
     owner_fully_typed: bool = False
     typed_restatements: tuple[int, ...] = ()

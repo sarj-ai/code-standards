@@ -438,6 +438,9 @@ def test_concurrent_attestation_failure_reports_every_file(tmp_path: Path) -> No
     [
         pytest.param("RUN apk add curl \\\n    && echo ok\n", False, id="continuation-spacing"),
         pytest.param("RUN if [ -f x ];then \\\n    echo ok; fi\n", True, id="authored-formatting"),
+        pytest.param("RUN <<'EOF' bash -ex\nmake build\nEOF\n", False, id="heredoc-before-command"),
+        pytest.param("RUN <<- EOF cat >/motd | tee log\nhi\nEOF\n", False, id="heredoc-before-pipeline"),
+        pytest.param("RUN <<EOF bash -e;make\n:\nEOF\n", True, id="heredoc-before-unformatted-command"),
     ],
 )
 def test_docker_continuations_report_only_authored_formatting(tmp_path: Path, run: str, *, expected: bool) -> None:
@@ -448,4 +451,4 @@ def test_docker_continuations_report_only_authored_formatting(tmp_path: Path, ru
         (item.location.region.start.line, item.location.region.end.line)
         for item in report.diagnostics
         if item.location.region
-    ] == ([(1, 2)] if expected else [])
+    ] == ([(1, run.count("\n"))] if expected else [])
