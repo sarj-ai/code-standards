@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-unclosed-forwarded-async-generator"),
+        module="sarj_python_lint.rules.no_unclosed_forwarded_async_generator",
+        class_name="NoUnclosedForwardedAsyncGenerator",
+        code="SARJ878",
+        description="Close an async generator whose items another async generator yields on.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-query-parameter-model"),
         module="sarj_python_lint.rules.prefer_query_parameter_model",
         class_name="PreferQueryParameterModel",

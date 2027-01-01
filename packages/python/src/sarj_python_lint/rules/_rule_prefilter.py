@@ -351,6 +351,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-trailing-bare-return": RulePrefilter(None, ((False, ("return",)),)),
         "no-transport-error-text-in-log": RulePrefilter("prod"),
         "no-type-checking-only-model-annotation": RulePrefilter("prod", ((False, ("TYPE_CHECKING",)),)),
+        "no-unclosed-forwarded-async-generator": RulePrefilter("prod", ((False, ("async for",)),)),
         "no-ungrouped-currency": RulePrefilter("prod"),
         "no-unguarded-min-max": RulePrefilter("prod"),
         "no-unguarded-next": RulePrefilter("prod"),

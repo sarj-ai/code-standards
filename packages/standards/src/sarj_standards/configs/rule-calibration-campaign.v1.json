@@ -2864,6 +2864,14 @@
       "outcome": "Promoted SARJ680 to error without autofix after zero-FP calibration across third-party, consumer, and dogfood repositories."
     },
     {
+      "task": "rule-audit/python/no-unclosed-forwarded-async-generator",
+      "family": "python",
+      "ruleId": "no-unclosed-forwarded-async-generator",
+      "state": "pending",
+      "evidence": "Run on the 125 production Python files of three consumer repositories that contain async for: 15 findings, all read, all a voice or model stream whose cleanup was left to the event loop when its reader closed early. The other 35 forwarded calls stay silent: generators without cleanup, functions from other files and iterators of an HTTP response. A CPython test shows that aclose of the outer generator returns before the inner finally runs, and waits for it once the outer one closes it.",
+      "outcome": "Introduce at WARNING without autofix, because the inner function usually needs an AsyncGenerator annotation first. Generators from other files and iterables received as parameters remain open."
+    },
+    {
       "task": "rule-audit/python/no-ungrouped-currency",
       "family": "python",
       "ruleId": "no-ungrouped-currency",
