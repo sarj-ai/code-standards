@@ -6991,6 +6991,14 @@
       "outcome": "Promoted no-trivial-reexport-module from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-truncated-json",
+      "family": "typescript",
+      "ruleId": "no-truncated-json",
+      "state": "pending",
+      "evidence": "43 findings in 24,759 private TypeScript files of demo applications, and none in about 18,800 files of product repositories. An independent scan listed 41 of them; the other two are local functions whose cut text is stored. Each finding was read, and every one cuts a serialized record on its way into an SQL write. Cuts for logs, prompts, answers and error messages stay silent.",
+      "outcome": "Introduce at WARNING without an autofix, because only the author knows which fields may be shortened and what the reader expects."
+    },
+    {
       "task": "rule-audit/typescript/no-type-stated-twice",
       "family": "typescript",
       "ruleId": "no-type-stated-twice",
