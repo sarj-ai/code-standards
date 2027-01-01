@@ -4699,6 +4699,14 @@
       "outcome": "Introduce SARJ135 at WARNING without autofix. Require a child with an organization column, a single-column reference to a parent that exposes UNIQUE (organization_id, id) in the same or an earlier migration, and no composite reference for the same column. Keep broader calibration pending."
     },
     {
+      "task": "rule-audit/sql/set-not-null-requires-validated-constraint",
+      "family": "sql",
+      "ruleId": "set-not-null-requires-validated-constraint",
+      "state": "complete",
+      "evidence": "Evaluated across 768 SQL files from three repositories: 18 findings in 11 migrations, all read, 0 false positives. Each sets NOT NULL on a table that already holds rows and has no validated constraint for the column. One further SET NOT NULL is withheld because the same migration adds its column without a value and never fills it, which would normally fail unless the table is empty. On PostgreSQL 18 with five million rows, SET NOT NULL took about 2 ms after a validated CHECK or NOT NULL constraint and between 0.4 and 9 seconds without one.",
+      "outcome": "Stage SARJ150 at WARNING without autofix: the constraint has to be validated in a later migration, which a single-file fix cannot create."
+    },
+    {
       "task": "rule-audit/text/agent-instruction-budget",
       "family": "text",
       "ruleId": "agent-instruction-budget",
