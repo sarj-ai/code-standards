@@ -27,6 +27,7 @@ def _lines(condition: str, *, job: str = "test", name: str = "Unit tests", path:
         "always() && !contains(needs.*.result, 'failure') && needs.build.result == 'success'",
         "startsWith(github.ref_name, 'chore(') && always() && needs.build.result == 'success'",
         "always() && inputs.mode != 'a || b' && needs.build.result == 'success'",
+        "always() && !(github.event_name == 'push') && needs.build.result == 'success'",
         "always() &&\nneeds.build.result == 'success' &&\n(inputs.stop || needs.images.result == 'success')",
     ],
 )
@@ -45,6 +46,8 @@ def test_reports_work_that_ignores_a_cancelled_run(condition: str) -> None:
         "always() && needs.build.outputs.image != ''",
         "always() && needs.build.result != 'success'",
         "always() && !(needs.build.result == 'success')",
+        "always() && !(contains(github.ref, 'x') || needs.build.result == 'success')",
+        "always() && (needs.build.result == 'success') == false",
         "always() && needs.deploy.result == 'success' && needs.smoke.result == 'failure'",
         "always() && (needs.test.result == 'success' || needs.test.result == 'failure')",
         "always() && needs.deploy.result == 'success' && contains(needs.*.result, 'cancelled')",
@@ -65,6 +68,8 @@ def test_accepts_conditions_that_stop_or_have_to_run_after_a_cancel(condition: s
         ("shutdown_vm", "Runner"),
         ("after", "Report results"),
         ("publish-docs", "Documentation"),
+        ("stopRunner", "Runner"),
+        ("update-formula", "Homebrew"),
         ("api", "Deploy API"),
     ],
 )
