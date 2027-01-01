@@ -183,6 +183,7 @@
       "no-loguru-diagnose-default",
       "no-loguru-exc-info",
       "no-loguru-printf-format",
+      "no-loguru-rendered-template",
       "no-magic-arithmetic",
       "no-match-for-early-return",
       "no-method-contradicting-route",
@@ -1464,6 +1465,7 @@
       "SARJ855",
       "SARJ856",
       "SARJ857",
+      "SARJ858",
       "SARJ859"
     ],
     "sql": [

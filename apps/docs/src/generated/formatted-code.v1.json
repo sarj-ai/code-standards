@@ -32318,6 +32318,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-loguru-rendered-template": {
+      "sourceSha256": "1a2fe1a79e6e221e177021a1ff3b98dc2a1966124907b581b88dfbf095f3a368",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "jobs/upload.py",
+              "source": "from loguru import logger\n\n\ndef report(job_id: str, error: OSError) -> None:\n    logger.warning(\"upload failed: {}\", error, job_id=job_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/upload.py",
+          "id": "fixed-message-with-field",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The message is fixed and the text is an argument"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "jobs/upload.py",
+              "source": "from loguru import logger\n\n\ndef report(job_id: str, error: OSError) -> None:\n    logger.warning(f\"upload failed: {error}\", job_id=job_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/upload.py",
+          "id": "rendered-message-with-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An f-string becomes the template for the keyword argument"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-magic-arithmetic": {
       "sourceSha256": "f252dfc43d87303fc3cbec0ef7c4cba06db3fc2fffb37f41ad87e393faba0120",
       "examples": [
