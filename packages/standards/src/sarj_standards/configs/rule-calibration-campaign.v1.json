@@ -8034,6 +8034,14 @@
       "outcome": "Publish as a warning without autofix, because required: true changes the response to a request with no body. Accept either value of the flag. Skip bodies that a spread, a computed key or another module may complete, and media types or plain schemas that the library only documents."
     },
     {
+      "task": "rule-audit/typescript/require-openapi-validation-hook",
+      "family": "typescript",
+      "ruleId": "require-openapi-validation-hook",
+      "state": "pending",
+      "evidence": "Read every route registered with the openapi method in the one application that uses @hono/zod-openapi; five other TypeScript repositories do not. Of 34 routes whose handler reads a validated body or query, 24 pass a hook and none is reported; 10 have no hook and no default hook, and all ten are reported. Seven of the ten document another error shape for status 400 and three document no 400. With every hook removed from a copy the rule reports all 34, and with a default hook on the root router it reports none. Measured with @hono/zod-openapi 1.6.4 and 0.19.10: without a hook an invalid request gets success false and a ZodError object, which the documented schema rejects; with a hook it gets the documented body. A mounted router inherits the hook of its parent in 1.6.4 and not in 0.19.10.",
+      "outcome": "Publish as a warning without autofix, because the error shape belongs to the contract. Skip handlers that read only path parameters, and packages that name a default hook in any source file."
+    },
+    {
       "task": "rule-audit/typescript/require-pascal-case-zod-schema-name",
       "family": "typescript",
       "ruleId": "require-pascal-case-zod-schema-name",
