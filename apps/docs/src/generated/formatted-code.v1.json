@@ -8080,7 +8080,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-error-message-dispatch": {
-      "sourceSha256": "c32dcae21b58b52bd5ea9eeffe05dc9845b2e9e033058bcd099ed03ee3dbb35b",
+      "sourceSha256": "f49ad1f736fc7d17c103402c8819f8469e97a4dac541390f0fa16aea2176a592",
       "examples": [
         {
           "expectedCount": 1,

@@ -23,6 +23,7 @@ import { tsrsServices } from "../utils/tsrs-services.js";
 const NAME = "no-error-message-dispatch";
 const MAX_SOURCE_LENGTH = 200_000;
 const DESTRUCTURE_MESSAGE_RE = /\b(?:const|let|var)\s*\{[^}\n]*\bmessage\b[^}\n]*\}\s*(?::[^=\n]+)?=/u;
+const STRINGIFIED_ERROR_HINT_RE = /\bcatch\b|(?:Error|Exception)\b/u;
 const DISPATCH_HINT_RE = /\.(?:includes|startsWith|endsWith|match|indexOf|lastIndexOf|search|test|exec|has|get)\s*\(|[!=]=|\bswitch\s*\(/u;
 const ERROR_CLASS_NAME_RE = /(?:Error|Exception)$/u;
 const BOOLEAN_PREDICATE_NAME_RE = /^(?:is|has|should|can|was|did|match|matches)[A-Z0-9_]/u;
@@ -106,10 +107,13 @@ export default defineRule({
     let messageAliasNames = new Set<string>();
 
     function recordCandidate(reportNode: Node, errorNode: Node, source: SourceCode): void {
+      const syntacticallyProvenError = isSyntacticallyProvenError(errorNode, reportNode, source);
+      // `String(value)` is common on ordinary values, so it is never worth a type lookup.
+      if (!syntacticallyProvenError && parentOf(outerExpression(errorNode))?.type === "CallExpression") return;
       candidates.push({
         reportNode,
         errorNode,
-        syntacticallyProvenError: isSyntacticallyProvenError(errorNode, reportNode, source),
+        syntacticallyProvenError,
         targetText: `${source.getText(errorNode)}.message`,
       });
     }
@@ -123,7 +127,9 @@ export default defineRule({
         const text = context.sourceCode.text;
         if (
           text.length > MAX_SOURCE_LENGTH ||
-          (!text.includes(".message") && !text.includes("String(") && !(text.includes("message") && DESTRUCTURE_MESSAGE_RE.test(text))) ||
+          (!text.includes(".message") &&
+            !(text.includes("String(") && STRINGIFIED_ERROR_HINT_RE.test(text)) &&
+            !(text.includes("message") && DESTRUCTURE_MESSAGE_RE.test(text))) ||
           !DISPATCH_HINT_RE.test(text) ||
           isGeneratedFile(file, text)
         ) {

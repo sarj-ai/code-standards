@@ -39,6 +39,14 @@ ruleTester().run(
         `,
       },
       {
+        filename: "src/stringified-union.ts",
+        code: `
+          export function isReady(value: string | number | Error): boolean {
+            return String(value) === "ready";
+          }
+        `,
+      },
+      {
         filename: "src/errors.test.ts",
         code: `
           export function is404(err: Error): boolean {

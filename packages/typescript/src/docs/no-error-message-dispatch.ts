@@ -13,7 +13,7 @@ export const NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION = {
   limitations: [
     "Reports `.includes()`, `.startsWith()`, `.endsWith()`, `.match()`, `.indexOf()`, `.lastIndexOf()`, `.search()`, `RegExp.test()`, `RegExp.exec()`, non-empty string equality (`===`/`!==`/`==`/`!=`), `switch` statements with non-empty string `case`s, and static string literal array/`Set`/`Map` `.includes()`/`.has()`/`.get()` lookups against `<err>.message` or `String(<err>)`.",
     "Tracks single-assignment local aliases (including `{ message }` destructuring, conditional/nullish fallbacks, and `.toLowerCase()`/`.trim()` chains).",
-    "Proves the error receiver either syntactically (`catch` parameter, polarity-checked `instanceof *Error` guards including early-return guards, or explicit built-in `Error` type annotations) or via type-aware `Error` subtype resolution (including unions, intersections, and constrained type parameters).",
+    "Proves the error receiver either syntactically (`catch` parameter, polarity-checked `instanceof *Error` guards including early-return guards, or explicit built-in `Error` type annotations) or via type-aware `Error` subtype resolution (including unions, intersections, and constrained type parameters). `String(<err>)` needs the syntactic proof.",
     "Excludes emptiness checks (`err.message === \"\"`), dynamic runtime `Set`/`Map` deduplication or caches, test files, and generated files.",
   ],
   examples: [
