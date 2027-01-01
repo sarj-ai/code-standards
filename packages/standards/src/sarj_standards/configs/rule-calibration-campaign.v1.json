@@ -4841,6 +4841,14 @@
       "outcome": "Document argument and credential scope. Wrapper names do not establish input validation and this rule does not audit cloud IAM permissions. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/pipefail-grep-quiet",
+      "family": "text",
+      "ruleId": "pipefail-grep-quiet",
+      "state": "pending",
+      "evidence": "Two past release failures had this shape. The rule reports all seven pipelines in the revisions before their fixes and none after. In four adopter repositories it read 607 shell scripts and workflows and reported eight pipelines, each a service or socket listing read by grep -q under pipefail. On a live host one of these listings failed 150 of 200 times although the pattern was present.",
+      "outcome": "Ship SARJ346 at warning. Report only listings that grow with the host or the repository, and variables that hold them. Format checks of a single value, bounded listings and unknown producers are accepted. There is no automatic fix because the listing needs a variable name."
+    },
+    {
       "task": "rule-audit/text/pytest-strict-mode",
       "family": "text",
       "ruleId": "pytest-strict-mode",
