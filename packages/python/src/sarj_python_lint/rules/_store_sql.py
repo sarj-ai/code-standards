@@ -7,7 +7,10 @@ from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._sql import sql_string_value
 from sarj_python_lint.rules._store_writes import Function, methods, own_nodes
-from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
+from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import (
+    execution_query,
+    psycopg_execution_calls,
+)
 
 
 if TYPE_CHECKING:
@@ -100,11 +103,13 @@ def recover_store_queries(context: PythonFileContext) -> Iterator[StoreQuery]:
     calls = psycopg_execution_calls(context, include_injected=True, include_probes=False)
     wrappers = _query_wrappers(calls, context)
     for call in calls:
-        argument = _execution_argument(call)
+        argument = execution_query(call, context)
         if argument is not None:
             yield from _parsed_query(argument, call, context)
+    executed = frozenset(calls)
     for call in context.nodes(ast.Call):
-        yield from _forwarded_query(call, wrappers, context)
+        if call not in executed:
+            yield from _forwarded_query(call, wrappers, context)
 
 
 def _forwarded_query(
@@ -130,10 +135,6 @@ def _forwarded_query(
         yield from _parsed_query(expression, call, context)
 
 
-def _execution_argument(call: ast.Call) -> ast.expr | None:
-    return call.args[0] if call.args else next((item.value for item in call.keywords if item.arg == "query"), None)
-
-
 def _query_wrappers(
     calls: Sequence[ast.Call], context: PythonFileContext
 ) -> dict[tuple[ast.ClassDef, str], tuple[int, str]]:
@@ -145,7 +146,7 @@ def _query_wrappers(
     for call in calls:
         scope = query_owner(call, context)
         owner, method = scope.owner, scope.method
-        argument = _execution_argument(call)
+        argument = execution_query(call, context)
         if owner is None or method is None or not isinstance(argument, ast.Name):
             continue
         if owner not in owner_methods:

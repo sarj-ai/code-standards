@@ -279,6 +279,11 @@
       "count": 3
     }
   },
+  "src/rules/fastify-error-handler-keeps-status.ts": {
+    "@sarj/no-frontend-comments": {
+      "count": 9
+    }
+  },
   "src/rules/interface-contract-members-private.ts": {
     "@sarj/no-frontend-comments": {
       "count": 1

@@ -5181,6 +5181,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/fastify-error-handler-keeps-status",
+      "family": "typescript",
+      "ruleId": "fastify-error-handler-keeps-status",
+      "state": "pending",
+      "evidence": "Three deployed Fastify 5 services in one of four consumer repositories hold all four production error handlers; the other repositories do not use Fastify. The rule reported two handlers, both read and correct: they answered malformed, oversized and unsupported bodies with 500, as requests against Fastify 5.12.10 confirmed. One of them maps its own errors in a function of the same file first. The two silent handlers are correct: one parses the status of Fastify's errors, and one server has only GET routes.",
+      "outcome": "Publish as a warning without autofix, because the error body belongs to the application. Stay silent whenever the error reaches code outside the file or another of its members is read. Handlers from another file and per-route handlers stay outside the matcher."
+    },
+    {
       "task": "rule-audit/typescript/iac-source-coupled-test",
       "family": "typescript",
       "ruleId": "iac-source-coupled-test",

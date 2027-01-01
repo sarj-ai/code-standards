@@ -17,6 +17,7 @@ import duplicateTestBody from "./rules/duplicate-test-body.js";
 import enforceFileStructure from "./rules/enforce-file-structure.js";
 import excessiveCommentary from "./rules/excessive-commentary.js";
 import fakesInSharedLocation from "./rules/fakes-in-shared-location.js";
+import fastifyErrorHandlerKeepsStatus from "./rules/fastify-error-handler-keeps-status.js";
 import iacSourceCoupledTest from "./rules/iac-source-coupled-test.js";
 import inlineSingleUseLocal from "./rules/inline-single-use-local.js";
 import interfaceContractMembersPrivate from "./rules/interface-contract-members-private.js";
@@ -383,6 +384,7 @@ const RULES = {
   "enforce-file-structure": enforceFileStructure,
   "excessive-commentary": excessiveCommentary,
   "fakes-in-shared-location": fakesInSharedLocation,
+  "fastify-error-handler-keeps-status": fastifyErrorHandlerKeepsStatus,
   "iac-source-coupled-test": iacSourceCoupledTest,
   "inline-single-use-local": inlineSingleUseLocal,
   "interface-contract-members-private": interfaceContractMembersPrivate,
