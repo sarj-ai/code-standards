@@ -147,8 +147,14 @@ def _bound_name(node: ast.AST) -> str | None:
             | ast.ClassDef(name=name)
             | ast.Name(id=name, ctx=(ast.Store() | ast.Del()))
             | ast.arg(arg=name)
+            | ast.ExceptHandler(name=str() as name)
+            | ast.MatchAs(name=str() as name)
+            | ast.MatchStar(name=str() as name)
+            | ast.MatchMapping(rest=str() as name)
         ):
             return name
+        case ast.alias():
+            return node.asname or node.name.partition(".")[0]
         case _:
             return None
 
@@ -179,25 +185,9 @@ def _only_model_config(node: ast.ClassDef, imports: ImportIndex) -> ast.Call | N
 
 
 def _non_import_bindings(tree: ast.Module) -> set[str]:
-    names: set[str] = set()
-    for node in walk_ast(tree):
-        match node:
-            case (
-                ast.Name(id=name, ctx=(ast.Store() | ast.Del()))
-                | ast.arg(arg=name)
-                | ast.ExceptHandler(name=str() as name)
-                | ast.MatchAs(name=str() as name)
-                | ast.MatchStar(name=str() as name)
-                | ast.MatchMapping(rest=str() as name)
-            ):
-                names.add(name)
-            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
-                names.add(node.name)
-            case ast.alias():
-                continue
-            case _:
-                pass
-    return names
+    return {
+        name for node in walk_ast(tree) if not isinstance(node, ast.alias) and (name := _bound_name(node)) is not None
+    }
 
 
 def _module_non_import_bindings(tree: ast.Module) -> set[str]:

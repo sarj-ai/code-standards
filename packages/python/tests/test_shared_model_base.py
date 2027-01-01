@@ -73,6 +73,11 @@ def test_rules_read_through_a_private_base_that_only_shares_config(tmp_path: Pat
         pytest.param(_SHARED.replace("extra=", "use_enum_values=True, extra="), id="setting-that-changes-values"),
         pytest.param(_SHARED.replace("\n\n\n", "\n    total: int\n\n\n"), id="base-with-a-field"),
         pytest.param(_SHARED + "def _build(_Record: type) -> None: ...\n\n\n", id="name-bound-twice"),
+        pytest.param(
+            _SHARED + "try:\n    from legacy import _Record\nexcept ImportError:\n    pass\n\n\n",
+            id="name-imported-again",
+        ),
+        pytest.param(_SHARED + "match object():\n    case _Record:\n        pass\n\n\n", id="name-captured-by-match"),
     ],
 )
 def test_other_bases_are_not_plain_models(tmp_path: Path, base: str) -> None:
@@ -80,3 +85,15 @@ def test_other_bases_are_not_plain_models(tmp_path: Path, base: str) -> None:
     module.write_text(_HEADER + base + _IMPOSSIBLE_BOUNDS, encoding="utf-8")
 
     assert analyze([_BOUNDS_RULE], [module]) == []
+
+
+def test_settings_class_reads_the_flag_of_a_shared_base(tmp_path: Path) -> None:
+    module = tmp_path / "settings.py"
+    module.write_text(
+        "from pydantic import BaseModel, ConfigDict, SecretStr\nfrom pydantic_settings import BaseSettings\n\n\n"
+        "class _Hidden(BaseModel):\n    model_config = ConfigDict(hide_input_in_errors=True)\n\n\n"
+        "class Settings(_Hidden, BaseSettings):\n    api_token: SecretStr\n",
+        encoding="utf-8",
+    )
+
+    assert analyze(["require-hidden-settings-input"], [module]) == []
