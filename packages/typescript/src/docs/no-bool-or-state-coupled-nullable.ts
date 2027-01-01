@@ -8,7 +8,7 @@ export const NO_BOOL_OR_STATE_COUPLED_NULLABLE_DOCUMENTATION = {
   rationale:
     "Flat object types that combine a boolean outcome flag (`success`, `ok`, `isError`, `isValid`) with optional or nullable payload fields (`data`, `error`, `result`), or a finite `status`/`state`/`phase` union with multiple lifecycle-specific nullable fields (`activatedAt`, `revokedAt`, `error`), allow impossible combinations such as `{ ok: true, error: 'failed' }` or `{ status: 'pending', revokedAt: new Date() }`.",
   remediation:
-    "Replace the flat shape with a discriminated union (or `z.discriminatedUnion(...)` in Zod) where each variant declares only the non-nullable fields valid in that state.",
+    "Replace the flat shape with a discriminated union (or `z.discriminatedUnion(...)` in Zod) where each variant declares only the non-nullable fields valid in that state. A schema for data from another system must still accept everything the sender sends: keep a field `.optional()` inside its variant when the sender may omit it, or `.nullish()` when it may also be null, and normalize after parsing. Requiring `error` in the failure variant turns a clear rejection without details into a parse failure, so the caller no longer knows the outcome.",
   category: "correctness",
   limitations: [
     "Inspects TypeScript `interface` declarations, object `type` aliases, and `z.object` / `z.strictObject` / `z.looseObject` schemas.",
@@ -134,6 +134,55 @@ export const NO_BOOL_OR_STATE_COUPLED_NULLABLE_DOCUMENTATION = {
         },
       ],
       focusPath: "src/credential.ts",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "flat-wire-response-schema",
+      scenarioId: "wire-response",
+      title: "Flat response schema lets an accepted message carry an error",
+      outcome: "match",
+      files: [
+        {
+          path: "src/send-report.ts",
+          source:
+            'import { z } from "zod";\n' +
+            "export const SendResponseSchema = z.object({\n" +
+            "  ok: z.boolean(),\n" +
+            "  ts: z.string().optional(),\n" +
+            "  error: z.string().optional(),\n" +
+            "});\n",
+        },
+      ],
+      focusPath: "src/send-report.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "normalized-wire-response",
+      scenarioId: "wire-response",
+      title: "The schema still accepts a rejection without details, and the code names each outcome",
+      outcome: "no-match",
+      files: [
+        {
+          path: "src/send-report.ts",
+          source:
+            'import { z } from "zod";\n' +
+            'export const SendResponseSchema = z.discriminatedUnion("ok", [\n' +
+            "  z.object({ ok: z.literal(true), ts: z.string().optional() }),\n" +
+            "  z.object({ ok: z.literal(false), error: z.string().optional() }),\n" +
+            "]);\n" +
+            "export type Delivery =\n" +
+            '  | { readonly kind: "sent"; readonly ts: string }\n' +
+            '  | { readonly kind: "unconfirmed" }\n' +
+            '  | { readonly kind: "rejected"; readonly error: string | undefined };\n' +
+            "export function toDelivery(response: z.infer<typeof SendResponseSchema>): Delivery {\n" +
+            '  if (!response.ok) return { kind: "rejected", error: response.error };\n' +
+            '  return response.ts ? { kind: "sent", ts: response.ts } : { kind: "unconfirmed" };\n' +
+            "}\n",
+        },
+      ],
+      focusPath: "src/send-report.ts",
       expectedCount: 0,
       public: true,
     },
