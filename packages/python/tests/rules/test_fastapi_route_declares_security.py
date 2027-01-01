@@ -889,3 +889,36 @@ def test_add_api_route_follows_an_imported_endpoint(tmp_path: Path, guard: str) 
     findings = analyze([FastapiRouteDeclaresSecurity.id], [main], jobs=1)
 
     assert len(findings) == int(not guard)
+
+
+@pytest.mark.parametrize(("host", "expected"), [("127.0.0.1", 0), ("10.0.0.5", 1)])
+def test_loopback_server_imports_the_factory_inside_main(tmp_path: Path, host: str, expected: int) -> None:
+    package = _package(tmp_path, "")
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "fixture"\nversion = "0"\nrequires-python = ">=3.14"\n', encoding="utf-8"
+    )
+    factory = package / "factory.py"
+    factory.write_text(
+        "from fastapi import APIRouter, FastAPI\n"
+        "class Items:\n"
+        "    def build(self) -> APIRouter:\n"
+        "        router = APIRouter()\n"
+        "        router.add_api_route('/items', self.create, methods=['POST'])\n"
+        "        return router\n"
+        "    def create(self): ...\n"
+        "def create_app() -> FastAPI:\n"
+        "    app = FastAPI()\n"
+        "    app.include_router(Items().build())\n"
+        "    return app\n",
+        encoding="utf-8",
+    )
+    server = package / "server.py"
+    server.write_text(
+        "def main():\n"
+        "    import uvicorn\n"
+        f"    from {package.name}.factory import create_app\n"
+        f"    uvicorn.run(create_app(), host='{host}')\n",
+        encoding="utf-8",
+    )
+
+    assert len(analyze([FastapiRouteDeclaresSecurity.id], [factory, server], jobs=1)) == expected

@@ -267,13 +267,15 @@ class FastapiAccessGraph:
             or provenance.dynamic_namespace
             or provenance.wildcard
             or root.id in provenance.mutated
-            or not isinstance(
-                provenance.binding(root.id, at) if annotation else provenance.runtime_binding(root.id, at), ast.alias
-            )
         ):
             return None
+        binding = provenance.binding(root.id, at) if annotation else provenance.runtime_binding(root.id, at)
+        if not isinstance(binding, ast.alias):
+            return None
         unit = self.project.unit(context.path)
-        symbol = None if unit is None else self.project.resolve(unit, expression) or self._submodule(unit, expression)
+        symbol = _local_import(context, expression, binding) or (
+            None if unit is None else self.project.resolve(unit, expression) or self._submodule(unit, expression)
+        )
         target = (
             None if symbol is None else self.project.source_unit(symbol.module) or self._nearby_unit(context, symbol)
         )
@@ -457,6 +459,17 @@ class FastapiAccessGraph:
 
 def _keyword(call: ast.Call, name: str) -> ast.expr | None:
     return next((keyword.value for keyword in call.keywords if keyword.arg == name), None)
+
+
+def _local_import(context: PythonFileContext, expression: ast.expr, binding: ast.alias) -> SymbolRef | None:
+    statement = context.parents.get(binding)
+    match expression, statement:
+        case ast.Name(), ast.ImportFrom(module=str(module), level=0) if not isinstance(
+            context.parents.get(statement), ast.Module
+        ):
+            return SymbolRef(module, binding.name)
+        case _:
+            return None
 
 
 def own_method(context: PythonFileContext, expression: ast.expr) -> _Function | None:
