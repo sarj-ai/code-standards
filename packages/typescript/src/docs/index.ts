@@ -235,6 +235,7 @@ import { NO_ZOD_PRESENCE_REFINEMENT_DOCUMENTATION } from "./no-zod-presence-refi
 import { NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION } from "./no-zustand-unselected-store.js";
 import { PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION } from "./prefer-await-in-async-return.js";
 import { PREFER_AWAIT_USING_DOCUMENTATION } from "./prefer-await-using.js";
+import { PREFER_BUFFER_ENCODING_DOCUMENTATION } from "./prefer-buffer-encoding.js";
 import { PREFER_CN_CLASS_COMPOSITION_DOCUMENTATION } from "./prefer-cn-class-composition.js";
 import { PREFER_CODED_ERROR_RESULT_DOCUMENTATION } from "./prefer-coded-error-result.js";
 import { PREFER_COLLECTION_PROJECTION_DOCUMENTATION } from "./prefer-collection-projection.js";
@@ -582,6 +583,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-zustand-unselected-store": NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION,
   "prefer-await-in-async-return": PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION,
   "prefer-await-using": PREFER_AWAIT_USING_DOCUMENTATION,
+  "prefer-buffer-encoding": PREFER_BUFFER_ENCODING_DOCUMENTATION,
   "prefer-cn-class-composition": PREFER_CN_CLASS_COMPOSITION_DOCUMENTATION,
   "prefer-coded-error-result": PREFER_CODED_ERROR_RESULT_DOCUMENTATION,
   "prefer-collection-projection": PREFER_COLLECTION_PROJECTION_DOCUMENTATION,

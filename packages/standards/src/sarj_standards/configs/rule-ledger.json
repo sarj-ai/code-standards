@@ -847,6 +847,7 @@
       "no-zustand-unselected-store",
       "prefer-await-in-async-return",
       "prefer-await-using",
+      "prefer-buffer-encoding",
       "prefer-cn-class-composition",
       "prefer-coded-error-result",
       "prefer-collection-projection",

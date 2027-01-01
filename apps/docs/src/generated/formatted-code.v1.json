@@ -17378,6 +17378,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-buffer-encoding": {
+      "sourceSha256": "a6171cced3794005668d0dbe56c798085ea4a18a54bff769de0298fc176c9c73",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/token.ts",
+              "source": "import \"server-only\";\n\nexport function newToken() {\n  const bytes = crypto.getRandomValues(new Uint8Array(32));\n  return Buffer.from(bytes).toString(\"base64url\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/token.ts",
+          "id": "buffer-base64url",
+          "outcome": "accept",
+          "scenarioId": "base64url",
+          "title": "Let `Buffer` write base64url"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/server/fingerprint.ts",
+              "source": "export async function fingerprint(text: string) {\n  const digest = await crypto.subtle.digest(\"SHA-256\", new TextEncoder().encode(text));\n  return Buffer.from(digest).toString(\"hex\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/fingerprint.ts",
+          "id": "buffer-hex",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let `Buffer` write hex"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/server/fingerprint.ts",
+              "source": "export async function fingerprint(text: string) {\n  const digest = await crypto.subtle.digest(\"SHA-256\", new TextEncoder().encode(text));\n  return [...new Uint8Array(digest)]\n    .map((byte) => byte.toString(16).padStart(2, \"0\"))\n    .join(\"\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/server/fingerprint.ts",
+          "id": "converts-each-byte",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not convert each byte to hex"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/token.ts",
+              "source": "import \"server-only\";\n\nexport function newToken() {\n  const bytes = crypto.getRandomValues(new Uint8Array(32));\n  return btoa(String.fromCharCode(...bytes))\n    .replaceAll(\"+\", \"-\")\n    .replaceAll(\"/\", \"_\")\n    .replace(/=+$/, \"\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/token.ts",
+          "id": "repairs-btoa",
+          "outcome": "reject",
+          "scenarioId": "base64url",
+          "title": "Do not turn the output of `btoa` into base64url"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-cn-class-composition": {
       "sourceSha256": "1b1d1b4181205ee53c0a4af3797ff0496b5446e30b9427c4d449c0bd4270439e",
       "examples": [

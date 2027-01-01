@@ -1159,6 +1159,7 @@ const RULES = {
   "@sarj/prefer-required-prerequisite": "error",
   "@sarj/prefer-required-private-parameters": "warn",
   "@sarj/prefer-safe-parse-data": "warn",
+  "@sarj/prefer-buffer-encoding": "warn",
   "@sarj/prefer-schema-for-api-payload": "error",
   "@sarj/prefer-semantic-colors": ["error", {"requireSemanticTokens": true}],
   "@sarj/prefer-server-actions": ["error", {}],
