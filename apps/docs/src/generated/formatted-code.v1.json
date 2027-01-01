@@ -21552,7 +21552,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-url-search-params-for-view-state": {
-      "sourceSha256": "3c40a030a2cd50c96c0f746ab5e10f85582e6d1377be719a2ba401a5930357a3",
+      "sourceSha256": "00fe98cfffd29fe18727fd418ffda51e7e79e4d3fa1a4ed75328cb33a581c389",
       "examples": [
         {
           "expectedCount": 1,
