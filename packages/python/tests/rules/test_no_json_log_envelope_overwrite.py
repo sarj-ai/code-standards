@@ -41,6 +41,8 @@ _LOGURU_OR_ASSIGN = _LOGURU_UPDATE.replace('entry.update(record["extra"])', 'ent
 
 _LOGURU_DICT_MERGE = _LOGURU_UPDATE.replace('entry.update(record["extra"])', 'entry = {**entry, **record["extra"]}')
 
+_LOGURU_UPDATE_KWARGS = _LOGURU_UPDATE.replace('entry.update(record["extra"])', 'entry.update(**record["extra"])')
+
 _MAPPING_UNPACK = """\
 from collections.abc import Mapping
 import json
@@ -48,6 +50,19 @@ import sys
 
 
 def emit_json_log(event: str, payload: Mapping[str, object], *, severity: str = "INFO") -> None:
+    line = json.dumps({"severity": severity, "event": event, **payload}, allow_nan=False)
+    sys.stdout.write(line + "\\n")
+"""
+
+_OPTIONAL_DICT_UNPACK = """\
+import json
+import sys
+from typing import Optional
+
+
+def emit_json_log(event: str, payload: Optional[dict[str, object]], *, severity: str = "INFO") -> None:
+    if payload is None:
+        return
     line = json.dumps({"severity": severity, "event": event, **payload}, allow_nan=False)
     sys.stdout.write(line + "\\n")
 """
@@ -119,6 +134,34 @@ def configure_logging() -> None:
         sys.stdout.write(json.dumps(entry, allow_nan=False) + "\\n")
 """
 
+_TRANSFORMED_KEY_FILTER = _LOGURU_UPDATE.replace(
+    'entry.update(record["extra"])',
+    'entry.update({k.lower(): v for k, v in record["extra"].items() if k not in entry})',
+)
+
+_VALUE_FILTER = _LOGURU_UPDATE.replace(
+    'entry.update(record["extra"])',
+    'entry.update({k: v for k, v in record["extra"].items() if v not in entry})',
+)
+
+_REBOUND_FILTERED_LOCAL = _LOGURU_UPDATE.replace(
+    'entry.update(record["extra"])',
+    'safe = {k: v for k, v in record["extra"].items() if k not in entry}\n'
+    '    safe = record["extra"]\n'
+    "    entry.update(safe)",
+)
+
+_QUOTED_DOTTED_ANNOTATION = """\
+import json
+import logging
+
+
+def format_record(record: "logging.LogRecord", extra: dict[str, object]) -> dict[str, object]:
+    entry = {"severity": record.levelname, "message": record.getMessage()}
+    entry.update(extra)
+    return entry
+"""
+
 
 def test_reports_warning_at_update_call() -> None:
     [found] = _check(_LOGURU_UPDATE)
@@ -130,12 +173,18 @@ def test_reports_envelope_overwrites(subtests: pytest.Subtests) -> None:
         ("loguru-update", _LOGURU_UPDATE),
         ("loguru-or-assign", _LOGURU_OR_ASSIGN),
         ("loguru-dict-merge", _LOGURU_DICT_MERGE),
+        ("loguru-update-kwargs", _LOGURU_UPDATE_KWARGS),
         ("mapping-unpack-after-envelope", _MAPPING_UNPACK),
+        ("optional-dict-unpack", _OPTIONAL_DICT_UNPACK),
         ("kwargs-can-overwrite-severity", _KWARGS_MISSING_ENVELOPE_PARAM),
         ("posonly-param-reachable-in-kwargs", _POSONLY_KWARGS),
         ("unannotated-loguru-sink", _UNANNOTATED_LOGURU_SINK),
         ("calls-same-file-json-helper", _HELPER_CALLER),
         ("nested-sink-reported-once", _NESTED_SINK),
+        ("transformed-key-bypasses-filter", _TRANSFORMED_KEY_FILTER),
+        ("value-filter-does-not-guard-key", _VALUE_FILTER),
+        ("rebound-filtered-local", _REBOUND_FILTERED_LOCAL),
+        ("quoted-dotted-logrecord-annotation", _QUOTED_DOTTED_ANNOTATION),
     )
     for case_id, source in cases:
         with subtests.test(case=case_id):
@@ -152,10 +201,45 @@ def test_accepts_protected_or_unrelated_code(subtests: pytest.Subtests) -> None:
             ),
         ),
         (
-            "filtered-local-update",
+            "and-combined-filter",
             _LOGURU_UPDATE.replace(
                 'entry.update(record["extra"])',
-                'safe = {k: v for k, v in record["extra"].items() if k not in entry}\n    entry.update(safe)',
+                'entry.update({k: v for k, v in record["extra"].items() if k not in entry and v is not None})',
+            ),
+        ),
+        (
+            "multi-clause-local-filter",
+            _LOGURU_UPDATE.replace(
+                'entry.update(record["extra"])',
+                'safe = {k: v for k, v in record["extra"].items() if k not in ("secret",) if k not in entry}\n'
+                "    entry.update(safe)",
+            ),
+        ),
+        (
+            "filtered-dict-unpack",
+            _LOGURU_UPDATE.replace(
+                'entry.update(record["extra"])',
+                'entry = {**entry, **{k: v for k, v in record["extra"].items() if k not in entry}}',
+            ),
+        ),
+        (
+            "disjoint-envelope-unpack",
+            """\
+import json
+import sys
+
+
+def write_line(severity: str, message: str, now: str) -> None:
+    base = {"severity": severity, "message": message}
+    entry = {"time": now, **base}
+    sys.stdout.write(json.dumps(entry, allow_nan=False) + "\\n")
+""",
+        ),
+        (
+            "rebound-non-envelope-var",
+            _LOGURU_UPDATE.replace(
+                'entry.update(record["extra"])',
+                'entry = {}\n    entry.update(record["extra"])',
             ),
         ),
         (

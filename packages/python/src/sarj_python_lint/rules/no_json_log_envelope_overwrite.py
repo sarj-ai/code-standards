@@ -1,4 +1,5 @@
 import ast
+import contextlib
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -36,7 +37,24 @@ _SECONDARY_KEYS: Final = frozenset(
     }
 )
 _ENVELOPE_KEYS: Final = _SECONDARY_KEYS | {_PRIMARY_KEY, "exception", "pid", "stack_trace"}
-_OPEN_MAPPING_TYPES: Final = frozenset({"Any", "Mapping", "MutableMapping", "dict", "object"})
+_OPEN_MAPPING_TYPES: Final = frozenset(
+    {
+        "Any",
+        "ChainMap",
+        "DefaultDict",
+        "Dict",
+        "Iterable",
+        "Mapping",
+        "MappingProxyType",
+        "MutableMapping",
+        "OrderedDict",
+        "Sequence",
+        "UserDict",
+        "defaultdict",
+        "dict",
+        "object",
+    }
+)
 _RECORDS: Final = frozenset({"logging.LogRecord", "loguru.Message", "loguru.Record"})
 _WRITERS: Final = frozenset({"json.dump", "json.dumps"})
 _FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -103,15 +121,16 @@ class NoJsonLogEnvelopeOverwrite(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Checks JSON log sinks and line builders that construct a dict literal with `severity` and another "
-                "standard envelope key (`message`, `event`, `time`, `timestamp`, `logger`, `logger_name` or a "
-                "`logging.googleapis.com/*` key) inside a function that receives `logging.LogRecord`, `loguru.Message` "
-                "or `loguru.Record`, writes JSON to a stream or `print`, or calls a same-file JSON-writing helper."
+                "Checks production files mentioning both `json` and `severity` where a function receives "
+                "`logging.LogRecord`, `loguru.Message` or `loguru.Record`, writes JSON to a stream or `print`, or "
+                "calls a same-file JSON-writing helper, and builds a dict literal with `severity` and another standard "
+                "envelope key (`message`, `event`, `time`, `timestamp`, `logger`, `logger_name` or a "
+                "`logging.googleapis.com/*` key)."
             ),
             (
-                "Reports open-ended `**` unpacks placed after envelope keys, as well as `.update(...)` and `|=` on the "
-                "envelope variable unless the merged mapping filters `key not in entry` or draws keys only from "
-                "constant non-envelope literals."
+                "Reports open-ended `**` unpacks placed after envelope keys, as well as `.update(...)` (positional or "
+                "`**`) and `|=` on the envelope variable unless the merged mapping filters the key with `key not in "
+                "entry` or draws keys only from constant non-envelope literals."
             ),
             (
                 "A `**kwargs` parameter cannot carry keys already bound as regular or keyword-only parameters of the "
@@ -172,13 +191,21 @@ class NoJsonLogEnvelopeOverwrite(Rule):
 
 
 def _own_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
-    stack: list[ast.AST] = list(reversed(function.body))
-    while stack:
-        node = stack.pop()
+    for statement in function.body:
+        yield from _walk_own_node(statement)
+
+
+def _walk_own_node(node: ast.AST) -> Iterator[ast.AST]:
+    if isinstance(node, (ast.Assign, ast.AnnAssign)):
+        for child in ast.iter_child_nodes(node):
+            yield from _walk_own_node(child)
         yield node
-        if isinstance(node, (*_FUNCTIONS, ast.ClassDef)):
-            continue
-        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+        return
+    yield node
+    if isinstance(node, (*_FUNCTIONS, ast.ClassDef)):
+        return
+    for child in ast.iter_child_nodes(node):
+        yield from _walk_own_node(child)
 
 
 def _module_string_sets(tree: ast.Module) -> dict[str, frozenset[str]]:
@@ -253,26 +280,47 @@ def _is_json_log_writer(
         for arg in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
     ) or (_has_json_call(function, context) and _has_stream_write(function, context)):
         return True
-    helper_names = {helper.name for helper in json_helpers if helper is not function}
-    if not helper_names:
+    return _calls_json_write_helper(function, context, json_helpers)
+
+
+def _calls_json_write_helper(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+    json_helpers: Collection[ast.FunctionDef | ast.AsyncFunctionDef],
+) -> bool:
+    module_helpers = {
+        helper.name
+        for helper in json_helpers
+        if helper is not function and isinstance(context.parents.get(helper), ast.Module)
+    }
+    owner = context.parents.get(function)
+    class_helpers = {
+        helper.name
+        for helper in json_helpers
+        if helper is not function and isinstance(owner, ast.ClassDef) and context.parents.get(helper) is owner
+    }
+    if not module_helpers and not class_helpers:
         return False
-    for node in _own_nodes(function):
-        match node:
-            case ast.Call(func=ast.Name(id=name)) if name in helper_names:
-                return True
-            case ast.Call(func=ast.Attribute(value=ast.Name(id="self" | "cls"), attr=name)) if name in helper_names:
-                return True
-            case _:
-                pass
-    return False
+    return any(_is_helper_call(node, module_helpers, class_helpers) for node in _own_nodes(function))
+
+
+def _is_helper_call(node: ast.AST, module_helpers: Collection[str], class_helpers: Collection[str]) -> bool:
+    match node:
+        case ast.Call(func=ast.Name(id=name)):
+            return name in module_helpers
+        case ast.Call(func=ast.Attribute(value=ast.Name(id="self" | "cls"), attr=name)):
+            return name in class_helpers
+        case _:
+            return False
 
 
 def _has_record_annotation(arg: ast.arg, context: PythonFileContext) -> bool:
-    match arg.annotation:
-        case ast.Constant(value=str() as text) if text.isidentifier():
-            annotation: ast.expr | None = ast.Name(id=text)
-        case annotation:
-            pass
+    annotation = arg.annotation
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        parsed: ast.expr | None = None
+        with contextlib.suppress(SyntaxError):
+            parsed = ast.parse(annotation.value, mode="eval").body
+        annotation = parsed
     if annotation is None:
         return False
     return context.annotation_imports.resolved_qualified_name(annotation) in _RECORDS
@@ -302,24 +350,29 @@ def _record_binding(
     module_consts: Mapping[str, frozenset[str]],
 ) -> bool:
     match node:
-        case ast.Assign(targets=[ast.Name(id=name)], value=ast.Dict() as value):
-            if env_keys := _envelope_keys_of_dict(value):
-                env_vars[name] = env_keys
-            return True
-        case ast.AnnAssign(target=ast.Name(id=name), value=ast.Dict() as value):
-            if env_keys := _envelope_keys_of_dict(value):
-                env_vars[name] = env_keys
-            return True
-        case ast.Assign(targets=[ast.Name(id=name)], value=ast.DictComp() as value):
-            if protected := _filtered_out_keys(value, env_vars, module_consts):
-                filtered_locals[name] = protected
-            return True
-        case ast.AnnAssign(target=ast.Name(id=name), value=ast.DictComp() as value):
-            if protected := _filtered_out_keys(value, env_vars, module_consts):
-                filtered_locals[name] = protected
-            return True
+        case ast.Assign(targets=[ast.Name(id=name)], value=value):
+            pass
+        case ast.AnnAssign(target=ast.Name(id=name), value=value) if value is not None:
+            pass
         case _:
             return False
+    match value:
+        case ast.Dict():
+            if env_keys := _envelope_keys_of_dict(value, env_vars):
+                env_vars[name] = env_keys
+            else:
+                env_vars.pop(name, None)
+            filtered_locals.pop(name, None)
+        case ast.DictComp():
+            env_vars.pop(name, None)
+            if protected := _filtered_out_keys(value, env_vars, module_consts):
+                filtered_locals[name] = protected
+            else:
+                filtered_locals.pop(name, None)
+        case _:
+            env_vars.pop(name, None)
+            filtered_locals.pop(name, None)
+    return True
 
 
 def _mutation_overwrite(
@@ -330,28 +383,43 @@ def _mutation_overwrite(
     filtered_locals: Mapping[str, frozenset[str]],
 ) -> ast.expr | ast.stmt | None:
     match node:
-        case ast.Call(func=ast.Attribute(value=ast.Name(id=entry_name), attr="update"), args=[arg, *_]):
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=entry_name), attr="update"), args=args, keywords=keywords):
             target = entry_name
+            sources: list[ast.expr] = [
+                *args[:1],
+                *(kw.value for kw in keywords if kw.arg is None),
+            ]
         case ast.AugAssign(target=ast.Name(id=entry_name), op=ast.BitOr(), value=arg):
             target = entry_name
+            sources = [arg]
         case _:
             return None
-    if target in env_vars and _can_overwrite(
-        arg,
-        env_vars[target],
-        entry_name=target,
-        function=function,
-        module_consts=module_consts,
-        filtered_locals=filtered_locals,
+    if target not in env_vars:
+        return None
+    protected = env_vars[target]
+    if any(
+        _can_overwrite(
+            source,
+            protected,
+            entry_name=target,
+            function=function,
+            module_consts=module_consts,
+            filtered_locals=filtered_locals,
+        )
+        for source in sources
     ):
         return node
     return None
 
 
-def _envelope_keys_of_dict(node: ast.Dict) -> frozenset[str]:
-    literal_keys = {k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
-    if _PRIMARY_KEY in literal_keys and not literal_keys.isdisjoint(_SECONDARY_KEYS):
-        return frozenset(literal_keys & _ENVELOPE_KEYS)
+def _envelope_keys_of_dict(node: ast.Dict, env_vars: Mapping[str, frozenset[str]] | None = None) -> frozenset[str]:
+    keys: set[str] = {k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
+    if env_vars is not None:
+        for k, v in zip(node.keys, node.values, strict=True):
+            if k is None and isinstance(v, ast.Name) and v.id in env_vars:
+                keys.update(env_vars[v.id])
+    if _PRIMARY_KEY in keys and not keys.isdisjoint(_SECONDARY_KEYS):
+        return frozenset(keys & _ENVELOPE_KEYS)
     return frozenset()
 
 
@@ -362,31 +430,31 @@ def _dict_literal_overwrites(
     module_consts: Mapping[str, frozenset[str]],
     filtered_locals: Mapping[str, frozenset[str]],
 ) -> list[ast.expr]:
-    is_envelope_literal = bool(_envelope_keys_of_dict(node)) or any(
-        k is None and isinstance(v, ast.Name) and v.id in env_vars for k, v in zip(node.keys, node.values, strict=True)
-    )
-    if not is_envelope_literal:
+    if not _envelope_keys_of_dict(node, env_vars):
         return []
     seen: set[str] = set()
+    unpacked_entry = ""
     overwrites: list[ast.expr] = []
     for key, value in zip(node.keys, node.values, strict=True):
-        match key:
-            case ast.Constant(value=str() as name) if name in _ENVELOPE_KEYS:
-                seen.add(name)
-            case None:
-                if isinstance(value, ast.Name) and value.id in env_vars and not seen:
-                    seen.update(env_vars[value.id])
-                elif seen and _can_overwrite(
-                    value,
-                    frozenset(seen),
-                    entry_name="",
-                    function=function,
-                    module_consts=module_consts,
-                    filtered_locals=filtered_locals,
-                ):
-                    overwrites.append(value)
-            case _:
-                pass
+        if isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value in _ENVELOPE_KEYS:
+            seen.add(key.value)
+            continue
+        if key is not None:
+            continue
+        if isinstance(value, ast.Name) and value.id in env_vars:
+            unpacked_entry = unpacked_entry or value.id
+            if env_vars[value.id].isdisjoint(seen):
+                seen.update(env_vars[value.id])
+                continue
+        if seen and _can_overwrite(
+            value,
+            frozenset(seen),
+            entry_name=unpacked_entry,
+            function=function,
+            module_consts=module_consts,
+            filtered_locals=filtered_locals,
+        ):
+            overwrites.append(value)
     return overwrites
 
 
@@ -416,13 +484,38 @@ def _is_closed_typed_parameter(name: str, function: ast.FunctionDef | ast.AsyncF
     for arg in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs):
         if arg.arg != name or arg.annotation is None:
             continue
-        ann = arg.annotation.value if isinstance(arg.annotation, ast.Subscript) else arg.annotation
-        match ann:
-            case ast.Name(id=type_name) | ast.Attribute(attr=type_name):
-                return type_name not in _OPEN_MAPPING_TYPES
-            case _:
-                return False
+        return _is_closed_type_annotation(arg.annotation)
     return False
+
+
+def _is_closed_type_annotation(ann: ast.expr) -> bool:
+    match ann:
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _is_closed_union_members((left, right))
+        case ast.Subscript(value=ast.Name(id="Optional") | ast.Attribute(attr="Optional"), slice=inner):
+            return _is_closed_type_annotation(inner)
+        case ast.Subscript(value=ast.Name(id="Union") | ast.Attribute(attr="Union"), slice=ast.Tuple(elts=elts)):
+            return _is_closed_union_members(elts)
+        case ast.Subscript(
+            value=ast.Name(id="Annotated") | ast.Attribute(attr="Annotated"), slice=ast.Tuple(elts=[first, *_])
+        ):
+            return _is_closed_type_annotation(first)
+        case ast.Subscript(value=base):
+            return _is_closed_type_annotation(base)
+        case ast.Name(id=type_name) | ast.Attribute(attr=type_name):
+            return type_name not in _OPEN_MAPPING_TYPES and type_name != "None"
+        case _:
+            return False
+
+
+def _is_closed_union_members(members: Sequence[ast.expr]) -> bool:
+    non_none = [
+        member
+        for member in members
+        if not (isinstance(member, ast.Constant) and member.value is None)
+        and not (isinstance(member, ast.Name) and member.id == "None")
+    ]
+    return bool(non_none) and all(_is_closed_type_annotation(member) for member in non_none)
 
 
 def _is_safe_mapping_expr(
@@ -437,28 +530,45 @@ def _is_safe_mapping_expr(
                 isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value not in protected
                 for key in keys
             )
-        case ast.DictComp(generators=generators):
-            return _generators_protect(generators, entry_name, protected, module_consts)
-        case ast.GeneratorExp(generators=generators):
-            return _generators_protect(generators, entry_name, protected, module_consts) or _iterates_safe_pairs(
-                generators, protected
-            )
+        case ast.DictComp(key=key_expr, generators=generators):
+            key_name = key_expr.id if isinstance(key_expr, ast.Name) else None
+            return _generators_protect(generators, key_name, entry_name, protected, module_consts)
+        case ast.GeneratorExp(elt=elt, generators=generators):
+            key_name = _pair_key_name(elt)
+            return _generators_protect(
+                generators, key_name, entry_name, protected, module_consts
+            ) or _iterates_safe_pairs(generators, protected)
         case _:
             return False
 
 
+def _pair_key_name(elt: ast.expr) -> str | None:
+    match elt:
+        case ast.Tuple(elts=[ast.Name(id=name), _]):
+            return name
+        case _:
+            return None
+
+
 def _generators_protect(
     generators: Sequence[ast.comprehension],
+    key_name: str | None,
     entry_name: str,
     protected: frozenset[str],
     module_consts: Mapping[str, frozenset[str]],
 ) -> bool:
+    if key_name is None:
+        return False
     for gen in generators:
-        keys = _resolve_string_set(gen.iter, module_consts)
-        if keys is not None and keys.isdisjoint(protected):
-            return True
+        if isinstance(gen.target, ast.Name) and gen.target.id == key_name:
+            keys = _resolve_string_set(gen.iter, module_consts)
+            if keys is not None and keys.isdisjoint(protected):
+                return True
         for condition in gen.ifs:
-            if _excludes_protected(condition, entry_name, protected, module_consts):
+            if any(
+                _excludes_protected(clause, key_name, entry_name, protected, module_consts)
+                for clause in _conjuncts(condition)
+            ):
                 return True
     return False
 
@@ -468,33 +578,77 @@ def _filtered_out_keys(
     env_vars: Mapping[str, frozenset[str]],
     module_consts: Mapping[str, frozenset[str]],
 ) -> frozenset[str]:
+    if not isinstance(comp.key, ast.Name):
+        return frozenset()
+    key_name = comp.key.id
+    excluded: set[str] = set()
     for gen in comp.generators:
-        for condition in gen.ifs:
-            match condition:
-                case ast.Compare(ops=[ast.NotIn()], comparators=[ast.Name(id=target)]) if target in env_vars:
-                    return env_vars[target]
-                case ast.Compare(ops=[ast.NotIn()], comparators=[comp_expr]):
-                    if (keys := _resolve_string_set(comp_expr, module_consts)) is not None:
-                        return keys
-                case _:
-                    pass
-    return frozenset()
+        excluded.update(_excluded_keys_from_generator(gen, key_name, env_vars, module_consts))
+    return frozenset(excluded)
+
+
+def _excluded_keys_from_generator(
+    gen: ast.comprehension,
+    key_name: str,
+    env_vars: Mapping[str, frozenset[str]],
+    module_consts: Mapping[str, frozenset[str]],
+) -> set[str]:
+    excluded: set[str] = set()
+    if (
+        isinstance(gen.target, ast.Name)
+        and gen.target.id == key_name
+        and (keys := _resolve_string_set(gen.iter, module_consts)) is not None
+    ):
+        excluded.update(_ENVELOPE_KEYS - keys)
+    for condition in gen.ifs:
+        for clause in _conjuncts(condition):
+            excluded.update(_excluded_keys_from_clause(clause, key_name, env_vars, module_consts))
+    return excluded
+
+
+def _excluded_keys_from_clause(
+    clause: ast.expr,
+    key_name: str,
+    env_vars: Mapping[str, frozenset[str]],
+    module_consts: Mapping[str, frozenset[str]],
+) -> frozenset[str]:
+    match clause:
+        case ast.Compare(left=ast.Name(id=lhs), ops=[ast.NotIn()], comparators=[ast.Name(id=target)]) if (
+            lhs == key_name and target in env_vars
+        ):
+            return env_vars[target]
+        case ast.Compare(left=ast.Name(id=lhs), ops=[ast.NotIn()], comparators=[comp_expr]) if lhs == key_name:
+            return _resolve_string_set(comp_expr, module_consts) or frozenset()
+        case _:
+            return frozenset()
 
 
 def _excludes_protected(
     condition: ast.expr,
+    key_name: str,
     entry_name: str,
     protected: frozenset[str],
     module_consts: Mapping[str, frozenset[str]],
 ) -> bool:
     match condition:
-        case ast.Compare(ops=[ast.NotIn()], comparators=[ast.Name(id=name)]) if entry_name and name == entry_name:
+        case ast.Compare(left=ast.Name(id=lhs), ops=[ast.NotIn()], comparators=[ast.Name(id=name)]) if (
+            lhs == key_name and entry_name and name == entry_name
+        ):
             return True
-        case ast.Compare(ops=[ast.NotIn()], comparators=[comp_expr]):
+        case ast.Compare(left=ast.Name(id=lhs), ops=[ast.NotIn()], comparators=[comp_expr]) if lhs == key_name:
             keys = _resolve_string_set(comp_expr, module_consts)
             return keys is not None and protected <= keys
         case _:
             return False
+
+
+def _conjuncts(expr: ast.expr) -> Iterator[ast.expr]:
+    match expr:
+        case ast.BoolOp(op=ast.And(), values=values):
+            for value in values:
+                yield from _conjuncts(value)
+        case _:
+            yield expr
 
 
 def _resolve_string_set(expr: ast.expr, module_consts: Mapping[str, frozenset[str]]) -> frozenset[str] | None:

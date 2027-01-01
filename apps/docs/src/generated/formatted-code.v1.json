@@ -34509,7 +34509,7 @@
       "optionsSchemaSource": null
     },
     "python:no-json-log-envelope-overwrite": {
-      "sourceSha256": "b8dced5b9a04c355d8559797709ca4aaf900a16774bf749e39bb07babc7821e0",
+      "sourceSha256": "0d54b9c714f0ef25c02999d7266e8ee55864f9a8eef5edd023fc712f86b23c6b",
       "examples": [
         {
           "expectedCount": 1,
