@@ -1183,6 +1183,7 @@ const RULES = {
   "@sarj/require-branded-id-schema": "error",
   "@sarj/require-browser-navigation-base-path": "warn",
   "@sarj/require-button-accessible-name": ["error", {}],
+  "@sarj/require-disclosure-state": "warn",
   "@sarj/require-camelcase-properties": "error",
   "@sarj/require-constrained-schema-integer": "error",
   "@sarj/require-draggable-keyboard-alternative": "error",
