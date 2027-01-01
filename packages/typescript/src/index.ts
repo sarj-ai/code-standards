@@ -231,6 +231,7 @@ import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
 import noTransitionAll from "./rules/no-transition-all.js";
 import noTrivialReexportModule from "./rules/no-trivial-reexport-module.js";
+import noTruncatedJson from "./rules/no-truncated-json.js";
 import noTypeStatedTwice from "./rules/no-type-stated-twice.js";
 import noTypedDocSections from "./rules/no-typed-doc-sections.js";
 import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout.js";
@@ -617,6 +618,7 @@ const RULES = {
   "no-trailing-value-narration": noTrailingValueNarration,
   "no-transition-all": noTransitionAll,
   "no-trivial-reexport-module": noTrivialReexportModule,
+  "no-truncated-json": noTruncatedJson,
   "no-type-stated-twice": noTypeStatedTwice,
   "no-typed-doc-sections": noTypedDocSections,
   "no-unbounded-promise-all-fanout": noUnboundedPromiseAllFanout,

@@ -82,6 +82,9 @@
     "@sarj/no-per-call-client": {
       "level": "warn"
     },
+    "@sarj/no-truncated-json": {
+      "level": "warn"
+    },
     "@sarj/no-json-throw-before-safe-parse": {
       "level": "warn"
     },

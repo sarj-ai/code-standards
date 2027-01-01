@@ -17548,6 +17548,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-truncated-json": {
+      "sourceSha256": "e3a737d96070710ebd18dc3a52abb4b82549fbd733ebf94e0ddf2ca89479d1f4",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tool-log.ts",
+              "source": "const MAX = 4000;\n\nexport async function logTool(db: D1Database, room: string, result: unknown) {\n  await db\n    .prepare(\"INSERT INTO tool_log (room, result) VALUES (?, ?)\")\n    .bind(room, JSON.stringify(result).slice(0, MAX))\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tool-log.ts",
+          "id": "cut-json",
+          "outcome": "reject",
+          "scenarioId": "stored-result",
+          "title": "A long result is stored as broken JSON"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tool-log.ts",
+              "source": "const MAX = 4000;\n\nexport async function logTool(db: D1Database, room: string, result: unknown) {\n  const json = JSON.stringify(result);\n  const stored =\n    json.length > MAX\n      ? JSON.stringify({ truncated: true, preview: json.slice(0, MAX) })\n      : json;\n  await db\n    .prepare(\"INSERT INTO tool_log (room, result) VALUES (?, ?)\")\n    .bind(room, stored)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tool-log.ts",
+          "id": "marked-preview",
+          "outcome": "accept",
+          "scenarioId": "stored-result",
+          "title": "A long result is stored as a marked preview"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-type-stated-twice": {
       "sourceSha256": "ea226a7b5a28c2a725ab895cbfdb7b8899e56029287724bad3ac0f2584befd06",
       "examples": [

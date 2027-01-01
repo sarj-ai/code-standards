@@ -1133,6 +1133,7 @@ const RULES = {
   "@sarj/no-time-derived-list-key": "error",
   "@sarj/no-trailing-value-narration": "error",
   "@sarj/no-transition-all": "error",
+  "@sarj/no-truncated-json": "warn",
   "@sarj/no-typed-doc-sections": "error",
   "@sarj/no-union-in-comment": "error",
   "@sarj/no-unlocalized-jsx-attributes": ["error", {"enabled": false}],
