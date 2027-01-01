@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Self
 from weakref import WeakKeyDictionary
@@ -16,6 +17,9 @@ if TYPE_CHECKING:
 
 ABC_SOURCES = frozenset({"abc"})
 TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
+_BASE_MODEL_SOURCES = frozenset({"pydantic", "pydantic.main"})
+_CONFIG_SOURCES = frozenset({"pydantic", "pydantic.config"})
+_SHARED_MODEL_SETTINGS = frozenset({"extra", "frozen", "hide_input_in_errors", "strict"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,10 +28,14 @@ class _ImportTarget:
     symbol: str | None
 
 
+_BASE_MODEL = _ImportTarget("pydantic", "BaseModel")
+
+
 @dataclass(frozen=True, slots=True)
 class ImportIndex:
     bindings: Mapping[str, _ImportTarget]
     shadowed_names: frozenset[str]
+    shared_model_configs: Mapping[str, ast.Call] = MappingProxyType({})
 
     @classmethod
     def from_tree(cls, tree: ast.Module, *, module_scope_only: bool = False) -> Self:
@@ -53,7 +61,8 @@ class ImportIndex:
             for local, targets in candidates.items()
             if len(targets) == 1 and local not in rebound
         }
-        return cls(MappingProxyType(bindings), frozenset(non_import_bindings))
+        imports = cls(MappingProxyType(bindings), frozenset(non_import_bindings))
+        return replace(imports, shared_model_configs=_shared_model_configs(tree, imports))
 
     def resolves(self, node: ast.expr, *, sources: frozenset[str], symbol: str) -> bool:
         resolved = self._resolve(node)
@@ -71,13 +80,20 @@ class ImportIndex:
             return None
         return f"{resolved.module}.{resolved.symbol}"
 
+    def with_shared_models_of(self, tree: ast.Module) -> Self:
+        shared = ImportIndex.from_tree(tree, module_scope_only=True).shared_model_configs
+        return replace(self, shared_model_configs=shared)
+
+    def shares_model_config(self, base: ast.expr) -> bool:
+        return isinstance(base, ast.Name) and base.id in self.shared_model_configs
+
     def builtin_is_unshadowed(self, name: str) -> bool:
         return name not in self.shadowed_names and name not in self.bindings
 
     def _resolve(self, node: ast.expr) -> _ImportTarget | None:
         match node:
             case ast.Name(id=local):
-                target = self.bindings.get(local)
+                target = _BASE_MODEL if local in self.shared_model_configs else self.bindings.get(local)
                 return target if target is not None and target.symbol is not None else None
             case ast.Attribute():
                 parts: list[str] = []
@@ -111,26 +127,67 @@ def ambiguous_import_names(context: PythonFileContext) -> frozenset[str]:
     )
 
 
+def _shared_model_configs(tree: ast.Module, imports: ImportIndex) -> Mapping[str, ast.Call]:
+    configs = {
+        node.name: config
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and (config := _only_model_config(node, imports)) is not None
+    }
+    if not configs:
+        return MappingProxyType(configs)
+    bound = Counter(name for node in walk_ast(tree) if (name := _bound_name(node)) is not None)
+    return MappingProxyType({name: config for name, config in configs.items() if bound[name] == 1})
+
+
+def _bound_name(node: ast.AST) -> str | None:
+    match node:
+        case (
+            ast.FunctionDef(name=name)
+            | ast.AsyncFunctionDef(name=name)
+            | ast.ClassDef(name=name)
+            | ast.Name(id=name, ctx=(ast.Store() | ast.Del()))
+            | ast.arg(arg=name)
+            | ast.ExceptHandler(name=str() as name)
+            | ast.MatchAs(name=str() as name)
+            | ast.MatchStar(name=str() as name)
+            | ast.MatchMapping(rest=str() as name)
+        ):
+            return name
+        case ast.alias():
+            return node.asname or node.name.partition(".")[0]
+        case _:
+            return None
+
+
+def _only_model_config(node: ast.ClassDef, imports: ImportIndex) -> ast.Call | None:
+    match node:
+        case ast.ClassDef(
+            bases=[base],
+            keywords=[],
+            decorator_list=[],
+            type_params=[],
+            body=[
+                ast.Assign(targets=[ast.Name(id="model_config")], value=ast.Call(args=[]) as config)
+                | ast.AnnAssign(target=ast.Name(id="model_config"), value=ast.Call(args=[]) as config)
+            ],
+        ) if (
+            node.name.startswith("_")
+            and imports.resolves(base, sources=_BASE_MODEL_SOURCES, symbol="BaseModel")
+            and imports.resolves(config.func, sources=_CONFIG_SOURCES, symbol="ConfigDict")
+            and all(
+                setting.arg in _SHARED_MODEL_SETTINGS and isinstance(setting.value, ast.Constant)
+                for setting in config.keywords
+            )
+        ):
+            return config
+        case _:
+            return None
+
+
 def _non_import_bindings(tree: ast.Module) -> set[str]:
-    names: set[str] = set()
-    for node in walk_ast(tree):
-        match node:
-            case (
-                ast.Name(id=name, ctx=(ast.Store() | ast.Del()))
-                | ast.arg(arg=name)
-                | ast.ExceptHandler(name=str() as name)
-                | ast.MatchAs(name=str() as name)
-                | ast.MatchStar(name=str() as name)
-                | ast.MatchMapping(rest=str() as name)
-            ):
-                names.add(name)
-            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
-                names.add(node.name)
-            case ast.alias():
-                continue
-            case _:
-                pass
-    return names
+    return {
+        name for node in walk_ast(tree) if not isinstance(node, ast.alias) and (name := _bound_name(node)) is not None
+    }
 
 
 def _module_non_import_bindings(tree: ast.Module) -> set[str]:

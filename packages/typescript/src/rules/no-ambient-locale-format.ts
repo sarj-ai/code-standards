@@ -7,13 +7,13 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGlobalName, isIntl, neverFormats } from "../utils/intl.js";
 import { isFrontendSource } from "../utils/is-frontend-source.js";
 import { isGeneratedFile, isScriptFile, isStoryFile, isTestFile } from "../utils/paths.js";
-import { stableConstInitializer } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
+import { isChangedLater, stableConstInitializer } from "../utils/stable-value-binding.js";
+import { getPropertyName, staticString } from "../utils/static-string.js";
 
 const NAME = "no-ambient-locale-format";
 const LOCALE_METHODS: ReadonlySet<string> = new Set(["toLocaleString", "toLocaleDateString", "toLocaleTimeString"]);
@@ -74,17 +74,6 @@ function optionNames(source: SourceCode, options: Node | undefined): ReadonlySet
   if (value.type !== "ObjectExpression" || (options !== undefined && isChangedLater(source, options))) return null;
   const names = value.properties.map((property) => property.type === "Property" ? getPropertyName(property) : null);
   return names.includes(null) ? null : new Set(names.filter((name) => name !== null));
-}
-
-/** `options.calendar = "gregory"` and `Object.assign(options, more)` add options out of sight. */
-function isChangedLater(source: SourceCode, options: Node): boolean {
-  const name = unwrapExpression(options);
-  const variable = name.type === "Identifier" ? findVariable(source.getScope(name), name.name) : null;
-  return variable?.references.some(({ identifier }) => {
-    const use = outerExpression(identifier);
-    const parent = parentOf(use);
-    return parent?.type === "MemberExpression" || (parent?.type === "CallExpression" && parent.arguments[0] === use);
-  }) === true;
 }
 
 function isNewDate(source: SourceCode, node: Node): boolean {

@@ -114,21 +114,22 @@ class VerifiedReviewedAnalysis:
 type ReviewedAnalysis = FreshAnalysis | VerifiedReviewedAnalysis
 
 
-class _Repository(BaseModel):
+class _ExternalRecord(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+
+
+class _Repository(_ExternalRecord):
     repository_id: RepositoryId = Field(alias="id", gt=0)
     full_name: str
 
 
-class _Revision(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class _Revision(_ExternalRecord):
     sha: str = Field(pattern=_SHA_PATTERN, min_length=40, max_length=40)
     ref: str
     repo: _Repository | None
 
 
-class _Pull(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class _Pull(_ExternalRecord):
     number: PullNumber = Field(gt=0)
     merge_commit_sha: str | None
     merged_at: datetime | None
@@ -140,8 +141,7 @@ class _Pulls(RootModel[tuple[_Pull, ...]]):
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, strict=True)
 
 
-class _Run(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class _Run(_ExternalRecord):
     run_id: WorkflowRunId = Field(alias="id", gt=0)
     run_attempt: WorkflowRunAttempt = Field(ge=1)
     head_sha: str = Field(pattern=_SHA_PATTERN, min_length=40, max_length=40)
@@ -153,29 +153,24 @@ class _Run(BaseModel):
     updated_at: datetime
 
 
-class _Runs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class _Runs(_ExternalRecord):
     total_count: int = Field(ge=0)
     workflow_runs: tuple[_Run, ...]
 
 
-class _SarifDriver(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class _SarifDriver(_ExternalRecord):
     name: Literal["CodeQL"]
 
 
-class _SarifTool(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class _SarifTool(_ExternalRecord):
     driver: _SarifDriver
 
 
-class _SarifRun(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class _SarifRun(_ExternalRecord):
     tool: _SarifTool
 
 
-class _Sarif(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
+class _Sarif(_ExternalRecord):
     version: Literal["2.1.0"]
     runs: tuple[_SarifRun, ...] = Field(min_length=1)
 

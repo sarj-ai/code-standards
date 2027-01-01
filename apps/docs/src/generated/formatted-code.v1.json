@@ -7463,8 +7463,31 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-copied-zod-enum-members": {
-      "sourceSha256": "b780fce10ac2a0c911ff8f48290e8f68953ccc848eacb357c7135822999f4191",
+      "sourceSha256": "bc14d54ba49a2e82ff69495ef2e19022f860f5a8374944728dedf3b1cc91e623",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/job.ts",
+              "source": "export interface Job {\n  id: string;\n  status: \"queued\" | \"running\" | \"done\";\n}\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum([\"queued\", \"running\", \"done\"]),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "copied-field",
+          "outcome": "reject",
+          "scenarioId": "field-union",
+          "title": "The schema writes the members of a field again"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -7510,6 +7533,29 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The type and the schema read one list"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"name\": \"shop\" }\n"
+            },
+            {
+              "path": "src/job.ts",
+              "source": "export const JOB_STATUSES = [\"queued\", \"running\", \"done\"] as const;\n\nexport interface Job {\n  id: string;\n  status: (typeof JOB_STATUSES)[number];\n}\n"
+            },
+            {
+              "path": "src/stored-job.ts",
+              "source": "import { z } from \"zod\";\n\nimport { JOB_STATUSES } from \"./job\";\n\nexport const StoredJobSchema = z.object({\n  id: z.string(),\n  status: z.enum(JOB_STATUSES),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/stored-job.ts",
+          "id": "shared-list-field",
+          "outcome": "accept",
+          "scenarioId": "field-union",
+          "title": "The field and the schema read one list"
         }
       ],
       "optionsSchemaSource": null
@@ -8433,7 +8479,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-duplicate-type-declaration": {
-      "sourceSha256": "9f5561b7666d8988534d92dc5eb4b44a70f38c2ad5892343b4c3632db5a9f057",
+      "sourceSha256": "96d384c53fd238ba322f70db9b8a29a9f219505f4f5c45961a0b9df7cff242e8",
       "examples": [
         {
           "expectedCount": 1,
@@ -12261,6 +12307,59 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-next-image-priority": {
+      "sourceSha256": "f6992372ae2ad26bdc24a593a2db51c3482a7038a81dd142852a0b840b5b3060",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/hero.tsx",
+              "source": "import Image from \"next/image\";\n\nexport function HeroLogo() {\n  return <Image alt=\"Brand\" height={40} priority src=\"/logo.png\" width={120} />;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/hero.tsx",
+              "source": "import Image from \"next/image\";\n\nexport function HeroLogo() {\n  return <Image alt=\"Brand\" height={40} preload src=\"/logo.png\" width={120} />;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "focusPath": "app/hero.tsx",
+          "id": "deprecated-priority",
+          "outcome": "reject",
+          "scenarioId": "next-image-preload",
+          "title": "Deprecated priority prop on Next.js 16 Image"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/hero.tsx",
+              "source": "import Image from \"next/image\";\n\nexport function HeroLogo() {\n  return <Image alt=\"Brand\" height={40} preload src=\"/logo.png\" width={120} />;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/hero.tsx",
+          "id": "use-preload",
+          "outcome": "accept",
+          "scenarioId": "next-image-preload",
+          "title": "Explicit preload prop on Next.js 16 Image"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-non-exhaustive-union-branch": {
       "sourceSha256": "c85dd0728b6f09592f5f998d1604edfd553f910d5d3d3a1f06e644fede213630",
       "examples": [
@@ -13361,7 +13460,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "ff49e5d0fdb63ada8535bb3a6ba819ac5577057d1f818c760d06e40984e1291c",
+      "sourceSha256": "be1f27bc0aee1a4c1e78733a71e55eb6126b1ff5bebc2d54a6137fe01e982df5",
       "examples": [
         {
           "expectedCount": 0,
@@ -16820,6 +16919,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-static-motion-click-handler": {
+      "sourceSha256": "535967729a5a9b857b877d8b7fc5a24bce752b0d483d36bfb0f90d080f1dc439",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/item-card.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ItemCard({ onSelect }: { readonly onSelect: () => void }) {\n  return (\n    <motion.div onClick={onSelect} whileHover={{ scale: 1.02 }}>\n      Open item\n    </motion.div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/item-card.tsx",
+          "id": "clickable-motion-div",
+          "outcome": "reject",
+          "scenarioId": "clickable-motion-card",
+          "title": "Report motion.div with onClick and no keyboard handler"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/sheet-backdrop.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function SheetBackdrop({ onClose }: { readonly onClose: () => void }) {\n  return <motion.div className=\"fixed inset-0\" onClick={onClose} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sheet-backdrop.tsx",
+          "id": "empty-motion-backdrop",
+          "outcome": "reject",
+          "scenarioId": "motion-backdrop-scrim",
+          "title": "Report an empty clickable motion.div backdrop missing aria-hidden"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/sheet-backdrop.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function SheetBackdrop({ onClose }: { readonly onClose: () => void }) {\n  return <motion.div aria-hidden=\"true\" className=\"fixed inset-0\" onClick={onClose} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sheet-backdrop.tsx",
+          "id": "hidden-motion-backdrop",
+          "outcome": "accept",
+          "scenarioId": "motion-backdrop-scrim",
+          "title": "Accept an empty backdrop marked aria-hidden"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/item-card.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ItemCard({ onSelect }: { readonly onSelect: () => void }) {\n  return (\n    <motion.button onClick={onSelect} type=\"button\" whileHover={{ scale: 1.02 }}>\n      Open item\n    </motion.button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/item-card.tsx",
+          "id": "motion-button-control",
+          "outcome": "accept",
+          "scenarioId": "clickable-motion-card",
+          "title": "Use motion.button for clickable animated controls"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-storage-in-stateless-modules": {
       "sourceSha256": "784f67f380bbc1a9ea62b1f054cc6ba1315e630e09fc2474caa030038f1a17fb",
       "examples": [
@@ -17544,6 +17709,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not re-export solely from one sibling file"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-truncated-json": {
+      "sourceSha256": "e3a737d96070710ebd18dc3a52abb4b82549fbd733ebf94e0ddf2ca89479d1f4",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tool-log.ts",
+              "source": "const MAX = 4000;\n\nexport async function logTool(db: D1Database, room: string, result: unknown) {\n  await db\n    .prepare(\"INSERT INTO tool_log (room, result) VALUES (?, ?)\")\n    .bind(room, JSON.stringify(result).slice(0, MAX))\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tool-log.ts",
+          "id": "cut-json",
+          "outcome": "reject",
+          "scenarioId": "stored-result",
+          "title": "A long result is stored as broken JSON"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tool-log.ts",
+              "source": "const MAX = 4000;\n\nexport async function logTool(db: D1Database, room: string, result: unknown) {\n  const json = JSON.stringify(result);\n  const stored =\n    json.length > MAX\n      ? JSON.stringify({ truncated: true, preview: json.slice(0, MAX) })\n      : json;\n  await db\n    .prepare(\"INSERT INTO tool_log (room, result) VALUES (?, ?)\")\n    .bind(room, stored)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tool-log.ts",
+          "id": "marked-preview",
+          "outcome": "accept",
+          "scenarioId": "stored-result",
+          "title": "A long result is stored as a marked preview"
         }
       ],
       "optionsSchemaSource": null
@@ -20864,7 +21065,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"factories\": {\n      \"description\": \"Zod factory names to check. Defaults to the object-like composites; add `array` / `enum` to widen.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"ignoreTestFiles\": {\n      \"description\": \"Skip test files, where a fixture schema belongs next to its assertion.\",\n      \"type\": \"boolean\"\n    },\n    \"memoCallees\": {\n      \"description\": \"Wrappers that construct their callback at most once. Defaults to lazy, memo, once, and useMemo.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"minProperties\": {\n      \"description\": \"Minimum key count before an object-like schema is reported.\",\n      \"minimum\": 0,\n      \"type\": \"number\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-monotonic-for-elapsed-time": {
-      "sourceSha256": "52592c4bd70e74ce90f41d877352303f4c64ca0acf27ce97ae173338b9cf9b5f",
+      "sourceSha256": "077edef3dc5cbd4512f5dac7e153ccf0b5ad8af9647d18ca73fdbda988f80463",
       "examples": [
         {
           "expectedCount": 0,
@@ -20912,6 +21113,21 @@
           "title": "Use elapsed time to bound a polling loop"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "use-reply-delay.ts",
+              "source": "import { useRef } from \"react\";\nexport function useReplyDelay(show: (ms: number) => void) {\n  const sentAt = useRef<number | null>(null);\n  return {\n    sent() {\n      sentAt.current = performance.now();\n    },\n    replied() {\n      if (sentAt.current !== null) show(performance.now() - sentAt.current);\n    },\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-reply-delay.ts",
+          "id": "monotonic-ref-start",
+          "outcome": "accept",
+          "scenarioId": "ref-start",
+          "title": "Keep a monotonic start in the ref"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -20925,6 +21141,21 @@
           "outcome": "reject",
           "scenarioId": "polling-deadline",
           "title": "Detect a polling deadline based on the wall clock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "use-reply-delay.ts",
+              "source": "import { useRef } from \"react\";\nexport function useReplyDelay(show: (ms: number) => void) {\n  const sentAt = useRef<number | null>(null);\n  return {\n    sent() {\n      sentAt.current = Date.now();\n    },\n    replied() {\n      if (sentAt.current !== null) show(Date.now() - sentAt.current);\n    },\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-reply-delay.ts",
+          "id": "ref-start",
+          "outcome": "reject",
+          "scenarioId": "ref-start",
+          "title": "Detect a wall-clock start kept in a ref"
         }
       ],
       "optionsSchemaSource": null
@@ -24978,6 +25209,78 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-maximum-fraction-digits": {
+      "sourceSha256": "eafbfbbdd823accd215b5924e5014d07eb1a7fc52e32dd24af5699ab77389328",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/share.ts",
+              "source": "export function share(total: number, people: number): string {\n  return (total / people).toLocaleString(\"en-US\", {\n    minimumFractionDigits: 2,\n    maximumFractionDigits: 2,\n  });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/share.ts",
+          "id": "both-limits",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Both limits give 33.33 and 10.50"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/share.ts",
+              "source": "export function share(total: number, people: number): string {\n  return (total / people).toLocaleString(\"en-US\", { minimumFractionDigits: 2 });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/share.ts",
+          "id": "minimum-alone",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A third of 100 shows as 33.333"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-motion-button-type": {
+      "sourceSha256": "bae68fa47989926a3c0d22324bbb67f4dce70e9528a89a526ebc91c6522c308b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/action-bar.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ActionBar({ onDismiss }: { readonly onDismiss: () => void }) {\n  return (\n    <motion.button onClick={onDismiss} type=\"button\" whileTap={{ scale: 0.96 }}>\n      Dismiss\n    </motion.button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/action-bar.tsx",
+          "id": "explicit-motion-button-type",
+          "outcome": "accept",
+          "scenarioId": "motion-button-type",
+          "title": "Declare an explicit type on motion.button"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/action-bar.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ActionBar({ onDismiss }: { readonly onDismiss: () => void }) {\n  return (\n    <motion.button onClick={onDismiss} whileTap={{ scale: 0.96 }}>\n      Dismiss\n    </motion.button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/action-bar.tsx",
+          "id": "missing-motion-button-type",
+          "outcome": "reject",
+          "scenarioId": "motion-button-type",
+          "title": "Report motion.button without an explicit type"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-openapi-body-required": {
       "sourceSha256": "9111332a83f885ecbaf3a386a33572bde6ca8b3a02af3d5217646c3472a6a4c5",
       "examples": [
@@ -25543,7 +25846,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:route-declares-access": {
-      "sourceSha256": "ec230906258c9345737ab7d6c0d1d02246028d1d67386f187afefa6cb0609df3",
+      "sourceSha256": "0d780b183cf3af2265d6ea6ffba9b388b1097833d72346e9cc765aeda0c1ca05",
       "examples": [
         {
           "expectedCount": 1,
@@ -25559,6 +25862,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Make an endpoint's access decision explicit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/openapi-routes.ts",
+              "source": "import { createRoute, OpenAPIHono } from \"@hono/zod-openapi\";\nimport { requireAdmin } from \"./access.js\";\nconst api = new OpenAPIHono();\nconst route = createRoute({\n  method: \"post\",\n  path: \"/items\",\n  middleware: [requireAdmin] as const,\n});\napi.openapi(route, createItem);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/openapi-routes.ts",
+          "id": "openapi-explicit-policy",
+          "outcome": "accept",
+          "scenarioId": "openapi",
+          "title": "Protect an OpenAPIHono route with middleware"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/openapi-routes.ts",
+              "source": "import { createRoute, OpenAPIHono } from \"@hono/zod-openapi\";\nconst api = new OpenAPIHono();\nconst route = createRoute({ method: \"post\", path: \"/items\" });\napi.openapi(route, createItem);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/openapi-routes.ts",
+          "id": "openapi-implicit-policy",
+          "outcome": "reject",
+          "scenarioId": "openapi",
+          "title": "Make an OpenAPIHono route's access decision explicit"
         },
         {
           "expectedCount": 0,
@@ -26818,6 +27151,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:failed-close-skips-next": {
+      "sourceSha256": "61ecbb7d30548a88ef189cab7efba1099caf492059a328f76a0f0318c34d1a9f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/session.py",
+              "source": "class Session:\n    async def aclose(self):\n        try:\n            await self.stream.aclose()\n        finally:\n            await self.client.aclose()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/session.py",
+          "id": "close-in-finally",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The client closes even when the stream does not"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/session.py",
+              "source": "class Session:\n    async def aclose(self):\n        await self.stream.aclose()\n        await self.client.aclose()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/session.py",
+          "id": "closes-in-a-row",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A failed stream close leaves the client open"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:failed-probe-zero-threshold": {
       "sourceSha256": "f03cac686f269843c9c473154f3c81699c8aae8dd6fe81adeebf164db0336f32",
       "examples": [
@@ -27156,7 +27525,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-route-declares-security": {
-      "sourceSha256": "565169e5cb2dac07e60c3bdd8448252caf9700a7713de5908a9ee01092b6cc29",
+      "sourceSha256": "34b78efc8141bb83c0ffe3835cf2c74bcedaf9fa3fac4c05f6a6acf9ca3390ae",
       "examples": [
         {
           "expectedCount": 0,
@@ -35629,7 +35998,7 @@
       "optionsSchemaSource": null
     },
     "python:no-non-finite-json-log-line": {
-      "sourceSha256": "6ed30da236910fd4bb022a7099854ae8797e30dc97654d32625eb4222cd21a61",
+      "sourceSha256": "e4d0630710a1cd50d3310b40fd5c074f5c18392ebe80652c2c45925cf6363b6a",
       "examples": [
         {
           "expectedCount": 0,
@@ -35941,7 +36310,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nullable-tenant-scope": {
-      "sourceSha256": "a6f470c9149a80e2d2a2713668c8d0e403c007d13876c8d1eb77d3cdb09778d5",
+      "sourceSha256": "20cf5253a8f9f3fb428ec4a11137eb03ef686b0b46312c89d925ecbeb74b4b3c",
       "examples": [
         {
           "expectedCount": 0,
@@ -35972,6 +36341,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Store method accepts nullable OrganizationId that fails open across tenants"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/document_filters.py",
+              "source": "def document_filters() -> list[str]:\n    return [\"deleted_at IS NULL\", \"organization_id = ANY(%(organization_ids)s)\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_filters.py",
+          "id": "tenant-filter-always-present",
+          "outcome": "accept",
+          "scenarioId": "empty-list",
+          "title": "An empty list of organizations finds nothing"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/document_filters.py",
+              "source": "def document_filters(organization_ids: list[str]) -> list[str]:\n    conditions = [\"deleted_at IS NULL\"]\n    if organization_ids:\n        conditions.append(\"organization_id = ANY(%(organization_ids)s)\")\n    return conditions\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/document_filters.py",
+          "id": "tenant-filter-dropped-for-empty-list",
+          "outcome": "reject",
+          "scenarioId": "empty-list",
+          "title": "An empty list of organizations reads the documents of all of them"
         }
       ],
       "optionsSchemaSource": null
@@ -39325,6 +39724,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-splitlines-for-json-lines": {
+      "sourceSha256": "c4553a4a91d45f28efa1d2974ddc0d9015cc2112cb6a5f6abebf2f81483b5f55",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/corpus.py",
+              "source": "import json\nfrom pathlib import Path\n\n\ndef read_rows(path: Path) -> list[object]:\n    with path.open(encoding=\"utf-8\") as lines:\n        return [json.loads(line) for line in lines]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/corpus.py",
+          "id": "open-file",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An open file ends a line only at a line break"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/corpus.py",
+              "source": "import json\nfrom pathlib import Path\n\n\ndef read_rows(path: Path) -> list[object]:\n    return [json.loads(line) for line in path.read_text(encoding=\"utf-8\").splitlines()]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/corpus.py",
+          "id": "splitlines",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A U+2028 inside a text cuts its record in two"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-sql-absence-sentinel": {
       "sourceSha256": "7b8dad050a540e99a3db50933f45a8d3191ef75035cb5bdf41fb79ae19214236",
       "examples": [
@@ -39722,7 +40157,7 @@
       "optionsSchemaSource": null
     },
     "python:no-super-linear-regex": {
-      "sourceSha256": "a5c09bb28d8bc570f49bafa620ab3e387e0ba70acd411d9914ce585581db260d",
+      "sourceSha256": "ff49be12454ad0516c8978080cb802926493bc3c0aea302c4cf55c1fc0363085",
       "examples": [
         {
           "expectedCount": 1,
@@ -39753,6 +40188,36 @@
           "outcome": "accept",
           "scenarioId": "nested-repeat",
           "title": "Each further word needs its own hyphen"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/amounts.py",
+              "source": "import re\n\n_CURRENCIES = (\"SAR\", \"USD\")\n_SPACES = r\"\\s*\"\n_AMOUNT = re.compile(rf\"\\d+{_SPACES}(?:-{_SPACES})?(?:{'|'.join(_CURRENCIES)})\")\n\n\ndef amounts(text: str) -> list[str]:\n    return _AMOUNT.findall(text)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/amounts.py",
+          "id": "spaces-after-the-sign",
+          "outcome": "accept",
+          "scenarioId": "joined-pattern",
+          "title": "The second spaces in the f-string need the sign"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/amounts.py",
+              "source": "import re\n\n_CURRENCIES = (\"SAR\", \"USD\")\n_SPACES = r\"\\s*\"\n_AMOUNT = re.compile(rf\"\\d+{_SPACES}-?{_SPACES}(?:{'|'.join(_CURRENCIES)})\")\n\n\ndef amounts(text: str) -> list[str]:\n    return _AMOUNT.findall(text)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/amounts.py",
+          "id": "spaces-around-an-optional-name",
+          "outcome": "reject",
+          "scenarioId": "joined-pattern",
+          "title": "Spaces in two parts of an f-string meet when the sign is missing"
         },
         {
           "expectedCount": 0,
@@ -40218,6 +40683,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A model field uses a name imported only for type checking"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-unclosed-forwarded-async-generator": {
+      "sourceSha256": "6b5a37323c2185108e26a3a69fd2ddfaca088a3053e2915b4f8ee8e7f757edcd",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import AsyncGenerator\n\n\nasync def frames(voice: Voice) -> AsyncGenerator[bytes]:\n    connection = await voice.connect()\n    try:\n        while frame := await connection.read():\n            yield frame\n    finally:\n        await connection.close()\n\n\nasync def louder(voice: Voice) -> AsyncGenerator[bytes]:\n    quiet = frames(voice)\n    try:\n        async for frame in quiet:\n            yield amplify(frame)\n    finally:\n        await quiet.aclose()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "forwarded-generator-is-closed",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Closing the outer generator also closes the voice connection"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import AsyncGenerator\n\n\nasync def frames(voice: Voice) -> AsyncGenerator[bytes]:\n    connection = await voice.connect()\n    try:\n        while frame := await connection.read():\n            yield frame\n    finally:\n        await connection.close()\n\n\nasync def louder(voice: Voice) -> AsyncGenerator[bytes]:\n    async for frame in frames(voice):\n        yield amplify(frame)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "forwarded-generator-stays-open",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The voice connection outlives the closed generator"
         }
       ],
       "optionsSchemaSource": null
@@ -50659,7 +51160,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-pydantic-model-config": {
-      "sourceSha256": "9fbecd75eb954bb951a2df60b3b251d5c9d309924a3f43f321d696b7d0ba1638",
+      "sourceSha256": "74312cd52cfa2f35c19430ef3d5ab13b7e65dd9a35f3c90512ff42e3cf984685",
       "examples": [
         {
           "expectedCount": 0,

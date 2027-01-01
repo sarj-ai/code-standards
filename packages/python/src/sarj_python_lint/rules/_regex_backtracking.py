@@ -42,6 +42,8 @@ class _Element(NamedTuple):
         return self.high is None
 
 
+UNREAD: Final = "\ufdd0"
+_UNREAD_COUNT: Final = re.compile(rf"\{{[\d,]*{UNREAD}[\d,{UNREAD}]*\}}[+?]?")
 _MAY_BACKTRACK: Final = re.compile(r"(?:[*+]|\{\d*,\}).*(?:[*+]|\{\d*,\})|\)(?:[*+]|\{\d*,\})", re.DOTALL)
 _QUANTIFIER: Final = re.compile(r"(?:(?P<sign>[*+?])|\{(?P<low>\d*)(?:(?P<comma>,)(?P<high>\d*))?\})(?P<mode>[+?]?)")
 _ESCAPE: Final = re.compile(
@@ -126,7 +128,8 @@ class _Parser:
                 return self._take(len(text), _escape_kind(text), scoped)
             case "[":
                 found = _CLASS.match(self._pattern, self._at)
-                return self._take(len(found.group()) if found is not None else 1, _Kind.ATOM, scoped)
+                text = found.group() if found is not None else "["
+                return self._take(len(text), _Kind.UNKNOWN if UNREAD in text else _Kind.ATOM, scoped)
             case _:
                 return self._take(1, _Kind.ATOM, scoped)
 
@@ -153,6 +156,9 @@ class _Parser:
     def _quantified(self, element: _Element, start: int) -> _Element:
         while self._at < len(self._pattern) and self._skips_space():
             pass
+        if (unread := _UNREAD_COUNT.match(self._pattern, self._at)) is not None:
+            self._at = unread.end()
+            return _Element(_Kind.UNKNOWN, self._pattern[start : self._at])
         found = _QUANTIFIER.match(self._pattern, self._at)
         if found is None or (found["sign"] is None and not (found["low"] or found["comma"])):
             return element
@@ -195,7 +201,7 @@ class _Search:
     def __init__(self, pattern: str, flags: int, *, whole: bool) -> None:
         self._flags = flags
         self._whole = whole
-        self._alphabet = "".join(sorted(set(_SAMPLE + pattern)))
+        self._alphabet = "".join(sorted({*_SAMPLE, *pattern} - {UNREAD}))
         self._known: dict[str, frozenset[str]] = {}
 
     def walk(self, branch: Sequence[_Element], after: tuple[_Element, ...]) -> Iterator[Backtracking]:

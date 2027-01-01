@@ -646,3 +646,76 @@ describe("managed CSS compatibility", () => {
     expect(await warnings('.a { color: inherit; }\n@import "late.css";\n')).toContain("no-invalid-position-at-import-rule");
   });
 });
+
+describe("flow-relative value keywords", () => {
+  const LAYOUT_KEYWORDS = "value-keyword-layout-mappings";
+
+  it.each([
+    ["text-align: left", ".a { text-align: left; }"],
+    ["text-align: right", ".a { text-align: right; }"],
+    ["text-align-last: right", ".a { text-align-last: right; }"],
+    ["float: left", ".a { float: left; }"],
+    ["clear: right", ".a { clear: right; }"],
+    ["resize: vertical", ".a { resize: vertical; }"],
+    ["resize: horizontal", ".a { resize: horizontal; }"],
+  ])("reports %s", async (_label, css) => {
+    expect(await warnings(css)).toContain(LAYOUT_KEYWORDS);
+  });
+
+  it.each([
+    ["logical text-align", ".a { text-align: start; } .b { text-align: end; } .c { text-align: center; }"],
+    ["logical text-align-last", ".a { text-align-last: end; }"],
+    ["logical float and clear", ".a { float: inline-start; clear: inline-end; }"],
+    ["logical and neutral resize", ".a { resize: block; } .b { resize: inline; } .c { resize: none; }"],
+    ["offset properties whose logical keywords lack cross-browser support", ".a { offset-anchor: left top; offset-position: right bottom; }"],
+  ])("accepts %s", async (_label, css) => {
+    expect(await warnings(css)).not.toContain(LAYOUT_KEYWORDS);
+  });
+
+  it("leaves direction-dependent fixes to the author", async () => {
+    const code = '[dir="rtl"] { text-align: right; }\n';
+    const report = await stylelint.lint({ code, fix: true, configFile: CONFIG, configBasedir: PACKAGE });
+    expect(report.code).toBe(code);
+    expect(report.results.flatMap((result) => result.warnings.map((w) => w.rule))).toEqual([LAYOUT_KEYWORDS]);
+  });
+});
+
+describe("concise hex colors and safe CSS quoting", () => {
+  const HEX = "color-hex-length";
+  const URL_QUOTES = "function-url-quotes";
+  const ATTR_QUOTES = "selector-attribute-quotes";
+
+  async function fix(code: string) {
+    const report = await stylelint.lint({ code, fix: true, configFile: CONFIG, configBasedir: PACKAGE });
+    return { code: report.code, rules: report.results.flatMap((result) => result.warnings.map((w) => w.rule)) };
+  }
+
+  it.each([
+    ["collapsible 6-digit hex", ":root { --paper: #ffffff; }", HEX],
+    ["collapsible 8-digit hex", ":root { --scrim: #000000cc; }", HEX],
+    ["unquoted url()", ".icon { background-image: url(/sprite.svg); }", URL_QUOTES],
+    ["unquoted attribute selector value", ".panel[data-theme=dark] { color: inherit; }", ATTR_QUOTES],
+  ])("reports %s", async (_label, css, expectedRule) => {
+    expect(await warnings(css)).toContain(expectedRule);
+  });
+
+  it.each([
+    ["short and non-collapsible hex", ":root { --paper: #fff; --brand: #392868; --scrim: #0008; }"],
+    ["quoted url()", '.icon { background-image: url("/sprite.svg"); }'],
+    ["quoted or valueless attribute selector", '.panel[data-theme="dark"][hidden] { color: inherit; }'],
+  ])("accepts %s", async (_label, css) => {
+    const found = await warnings(css);
+    expect(found).not.toContain(HEX);
+    expect(found).not.toContain(URL_QUOTES);
+    expect(found).not.toContain(ATTR_QUOTES);
+  });
+
+  it("autofixes hex length, url quotes, and attribute quotes in one pass", async () => {
+    const before =
+      ":root { --paper: #ffffff; --scrim: #000000cc; }\n.card[data-theme=dark] { background-image: url(/bg.svg); }\n";
+    const after =
+      ':root { --paper: #fff; --scrim: #000c; }\n.card[data-theme="dark"] { background-image: url("/bg.svg"); }\n';
+    expect(await fix(before)).toEqual({ code: after, rules: [] });
+    expect(await fix(after)).toEqual({ code: after, rules: [] });
+  });
+});

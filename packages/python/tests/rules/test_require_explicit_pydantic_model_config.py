@@ -489,3 +489,85 @@ def test_accepts_a_setting_written_once(module: Path, source: str) -> None:
 def test_accepts_a_model_that_extends_an_earlier_class_of_its_name(module: Path, source: str) -> None:
     module.write_text(_DOUBLED + source, encoding="utf-8")
     assert analyze([_RULE], [module]) == []
+
+
+_FROZEN = 'model_config = ConfigDict(frozen=True, extra="forbid")'
+
+
+def _models(*configs: str, base: str = "BaseModel", header: str = "") -> str:
+    classes = (f"class Event{index}({base}):\n    {config}\n    name: str\n" for index, config in enumerate(configs))
+    return "\n\n".join(
+        (f"from typing import Generic\n\nfrom pydantic import BaseModel, ConfigDict\n{header}", *classes)
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_models(*[_FROZEN] * 5), id="same-text"),
+        pytest.param(
+            _models(*[_FROZEN] * 4, 'model_config = ConfigDict(extra="forbid", frozen=True)'), id="other-order"
+        ),
+        pytest.param(
+            _models(*[_FROZEN] * 2, 'model_config = ConfigDict(frozen=False, extra="ignore")', *[_FROZEN] * 3),
+            id="one-model-differs",
+        ),
+        pytest.param(_models(*[_FROZEN] * 5, base="pydantic.BaseModel", header="import pydantic\n"), id="qualified"),
+    ],
+)
+def test_warns_once_when_five_models_write_the_same_config(module: Path, source: str) -> None:
+    module.write_text(source, encoding="utf-8")
+
+    (finding,) = analyze([_RULE], [module])
+
+    assert finding.severity is Severity.WARNING
+    assert "repeat the `model_config` of `Event0`" in finding.message
+    assert source.splitlines()[finding.line - 1].strip() == _FROZEN
+
+
+def test_warns_once_for_each_repeated_config(module: Path) -> None:
+    other = 'model_config = ConfigDict(frozen=False, extra="ignore")'
+    module.write_text(_models(*[_FROZEN] * 5, *[other] * 5), encoding="utf-8")
+
+    first, second = analyze([_RULE], [module])
+
+    assert "of `Event0`" in first.message
+    assert "of `Event5`" in second.message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_models(*[_FROZEN] * 4), id="four-models"),
+        pytest.param(
+            _models(*[_FROZEN] * 4, 'model_config = ConfigDict(frozen=True, extra="forbid", strict=True)'),
+            id="fifth-differs",
+        ),
+        pytest.param(
+            _models(*["model_config = _EVENT"] * 5, header='\n_EVENT = ConfigDict(frozen=True, extra="forbid")\n'),
+            id="shared-constant",
+        ),
+        pytest.param(
+            _models(*["model_config = ConfigDict(frozen=True, extra='forbid', title=_title())"] * 5),
+            id="computed-setting",
+        ),
+        pytest.param(_models(*[_FROZEN] * 5, base="BaseModel, Generic[T]"), id="generic-base"),
+        pytest.param(
+            _models(*[_FROZEN] * 5, base="BaseModel, frozen=True").replace("frozen=True, extra", "extra"),
+            id="class-keyword",
+        ),
+        pytest.param(
+            _models(*[_FROZEN] * 5, base="Imported", header="from app.models import Imported\n"), id="imported-base"
+        ),
+        pytest.param(
+            _models(*[_FROZEN] * 5).replace(
+                _FROZEN, f"{_FROZEN}  # sarj-noqa: SARJ715 -- fixture keeps its own copy", 1
+            ),
+            id="suppressed",
+        ),
+    ],
+)
+def test_accepts_models_without_a_config_to_share(module: Path, source: str) -> None:
+    module.write_text(source, encoding="utf-8")
+
+    assert analyze([_RULE], [module]) == []

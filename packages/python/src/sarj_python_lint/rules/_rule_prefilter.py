@@ -97,6 +97,13 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "escape-like-pattern-input": RulePrefilter("prod", ((False, ("%", "\\")),)),
         "excessive-commentary": RulePrefilter(None, ((False, ("#",)),)),
         "exit-stack-requires-lifecycle-owner": RulePrefilter(None, ((False, ("ExitStack", "AsyncExitStack")),)),
+        "failed-close-skips-next": RulePrefilter(
+            "prod",
+            (
+                (False, ("await",)),
+                (False, ("close", "cleanup", "disconnect", "shutdown", "stop", "teardown", "terminate")),
+            ),
+        ),
         "failed-probe-zero-threshold": RulePrefilter("prod", ((False, ("returncode",)), (False, ("count",)))),
         "fakes-in-shared-location": RulePrefilter("test"),
         "fastapi-class-router-contract": RulePrefilter("prod", ((False, ("FastAPI", "APIRouter", "fastapi")),)),
@@ -338,6 +345,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
             None, ((False, ("FastAPI", "APIRouter")), (False, ("@",)), (False, ("/",)))
         ),
         "no-sql-absence-sentinel": RulePrefilter("prod", ((True, ("coalesce",)),)),
+        "no-splitlines-for-json-lines": RulePrefilter(
+            "prod", ((False, ("splitlines", "iter_lines")), (True, ("json",)))
+        ),
         "no-state-dependent-nullable": RulePrefilter("prod"),
         "no-string-concat-in-loop": RulePrefilter(None, ((False, ("+", "{", "*", "|")), (False, ("for", "while")))),
         "no-stringified-nominal-id": RulePrefilter("prod"),
@@ -351,6 +361,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-trailing-bare-return": RulePrefilter(None, ((False, ("return",)),)),
         "no-transport-error-text-in-log": RulePrefilter("prod"),
         "no-type-checking-only-model-annotation": RulePrefilter("prod", ((False, ("TYPE_CHECKING",)),)),
+        "no-unclosed-forwarded-async-generator": RulePrefilter("prod", ((False, ("async for",)),)),
         "no-ungrouped-currency": RulePrefilter("prod"),
         "no-unguarded-min-max": RulePrefilter("prod"),
         "no-unguarded-next": RulePrefilter("prod"),

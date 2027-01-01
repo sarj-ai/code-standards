@@ -156,6 +156,12 @@
         "severity": "warning"
       }
     ],
+    "color-hex-length": [
+      "short",
+      {
+        "severity": "warning"
+      }
+    ],
     "color-no-invalid-hex": [
       true,
       {
@@ -293,6 +299,12 @@
       true,
       {
         "severity": "error"
+      }
+    ],
+    "function-url-quotes": [
+      "always",
+      {
+        "severity": "warning"
       }
     ],
     "hue-degree-notation": [
@@ -461,6 +473,12 @@
         "severity": "error"
       }
     ],
+    "selector-attribute-quotes": [
+      "always",
+      {
+        "severity": "warning"
+      }
+    ],
     "selector-max-id": [
       0,
       {
@@ -550,6 +568,16 @@
       true,
       {
         "severity": "error"
+      }
+    ],
+    "value-keyword-layout-mappings": [
+      "flow-relative",
+      {
+        "ignoreProperties": [
+          "offset-anchor",
+          "offset-position"
+        ],
+        "severity": "warning"
       }
     ],
     "value-no-invalid": [

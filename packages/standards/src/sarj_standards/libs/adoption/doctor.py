@@ -40,6 +40,7 @@ from sarj_standards.libs.yaml_boundary import mapping_items, parse_yaml, sequenc
 
 from . import hooks, launcher, manifest, packagemanager, retired_suppressions, scaffold, tsconfigs
 from .configs import (
+    CONFIG_SKIP_DIRECTORIES,
     LEGACY_ESLINT_CONFIG_NAMES,
     OXFMT_ENTRYPOINT,
     OXLINT_CONFIG_NAMES,
@@ -350,6 +351,33 @@ def _adopted_manifest(root: Path, state: _ManifestState | None) -> manifest.Mani
     return _load_manifest_state(root).adopted
 
 
+_EXTERNAL_TOOL_INVOCATIONS: Final[Mapping[str, re.Pattern[str]]] = MappingProxyType(
+    {
+        "markdownlint": re.compile(
+            r"(?<!\.)\bmarkdownlint(?:-cli2?(?:-action)?|-action|-pre-commit)?(?![-.A-Za-z0-9_])"
+        ),
+        "taplo": re.compile(r"(?<!\.)\btaplo(?:-cli|-action|-pre-commit)?(?![-.A-Za-z0-9_])"),
+        "yamllint": re.compile(r"(?<!\.)\byamllint(?:-action|-pre-commit)?(?![-.A-Za-z0-9_])"),
+    }
+)
+_AUTOMATION_ROOT_FILES: Final = (
+    ".pre-commit-config.yaml",
+    ".pre-commit-config.yml",
+    "lefthook.yml",
+    ".lefthook.yml",
+    "lefthook.yaml",
+    ".lefthook.yaml",
+    "Makefile",
+    "GNUmakefile",
+    "Justfile",
+    "justfile",
+    "package.json",
+)
+_AUTOMATION_SCRIPT_DIRS: Final = (".github/actions", "scripts", "bin")
+_MAX_AUTOMATION_SCAN_BYTES: Final = 512 * 1024
+_INLINE_HASH_COMMENT: Final = re.compile(r"\s+#.*$")
+
+
 def diagnose(root: Path) -> list[Finding]:
     installed = manifest.installed_versions()
     installed[_SARJ_PLUGIN] = manifest.typescript_peers()[_SARJ_PLUGIN]
@@ -371,6 +399,7 @@ def diagnose(root: Path) -> list[Finding]:
     findings.extend(check_retired_rules(root, resolved_files, state=state, clean_sources=clean_retired_sources))
     findings.extend(check_ruff_policy_authority(root, resolved_files))
     findings.extend(_check_adoption_wiring(root, resolved_files, state=state))
+    findings.extend(_check_external_only_presets(root, state=state))
     findings.extend(_check_shellcheck(root, resolved_files, state=state))
     from . import devops  # ruff: ignore[import-outside-top-level] -- native analysis dependencies initialize after adoption contracts.
 
@@ -558,6 +587,134 @@ def _check_repository_launcher(root: Path, *, state: _ManifestState | None) -> I
         "doctor.launcher.retired",
         "run `code-standards setup`",
     )
+
+
+def _check_external_only_presets(root: Path, *, state: _ManifestState | None) -> Iterator[Finding]:
+    if (adopted := _adopted_manifest(root, state)) is None:
+        return
+    enabled = tuple(name for name in manifest.EXTERNAL_ONLY_CONFIGS if name in adopted.configs)
+    if not enabled:
+        return
+    unrun = _find_unrun_external_presets(root, adopted, enabled)
+    for name in enabled:
+        if name not in unrun:
+            continue
+        yield Finding(
+            Level.WARN,
+            _CONFIG_TARGETS[name][2],
+            (
+                f"{name} config is enabled, but `code-standards check` does not run {name} "
+                "and no workflow, hook, Makefile, package.json, or script invokes it"
+            ),
+            "doctor.config.unrun",
+            f'wire {name} into hooks and CI, or add "{name}" to `[capabilities].disable` in `{manifest.MANIFEST_NAME}`',
+        )
+
+
+def _find_unrun_external_presets(
+    root: Path,
+    adopted: manifest.Manifest,
+    enabled: Sequence[str],
+) -> set[str]:
+    remaining = set(enabled)
+    for path in _automation_files(root, adopted):
+        text = _read_automation_text(path)
+        if not text:
+            continue
+        remaining -= {name for name in remaining if _EXTERNAL_TOOL_INVOCATIONS[name].search(text) is not None}
+        if not remaining:
+            break
+    return remaining
+
+
+def _automation_files(root: Path, adopted: manifest.Manifest) -> Iterator[Path]:
+    resolved_root = root.resolve()
+    seen: set[Path] = set()
+    for candidate in _direct_automation_candidates(root, adopted):
+        if _is_contained_regular_file(candidate, resolved_root):
+            resolved = candidate.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                yield candidate
+    yield from _workflow_automation_files(root, resolved_root)
+    for directory_name in _AUTOMATION_SCRIPT_DIRS:
+        yield from _walk_automation_directory(root / directory_name, resolved_root)
+
+
+def _direct_automation_candidates(root: Path, adopted: manifest.Manifest) -> tuple[Path, ...]:
+    candidates = [root / name for name in _AUTOMATION_ROOT_FILES]
+    typescript_root = _manifest_destination(root, adopted.typescript_dest)
+    if typescript_root is not None:
+        candidates.append(typescript_root / "package.json")
+    return tuple(candidates)
+
+
+def _workflow_automation_files(root: Path, resolved_root: Path) -> Iterator[Path]:
+    workflows_dir = root / ".github" / "workflows"
+    if not _is_contained_directory(workflows_dir, resolved_root):
+        return
+    for workflow in sorted((*workflows_dir.glob("*.yml"), *workflows_dir.glob("*.yaml"))):
+        if _is_contained_regular_file(workflow, resolved_root):
+            yield workflow
+
+
+def _walk_automation_directory(directory: Path, resolved_root: Path) -> Iterator[Path]:
+    if not _is_contained_directory(directory, resolved_root):
+        return
+    for parent, directories, filenames in os.walk(directory, topdown=True, followlinks=False):
+        parent_path = Path(parent)
+        directories[:] = sorted(
+            name
+            for name in directories
+            if name not in CONFIG_SKIP_DIRECTORIES and _is_contained_directory(parent_path / name, resolved_root)
+        )
+        for filename in sorted(filenames):
+            candidate = parent_path / filename
+            if _is_contained_regular_file(candidate, resolved_root):
+                yield candidate
+
+
+def _is_contained_regular_file(path: Path, resolved_root: Path) -> bool:
+    if is_link_like(path) or not path.is_file():
+        return False
+    try:
+        return path.resolve().is_relative_to(resolved_root)
+    except OSError:
+        return False
+
+
+def _is_contained_directory(path: Path, resolved_root: Path) -> bool:
+    if is_link_like(path) or not path.is_dir():
+        return False
+    try:
+        return path.resolve().is_relative_to(resolved_root)
+    except OSError:
+        return False
+
+
+def _read_automation_text(path: Path) -> str:
+    try:
+        if path.stat().st_size > _MAX_AUTOMATION_SCAN_BYTES:
+            return ""
+        raw = path.read_bytes()
+    except OSError:
+        return ""
+    if b"\x00" in raw:
+        return ""
+    decoded = raw.decode("utf-8", errors="replace")
+    if path.name == "package.json":
+        return _package_scripts_text(decoded)
+    return "\n".join(
+        _INLINE_HASH_COMMENT.sub("", line) for line in decoded.splitlines() if not line.lstrip().startswith("#")
+    )
+
+
+def _package_scripts_text(decoded: str) -> str:
+    try:
+        scripts = _PackageScripts.model_validate_json(decoded).scripts
+    except RecursionError, ValidationError:
+        return ""
+    return "\n".join(scripts.values())
 
 
 def _check_shellcheck(root: Path, files: Sequence[Path], *, state: _ManifestState | None) -> Iterator[Finding]:
@@ -2420,7 +2577,7 @@ def _check_ci_gate(root: Path, *, state: _ManifestState | None) -> Iterator[Find
     yield Finding(
         Level.DRIFT,
         ".github/workflows",
-        "no executable workflow step runs `code-standards ... check`",
+        "no blocking repository-wide workflow step runs `code-standards ... check`",
         "doctor.ci.gate",
         "run `code-standards show ci --output .github/workflows/standards.yml`",
     )
