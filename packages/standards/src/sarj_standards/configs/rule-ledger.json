@@ -746,6 +746,7 @@
       "no-keyless-composite-role",
       "no-known-value-widening",
       "no-layout-copy-in-loading",
+      "no-leaked-call-room",
       "no-legacy-viewport-height-class",
       "no-length-guard-index-zero",
       "no-log-only-catch",

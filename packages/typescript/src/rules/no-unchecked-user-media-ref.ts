@@ -15,12 +15,11 @@ import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { reactHook } from "../utils/react-prop-bindings.js";
 import { enclosingFunction, stableConstInitializer, stableFunctionDeclaration } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
-import { importBinding } from "./_import-binding.js";
+import { liveKitExport } from "./_live-kit-export.js";
 
 const NAME = "no-unchecked-user-media-ref";
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect"] as const;
 const FUNCTION_HOOKS = ["useCallback", "useRef"] as const;
-const LIVEKIT = "livekit-client";
 const MEDIA_SOURCE = /getUserMedia|getDisplayMedia|livekit-client/u;
 const MEDIA_REQUEST = /^(?:(?:window|globalThis|self)\.)?navigator\.mediaDevices\.get(?:User|Display)Media$/u;
 const TRACK_FACTORIES: ReadonlySet<string | null> = new Set(["createLocalAudioTrack", "createLocalVideoTrack", "createLocalTracks"]);
@@ -138,22 +137,6 @@ function isMediaRequest(source: SourceCode, node: ESTree.CallExpression): boolea
   for (; object.type === "MemberExpression" && !object.optional; object = unwrapExpression(object.object)) path.unshift(getPropertyName(object));
   return object.type === "Identifier" && !node.optional && !findVariable(source.getScope(object), object.name)?.defs.length &&
     MEDIA_REQUEST.test([object.name, ...path].join("."));
-}
-
-/** The `livekit-client` export a callee names, through a static import or a binding of `await import("livekit-client")`. */
-function liveKitExport(source: SourceCode, input: Node): string | null {
-  const callee = unwrapExpression(input);
-  const root = callee.type === "MemberExpression" ? unwrapExpression(callee.object) : callee;
-  if (root.type !== "Identifier") return null;
-  const binding = importBinding(source, root);
-  if (binding?.source === LIVEKIT) return binding.imported === "*" ? getPropertyName(callee) : binding.imported;
-  const declaration = findVariable(source.getScope(root), root.name)?.defs[0]?.node;
-  if (declaration?.type !== "VariableDeclarator" || declaration.init?.type !== "AwaitExpression") return null;
-  const loaded = declaration.init.argument;
-  if (loaded.type !== "ImportExpression" || loaded.source.type !== "Literal" || loaded.source.value !== LIVEKIT) return null;
-  if (declaration.id.type !== "ObjectPattern") return getPropertyName(callee);
-  const property = declaration.id.properties.find((entry) => entry.type === "Property" && entry.value.type === "Identifier" && entry.value.name === root.name);
-  return property === undefined ? null : getPropertyName(property);
 }
 
 /** Whether a check, or a call that throws, before the store can stop a cancelled start, or a check after it closes the resource. */
