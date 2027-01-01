@@ -576,6 +576,7 @@
       "no-unused-module-inputs",
       "no-unused-module-outputs",
       "no-validation-of-new-log-metric",
+      "no-zero-dashboard-position",
       "optional-resource-reference",
       "prefer-ephemeral-google-token",
       "prefer-terraform-data",
@@ -1586,7 +1587,8 @@
       "SARJ291",
       "SARJ292",
       "SARJ293",
-      "SARJ294"
+      "SARJ294",
+      "SARJ295"
     ],
     "text": [
       "SARJ300",

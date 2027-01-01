@@ -433,6 +433,14 @@
       "outcome": "Keep WARNING. The existing fix adds the option for direct queries. Leave each.value findings for manual review because a loop can include unrelated metrics that should still be validated. Threshold and absence conditions fail in the same way and have no option, so they stay out. Evaluate error promotion after consumers are clean."
     },
     {
+      "task": "rule-audit/iac/no-zero-dashboard-position",
+      "family": "iac",
+      "ruleId": "no-zero-dashboard-position",
+      "state": "pending",
+      "evidence": "One consumer computed tile positions from a loop index and sent xPos = 0; its plan never became empty until the positions were written out. Replayed over all 21 revisions of modules with tile positions since 2026-06, SARJ295 reports that line in the revision that added it and in the last one before the fix, and nothing else. The current sources of three consumers (871 Terraform files) give no findings.",
+      "outcome": "Introduce SARJ295 at WARNING without autofix. Dashboards in JSON files and positions that read other values stay out of scope."
+    },
+    {
       "task": "rule-audit/iac/optional-resource-reference",
       "family": "iac",
       "ruleId": "optional-resource-reference",
