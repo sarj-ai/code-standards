@@ -17,6 +17,7 @@ from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._nonempty_guards import is_builtin_call, resolve_static_int
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules.prefer_typed_range_object import HTTP_ROUTE_METHODS
 
 
 if TYPE_CHECKING:
@@ -32,7 +33,6 @@ _EXITS: Final = (ast.Return, ast.Raise, ast.Continue, ast.Break)
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 _GUARD_RAISE_EXEMPT_PREFIXES: Final = ("parse_", "validate_", "_validate_", "check_", "ensure_", "from_", "new_")
 _VALIDATOR_DECORATORS: Final = frozenset({"model_validator", "field_validator", "root_validator"})
-_HTTP_ROUTE_METHODS: Final = frozenset({"get", "post", "put", "patch", "delete", "options", "head", "api_route"})
 _TOP_GUARD_WINDOW: Final = 3
 _VARIADIC_TUPLE_LEN: Final = 2
 
@@ -234,7 +234,7 @@ def _is_boundary_validator(fn: ast.FunctionDef | ast.AsyncFunctionDef, context: 
         if (
             isinstance(decorator, ast.Call)
             and isinstance(decorator.func, ast.Attribute)
-            and decorator.func.attr in _HTTP_ROUTE_METHODS
+            and decorator.func.attr in HTTP_ROUTE_METHODS
         ):
             return True
     return False

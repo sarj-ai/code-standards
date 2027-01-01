@@ -34928,7 +34928,7 @@
       "optionsSchemaSource": null
     },
     "python:no-redeclared-shared-constant": {
-      "sourceSha256": "cc9605504c6eccdc017ef483972bc7b677424ed99f3f03377313302afcd01511",
+      "sourceSha256": "07f7b756bb5a087d28c141bbc2711280721ac03b48ed5533fa8259cfe0c0c42b",
       "examples": [
         {
           "expectedCount": 1,
@@ -34948,6 +34948,25 @@
           "outcome": "reject",
           "scenarioId": "regex",
           "title": "Two modules compile the same pattern under the same name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/catalog.py",
+              "source": "from typing import Final\n\nCATALOG_COLUMNS: Final = (\"sku\", \"title\", \"imprint\", \"edition\", \"binding\", \"shelf\")\n\n\ndef catalog_header() -> str:\n    return \"\\t\".join(CATALOG_COLUMNS)\n"
+            },
+            {
+              "path": "app/reader.py",
+              "source": "from typing import Final\n\n_CATALOG_COLUMNS: Final = (\"sku\", \"title\", \"imprint\", \"edition\", \"binding\", \"shelf\")\n\n\ndef unpack_row(cells: tuple[str, ...]) -> dict[str, str]:\n    return dict(zip(_CATALOG_COLUMNS, cells, strict=True))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reader.py",
+          "id": "copied-table",
+          "outcome": "reject",
+          "scenarioId": "string-table",
+          "title": "The row parser repeats the catalog header's column order"
         },
         {
           "expectedCount": 0,
@@ -35029,6 +35048,25 @@
           "outcome": "accept",
           "scenarioId": "regex",
           "title": "One module owns the pattern and the other calls it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/catalog.py",
+              "source": "from typing import Final\n\nCATALOG_COLUMNS: Final = (\"sku\", \"title\", \"imprint\", \"edition\", \"binding\", \"shelf\")\n\n\ndef catalog_header() -> str:\n    return \"\\t\".join(CATALOG_COLUMNS)\n"
+            },
+            {
+              "path": "app/reader.py",
+              "source": "from app.catalog import CATALOG_COLUMNS\n\n\ndef unpack_row(cells: tuple[str, ...]) -> dict[str, str]:\n    return dict(zip(CATALOG_COLUMNS, cells, strict=True))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reader.py",
+          "id": "shared-table",
+          "outcome": "accept",
+          "scenarioId": "string-table",
+          "title": "The row parser imports the catalog's column order"
         }
       ],
       "optionsSchemaSource": null

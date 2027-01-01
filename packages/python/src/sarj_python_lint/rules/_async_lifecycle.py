@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_GLOBAL_REAPERS = frozenset({"wait", "waitpid", "waitid", "wait3", "wait4"})
+GLOBAL_REAPERS = frozenset({"wait", "waitpid", "waitid", "wait3", "wait4"})
 
 
 _ATTRIBUTE_REFLECTION = frozenset({"getattr", "setattr", "delattr"})
@@ -176,4 +176,4 @@ def child_owner_member(node: ast.Attribute, namespaces: Mapping[str, set[str]]) 
     if not isinstance(root, ast.Name):
         return False
     modules = namespaces.get(root.id, set())
-    return ("os" in modules and node.attr in _GLOBAL_REAPERS) or ("signal" in modules and node.attr == "SIGCHLD")
+    return ("os" in modules and node.attr in GLOBAL_REAPERS) or ("signal" in modules and node.attr == "SIGCHLD")

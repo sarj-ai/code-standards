@@ -36,6 +36,7 @@ from sarj_python_lint.rules.no_nominal_rebrand import (
     _NominalBindings,  # pyright: ignore[reportPrivateUsage] -- reuse the scoped NewType resolver.
 )
 from sarj_python_lint.rules.prefer_read_only_container_parameter import (
+    REFLECTION_QUALIFIED,
     _has_future_annotations,  # pyright: ignore[reportPrivateUsage] -- reuse future-annotations detector.
     _HeadImport,  # pyright: ignore[reportPrivateUsage] -- reuse retained-import record.
     _is_private_name,  # pyright: ignore[reportPrivateUsage] -- reuse private-name predicate.
@@ -85,15 +86,6 @@ _ALLOWED_QUALIFIED_DECORATORS: Final = frozenset(
 )
 _REFLECTION_NAMES: Final = frozenset(
     {"__annotations__", "__annotate__", "__annotate_func__", "get_type_hints", "get_annotations", "annotationlib"}
-)
-_REFLECTION_QUALIFIED: Final = frozenset(
-    {
-        "annotationlib.get_annotations",
-        "inspect.get_annotations",
-        "inspect.signature",
-        "typing.get_type_hints",
-        "typing_extensions.get_type_hints",
-    }
 )
 
 _PATH: Final = "app/shipments.py"
@@ -718,9 +710,9 @@ def _is_annotation_reflection_node(
 ) -> bool:
     match node:
         case ast.Name(id=name):
-            return name in _REFLECTION_NAMES or origins.qualified(node, node) in _REFLECTION_QUALIFIED
+            return name in _REFLECTION_NAMES or origins.qualified(node, node) in REFLECTION_QUALIFIED
         case ast.Attribute(attr=attr):
-            if attr in _REFLECTION_NAMES or origins.qualified(node, node) in _REFLECTION_QUALIFIED:
+            if attr in _REFLECTION_NAMES or origins.qualified(node, node) in REFLECTION_QUALIFIED:
                 return True
             return attr == "signature" and isinstance(node.value, ast.Name) and node.value.id == "inspect"
         case ast.Constant(value=str() as text):
