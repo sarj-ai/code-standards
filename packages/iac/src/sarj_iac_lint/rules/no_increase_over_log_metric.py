@@ -31,7 +31,7 @@ class NoIncreaseOverLogMetric(Rule):
     id = "no-increase-over-log-metric"
     code = "SARJ231"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="An alert query should not apply increase() or rate() to a log-based user metric.",
         rationale=(
             "Cloud Monitoring stores a log-based metric as the count of each minute. `increase()` and `rate()` treat these "
@@ -103,7 +103,7 @@ class NoIncreaseOverLogMetric(Rule):
                 self.code,
                 f"{function}() over a log-based user metric miscounts while the alert is evaluated; use sum_over_time "
                 "instead",
-                severity=DefaultLevel.WARNING,
+                severity=DefaultLevel.ERROR,
             )
             for resource in top
             if resource.type == "resource" and resource.labels[:1] == ("google_monitoring_alert_policy",)

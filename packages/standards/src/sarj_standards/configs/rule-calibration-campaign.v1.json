@@ -174,9 +174,9 @@
       "task": "rule-audit/iac/no-increase-over-log-metric",
       "family": "iac",
       "ruleId": "no-increase-over-log-metric",
-      "state": "pending",
-      "evidence": "Labeled cases cover string and heredoc queries, dynamic condition blocks, the PromQL metric spelling, interpolated metric names, a metric reached through a local of the same file, and accepted sum_over_time, native counter, mixed and unresolved forms. Consumer corpus: 3 hits across 311 Terraform files, 0 false positives. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ231 at WARNING without autofix. Keep broader field calibration pending."
+      "state": "complete",
+      "evidence": "Labeled cases cover string and heredoc queries, dynamic condition blocks, the PromQL metric spelling, interpolated metric names, a metric reached through a local of the same file, and accepted sum_over_time, native counter, mixed and unresolved forms. Consumer corpus: 3 hits across 311 Terraform files, 0 false positives. Following loops, nested locals and rate() raised this to 8 findings, all correct and all since repaired. On eleven repository snapshots of 2027-01-01 the rule reports none of the alert queries in 982 Terraform files. Private sources and identifying provenance remain local.",
+      "outcome": "Promote SARJ231 to error after the warning release. Detection is unchanged. The window of the replacement needs a reviewer, so there is no autofix."
     },
     {
       "task": "rule-audit/iac/no-literal-identity-in-allowlist",
