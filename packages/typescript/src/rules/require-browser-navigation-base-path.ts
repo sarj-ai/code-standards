@@ -1,4 +1,4 @@
-/** @fileoverview Preserve the deployment path at native browser navigation boundaries. */
+/** @fileoverview require-browser-navigation-base-path — Preserve the deployment path at native browser navigation boundaries. */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
