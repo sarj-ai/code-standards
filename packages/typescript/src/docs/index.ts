@@ -312,6 +312,7 @@ import { REPEATED_WIDE_OBJECT_ARGUMENT_IN_TEST_DOCUMENTATION } from "./repeated-
 import { REQUIRE_ANALYTICS_POSITION_CONTEXT_DOCUMENTATION } from "./require-analytics-position-context.js";
 import { REQUIRE_ASSERT_NEVER_DOCUMENTATION } from "./require-assert-never.js";
 import { REQUIRE_BRANDED_ID_SCHEMA_DOCUMENTATION } from "./require-branded-id-schema.js";
+import { REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION } from "./require-browser-navigation-base-path.js";
 import { REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-button-accessible-name.js";
 import { REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION } from "./require-camelcase-properties.js";
 import { REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION } from "./require-constrained-schema-integer.js";
@@ -652,6 +653,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "require-analytics-position-context": REQUIRE_ANALYTICS_POSITION_CONTEXT_DOCUMENTATION,
   "require-assert-never": REQUIRE_ASSERT_NEVER_DOCUMENTATION,
   "require-branded-id-schema": REQUIRE_BRANDED_ID_SCHEMA_DOCUMENTATION,
+  "require-browser-navigation-base-path": REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION,
   "require-button-accessible-name": REQUIRE_BUTTON_ACCESSIBLE_NAME_DOCUMENTATION,
   "require-camelcase-properties": REQUIRE_CAMELCASE_PROPERTIES_DOCUMENTATION,
   "require-constrained-schema-integer": REQUIRE_CONSTRAINED_SCHEMA_INTEGER_DOCUMENTATION,

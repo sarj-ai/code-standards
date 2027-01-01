@@ -920,6 +920,7 @@
       "require-analytics-position-context",
       "require-assert-never",
       "require-branded-id-schema",
+      "require-browser-navigation-base-path",
       "require-button-accessible-name",
       "require-camelcase-properties",
       "require-constrained-schema-integer",

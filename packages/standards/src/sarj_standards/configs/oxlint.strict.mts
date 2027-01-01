@@ -1181,6 +1181,7 @@ const RULES = {
   "@sarj/repeated-static-call-cases": "error",
   "@sarj/require-assert-never": "error",
   "@sarj/require-branded-id-schema": "error",
+  "@sarj/require-browser-navigation-base-path": "warn",
   "@sarj/require-button-accessible-name": ["error", {}],
   "@sarj/require-camelcase-properties": "error",
   "@sarj/require-constrained-schema-integer": "error",

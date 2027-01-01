@@ -313,6 +313,7 @@ import repeatedWideObjectArgumentInTest from "./rules/repeated-wide-object-argum
 import requireAnalyticsPositionContext from "./rules/require-analytics-position-context.js";
 import requireAssertNever from "./rules/require-assert-never.js";
 import requireBrandedIdSchema from "./rules/require-branded-id-schema.js";
+import requireBrowserNavigationBasePath from "./rules/require-browser-navigation-base-path.js";
 import requireButtonAccessibleName from "./rules/require-button-accessible-name.js";
 import requireCamelcaseProperties from "./rules/require-camelcase-properties.js";
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
@@ -653,6 +654,7 @@ const RULES = {
   "require-analytics-position-context": requireAnalyticsPositionContext,
   "require-assert-never": requireAssertNever,
   "require-branded-id-schema": requireBrandedIdSchema,
+  "require-browser-navigation-base-path": requireBrowserNavigationBasePath,
   "require-button-accessible-name": requireButtonAccessibleName,
   "require-camelcase-properties": requireCamelcaseProperties,
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,

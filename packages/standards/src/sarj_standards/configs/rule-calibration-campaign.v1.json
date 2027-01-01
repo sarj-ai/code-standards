@@ -7314,6 +7314,14 @@
       "outcome": "Warn when named identifier schemas or direct primitive aliases lose their domain, or when a direct Zod object mixes branded and raw identifiers or shares a scalar carrier across distinct raw roles. Branding changes the output type, so remediation is manual."
     },
     {
+      "task": "rule-audit/typescript/require-browser-navigation-base-path",
+      "family": "typescript",
+      "ruleId": "require-browser-navigation-base-path",
+      "state": "pending",
+      "evidence": "The focused fixtures and both executable examples passed. An isolated scan of 161 candidate files across three pinned consumer slices reported three cases. All three dropped the deployment prefix. The repaired 99-file slice reported zero cases, and every scan returned the same locations across three runs.",
+      "outcome": "Publish an opt-in warning. Require a configured import and a direct native navigation destination. Leave dynamic destinations and bare URLs outside the matcher."
+    },
+    {
       "task": "rule-audit/typescript/require-button-accessible-name",
       "family": "typescript",
       "ruleId": "require-button-accessible-name",
