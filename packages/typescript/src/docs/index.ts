@@ -277,6 +277,7 @@ import { PREFER_READONLY_RECORD_CONSTANT_DOCUMENTATION } from "./prefer-readonly
 import { PREFER_READONLY_RECORD_FIELDS_DOCUMENTATION } from "./prefer-readonly-record-fields.js";
 import { PREFER_REQUIRED_CONSTRUCTOR_PARAMETERS_DOCUMENTATION } from "./prefer-required-constructor-parameters.js";
 import { PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION } from "./prefer-required-prerequisite.js";
+import { PREFER_REQUIRED_PRIVATE_PARAMETERS_DOCUMENTATION } from "./prefer-required-private-parameters.js";
 import { PREFER_SAFE_PARSE_DATA_DOCUMENTATION } from "./prefer-safe-parse-data.js";
 import { PREFER_SCHEMA_FOR_API_PAYLOAD_DOCUMENTATION } from "./prefer-schema-for-api-payload.js";
 import { PREFER_SEMANTIC_COLORS_DOCUMENTATION } from "./prefer-semantic-colors.js";
@@ -623,6 +624,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "prefer-readonly-record-fields": PREFER_READONLY_RECORD_FIELDS_DOCUMENTATION,
   "prefer-required-constructor-parameters": PREFER_REQUIRED_CONSTRUCTOR_PARAMETERS_DOCUMENTATION,
   "prefer-required-prerequisite": PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION,
+  "prefer-required-private-parameters": PREFER_REQUIRED_PRIVATE_PARAMETERS_DOCUMENTATION,
   "prefer-safe-parse-data": PREFER_SAFE_PARSE_DATA_DOCUMENTATION,
   "prefer-schema-for-api-payload": PREFER_SCHEMA_FOR_API_PAYLOAD_DOCUMENTATION,
   "prefer-semantic-colors": PREFER_SEMANTIC_COLORS_DOCUMENTATION,

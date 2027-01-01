@@ -21,16 +21,19 @@ TESTER.run("prefer-typed-reflection", rule, typed({
     'Reflect.ownKeys({ id: "a" });',
   ],
   invalid: [
+    { name: "keeps parentheses around a receiver that starts with a brace", code: 'declare const b: { id: string }; const read = () => Reflect.get({ b }.b, "id");', output: 'declare const b: { id: string }; const read = () => ({ b }.b)["id"];', errors: [{ messageId: "avoid" }] },
+    { name: "leaves a private member, which a plain read types differently", code: 'declare class Client { private socket: string | null; } declare const client: Client; const socket: string = Reflect.get(client, "socket");', output: null, errors: [{ messageId: "avoid" }] },
+    { name: "keeps a statement separate from the line before it", code: 'declare const row: { id: string }; declare const other: { id: string } | null; const log = String\nReflect.get(row, "id").trim()\nReflect.get(other ?? row, "id").trim()', output: 'declare const row: { id: string }; declare const other: { id: string } | null; const log = String\nrow["id"].trim()\nReflect.get(other ?? row, "id").trim()', errors: [{ messageId: "avoid" }, { messageId: "avoid" }] },
     { name: "preserves delete of a call result", code: 'declare const target: { id: string }; delete Reflect.get(target, "id");', output: null, errors: [{ messageId: "avoid" }] },
     { name: "preserves delete through an erased wrapper", code: 'declare const target: { id: string }; delete (Reflect.get(target, "id") as unknown);', output: null, errors: [{ messageId: "avoid" }] },
     { name: "preserves a detached method invocation", code: 'declare const target: { run(): string }; Reflect.get(target, "run")();', output: null, errors: [{ messageId: "avoid" }] },
     { name: "preserves method tags", code: 'declare const target: { tag(strings: TemplateStringsArray): string }; Reflect.get(target, "tag")`value`;', output: null, errors: [{ messageId: "avoid" }] },
-    { name: "retains a no-substitution template key", code: 'declare const target: { id: string }; Reflect.get(target, `id`);', output: "declare const target: { id: string }; (target)[`id`];", errors: [{ messageId: "avoid" }] },
-    { name: "retains a const assertion around a literal key", code: 'declare const target: { id: string }; Reflect.get(target, ("id" as const));', output: "declare const target: { id: string }; (target)[\"id\" as const];", errors: [{ messageId: "avoid" }] },
-    { name: "retains a satisfies wrapper around a literal key", code: 'declare const target: { id: string }; Reflect.get(target, ("id" satisfies string));', output: "declare const target: { id: string }; (target)[\"id\" satisfies string];", errors: [{ messageId: "avoid" }] },
+    { name: "retains a no-substitution template key", code: 'declare const target: { id: string }; Reflect.get(target, `id`);', output: "declare const target: { id: string }; target[`id`];", errors: [{ messageId: "avoid" }] },
+    { name: "retains a const assertion around a literal key", code: 'declare const target: { id: string }; Reflect.get(target, ("id" as const));', output: "declare const target: { id: string }; target[\"id\" as const];", errors: [{ messageId: "avoid" }] },
+    { name: "retains a satisfies wrapper around a literal key", code: 'declare const target: { id: string }; Reflect.get(target, ("id" satisfies string));', output: "declare const target: { id: string }; target[\"id\" satisfies string];", errors: [{ messageId: "avoid" }] },
 
     {
-      code: 'declare const target: { id: string }; Reflect.get(target, "id");', output: "declare const target: { id: string }; (target)[\"id\"];",
+      code: 'declare const target: { id: string }; Reflect.get(target, "id");', output: "declare const target: { id: string }; target[\"id\"];",
       errors: [
         {
           messageId: "avoid",
@@ -62,7 +65,7 @@ TESTER.run("prefer-typed-reflection", rule, typed({
       ],
     },
     {
-      code: 'declare const target: { id: string }; globalThis.Reflect.get(target, "id");', output: "declare const target: { id: string }; (target)[\"id\"];",
+      code: 'declare const target: { id: string }; globalThis.Reflect.get(target, "id");', output: "declare const target: { id: string }; target[\"id\"];",
       errors: [
         {
           messageId: "avoid",

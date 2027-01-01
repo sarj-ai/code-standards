@@ -278,6 +278,7 @@ import preferReadonlyRecordConstant from "./rules/prefer-readonly-record-constan
 import preferReadonlyRecordFields from "./rules/prefer-readonly-record-fields.js";
 import preferRequiredConstructorParameters from "./rules/prefer-required-constructor-parameters.js";
 import preferRequiredPrerequisite from "./rules/prefer-required-prerequisite.js";
+import preferRequiredPrivateParameters from "./rules/prefer-required-private-parameters.js";
 import preferSafeParseData from "./rules/prefer-safe-parse-data.js";
 import preferSchemaForApiPayload from "./rules/prefer-schema-for-api-payload.js";
 import preferSemanticColors from "./rules/prefer-semantic-colors.js";
@@ -624,6 +625,7 @@ const RULES = {
   "prefer-readonly-record-fields": preferReadonlyRecordFields,
   "prefer-required-constructor-parameters": preferRequiredConstructorParameters,
   "prefer-required-prerequisite": preferRequiredPrerequisite,
+  "prefer-required-private-parameters": preferRequiredPrivateParameters,
   "prefer-safe-parse-data": preferSafeParseData,
   "prefer-schema-for-api-payload": preferSchemaForApiPayload,
   "prefer-semantic-colors": preferSemanticColors,

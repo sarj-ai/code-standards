@@ -3,7 +3,6 @@ from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
-from sarj_python_lint.interpreter_argv import UnprovableCommandError, unwrap_command
 import yaml
 
 from sarj_standards.libs.linting.devops_programs import (
@@ -14,6 +13,7 @@ from sarj_standards.libs.linting.devops_programs import (
 from sarj_standards.libs.linting.shell_ast import (
     SHELL_SCRIPT_SUFFIXES,
     ShellSyntaxError,
+    command_words,
     may_carry_options,
     parse_shell,
     shell_nodes,
@@ -154,7 +154,7 @@ def _single_attempts(source: str) -> Iterator[int]:
         nodes = list(shell_nodes(dict(parse_shell(source))))
     except ShellSyntaxError:
         return
-    calls = [(node, _words(node)) for node in nodes]
+    calls = [(node, command_words(node)) for node in nodes]
     if any(words and _RETRY_NAME.search(PurePosixPath(words[0]).name) for _, words in calls):
         return
     repeated = {id(inner) for node in nodes if _repeats(node) for inner in shell_nodes(node)}
@@ -173,13 +173,13 @@ def _repeats(node: Mapping[str, JsonValue]) -> bool:
         case {"Type": "WhileClause", "Cond": condition} if not _walks_a_list(condition):
             return True
         case {"Type": "WhileClause" | "ForClause"}:
-            return any(map(_ends_loop, map(_words, shell_nodes(dict(node)))))
+            return any(map(_ends_loop, map(command_words, shell_nodes(dict(node)))))
         case _:
             return False
 
 
 def _walks_a_list(condition: JsonValue) -> bool:
-    return any(_words(node)[:1] == ("read",) or _is_argument_count(node) for node in shell_nodes(condition))
+    return any(command_words(node)[:1] == ("read",) or _is_argument_count(node) for node in shell_nodes(condition))
 
 
 def _is_argument_count(node: Mapping[str, JsonValue]) -> bool:
@@ -214,15 +214,3 @@ def _single_download(words: Sequence[str]) -> bool:
         and not any(map(_NOT_A_SINGLE_DOWNLOAD.fullmatch, words[1:]))
         and not any(_OUTPUT_FLAG.fullmatch(flag) and value in _STDOUT for flag, value in pairwise(words))
     )
-
-
-def _words(node: Mapping[str, JsonValue]) -> tuple[str, ...]:
-    match node:
-        case {"Type": "CallExpr", "Args": list() as arguments}:
-            words = tuple(map(word_text, arguments))
-        case _:
-            return ()
-    try:
-        return unwrap_command(words)
-    except UnprovableCommandError:
-        return words

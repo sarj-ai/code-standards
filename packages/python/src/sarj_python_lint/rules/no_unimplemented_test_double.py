@@ -25,15 +25,27 @@ if TYPE_CHECKING:
 _MIN_STUBS = 2
 _PATH = "tests/test_dispatch.py"
 _BAD = (
-    "from app.dispatch import CallStore\n\n\nclass FakeCallStore(CallStore):\n"
-    "    async def get(self, call_id: str) -> str:\n        return call_id\n\n"
+    "from app.dispatch import CallStore, dispatch\n\n\nclass FakeCallStore(CallStore):\n"
+    "    async def get(self, name: str) -> str:\n        return name\n\n"
     "    async def upsert(self, call: str) -> None:\n        raise NotImplementedError\n\n"
-    "    async def delete(self, call_id: str) -> None:\n        raise NotImplementedError\n"
+    "    async def delete(self, name: str) -> None:\n        raise NotImplementedError\n\n\n"
+    "async def test_dispatch() -> None:\n    assert await dispatch('call', FakeCallStore()) == 'call'\n"
+)
+_GOOD_ROLE = (
+    "from typing import Protocol\n\n\nclass CallReader(Protocol):\n"
+    "    async def get(self, name: str) -> str: ...\n\n\n"
+    "async def dispatch(name: str, calls: CallReader) -> str:\n    return await calls.get(name)\n"
+)
+_GOOD_ROLE_TEST = (
+    "from app.dispatch import CallReader, dispatch\n\n\nclass FakeCallReader(CallReader):\n"
+    "    async def get(self, name: str) -> str:\n        return name\n\n\n"
+    "async def test_dispatch() -> None:\n    assert await dispatch('call', FakeCallReader()) == 'call'\n"
 )
 _GOOD = (
-    "from unittest.mock import create_autospec\n\nfrom app.dispatch import CallStore\n\n\n"
-    "def test_dispatch() -> None:\n    store = create_autospec(CallStore, instance=True, spec_set=True)\n"
-    "    store.get.return_value = 'call'\n"
+    "from unittest.mock import create_autospec\n\nfrom app.dispatch import CallStore, dispatch\n\n\n"
+    "async def test_dispatch() -> None:\n    store = create_autospec(CallStore, instance=True, spec_set=True)\n"
+    "    store.get.return_value = 'call'\n\n    assert await dispatch('call', store) == 'call'\n\n"
+    "    store.upsert.assert_not_awaited()\n    store.delete.assert_not_awaited()\n"
 )
 
 
@@ -43,17 +55,19 @@ class NoUnimplementedTestDouble(Rule):
     code = "SARJ753"
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Replace a test double that stubs contract methods with NotImplementedError by a spec-checked mock.",
+        summary="Give a test double that stubs contract methods with NotImplementedError a narrower contract.",
         rationale=(
             "A handwritten double that raises NotImplementedError from most of its methods exists because the test "
             "needs a few methods of a wide contract. The stubs are maintained code that drifts with the contract, and "
             "when many tests stub the same contract the contract is too wide for its consumers."
         ),
         remediation=(
-            "Use `create_autospec(Contract, instance=True, spec_set=True)` and configure only the methods the test "
-            "uses; signatures are checked, misspelled attributes are rejected, and `assert_not_awaited()` proves a "
-            "method was not used. When the same contract is stubbed in many tests, split it into role contracts "
-            "(SARJ635)."
+            "First choice: type the code under test against a small role Protocol with only the methods it calls, and "
+            "let the double implement all of it, so there is nothing to stub (SARJ635). Otherwise use "
+            "`create_autospec(Contract, instance=True, spec_set=True)`, configure the methods the test uses, and keep "
+            "the refusal: an unconfigured mock accepts every correctly written call, so assert that each method that "
+            "must not run was not called (`assert_not_awaited()` or `assert_not_called()`), or give it a "
+            "`side_effect` that raises."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.NONE,
@@ -62,6 +76,11 @@ class NoUnimplementedTestDouble(Rule):
                 "Checks classes in test paths with at least one base other than abc.ABC, typing.Protocol or Generic. "
                 "A method counts as a stub when its body, after an optional docstring, is one raise of the unshadowed "
                 "builtin NotImplementedError, bare or called. Two or more stubs report."
+            ),
+            (
+                "A body that first assigns the message to a variable and then raises NotImplementedError with it is not "
+                "counted: half of the doubles written that way in calibration were justified, mostly in-memory fakes that "
+                "refuse a few methods."
             ),
             (
                 "Stubs inherited from a strict test base are counted on that base, not on its subclasses. Methods that "
@@ -79,12 +98,30 @@ class NoUnimplementedTestDouble(Rule):
                 public=True,
             ),
             "autospec": RuleExample(
-                title="The test configures a spec-checked mock",
+                title="A spec-checked mock, with the methods that must not run asserted",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={_PATH: _GOOD},
                 focus_path=_PATH,
                 expected_count=0,
                 public=True,
+            ),
+            "stubbed-wide-contract": RuleExample(
+                title="A fake implements one method of a wide contract and stubs the rest",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _BAD},
+                focus_path=_PATH,
+                expected_count=1,
+                public=True,
+                scenario="narrow-role",
+            ),
+            "role-protocol": RuleExample(
+                title="The code under test takes a narrow role that the fake implements completely",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/dispatch.py": _GOOD_ROLE, _PATH: _GOOD_ROLE_TEST},
+                focus_path=_PATH,
+                expected_count=0,
+                public=True,
+                scenario="narrow-role",
             ),
         },
     )
@@ -105,8 +142,9 @@ class NoUnimplementedTestDouble(Rule):
                 code=self.code,
                 severity=Severity.ERROR,
                 message=(
-                    f"`{node.name}` stubs {stubs} methods with NotImplementedError; use "
-                    "create_autospec(Contract, instance=True, spec_set=True) and configure the methods the test uses."
+                    f"`{node.name}` stubs {stubs} methods with NotImplementedError; let the code under test take a small "
+                    "role Protocol the double implements fully, or use create_autospec(Contract, instance=True, "
+                    "spec_set=True) and assert the other methods were not called."
                 ),
             )
             for node in context.nodes(ast.ClassDef)

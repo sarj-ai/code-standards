@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.no_redeclared_shared_constant import NoRedeclaredSharedConstant
 
 
@@ -181,3 +182,200 @@ def test_honours_a_suppressed_copy(tmp_path: Path) -> None:
     source = _ORDER_CODE.replace("\n", "  # sarj-noqa: SARJ630 -- This service must not import the shop.\n")
 
     assert _with_regex(tmp_path, source) == [("shop/orders.py", 3)]
+
+
+_PRIORITY = """\
+from typing import Final
+
+CAPTION_PRIORITY: Final = ("en-GB", "en-US", "de-DE", "fr-FR", "es-ES")
+
+
+def preferred_caption(available: frozenset[str]) -> str | None:
+    return next((locale for locale in CAPTION_PRIORITY if locale in available), None)
+"""
+_PREVIEW = """\
+from typing import Final
+
+_CAPTION_PRIORITY: Final[tuple[str, ...]] = ("en-GB", "en-US", "de-DE", "fr-FR", "es-ES")
+
+
+def preview_order(available: frozenset[str]) -> list[str]:
+    return [locale for locale in _CAPTION_PRIORITY if locale in available]
+"""
+_SUFFIXES = """\
+from typing import Final
+
+AUDIO_SUFFIXES: Final = frozenset({".aac", ".flac", ".m4a", ".mp3", ".ogg", ".wav"})
+
+
+def audio_picker_hint() -> str:
+    return ", ".join(sorted(AUDIO_SUFFIXES))
+"""
+
+
+def _check_preview(root: Path, sibling: str) -> list[Diagnostic]:
+    (root / "pyproject.toml").write_text('[project]\nname = "example"\n', encoding="utf-8")
+    (root / "captions.py").write_text(sibling, encoding="utf-8")
+    preview = root / "preview.py"
+    preview.write_text(_PREVIEW, encoding="utf-8")
+    return analyze([NoRedeclaredSharedConstant.id], [preview])
+
+
+def test_warns_when_only_the_file_copying_a_sibling_is_checked(tmp_path: Path) -> None:
+    (finding,) = _check_preview(tmp_path, _PRIORITY)
+
+    assert finding.path == tmp_path / "preview.py"
+    assert (finding.line, finding.code, finding.severity) == (3, "SARJ630", Severity.WARNING)
+    assert "captions.py" in finding.message
+
+
+def test_ignores_an_unparseable_sibling(tmp_path: Path) -> None:
+    assert _check_preview(tmp_path, _PRIORITY + "\ninvalid syntax\n") == []
+
+
+@pytest.mark.parametrize("brackets", ["{}", "()", "[]"])
+def test_warns_on_frozensets_even_when_the_order_changes(tmp_path: Path, brackets: str) -> None:
+    accepts = (
+        f'_AUDIO_SUFFIXES = frozenset({brackets[0]}".wav", ".mp3", ".aac", ".flac", ".ogg", ".m4a"{brackets[1]})\n'
+        "def accepts_audio(suffix: str) -> bool:\n"
+        "    return suffix.casefold() in _AUDIO_SUFFIXES\n"
+    )
+
+    assert _project(tmp_path, {"shop/picker.py": _SUFFIXES, "shop/audio.py": accepts}) == [
+        ("shop/audio.py", 1),
+        ("shop/picker.py", 3),
+    ]
+
+
+@pytest.mark.parametrize(
+    "source", ["from shop.common.captions import preferred_caption", "import shop.common.captions"]
+)
+def test_warns_only_in_the_importer_across_directories(tmp_path: Path, source: str) -> None:
+    files = {"shop/common/captions.py": _PRIORITY, "shop/preview.py": f"{source}\n{_PREVIEW}"}
+
+    assert _project(tmp_path, files) == [("shop/preview.py", 4)]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _PREVIEW.replace('"en-GB", "en-US"', '"en-US", "en-GB"'),
+        _PREVIEW.replace('"es-ES"', '"es-MX"'),
+        _PREVIEW.replace("_CAPTION_PRIORITY", "_AUDIO_PRIORITY"),
+        _PREVIEW.replace(" = (", " = frozenset((").replace('"es-ES")', '"es-ES"))'),
+        _PREVIEW.partition("def preview_order")[0],
+        _PREVIEW.replace("preview_order(", "preview_order(_CAPTION_PRIORITY, "),
+        _PREVIEW + "_CAPTION_PRIORITY = ()\n",
+        "# @generated\n" + _PREVIEW,
+    ],
+    ids=["order", "value", "name", "kind", "no-read", "parameter", "rebound", "generated"],
+)
+def test_keeps_unrelated_or_ineligible_tables(tmp_path: Path, source: str) -> None:
+    assert _project(tmp_path, {"shop/captions.py": _PRIORITY, "shop/preview.py": source}) == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        '("a", "b", "c", "a")',
+        '("a", "b", "c", "d", 1)',
+        '("a", "b", "c", "d", prefix)',
+        '["a", "b", "c", "d"]',
+        '{"a", "b", "c", "d"}',
+        'frozenset("abcd")',
+    ],
+)
+def test_keeps_short_mixed_dynamic_and_mutable_tables(tmp_path: Path, value: str) -> None:
+    source = f"from typing import Final\nKEYS: Final = {value}\nCOUNT = len(KEYS)\n"
+    assert _project(tmp_path, {"shop/imports.py": source, "shop/exports.py": source}) == []
+
+
+@pytest.mark.parametrize("binding", ["frozenset = list", "from .factory import frozenset", "from .factory import *"])
+def test_keeps_a_shadowed_frozenset(tmp_path: Path, binding: str) -> None:
+    source = f"{binding}\n{_SUFFIXES}"
+    assert _project(tmp_path, {"shop/picker.py": _SUFFIXES, "shop/audio.py": source}) == []
+
+
+def test_ignores_lowercase_module_variables(tmp_path: Path) -> None:
+    files = {"shop/captions.py": _PRIORITY, "shop/preview.py": _PREVIEW}
+    lowercase = {
+        path: source.replace("_CAPTION_PRIORITY", "caption_priority").replace("CAPTION_PRIORITY", "caption_priority")
+        for path, source in files.items()
+    }
+    assert _project(tmp_path, lowercase) == []
+
+
+def test_warns_at_exactly_four_strings_even_when_frozenset_is_rebound(tmp_path: Path) -> None:
+    source = "import re\nfrozenset = list\nKEYS = ('a', 'b', 'c', 'd')\nNAMES = re.compile('|'.join(KEYS))\n"
+    assert _project(tmp_path, {"shop/imports.py": source, "shop/exports.py": source}) == [
+        ("shop/exports.py", 3),
+        ("shop/imports.py", 3),
+    ]
+
+
+def test_ignores_a_relative_import_with_an_absolute_module_name(tmp_path: Path) -> None:
+    preview = "from .shop.captions import preferred_caption\n" + _PREVIEW
+    assert _project(tmp_path, {"shop/captions.py": _PRIORITY, "web/preview.py": preview}) == []
+
+
+def test_names_the_same_peer_whichever_files_are_checked(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "example"\n', encoding="utf-8")
+    paths = [tmp_path / name for name in ("a.py", "b.py", "c.py")]
+    for path in paths:
+        path.write_text(_PRIORITY, encoding="utf-8")
+
+    def message(checked: list[Path]) -> list[str]:
+        findings = analyze([NoRedeclaredSharedConstant.id], checked)
+        return [finding.message for finding in findings if finding.path.name == "b.py"]
+
+    (expected,) = message(paths)
+    assert "a.py" in expected
+    assert message(paths[::-1]) == message(paths[1:]) == [expected]
+
+
+def test_ignores_files_that_cannot_be_imported_by_name(tmp_path: Path) -> None:
+    assert _project(tmp_path, {"shop/show-captions.py": _PRIORITY, "shop/show-preview.py": _PREVIEW}) == []
+
+
+@pytest.mark.parametrize("folder", ["tests", "scripts", "migrations", "Patches/v2", "alembic/versions"])
+def test_skips_tables_in_one_off_modules(tmp_path: Path, folder: str) -> None:
+    assert _project(tmp_path, {f"{folder}/captions.py": _PRIORITY, f"{folder}/preview.py": _PREVIEW}) == []
+
+
+def test_keeps_a_standalone_script_with_inline_metadata(tmp_path: Path) -> None:
+    script = '# /// script\n# requires-python = ">=3.12"\n# ///\n' + _PREVIEW
+    assert _project(tmp_path, {"shop/captions.py": _PRIORITY, "shop/preview.py": script}) == []
+
+
+def test_treats_quoted_script_metadata_as_a_string(tmp_path: Path) -> None:
+    source = '"""Example\n# /// script\n# dependencies = []\n# ///\n"""\n' + _PRIORITY
+    assert len(_check_preview(tmp_path, source)) == 1
+
+
+def test_keeps_independent_integrations_in_the_same_package(tmp_path: Path) -> None:
+    assert _project(tmp_path, {"shop/speaker/audio.py": _SUFFIXES, "shop/player/audio.py": _SUFFIXES}) == []
+
+
+@pytest.mark.parametrize("source", ["", "from shop import picker\n", "import shop.common.clock\n"])
+def test_keeps_two_private_frozensets_without_a_direct_import(tmp_path: Path, source: str) -> None:
+    private = _SUFFIXES.replace("AUDIO_SUFFIXES", "_AUDIO_SUFFIXES")
+    assert _project(tmp_path, {"shop/picker.py": private, "shop/audio.py": source + private}) == []
+
+
+def test_warns_on_a_private_frozenset_in_a_module_importing_its_peer(tmp_path: Path) -> None:
+    private = _SUFFIXES.replace("AUDIO_SUFFIXES", "_AUDIO_SUFFIXES")
+    source = "from shop.picker import audio_picker_hint\n" + private
+    assert _project(tmp_path, {"shop/picker.py": private, "shop/audio.py": source}) == [("shop/audio.py", 4)]
+
+
+def test_warns_on_private_tuples_with_the_same_order_in_siblings(tmp_path: Path) -> None:
+    private = _PRIORITY.replace("CAPTION_PRIORITY", "_CAPTION_PRIORITY")
+    assert _project(tmp_path, {"shop/captions.py": private, "shop/preview.py": _PREVIEW}) == [
+        ("shop/captions.py", 3),
+        ("shop/preview.py", 3),
+    ]
+
+
+def test_suppression_only_covers_one_declaration(tmp_path: Path) -> None:
+    source = _PREVIEW.replace('"es-ES")', '"es-ES")  # sarj-noqa: SARJ630 -- Deliberately pinned preview order.')
+    assert _project(tmp_path, {"shop/captions.py": _PRIORITY, "shop/preview.py": source}) == [("shop/captions.py", 3)]

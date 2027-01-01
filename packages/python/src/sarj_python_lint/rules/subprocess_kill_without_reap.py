@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._async_lifecycle import (
+    GLOBAL_REAPERS,
     child_owner_member as _child_owner_member,
     child_owner_namespaces as _child_owner_namespaces,
     method_receiver as _method_receiver,
@@ -27,7 +28,6 @@ if TYPE_CHECKING:
 
 _BAD = "import subprocess\ndef run(args):\n    process = subprocess.Popen(args)\n    try:\n        process.communicate(timeout=1)\n    except subprocess.TimeoutExpired:\n        process.kill()\n"
 _REAP_METHODS = frozenset({"wait", "communicate", "poll", "_wait", "_try_wait", "_internal_poll", "__exit__"})
-_GLOBAL_REAPERS = frozenset({"wait", "waitpid", "waitid", "wait3", "wait4"})
 _WAIT_METHODS = frozenset({"wait", "communicate"})
 _BOUND_SETTERS = frozenset({"__setattr__", "__delattr__", "__getattribute__"})
 
@@ -113,7 +113,7 @@ def _global_child_owner(context: PythonFileContext) -> bool:
 
 
 def _imports_child_owner(node: ast.ImportFrom) -> bool:
-    return (node.module == "os" and any(alias.name in _GLOBAL_REAPERS for alias in node.names)) or (
+    return (node.module == "os" and any(alias.name in GLOBAL_REAPERS for alias in node.names)) or (
         node.module == "signal" and any(alias.name == "SIGCHLD" for alias in node.names)
     )
 

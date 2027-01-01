@@ -13,6 +13,7 @@ from sarj_standards.libs.linting.shell_ast import (
     ShellSyntaxError,
     may_carry_options,
     parse_shell,
+    read_names,
     shell_nodes,
 )
 from sarj_standards.libs.linting.shell_code_lines import shell_code_lines
@@ -375,15 +376,15 @@ def _inspected_names(nodes: Sequence[dict[str, JsonValue]]) -> frozenset[str]:
 def _inspected_by(node: dict[str, JsonValue]) -> Iterator[str]:
     match node:
         case {"Type": "BinaryTest", "Op": str(operator)} if operator in _CONTENT_TESTS:
-            yield from _read_names(node)
+            yield from read_names(node)
         case {"Type": "CaseClause", "Word": dict() as word}:
-            yield from _read_names(word)
+            yield from read_names(word)
         case {"Type": "BinaryCmd", "Op": "|", "X": dict() as producer, "Y": {"Cmd": dict() as consumer}} if _runs(
             consumer, _BODY_READERS
         ):
             yield from _printed_names(producer)
         case {"Cmd": dict() as command} if _command(command)[:1] == ["jq"]:
-            yield from _read_names(node)
+            yield from read_names(node)
         case {"Cmd": dict() as command, "Redirs": list() as redirections} if _runs(command, _BODY_READERS):
             yield from _here_string_names(redirections)
         case _:
@@ -393,29 +394,20 @@ def _inspected_by(node: dict[str, JsonValue]) -> Iterator[str]:
 def _printed_names(producer: dict[str, JsonValue]) -> Iterator[str]:
     for call in shell_nodes(producer):
         if _runs(call, _BODY_PRINTERS):
-            yield from _read_names(call)
+            yield from read_names(call)
 
 
 def _here_string_names(redirections: Sequence[JsonValue]) -> Iterator[str]:
     for redirection in redirections:
         match redirection:
             case {"Op": "<<<", "Word": dict() as word}:
-                yield from _read_names(word)
+                yield from read_names(word)
             case _:
                 continue
 
 
 def _runs(command: dict[str, JsonValue], names: frozenset[str]) -> bool:
     return bool(words := _command(command)) and words[0] in names
-
-
-def _read_names(node: dict[str, JsonValue]) -> Iterator[str]:
-    for child in shell_nodes(node):
-        match child:
-            case {"Type": "ParamExp", "Param": {"Value": str(name)}}:
-                yield name
-            case _:
-                continue
 
 
 def _assigned_name(node: Mapping[str, JsonValue]) -> str | None:

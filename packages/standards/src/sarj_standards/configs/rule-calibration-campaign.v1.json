@@ -2496,6 +2496,14 @@
       "outcome": "Shipped SARJ786 at WARNING in 9.270.0; promoted to ERROR (18/19 meets the error bar). The one false finding already converts at a single boundary function."
     },
     {
+      "task": "rule-audit/python/no-repeated-route-dependency-annotation",
+      "family": "python",
+      "ruleId": "no-repeated-route-dependency-annotation",
+      "state": "pending",
+      "evidence": "An isolated request-cache probe calls the same provider once with matching dependency options and twice when one copy disables caching. Three immutable consumer slices cover 93 Python files. The rule emits 53 warnings for 59 eligible declarations in six groups, with zero duplicate diagnostics and no changes to the comparison rule's findings. The pinned path check loses dependency-only placeholders through aliases, so those routes are excluded. Four paired runs on those slices went from 3.812 to 6.204 seconds cold and from 2.443 to 4.559 seconds in-process. Replacing 39 inline copies with four shared names in one consumer left 20 of its 53 warnings, all for two providers that were not changed.",
+      "outcome": "Introduce a warning without autofix. Keep imports and route registrations unambiguous, require static paths with direct handler parameters, and group within a distribution. Broader calibration remains pending."
+    },
+    {
       "task": "rule-audit/python/no-repeated-structured-string-literal",
       "family": "python",
       "ruleId": "no-repeated-structured-string-literal",
@@ -2791,7 +2799,7 @@
       "ruleId": "no-unimplemented-test-double",
       "state": "pending",
       "evidence": "Platform dev 132ee927 tests have 89 classes with two or more methods raising NotImplementedError, over 65 contracts and 612 stubs; strict all-raising bases are what retired SARJ490 asked authors to share. The rule reports 65; a random sample of 20 was 20 true.",
-      "outcome": "Shipped SARJ753 at WARNING in 9.236.0, replacing retired SARJ490; promoted to ERROR. Platform dev 037758f3 resample: 65 findings, a random 20 all true."
+      "outcome": "Shipped SARJ753 at WARNING in 9.236.0, replacing retired SARJ490; promoted to ERROR. Platform dev 037758f3 resample: 65 findings, a random 20 all true. The advice now keeps the refusal of the stubs: a narrow role, or an autospec whose other methods are asserted unused. Counting stubs that raise a message variable added 8 findings in the consumers; 4 were justified doubles, so that form stays uncounted."
     },
     {
       "task": "rule-audit/python/no-uninspected-speech-handle-await",
@@ -4747,6 +4755,14 @@
       "outcome": "Kept the canonical exact-config-comment-restatement name and staged SARJ306 as a warning. The detector now shares one validated literal context with SARJ300, abstains on parse failure or masked comment/candidate lines, preserves case and internal whitespace when comparing scalar values, and excludes files with a strong generated and do-not-edit ownership header. Prose-to-identifier key normalization and exact local suppressions remain. SARJ301 behavior, SARJ300 generated-file behavior, autofix policy, and SARJ420 were unchanged."
     },
     {
+      "task": "rule-audit/text/gcloud-secret-out-file",
+      "family": "text",
+      "ruleId": "gcloud-secret-out-file",
+      "state": "pending",
+      "evidence": "Read over 712 shell scripts and Makefiles of this repository and nine others: three findings in one adopter, all read and right, and the scripts that download to a mktemp file or set umask 077 stay silent. A code search for gcloud secrets versions access gave 518 public scripts and Makefiles with 179 findings, 82 of them distinct. Of 45 distinct ones read, two were harmless: a public key, and a helper that writes to a path it receives as a parameter, which the rule now skips. Against a local stand-in for Secret Manager, a refused read empties the old file with a redirect and keeps it with --out-file, the text is the same, and the mode is 600 instead of 644. No existing rule covers this.",
+      "outcome": "Ship SARJ345 at warning, without autofix, because a file that another user or a container reads then needs a chmod. The three sites are fixed in their own repository. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/gh-list-filter-without-limit",
       "family": "text",
       "ruleId": "gh-list-filter-without-limit",
@@ -4831,6 +4847,14 @@
       "state": "complete",
       "evidence": "Three independent reviews and 466 focused Python/text cases cover admitted regressions. A bounded frozen eight-source corpus visits 877 files and 7,197,145 bytes in nine fresh-process batches: 91 helper-order policy findings and nine raw command/query interpolation findings remain in both versions. Installed public packages and capped private inventories are not full fleet coverage; zero matches for other owners are not positive detection evidence.",
       "outcome": "Document argument and credential scope. Wrapper names do not establish input validation and this rule does not audit cloud IAM permissions. Preserve existing severity; no promotion or new autofix."
+    },
+    {
+      "task": "rule-audit/text/pipefail-grep-quiet",
+      "family": "text",
+      "ruleId": "pipefail-grep-quiet",
+      "state": "pending",
+      "evidence": "Two past release failures had this shape. The rule reports all seven pipelines in the revisions before their fixes and none after. In four adopter repositories it read 607 shell scripts and workflows and reported eight pipelines, each a service or socket listing read by grep -q under pipefail. On a live host one of these listings failed 150 of 200 times although the pattern was present.",
+      "outcome": "Ship SARJ346 at warning. Report only listings that grow with the host or the repository, and variables that hold them. Format checks of a single value, bounded listings and unknown producers are accepted. There is no automatic fix because the listing needs a variable name."
     },
     {
       "task": "rule-audit/text/pytest-strict-mode",
@@ -6246,8 +6270,8 @@
       "family": "typescript",
       "ruleId": "no-sentinel-return-on-catch",
       "state": "complete",
-      "evidence": "Three independent source, test and UI reviews accepted the repair; 75 focused cases pass within the 621-case integrated batch. The single corpus finding is intentional storage recovery, not a proven swallowed-error defect. Representative calibration used 2,963 parsed files across five local consumers and three installed public packages, not complete upstream repositories, with zero rule crashes.",
-      "outcome": "Preserve original error severity at user request; exclude shadowed undefined and review fallback contracts manually."
+      "evidence": "Three independent source, test and UI reviews accepted the repair; 75 focused cases pass within the 621-case integrated batch. The single corpus finding is intentional storage recovery, not a proven swallowed-error defect. Representative calibration used 2,963 parsed files across five local consumers and three installed public packages, not complete upstream repositories, with zero rule crashes. A later check for failed SQL reads that are answered like a missing row added 39 findings in 16 demo applications and none in three product repositories. Every distinct form was read; many are copies of one template: 13 lose the position of an event stream and 13 the room of a running call. In one, a loan shows as unpaid when its payment marker can't be read.",
+      "outcome": "Preserve original error severity at user request; exclude shadowed undefined and review fallback contracts manually. The check for SQL reads needs visible SQL and a no-row value that it can derive; queries behind an ORM or an imported function, and awaited setup inside the try, remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-server-data-in-effect",
@@ -7066,6 +7090,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted prefer-required-prerequisite from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-required-private-parameters",
+      "family": "typescript",
+      "ruleId": "prefer-required-private-parameters",
+      "state": "complete",
+      "evidence": "Read all 70 findings on current checkouts: 41 in platform, 4 in banking, 10 in ai and 15 in code-standards. Every one was correct: each use in the module passes a value that can't be undefined, or no call passes the parameter. An independent review then tried about 70 snippets. Six kinds of wrong advice it found are now silent and tested, such as an indexed value without noUncheckedIndexedAccess and a prop that a parent injects.",
+      "outcome": "Warn only, without a fix: a default that supplied the type needs an annotation in its place. Findings in code-standards are fixed in the same change."
     },
     {
       "task": "rule-audit/typescript/prefer-safe-parse-data",

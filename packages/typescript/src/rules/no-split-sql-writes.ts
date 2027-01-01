@@ -1,12 +1,13 @@
 /** @fileoverview no-split-sql-writes — report SQL writes in one block that are awaited, and so committed, one by one. */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, isErasedExpression, isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachAstChild, isErasedExpression, isFunction, parentOf, unwrapChain } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { type Place, writtenPlaces } from "../utils/loop-flow.js";
 import { isGeneratedFile, isTestFile, scopedFilename } from "../utils/paths.js";
+import { initializerOf, queryText, receiverOf } from "../utils/sql-query.js";
 import { calleeName, fieldTypeOf, isTransaction, opensTransaction, variableOf } from "../utils/sql-transaction.js";
-import { sqlTextOf, stripSqlNoise } from "../utils/sql.js";
+import { stripSqlNoise } from "../utils/sql.js";
 
 const NAME = "no-split-sql-writes";
 
@@ -123,7 +124,7 @@ function writeOf(node: ESTree.AwaitExpression, source: SourceCode): Write | null
 
 /** The awaited write and the database that runs it. */
 function queryOf(awaited: Node, source: SourceCode): Pick<Write, "handle" | "sql"> | null {
-  const node = withoutChain(awaited);
+  const node = unwrapChain(awaited);
   const direct = (handle: Node, sql: string | null): ReturnType<typeof queryOf> => sql === null || isFromParameter(handle, source) ? null : { handle, sql };
   if (node.type === "TaggedTemplateExpression") return direct(node.tag, writtenSql(node, source));
   const receiver = receiverOf(node);
@@ -142,25 +143,8 @@ function queryOf(awaited: Node, source: SourceCode): Pick<Write, "handle" | "sql
 
 /** The SQL without its values and comments, when it is a write that has to succeed together with others. */
 function writtenSql(node: Node | undefined, source: SourceCode): string | null {
-  const sql = node === undefined ? "" : stripSqlNoise(textOf(node, source).replaceAll(QUOTED_NAME, "$2"));
+  const sql = node === undefined ? "" : stripSqlNoise(queryText(node, source).replaceAll(QUOTED_NAME, "$2"));
   return WRITE.test(sql) && !SWEEP.test(sql) ? sql : null;
-}
-
-/** The text of the SQL, also from constants and with `?` for each part that is not known. */
-function textOf(node: Node, source: SourceCode, seen = new Set<Node>()): string {
-  const value = initializerOf(node, source);
-  if (seen.has(value)) return "?";
-  seen.add(value);
-  return value.type === "BinaryExpression"
-    ? textOf(value.left, source, seen) + textOf(value.right, source, seen) : sqlTextOf(value) ?? "?";
-}
-
-/** The value of a constant, or the node itself. */
-function initializerOf(node: Node, source: SourceCode): Node {
-  const definition = variableOf(node, source)?.defs[0];
-  return definition?.type === "Variable" && definition.node.type === "VariableDeclarator" && definition.node.init !== null &&
-    definition.parent?.type === "VariableDeclaration" && definition.parent.kind === "const"
-    ? withoutChain(definition.node.init) : withoutChain(node);
 }
 
 /** The statement that holds the `await` and what it does with the result, when the `await` always runs. */
@@ -196,8 +180,8 @@ function placeOf(node: Node, source: SourceCode): Pick<Write, "result" | "statem
 
 /** The caller may have opened a transaction on a handle that it passes in. */
 function isFromParameter(handle: Node, source: SourceCode): boolean {
-  let root = withoutChain(handle);
-  while (root.type === "MemberExpression") root = withoutChain(root.object);
+  let root = unwrapChain(handle);
+  while (root.type === "MemberExpression") root = unwrapChain(root.object);
   const choices = choicesOf(root);
   if (choices.length > 1) return choices.some((choice) => isFromParameter(choice, source));
   const definition = variableOf(root, source)?.defs[0];
@@ -207,7 +191,7 @@ function isFromParameter(handle: Node, source: SourceCode): boolean {
 
 /** `tx` and `pool` in `tx ?? pool` and `tx ? tx : pool`, or the node itself. */
 function choicesOf(node: Node): readonly Node[] {
-  const value = withoutChain(node);
+  const value = unwrapChain(node);
   if (value.type === "LogicalExpression") return [value.left, value.right].flatMap(choicesOf);
   return value.type === "ConditionalExpression" ? [value.consequent, value.alternate].flatMap(choicesOf) : [value];
 }
@@ -216,7 +200,7 @@ function choicesOf(node: Node): readonly Node[] {
 function isOpenTransaction(handle: Node, statement: Node, source: SourceCode): boolean {
   const root = rootOf(handle);
   const init = initializerOf(root, source);
-  const call = init.type === "AwaitExpression" ? withoutChain(init.argument) : init;
+  const call = init.type === "AwaitExpression" ? unwrapChain(init.argument) : init;
   return [root, ...choicesOf(init)].some((value) => isTransaction(rootOf(value), statement, source)) || /\bTransactionSql\b/u.test(fieldTypeOf(root, source)) ||
     call.type === "CallExpression" && (opensTransaction(call) || call !== init && receiverOf(call) !== null && calleeName(call) === "connect");
 }
@@ -224,7 +208,7 @@ function isOpenTransaction(handle: Node, statement: Node, source: SourceCode): b
 /** Whether a function around the list is run in a transaction or manages one itself. */
 function isInTransaction(list: Node, handle: Node, source: SourceCode): boolean {
   const database = source.getText(rootOf(handle));
-  const manages = (node: Node): boolean => node.type === "TaggedTemplateExpression" && BEGIN.test(textOf(node, source)) ||
+  const manages = (node: Node): boolean => node.type === "TaggedTemplateExpression" && BEGIN.test(queryText(node, source)) ||
     node.type === "CallExpression" && managesTransaction(node, database, source) ||
     !isFunction(node) && forEachAstChild(node, source.visitorKeys, manages);
   for (let node: Node | null = list; node !== null; node = parentOf(node)) {
@@ -239,7 +223,7 @@ function isInTransaction(list: Node, handle: Node, source: SourceCode): boolean 
 function managesTransaction(call: ESTree.CallExpression, database: string, source: SourceCode): boolean {
   const name = calleeName(call) ?? "";
   const [sql] = call.arguments;
-  if (sql !== undefined && TAKES_BEGIN.test(name) && BEGIN.test(textOf(sql, source))) return true;
+  if (sql !== undefined && TAKES_BEGIN.test(name) && BEGIN.test(queryText(sql, source))) return true;
   const receiver = receiverOf(call);
   return receiver !== null && MANAGES_TRANSACTION.test(name) && source.getText(receiver) === database;
 }
@@ -252,14 +236,4 @@ function rootOf(handle: Node): Node {
 
 function statementsIn(list: Node): readonly Node[] {
   return list.type === "BlockStatement" || list.type === "Program" ? list.body : list.type === "SwitchCase" ? list.consequent : [];
-}
-
-function receiverOf(call: Node): Node | null {
-  const callee = call.type === "CallExpression" ? call.callee : null;
-  return callee?.type === "MemberExpression" ? withoutChain(callee.object) : null;
-}
-
-function withoutChain(node: Node): Node {
-  const value = unwrapExpression(node);
-  return value.type === "ChainExpression" ? withoutChain(value.expression) : value;
 }
