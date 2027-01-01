@@ -1282,6 +1282,9 @@
     "@sarj/no-stale-effect-answer": {
       "level": "warn"
     },
+    "@sarj/no-copied-before-clipboard-write": {
+      "level": "warn"
+    },
     "@sarj/require-announced-action-error": {
       "level": "warn"
     },

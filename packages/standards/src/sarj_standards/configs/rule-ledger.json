@@ -687,6 +687,7 @@
       "no-content-length-only-body-limit",
       "no-contradictory-overload-return",
       "no-contradictory-type-predicate",
+      "no-copied-before-clipboard-write",
       "no-copied-generated-enum",
       "no-copied-zod-enum-members",
       "no-cors-wildcard-with-credentials",

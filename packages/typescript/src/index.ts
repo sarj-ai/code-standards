@@ -50,6 +50,7 @@ import noConditionalEmptyObjectSpread from "./rules/no-conditional-empty-object-
 import noContentLengthOnlyBodyLimit from "./rules/no-content-length-only-body-limit.js";
 import noContradictoryOverloadReturn from "./rules/no-contradictory-overload-return.js";
 import noContradictoryTypePredicate from "./rules/no-contradictory-type-predicate.js";
+import noCopiedBeforeClipboardWrite from "./rules/no-copied-before-clipboard-write.js";
 import noCopiedGeneratedEnum from "./rules/no-copied-generated-enum.js";
 import noCopiedZodEnumMembers from "./rules/no-copied-zod-enum-members.js";
 import noCorsWildcardWithCredentials from "./rules/no-cors-wildcard-with-credentials.js";
@@ -451,6 +452,7 @@ const RULES = {
   "no-content-length-only-body-limit": noContentLengthOnlyBodyLimit,
   "no-contradictory-overload-return": noContradictoryOverloadReturn,
   "no-contradictory-type-predicate": noContradictoryTypePredicate,
+  "no-copied-before-clipboard-write": noCopiedBeforeClipboardWrite,
   "no-copied-generated-enum": noCopiedGeneratedEnum,
   "no-copied-zod-enum-members": noCopiedZodEnumMembers,
   "no-cors-wildcard-with-credentials": noCorsWildcardWithCredentials,
