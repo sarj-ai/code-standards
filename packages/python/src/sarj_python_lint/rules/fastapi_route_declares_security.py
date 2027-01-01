@@ -93,6 +93,11 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                 "`Depends(require_permission(P))` and callable instances do not resolve."
             ),
             (
+                "A FastAPI security scheme built with a literal `auto_error=False` does not count in a "
+                "`dependencies` list, because nothing there reads its result. As a parameter it counts, "
+                "and the rule does not check that the function handles a missing credential."
+            ),
+            (
                 "Follows statically resolved include_router edges to imported routers, routers returned by a "
                 "function or a method, routers held in an instance attribute (`items.router`) or in a name that "
                 "is assigned once, and routers that a `for` loop takes from a literal tuple or list. A router from "
@@ -142,6 +147,17 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                 ),
                 outcome=ExampleOutcome.NO_MATCH,
                 public=True,
+            ),
+            "optional-scheme": _example(
+                title="A security scheme that lets callers without a credential through",
+                source=(
+                    "from fastapi import FastAPI, Security\n"
+                    "from fastapi.security import HTTPBearer\n"
+                    "app = FastAPI()\n"
+                    "@app.post('/items', dependencies=[Security(HTTPBearer(auto_error=False))])\n"
+                    "def create() -> Item: ...\n"
+                ),
+                outcome=ExampleOutcome.MATCH,
             ),
             "unchecked-read": _example(
                 title="A GET route that no check reaches",
@@ -290,8 +306,7 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                 registration.call.lineno,
                 registration.call.col_offset + 1,
                 self.code,
-                f"{_label(registration)} declares no `Security()` dependency; wrap the dependency that admits callers "
-                "in `Security(...)`, or declare the route public with an explicit `Security(...)` marker",
+                _message(context, registration, graph),
                 severity=Severity.ERROR if registration.changes_state else Severity.WARNING,
             )
             for registration in registrations
@@ -327,6 +342,19 @@ def _unprotected(context: PythonFileContext, registration: _Registration, graph:
         case handler:
             resolver = graph.resolver(context)
     return not resolver.parameters_declare_security(handler) and not resolver.rejects(handler)
+
+
+def _message(context: PythonFileContext, registration: _Registration, graph: FastapiAccessGraph) -> str:
+    label = _label(registration)
+    if graph.resolver(context).route_only_documents_credential(registration.route):
+        return (
+            f"{label} only documents its credential: a security scheme with `auto_error=False` lets a caller without "
+            "one through; add a dependency that refuses the caller, or remove `auto_error=False`"
+        )
+    return (
+        f"{label} declares no `Security()` dependency; wrap the dependency that admits callers "
+        "in `Security(...)`, or declare the route public with an explicit `Security(...)` marker"
+    )
 
 
 def _judged(registration: _Registration) -> bool:

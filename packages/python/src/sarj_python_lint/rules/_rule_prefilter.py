@@ -346,6 +346,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
             None, ((False, ("FastAPI", "APIRouter")), (False, ("@",)), (False, ("/",)))
         ),
         "no-sql-absence-sentinel": RulePrefilter("prod", ((True, ("coalesce",)),)),
+        "no-splitlines-for-json-lines": RulePrefilter(
+            "prod", ((False, ("splitlines", "iter_lines")), (True, ("json",)))
+        ),
         "no-state-dependent-nullable": RulePrefilter("prod"),
         "no-string-concat-in-loop": RulePrefilter(None, ((False, ("+", "{", "*", "|")), (False, ("for", "while")))),
         "no-stringified-nominal-id": RulePrefilter("prod"),

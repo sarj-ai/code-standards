@@ -695,6 +695,15 @@ class SecurityResolver:
             for node in (route.keywords.get("dependencies"), route.inherited_dependencies)
         )
 
+    def route_only_documents_credential(self, route: Route) -> bool:
+        return any(
+            self._admits_anyone(marker)
+            for node in (route.keywords.get("dependencies"), route.inherited_dependencies)
+            if node is not None
+            for marker in self._markers(node, 0)
+            if self._is_security(marker, marker, annotation=False)
+        )
+
     def declares(self, node: ast.expr) -> bool:
         return self._declares(node, 0)
 
@@ -837,25 +846,54 @@ class SecurityResolver:
         return import_name_for_binding(expression, binding, self._context.parents.get(binding))
 
     def _declares(self, node: ast.expr, depth: int) -> bool:
-        if depth > _MAX_ALIAS_DEPTH:
+        return any(
+            self._is_security(marker, marker, annotation=False) and not self._admits_anyone(marker)
+            for marker in self._markers(node, depth)
+        )
+
+    def _admits_anyone(self, marker: ast.Call) -> bool:
+        dependency = marker.args[0] if marker.args else _keyword(marker, "dependency")
+        if dependency is None:
             return False
-        match node:
-            case ast.Call():
-                return self._is_security(node, node, annotation=False)
-            case ast.List(elts=items) | ast.Tuple(elts=items) | ast.Set(elts=items):
-                return any(self._declares(item, depth + 1) for item in items)
-            case ast.Starred(value=value):
-                return self._declares(value, depth + 1)
-            case ast.BinOp(op=ast.Add(), left=left, right=right):
-                return self._declares(left, depth + 1) or self._declares(right, depth + 1)
-            case ast.Name(id=name):
-                binding = self._context.static_resource_provenance.runtime_binding(name, node)
-                if binding is None or binding in self._mutated:
-                    return False
-                value = self._bound_value(binding)
-                return value is not None and self._declares(value, depth + 1)
+        if self._is_optional_scheme(dependency):
+            return True
+        found = self._graph.definition(self._context, dependency, marker, annotation=False)
+        if found is None:
+            return False
+        owner = SecurityResolver(found.context, self._graph, hops=self._hops)
+        value = owner._bound_value(found.binding)
+        return value is not None and owner._is_optional_scheme(value)
+
+    def _is_optional_scheme(self, node: ast.expr) -> bool:
+        if not isinstance(node, ast.Call) or not self._is_scheme(node, node, annotation=False):
+            return False
+        match _keyword(node, "auto_error"):
+            case ast.Constant(value=False):
+                return True
             case _:
                 return False
+
+    def _markers(self, node: ast.expr, depth: int) -> Iterator[ast.Call]:
+        if depth > _MAX_ALIAS_DEPTH:
+            return
+        match node:
+            case ast.Call():
+                yield node
+            case ast.List(elts=items) | ast.Tuple(elts=items) | ast.Set(elts=items):
+                for item in items:
+                    yield from self._markers(item, depth + 1)
+            case ast.Starred(value=value):
+                yield from self._markers(value, depth + 1)
+            case ast.BinOp(op=ast.Add(), left=left, right=right):
+                yield from self._markers(left, depth + 1)
+                yield from self._markers(right, depth + 1)
+            case ast.Name(id=name):
+                binding = self._context.static_resource_provenance.runtime_binding(name, node)
+                value = None if binding is None or binding in self._mutated else self._bound_value(binding)
+                if value is not None:
+                    yield from self._markers(value, depth + 1)
+            case _:
+                pass
 
     def _bound_value(self, binding: ast.AST) -> ast.expr | None:
         statement = self._context.parents.get(binding)

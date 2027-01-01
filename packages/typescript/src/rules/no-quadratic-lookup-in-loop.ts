@@ -4,9 +4,10 @@
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { forEachAstChild, isWrittenOrDeleted, outerExpression, parentOf, unwrapChain } from "../utils/ast.js";
+import { type NativeTypes, nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { type StableConstInitializer, stableConstInitializer, writtenMember } from "../utils/stable-value-binding.js";
+import { behindConstants, type StableConstInitializer, stableConstInitializer, writtenMember } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import {
   type TsrsFile,
@@ -16,6 +17,7 @@ import {
   type TsrsTupleType,
   type TsrsType,
 } from "../utils/tsrs-services.js";
+import { hasFewPossibleElements, isShortImportedList } from "./_fixed-list-size.js";
 import { type QuadraticIncludesFix, quadraticIncludesFix } from "./_quadratic-includes-fix.js";
 
 const NAME = "no-quadratic-lookup-in-loop";
@@ -25,6 +27,8 @@ const VALUE_LOOKUP_METHODS: ReadonlySet<string> = new Set(["includes", "indexOf"
 const PREDICATE_LOOKUP_METHODS: ReadonlySet<string> = new Set([
   "find", "findIndex", "findLast", "findLastIndex", "some", "filter",
 ]);
+/** Lookups that only make sense in a list with repeats, which can be long even when its elements are a few literals. */
+const REPEAT_METHODS: ReadonlySet<string> = new Set(["filter", "findLast", "findLastIndex", "lastIndexOf"]);
 const LOOKUP_TEXT_RE = /\.(?:includes|indexOf|lastIndexOf|find|findIndex|findLast|findLastIndex|some|filter)\s*\(/;
 const LOOP_TYPES: ReadonlySet<string> = new Set([
   "DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement",
@@ -798,7 +802,7 @@ function hasWrittenThisMember(container: Node, sourceCode: Readonly<SourceCode>)
   });
 }
 
-function classifyTypes(file: TsrsFile, candidates: readonly LookupCandidate[]): CandidateVerdict[] {
+function classifyTypes(file: TsrsFile, candidates: readonly LookupCandidate[], sourceCode: SourceCode): CandidateVerdict[] {
   const { receiverTypes, iterableTypes, bindingTypes, allTypes } = fetchCandidateTypes(file, candidates);
   const unionMembers = expandUniqueUnions(file, allTypes);
   const nullishFlags = file.flags.Null | file.flags.Undefined;
@@ -828,7 +832,8 @@ function classifyTypes(file: TsrsFile, candidates: readonly LookupCandidate[]): 
     constituentsOf,
   );
 
-  return candidates.map((_, index) => {
+  const native = nativeTypes(file);
+  return candidates.map((candidate, index) => {
     const iterConstituents = constituentsOf(iterableTypes[index]);
     if (
       iterConstituents.length > 0 &&
@@ -838,10 +843,10 @@ function classifyTypes(file: TsrsFile, candidates: readonly LookupCandidate[]): 
     }
     const receiverType = receiverTypes[index];
     const recvConstituents = constituentsOf(receiverType);
+    const isLinear = recvConstituents.length > 0 &&
+      recvConstituents.every((member) => isArrayMap.get(member.id) === true || tupleKindMap.get(member.id) === "large");
     return {
-      reported:
-        recvConstituents.length > 0 &&
-        recvConstituents.every((member) => isArrayMap.get(member.id) === true || tupleKindMap.get(member.id) === "large"),
+      reported: isLinear && !isShortList(candidate, native, sourceCode),
       fixable:
         // An iterator or stream runs its callback later, after the array may have changed.
         iterConstituents.length > 0 &&
@@ -849,6 +854,23 @@ function classifyTypes(file: TsrsFile, candidates: readonly LookupCandidate[]): 
         receiverType !== undefined && isArrayMap.get(receiverType.id) === true && bindingTypes[index]?.id === receiverType.id,
     };
   });
+}
+
+function isShortList({ receiver, iterable, method }: LookupCandidate, native: NativeTypes, sourceCode: SourceCode): boolean {
+  return (
+    isShortImportedList(receiver, SMALL_LITERAL_LIMIT, native) ||
+    (iterable !== null && isShortImportedList(iterable, SMALL_LITERAL_LIMIT, native)) ||
+    (!REPEAT_METHODS.has(method) && !isProjection(receiver, sourceCode) && hasFewPossibleElements(receiver, SMALL_LITERAL_LIMIT, native))
+  );
+}
+
+// A column such as `rows.map((row) => row.status)` repeats its values as often as the list is long.
+function isProjection(list: Node, sourceCode: SourceCode): boolean {
+  const value = behindConstants(list, sourceCode);
+  if (value.type !== "CallExpression") return false;
+  const callee = unwrapChain(value.callee);
+  const method = callee.type === "MemberExpression" ? getPropertyName(callee) : null;
+  return method === "map" || method === "flatMap";
 }
 
 function fetchCandidateTypes(file: TsrsFile, candidates: readonly LookupCandidate[]): CandidateTypes {
@@ -1058,7 +1080,7 @@ export default defineRule({
         const list = candidates;
         candidates = [];
         if (tsrs === null || list.length === 0) return;
-        const results = tsrs.run((file) => classifyTypes(file, list));
+        const results = tsrs.run((file) => classifyTypes(file, list, sourceCode));
         if (results === null) return;
         const hoisted = new Set<string>();
         for (const [index, candidate] of list.entries()) {

@@ -15,6 +15,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-splitlines-for-json-lines"),
+        module="sarj_python_lint.rules.no_splitlines_for_json_lines",
+        class_name="NoSplitlinesForJsonLines",
+        code="SARJ884",
+        description="Do not cut JSON lines with `str.splitlines()` or httpx's `iter_lines()`.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-unclosed-forwarded-async-generator"),
         module="sarj_python_lint.rules.no_unclosed_forwarded_async_generator",
         class_name="NoUnclosedForwardedAsyncGenerator",

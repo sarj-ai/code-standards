@@ -8433,7 +8433,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-duplicate-type-declaration": {
-      "sourceSha256": "9f5561b7666d8988534d92dc5eb4b44a70f38c2ad5892343b4c3632db5a9f057",
+      "sourceSha256": "96d384c53fd238ba322f70db9b8a29a9f219505f4f5c45961a0b9df7cff242e8",
       "examples": [
         {
           "expectedCount": 1,
@@ -12261,6 +12261,59 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-next-image-priority": {
+      "sourceSha256": "f6992372ae2ad26bdc24a593a2db51c3482a7038a81dd142852a0b840b5b3060",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/hero.tsx",
+              "source": "import Image from \"next/image\";\n\nexport function HeroLogo() {\n  return <Image alt=\"Brand\" height={40} priority src=\"/logo.png\" width={120} />;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/hero.tsx",
+              "source": "import Image from \"next/image\";\n\nexport function HeroLogo() {\n  return <Image alt=\"Brand\" height={40} preload src=\"/logo.png\" width={120} />;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "focusPath": "app/hero.tsx",
+          "id": "deprecated-priority",
+          "outcome": "reject",
+          "scenarioId": "next-image-preload",
+          "title": "Deprecated priority prop on Next.js 16 Image"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/hero.tsx",
+              "source": "import Image from \"next/image\";\n\nexport function HeroLogo() {\n  return <Image alt=\"Brand\" height={40} preload src=\"/logo.png\" width={120} />;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/hero.tsx",
+          "id": "use-preload",
+          "outcome": "accept",
+          "scenarioId": "next-image-preload",
+          "title": "Explicit preload prop on Next.js 16 Image"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-non-exhaustive-union-branch": {
       "sourceSha256": "c85dd0728b6f09592f5f998d1604edfd553f910d5d3d3a1f06e644fede213630",
       "examples": [
@@ -13361,7 +13414,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "ff49e5d0fdb63ada8535bb3a6ba819ac5577057d1f818c760d06e40984e1291c",
+      "sourceSha256": "be1f27bc0aee1a4c1e78733a71e55eb6126b1ff5bebc2d54a6137fe01e982df5",
       "examples": [
         {
           "expectedCount": 0,
@@ -16816,6 +16869,72 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not use fully static inline styles"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-static-motion-click-handler": {
+      "sourceSha256": "535967729a5a9b857b877d8b7fc5a24bce752b0d483d36bfb0f90d080f1dc439",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/item-card.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ItemCard({ onSelect }: { readonly onSelect: () => void }) {\n  return (\n    <motion.div onClick={onSelect} whileHover={{ scale: 1.02 }}>\n      Open item\n    </motion.div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/item-card.tsx",
+          "id": "clickable-motion-div",
+          "outcome": "reject",
+          "scenarioId": "clickable-motion-card",
+          "title": "Report motion.div with onClick and no keyboard handler"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/sheet-backdrop.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function SheetBackdrop({ onClose }: { readonly onClose: () => void }) {\n  return <motion.div className=\"fixed inset-0\" onClick={onClose} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sheet-backdrop.tsx",
+          "id": "empty-motion-backdrop",
+          "outcome": "reject",
+          "scenarioId": "motion-backdrop-scrim",
+          "title": "Report an empty clickable motion.div backdrop missing aria-hidden"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/sheet-backdrop.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function SheetBackdrop({ onClose }: { readonly onClose: () => void }) {\n  return <motion.div aria-hidden=\"true\" className=\"fixed inset-0\" onClick={onClose} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/sheet-backdrop.tsx",
+          "id": "hidden-motion-backdrop",
+          "outcome": "accept",
+          "scenarioId": "motion-backdrop-scrim",
+          "title": "Accept an empty backdrop marked aria-hidden"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/item-card.tsx",
+              "source": "import { motion } from \"framer-motion\";\n\nexport function ItemCard({ onSelect }: { readonly onSelect: () => void }) {\n  return (\n    <motion.button onClick={onSelect} type=\"button\" whileHover={{ scale: 1.02 }}>\n      Open item\n    </motion.button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/item-card.tsx",
+          "id": "motion-button-control",
+          "outcome": "accept",
+          "scenarioId": "clickable-motion-card",
+          "title": "Use motion.button for clickable animated controls"
         }
       ],
       "optionsSchemaSource": null
@@ -25645,7 +25764,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:route-declares-access": {
-      "sourceSha256": "ec230906258c9345737ab7d6c0d1d02246028d1d67386f187afefa6cb0609df3",
+      "sourceSha256": "0d780b183cf3af2265d6ea6ffba9b388b1097833d72346e9cc765aeda0c1ca05",
       "examples": [
         {
           "expectedCount": 1,
@@ -25661,6 +25780,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Make an endpoint's access decision explicit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/openapi-routes.ts",
+              "source": "import { createRoute, OpenAPIHono } from \"@hono/zod-openapi\";\nimport { requireAdmin } from \"./access.js\";\nconst api = new OpenAPIHono();\nconst route = createRoute({\n  method: \"post\",\n  path: \"/items\",\n  middleware: [requireAdmin] as const,\n});\napi.openapi(route, createItem);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/openapi-routes.ts",
+          "id": "openapi-explicit-policy",
+          "outcome": "accept",
+          "scenarioId": "openapi",
+          "title": "Protect an OpenAPIHono route with middleware"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/openapi-routes.ts",
+              "source": "import { createRoute, OpenAPIHono } from \"@hono/zod-openapi\";\nconst api = new OpenAPIHono();\nconst route = createRoute({ method: \"post\", path: \"/items\" });\napi.openapi(route, createItem);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/openapi-routes.ts",
+          "id": "openapi-implicit-policy",
+          "outcome": "reject",
+          "scenarioId": "openapi",
+          "title": "Make an OpenAPIHono route's access decision explicit"
         },
         {
           "expectedCount": 0,
@@ -27294,7 +27443,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-route-declares-security": {
-      "sourceSha256": "565169e5cb2dac07e60c3bdd8448252caf9700a7713de5908a9ee01092b6cc29",
+      "sourceSha256": "34b78efc8141bb83c0ffe3835cf2c74bcedaf9fa3fac4c05f6a6acf9ca3390ae",
       "examples": [
         {
           "expectedCount": 0,
@@ -39525,6 +39674,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The collection root is registered as a slash"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-splitlines-for-json-lines": {
+      "sourceSha256": "c4553a4a91d45f28efa1d2974ddc0d9015cc2112cb6a5f6abebf2f81483b5f55",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/corpus.py",
+              "source": "import json\nfrom pathlib import Path\n\n\ndef read_rows(path: Path) -> list[object]:\n    with path.open(encoding=\"utf-8\") as lines:\n        return [json.loads(line) for line in lines]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/corpus.py",
+          "id": "open-file",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An open file ends a line only at a line break"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/corpus.py",
+              "source": "import json\nfrom pathlib import Path\n\n\ndef read_rows(path: Path) -> list[object]:\n    return [json.loads(line) for line in path.read_text(encoding=\"utf-8\").splitlines()]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/corpus.py",
+          "id": "splitlines",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A U+2028 inside a text cuts its record in two"
         }
       ],
       "optionsSchemaSource": null

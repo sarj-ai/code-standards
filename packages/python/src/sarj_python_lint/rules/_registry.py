@@ -138,6 +138,7 @@ from sarj_python_lint.rules.no_service_behavior_in_settings import NoServiceBeha
 from sarj_python_lint.rules.no_shallow_container_type_guard import NoShallowContainerTypeGuard
 from sarj_python_lint.rules.no_single_arm_class_match import NoSingleArmClassMatch
 from sarj_python_lint.rules.no_single_class_wildcard_match import NoSingleClassWildcardMatch
+from sarj_python_lint.rules.no_splitlines_for_json_lines import NoSplitlinesForJsonLines
 from sarj_python_lint.rules.no_sql_absence_sentinel import NoSqlAbsenceSentinel
 from sarj_python_lint.rules.no_string_concat_in_loop import NoStringConcatInLoop
 from sarj_python_lint.rules.no_stringified_nominal_id import NoStringifiedNominalId
@@ -550,6 +551,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoJsonLogEnvelopeOverwrite.id: NoJsonLogEnvelopeOverwrite,
+        NoSplitlinesForJsonLines.id: NoSplitlinesForJsonLines,
         NoUnclosedForwardedAsyncGenerator.id: NoUnclosedForwardedAsyncGenerator,
         PreferQueryParameterModel.id: PreferQueryParameterModel,
         NoImpossibleRetryEnd.id: NoImpossibleRetryEnd,
