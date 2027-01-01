@@ -98,6 +98,7 @@ class MatchFixes:
         arm: Callable[[ast.expr], Arm | None],
         *,
         exhausts: Callable[[Sequence[ast.expr]], bool],
+        leaves_others: Callable[[Sequence[ast.expr]], bool] | None = None,
     ) -> list[TextEdit]:
         ladder = self._ladder(root)
         if len(ladder.branches) < _MIN_BRANCHES or not self._modern or (cases := self._cases(ladder, arm)) is None:
@@ -107,6 +108,7 @@ class MatchFixes:
             not self._movable(ladder, cases.headers, range(root.lineno, end + 1))
             or self._asserts_never(ladder)
             or exhausts(cases.covered)
+            or _adds_unreachable_case(ladder, cases.covered, leaves_others)
             or has_accepted_type_errors(self._context.path)
         ):
             return []
@@ -321,6 +323,12 @@ class MatchFixes:
     @staticmethod
     def _end(node: ast.stmt) -> int:
         return node.end_lineno or node.lineno
+
+
+def _adds_unreachable_case(
+    ladder: _Ladder, covered: Sequence[ast.expr], leaves_others: Callable[[Sequence[ast.expr]], bool] | None
+) -> bool:
+    return leaves_others is not None and not ladder.fallback and ladder.tail is None and not leaves_others(covered)
 
 
 def _split_guard(test: ast.expr, *, is_last: bool) -> _Branch:
