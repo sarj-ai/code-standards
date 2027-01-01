@@ -784,6 +784,7 @@
       "no-redundant-route-runtime",
       "no-renamed-default-import",
       "no-renamed-zod-brand",
+      "no-repeated-search",
       "no-repeated-string-literal",
       "no-restated-comment",
       "no-restated-extended-schema-type",

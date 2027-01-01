@@ -163,6 +163,7 @@ import noRedundantOrConflictingTailwind from "./rules/no-redundant-or-conflictin
 import noRedundantRouteRuntime from "./rules/no-redundant-route-runtime.js";
 import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
 import noRenamedZodBrand from "./rules/no-renamed-zod-brand.js";
+import noRepeatedSearch from "./rules/no-repeated-search.js";
 import noRepeatedStringLiteral from "./rules/no-repeated-string-literal.js";
 import noRestatedComment from "./rules/no-restated-comment.js";
 import noRestatedExtendedSchemaType from "./rules/no-restated-extended-schema-type.js";
@@ -518,6 +519,7 @@ const RULES = {
   "no-redundant-route-runtime": noRedundantRouteRuntime,
   "no-renamed-default-import": noRenamedDefaultImport,
   "no-renamed-zod-brand": noRenamedZodBrand,
+  "no-repeated-search": noRepeatedSearch,
   "no-repeated-string-literal": noRepeatedStringLiteral,
   "no-restated-comment": noRestatedComment,
   "no-restated-extended-schema-type": noRestatedExtendedSchemaType,

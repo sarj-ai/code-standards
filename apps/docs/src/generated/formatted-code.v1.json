@@ -13979,6 +13979,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-repeated-search": {
+      "sourceSha256": "22e69017d2d49a347d604ccefeb2fa63560716067520d53ebad4e3a1124bc24a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/agent-label.ts",
+              "source": "interface Agent {\n  readonly id: string;\n  readonly name: string;\n  readonly team: string;\n}\nexport function agentLabel(agents: readonly Agent[], id: string) {\n  const agent = agents.find((item) => item.id === id);\n  return `${agent?.name ?? \"\"} (${agent?.team ?? \"\"})`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/agent-label.ts",
+          "id": "one-find",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep the found item"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/agent-label.ts",
+              "source": "interface Agent {\n  readonly id: string;\n  readonly name: string;\n  readonly team: string;\n}\nexport function agentLabel(agents: readonly Agent[], id: string) {\n  const name = agents.find((agent) => agent.id === id)?.name ?? \"\";\n  const team = agents.find((agent) => agent.id === id)?.team ?? \"\";\n  return `${name} (${team})`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/agent-label.ts",
+          "id": "same-find-twice",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Search once and read both values from the result"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-repeated-string-literal": {
       "sourceSha256": "f6c22881295cbf364fe8ef4aae1f5598c16484fe3ab02d8dc0ac4c3806b71060",
       "examples": [

@@ -1120,6 +1120,9 @@
     "@sarj/no-identical-conditional-branches": {
       "level": "warn"
     },
+    "@sarj/no-repeated-search": {
+      "level": "warn"
+    },
     "@sarj/prefer-safe-parse-data": {
       "level": "warn"
     },

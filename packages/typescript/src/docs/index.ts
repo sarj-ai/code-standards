@@ -162,6 +162,7 @@ import { NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION } from "./no-redunda
 import { NO_REDUNDANT_ROUTE_RUNTIME_DOCUMENTATION } from "./no-redundant-route-runtime.js";
 import { NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION } from "./no-renamed-default-import.js";
 import { NO_RENAMED_ZOD_BRAND_DOCUMENTATION } from "./no-renamed-zod-brand.js";
+import { NO_REPEATED_SEARCH_DOCUMENTATION } from "./no-repeated-search.js";
 import { NO_REPEATED_STRING_LITERAL_DOCUMENTATION } from "./no-repeated-string-literal.js";
 import { NO_RESTATED_COMMENT_DOCUMENTATION } from "./no-restated-comment.js";
 import { NO_RESTATED_EXTENDED_SCHEMA_TYPE_DOCUMENTATION } from "./no-restated-extended-schema-type.js";
@@ -517,6 +518,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-redundant-route-runtime": NO_REDUNDANT_ROUTE_RUNTIME_DOCUMENTATION,
   "no-renamed-default-import": NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION,
   "no-renamed-zod-brand": NO_RENAMED_ZOD_BRAND_DOCUMENTATION,
+  "no-repeated-search": NO_REPEATED_SEARCH_DOCUMENTATION,
   "no-repeated-string-literal": NO_REPEATED_STRING_LITERAL_DOCUMENTATION,
   "no-restated-comment": NO_RESTATED_COMMENT_DOCUMENTATION,
   "no-restated-extended-schema-type": NO_RESTATED_EXTENDED_SCHEMA_TYPE_DOCUMENTATION,

@@ -6301,6 +6301,14 @@
       "outcome": "Promoted no-renamed-zod-brand from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-repeated-search",
+      "family": "typescript",
+      "ruleId": "no-repeated-search",
+      "state": "pending",
+      "evidence": "22 findings in 140 demo applications and none in three product repositories. All 22 were read and are right: nothing between the two searches can change what they read, and one result can serve both places.",
+      "outcome": "Introduce at WARNING without a fixer, because the author has to name the result. Any write to a member and any call that is not a built-in read keeps the rule silent, and searches that make new objects (map, flatMap, most reduce calls) are left out. That gives up at least 15 more correct findings, but needs no guess about what a call changes."
+    },
+    {
       "task": "rule-audit/typescript/no-repeated-string-literal",
       "family": "typescript",
       "ruleId": "no-repeated-string-literal",
