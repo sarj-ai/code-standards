@@ -1008,6 +1008,7 @@
       "commented-out-config",
       "compose-port-address",
       "config-comment-wall",
+      "cronjob-deadline",
       "curl-without-fail",
       "declarative-deployment-boundary",
       "docker-uv-sync-cache",
@@ -1698,7 +1699,8 @@
       "SARJ346",
       "SARJ347",
       "SARJ348",
-      "SARJ349"
+      "SARJ349",
+      "SARJ352"
     ]
   },
   "retired": [
