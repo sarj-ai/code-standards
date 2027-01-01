@@ -55190,7 +55190,7 @@
       "optionsSchemaSource": null
     },
     "text:build-image-digest": {
-      "sourceSha256": "7745a3254c1230bc735e13252837ca8431d85799f3101ce3e171093917eecfc3",
+      "sourceSha256": "ae4996a13942730a487dc46eab0c5c97c1e8cd2018c73850f2b356996eaba8a7",
       "examples": [
         {
           "expectedCount": 0,
@@ -55223,6 +55223,21 @@
           "title": "Digest-pinned, preloaded and substituted step images pass"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:0000000000000000000000000000000000000000000000000000000000000000 AS build\nFROM scratch\nCOPY --from=build /app /app\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "stage-copy",
+          "outcome": "accept",
+          "scenarioId": "copy",
+          "title": "Copying from a build stage passes"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -55236,6 +55251,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A Dockerfile base image by tag can change between builds"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:0000000000000000000000000000000000000000000000000000000000000000\nCOPY --from=ghcr.io/astral-sh/uv:0.14 /uv /usr/local/bin/uv\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "tagged-copy",
+          "outcome": "reject",
+          "scenarioId": "copy",
+          "title": "An image that COPY or a RUN mount reads from can change too"
         },
         {
           "expectedCount": 1,
