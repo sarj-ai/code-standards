@@ -452,5 +452,13 @@ const NATIVE_WRITE_INVALID_CASES: readonly (readonly [string, string, number])[]
 
 RULE_TESTER.run("no-json-stringify-error explicit native write and static property provenance", rule, {
   valid: NATIVE_WRITE_VALID_CASES.map(([name, code]) => ({ name, code, filename: "src/native.js" })),
-  invalid: NATIVE_WRITE_INVALID_CASES.map(([name, code, count], index) => ({ name: NATIVE_WRITE_INVALID_CASES.findIndex(([, other]) => other === code) === index ? name : `${name} (own filename: Oxlint rejects repeated code)`, code, filename: NATIVE_WRITE_INVALID_CASES.findIndex(([, other]) => other === code) === index ? "src/native.js" : `src/native-${index}.js`, errors: Array.from({ length: count }, () => ({ messageId: "noJsonStringifyError" as const })) })),
+  invalid: NATIVE_WRITE_INVALID_CASES.map(([name, code, count], index) => {
+    const isFirst = NATIVE_WRITE_INVALID_CASES.findIndex(([, other]) => other === code) === index;
+    return {
+      name: isFirst ? name : `${name} (own filename: Oxlint rejects repeated code)`,
+      code,
+      filename: isFirst ? "src/native.js" : `src/native-${index}.js`,
+      errors: Array.from({ length: count }, () => ({ messageId: "noJsonStringifyError" as const })),
+    };
+  }),
 });

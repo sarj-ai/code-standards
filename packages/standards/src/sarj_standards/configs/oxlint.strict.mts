@@ -1085,6 +1085,7 @@ const RULES = {
   "@sarj/no-redundant-consumer-union": "error",
   "@sarj/no-redundant-local-alias": "error",
   "@sarj/no-redundant-optional-array-default": "error",
+  "@sarj/no-repeated-search": "warn",
   "@sarj/no-repeated-string-literal": "error",
   "@sarj/no-restated-comment": "error",
   "@sarj/no-restated-extended-schema-type": "warn",
