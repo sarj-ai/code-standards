@@ -75,6 +75,8 @@ ruleTester().run("prefer-safe-parse-data", rule, {
     read(numberField, "S.safeParse(v, { error(issue) { change(issue.inst); } }); return p.success ? p.data.value : null;"),
     read(numberField, "z.parse(S, v, options); return p.success ? p.data.value : null;"),
     read(numberField, "const extra = p.success; return p.success ? p.data.value : null;"),
+    read(numberField, "log(p.error); return p.success ? q.data.value : null;"),
+    read(numberField, "tweak(S, v); return p.success ? p.data.value : null;"),
     read(numberField, "return p.success && valid ? p.data.value : null;"),
     read(numberField, "return p.success ? p.data['value'] : null;"),
     read(numberField, "return p.success ? p['data'].value : null;"),
