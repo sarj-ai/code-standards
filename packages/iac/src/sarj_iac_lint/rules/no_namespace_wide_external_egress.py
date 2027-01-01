@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import json
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -9,7 +10,6 @@ from sarj_iac_lint._hcl import (
     conditional_branches,
     group_at,
     literal_string,
-    nested_attributes,
     object_members,
     tokens,
 )
@@ -59,7 +59,8 @@ _WORKLOAD_KINDS = frozenset(
 _OWNED_NAMESPACE = re.compile(
     r"(?P<address>(?P<type>[a-z]\w*)\.[A-Za-z_][\w-]*)(?P<index>\[[^\[\]]*\])?\.(?P<field>metadata\[0\]\.name|id|namespace)"
 )
-_INTERPOLATION = re.compile(r"\$\{\s*([\w.\[\]-]+)\s*\}")
+_INTERPOLATION = re.compile(r"(?<!\$)\$\{\s*([\w.\[\]-]+)\s*\}")
+_NAMESPACE_FRAGMENT = re.compile(r"[a-z0-9-]{1,63}")
 _PER_INSTANCE = re.compile(r"(?<![\w.-])(?:count|each)\.")
 _ITERATED = re.compile(r"[A-Za-z_][\w-]*\.value")
 _ANYWHERE = "any address"
@@ -88,10 +89,11 @@ class _Workload:
     instances: int
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _Module:
     resources: Mapping[str, Block]
     local_values: Mapping[str, str]
+    namespace_cache: dict[int, dict[_Parts, str | None]] = field(default_factory=dict, init=False)
 
     def resolve(self, value: _Parts) -> _Parts:
         return resolve_local_tokens(value, self.local_values) or ()
@@ -109,8 +111,8 @@ class _Module:
     def scope(self, block: Block) -> _Scope | None:
         if (namespace := self._declared(block)) is None:
             return None
-        provider = block.attribute("provider")
-        return _Scope(namespace, "" if provider is None else provider.value.strip())
+        provider = "".join(_tokens_of(block, "provider"))
+        return _Scope(namespace, "" if provider == "kubernetes" else provider)
 
     def _declared(self, block: Block, depth: int = 0) -> str | None:
         if block.labels[0] == _MANIFEST:
@@ -124,8 +126,16 @@ class _Module:
         return None if value is None else self._namespace(value, depth)
 
     def _namespace(self, value: _Parts, depth: int) -> str | None:
+        if depth > _MAX_DEPTH:
+            return None
+        cache = self.namespace_cache.setdefault(depth, {})
+        if value not in cache:
+            cache[value] = self._resolve_namespace(value, depth)
+        return cache[value]
+
+    def _resolve_namespace(self, value: _Parts, depth: int) -> str | None:
         parts = self.resolve(value)
-        if not parts or depth > _MAX_DEPTH:
+        if not parts:
             return None
         if parts == ("null",):
             return "default"
@@ -133,7 +143,7 @@ class _Module:
             return literal
         text = NUMERIC_INDEX.sub(r"[\1]", "".join(parts))
         if len(parts) == 1 and text.startswith('"'):
-            text = _INTERPOLATION.sub(lambda match: self._namespace(tokens(match[1]), depth + 1) or match[0], text)
+            text = _INTERPOLATION.sub(lambda match: self._literal_namespace_fragment(match, depth), text)
             return None if _PER_INSTANCE.search(text) else literal_string(text) or text
         if _PER_INSTANCE.search(text):
             return None
@@ -148,32 +158,50 @@ class _Module:
             return text
         return self._namespace(_tokens_of(metadata, "name"), depth + 1) or f"{owned['address']}{owned['index'] or ''}"
 
+    def _literal_namespace_fragment(self, match: re.Match[str], depth: int) -> str:
+        value = self._namespace(tokens(match[1]), depth + 1)
+        return value if value is not None and _NAMESPACE_FRAGMENT.fullmatch(value) else match[0]
+
     def workloads(self) -> dict[_Scope, list[_Workload]]:
         found: dict[_Scope, list[_Workload]] = {}
         for address, block in self.resources.items():
-            is_manifest = block.labels[0] == _MANIFEST
-            if not (self.kind(block) in _WORKLOAD_KINDS if is_manifest else _WORKLOAD_TYPE.fullmatch(block.labels[0])):
+            resource_type = block.labels[0]
+            kind = self.kind(block) if resource_type == _MANIFEST else None
+            if kind not in _WORKLOAD_KINDS and not _WORKLOAD_TYPE.fullmatch(resource_type):
                 continue
-            instances = self._instances(block)
-            if instances and not self._on_host_network(block) and (scope := self.scope(block)) is not None:
+            instances = self.instances(block)
+            if instances and not self._on_host_network(block, kind) and (scope := self.scope(block)) is not None:
                 found.setdefault(scope, []).append(_Workload(address, instances))
         return found
 
-    def _instances(self, block: Block) -> int:
+    def instances(self, block: Block) -> int:
         if self.resolve(_tokens_of(block, "count")) == ("0",):
             return 0
-        each = self.resolve(_tokens_of(block, "for_each"))
-        return 0 if each in _EMPTY else max(len(object_members(each) or _elements(each)), 1)
+        each = _collection(self.resolve(_tokens_of(block, "for_each")))
+        entries = object_members(each)
+        if entries is not None or each in _EMPTY:
+            return len(entries or ())
+        return max(len(set(_elements(each))), 1)
 
-    def _on_host_network(self, block: Block) -> bool:
-        for attribute in nested_attributes(block):
-            parts = (attribute.name, "=", *tokens(attribute.value))
-            for index, part in enumerate(parts):
-                if part.strip('"') in {"host_network", "hostNetwork"} and self.resolve(
-                    parts[index + 2 : index + 3]
-                ) == ("true",):
-                    return True
-        return False
+    def _on_host_network(self, block: Block, kind: str | None) -> bool:
+        if kind is not None:
+            path = () if kind == "Pod" else ("template", "spec")
+            if kind == "CronJob":
+                path = ("jobTemplate", "spec", *path)
+            spec = self.manifest(block)
+            for segment in ("spec", *path):
+                spec = self.members(spec.get(segment, ())) or {}
+            return self.resolve(spec.get("hostNetwork", ())) == ("true",)
+
+        resource_type = block.labels[0].removesuffix("_v1")
+        spec = block.child("spec")
+        if resource_type == "kubernetes_cron_job" and spec is not None:
+            job = spec.child("job_template")
+            spec = job.child("spec") if job is not None else None
+        if resource_type != "kubernetes_pod" and spec is not None:
+            template = spec.child("template")
+            spec = template.child("spec") if template is not None else None
+        return spec is not None and self.resolve(_tokens_of(spec, "host_network")) == ("true",)
 
     def items(self, value: _Parts) -> Iterator[_Parts]:
         waiting = [value]
@@ -194,14 +222,14 @@ class _Module:
                 yield child
             elif (
                 child.type == "dynamic" and child.labels == (name,) and (content := child.child("content")) is not None
-            ) and self.resolve(_tokens_of(child, "for_each")) not in _EMPTY:
+            ) and not self.is_empty(_tokens_of(child, "for_each")):
                 yield content
 
     def is_empty(self, value: _Parts) -> bool:
-        return self.resolve(value) in _EMPTY
+        return _collection(self.resolve(value)) in _EMPTY
 
     def covers_egress(self, value: _Parts) -> bool:
-        return '"Egress"' in self.resolve(value)
+        return ('"Egress"',) in _elements(self.resolve(value))
 
     def is_dns(self, port: Mapping[str, _Parts]) -> bool:
         first = self._port(port.get("port", ()))
@@ -317,28 +345,37 @@ class NoNamespaceWideExternalEgress(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if path.suffix.lower() != ".tf" or "egress" not in source or self.session.has_overrides(path):
+        if path.suffix.lower() != ".tf" or self.session.has_overrides(path):
             return []
         here = self.session.file_blocks(path) or blocks(source)
+        candidates = [block for block in here if _could_be_policy(block)]
+        if not candidates:
+            return []
         everything = tuple(self.session.blocks(path) or here)
         module = _Module(
             {".".join(block.labels): block for block in everything if _is_resource(block)},
             local_collections(everything),
         )
-        policies = [
-            (block, rules)
-            for block in filter(_is_resource, here)
-            if (rules := tuple(_namespace_wide_rules(block, module)))
-        ]
-        workloads = module.workloads() if policies else {}
-        return [
-            Diagnostic(path, rule.line, rule.col, self.code, _message(rule, found), severity=DefaultLevel.WARNING)
-            for block, rules in policies
-            if (scope := module.scope(block)) is not None
-            and (found := workloads.get(scope))
-            and sum(workload.instances for workload in found) > 1
-            for rule in rules
-        ]
+        return _diagnose_policies(path, self.code, module, candidates)
+
+
+def _diagnose_policies(path: Path, code: str, module: _Module, candidates: Sequence[Block]) -> list[Diagnostic]:
+    policies = [
+        (block, rules)
+        for block in candidates
+        if module.instances(block) and (rules := tuple(_namespace_wide_rules(block, module)))
+    ]
+    workloads = module.workloads() if policies else {}
+    diagnostics: list[Diagnostic] = []
+    for block, rules in policies:
+        scope = module.scope(block)
+        matched = workloads.get(scope, ()) if scope is not None else ()
+        if sum(workload.instances for workload in matched) > 1:
+            diagnostics.extend(
+                Diagnostic(path, rule.line, rule.col, code, _message(rule, matched), severity=DefaultLevel.WARNING)
+                for rule in rules
+            )
+    return diagnostics
 
 
 def _message(rule: _Rule, workloads: Sequence[_Workload]) -> str:
@@ -358,6 +395,10 @@ def _is_resource(block: Block) -> bool:
     return block.type == "resource" and len(block.labels) == _ADDRESS_PARTS
 
 
+def _could_be_policy(block: Block) -> bool:
+    return _is_resource(block) and block.labels[0] in _POLICIES | {_MANIFEST}
+
+
 def _tokens_of(block: Block, name: str) -> _Parts:
     attribute = block.attribute(name)
     return () if attribute is None else tokens(attribute.value)
@@ -366,8 +407,13 @@ def _tokens_of(block: Block, name: str) -> _Parts:
 def _namespace_wide_rules(block: Block, module: _Module) -> Iterator[_Rule]:
     if block.labels[0] in _POLICIES:
         yield from _typed_rules(block, module)
-    elif block.labels[0] == _MANIFEST and module.kind(block) == "NetworkPolicy":
-        yield from _manifest_rules(block, module)
+    elif module.kind(block) == "NetworkPolicy":
+        version = module.manifest(block).get("apiVersion")
+        if version is None or static_string(version, module.local_values) in {
+            "networking.k8s.io/v1",
+            "extensions/v1beta1",
+        }:
+            yield from _manifest_rules(block, module)
 
 
 def _typed_rules(block: Block, module: _Module) -> Iterator[_Rule]:
@@ -410,28 +456,55 @@ def _manifest_policy_is_namespace_wide(spec: Mapping[str, _Parts], module: _Modu
 
 def _typed_addresses(rule: Block, module: _Module) -> tuple[str, ...]:
     ports = list(_typed_ports(rule, module))
-    if ports and all(map(module.is_dns, ports)):
+    if ports and all(port is None or module.is_dns(port) for port in ports):
         return ()
-    if not any(peer.type == "to" or peer.labels == ("to",) for peer in rule.blocks):
+    peers = tuple(module.children(rule, "to"))
+    if not peers:
         return (_ANYWHERE,)
     return tuple(
-        _address(_tokens_of(ip_block, "cidr"))
-        for peer in module.children(rule, "to")
-        for ip_block in module.children(peer, "ip_block")
+        _address(_tokens_of(ip_block, "cidr")) for peer in peers for ip_block in module.children(peer, "ip_block")
     )
 
 
-def _typed_ports(rule: Block, module: _Module) -> Iterator[dict[str, _Parts]]:
+def _typed_ports(rule: Block, module: _Module) -> Iterator[dict[str, _Parts] | None]:
     for child in rule.blocks:
         if child.type == "ports":
             yield {item.name: tokens(item.value) for item in child.attributes}
         elif child.type == "dynamic" and child.labels == ("ports",) and (content := child.child("content")) is not None:
-            port = {item.name: tokens(item.value) for item in content.attributes}
-            iterated = _elements(module.resolve(_tokens_of(child, "for_each")))
-            if iterated and _ITERATED.fullmatch("".join(port.get("port", ()))):
-                yield from ({**port, "port": element} for element in iterated)
-            else:
-                yield port
+            yield from _dynamic_ports(child, content, module)
+
+
+def _dynamic_ports(block: Block, content: Block, module: _Module) -> Iterator[dict[str, _Parts] | None]:
+    value = _tokens_of(block, "for_each")
+    if module.is_empty(value):
+        return
+    resolved = module.resolve(value)
+    collection = _collection(resolved)
+    if (members := object_members(collection)) is not None:
+        entries = [((json.dumps(key),), item) for key, item in members.items()]
+    elif items := _elements(collection):
+        entries = [(item if collection != resolved else (str(index),), item) for index, item in enumerate(items)]
+    else:
+        yield None
+        return
+    iterator = "".join(_tokens_of(block, "iterator")) or "ports"
+    for key, item in entries:
+        yield {
+            name: _iteration_value(module.resolve(_tokens_of(content, name)), iterator, key, item, module)
+            for name in ("port", "end_port")
+        }
+
+
+def _iteration_value(value: _Parts, iterator: str, key: _Parts, item: _Parts, module: _Module) -> _Parts:
+    text = "".join(value)
+    if text == f"{iterator}.key":
+        return key
+    base = f"{iterator}.value"
+    if text == base:
+        return item
+    if text.startswith(f"{base}."):
+        return (module.members(item) or {}).get(text.removeprefix(f"{base}."), value)
+    return value
 
 
 def _manifest_addresses(rule: Mapping[str, _Parts], module: _Module) -> tuple[str, ...]:
@@ -454,14 +527,22 @@ def _address(cidr: _Parts) -> str:
 
 
 def _elements(parts: _Parts) -> tuple[_Parts, ...]:
-    if parts[:2] == ("toset", "("):
-        parts = (call_arguments(parts) or ((),))[0]
     body = group_body(parts, "[", "]") or ()
     return () if body[:1] == ("for",) else comma_parts(body)
 
 
+def _collection(parts: _Parts) -> _Parts:
+    if parts[:2] == ("toset", "(") and (arguments := call_arguments(parts)) and len(arguments) == 1:
+        return arguments[0]
+    return parts
+
+
 def _members(parts: _Parts) -> tuple[_Parts, ...]:
     if branches := conditional_branches(parts):
+        if parts[:2] == ("true", "?"):
+            return branches[:1]
+        if parts[:2] == ("false", "?"):
+            return branches[1:]
         return branches
     if parts[0] in _LIST_FUNCTIONS:
         return call_arguments(parts) or ()

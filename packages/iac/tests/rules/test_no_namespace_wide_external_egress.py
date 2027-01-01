@@ -62,9 +62,10 @@ def _manifest(
     selector: str = "podSelector = {}",
     types: str = 'policyTypes = ["Egress"]',
     namespace: str = '"shop"',
+    extra: str = "",
 ) -> str:
     return (
-        'resource "kubernetes_manifest" "defaults" {\n manifest = {\n kind = "NetworkPolicy"\n'
+        f'resource "kubernetes_manifest" "defaults" {{\n {extra}\n manifest = {{\n kind = "NetworkPolicy"\n'
         f' metadata = {{ name = "defaults", namespace = {namespace} }}\n'
         f" spec = {{\n {selector}\n {types}\n egress = {egress}\n }}\n }}\n}}\n"
     )
@@ -98,23 +99,36 @@ def test_reads_shared_lists_once() -> None:
     assert len(_messages(policy + _TWO)) == 1
 
 
+def test_namespace_templates_with_repeated_references_stay_bounded() -> None:
+    names = ['n0 = "shop"']
+    for index in range(1, 16):
+        reference = "${local.n" + str(index - 1) + "}"
+        names.append(f'n{index} = "{reference * 3}"')
+    names.append('loop = "${local.loop}${local.loop}${local.loop}${local.loop}"')
+    source = _locals("\n ".join(names)) + _TWO
+    assert _messages(_policy(namespace="local.n15") + source) == []
+    assert _messages(_policy(namespace="local.loop") + source) == []
+
+
 def test_lists_three_workloads_at_most() -> None:
     [message] = _messages(_policy() + "".join(_workload(name) for name in "abcde"))
     assert "kubernetes_deployment_v1.c and 2 more;" in message
 
 
-@pytest.mark.parametrize(
-    "policy",
-    [
+def test_reports_a_rule_that_every_pod_gets(subtests: pytest.Subtests) -> None:
+    for policy in [
         _policy(),
         _policy(selector="pod_selector {\n match_labels = {}\n }"),
         _policy(f"egress {{\n {_IP} }}\n"),
         _policy(f"egress {{\n {_HTTPS} }}\n"),
+        _policy(extra="provider = kubernetes"),
         _policy("egress {}\n"),
         _policy(_EGRESS.replace('"443"', '"53"\n end_port = 65535')),
         _manifest(f"[{_RULE_HTTPS.replace('443', '53, endPort = 65535')}]"),
         _policy(f"egress {{\n {_IP} {_DNS} {_HTTPS} }}\n"),
         _policy(f'dynamic "egress" {{\n for_each = var.ranges\n content {{\n {_IP} }}\n }}\n'),
+        _policy('egress {\n dynamic "to" {\n for_each = toset([])\n content {\n pod_selector {}\n }\n }\n }\n'),
+        _policy(f'egress {{\n {_IP} dynamic "ports" {{\n for_each = []\n content {{\n port = 53\n }}\n }}\n }}\n'),
         _policy(
             'egress {\n dynamic "to" {\n for_each = var.ranges\n content {\n ip_block {\n cidr = to.value\n }\n }\n }\n }\n'
         ),
@@ -146,20 +160,21 @@ def test_lists_three_workloads_at_most() -> None:
         + _locals(
             f'policy = {{ kind = "NetworkPolicy", metadata = local.meta, spec = {{ podSelector = {{}}, egress = [{_RULE_HTTPS}] }} }}\n meta = {{ name = "defaults", namespace = "shop" }}'
         ),
-    ],
-)
-def test_reports_a_rule_that_every_pod_gets(policy: str) -> None:
-    assert len(_messages(policy + _TWO)) == 1
+    ]:
+        with subtests.test(policy=policy):
+            assert len(_messages(policy + _TWO)) == 1
 
 
-@pytest.mark.parametrize(
-    "policy",
-    [
+def test_accepts_narrow_or_unknown_rules(subtests: pytest.Subtests) -> None:
+    for policy in [
         _policy(_CLUSTER_DNS),
         _policy(""),
         _policy(f"egress {{\n {_IP} {_DNS} }}\n"),
         _policy("egress {\n to {\n pod_selector {}\n }\n }\n"),
         _policy(types='["Ingress"]'),
+        _policy(types='false ? ["Egress"] : ["Ingress"]'),
+        _policy(extra="count = local.zero") + _locals("zero = 0"),
+        _policy(extra="for_each = toset([])"),
         _policy(selector='pod_selector {\n match_labels = { app = "api" }\n }'),
         _policy(selector="pod_selector {\n match_labels = local.labels\n }"),
         _policy(selector='pod_selector {\n match_expressions {\n key = "app"\n operator = "Exists"\n }\n }'),
@@ -176,12 +191,23 @@ def test_reports_a_rule_that_every_pod_gets(policy: str) -> None:
         _policy(
             f'egress {{\n {_IP} dynamic "ports" {{\n for_each = toset(["53"])\n content {{\n port = ports.value\n }}\n }}\n }}\n'
         ),
+        _policy(
+            f'egress {{\n {_IP} dynamic "ports" {{\n for_each = {{ tcp = 53, udp = 53 }}\n content {{\n port = ports.value\n }}\n }}\n }}\n'
+        ),
+        _policy(
+            f'egress {{\n {_IP} dynamic "ports" {{\n for_each = [{{ port = 53 }}]\n iterator = dns\n content {{\n port = dns.value.port\n }}\n }}\n }}\n'
+        ),
+        _policy(
+            f'egress {{\n {_IP} dynamic "ports" {{\n for_each = toset(["53"])\n content {{\n port = ports.key\n }}\n }}\n }}\n'
+        ),
         _policy(f'dynamic "egress" {{\n for_each = []\n content {{\n {_IP} }}\n }}\n'),
         _policy(namespace="each.key"),
         _policy(namespace="var.names[count.index]"),
         _manifest(f"[{_RULE_HTTPS.replace('443', '53')}]"),
         _manifest(namespace='"billing"'),
         _manifest("[]"),
+        _manifest(f"false ? [{_RULE_HTTPS}] : []"),
+        _manifest(extra="count = 0"),
         _manifest("var.rules"),
         _manifest("local.rules") + _locals("rules = concat(local.rules, [])"),
         _manifest("[{ to = var.peers }]"),
@@ -191,59 +217,50 @@ def test_reports_a_rule_that_every_pod_gets(policy: str) -> None:
         _manifest(selector="podSelector = each.value"),
         _manifest().replace('"NetworkPolicy"', "var.kind"),
         _manifest().replace('kind = "NetworkPolicy"', 'kind = "Other"'),
+        _manifest().replace('kind = "NetworkPolicy"', 'apiVersion = "example.com/v1"\n kind = "NetworkPolicy"'),
         'resource "kubernetes_manifest" "defaults" {\n manifest = yamldecode(file("egress.yaml"))\n}\n',
-    ],
-)
-def test_accepts_narrow_or_unknown_rules(policy: str) -> None:
-    assert _messages(policy + _TWO) == []
+    ]:
+        with subtests.test(policy=policy):
+            assert _messages(policy + _TWO) == []
 
 
-@pytest.mark.parametrize(
-    "workloads",
-    [
-        "",
-        _workload("api"),
-        _workload("api") + _workload("cleanup", namespace='"billing"'),
-        _workload("api") + _workload("cleanup", extra="provider = kubernetes.other"),
-        _workload("api") + _workload("cleanup", spec="template {\n spec {\n host_network = true\n }\n }"),
-        _workload("api") + _workload("cleanup", spec="host_network = local.host") + _locals("host = true"),
-        _workload("api") + _workload("cleanup", extra="count = 0"),
-        _workload("api") + _workload("cleanup", extra="for_each = {}"),
-        _workload("api", extra="count = 3"),
-        _workload("api", extra="for_each = var.names"),
-        _workload("api", extra='for_each = toset(["api"])'),
-        _workload("api") + _job('spec = { "hostNetwork" = true }'),
-        _workload("api") + _job().replace("CronJob", "Service"),
-        _workload("api") + _workload("web", "kubernetes_service_v1"),
-        _workload("api") + 'resource "helm_release" "crds" {\n name = "crds"\n namespace = "shop"\n}\n',
-        _workload("api") + _workload("cleanup").replace('resource "', 'data "', 1),
-    ],
-    ids=[
-        "none",
-        "one",
-        "other-namespace",
-        "other-cluster",
-        "host-network",
-        "host-network-local",
-        "count-zero",
-        "no-instances",
-        "replicas",
-        "unknown-instances",
-        "one-instance",
-        "host-network-manifest",
-        "service-manifest",
-        "service",
-        "release",
-        "data",
-    ],
-)
-def test_needs_two_workloads_in_the_namespace(workloads: str) -> None:
-    assert _messages(_policy() + workloads) == []
+def test_needs_two_workloads_in_the_namespace(subtests: pytest.Subtests) -> None:
+    for case, workloads in [
+        ("none", ""),
+        ("one", _workload("api")),
+        ("other-namespace", _workload("api") + _workload("cleanup", namespace='"billing"')),
+        ("other-cluster", _workload("api") + _workload("cleanup", extra="provider = kubernetes.other")),
+        (
+            "host-network",
+            _workload("api") + _workload("cleanup", spec="template {\n spec {\n host_network = true\n }\n }"),
+        ),
+        (
+            "host-network-local",
+            _workload("api")
+            + _workload("cleanup", spec="template {\n spec {\n host_network = local.host\n }\n }")
+            + _locals("host = true"),
+        ),
+        ("count-zero", _workload("api") + _workload("cleanup", extra="count = 0")),
+        ("no-instances", _workload("api") + _workload("cleanup", extra="for_each = {}")),
+        ("replicas", _workload("api", extra="count = 3")),
+        ("unknown-instances", _workload("api", extra="for_each = var.names")),
+        ("one-instance", _workload("api", extra='for_each = toset(["api"])')),
+        (
+            "host-network-manifest",
+            _workload("api")
+            + _job('spec = { jobTemplate = { spec = { template = { spec = { "hostNetwork" = true } } } } }'),
+        ),
+        ("service-manifest", _workload("api") + _job().replace("CronJob", "Service")),
+        ("service", _workload("api") + _workload("web", "kubernetes_service_v1")),
+        ("release", _workload("api") + 'resource "helm_release" "crds" {\n name = "crds"\n namespace = "shop"\n}\n'),
+        ("data", _workload("api") + _workload("cleanup").replace('resource "', 'data "', 1)),
+    ]:
+        with subtests.test(case):
+            assert _messages(_policy() + workloads) == []
 
 
-@pytest.mark.parametrize(
-    ("declared", "policy", "workload"),
-    [
+def test_follows_the_name_of_the_namespace(subtests: pytest.Subtests) -> None:
+    for declared, policy, workload in [
         (_NAMESPACE, _NAMESPACE_NAME, '"shop"'),
         (_NAMESPACE, _NAMESPACE_NAME, _NAMESPACE_NAME),
         (_NAMESPACE.replace('"shop"\n', "local.shop\n") + _locals('shop = "shop"'), _NAMESPACE_NAME, "local.shop"),
@@ -264,11 +281,10 @@ def test_needs_two_workloads_in_the_namespace(workloads: str) -> None:
             "helm_release.shop.namespace",
             '"shop"',
         ),
-    ],
-)
-def test_follows_the_name_of_the_namespace(declared: str, policy: str, workload: str) -> None:
-    workloads = _workload("api", namespace=workload) + _workload("cleanup", namespace=workload)
-    assert len(_messages(declared + _policy(namespace=policy) + workloads)) == 1
+    ]:
+        with subtests.test(declared=declared, policy=policy, workload=workload):
+            workloads = _workload("api", namespace=workload) + _workload("cleanup", namespace=workload)
+            assert len(_messages(declared + _policy(namespace=policy) + workloads)) == 1
 
 
 def test_the_command_reads_workloads_from_other_files(tmp_path: Path) -> None:
@@ -276,6 +292,20 @@ def test_the_command_reads_workloads_from_other_files(tmp_path: Path) -> None:
     (tmp_path / "workloads.tf").write_text(_TWO, encoding="utf-8")
     codes = [found.code for found in analyze([NoNamespaceWideExternalEgress.id], sorted(tmp_path.iterdir()))]
     assert codes == ["SARJ294"]
+
+
+def test_finds_manifest_egress_defined_in_another_file() -> None:
+    path = Path("network.tf")
+    sources = {
+        path: 'resource "kubernetes_manifest" "policy" {\n manifest = local.policy\n}\n',
+        Path("policies.tf"): _locals(
+            'policy = { apiVersion = "networking.k8s.io/v1", kind = "NetworkPolicy", '
+            'metadata = { name = "default", namespace = "shop" }, '
+            f"spec = {{ podSelector = {{}}, egress = [{_RULE_HTTPS}] }} }}"
+        ),
+        Path("workloads.tf"): _TWO,
+    }
+    assert len(NoNamespaceWideExternalEgress(session=TerraformSession(sources)).check(path, sources[path])) == 1
 
 
 def test_keeps_instances_of_a_namespace_apart() -> None:
@@ -296,9 +326,8 @@ def test_reads_workloads_from_other_files_and_manifests() -> None:
     assert NoNamespaceWideExternalEgress(session=TerraformSession(sources)).check(policy, sources[policy]) == []
 
 
-@pytest.mark.parametrize(
-    "kind",
-    [
+def test_counts_every_kind_of_workload(subtests: pytest.Subtests) -> None:
+    for kind in [
         "kubernetes_daemon_set_v1",
         "kubernetes_daemonset",
         "kubernetes_job",
@@ -307,10 +336,9 @@ def test_reads_workloads_from_other_files_and_manifests() -> None:
         "kubernetes_replication_controller_v1",
         "kubernetes_stateful_set",
         "kubernetes_stateful_set_v1",
-    ],
-)
-def test_counts_every_kind_of_workload(kind: str) -> None:
-    assert len(_messages(_policy() + _workload("api") + _workload("other", kind))) == 1
+    ]:
+        with subtests.test(kind=kind):
+            assert len(_messages(_policy() + _workload("api") + _workload("other", kind))) == 1
 
 
 @pytest.mark.parametrize("instances", ['toset(["api", "worker"])', "{ api = 1, worker = 2 }", "local.names"])
@@ -320,7 +348,13 @@ def test_counts_the_entries_of_one_resource(instances: str) -> None:
 
 
 def test_counts_a_workload_that_turns_the_host_network_off() -> None:
-    assert len(_messages(_policy() + _workload("api") + _workload("job", spec="host_network = false"))) == 1
+    workload = _workload("job", spec="template {\n spec {\n host_network = false\n }\n }")
+    assert len(_messages(_policy() + _workload("api") + workload)) == 1
+
+
+def test_does_not_treat_a_template_label_as_host_network() -> None:
+    workload = _workload("job", spec="template {\n metadata {\n labels = { host_network = true }\n }\n }")
+    assert len(_messages(_policy() + _workload("api") + workload)) == 1
 
 
 @pytest.mark.parametrize("namespace", ["each.value", '"${each.key}-shop"', "var.names[count.index]"])
