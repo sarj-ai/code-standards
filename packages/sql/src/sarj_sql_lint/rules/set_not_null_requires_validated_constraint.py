@@ -1,7 +1,6 @@
 from dataclasses import dataclass
-from itertools import chain, pairwise
 import re
-from typing import TYPE_CHECKING, Literal, NamedTuple, final, override
+from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
@@ -28,6 +27,7 @@ from sarj_sql_lint.rules._constraint_analysis import (
     table_actions,
     top_level_tokens,
 )
+from sarj_sql_lint.rules._later_checks import is_rollback
 from sarj_sql_lint.rules._org_schema import (
     is_authored_migration,
     relation_key,
@@ -38,13 +38,16 @@ from sarj_sql_lint.rules.require_fk_index import up_statements
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
 
 _ALTER = re.compile(r"\bALTER\s+TABLE\b", re.IGNORECASE)
 _CREATE = re.compile(r"\bCREATE\s+(?:(?:GLOBAL|LOCAL|TEMP|TEMPORARY|UNLOGGED)\s+)*TABLE\b", re.IGNORECASE)
 _REQUIRES = re.compile(rf"\b(?:SET|ADD(?:\s+CONSTRAINT\s+{POSTGRES_IDENTIFIER_PART})?)\s+NOT\s+NULL\b", re.IGNORECASE)
+_PROOF_STEP = re.compile(r"\bCONSTRAINT\b|\bNOT\s+VALID\b|\bADD\s+CHECK\b", re.IGNORECASE)
+_PLAIN_NAME = re.compile(r"[a-z_][a-z0-9_$]*")
+_UNNAMED = ""
 _WRITTEN_TABLE = re.compile(
     rf"\b(?:UPDATE|MERGE\s+INTO)\s+(?:ONLY\s+)?(?P<table>{POSTGRES_IDENTIFIER_PART}(?:\s*\.\s*{POSTGRES_IDENTIFIER_PART})*)",
     re.IGNORECASE,
@@ -53,7 +56,12 @@ _WRITTEN_TABLE = re.compile(
 
 class _Alteration(NamedTuple):
     table: str
-    action: Sequence[Token]
+    actions: Sequence[Sequence[Token]]
+    start: int
+
+
+class _Write(NamedTuple):
+    table: str
     offset: int
 
 
@@ -78,17 +86,18 @@ class SetNotNullRequiresValidatedConstraint(Rule):
         ),
         remediation=(
             "Add CHECK (column IS NOT NULL) NOT VALID, run VALIDATE CONSTRAINT in a later migration, and then set NOT "
-            "NULL and drop the CHECK. On PostgreSQL 18, add CONSTRAINT name NOT NULL column NOT VALID and validate it "
+            "NULL. Drop the CHECK in a separate statement after that, because one ALTER TABLE runs its DROP actions "
+            "first. On PostgreSQL 18, add CONSTRAINT name NOT NULL column NOT VALID and validate it "
             "in a later migration; no SET NOT NULL is needed. For a column that the same migration adds with a "
-            "DEFAULT, write NOT NULL in ADD COLUMN."
+            "DEFAULT or a generated value, write NOT NULL in ADD COLUMN."
         ),
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only forward sections of authored PostgreSQL migrations are checked. Dumps, generated migrations and rollbacks are excluded.",
             "Tables that the same migration creates are excluded, because no other session uses them yet.",
-            "A column that the same migration adds without a DEFAULT, and does not fill with UPDATE or MERGE, is excluded: SET NOT NULL can only succeed there when the table is empty.",
-            "A constraint counts as proof when this or an earlier migration in the same tree validated it. The rule does not follow renamed tables, columns or constraints.",
+            "A column that the same migration adds without a value, and does not fill with UPDATE or MERGE, is excluded, because SET NOT NULL would normally fail unless the table is empty. A column filled in another way is missed.",
+            "Proof is a CHECK or NOT NULL constraint that ALTER TABLE added and validated in an earlier statement of this or an earlier migration. Constraints declared inside CREATE TABLE or ADD COLUMN, and renamed tables, columns or constraints, are not followed.",
             "The rule cannot see table sizes. For a table that stays small, suppress the finding with that reason.",
         ),
         examples={
@@ -114,12 +123,29 @@ class SetNotNullRequiresValidatedConstraint(Rule):
                     ),
                     "supabase/migrations/003_validate.sql": "ALTER TABLE account VALIDATE CONSTRAINT email_present;\n",
                     "supabase/migrations/004_require.sql": (
-                        "ALTER TABLE account ALTER COLUMN email SET NOT NULL, DROP CONSTRAINT email_present;\n"
+                        "ALTER TABLE account ALTER COLUMN email SET NOT NULL;\n"
+                        "ALTER TABLE account DROP CONSTRAINT IF EXISTS email_present;\n"
                     ),
                 },
                 focus_path="supabase/migrations/004_require.sql",
                 expected_count=0,
                 public=True,
+            ),
+            "check-dropped-in-the-same-statement": RuleExample(
+                title="Dropping the CHECK in the same statement removes the proof before it is used",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "supabase/migrations/002_check.sql": (
+                        "ALTER TABLE account ADD CONSTRAINT email_present CHECK (email IS NOT NULL) NOT VALID;\n"
+                    ),
+                    "supabase/migrations/003_validate.sql": "ALTER TABLE account VALIDATE CONSTRAINT email_present;\n",
+                    "supabase/migrations/004_require.sql": (
+                        "ALTER TABLE account ALTER COLUMN email SET NOT NULL, DROP CONSTRAINT email_present;\n"
+                    ),
+                },
+                focus_path="supabase/migrations/004_require.sql",
+                expected_count=1,
+                public=False,
             ),
             "default-added-then-required": RuleExample(
                 title="A column added with a DEFAULT is made required by a second, scanning statement",
@@ -157,16 +183,27 @@ class SetNotNullRequiresValidatedConstraint(Rule):
         if _ALTER.search(source) is None or _REQUIRES.search(source) is None or not is_authored_migration(path, source):
             return []
         source = mask_copy_input(source)
-        alterations = tuple(_alterations(source))
+        alterations = tuple(_alterations(path, source))
         created = _created_tables(source, alterations)
+        requirements = [
+            (index, action, column)
+            for index, altered in enumerate(alterations)
+            if altered.table not in created
+            for action in altered.actions
+            if (column := _required_column(action)) is not None
+        ]
+        if not requirements:
+            return []
+        earlier = tuple(_earlier_alterations(path))
+        writes = _writes(source)
         findings: list[Diagnostic] = []
-        for index, (table, action, offset) in enumerate(alterations):
-            if (column := _required_column(action)) is None or table in created:
-                continue
-            before = _on_table(alterations[:index], table)
-            added = _addition(before, column)
-            if (added is not None and _has_no_rows(added, source[added.offset : offset])) or _is_proven(
-                chain(_earlier_alterations(path, table), before), column
+        for index, action, column in requirements:
+            altered = alterations[index]
+            offset = altered.start + action[0].start
+            before = _on_table(alterations[:index], altered.table)
+            added = _addition((*before, altered), column)
+            if (added is not None and _has_no_values(added, offset, writes)) or _is_proven(
+                (*_on_table(earlier, altered.table), *before), altered, column
             ):
                 continue
             location = source_location(source, offset)
@@ -176,31 +213,31 @@ class SetNotNullRequiresValidatedConstraint(Rule):
                     line=location.line,
                     col=location.column,
                     code=self.code,
-                    message=_message(table, column, has_default=added is not None and _has_default(added)),
+                    message=_message(
+                        altered.table, column, is_filled=added is not None and _is_filled(added.actions[0])
+                    ),
                     severity=DefaultLevel.WARNING,
                 )
             )
         return findings
 
 
-def _message(table: str, column: str, *, has_default: bool) -> str:
-    scan = f"Requiring `{column}` here scans all of `{table.removeprefix('public.')}` while it blocks every read and write of it."
-    if has_default:
-        return f"{scan} Write NOT NULL next to the DEFAULT in ADD COLUMN instead, which skips this scan."
+def _message(table: str, column: str, *, is_filled: bool) -> str:
+    name = column if _PLAIN_NAME.fullmatch(column) else '"' + column.replace('"', '""') + '"'
+    scan = f"Requiring `{name}` here scans all of `{table.removeprefix('public.')}` while it blocks every read and write of it."
+    if is_filled:
+        return f"{scan} Write NOT NULL in ADD COLUMN instead, which skips this scan."
     return (
-        f"{scan} Add `CHECK ({column} IS NOT NULL) NOT VALID`, or `NOT NULL {column} NOT VALID` on PostgreSQL 18, and "
-        "run `VALIDATE CONSTRAINT` in a later migration first."
+        f"{scan} Add `CHECK ({name} IS NOT NULL) NOT VALID`, or `NOT NULL {name} NOT VALID` on PostgreSQL 18, and "
+        "run `VALIDATE CONSTRAINT` in a later migration first. Drop the CHECK in a separate statement afterwards."
     )
 
 
-def _alterations(source: str) -> Iterator[_Alteration]:
+def _alterations(path: Path, source: str) -> Iterator[_Alteration]:
     for offset, tokens in up_statements(source, _ALTER, mask_dollar_literals=False):
         altered = table_actions(tokens) or table_actions(embedded_alter_tokens(tokens))
-        if altered is None:
-            continue
-        table = relation_key(altered[0])
-        for action in altered[1]:
-            yield _Alteration(table, action, offset - tokens[0].start + action[0].start)
+        if altered is not None and not is_rollback(path, source, offset):
+            yield _Alteration(relation_key(altered[0]), altered[1], offset - tokens[0].start)
 
 
 def _on_table(alterations: Iterable[_Alteration], table: str) -> tuple[_Alteration, ...]:
@@ -208,45 +245,66 @@ def _on_table(alterations: Iterable[_Alteration], table: str) -> tuple[_Alterati
 
 
 def _addition(alterations: Sequence[_Alteration], column: str) -> _Alteration | None:
-    return next((item for item in reversed(alterations) if _added_column(item.action) == column), None)
+    return next(
+        (
+            item._replace(actions=(action,))
+            for item in reversed(alterations)
+            for action in item.actions
+            if _added_column(action) == column
+        ),
+        None,
+    )
 
 
 def _created_tables(source: str, alterations: Iterable[_Alteration]) -> frozenset[str]:
     created: set[str] = set()
     for _, tokens in up_statements(source, _CREATE, mask_dollar_literals=False):
-        for index in range(1, len(tokens)):
-            if not consume(tokens, index, "TABLE"):
-                continue
-            name = index + 4 if sequence(tokens, index + 1, ("IF", "NOT", "EXISTS")) else index + 1
-            if (parsed := identifier(tokens, name)) is not None:
-                created.add(relation_key(parsed[0]))
-            break
-    for table, action, _ in alterations:
+        table = next((index for index in range(1, len(tokens)) if consume(tokens, index, "TABLE")), len(tokens))
+        name = table + 4 if sequence(tokens, table + 1, ("IF", "NOT", "EXISTS")) else table + 1
+        if (parsed := identifier(tokens, name)) is not None:
+            created.add(relation_key(parsed[0]))
+    for table, (action, *_), _ in alterations:
         if table in created and sequence(action, 0, ("RENAME", "TO")) and (name := identifier(action, 2)) is not None:
             created.add(f"{table.rpartition('.')[0]}.{relation_name(name[0])}")
     return frozenset(created)
 
 
-def _earlier_alterations(path: Path, table: str) -> Iterator[_Alteration]:
-    name = table.rpartition(".")[2].casefold()
+def _earlier_alterations(path: Path) -> Iterator[_Alteration]:
     for version in sibling_migrations(path).earlier_versions:
         try:
             source = version.path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        if name in source.casefold():
-            yield from _on_table(_alterations(mask_copy_input(source)), table)
+        if _PROOF_STEP.search(source) is not None:
+            yield from _alterations(version.path, mask_copy_input(source))
 
 
-def _has_no_rows(added: _Alteration, following: str) -> bool:
-    return not _has_default(added) and not any(
-        relation_key(sql_relation_key(match["table"])) == added.table
-        for match in _WRITTEN_TABLE.finditer(mask_sql_literals_and_comments(following))
+def _writes(source: str) -> tuple[_Write, ...]:
+    return tuple(
+        _Write(relation_key(sql_relation_key(match["table"])), match.start())
+        for match in _WRITTEN_TABLE.finditer(mask_sql_literals_and_comments(source))
     )
 
 
-def _has_default(added: _Alteration) -> bool:
-    return any(consume(added.action, at, "DEFAULT") for at in range(len(added.action)))
+def _has_no_values(added: _Alteration, before: int, writes: Iterable[_Write]) -> bool:
+    (action,) = added.actions
+    if any(consume(action, at, "IDENTITY") for at in range(len(action))):
+        return True
+    return not _is_filled(action) and not any(
+        table == added.table and added.start <= offset < before for table, offset in writes
+    )
+
+
+def _is_filled(action: Sequence[Token]) -> bool:
+    return any(
+        consume(action, at, "GENERATED")
+        or (
+            consume(action, at, "DEFAULT")
+            and not consume(action, at - 1, "SET")
+            and not consume(action, at + 1, "NULL")
+        )
+        for at in range(1, len(action))
+    )
 
 
 def _required_column(action: Sequence[Token]) -> str | None:
@@ -267,33 +325,50 @@ def _added_column(action: Sequence[Token]) -> str | None:
     return None if parsed is None else parsed[0][0]
 
 
-def _is_proven(alterations: Iterable[_Alteration], column: str) -> bool:
+def _is_proven(before: Iterable[_Alteration], altered: _Alteration, column: str) -> bool:
     validated: dict[str, bool] = {}
-    for table, action, _ in alterations:
-        if (added := _added_constraint(action)) is not None:
-            if (kind := _presence_kind(added.body, column)) is not None:
-                name = added.name or f"{table.rpartition('.')[2]}_{column}_{kind}"
-                validated[name] = not _is_deferred(added.body)
-        elif (name := _named(action, "VALIDATE")) is not None and name in validated:
-            validated[name] = True
-        elif (name := _named(action, "DROP")) is not None:
-            validated.pop(name, None)
+    for item in before:
+        _drop_constraints(validated, item)
+        for action in item.actions:
+            if (added := _added_constraint(action)) is not None and _requires(added.body, column):
+                validated[added.name] = not _is_deferred(added.body)
+            elif (name := _constraint_name(validated, item, action, "VALIDATE")) is not None:
+                validated[name] = True
+    _drop_constraints(validated, altered)
     return any(validated.values())
 
 
-def _presence_kind(body: Sequence[Token], column: str) -> Literal["check", "not_null"] | None:
-    if _not_null_column(body) == column:
-        return "not_null"
-    if not consume(body, 0, "CHECK") or (closing := matching_paren(body, 1)) is None:
+def _drop_constraints(validated: dict[str, bool], altered: _Alteration) -> None:
+    for action in altered.actions:
+        if (name := _constraint_name(validated, altered, action, "DROP")) is not None:
+            validated.pop(name)
+
+
+def _constraint_name(known: Mapping[str, bool], altered: _Alteration, action: Sequence[Token], verb: str) -> str | None:
+    if not sequence(action, 0, (verb, "CONSTRAINT")):
         return None
-    return "check" if _implies_presence(body[2:closing], column) else None
+    parsed = identifier(action, 4 if sequence(action, 2, ("IF", "EXISTS")) else 2)
+    if parsed is None:
+        return None
+    name = parsed[0][0]
+    if name not in known and name.startswith(f"{altered.table.rpartition('.')[2]}_"):
+        name = _UNNAMED
+    return name if name in known else None
+
+
+def _requires(body: Sequence[Token], column: str) -> bool:
+    if _not_null_column(body) == column:
+        return True
+    if not consume(body, 0, "CHECK") or (closing := matching_paren(body, 1)) is None:
+        return False
+    return _implies_presence(body[2:closing], column)
 
 
 def _added_constraint(action: Sequence[Token]) -> _Constraint | None:
     if not consume(action, 0, "ADD"):
         return None
     if not consume(action, 1, "CONSTRAINT"):
-        return _Constraint("", action[1:])
+        return _Constraint(_UNNAMED, action[1:])
     parsed = identifier(action, 2)
     return None if parsed is None else _Constraint(parsed[0][0], action[parsed[1] :])
 
@@ -309,35 +384,42 @@ def _is_deferred(body: Sequence[Token]) -> bool:
     return any(sequence(top, at, ("NOT", word)) for at in range(len(top)) for word in ("VALID", "ENFORCED"))
 
 
-def _named(action: Sequence[Token], verb: str) -> str | None:
-    if not sequence(action, 0, (verb, "CONSTRAINT")):
-        return None
-    parsed = identifier(action, 4 if sequence(action, 2, ("IF", "EXISTS")) else 2)
-    return None if parsed is None else parsed[0][0]
-
-
 def _implies_presence(condition: Sequence[Token], column: str) -> bool:
-    while condition and condition[0].text == "(" and matching_paren(condition, 0) == len(condition) - 1:
-        condition = condition[1:-1]
-    top = top_level_tokens(condition)
-    if any(consume(top, at, "OR") for at in range(len(top))):
+    condition = _unwrapped(condition)
+    if any(consume(condition, at, "CASE") for at in range(len(condition))):
         return False
-    ands = [at for at in _top_level_positions(condition) if consume(condition, at, "AND")]
-    if ands:
-        edges = [-1, *ands, len(condition)]
-        return any(_implies_presence(condition[left + 1 : right], column) for left, right in pairwise(edges))
-    parsed = identifier(condition, 0)
+    if len(branches := _split(condition, "OR")) > 1:
+        return all(_implies_presence(branch, column) for branch in branches)
+    if len(terms := _split(condition, "AND")) > 1:
+        return any(_implies_presence(term, column) for term in terms)
+    if consume(condition, 0, "NOT"):
+        return _tests(_unwrapped(condition[1:]), column, ("IS", "NULL"))
+    return _tests(condition, column, ("IS", "NOT", "NULL")) or _tests(condition, column, ("NOTNULL",))
+
+
+def _tests(condition: Sequence[Token], column: str, test: tuple[str, ...]) -> bool:
+    operand = _unwrapped(condition[: -len(test)])
+    parsed = identifier(operand, 0)
     return (
-        parsed is not None
+        sequence(condition, len(condition) - len(test), test)
+        and parsed is not None
+        and parsed[1] == len(operand)
         and relation_name(parsed[0]) == column
-        and sequence(condition, parsed[1], ("IS", "NOT", "NULL"))
-        and len(condition) == parsed[1] + 3
     )
 
 
-def _top_level_positions(tokens: Sequence[Token]) -> Iterator[int]:
-    depth = 0
+def _unwrapped(tokens: Sequence[Token]) -> Sequence[Token]:
+    while tokens and tokens[0].text == "(" and matching_paren(tokens, 0) == len(tokens) - 1:
+        tokens = tokens[1:-1]
+    return tokens
+
+
+def _split(tokens: Sequence[Token], operator: str) -> list[Sequence[Token]]:
+    parts: list[Sequence[Token]] = []
+    depth = start = 0
     for index, token in enumerate(tokens):
         depth += {"(": 1, ")": -1}.get(token.text, 0)
-        if depth == 0:
-            yield index
+        if depth == 0 and consume(tokens, index, operator):
+            parts.append(tokens[start:index])
+            start = index + 1
+    return [*parts, tokens[start:]]

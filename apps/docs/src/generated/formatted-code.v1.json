@@ -52661,7 +52661,7 @@
       "optionsSchemaSource": null
     },
     "sql:set-not-null-requires-validated-constraint": {
-      "sourceSha256": "f59c76858d95fe3fbfc4657fc0dcb4ae206ebed2f818e3889b960257909b3f6c",
+      "sourceSha256": "30195c12a667dfb6c8a830ed143f423d9e7e3e5d2cb55e74cf015ab9c031ee5a",
       "examples": [
         {
           "expectedCount": 1,
@@ -52721,7 +52721,7 @@
             },
             {
               "path": "supabase/migrations/004_require.sql",
-              "source": "ALTER TABLE account\nALTER COLUMN email\nSET NOT NULL,\nDROP CONSTRAINT email_present;\n"
+              "source": "ALTER TABLE account\nALTER COLUMN email\nSET NOT NULL;\n\nALTER TABLE account\nDROP CONSTRAINT IF EXISTS email_present;\n"
             }
           ],
           "fixedFiles": [],

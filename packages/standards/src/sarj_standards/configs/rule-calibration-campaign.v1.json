@@ -4671,7 +4671,7 @@
       "family": "sql",
       "ruleId": "set-not-null-requires-validated-constraint",
       "state": "complete",
-      "evidence": "Evaluated across 768 SQL files from three repositories: 18 findings in 11 migrations, all read, 0 false positives. Each sets NOT NULL on a table that already holds rows and has no validated constraint for the column. One further SET NOT NULL is withheld because its column is added without a default and never filled, so the table must be empty. On PostgreSQL 18 with five million rows, SET NOT NULL took about 2 ms after a validated CHECK or NOT NULL constraint and between 0.4 and 9 seconds without one.",
+      "evidence": "Evaluated across 768 SQL files from three repositories: 18 findings in 11 migrations, all read, 0 false positives. Each sets NOT NULL on a table that already holds rows and has no validated constraint for the column. One further SET NOT NULL is withheld because the same migration adds its column without a value and never fills it, which would normally fail unless the table is empty. On PostgreSQL 18 with five million rows, SET NOT NULL took about 2 ms after a validated CHECK or NOT NULL constraint and between 0.4 and 9 seconds without one.",
       "outcome": "Stage SARJ150 at WARNING without autofix: the constraint has to be validated in a later migration, which a single-file fix cannot create."
     },
     {
