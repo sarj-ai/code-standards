@@ -7890,6 +7890,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce an established bounded browser/server security boundary: valid credentialed CORS, private exception details, exact message-origin comparisons, POST password submission and an explicit verified-JWT lifetime. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/typescript/require-maximum-fraction-digits",
+      "family": "typescript",
+      "ruleId": "require-maximum-fraction-digits",
+      "state": "pending",
+      "evidence": "A scan of four consumer repositories covered every TypeScript file that names minimumFractionDigits, without tests. The rule reported thirty places, all read: amounts of money with a minimum of one or two digits and no maximum, in account balances, statements and card text. No place was shown to display a third digit today: one app that was followed further rounds its amounts to cents before. It shows when a divided or converted amount arrives. Options with a minimum chosen at run time name a maximum too, and currency styles were rightly not reported.",
+      "outcome": "Publish as a warning without autofix, because the shown digits change and currencies with three decimals need all of them. Keep the matcher to static minimums below the default maximum of three."
+    },
+    {
       "task": "rule-audit/typescript/require-openapi-body-required",
       "family": "typescript",
       "ruleId": "require-openapi-body-required",

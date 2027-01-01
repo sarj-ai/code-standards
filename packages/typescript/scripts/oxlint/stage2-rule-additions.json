@@ -1177,6 +1177,9 @@
     "@sarj/require-pg-client-error-listener": {
       "level": "warn"
     },
+    "@sarj/require-maximum-fraction-digits": {
+      "level": "warn"
+    },
     "@sarj/prefer-buffer-encoding": {
       "level": "warn"
     },

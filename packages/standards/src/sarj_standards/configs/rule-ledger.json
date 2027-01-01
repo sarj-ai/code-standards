@@ -984,6 +984,7 @@
       "require-hook-memo-justification",
       "require-ime-safe-enter-handler",
       "require-jwt-lifetime",
+      "require-maximum-fraction-digits",
       "require-openapi-body-required",
       "require-pascal-case-zod-schema-name",
       "require-pg-client-error-listener",
