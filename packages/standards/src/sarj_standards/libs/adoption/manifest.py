@@ -96,6 +96,8 @@ SWIFT_CONFIGS: Final = ("swiftformat", "swiftlint")
 KOTLIN_CONFIGS: Final = ("ktlint", "detekt")
 MOBILE_CONFIGS: Final = ("mobile-security",)
 SHARED_CONFIGS: Final = ("markdownlint", "shellcheck", "taplo", "yamllint")
+DEFAULT_SHARED_CONFIGS: Final = ("shellcheck",)
+EXTERNAL_ONLY_CONFIGS: Final = ("markdownlint", "taplo", "yamllint")
 SECURITY_CONFIGS: Final = ("zizmor", "checkov")
 _SCHEMA_THREE_CONFIGS: Final = (*PYTHON_CONFIGS, *TYPESCRIPT_CONFIGS, *SHARED_CONFIGS)
 ALL_CONFIGS: Final = (
@@ -405,7 +407,7 @@ def default_configs(
     has_actions: bool = False,
     has_infrastructure: bool = False,
 ) -> tuple[str, ...]:
-    selected: set[str] = set(SHARED_CONFIGS)
+    selected: set[str] = set(DEFAULT_SHARED_CONFIGS)
     if has_actions:
         selected.add("zizmor")
     if has_infrastructure:

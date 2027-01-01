@@ -218,6 +218,7 @@ import noStateUpdateBeforeTransitionAwait from "./rules/no-state-update-before-t
 import noStaticFileParserImport from "./rules/no-static-file-parser-import.js";
 import noStaticHeavyClientImport from "./rules/no-static-heavy-client-import.js";
 import noStaticInlineStyle from "./rules/no-static-inline-style.js";
+import noStaticMotionClickHandler from "./rules/no-static-motion-click-handler.js";
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
 import noStuckBusyFlag from "./rules/no-stuck-busy-flag.js";
@@ -232,6 +233,7 @@ import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
 import noTransitionAll from "./rules/no-transition-all.js";
 import noTrivialReexportModule from "./rules/no-trivial-reexport-module.js";
+import noTruncatedJson from "./rules/no-truncated-json.js";
 import noTypeStatedTwice from "./rules/no-type-stated-twice.js";
 import noTypedDocSections from "./rules/no-typed-doc-sections.js";
 import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout.js";
@@ -606,6 +608,7 @@ const RULES = {
   "no-static-file-parser-import": noStaticFileParserImport,
   "no-static-heavy-client-import": noStaticHeavyClientImport,
   "no-static-inline-style": noStaticInlineStyle,
+  "no-static-motion-click-handler": noStaticMotionClickHandler,
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
   "no-stuck-busy-flag": noStuckBusyFlag,
@@ -620,6 +623,7 @@ const RULES = {
   "no-trailing-value-narration": noTrailingValueNarration,
   "no-transition-all": noTransitionAll,
   "no-trivial-reexport-module": noTrivialReexportModule,
+  "no-truncated-json": noTruncatedJson,
   "no-type-stated-twice": noTypeStatedTwice,
   "no-typed-doc-sections": noTypedDocSections,
   "no-unbounded-promise-all-fanout": noUnboundedPromiseAllFanout,

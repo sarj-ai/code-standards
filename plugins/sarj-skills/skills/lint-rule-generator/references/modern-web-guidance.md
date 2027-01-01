@@ -20,4 +20,6 @@ Stylelint checks selected CSS, allows Tailwind directives and future feature nam
 
 `value-keyword-layout-mappings` reports physical value keywords (`text-align: left`/`right`, `text-align-last`, `float`/`clear: left`/`right`, `resize: horizontal`/`vertical`) in favor of their Baseline flow-relative forms (`start`/`end`, `inline-start`/`inline-end`, `inline`/`block`). `offset-anchor` and `offset-position` are ignored because their logical keywords lack cross-browser support. No directionality autofix is configured, because in right-to-left rules `text-align: right` maps to `start` rather than `end`.
 
+`color-hex-length` (`"short"`), `function-url-quotes` (`"always"`), and `selector-attribute-quotes` (`"always"`) keep hex colors concise (`#ffffff` -> `#fff`) and avoid unquoted `url()` and attribute-selector syntax hazards. All three autofix cleanly in one pass with identical parsed stylesheets.
+
 Stylelint's own shorthand map does not include these modern resets. ESLint CSS's relative-font-units also flags valid mixed-unit functions for this policy. CSSicorn's broader state-inference rules and html-eslint's literal attribute checks were considered; the latter does not respect effective JSX spread ordering. The selected maintained checks plus narrow semantic extensions avoid replacing the existing Oxlint pipeline or duplicating its findings.

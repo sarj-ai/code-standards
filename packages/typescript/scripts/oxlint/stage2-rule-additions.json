@@ -82,6 +82,9 @@
     "@sarj/no-per-call-client": {
       "level": "warn"
     },
+    "@sarj/no-truncated-json": {
+      "level": "warn"
+    },
     "@sarj/no-json-throw-before-safe-parse": {
       "level": "warn"
     },
@@ -1214,6 +1217,9 @@
       "level": "warn"
     },
     "@sarj/require-motion-button-type": {
+      "level": "warn"
+    },
+    "@sarj/no-static-motion-click-handler": {
       "level": "warn"
     },
     "@sarj/prefer-buffer-encoding": {
