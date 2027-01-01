@@ -26,7 +26,7 @@ _UNBOUNDED_STEP = (
     "on: push\n"
     "jobs:\n"
     "  build:\n"
-    "    runs-on: ubuntu-latest\n"
+    "    runs-on: ubuntu-24.04\n"
     "    timeout-minutes: 15\n"
     "    steps:\n"
     "      - uses: actions/upload-artifact@v4\n"

@@ -5113,6 +5113,14 @@
       "outcome": "Promoted SARJ334 to ERROR without autofix, because the group expression depends on the workflow's other triggers. The three workflows left in the seventh repository need a group before that repository adopts the bundle."
     },
     {
+      "task": "rule-audit/text/workflow-runner-image-version",
+      "family": "text",
+      "ruleId": "workflow-runner-image-version",
+      "state": "pending",
+      "evidence": "Read over 187 workflows of this repository and five others: 63 findings, all in this repository, none in the five adopters. A code search gave 538 public workflows; 451 of them have 1,614 findings. All 30 randomly sampled ones without a plain runs-on label name a GitHub-hosted image that GitHub moves. The text matches it leaves out are step conditions, reusable workflow inputs, unused matrix keys and larger runners with their own names; self-hosted runners and runner groups are skipped for the same reason. A reviewer's own snippets found a self-reference crash, self-hosted labels in a matrix and labels that an expression only compares; all three are fixed and the sample's count did not change. GitHub moved ubuntu-latest from 24.04 to 26.04 between 19 October and 19 November 2026 (actions/runner-images#14748), where projects report jobs that failed without a change of their own. Neither actionlint nor zizmor reports the label.",
+      "outcome": "Ship SARJ354 at warning, without autofix, because the right version is the one the job runs on today. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/workflow-setup-terraform-wrapper",
       "family": "text",
       "ruleId": "workflow-setup-terraform-wrapper",
