@@ -1,12 +1,14 @@
 /**
- * @fileoverview no-boolean-state-soup — consolidate four or more independent boolean useState flags into a discriminated union or reducer.
+ * @fileoverview no-boolean-state-soup — consolidate four or more boolean useState flags that change together into a discriminated union or reducer.
  */
 
-import { defineRule, type ESTree } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { isUseStateCall } from "../utils/react-prop-bindings.js";
+import { enclosingFunction } from "../utils/stable-value-binding.js";
+import { findVariable } from "../utils/static-string.js";
 
 const NAME = "no-boolean-state-soup";
 const DEFAULT_MAX = 4;
@@ -28,6 +30,14 @@ type FnNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 interface BooleanStateCall {
   readonly name: string;
   readonly call: ESTree.CallExpression;
+  readonly setter: ESTree.ArrayPattern["elements"][number] | undefined;
+}
+
+/** One `setFlag(value)`; `isReset` when it writes the flag's first value back. */
+interface FlagWrite {
+  readonly flag: BooleanStateCall;
+  readonly owner: Node | null;
+  readonly isReset: boolean;
 }
 
 function readMaxOption(options: readonly unknown[]): number {
@@ -57,7 +67,47 @@ function extractBooleanState(declarator: ESTree.VariableDeclarator): BooleanStat
   if (stateId?.type !== "Identifier") return null;
   const init = unwrapExpression(declarator.init);
   if (init.type !== "CallExpression" || !isUseStateCall(init) || !isBooleanStateCall(init)) return null;
-  return { name: stateId.name, call: init };
+  return { name: stateId.name, call: init, setter: declarator.id.elements[1] };
+}
+
+/**
+ * Whether one function writes two of the flags and at least one write is no reset. Two flags whose setters are unused
+ * or handed on, as in `onChange={setOpen}`, count as well: nobody sees here what writes them.
+ */
+function changesTogether(source: SourceCode, flags: readonly BooleanStateCall[]): boolean {
+  const writes: FlagWrite[] = [];
+  const unseen = flags.filter((flag) => {
+    const uses = setterUses(source, flag);
+    const initial = booleanLiteral(flag.call.arguments[0]);
+    const calls = uses.map(parentOf).filter((call, index) => call?.type === "CallExpression" && call.callee === uses[index]);
+    for (const call of calls) {
+      if (call?.type !== "CallExpression") continue;
+      writes.push({ flag, owner: enclosingFunction(call), isReset: initial !== null && booleanLiteral(call.arguments[0]) === initial });
+    }
+    return uses.length === 0 || uses.length > calls.length;
+  });
+  if (unseen.length > 1) return true;
+  return writes.some((write) => !write.isReset &&
+    writes.some((other) => other.flag !== write.flag && other.owner === write.owner));
+}
+
+function setterUses(source: SourceCode, { call, setter }: BooleanStateCall): readonly Node[] {
+  if (setter?.type !== "Identifier") return [];
+  const uses = findVariable(source.getScope(call), setter.name)?.references.flatMap(({ identifier, init }) => init === true ? [] : [identifier]) ?? [];
+  return uses.filter((use) => !isDependency(use));
+}
+
+/** `useEffect(..., [setOpen])` lists the setter and writes nothing. */
+function isDependency(use: Node): boolean {
+  const list = parentOf(use);
+  const hook = list?.type === "ArrayExpression" ? parentOf(list) : null;
+  const body = hook?.type === "CallExpression" && hook.arguments[1] === list ? hook.arguments[0] : undefined;
+  return body !== undefined && isFunction(body);
+}
+
+function booleanLiteral(node: Node | undefined): boolean | null {
+  const value = node === undefined ? null : unwrapExpression(node);
+  return value?.type === "Literal" && typeof value.value === "boolean" ? value.value : null;
 }
 
 function isBooleanStateCall(call: ESTree.CallExpression): boolean {
@@ -150,7 +200,7 @@ export default defineRule({
   meta: {
     type: "suggestion",
     docs: {
-      description: "Consolidate four or more independent boolean useState flags into a discriminated union or reducer.",
+      description: "Consolidate four or more boolean useState flags that change together into a discriminated union or reducer.",
       url: docsUrl(NAME),
     },
     schema: [
@@ -175,7 +225,7 @@ export default defineRule({
       const booleans = collectBooleanStates(node.body);
       if (booleans.length < maxBooleans) return;
       const target = booleans[maxBooleans - 1];
-      if (target === undefined) return;
+      if (target === undefined || !changesTogether(context.sourceCode, booleans)) return;
       context.report({
         node: target.call,
         messageId: "booleanStateSoup",

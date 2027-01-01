@@ -6494,7 +6494,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-boolean-state-soup": {
-      "sourceSha256": "0fbb55af61ea48a547ac1634ff345323ec19b745a7d6f58b5c209545964dfbb0",
+      "sourceSha256": "e59ca40fb8c49b2b55e1dcaf055201228c95b0180c26c0d75fc469fdc523b798",
       "examples": [
         {
           "expectedCount": 0,
@@ -6524,7 +6524,7 @@
           "id": "four-boolean-flags",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Do not stack four or more independent boolean useState flags"
+          "title": "Do not stack four or more boolean useState flags for one workflow"
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": { \"max\": { \"minimum\": 2, \"type\": \"integer\" } },\n  \"type\": \"object\"\n}\n"
