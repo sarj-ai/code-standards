@@ -76,7 +76,7 @@
   },
   "src/rules/_discarded-response.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 11
+      "count": 10
     }
   },
   "src/rules/_discriminated-union-accumulators.ts": {

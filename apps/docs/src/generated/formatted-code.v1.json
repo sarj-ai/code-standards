@@ -8021,7 +8021,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-discarded-tagged-outcome": {
-      "sourceSha256": "8be00228b1d2fa648e99a7bf8099201e3ca2eff2d1e32db2467487cc986b3720",
+      "sourceSha256": "b0452ce63628cfcde2decb9104bfc2af0ae2206da9b68170911a8326736a9ae3",
       "examples": [
         {
           "expectedCount": 0,
@@ -8037,6 +8037,25 @@
           "outcome": "accept",
           "scenarioId": "delete-request",
           "title": "The caller hears that the delete was refused"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders-client.ts",
+              "source": "export async function deleteOrder(id: string): Promise<boolean> {\n  try {\n    const response = await fetch(`/api/orders/${id}`, { method: \"DELETE\" });\n    return response.ok;\n  } catch {\n    return false;\n  }\n}\n"
+            },
+            {
+              "path": "src/remove-order.ts",
+              "source": "import { deleteOrder } from \"./orders-client\";\n\nexport async function removeOrder(\n  id: string,\n  hideRow: () => void,\n  showError: (text: string) => void,\n) {\n  const deleted = await deleteOrder(id);\n  if (deleted) hideRow();\n  else showError(\"The order was not deleted. Try again.\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/remove-order.ts",
+          "id": "checked-helper",
+          "outcome": "accept",
+          "scenarioId": "helper-request",
+          "title": "The row stays and the failure is shown"
         },
         {
           "expectedCount": 0,
@@ -8082,6 +8101,25 @@
           "outcome": "reject",
           "scenarioId": "delete-request",
           "title": "A refused delete still clears the row"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders-client.ts",
+              "source": "export async function deleteOrder(id: string): Promise<boolean> {\n  try {\n    const response = await fetch(`/api/orders/${id}`, { method: \"DELETE\" });\n    return response.ok;\n  } catch {\n    return false;\n  }\n}\n"
+            },
+            {
+              "path": "src/remove-order.ts",
+              "source": "import { deleteOrder } from \"./orders-client\";\n\nexport async function removeOrder(id: string, hideRow: () => void) {\n  await deleteOrder(id);\n  hideRow();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/remove-order.ts",
+          "id": "refused-helper",
+          "outcome": "reject",
+          "scenarioId": "helper-request",
+          "title": "The helper says no, and the row disappears anyway"
         }
       ],
       "optionsSchemaSource": null
