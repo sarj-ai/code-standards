@@ -7194,8 +7194,8 @@
       "family": "typescript",
       "ruleId": "prefer-safe-parse-data",
       "state": "pending",
-      "evidence": "775 findings in 146 demo applications and 43 in three product repositories. 30 random findings and all 43 product ones were read, and none is wrong. Applying the fix to 411 files settles in one run and adds no type error in the 74 applications checked. It leaves 10 arrow bodies with a single return, which arrow-body-style then reports and fixes. Of 113 imported schemas reported with a fallback, none accepts null or undefined.",
-      "outcome": "Introduce at WARNING. The fix covers schemas visible in the file; imported schemas and awaited parses are reported without one. An imported schema that accepts null would be a false positive. z.custom, reads of a field of data, and destructured results remain known false negatives."
+      "evidence": "775 findings in 146 demo applications and 43 in three product repositories. 30 random findings and all 43 product ones were read, and none is wrong. Applying the fix to 411 files settles in one run and adds no type error in the 74 applications checked. It leaves 10 arrow bodies with a single return, which arrow-body-style then reports and fixes. Of 113 imported schemas reported with a fallback, none accepts null or undefined. Fields in any expression, nested fields and any field with `undefined` as the fallback added 57 findings in 140 demo applications and 5 in the product repositories; all were read and none is wrong.",
+      "outcome": "Introduce at WARNING. The fix covers schemas visible in the file; imported schemas and awaited parses are reported without one. An imported schema that accepts null would be a false positive. z.custom, fields of imported or named nested schemas with another fallback than undefined, and destructured results remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/prefer-schema-for-api-payload",
