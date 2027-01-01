@@ -8,7 +8,7 @@ RULE_TESTER.run("prefer-constant-time-secret-compare", rule, {
   valid: [
     "if (getEnvVar('NODE_ENV') === mode) { run(); }",
     "const token = getEnvVar('OPERATOR_TOKEN'); if (token === undefined) { fail(); }",
-    "if (getEnvVar('NEXT_PUBLIC_MAP_TOKEN') === shown) { hide(); }",
+    "if (getEnvVar('VITE_MAP_TOKEN') === shown) { hide(); }",
     "if (getEnvVar('TOKEN_TYPE') === kind) { run(); }",
     "if (payload.iss !== getEnvVar('JWT_ISSUER')) { deny(); }",
     "if (header === getEnvVar('API_KEY_HEADER')) { run(); }",
@@ -16,6 +16,7 @@ RULE_TESTER.run("prefer-constant-time-secret-compare", rule, {
     "if (getEnvVar('EXAMPLE_TOKEN') === given) { warn(); }",
     "if (hasEnv('BASIC_AUTH_TOKEN') !== hasEnv('BASIC_AUTH_PASSWORD')) { fail(); }",
     "if (getEnvVar('READ_TOKEN') === getEnvVar('WRITE_TOKEN')) { warn(); }",
+    "const reading = getEnvVar('READ_TOKEN'); const writing = getEnvVar('WRITE_TOKEN'); if (reading === writing) { warn(); }",
     "if (getEnvVar(name) === provided) { run(); }",
     "if (translate('OPERATOR_TOKEN') === label) { run(); }",
     { name: "dynamic credential-header names remain opaque", code: "function check(req: Request, expected: string, key: string) { const given = req.headers.get(key); return given === expected; }" },

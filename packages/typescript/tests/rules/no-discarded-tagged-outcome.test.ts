@@ -91,6 +91,7 @@ ruleTester().run("no-discarded-tagged-outcome: discarded Response", rule, {
     "await fetch(url, { method: 'POST' }).catch(() => {});",
     "await fetch(url, { method: 'POST' }).catch(() => { /* best effort */ });",
     "await fetch(url, { method: 'POST' }).catch(() => false);",
+    "await fetch(url, { method: 'POST' }).catch(() => { return false; });",
     "await fetch(url, { method: 'POST' }).catch(noop);",
     "await fetch(url, { method: 'POST' }).catch(_.noop);",
     "await fetch(url).catch(report);",

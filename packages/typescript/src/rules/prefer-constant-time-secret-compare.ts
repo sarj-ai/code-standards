@@ -161,6 +161,9 @@ export default defineRule({
       return isCredentialHeaderRead(node) || isSecretEnvRead(node);
     }
 
+    /** What a const holds, or the node itself. */
+    const valueOf = (node: Node): Node => (node.type === "Identifier" ? constInitializer(soleDefinition(node)) : null) ?? node;
+
     /** `getEnvVar("OPERATOR_TOKEN")`: every token that a server keeps in its environment is a credential. `hasEnv(…)` tells only that it is set. */
     function isSecretEnvRead(node: Node): boolean {
       if (node.type !== "CallExpression" || node.optional || node.arguments.length !== 1) return false;
@@ -223,7 +226,7 @@ export default defineRule({
           return;
         }
         const { left, right } = node;
-        if (isSecretEnvRead(left) && isSecretEnvRead(right)) return;
+        if (isSecretEnvRead(valueOf(left)) && isSecretEnvRead(valueOf(right))) return;
         const derivedLeft = credentialSource(left);
         const derivedRight = credentialSource(right);
         if ((isPublicOperand(left) && !derivedLeft) || (isPublicOperand(right) && !derivedRight)) return;

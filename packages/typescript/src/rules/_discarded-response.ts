@@ -37,7 +37,7 @@ function caughtRequest(awaited: Node, source: SourceCode): Node | null {
   const [onError] = awaited.arguments;
   if (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "catch" || onError === undefined || onError.type === "SpreadElement") return null;
   const handler = localFunction(onError, source);
-  const dropsError = handler === null ? NO_OP_NAME.test(source.getText(onError)) : isEmptyStep(handler) || handler.body?.type === "Literal";
+  const dropsError = handler === null ? NO_OP_NAME.test(source.getText(onError)) : isEmptyStep(handler) || onlyGivesLiteral(handler);
   return dropsError ? null : callee.object;
 }
 
@@ -82,6 +82,12 @@ function isEmptyStep({ body }: Callable): boolean {
   if (body?.type === "BlockStatement") return body.body.every((statement) => statement.type === "ReturnStatement" && statement.argument === null);
   return body?.type === "Identifier" ? body.name === "undefined"
     : (body?.type === "Literal" && body.value === null) || (body?.type === "UnaryExpression" && body.operator === "void" && body.argument.type === "Literal");
+}
+
+/** `() => false` or `() => { return false; }` */
+function onlyGivesLiteral({ body }: Callable): boolean {
+  const [only] = body?.type === "BlockStatement" && body.body.length === 1 ? body.body : [];
+  return (only?.type === "ReturnStatement" ? only.argument : body)?.type === "Literal";
 }
 
 function ignoresResponse(handler: Callable, source: SourceCode): boolean {
