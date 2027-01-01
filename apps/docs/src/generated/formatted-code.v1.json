@@ -1486,7 +1486,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-ignored-rendered-file": {
-      "sourceSha256": "e088e72d98dc3e81519806cc2e0fe9518fbdc57b5c1a82017a0181e8cba34f56",
+      "sourceSha256": "4584471f4f854fe36ee3253e5c7b5ee7242f6affc6bf3d8f0159e72b962870ab",
       "examples": [
         {
           "expectedCount": 1,
@@ -1558,7 +1558,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-literal-identity-in-allowlist": {
-      "sourceSha256": "1af2f7b8763b68a3bfa32b74067a1aed4e51d1d87e33fc9fc542aa956a3d937a",
+      "sourceSha256": "4a082e63ae04783216a40f5d164b00132ae3fce378aaa7c88ddb87ba401a6187",
       "examples": [
         {
           "expectedCount": 1,
@@ -2732,7 +2732,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-string-absence-sentinel": {
-      "sourceSha256": "2a3ba6d3fb18c0a689f4e4316ccabd6748cdfa4b4ba2ec2bce2c1a9e3f8b0c15",
+      "sourceSha256": "12a0b2662758e0f9400769ae8aea7a3c8b20c3ea816897bba220fe07fd230747",
       "examples": [
         {
           "expectedCount": 1,
