@@ -2306,7 +2306,7 @@ def _rule_evaluation_summary(report: object, selectors: Sequence[RuleSelector]) 
         source_counts = counts.get(item.source)
         if source_counts is None:
             continue
-        rule_id = item.rule_id or item.code
+        rule_id = item.rule_name
         if rule_id in source_counts:
             source_counts[rule_id] += 1
     lines = ["calibration summary:"]

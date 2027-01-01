@@ -111,7 +111,7 @@ class CanonicalTerraformDeclarations(Rule):
 def _excluded(path: Path, source: str) -> bool:
     return (
         any(
-            part.casefold() in {"vendor", "generated", "fixture", "fixtures", "testdata", "examples"}
+            part.casefold() in {"vendor", "generated", "fixture", "fixtures", "testdata", "example", "examples"}
             for part in path.parts
         )
         or is_terraform_override(path)

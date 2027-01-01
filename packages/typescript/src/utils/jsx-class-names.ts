@@ -33,3 +33,17 @@ function classInputs(node: Node): readonly Node[] {
   }
   return [value];
 }
+
+export function lastClassNameAttribute(node: ESTree.JSXOpeningElement): ESTree.JSXAttribute | null {
+  for (let index = node.attributes.length - 1; index >= 0; index -= 1) {
+    const attribute = node.attributes[index];
+    if (
+      attribute?.type === "JSXAttribute" &&
+      attribute.name.type === "JSXIdentifier" &&
+      attribute.name.name === "className"
+    ) {
+      return attribute;
+    }
+  }
+  return null;
+}

@@ -1,4 +1,5 @@
 from dataclasses import dataclass, replace
+from itertools import pairwise
 from pathlib import PurePosixPath
 import re
 from types import MappingProxyType
@@ -54,7 +55,14 @@ _PROGRAM_URL: Final[re.Pattern[str]] = re.compile(
     r"https?://(?!localhost|127\.|\[)[\w.-]+(?::\d+)?/(?:\S*/releases/(?:latest/)?download/\S+"
     r"|\S*\.(?:sh|bash|py|tar|tgz|txz|tbz2?|tar\.\w+|zip|deb|rpm|apk|pkg|dmg|whl|jar|AppImage|run|exe)(?:\?\S*)?$)"
 )
-_REMOTE_URL: Final[re.Pattern[str]] = re.compile(r"https?://(?!localhost|127\.|\[)[\w.-]+(?::\d+)?/")
+_REMOTE_HOST: Final = r"https?://(?!localhost|127\.|\[)[\w.-]+(?::\d+)?"
+_REMOTE_URL: Final[re.Pattern[str]] = re.compile(_REMOTE_HOST + r"(?:[/?#]|\Z)")
+_REMOTE_PATH: Final[re.Pattern[str]] = re.compile(_REMOTE_HOST + "/")
+_EXPRESSION_HOST: Final[re.Pattern[str]] = re.compile(rf"(https?://)[\w.-]*{WORKFLOW_EXPRESSION_RE.pattern}")
+_URL_SETTING: Final[re.Pattern[str]] = re.compile(
+    r"curl (?:-[0-9fgiksSLv]*[Aex]|--(?:doh-url|preproxy|proxy(?:1\.0)?|referer|user-agent))"
+    r"|wget (?:-[cNqvx]*U|--(?:referer|user-agent))"
+)
 _HEREDOC_SCRIPT: Final[re.Pattern[str]] = re.compile(r"\s*#!\s*\S*/(?:env\s+)?(?:ba|da)?sh\b")
 _SHELL_OPTION: Final[re.Pattern[str]] = re.compile(r"-[a-z]+")
 _TAR_LIST: Final[re.Pattern[str]] = re.compile(r"--list|-[vzjJfP]*t[vzjJfP]*")
@@ -167,7 +175,8 @@ def _lines(path: Path, source: str) -> Iterator[_Download]:
         command = (block.runtime_shell or block.interpreter).split(maxsplit=1)
         if not block.argv and command and PurePosixPath(command[0]).name in {*_SHELLS, "shell"}:
             first = block.source_line or block.line
-            yield from _shifted(_script_lines(WORKFLOW_EXPRESSION_RE.sub("expression", block.source)), first)
+            script = WORKFLOW_EXPRESSION_RE.sub("expression", _EXPRESSION_HOST.sub(r"\1${expression}", block.source))
+            yield from _shifted(_script_lines(script), first)
 
 
 def _script_lines(source: str) -> Iterator[_Download]:
@@ -197,19 +206,43 @@ def _shifted(found: Iterator[_Download], first: int) -> Iterator[_Download]:
 
 
 def _downloads(node: Mapping[str, JsonValue], url: re.Pattern[str]) -> Iterator[_Download]:
+    piped = url is _REMOTE_URL
+    captured = _captured(node) if piped else frozenset[int]()
     for call in shell_nodes(dict(node)):
         match call:
             case {"Type": "CallExpr", "Args": list() as arguments, "Pos": {"Line": int(line)}}:
                 words = _words(arguments)
-                piped = url is _REMOTE_URL
+                expected = _REMOTE_PATH if id(call) in captured else url
                 program = PurePosixPath(words[0]).name if words else ""
                 sends_or_asks = _SENDS_OR_ASKS.get(program)
                 if (
                     sends_or_asks is not None
                     and (piped or sends_or_asks.search(" ".join(words[1:])) is None)
-                    and any(map(url.match, words[1:]))
+                    and any(
+                        expected.match(word) and not _URL_SETTING.fullmatch(f"{program} {before}")
+                        for before, word in pairwise(words)
+                    )
                 ):
                     yield _Download(line, piped=piped)
+            case _:
+                continue
+
+
+def _captured(node: Mapping[str, JsonValue]) -> frozenset[int]:
+    return frozenset(
+        id(call)
+        for statement in shell_nodes(dict(node))
+        if "Cmd" in statement
+        for substitution in _substitutions(statement)
+        for call in shell_nodes(substitution)
+    )
+
+
+def _substitutions(statement: dict[str, JsonValue]) -> Iterator[dict[str, JsonValue]]:
+    for node in shell_nodes(statement):
+        match node:
+            case {"Type": "CmdSubst"}:
+                yield node
             case _:
                 continue
 

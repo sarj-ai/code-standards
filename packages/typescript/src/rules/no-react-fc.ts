@@ -17,8 +17,8 @@ import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { runtimeExports } from "../utils/runtime-exports.js";
-import { findTypeBinding, typeBinding } from "../utils/type-binding.js";
-import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
+import { findTypeBinding, leftmostEntityIdentifier, typeBinding } from "../utils/type-binding.js";
+import { hasIdentifierNamed, hasWithStatement } from "../utils/unused-private-binding.js";
 
 const NAME = "no-react-fc";
 const FC_NAMES: ReadonlySet<string> = new Set([
@@ -419,12 +419,6 @@ function hasUnresolvedTypeQuery(sourceCode: Readonly<SourceCode>, name: string, 
   return false;
 }
 
-function leftmostEntityIdentifier(node: Node): ESTree.IdentifierReference | null {
-  let current: Node = node;
-  while (current.type === "TSQualifiedName") current = current.left;
-  return current.type === "Identifier" ? current as ESTree.IdentifierReference : null;
-}
-
 function resolvesToVariable(
   sourceCode: Readonly<SourceCode>,
   identifier: ESTree.IdentifierReference,
@@ -652,20 +646,6 @@ function lineEndWithTerminator(text: string, eolStart: number): number {
 
 function isCommentToken(token: { readonly type: string }): boolean {
   return token.type === "Line" || token.type === "Block" || token.type === "Shebang";
-}
-
-function hasWithStatement(sourceCode: Readonly<SourceCode>): boolean {
-  if (!sourceCode.text.includes("with")) return false;
-  const pending: Node[] = [sourceCode.ast];
-  const seen = new WeakSet<Node>();
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (current === undefined || seen.has(current)) continue;
-    seen.add(current);
-    if (current.type === "WithStatement") return true;
-    forEachOwnAstChild(current, (child) => { pending.push(child); }, (key) => key !== "tokens" && key !== "comments");
-  }
-  return false;
 }
 
 export default defineRule({

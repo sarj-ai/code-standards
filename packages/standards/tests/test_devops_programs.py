@@ -20,6 +20,8 @@ from sarj_standards.libs.rules.contracts import EvaluationCase, ExpectedOutcome,
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from pydantic import JsonValue
+
 
 _SHELL_CASES = (
     ("python-warnings-file", "python3 -W once scripts/check.py -c strict", False),
@@ -134,6 +136,42 @@ _SHELL_CASES = (
     ("stdin-duplicated-from-file", "python3 - <<'PY' 3< scripts/check.py 0<&3\nprint(1)\nPY\n", False),
     ("overwritten-heredoc-execution", "python3 - <<PY < scripts/check.py\n$(date)\nPY\n", True),
     ("heredoc-data", "cat <<'DATA'\nif this is data\nDATA\n", False),
+    ("group-redirect", '{ echo a; echo b; } >> "$GITHUB_STEP_SUMMARY"', False),
+    ("group-redirect-inline-source", '{ echo a; python3 -c 1; } >> "$GITHUB_STEP_SUMMARY"', True),
+    ("group-redirect-later-source", "{ python3 -c 1; echo a; } > out.txt", True),
+    ("group-redirect-substitution", '{ echo a; } > "$(date).txt"', True),
+    ("group-redirect-control-flow", "{ if a; then b; fi; } > out.txt", True),
+    ("group-heredoc-source", "{ echo a; python3; } <<'PY'\nprint(1)\nPY\n", True),
+    ("group-heredoc-data", "{ echo a; cat; } <<'DATA'\nprint(1)\nDATA\n", False),
+    ("group-file-overrides-source", "printf 'print(1)' | { python3; } < scripts/check.py", False),
+    ("group-exec-persists-source", "{ echo a; exec 0<<'PY'; } > out.txt\nprint(1)\nPY\npython3\n", True),
+    ("group-redirect-restores-stdin", "{ exec 0<<'PY'; } < data.txt\nprint(1)\nPY\npython3\n", False),
+    ("pipeline-with-stderr", "make report |& tee report.txt", False),
+    ("pipeline-with-stderr-into-interpreter", "cat setup.sh |& bash", True),
+    ("pipeline-with-stderr-from-source", "python3 -c 1 |& tee report.txt", True),
+    ("uv-run-inline", "uv run python -c 'print(1)'", True),
+    ("uv-run-options-inline", "uv run --no-sync -p python3 --with=anyio -- python3 -c 1", True),
+    ("uv-run-wrapped-inline", "timeout 60 ./uv run python -c 1", True),
+    ("uv-run-heredoc", "uv run python - <<'PY'\nprint(1)\nPY\n", True),
+    ("uv-run-module", "uv run python -m pytest -c /dev/null", False),
+    ("uv-run-script", "uv run --script scripts/check.py -c strict", False),
+    ("uv-run-tool-argument", "uv run pytest python -c strict", False),
+    ("uv-run-shell-is-not-inspected", 'uv run bash -c "$PROGRAM"', False),
+    ("uv-run-option-value", "uv run --with python -c strict", False),
+    ("uv-run-upgrade-package-value", "uv run --upgrade-package numpy --index-url $URL python -c 1", True),
+    ("uv-run-dynamic-python-flag", "uv run python -O$LEVEL scripts/check.py", False),
+    ("uv-run-quoted-dynamic-python-flag", 'uv run python -"$OPT" scripts/check.py', False),
+    ("uv-run-expression-python-flag", "uv run python -${{ matrix.flag }} scripts/check.py", False),
+    ("uv-run-nothing", "uv run --", False),
+    ("uv-other-command", "uv pip python -c strict", False),
+    ("other-run-command", "poe run python -c strict", False),
+    ("redirect-only", "> out.txt", False),
+    ("redirect-only-probe", "timeout 1 bash -c '</dev/tcp/127.0.0.1/8000'", False),
+    ("redirect-only-then-command", "> out.txt && make install", False),
+    ("redirect-only-then-source", "> out.txt && python3 -c 1", True),
+    ("redirect-only-substitution", '> "$(python3 -c 1)"', True),
+    ("redirect-only-heredoc-substitution", "<<DATA\n$(python3 -c 1)\nDATA\n", True),
+    ("redirect-only-assignment-substitution", "NAME=$(python3 -c 1) > out.txt", True),
 )
 
 
@@ -325,6 +363,31 @@ def test_docker_quoted_heredoc_tokens_are_data(source: str) -> None:
     blocks = execution_blocks("Dockerfile", source)
     assert len(blocks) == 1
     assert not block_embeds_program(blocks[0], parse_shell=parse_shell)
+
+
+@pytest.mark.parametrize(
+    ("instruction", "source", "expected"),
+    [
+        pytest.param('RUN [ -z "$X" ] || make release', '[ -z "$X" ] || make release', False, id="run-test"),
+        pytest.param('RUN [ -z "$X" ] || python3 -c 1', '[ -z "$X" ] || python3 -c 1', True, id="run-test-source"),
+        pytest.param("RUN [[ -f a ]] && make", "[[ -f a ]] && make", True, id="run-bash-test"),
+        pytest.param("HEALTHCHECK CMD [ -f /ready ] || exit 1", "[ -f /ready ] || exit 1", False, id="healthcheck"),
+        pytest.param(
+            'RUN ["python3", "-c", "1"] && make', '["python3", "-c", "1"] && make', False, id="run-json-then-text"
+        ),
+        pytest.param("ENTRYPOINT ['/bin/tool']", "['/bin/tool']", False, id="entrypoint-single-quotes"),
+        pytest.param(
+            "RUN [ -f a ] || python3 - <<EOF\nRUN = 1\nEOF",
+            "[ -f a ] || python3 - <<EOF\nRUN = 1\nEOF",
+            True,
+            id="run-test-heredoc",
+        ),
+    ],
+)
+def test_docker_bracket_command_that_is_not_json_is_shell_form(instruction: str, source: str, expected: bool) -> None:
+    [block] = execution_blocks("Dockerfile", f"FROM test\n{instruction}\n")
+    assert (block.source, block.argv) == (source, ())
+    assert block_embeds_program(block, parse_shell=parse_shell) is expected
 
 
 def test_multiple_docker_heredocs_are_unproven_instead_of_truncated() -> None:
@@ -751,6 +814,39 @@ def test_malformed_selected_shell_is_not_clean() -> None:
         block_embeds_program(ExecutionBlock(1, "python3 'unterminated"), parse_shell=parse_shell)
 
 
+@pytest.mark.parametrize(
+    "statement", [{}, {"Redirs": []}, {"Cmd": None, "Redirs": [{"Op": ">"}]}, {"Redirs": [1]}, {"Redirs": "out.txt"}]
+)
+def test_malformed_shell_ast_statement_is_coverage_failure(statement: dict[str, JsonValue]) -> None:
+    def malformed(_: str) -> dict[str, JsonValue]:
+        return {"Type": "File", "Stmts": [statement]}
+
+    with pytest.raises(ProgramProjectionError, match="invalid shfmt AST"):
+        block_embeds_program(ExecutionBlock(1, "> out.txt"), parse_shell=malformed)
+
+
+def test_plain_python_with_dynamic_flag_is_coverage_error() -> None:
+    with pytest.raises(ProgramProjectionError, match="option grammar cannot be proven"):
+        block_embeds_program(ExecutionBlock(1, "python -O$LEVEL scripts/check.py"), parse_shell=parse_shell)
+
+
+@pytest.mark.parametrize(
+    ("command", "error", "message"),
+    [
+        pytest.param('sh -c "$PROGRAM"', ProgramProjectionError, "payload cannot be proven", id="projection"),
+        pytest.param("make 'unterminated", ShellSyntaxError, "reached EOF", id="syntax"),
+    ],
+)
+def test_unanalyzable_program_names_its_file(
+    tmp_path: Path, command: str, error: type[ValueError], message: str
+) -> None:
+    path = tmp_path / "images" / "Dockerfile"
+    path.parent.mkdir()
+    path.write_text(f"FROM test\nRUN {command}\n", encoding="utf-8")
+    with pytest.raises(error, match=rf"^images/Dockerfile: .*{message}"):
+        textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"workflow-embedded-program"}))
+
+
 def test_duplicate_execution_key_is_not_baselinable_finding() -> None:
     with pytest.raises(ProgramProjectionError, match="duplicate YAML key"):
         execution_blocks(
@@ -1103,7 +1199,8 @@ def test_mise_non_string_runtime_values_fail_analysis_coverage(source: str) -> N
 @pytest.mark.parametrize(
     ("path", "source", "message"),
     [
-        pytest.param("Dockerfile", "FROM test\nRUN [oops\n", "invalid Docker execution JSON", id="docker-json"),
+        pytest.param("Dockerfile", 'FROM test\nRUN ["make", 1]\n', "must contain string argv", id="docker-json"),
+        pytest.param("Dockerfile", "FROM test\nSHELL [oops\n", "SHELL requires JSON argv", id="docker-shell-json"),
         pytest.param(
             "compose.yaml",
             'services:\n  check:\n    command: "python3 \'unterminated"\n',

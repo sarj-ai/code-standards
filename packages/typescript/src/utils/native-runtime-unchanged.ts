@@ -6,6 +6,7 @@ import { forEachAstChild, outerExpression, parentOf } from "./ast.js";
 import { typeOnlyReference } from "./stable-value-binding.js";
 import { findVariable, getPropertyName, staticPropertyName } from "./static-string.js";
 
+type NativeName = "Error" | "RegExp" | "fetch" | "Date" | "Map" | "Set" | "Object" | "console";
 type RuntimeIdentifier = Node & { readonly name: string };
 
 interface RuntimeIndex {
@@ -20,7 +21,7 @@ const INDEXES = new WeakMap<ESTree.Program, RuntimeIndex>();
 const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(["globalThis", "global", "window", "self"]);
 
 /** Whole-file visible uncertainty vetoes even earlier captures; external monkeypatches are not inferred. */
-export function nativeRuntimeUnchanged(sourceCode: Readonly<SourceCode>, name: "Error" | "RegExp" | "fetch" | "Date" | "Map" | "Set" | "Object" | "console"): boolean {
+export function nativeRuntimeUnchanged(sourceCode: Readonly<SourceCode>, name: NativeName): boolean {
   const index = runtimeIndex(sourceCode);
   const cached = index.results.get(name);
   if (cached !== undefined) return cached;
@@ -53,7 +54,7 @@ function runtimeIndex(sourceCode: Readonly<SourceCode>): RuntimeIndex {
   return index;
 }
 
-function unsafeReference(node: RuntimeIdentifier, sourceCode: Readonly<SourceCode>, name: string, index: RuntimeIndex): boolean {
+function unsafeReference(node: RuntimeIdentifier, sourceCode: Readonly<SourceCode>, name: NativeName, index: RuntimeIndex): boolean {
   if (!ambient(node, sourceCode)) return false;
   if (node.name === "eval" || node.name === "Function") return true;
   if (node.name === name) return name === "fetch" ? !fetchRead(node, sourceCode, index) : !nativeRead(node, name);
@@ -147,7 +148,7 @@ function fetchProjection(node: Node, sourceCode: Readonly<SourceCode>, index: Ru
   return binding !== null && fetchAliasRead(binding, sourceCode, index);
 }
 
-function nativeRead(node: Node, name: string): boolean {
+function nativeRead(node: Node, name: Exclude<NativeName, "fetch">): boolean {
   const value = outerExpression(node);
   const parent = parentOf(value);
   if (parent?.type === "UnaryExpression" && parent.operator === "typeof") return true;

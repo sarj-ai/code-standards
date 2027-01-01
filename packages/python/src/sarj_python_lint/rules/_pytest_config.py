@@ -41,6 +41,11 @@ _LONG_STR_ID_STRATEGY_OPTION: Final = "parametrize_long_str_id_strategy"
 _FIXTURE_QUALIFIED_NAMES: Final = frozenset({"pytest.fixture", "pytest_asyncio.fixture"})
 _DEDICATED_FILES: Final = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini")
 _FILES_IN_PYTEST_ORDER: Final = (*_DEDICATED_FILES, "pyproject.toml", "tox.ini", "setup.cfg")
+_TOML_CONFIG_FILES: Final = ("pytest.toml", ".pytest.toml", "pyproject.toml")
+_INI_CONFIG_FILES: Final = ("pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg")
+_COLLECTION_ONLY_OPTIONS: Final = frozenset(
+    {"minversion", "testpaths", "python_files", "python_classes", "python_functions", "norecursedirs", "markers"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +108,7 @@ class PytestConfig(NamedTuple):
 class PytestConfigFacts:
     def __init__(self) -> None:
         self._configs: dict[Path, PytestConfig | None] = {}
+        self._collection_only_dirs: dict[Path, bool] = {}
         self._hypothesis_configs: dict[Path, PytestConfig] = {}
         self._pytest_env_overrides: dict[Path, bool] = {}
         self._top_level_names: dict[Path, frozenset[str]] = {}
@@ -120,6 +126,14 @@ class PytestConfigFacts:
             if (config := self._configs[directory]) is not None:
                 return config
         return None
+
+    def has_collection_only_ancestry(self, path: Path) -> bool:
+        for directory in path.absolute().parents:
+            if directory not in self._collection_only_dirs:
+                self._collection_only_dirs[directory] = _directory_has_collection_only_config(directory)
+            if not self._collection_only_dirs[directory]:
+                return False
+        return True
 
     def hypothesis_config(self, path: Path) -> PytestConfig | None:
         if (config := self.nearest(path)) is None or config.hypothesis_profile_overridden:
@@ -230,7 +244,7 @@ def _directory_config(directory: Path) -> PytestConfig | None:
                 and not parsed_addopts.overrides_asyncio
                 and not parsed_addopts.has_unparsed,
                 options.get("asyncio_default_test_loop_scope") in {None, "function"},
-                "usefixtures" in options,
+                "usefixtures" in options or _has_ini_override(parsed_addopts, "usefixtures"),
                 parsed_addopts.plugins,
                 _parse_pythonpath(options.get("pythonpath")),
                 parsed_addopts.has_unparsed,
@@ -240,6 +254,28 @@ def _directory_config(directory: Path) -> PytestConfig | None:
         if name in _DEDICATED_FILES:
             return PytestConfig(directory, asyncio_auto=False)
     return None
+
+
+def _directory_has_collection_only_config(directory: Path) -> bool:
+    if any((directory / name).exists() for name in ("conftest.py", *_INI_CONFIG_FILES)):
+        return False
+    for name in _TOML_CONFIG_FILES:
+        path = directory / name
+        if not path.is_file():
+            continue
+        try:
+            options = _options(path)
+        except OSError, UnicodeError, tomllib.TOMLDecodeError:
+            return False
+        if options is None:
+            continue
+        if not is_object_mapping(options) or not options.keys() <= _COLLECTION_ONLY_OPTIONS:
+            return False
+    return True
+
+
+def _has_ini_override(parsed: _ParsedAddopts, name: str) -> bool:
+    return any(item.partition("=")[0].strip() == name for item in parsed.ini_overrides)
 
 
 @dataclass(frozen=True, slots=True)

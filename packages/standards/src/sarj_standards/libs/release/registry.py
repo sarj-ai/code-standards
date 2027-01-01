@@ -40,7 +40,7 @@ RegistryKind = Literal["npm", "pypi"]
 
 @dataclass(slots=True)
 class _CommandState:
-    exit_code: int = 0
+    exit_code: int
 
 
 @dataclass(frozen=True, slots=True, order=True)

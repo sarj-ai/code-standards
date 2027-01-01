@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 
 _FROZEN_WORD_RE: Final = re.compile(r"\bfrozen\b")
 _DATACLASS_SOURCES: Final = frozenset({"dataclasses", "pydantic.dataclasses"})
+_FINAL_DECORATORS: Final = frozenset({"typing.final", "typing_extensions.final"})
 _ROOT_MODEL_SOURCES: Final = frozenset({"pydantic", "pydantic.main", "pydantic.root_model"})
 _NAMED_TUPLE_SOURCES: Final = frozenset({"typing", "typing_extensions"})
 _CONFIG_FACTORIES: Final = frozenset({"ConfigDict", "SettingsConfigDict", "dict"})
@@ -525,7 +526,7 @@ def _owns_container(owner: ast.ClassDef, name: str, context: PythonFileContext) 
         decorators.add(_dataclass_qualified_name(item.func if isinstance(item, ast.Call) else item, context))
     if (
         "dataclasses.dataclass" not in decorators
-        or decorators - {"dataclasses.dataclass", "typing.final", "typing_extensions.final"}
+        or decorators - {"dataclasses.dataclass", *_FINAL_DECORATORS}
         or not {"__getattribute__", "__setattr__", "__new__", "__init__", "__post_init__"}.isdisjoint(bindings)
         or len(bindings.get(name, ())) != 1
     ):
@@ -992,7 +993,7 @@ def _field_diagnostic(
 def _can_report_factory_alone(
     cls: ast.ClassDef, field_name: str, value: ast.expr | None, context: PythonFileContext
 ) -> bool:
-    decorator = cls.decorator_list[0]
+    decorator = _sole_transforming_decorator(cls, context)
     if (
         not isinstance(decorator, ast.Call)
         or not isinstance(value, ast.Call)
@@ -1147,10 +1148,21 @@ def _uses_init(call: ast.Call) -> bool:
     )
 
 
-def _has_generated_frozen_dataclass_init(cls: ast.ClassDef, context: PythonFileContext) -> bool:
-    if cls.bases or cls.keywords or len(cls.decorator_list) != 1:
+def _sole_transforming_decorator(cls: ast.ClassDef, context: PythonFileContext) -> ast.expr | None:
+    transforming = [decorator for decorator in cls.decorator_list if not _is_final_decorator(decorator, context)]
+    return transforming[0] if len(transforming) == 1 else None
+
+
+def _is_final_decorator(decorator: ast.expr, context: PythonFileContext) -> bool:
+    if _dataclass_qualified_name(decorator, context) not in _FINAL_DECORATORS:
         return False
-    decorator = cls.decorator_list[0]
+    return expression_root(decorator) not in ambiguous_import_names(context)
+
+
+def _has_generated_frozen_dataclass_init(cls: ast.ClassDef, context: PythonFileContext) -> bool:
+    if cls.bases or cls.keywords:
+        return False
+    decorator = _sole_transforming_decorator(cls, context)
     if (
         not isinstance(decorator, ast.Call)
         or _dataclass_qualified_name(decorator.func, context) != "dataclasses.dataclass"

@@ -137,7 +137,7 @@ class _LoadedBaseline:
     entries: Sequence[JsonValue]
     fingerprints: Mapping[str, int]
     provenance: Provenance | None
-    paths: frozenset[str] = frozenset()
+    paths: frozenset[str]
 
 
 def changed_line_scope(root: Path, *, staged: bool, paths: Iterable[str] | None = None) -> ChangedLineScope | None:
@@ -516,8 +516,7 @@ def is_baselineable(diagnostic: Diagnostic) -> bool:
     if diagnostic.rule_id == "tsc/tsconfig-error":
         return False
     return not (
-        diagnostic.source == "repo-standards"
-        and (diagnostic.rule_id or diagnostic.code) == "repository/artifacts/makefile-growth"
+        diagnostic.source == "repo-standards" and diagnostic.rule_name == "repository/artifacts/makefile-growth"
     )
 
 
@@ -881,7 +880,7 @@ def _diagnostic_entries(diagnostics: Iterable[Diagnostic]) -> list[dict[str, str
             {
                 "fingerprint": item.fingerprint,
                 "source": item.source,
-                "ruleId": item.rule_id or item.code,
+                "ruleId": item.rule_name,
                 "path": item.location.path,
                 "count": 0,
             },

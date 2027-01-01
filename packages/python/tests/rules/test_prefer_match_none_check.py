@@ -66,9 +66,32 @@ def test_binary_match_prefers_an_identity_check(fallback: str, captured: bool) -
     )
     [finding] = _check(source)
     assert finding.severity is Severity.ERROR
-    assert "guard clause" in finding.message
-    assert ("binding of `selected` on the present path" in finding.message) is captured
+    assert finding.message == (
+        "Use a guard clause, `if (value := ...) is None:` followed by the exit, then continue with the present value. "
+        "Do not use `case None:` for an early exit."
+        + (" Preserve the binding of `selected` on the present path." if captured else "")
+    )
     assert fix_source(Path("app/service.py"), source, rule_ids=["prefer-match-none-check"]) == source
+
+
+@pytest.mark.parametrize("guard", ["", " if selected is not None"])
+def test_a_second_name_for_a_plain_subject_is_advised_against(guard: str) -> None:
+    source = (
+        "def render(value):\n    match value:\n        case None: return 'missing'\n"
+        f"        case selected{guard}: return selected\n"
+    )
+    [finding] = _check(source)
+    guard_clause = (
+        "Use a guard clause, `if value is None:` followed by the exit, then continue with the present value. "
+        "Do not use `case None:` for an early exit."
+    )
+    assert finding.message == (
+        f"{guard_clause} Read `value` instead of `selected`. If `selected` is assigned elsewhere or read after the "
+        "match, or `value` is reassigned, preserve the binding of `selected` on the present path."
+    )
+    for unbound in ("value", "_"):
+        [same_name] = _check(source.replace("selected", unbound).replace("if _ is", "if value is"))
+        assert same_name.message == guard_clause
 
 
 @pytest.mark.parametrize(
@@ -83,9 +106,12 @@ def test_binary_match_prefers_an_identity_check(fallback: str, captured: bool) -
     ids=("returning-absence", "raising-absence", "pass-present", "pass-absence", "two-way"),
 )
 def test_binary_match_advice_follows_the_arm_shapes(absent: str, present: str, advice: str) -> None:
-    source = f"def render(value):\n    match value:\n        case None: {absent}\n        case _: {present}\n"
+    source = f"def render(find):\n    match find():\n        case None: {absent}\n        case _: {present}\n"
     [finding] = _check(source)
     assert advice in finding.message
+    [named] = _check(source.replace("find()", "found").replace("(find)", "(found)"))
+    assert advice.replace("(value := ...)", "found").replace("`if value ", "`if found ") in named.message
+    assert ":=" not in named.message
 
 
 @pytest.mark.parametrize(
@@ -133,7 +159,7 @@ def test_guarded_wildcard_can_check_the_existing_plain_subject() -> None:
     )
     [finding] = _check(source)
     assert finding.severity is Severity.ERROR
-    assert "`if (value := ...) is None:`" in finding.message
+    assert "`if value is None:`" in finding.message
     assert _check(source.replace("match value:", "match value.property:")) == []
 
 

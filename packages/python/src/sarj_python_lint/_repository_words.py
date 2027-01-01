@@ -53,6 +53,26 @@ def is_only_module(path: Path, module: str, found: Path) -> bool:
     return all((root / name).resolve() == found.resolve() for name in names)
 
 
+def checkout_files(root: Path) -> Sequence[Path]:
+    if (git := shutil.which("git")) is None:
+        return ()
+    try:
+        names = _git(git, root, ("ls-files", "-z", "--cached", "--others", "--exclude-standard"))
+    except OSError, subprocess.SubprocessError:
+        return ()
+    return [root / name for name in names]
+
+
+def has_unstaged_changes(root: Path, files: Sequence[Path]) -> bool:
+    if not files or (git := shutil.which("git")) is None:
+        return False
+    names = [file.relative_to(root).as_posix() for file in files]
+    try:
+        return bool(_git(git, root, ("diff", "--name-only", "-z", "--no-ext-diff", "--", *names)))
+    except OSError, subprocess.SubprocessError:
+        return True
+
+
 def files_with_any_word(path: Path, words: Sequence[str]) -> frozenset[Path] | None:
     if not words or not all(map(_WORD.match, words)) or (git := shutil.which("git")) is None:
         return None

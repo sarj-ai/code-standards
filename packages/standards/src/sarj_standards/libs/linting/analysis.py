@@ -80,6 +80,7 @@ _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR = "Keep agent instructions within 1
 _LINE_REFERENCE = re.compile(r"(\bline |(?:\.(?:py|[cm]?tsx?)|<path>):)\d+")
 _LINE_REFERENCE_RULES = frozenset(
     {
+        ("oxlint", "@sarj/no-duplicate-module-function"),
         ("oxlint", "@sarj/no-duplicate-type-declaration"),
         ("oxlint", "@sarj/no-redeclared-zod-brand"),
         ("sarj-python-lint", "duplicate-module-helper"),
@@ -165,6 +166,16 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "This waits for speech and never checks whether it was heard, then {name} acts as if it was. "
         "A failed or interrupted utterance completes the wait normally. "
         "Before {name}, check handle.exception() is None and that the speech was not interrupted."
+    ),
+}
+_FORMER_WORDING: Final[Mapping[str, tuple[str, str]]] = {
+    "sarj-python-lint:no-copied-record-expression": (
+        "give that property a public name and read it.",
+        "read that property.",
+    ),
+    "sarj-python-lint:no-numbered-row-columns": (
+        "give each selected expression an alias and read `result.named_results()`.",
+        "let the driver match columns by name, for example with `class_row(Model)`.",
     ),
 }
 _ADDED_TEXT: Final[Mapping[str, str]] = {
@@ -567,12 +578,14 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
 def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
     if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:
         yield from _legacy_line_reference_fingerprints(diagnostic)
-    rule = f"{diagnostic.source}:{diagnostic.rule_id or diagnostic.code}"
+    rule = f"{diagnostic.source}:{diagnostic.rule_name}"
     if rule in _PEER_LISTS:
         yield diagnostic_fingerprint(diagnostic, anchor=diagnostic.message)
     if (former := _FORMER_MESSAGES.get(rule)) is not None:
         name = diagnostic.message.partition("`")[2].partition("`")[0]
         yield diagnostic_fingerprint(diagnostic, anchor=former.replace("{name}", name))
+    if (reworded := _FORMER_WORDING.get(rule)) is not None and reworded[0] in diagnostic.message:
+        yield diagnostic_fingerprint(diagnostic, anchor=diagnostic.message.replace(*reworded))
     if rule == "sarj-python-lint:require-port-for-service" and _REPLACED_PORT_EVIDENCE in diagnostic.message:
         doubles = range(_MAX_FORMER_PORT_DOUBLES + 1)
         for consumers, subclasses, mocks in product(range(1, _MAX_FORMER_PORT_CONSUMERS + 1), doubles, doubles):

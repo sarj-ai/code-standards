@@ -1,15 +1,18 @@
+import cProfile
 from pathlib import Path
+from types import CodeType
 
 import pytest
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint.rule_base import AutofixPolicy, Severity
+from sarj_python_lint.rule_base import AutofixPolicy, Diagnostic, Severity
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules.duplicate_module_helper import DuplicateModuleHelper
 
 
 _RULE = "duplicate-module-helper"
 _HELPER = "def {name}(value: str) -> str:\n    cleaned = value.strip()\n    if not cleaned:\n        raise ValueError(value)\n    return cleaned.casefold()\n"
+_EMAIL_HELPER = _HELPER.format(name="normalized_email")
 
 
 @pytest.fixture
@@ -25,6 +28,11 @@ def _write(directory: Path, name: str, source: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
     return path
+
+
+def _compare(project: Path, relative: str, copy: str, *, original: str = _EMAIL_HELPER) -> list[Diagnostic]:
+    paths = [_write(project, "original.py", original), _write(project.parent, relative, copy)]
+    return analyze([_RULE], paths)
 
 
 def test_error_without_autofix_is_enabled_by_default() -> None:
@@ -50,6 +58,14 @@ def test_reports_every_copy_with_its_counterpart(project: Path) -> None:
     assert "`normalized_email` repeats `_key` at invites.py:3" in findings[0].message
 
 
+def test_each_helper_body_is_normalized_once(project: Path) -> None:
+    paths = [_write(project, f"module_{number}.py", _HELPER.format(name=f"helper_{number}")) for number in range(4)]
+    with cProfile.Profile() as profile:
+        assert len(analyze([_RULE], paths)) == len(paths)
+    calls = {entry.code.co_name: entry.callcount for entry in profile.getstats() if isinstance(entry.code, CodeType)}
+    assert calls["_normalized"] == len(paths)
+
+
 def test_project_index_finds_the_unselected_copy(project: Path) -> None:
     _write(project, "emails.py", _HELPER.format(name="normalized_email"))
     second = _write(project, "invites.py", "import re\n\n\n" + _HELPER.format(name="_key"))
@@ -58,13 +74,11 @@ def test_project_index_finds_the_unselected_copy(project: Path) -> None:
 
 
 def test_ignores_names_annotations_and_docstrings(project: Path) -> None:
-    first = _write(project, "emails.py", _HELPER.format(name="normalized_email"))
     renamed = (
         'def other(text: object) -> object:\n    """Fold the address."""\n    trimmed: str = text.strip()\n'
         "    if not trimmed:\n        raise ValueError(text)\n    return trimmed.casefold()\n"
     )
-    second = _write(project, "invites.py", renamed)
-    assert len(analyze([_RULE], [first, second])) == 2
+    assert len(_compare(project, "app/invites.py", renamed)) == 2
 
 
 @pytest.mark.parametrize(
@@ -82,9 +96,7 @@ def test_ignores_names_annotations_and_docstrings(project: Path) -> None:
     ids=["other-call", "other-branch", "two-statements", "decorated", "method", "nested", "async", "extra-parameter"],
 )
 def test_keeps_distinct_or_unsupported_helpers(project: Path, copy: str) -> None:
-    first = _write(project, "emails.py", _HELPER.format(name="normalized_email"))
-    second = _write(project, "invites.py", copy)
-    assert analyze([_RULE], [first, second]) == []
+    assert _compare(project, "app/invites.py", copy) == []
 
 
 def test_same_module_copies_belong_to_another_rule(project: Path) -> None:
@@ -97,28 +109,19 @@ def test_same_module_copies_belong_to_another_rule(project: Path) -> None:
     ["tests/test_keys.py", "tests/conftest.py", "app/fakes/keys.py", "app/keys.pyi", "app/generated/keys.py"],
 )
 def test_tests_stubs_and_generated_copies_are_not_evidence(project: Path, relative: str) -> None:
-    first = _write(project, "emails.py", _HELPER.format(name="normalized_email"))
-    second = _write(project.parent, relative, _HELPER.format(name="key"))
-    assert analyze([_RULE], [first, second]) == []
+    assert _compare(project, relative, _HELPER.format(name="key")) == []
 
 
 def test_exact_suppression(project: Path) -> None:
-    first = _write(
-        project,
-        "emails.py",
-        _HELPER.format(name="normalized_email").replace(
-            "-> str:\n", "-> str:  # sarj-noqa: SARJ760 -- kept apart for an independent release.\n", 1
-        ),
-    )
-    second = _write(project, "invites.py", _HELPER.format(name="key"))
-    assert [finding.path.name for finding in analyze([_RULE], [first, second])] == ["invites.py"]
+    reason = "-> str:  # sarj-noqa: SARJ760 -- kept apart for an independent release.\n"
+    suppressed = _EMAIL_HELPER.replace("-> str:\n", reason, 1)
+    findings = _compare(project, "app/invites.py", _HELPER.format(name="key"), original=suppressed)
+    assert [finding.path.name for finding in findings] == ["invites.py"]
 
 
 def test_short_helpers_are_not_compared(project: Path) -> None:
     short = "def {name}(value: str) -> str:\n    cleaned = value.strip()\n    return cleaned.casefold()\n"
-    first = _write(project, "emails.py", short.format(name="normalized_email"))
-    second = _write(project, "invites.py", short.format(name="key"))
-    assert analyze([_RULE], [first, second]) == []
+    assert _compare(project, "app/invites.py", short.format(name="key"), original=short.format(name="email")) == []
 
 
 @pytest.mark.parametrize(
@@ -260,33 +263,22 @@ def test_compares_what_the_names_of_a_short_helper_stand_for(
 
 
 def test_keeps_short_helpers_with_different_names(project: Path) -> None:
-    first = _write(project, "invoices.py", _short())
-    second = _write(project, "receipts.py", _short(name="amount_text"))
-
-    assert analyze([_RULE], [first, second]) == []
+    assert _compare(project, "app/receipts.py", _short(name="amount_text"), original=_short()) == []
 
 
 def test_keeps_short_helpers_that_differ_in_two_constants(project: Path) -> None:
     label = _short().replace(" else _NO_PRICE", " else _NO_PRICE + _SUFFIX")
-    first = _write(project, "invoices.py", "_SUFFIX = '.'\n" + label)
-    second = _write(project, "receipts.py", "_SUFFIX = '!'\n" + label.replace("'free'", "'on request'"))
-
-    assert analyze([_RULE], [first, second]) == []
+    copy = "_SUFFIX = '!'\n" + label.replace("'free'", "'on request'")
+    assert _compare(project, "app/receipts.py", copy, original="_SUFFIX = '.'\n" + label) == []
 
 
 def test_a_short_copy_in_a_test_is_kept(project: Path) -> None:
-    first = _write(project, "invoices.py", _short())
-    second = _write(project.parent, "tests/test_invoices.py", _short())
-
-    assert analyze([_RULE], [first, second]) == []
+    assert _compare(project, "tests/test_invoices.py", _short(), original=_short()) == []
 
 
 def test_a_short_copy_can_be_suppressed(project: Path) -> None:
     _write(project, "invoices.py", _short())
-    second = _write(
-        project,
-        "receipts.py",
-        _short().replace("-> str:\n", "-> str:  # sarj-noqa: SARJ760 -- released on its own.\n"),
-    )
+    copy = _short().replace("-> str:\n", "-> str:  # sarj-noqa: SARJ760 -- released on its own.\n")
+    second = _write(project, "receipts.py", copy)
 
     assert analyze([_RULE], [second]) == []

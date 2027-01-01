@@ -31,6 +31,11 @@ class ConstantUses:
     def may_be_written(self, name: str) -> bool:
         return self._sources is not None and not self._is_only_read(name, self._sources)
 
+    def stays_in_its_file(self, name: str) -> bool:
+        return self._sources is not None and all(
+            (tree := self._parsed(text)) is not None and not _refers_to(tree, name) for text in self._sources
+        )
+
     def _is_only_read(self, name: str, sources: Sequence[str]) -> bool:
         word = re.compile(rf"\b{re.escape(name)}\b")
         named = [text for text in sources if word.search(text)]
@@ -50,6 +55,12 @@ class ConstantUses:
     @cached_property
     def _sources(self) -> Sequence[str] | None:
         return sources_naming(self._names, self._context)
+
+
+def _refers_to(tree: ast.Module, name: str) -> bool:
+    return any(node.attr == name for node in nodes(tree, ast.Attribute)) or any(
+        alias.name == name for node in nodes(tree, ast.ImportFrom) for alias in node.names
+    )
 
 
 def _needs_a_dict(tree: ast.Module, name: str) -> bool:

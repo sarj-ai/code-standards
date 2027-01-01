@@ -241,8 +241,18 @@ class _SignalRelay:
                     process.send_signal(signal.SIGINT)
 
 
+@dataclass(frozen=True, slots=True)
+class _CheckAttempt:
+    status: int
+    run: str
+
+
 def supervise(
-    exact_command: Sequence[str], environment: Mapping[str, str], *, note_before_repeat: str | None = None
+    exact_command: Sequence[str],
+    environment: Mapping[str, str],
+    *,
+    note_before_repeat: str | None = None,
+    trusted: bool = False,
 ) -> NoReturn:
     if os.name != "posix":
         execute(exact_command, environment)
@@ -252,8 +262,8 @@ def supervise(
             signal.signal(number, relay)
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     kills_before = out_of_memory_kills() if note_before_repeat is not None else None
-    status = _run_once(exact_command, environment, relay)
-    if kills_before is not None and _ended_by(status) == signal.SIGKILL and not relay.sent:
+    attempt = _run_once(exact_command, environment, relay)
+    if kills_before is not None and _ended_by(attempt.status) == signal.SIGKILL and not relay.sent:
         kills_after = out_of_memory_kills()
         if kills_after is not None and kills_after > kills_before:
             sys.stderr.write(
@@ -264,20 +274,25 @@ def supervise(
             relay.pause(REPEAT_AFTER_SECONDS)
             if relay.sent:
                 _end_by(next(iter(relay.sent)))
-            status = _run_once(exact_command, environment, relay)
-    _exit_like(status, relay)
+            attempt = _run_once(exact_command, environment, relay, retry_of=attempt.run if trusted else "")
+    _exit_like(attempt.status, relay)
 
 
-def _run_once(exact_command: Sequence[str], environment: Mapping[str, str], relay: _SignalRelay) -> int:
+def _run_once(
+    exact_command: Sequence[str], environment: Mapping[str, str], relay: _SignalRelay, *, retry_of: str = ""
+) -> _CheckAttempt:
     run = secrets.token_hex(8)
     process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv; no consumer shell.
-        tuple(exact_command), env={**environment, RUN_MARKER: run}, close_fds=False, restore_signals=False
+        tuple(exact_command),
+        env={**environment, RUN_MARKER: run, "SARJ_STANDARDS_RETRY_OF": retry_of},
+        close_fds=False,
+        restore_signals=False,
     )
     relay.attach(process)
     status = relay.wait(process)
     if _ended_by(status) is not None:
         end_workers_without_a_check(run)
-    return status
+    return _CheckAttempt(status, run)
 
 
 def _ended_by(status: int) -> int | None:
@@ -322,6 +337,7 @@ def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
         message = "uvx is required; install uv and retry"
         raise BootstrapError(message)
     environment = os.environ.copy()  # ruff: ignore[banned-api] -- inherit registry, certificate, cache, proxy, and offline policy.
+    environment.pop("SARJ_STANDARDS_RETRY_OF", None)
     if tuple(int(part) for part in selected_bundle.split(".")) >= _PYTHON315_BUNDLE:
         environment.setdefault("UV_PYTHON_DOWNLOADS_JSON_URL", _PYTHON_DOWNLOADS)
     exact_command = _cached_command(uvx, root, selected_bundle, parsed.forwarded, environment) or command(
@@ -332,7 +348,14 @@ def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
     launch = exact_command[: len(exact_command) - len(parsed.forwarded)]
     try:
         if queued:
-            _run_after_waiting(root, launch, exact_command, parsed.forwarded[1:], environment)
+            _run_after_waiting(
+                root,
+                launch,
+                exact_command,
+                parsed.forwarded[1:],
+                environment,
+                trusted="--trust-repository-code" in options,
+            )
         execute(exact_command, environment)
     except MissingToolsError, EditedFilesError:
         if _STAGED in options:
@@ -351,6 +374,8 @@ def _run_after_waiting(
     exact_command: Sequence[str],
     options: Sequence[str],
     environment: dict[str, str],
+    *,
+    trusted: bool,
 ) -> NoReturn:
     with (
         _ToolCheck((*launch, "check", _TOOLS_ONLY, *options), environment.copy()) as tool_check,
@@ -363,7 +388,12 @@ def _run_after_waiting(
     ):
         tool_check.stop()
         edited_files.stop()
-        supervise(exact_command, environment, note_before_repeat=repeat_note(options))
+        supervise(
+            exact_command,
+            environment,
+            note_before_repeat=repeat_note(options),
+            trusted=trusted,
+        )
 
 
 def checks_whole_commit(options: Sequence[str]) -> bool:

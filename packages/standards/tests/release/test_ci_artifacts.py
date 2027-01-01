@@ -161,11 +161,15 @@ def test_package_gate_failure_cannot_supply_artifacts(tmp_path: Path, conclusion
 
 
 def test_pending_package_gate_waits_for_qualification(tmp_path: Path) -> None:
-    assert isinstance(_lookup(tmp_path, gate_status="in_progress"), AwaitingArtifact)
+    assert _lookup(tmp_path, gate_status="in_progress") == AwaitingArtifact(
+        "waiting for the current-attempt artifact job"
+    )
 
 
 def test_missing_aggregate_cannot_qualify_completed_ci(tmp_path: Path) -> None:
-    assert isinstance(_lookup(tmp_path, gate_name=None, run_conclusion="success"), FreshValidationRequired)
+    assert _lookup(tmp_path, gate_name=None, run_conclusion="success") == FreshValidationRequired(
+        "successful partial rerun has no artifact job"
+    )
 
 
 @pytest.mark.parametrize(
@@ -174,17 +178,19 @@ def test_missing_aggregate_cannot_qualify_completed_ci(tmp_path: Path) -> None:
 )
 def test_other_runs_cannot_supply_publishable_artifacts(tmp_path: Path, event: str, repository: str, sha: str) -> None:
     lookup = _lookup(tmp_path, event=event, repository=repository, sha=sha)
-    assert isinstance(lookup, AwaitingArtifact)
+    assert lookup == AwaitingArtifact("waiting for exact main CI")
 
 
 def test_pending_job_cannot_supply_an_artifact(tmp_path: Path) -> None:
-    lookup = _lookup(tmp_path, job_status="in_progress")
-    assert isinstance(lookup, AwaitingArtifact)
+    assert _lookup(tmp_path, job_status="in_progress") == AwaitingArtifact(
+        "waiting for the current-attempt artifact job"
+    )
 
 
 def test_skipped_job_requires_fresh_full_validation(tmp_path: Path) -> None:
-    lookup = _lookup(tmp_path, conclusion="skipped")
-    assert isinstance(lookup, FreshValidationRequired)
+    assert _lookup(tmp_path, conclusion="skipped") == FreshValidationRequired(
+        "artifact job was not part of this qualification"
+    )
 
 
 def test_failed_job_aborts_reuse_instead_of_bypassing_it(tmp_path: Path) -> None:
@@ -204,26 +210,26 @@ def test_artifact_metadata_is_bound_to_its_tested_run(
 
 
 def test_expired_artifact_uses_full_fallback(tmp_path: Path) -> None:
-    lookup = _lookup(tmp_path, expired=True)
-    assert isinstance(lookup, FreshValidationRequired)
+    assert _lookup(tmp_path, expired=True) == FreshValidationRequired("current-attempt artifact is missing or expired")
 
 
 def test_completed_partial_rerun_with_missing_job_uses_full_fallback(tmp_path: Path) -> None:
-    lookup = _lookup(tmp_path, run_conclusion="success", job_name="codeql")
-    assert isinstance(lookup, FreshValidationRequired)
+    assert _lookup(tmp_path, run_conclusion="success", job_name="codeql") == FreshValidationRequired(
+        "artifact job was not part of this qualification"
+    )
 
 
 def test_partial_rerun_terminal_job_avoids_outer_finalization_wait(tmp_path: Path) -> None:
-    lookup = _lookup(tmp_path, job_name="CI complete")
-    assert isinstance(lookup, FreshValidationRequired)
+    assert _lookup(tmp_path, job_name="CI complete") == FreshValidationRequired(
+        "artifact job was not part of this qualification"
+    )
 
 
 def test_rerun_artifact_is_immutable_and_bound_to_its_attempt(tmp_path: Path) -> None:
     lookup = _lookup(tmp_path, run_attempt=2, artifact_name="tested-standards-2")
     assert isinstance(lookup, VerifiedArtifact)
     assert lookup.run.attempt == 2
-    old_attempt = _lookup(tmp_path, run_attempt=2)
-    assert isinstance(old_attempt, FreshValidationRequired)
+    assert _lookup(tmp_path, run_attempt=2) == FreshValidationRequired("current-attempt artifact is missing or expired")
 
 
 def test_rerun_during_metadata_validation_cannot_qualify_old_artifact(tmp_path: Path) -> None:

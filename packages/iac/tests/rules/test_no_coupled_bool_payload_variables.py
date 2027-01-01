@@ -36,6 +36,7 @@ _DB_ENV_APP = _dynamic_env_app("var.db_enabled ? local.db_env : {}", name="env.k
 _TLS_VARS = _bool_vars("tls_enabled", "tls_ca_pem")
 _DB_VARS = _bool_vars("db_enabled", "sql_conn")
 _FLAG_PAYLOAD_VARS = _bool_vars("flag", "payload")
+_NAME_PAIR = '  name = var.flag ? null : var.payload\n  name_prefix = var.flag ? "${var.payload}-" : null\n'
 
 
 @pytest.mark.parametrize(
@@ -346,6 +347,392 @@ def test_reports_coupled_bool_and_optional_payload(
 
     assert len(findings) == expected
     assert all(item.code == "SARJ255" and item.severity is DefaultLevel.WARNING for item in findings)
+
+
+@pytest.mark.parametrize(
+    "main_tf",
+    [
+        pytest.param('resource "example_role" "app" {\n' + _NAME_PAIR + "}\n", id="resource"),
+        pytest.param(
+            (
+                'resource "example_role" "app" {\n'
+                "  name        = !var.flag ? var.payload : null\n"
+                '  name_prefix = !(var.flag) ? null : "${var.payload}-"\n'
+                "}\n"
+            ),
+            id="negated-conditions",
+        ),
+        pytest.param(
+            (
+                'locals {\n  name = coalesce(var.payload, "app")\n}\n'
+                'resource "example_role" "app" {\n'
+                "  name        = var.flag ? null : local.name\n"
+                '  name_prefix = var.flag ? "${local.name}-" : null\n'
+                "}\n"
+            ),
+            id="payload-forwarded-by-local",
+        ),
+        pytest.param("locals {\n  role = {\n" + _NAME_PAIR + "  }\n}\n", id="one-local-object"),
+        pytest.param(
+            'resource "example_role" "app" {\n  values = yamlencode({\n' + _NAME_PAIR + "  })\n}\n", id="yamlencode"
+        ),
+    ],
+)
+def test_accepts_flag_that_only_picks_how_the_payload_is_written(tmp_path: Path, main_tf: str) -> None:
+    (tmp_path / "main.tf").write_text(_FLAG_PAYLOAD_VARS + main_tf)
+
+    assert analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"]) == []
+
+
+@pytest.mark.parametrize(
+    "main_tf",
+    [
+        pytest.param(
+            (
+                'resource "example_role" "app" {\n  name = var.flag ? null : var.payload\n}\n'
+                'resource "example_role" "other" {\n  name = var.flag ? var.payload : null\n}\n'
+            ),
+            id="states-in-different-resources",
+        ),
+        pytest.param(
+            (
+                'resource "example_role" "app" {\n' + _NAME_PAIR + "}\n"
+                'resource "example_key" "app" {\n  alias = var.flag ? var.payload : null\n}\n'
+            ),
+            id="gated-in-another-resource",
+        ),
+        pytest.param(
+            (
+                'resource "example_role" "app" {\n'
+                "  name  = var.flag ? null : var.payload\n"
+                "  alias = !var.flag ? var.payload : null\n"
+                "}\n"
+            ),
+            id="same-state-twice",
+        ),
+        pytest.param(
+            'resource "example_role" "app" {\n  count = var.flag ? 1 : 0\n' + _NAME_PAIR + "}\n",
+            id="resource-exists-in-one-state",
+        ),
+        pytest.param(
+            (
+                'resource "example_role" "app" {\n'
+                "  name  = var.flag && terraform.workspace != null ? null : var.payload\n"
+                "  alias = var.flag && terraform.workspace == null ? var.payload : null\n"
+                "}\n"
+            ),
+            id="compound-conditions",
+        ),
+        pytest.param("locals {\n" + _NAME_PAIR + "}\n", id="separate-locals"),
+    ],
+)
+def test_reports_payload_dropped_in_one_state(tmp_path: Path, main_tf: str) -> None:
+    (tmp_path / "main.tf").write_text(_FLAG_PAYLOAD_VARS + main_tf)
+
+    [finding] = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])
+
+    assert '"flag" gates optional payload variable(s) ("payload")' in finding.message
+
+
+@pytest.mark.parametrize(
+    "main_tf",
+    [
+        pytest.param(
+            'resource "example_role" "app" {\n' + _NAME_PAIR + "  path = var.flag ? var.suffix : null\n}\n",
+            id="direct",
+        ),
+        pytest.param(
+            (
+                'locals {\n  full = "${var.payload}-${var.suffix}"\n}\n'
+                'resource "example_role" "app" {\n'
+                "  name        = var.flag ? null : var.payload\n"
+                "  name_prefix = var.flag ? local.full : null\n"
+                "}\n"
+            ),
+            id="through-shared-local",
+        ),
+    ],
+)
+def test_payload_kept_in_both_states_does_not_hide_a_dropped_one(tmp_path: Path, main_tf: str) -> None:
+    (tmp_path / "main.tf").write_text(_FLAG_PAYLOAD_VARS + _tf_var("suffix", "string", '""') + main_tf)
+
+    [finding] = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])
+
+    assert '("suffix")' in finding.message
+
+
+def test_accepts_arms_that_both_pass_the_payload_on(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    locals_tf = (
+        'locals {\n  full = try(coalesce(var.payload, "app"), "")\n  short = substr("${local.full}-x", 0, 9)\n'
+        "  loop = local.back\n  back = [local.loop, var.payload]\n}\n"
+    )
+    for arm in (
+        "(var.payload)",
+        '"${var.payload}-"',
+        '"${lower(var.payload)}-${terraform.workspace}"',
+        "(<<-EOT\n    ${var.payload}\n  EOT\n  )",
+        "substr(var.payload, 0, 38)",
+        'replace(lower(var.payload), "_", "-")',
+        'trimsuffix(trimspace(upper(var.payload)), "-")',
+        'format("%s-", var.payload)',
+        'join("-", ["app", var.payload])',
+        'coalesce(null, var.payload, "app")',
+        "jsonencode({ name = var.payload })",
+        "yamlencode([var.payload])",
+        "local.full",
+        '"${local.short}-"',
+        "local.back",
+    ):
+        with subtests.test(arm):
+            (tmp_path / "main.tf").write_text(
+                _FLAG_PAYLOAD_VARS + locals_tf + 'resource "example_role" "app" {\n'
+                f"  name = var.flag ? null : var.payload\n  alias = var.flag ? {arm} : null\n}}\n"
+            )
+            assert analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"]) == []
+
+
+def test_reports_payload_that_the_other_arm_does_not_pass_on(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    locals_tf = "locals {\n  n = length(var.payload)\n  via = local.n\n}\n"
+    for attribute in (
+        "var.flag ? false : length(var.payload) > 0",
+        "var.flag ? true : var.payload == null",
+        'var.flag ? "own" : (var.payload != null ? "ignored" : "none")',
+        "var.flag ? true : can(var.payload)",
+        "var.flag ? 0 : local.n",
+        'var.flag ? "" : "${local.via}"',
+        "var.flag ? null : (var.flag ? var.payload : null)",
+        'length(var.flag ? "" : var.payload) > 0',
+        'var.flag ? "" : "${length("${var.payload}")}"',
+        'var.flag ? "" : "%{if var.flag}${var.payload}%{endif}"',
+        'var.flag ? "" : format(var.payload, "x")',
+        'var.flag ? "" : join(var.payload, ["x"])',
+        'var.flag ? "" : replace("x", "x", var.payload)',
+        'var.flag ? false : substr(var.payload, 0, 1) == lower("X")',
+        "var.flag ? false : [var.payload, 1] == [2]",
+        "var.flag ? false : { a = var.payload, b = 1 } == { c = 2 }",
+        "var.flag ? [] : [for item in [1] : var.payload == item]",
+        'yamlencode({ mode = var.flag ? "own" : (var.payload != null ? "ignored" : "none") })',
+    ):
+        with subtests.test(attribute):
+            (tmp_path / "main.tf").write_text(
+                _FLAG_PAYLOAD_VARS + locals_tf + 'resource "example_role" "app" {\n'
+                f"  name = var.flag ? var.payload : null\n  other = {attribute}\n}}\n"
+            )
+            [finding] = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])
+            assert '"flag" gates optional payload variable(s) ("payload")' in finding.message
+
+
+@pytest.mark.parametrize(
+    "main_tf",
+    [
+        pytest.param(
+            (
+                'module "alb" {\n  source = "./alb"\n'
+                "  certificate_arn    = var.flag ? var.payload : null\n"
+                "  create_certificate = var.flag ? false : var.payload == null\n}\n"
+            ),
+            id="module",
+        ),
+        pytest.param(
+            (
+                "locals {\n  role = {\n    name = var.flag ? var.payload : null\n"
+                '    mode = var.flag ? "own" : (var.payload != null ? "ignored" : "none")\n  }\n}\n'
+            ),
+            id="one-local-object",
+        ),
+        pytest.param(
+            (
+                'resource "example_role" "app" {\n  values = yamlencode({\n'
+                "    name = var.flag ? var.payload : null\n"
+                '    mode = var.flag ? "own" : (var.payload != null ? "ignored" : "none")\n  })\n}\n'
+            ),
+            id="yamlencode",
+        ),
+    ],
+)
+def test_reports_payload_only_tested_while_the_flag_is_off(tmp_path: Path, main_tf: str) -> None:
+    (tmp_path / "main.tf").write_text(_FLAG_PAYLOAD_VARS + main_tf)
+
+    [finding] = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])
+
+    assert '"flag" gates optional payload variable(s) ("payload")' in finding.message
+
+
+def test_flag_that_picks_a_format_does_not_hide_a_flag_that_gates_the_payload(tmp_path: Path) -> None:
+    (tmp_path / "main.tf").write_text(
+        _FLAG_PAYLOAD_VARS
+        + _tf_var("other", "bool", "false")
+        + 'resource "example_role" "app" {\n'
+        + _NAME_PAIR
+        + "  alias = var.other ? var.payload : null\n}\n"
+    )
+
+    [finding] = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])
+
+    assert '"other" gates optional payload variable(s) ("payload")' in finding.message
+
+
+def test_payload_split_between_two_flags_is_reported_for_both(tmp_path: Path) -> None:
+    (tmp_path / "main.tf").write_text(
+        _FLAG_PAYLOAD_VARS
+        + _tf_var("other", "bool", "false")
+        + 'resource "example_role" "app" {\n'
+        + "  name  = var.flag ? null : var.payload\n  alias = var.other ? var.payload : null\n}\n"
+    )
+
+    assert len(analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])) == 2
+
+
+_PAYLOAD_USED_BY_FLAG = 'resource "example_record" "v6" {\n  hosts = var.flag ? var.payload : null\n}\n'
+
+
+def test_accepts_payload_that_is_used_without_the_flag(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    for name, main_tf in {
+        "for_each": 'resource "example_record" "v4" {\n  for_each = var.payload\n}\n',
+        "toset": 'resource "example_record" "v4" {\n  for_each = toset(var.payload)\n}\n',
+        "concat": 'resource "example_record" "v4" {\n  hosts = concat(["a"], var.payload)\n}\n',
+        "module argument": 'module "dns" {\n  source = "./dns"\n  hosts = var.payload\n}\n',
+        "own default": 'resource "example_record" "v4" {\n  host = var.payload != null ? var.payload : "a"\n}\n',
+        "own default inverted": (
+            'resource "example_record" "v4" {\n  host = var.payload == null ? "a" : var.payload\n}\n'
+        ),
+        "nested block": 'resource "example_record" "v4" {\n  target {\n    host = var.payload\n  }\n}\n',
+        "both forms in one resource": (
+            'resource "example_record" "v4" {\n  host = var.payload\n  alias = var.flag ? var.payload : null\n}\n'
+        ),
+        "through a local": (
+            'locals {\n  hosts = coalesce(var.payload, "a")\n}\n'
+            'resource "example_record" "v4" {\n  hosts = local.hosts\n}\n'
+        ),
+        "extended by the flag": (
+            "locals {\n  config = merge(var.payload, var.flag ? { hosts = try(var.payload.hosts, null) } : {})\n"
+            "  has_config = length(keys(local.config)) > 0\n}\n"
+            'resource "example_object" "config" {\n  count = local.has_config ? 1 : 0\n'
+            "  content = yamlencode(local.config)\n}\n"
+        ),
+        "resource that only passes the flag on": (
+            'resource "example_zone" "main" {\n  on = var.flag\n}\n'
+            'resource "example_record" "v4" {\n  zone = example_zone.main.id\n  host = var.payload\n}\n'
+        ),
+        "circular locals beside it": (
+            "locals {\n  a = local.b\n  b = local.a\n}\n"
+            'resource "example_record" "v4" {\n  zone = local.a\n  host = var.payload\n}\n'
+        ),
+        "ungated resource beside other lookups": (
+            'data "example_zone" "main" {\n  name = "a"\n}\n'
+            'resource "example_record" "v4" {\n  zone = data.example_zone.main.id\n  host = var.payload\n}\n'
+        ),
+    }.items():
+        with subtests.test(name):
+            (tmp_path / "main.tf").write_text(_FLAG_PAYLOAD_VARS + _PAYLOAD_USED_BY_FLAG + main_tf)
+            assert analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"]) == []
+
+
+def test_reports_payload_whose_other_reads_need_the_flag(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    for name, main_tf in {
+        "gated resource": 'resource "example_record" "v4" {\n  count = var.flag ? 1 : 0\n  host = var.payload\n}\n',
+        "gate that also reads the payload": (
+            'resource "example_record" "v4" {\n  for_each = var.flag ? var.payload : {}\n  host = var.payload\n}\n'
+        ),
+        "flag passed beside it": 'module "dns" {\n  source = "./dns"\n  on = var.flag\n  hosts = var.payload\n}\n',
+        "flag picks the count beside it": (
+            'module "dns" {\n  source = "./dns"\n  copies = var.flag ? 1 : 0\n  hosts = [var.payload]\n}\n'
+        ),
+        "flag in the same object": (
+            'resource "example_record" "v4" {\n  value = jsonencode({ on = var.flag, host = var.payload })\n}\n'
+        ),
+        "flag picks another member": (
+            'module "dns" {\n  source = "./dns"\n  dns = { copies = var.flag ? 1 : 0, hosts = var.payload }\n}\n'
+        ),
+        "flag passed beside its own gate": (
+            'module "dns" {\n  source = "./dns"\n'
+            '  dns = { v4 = var.payload, v6 = var.flag && var.size != "" ? var.payload : null, on = var.flag }\n}\n'
+        ),
+        "gate on an alias of another flag": (
+            'variable "other" {\n  type = bool\n}\nlocals {\n  on = var.other\n}\n'
+            'resource "example_record" "v4" {\n  host = local.on ? var.payload : null\n}\n'
+        ),
+        "flag in a template": (
+            'resource "example_record" "v4" {\n  mode = "on-${var.flag}"\n  host = var.payload\n}\n'
+        ),
+        "flag through a local": (
+            "locals {\n  on = !var.flag\n}\n"
+            'module "dns" {\n  source = "./dns"\n  off = local.on\n  hosts = var.payload\n}\n'
+        ),
+        "flag and payload in one local": (
+            "locals {\n  dns = { on = var.flag, hosts = var.payload }\n}\n"
+            'module "dns" {\n  source = "./dns"\n  dns = local.dns\n}\n'
+        ),
+        "gate on a local that the flag empties": (
+            'locals {\n  host = var.flag ? var.payload : ""\n}\n'
+            'resource "example_record" "v4" {\n  count = local.host != "" ? 1 : 0\n  host = var.payload\n}\n'
+        ),
+        "gate on a resource of the flag": (
+            'resource "example_zone" "v6" {\n  count = var.flag ? 1 : 0\n}\n'
+            'resource "example_record" "v4" {\n  count = length(example_zone.v6)\n  host = var.payload\n}\n'
+        ),
+        "argument from a lookup of the flag": (
+            'data "example_zone" "v6" {\n  count = var.flag ? 1 : 0\n}\n'
+            'resource "example_record" "v4" {\n  zone = data.example_zone.v6[0].id\n  host = var.payload\n}\n'
+        ),
+        "argument from a module of the flag": (
+            'module "zone" {\n  source = "./zone"\n  count = var.flag ? 1 : 0\n}\n'
+            'resource "example_record" "v4" {\n  zone = module.zone[0].id\n  host = var.payload\n}\n'
+        ),
+        "lookup only": 'data "example_subnet" "v4" {\n  name = var.payload\n}\n',
+        "output only": 'output "hosts" {\n  value = var.payload\n}\n',
+        "unused local": "locals {\n  hosts = var.payload\n}\n",
+        "circular locals": (
+            'locals {\n  a = local.b\n  b = local.a\n}\nresource "example_record" "v4" {\n  host = local.a\n}\n'
+        ),
+        "guard only": (
+            'resource "terraform_data" "guard" {\n  input = var.payload\n  lifecycle {\n    precondition {\n'
+            '      condition = true\n      error_message = "no"\n    }\n  }\n}\n'
+        ),
+        "error message": (
+            'resource "example_record" "v4" {\n  lifecycle {\n    precondition {\n      condition = true\n'
+            '      error_message = "bad ${var.payload}"\n    }\n  }\n}\n'
+        ),
+        "test for null": 'resource "example_record" "v4" {\n  count = var.payload == null ? 0 : 1\n}\n',
+        "length": 'resource "example_record" "v4" {\n  count = length(var.payload)\n}\n',
+        "contains": 'resource "example_record" "v4" {\n  ok = contains(var.payload, "a")\n}\n',
+        "can": 'resource "example_record" "v4" {\n  ok = can(var.payload)\n}\n',
+        "gate on a compound condition": (
+            'resource "example_record" "v4" {\n  host = var.flag && terraform.workspace == "a" ? var.payload : null\n}\n'
+        ),
+        "gate on a local alias": (
+            "locals {\n  on = var.flag\n}\n"
+            'resource "example_record" "v4" {\n  host = local.on ? var.payload : null\n}\n'
+        ),
+    }.items():
+        with subtests.test(name):
+            (tmp_path / "main.tf").write_text(_FLAG_PAYLOAD_VARS + _PAYLOAD_USED_BY_FLAG + main_tf)
+            [finding] = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])
+            assert '"flag" gates optional payload variable(s) ("payload")' in finding.message
+
+
+@pytest.mark.parametrize(("last", "expected"), [("var.payload", 0), ("[var.flag, var.payload]", 1)])
+def test_follows_a_long_chain_of_locals(tmp_path: Path, last: str, expected: int) -> None:
+    chain = "".join(f"  l{index} = local.l{index + 1}\n" for index in range(1000))
+    (tmp_path / "main.tf").write_text(
+        f"{_FLAG_PAYLOAD_VARS}{_PAYLOAD_USED_BY_FLAG}locals {{\n{chain}  l1000 = {last}\n}}\n"
+        'resource "example_record" "v4" {\n  host = local.l0\n}\n'
+    )
+
+    assert len(analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])) == expected
+
+
+def test_payload_used_without_the_flag_does_not_hide_its_neighbour(tmp_path: Path) -> None:
+    (tmp_path / "main.tf").write_text(
+        _FLAG_PAYLOAD_VARS
+        + _tf_var("address", "string", '""')
+        + 'resource "example_record" "v4" {\n  for_each = var.payload\n}\n'
+        + 'resource "example_record" "v6" {\n  for_each = var.flag ? var.payload : {}\n  host = var.address\n}\n'
+    )
+
+    [finding] = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "main.tf"])
+
+    assert '"flag" gates optional payload variable(s) ("address")' in finding.message
 
 
 def test_local_gated_by_different_bool_does_not_flag_outer_bool(tmp_path: Path) -> None:

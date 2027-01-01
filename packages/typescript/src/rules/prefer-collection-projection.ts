@@ -5,7 +5,9 @@ import type { Comment, Fixer } from "@oxlint/plugins";
 import { defineRule, type ESTree, type Identifier, type Node, type ObjectPropertyNode, type Scope, type SourceCode, tsReference } from "../types.js";
 import { forEachAstChild, forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { nativeTypes } from "../utils/checked-native-source.js";
+import { hasCommentInSpan } from "../utils/comment-edits.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { isTypeOnlyNamespace } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { enclosingFunction, stableConstInitializer, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
@@ -227,10 +229,6 @@ function accessPath(member: ESTree.MemberExpression, source: SourceCode): string
   return key === null ? `${base}[${source.getText(member.property)}]` : `${base}.${key}`;
 }
 
-function hasCommentInSpan(comments: readonly Comment[], start: number, end: number): boolean {
-  return comments.some((comment) => comment.range[0] < end && comment.range[1] > start);
-}
-
 function hasWithStatement(source: Readonly<SourceCode>): boolean {
   if (!source.text.includes("with")) return false;
   const root = source.ast;
@@ -270,22 +268,6 @@ function isArrayShadowed(source: Readonly<SourceCode>, anchor: Node): boolean {
     scope = scope.upper;
   }
   return false;
-}
-
-function isTypeOnlyNamespace(declaration: ESTree.TSModuleDeclaration): boolean {
-  const pending = [declaration];
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (current?.body === undefined || current.body === null) return false;
-    for (const statement of current.body.body) {
-      const inner = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
-      if (inner == null) return false;
-      if (inner.type === "TSInterfaceDeclaration" || inner.type === "TSTypeAliasDeclaration") continue;
-      if (inner.type !== "TSModuleDeclaration") return false;
-      pending.push(inner as ESTree.TSModuleDeclaration);
-    }
-  }
-  return true;
 }
 
 function isArrayRuntimeMutated(source: Readonly<SourceCode>): boolean {

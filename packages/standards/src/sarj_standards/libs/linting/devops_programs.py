@@ -12,7 +12,12 @@ import sys
 from typing import TYPE_CHECKING, assert_never, override
 
 from pydantic import JsonValue
-from sarj_python_lint.interpreter_argv import UnprovableCommandError, classify_interpreter, unwrap_command
+from sarj_python_lint.interpreter_argv import (
+    UnprovableCommandError,
+    classify_interpreter,
+    is_python_executable,
+    unwrap_command,
+)
 import yaml
 from yaml.events import AliasEvent, MappingStartEvent, ScalarEvent, SequenceStartEvent
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
@@ -39,6 +44,63 @@ type ShellParser = Callable[[str], Mapping[str, JsonValue]]
 _MAX_DEPTH = 32
 _MAX_NODES = 100_000
 _WORKFLOW_PATH_COMPONENTS = 3
+_UV_RUN_LENGTH = 2
+_UV_RUN_VALUE_OPTIONS = frozenset(
+    {
+        "-p",
+        "--python",
+        "-w",
+        "--with",
+        "--with-editable",
+        "--with-requirements",
+        "--extra",
+        "--no-extra",
+        "--group",
+        "--no-group",
+        "--only-group",
+        "--package",
+        "--project",
+        "--directory",
+        "--env-file",
+        "--index",
+        "--default-index",
+        "--python-platform",
+        "--cache-dir",
+        "--config-file",
+        "-i",
+        "--index-url",
+        "--extra-index-url",
+        "-f",
+        "--find-links",
+        "--index-strategy",
+        "--keyring-provider",
+        "-P",
+        "--upgrade-package",
+        "--upgrade-group",
+        "--resolution",
+        "--prerelease",
+        "--prerelease-package",
+        "--fork-strategy",
+        "--exclude-newer",
+        "--exclude-newer-package",
+        "--no-editable-package",
+        "--no-sources-package",
+        "--reinstall-package",
+        "--refresh-package",
+        "--link-mode",
+        "-C",
+        "--config-setting",
+        "--config-settings",
+        "--config-settings-package",
+        "--no-build-isolation-package",
+        "--no-build-package",
+        "--no-binary-package",
+        "--color",
+        "--tls-ca-store",
+        "--allow-insecure-host",
+        "--trusted-host",
+    }
+)
 _JSON_CONSUMER_KEYS = frozenset({"runs", "steps", "apiVersion", "services", "kind", "<<"})
 _MAKE_UNKNOWN = "\0make_unknown\0"
 _MAKE_EMPTY = "\0make_empty\0"
@@ -510,9 +572,7 @@ def _make_expansion_end(source: str, index: int) -> int:
 class _MakeRecipes:
     oneshell: bool
     variables: Mapping[str, str]
-    contexts: Mapping[int, tuple[Mapping[str, str], ...]] = field(
-        default_factory=dict[int, tuple[Mapping[str, str], ...]]
-    )
+    contexts: Mapping[int, tuple[Mapping[str, str], ...]]
     prefix: str = "\t"
     shell_parser: ShellParser = field(default_factory=make_shell_parser)
     pending: list[str] = field(default_factory=list)
@@ -615,7 +675,7 @@ class _DockerInstruction:
     command: str
     start: int
     end: SourceEnd
-    deferred: bool = False
+    deferred: bool
 
 
 @dataclass(slots=True)
@@ -633,7 +693,7 @@ class _DockerCursor:
         if match is None:
             return None
         command = re.sub(r"^(?:--[a-z-]+=\S+\s+)+", "", match[3])
-        if match[2].casefold() != "from" and not command.startswith("["):
+        if match[2].casefold() != "from":
             command = self.read_heredoc(command)
         if match[2].casefold() == "copy":
             return None
@@ -650,12 +710,16 @@ class _DockerCursor:
         self.index += 1
         if line.lstrip().startswith("#"):
             return line
-        while line.endswith(self.escape) and self.index < len(self.lines):
+        continuation = re.compile(rf"(?<!{re.escape(self.escape)}){re.escape(self.escape)}[ \t]*$")
+        pieces = [continuation.sub("", line)]
+        continued = pieces[0] != line
+        while continued and self.index < len(self.lines):
             following = self.lines[self.index].lstrip()
             self.index += 1
-            if not following.startswith("#"):
-                line = line[:-1] + " " + following
-        return line
+            if following and not following.startswith("#"):
+                pieces.append(continuation.sub("", following))
+                continued = pieces[-1] != following
+        return " ".join(pieces)
 
     def read_heredoc(self, command: str) -> str:
         heredoc = _docker_heredoc(command)
@@ -986,9 +1050,9 @@ def _docker_json_argv(command: str) -> tuple[str, ...] | None:
             return tuple(argument for argument in argv if isinstance(argument, str))
         case Success():
             msg = "Docker execution JSON must contain string argv"
+            raise ProgramProjectionError(msg)
         case Failure():
-            msg = "invalid Docker execution JSON"
-    raise ProgramProjectionError(msg)
+            return None
 
 
 def _make_blocks(relative: str, source: str) -> list[ExecutionBlock]:
@@ -1696,7 +1760,22 @@ def _argv_embeds_program(
             forwarded=invocation.forwarded,
             input_sources=dict(input_sources or {}),
         )
+    if invocation.kind == "other" and (command := _uv_run_python(argv)):
+        return _argv_embeds_program(command, parse_shell, depth + 1, input_sources=input_sources)
     return False
+
+
+def _uv_run_python(argv: Sequence[str]) -> tuple[str, ...]:
+    selected = unwrap_command(argv)
+    if len(selected) <= _UV_RUN_LENGTH or Path(selected[0]).name != "uv" or selected[1] != "run":
+        return ()
+    index = _UV_RUN_LENGTH
+    while index < len(selected) and selected[index].startswith("-"):
+        index += 2 if selected[index] in _UV_RUN_VALUE_OPTIONS else 1
+    command = selected[index:]
+    if not command or not is_python_executable(command[0]) or classify_interpreter(command).kind == "unknown":
+        return ()
+    return command
 
 
 def _shell_embeds_program(
@@ -1735,18 +1814,37 @@ def _shell_statement_embeds_program(
 ) -> bool:
     if any(statement.get(key) for key in ("Negated", "Background", "Coprocess", "Disown")):
         return True
+    if "Cmd" not in statement and _nodes(statement.get("Redirs")):
+        return _contains_execution(statement)
     command = _mapping(statement.get("Cmd"))
-    if command.get("Type") == "BinaryCmd" and command.get("Op") in {"&&", "||", "|"}:
-        piped = {**input_sources, "0": True} if command.get("Op") == "|" else input_sources
+    if command.get("Type") == "BinaryCmd" and command.get("Op") in {"&&", "||", "|", "|&"}:
+        piped = {**input_sources, "0": True} if command.get("Op") in {"|", "|&"} else input_sources
         return _shell_statement_embeds_program(
             _mapping(command.get("X")), parse_shell, depth, forwarded, input_sources
         ) or _shell_statement_embeds_program(_mapping(command.get("Y")), parse_shell, depth, forwarded, piped)
-    if command.get("Type") == "Block" and not statement.get("Redirs"):
-        return any(
-            _shell_statement_embeds_program(item, parse_shell, depth, forwarded, input_sources)
-            for item in _nodes(command.get("Stmts"))
-        )
+    if command.get("Type") == "Block":
+        return _shell_group_embeds_program(statement, parse_shell, depth, forwarded, input_sources)
     return _shell_call_embeds_program(statement, parse_shell, depth, forwarded, input_sources)
+
+
+def _shell_group_embeds_program(
+    statement: Mapping[str, object],
+    parse_shell: ShellParser,
+    depth: int,
+    forwarded: tuple[str, ...] | None,
+    input_sources: dict[str, bool],
+) -> bool:
+    redirections = _nodes(statement.get("Redirs"))
+    if _contains_execution(redirections):
+        return True
+    redirected: set[str] = set()
+    sources = _shell_input_sources(redirections, input_sources, redirected=redirected)
+    results = [
+        _shell_statement_embeds_program(item, parse_shell, depth, forwarded, sources)
+        for item in _nodes(_mapping(statement.get("Cmd")).get("Stmts"))
+    ]
+    input_sources.update({descriptor: source for descriptor, source in sources.items() if descriptor not in redirected})
+    return any(results)
 
 
 def _shell_call_embeds_program(

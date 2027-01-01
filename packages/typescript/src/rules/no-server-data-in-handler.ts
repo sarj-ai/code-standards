@@ -10,7 +10,7 @@ import { hookTupleElement, transitionStarter } from "../utils/react-transition.j
 import { enclosingFunction, stableValueBinding } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
 import {
-  calledName, canUseQuery, type FunctionNode, functionNode, isArrayCallback, namedAsRead, readName, type ServerReads, ServerReadTrace, type StoredRead, words,
+  calledName, canUseQuery, forEachValue, type FunctionNode, functionNode, isArrayCallback, namedAsRead, PROMISE_METHODS, readName, type ServerReads, ServerReadTrace, some, someValue, type StoredRead, words,
 } from "./_server-reads.js";
 import { isFetchCall } from "./no-client-side-data-fetching.js";
 
@@ -20,7 +20,6 @@ const FORM_WORD = /\b(?:draft|edited|editing|form)\b/u;
 const WRITE_VERB = /^(?:on )?(?:add|apply|approve|archive|assign|cancel|change|clone|create|delete|disable|duplicate|edit|enable|insert|mutate|patch|post|publish|put|remove|rename|restore|run|save|send|set|start|stop|submit|update|upload)\b/u;
 const REPORTING_WORD = /^(?:capture|debug|error|info|log|report|track|warn)\b/u;
 const LOADING_HOOK = /^(?:use(?:Layout|Insertion)?Effect|use\w*(?:Mutation|Queries|Query)|useSWR\w*|\w*[qQ]ueryOptions)$/u;
-const PROMISE_METHODS: ReadonlySet<string> = new Set(["then", "catch", "finally"]);
 
 interface Load extends StoredRead {
   readonly isPageData: boolean;
@@ -39,7 +38,7 @@ class Handlers {
   constructor(source: SourceCode, component: FunctionNode) {
     this.#source = source;
     this.#component = component;
-    this.#trace = new ServerReadTrace(source, component, null);
+    this.#trace = new ServerReadTrace(source, component, null, null);
   }
 
   storedReads(): ReadonlyMap<Node, StoredRead> {
@@ -234,21 +233,6 @@ class Handlers {
     const first = init?.type === "CallExpression" && reactHook(this.#source, init.callee, "useRef") ? init.arguments[0] : undefined;
     return first?.type === "Literal" && typeof first.value === "number";
   }
-}
-
-function some(node: Node, matches: (node: Node) => boolean): boolean {
-  return matches(node) || forEachOwnAstChild(node, (child) => some(child, matches));
-}
-
-/** Like `some`, without the names of properties, which can look like variables. */
-function someValue(node: Node, matches: (node: Node) => boolean): boolean {
-  return matches(node) || forEachValue(node, (child) => someValue(child, matches));
-}
-
-function forEachValue(node: Node, visit: (child: Node) => boolean | void): boolean {
-  if (node.type === "MemberExpression" && !node.computed) return visit(node.object) === true;
-  if (node.type === "Property" && !node.computed) return visit(node.value) === true;
-  return forEachOwnAstChild(node, visit);
 }
 
 function remembered(known: Map<FunctionNode, boolean>, fn: FunctionNode, matches: (node: Node) => boolean): boolean {

@@ -18,6 +18,7 @@ from sarj_python_lint.rules._ast_names import self_field, unqualified_name
 from sarj_python_lint.rules._class_uses import sources_naming
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._unread_fields import unread_fields
 
 
 if TYPE_CHECKING:
@@ -165,6 +166,19 @@ class NoUnreadConstructorDependency(Rule):
             )
             for owner in context.nodes(ast.ClassDef)
             for stored in _unread_parameters(owner, context)
+        ] + [
+            Diagnostic(
+                path,
+                unread.declaration.lineno,
+                unread.declaration.col_offset + 1,
+                self.code,
+                (
+                    f"no code outside the tests reads `{unread.name}` of {unread.owner.name}; "
+                    "delete the field and stop passing it, or use it"
+                ),
+                severity=Severity.WARNING,
+            )
+            for unread in unread_fields(context)
         ]
 
 

@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._nonempty_guards import PresenceKind
 
 
 class _RegexImports(NamedTuple):
@@ -493,7 +494,7 @@ def _is_compact_physical_pair(
     return len(proposed) <= _MAX_REWRITE_COLUMNS
 
 
-def _condition_kind(test_node: ast.AST, var_name: str) -> str | None:
+def _condition_kind(test_node: ast.AST, var_name: str) -> PresenceKind | None:
     if isinstance(test_node, ast.Name) and test_node.id == var_name:
         return "truthy"
     if (

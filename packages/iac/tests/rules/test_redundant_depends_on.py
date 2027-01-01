@@ -127,3 +127,68 @@ def test_reports_and_fixes_an_entry_implied_through_locals(tmp_path: Path) -> No
 )
 def test_keeps_an_entry_locals_do_not_imply(tmp_path: Path, source: str) -> None:
     assert _findings(tmp_path, source) == []
+
+
+_PREFIXED = (
+    'resource "google_y" "b" {{\n'
+    "  name = {reference}.name\n"
+    "  tags = [resource.google_x.other[0].name]\n"
+    "  depends_on = {entries}\n"
+    "}}\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("reference", "entry"),
+    [
+        ("google_x.a", "resource.google_x.a"),
+        ("resource.google_x.a", "google_x.a"),
+        ("resource.google_x.a", "resource.google_x.a"),
+        ("resource.google_x.a[0]", "google_x.a"),
+    ],
+)
+def test_the_resource_prefix_names_the_same_object(tmp_path: Path, reference: str, entry: str) -> None:
+    path = tmp_path / "main.tf"
+    path.write_text(_PREFIXED.format(reference=reference, entries=f"[google_z.c, {entry}]"))
+
+    (finding,) = analyze([_RULE], [path])
+
+    assert (finding.line, finding.col, finding.message.split()[2]) == (4, 29, entry)
+
+
+@pytest.mark.parametrize(
+    ("reference", "entry"),
+    [
+        ("data.google_x.a", "resource.google_x.a"),
+        ("resource.google_x.a", "data.google_x.a"),
+        ("resource.google_x.ab", "resource.google_x.a"),
+        ("data.resource.google_x.a", "google_x.a"),
+        ("var.items[0].resource.google_x.a", "google_x.a"),
+        ("module.google_x.a", "resource.module.google_x"),
+        ("google_resource.x.a", "google_x.a"),
+    ],
+)
+def test_the_resource_prefix_keeps_other_objects_distinct(tmp_path: Path, reference: str, entry: str) -> None:
+    assert _findings(tmp_path, _PREFIXED.format(reference=reference, entries=f"[{entry}]")) == []
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected"),
+    [
+        ("[resource.google_x.a, resource.google_z.c]", "  depends_on = [resource.google_z.c]\n"),
+        ("[google_x.a, resource.google_z.c, resource.google_x.a]", "  depends_on = [resource.google_z.c]\n"),
+        (
+            "[\n    resource.google_x.a,\n    resource.google_z.c,\n    google_x.other\n  ]",
+            "  depends_on = [\n    resource.google_z.c,\n  ]\n",
+        ),
+        ("[\n    resource.google_x.a,\n  ]", ""),
+    ],
+    ids=["single-line", "both-forms", "multi-line", "whole-argument"],
+)
+def test_fix_removes_prefixed_entries_and_converges(entries: str, expected: str) -> None:
+    source = _PREFIXED.format(reference="google_x.a", entries=entries)
+
+    fixed = fix_source(Path("main.tf"), source, rule_ids=[_RULE])
+
+    assert fixed == _PREFIXED.format(reference="google_x.a", entries="").replace("  depends_on = \n", expected)
+    assert fix_source(Path("main.tf"), fixed, rule_ids=[_RULE]) == fixed
