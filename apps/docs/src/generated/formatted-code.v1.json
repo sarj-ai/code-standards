@@ -22226,7 +22226,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-union-from-list": {
-      "sourceSha256": "1ad591a6926453f63b63f8063daca2663459badc601a6c1c2ee175b175c20114",
+      "sourceSha256": "fba4512f9ac3e06bf18fdb53ad8438a5046e2b8b558984cfb17b6dd50601e299",
       "examples": [
         {
           "expectedCount": 0,
