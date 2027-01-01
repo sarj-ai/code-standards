@@ -199,3 +199,43 @@ TESTER.run("no-frontend-comments", rule, {
     },
   ],
 });
+
+const PRIVATE_JSDOC = [{ privateJsDoc: true }] as const;
+
+TESTER.run("no-frontend-comments", rule, {
+  valid: [
+    { name: "private JSDoc needs the option", filename: "src/worker.ts", code: "/** Turn the test into a boolean. */\nfunction conditionText(): string { return \"\"; }" },
+    { name: "the same helper without JSDoc", code: "function conditionText(): string { return \"\"; }" },
+    { name: "exported function", code: "/** Load a job. */\nexport function load(): void {}" },
+    { name: "default export", code: "/** Load a job. */\nexport default function load(): void {}" },
+    { name: "function exported by name", code: "/** Load a job. */\nfunction load(): void {}\nexport { load as loadJob };" },
+    { name: "function exported as default", code: "/** Load a job. */\nconst load = (): void => {};\nexport default load;" },
+    { name: "function exported by assignment", code: "/** Load a job. */\nfunction load(): void {}\nexport = load;" },
+    { name: "CommonJS object export", filename: "src/worker.cjs", code: "/** Load a job. */\nfunction load() {}\nmodule.exports = { load };" },
+    { name: "CommonJS named export", filename: "src/worker.cjs", code: "/** Load a job. */\nfunction load() {}\nmodule.exports.load = load;" },
+    { name: "default export with an assertion", code: "/** Load a job. */\nfunction load(): void {}\nexport default load as () => void;" },
+    { name: "default export with satisfies", code: "/** Load a job. */\nfunction load(): void {}\nexport default load satisfies () => void;" },
+    { name: "exported alias", code: "/** Load a job. */\nfunction load(): void {}\nexport const run = load;" },
+    { name: "member of an exported object", code: "/** Load a job. */\nfunction load(): void {}\nexport const api = { load };" },
+    { name: "chained CommonJS export", filename: "src/worker.cjs", code: "/** Load a job. */\nfunction load() {}\nexports.load = exports.other = load;" },
+    { name: "untagged file header", code: "/**\n * This module loads jobs.\n */\n\nfunction load(): void {}" },
+    { name: "trailing comment of the line above", code: "export const a = 1; /** Milliseconds. */\nfunction load(): void {}" },
+    { name: "JavaScript types live in JSDoc", filename: "src/worker.mjs", code: "/** @param {string} id */\nfunction load(id) { return id; }" },
+    { name: "file header directly above a private function", code: "/** @fileoverview worker — run jobs. */\nfunction load(): void {}" },
+    { name: "license directly above a private function", code: "/** Copyright 2026 Example */\nfunction load(): void {}" },
+    { name: "deprecated private function", code: "/** @deprecated Use run instead. */\nfunction load(): void {}" },
+    { name: "compiler directive", code: "/** @jsx createElement */\nfunction createElement(): void {}" },
+    { name: "line comment", code: "// Jobs arrive in order.\nfunction load(): void {}" },
+    { name: "private constant", code: "/** Milliseconds. */\nconst TIMEOUT = 5;" },
+    { name: "private type", code: "/** A queued job. */\ninterface Job { readonly id: string }" },
+    { name: "JSDoc inside a private function", code: "function load(): void {\n  /** Milliseconds. */\n  const timeout = 5;\n  use(timeout);\n}" },
+  ].map((testCase) => ({ filename: "src/worker.ts", ...(testCase.name !== "private JSDoc needs the option" && { options: PRIVATE_JSDOC }), ...testCase })),
+  invalid: [
+    { name: "function", code: "/** Turn the test into a boolean. */\nfunction conditionText(): string { return \"\"; }", line: 1 },
+    { name: "multiline block", code: "export const ready = true;\n/**\n * Turn the test into a boolean.\n * @returns the text\n */\nasync function conditionText(): Promise<string> { return \"\"; }", line: 2 },
+    { name: "arrow function", code: "/** Turn the test into a boolean. */\nconst conditionText = (): string => \"\";", line: 1 },
+    { name: "function passed to an export", code: "/** Turn the test into a boolean. */\nfunction conditionText(): string { return \"\"; }\nexport default defineRule({ conditionText });", line: 1 },
+    { name: "nested function", code: "export function outer(): void {\n  /** Turn the test into a boolean. */\n  function conditionText(): void {}\n  conditionText();\n}", line: 2 },
+    { name: "typed tags in TypeScript", code: "/** @param {string} id */\nfunction load(id: string): string { return id; }", line: 1 },
+  ].map(({ line, ...testCase }) => ({ ...testCase, filename: "src/worker.ts", options: PRIVATE_JSDOC, output: null, errors: [{ messageId: "privateJsDoc" as const, line }] })),
+});
