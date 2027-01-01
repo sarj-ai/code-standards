@@ -159,7 +159,7 @@ import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
 import noRedundantMockClearHook from "./rules/no-redundant-mock-clear-hook.js";
 import noRedundantOptionalArrayDefault from "./rules/no-redundant-optional-array-default.js";
 import noRedundantOrConflictingTailwind from "./rules/no-redundant-or-conflicting-tailwind.js";
-import noRedundantRouteHandlerConfig from "./rules/no-redundant-route-handler-config.js";
+import noRedundantRouteRuntime from "./rules/no-redundant-route-runtime.js";
 import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
 import noRenamedZodBrand from "./rules/no-renamed-zod-brand.js";
 import noRepeatedStringLiteral from "./rules/no-repeated-string-literal.js";
@@ -510,7 +510,7 @@ const RULES = {
   "no-redundant-mock-clear-hook": noRedundantMockClearHook,
   "no-redundant-optional-array-default": noRedundantOptionalArrayDefault,
   "no-redundant-or-conflicting-tailwind": noRedundantOrConflictingTailwind,
-  "no-redundant-route-handler-config": noRedundantRouteHandlerConfig,
+  "no-redundant-route-runtime": noRedundantRouteRuntime,
   "no-renamed-default-import": noRenamedDefaultImport,
   "no-renamed-zod-brand": noRenamedZodBrand,
   "no-repeated-string-literal": noRepeatedStringLiteral,

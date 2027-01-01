@@ -1120,7 +1120,7 @@
     "@sarj/no-utc-date-as-today": {
       "level": "warn"
     },
-    "@sarj/no-redundant-route-handler-config": {
+    "@sarj/no-redundant-route-runtime": {
       "level": "warn"
     },
     "@sarj/prefer-buffer-encoding": {

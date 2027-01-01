@@ -13633,8 +13633,8 @@
       ],
       "optionsSchemaSource": null
     },
-    "oxlint:no-redundant-route-handler-config": {
-      "sourceSha256": "a61cb434bcafc47ca9194a97fb17dc97c2029ec8f6245aac8a6d6121cd2586ae",
+    "oxlint:no-redundant-route-runtime": {
+      "sourceSha256": "275058b17cd47cdf139b6d3144925ff9796a38b3e70490d11a03701e5d5c8905",
       "examples": [
         {
           "expectedCount": 1,
@@ -13661,27 +13661,8 @@
           "focusPath": "app/api/orders/route.ts",
           "id": "default-runtime",
           "outcome": "reject",
-          "scenarioId": "runtime",
+          "scenarioId": "primary",
           "title": "Do not repeat the default runtime"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/api/orders/route.ts",
-              "source": "export const dynamic = \"force-dynamic\";\n\nexport async function POST(request: Request) {\n  return Response.json(await request.json());\n}\n"
-            },
-            {
-              "path": "package.json",
-              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/api/orders/route.ts",
-          "id": "dynamic-without-get",
-          "outcome": "reject",
-          "scenarioId": "dynamic",
-          "title": "Do not force a `POST` route to be dynamic"
         },
         {
           "expectedCount": 0,
@@ -13699,27 +13680,8 @@
           "focusPath": "app/api/orders/route.ts",
           "id": "no-runtime",
           "outcome": "accept",
-          "scenarioId": "runtime",
+          "scenarioId": "primary",
           "title": "Export only the handlers"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/api/orders/route.ts",
-              "source": "export async function POST(request: Request) {\n  return Response.json(await request.json());\n}\n"
-            },
-            {
-              "path": "package.json",
-              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/api/orders/route.ts",
-          "id": "post-without-dynamic",
-          "outcome": "accept",
-          "scenarioId": "dynamic",
-          "title": "A `POST` route needs no setting"
         }
       ],
       "optionsSchemaSource": null
