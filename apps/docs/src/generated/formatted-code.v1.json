@@ -32940,6 +32940,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-impossible-retry-end": {
+      "sourceSha256": "fc727a662b5b3266340d2a322c71b18fe88cab12940d46d7648860cc3f6bd200",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "import asyncio\nfrom collections.abc import Awaitable, Callable\n\nATTEMPTS = 3\n\n\nasync def save_order[T](write: Callable[[], Awaitable[T]]) -> T:\n    for attempt in range(ATTEMPTS - 1):\n        try:\n            return await write()\n        except ConnectionError:\n            await asyncio.sleep(2**attempt)\n    return await write()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "last-attempt-after",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The last attempt ends the function with its own result or error"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders.py",
+              "source": "import asyncio\nfrom collections.abc import Awaitable, Callable\n\nATTEMPTS = 3\n\n\nasync def save_order[T](write: Callable[[], Awaitable[T]]) -> T:\n    for attempt in range(ATTEMPTS):\n        try:\n            return await write()\n        except ConnectionError:\n            if attempt == ATTEMPTS - 1:\n                raise\n            await asyncio.sleep(2**attempt)\n    raise AssertionError(\"unreachable\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders.py",
+          "id": "last-attempt-inside",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The loop has to know which attempt is the last"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-impure-value-model-or-property": {
       "sourceSha256": "2ba97f6421919dcb556d9a9dc39874f8cec1800f1fb765fe8725ca9f6f18f4fe",
       "examples": [
