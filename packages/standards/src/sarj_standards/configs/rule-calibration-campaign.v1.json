@@ -2736,6 +2736,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce an existing bounded source convention: identical validator bodies, a proven single-use alias, an identifier self-alias, or a slash root under a literal router prefix. Manual remediation preserves validation and public route contracts. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/python/no-splitlines-for-json-lines",
+      "family": "python",
+      "ruleId": "no-splitlines-for-json-lines",
+      "state": "pending",
+      "evidence": "Run on the Python files of three consumer repositories: 16 findings in 12 files, all read, all JSON records cut as text by `splitlines()` (15) or httpx's `aiter_lines()` (1). The same method on bytes, a TOML parser, a key file and a requests stream stay silent. This repository: 0 findings.",
+      "outcome": "Introduce at WARNING without autofix, because looping over the open file changes the code around the call and `split` needs care with the empty last item. Lines that a generator function collects and yields, and the output of a subprocess, remain open."
+    },
+    {
       "task": "rule-audit/python/no-sql-absence-sentinel",
       "family": "python",
       "ruleId": "no-sql-absence-sentinel",
