@@ -150,6 +150,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("prefer-whole-model-comparison"),
+        module="sarj_python_lint.rules.prefer_whole_model_comparison",
+        class_name="PreferWholeModelComparison",
+        code="SARJ873",
+        description="Compare two records of one Pydantic model as a whole instead of field by field.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-whole-outcome-assertion"),
         module="sarj_python_lint.rules.prefer_whole_outcome_assertion",
         class_name="PreferWholeOutcomeAssertion",

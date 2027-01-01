@@ -426,6 +426,7 @@
       "prefer-walrus-comprehension-filter",
       "prefer-walrus-regex-match",
       "prefer-walrus-stream-loop",
+      "prefer-whole-model-comparison",
       "prefer-whole-outcome-assertion",
       "prefer-zoneinfo-type",
       "preserve-json-merge-patch-nulls",
@@ -1508,7 +1509,8 @@
       "SARJ867",
       "SARJ868",
       "SARJ870",
-      "SARJ872"
+      "SARJ872",
+      "SARJ873"
     ],
     "sql": [
       "SARJ101",

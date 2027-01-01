@@ -3936,6 +3936,14 @@
       "outcome": "Retained the compatible prefer-walrus-stream-loop selector because Python aliases do not resolve at runtime, but rewrote the UI around the accurate compact producer-and-sentinel shape and staged SARJ077 as a style warning. The matcher now requires a call or awaited call, a nonempty rewritten body, no loop or guard else, physical single-line adjacency, no attached or intervening comments, and a rewrite within 100 columns; tests, generated files, type comments, multiline producers, and non-call expressions are excluded. None and reversed-None guards receive exact is-not-None guidance so falsy non-None values remain valid. A lexical candidate gate reduced broad-scan time by 87.7 percent. Ruff has no owner; Pylint R6103 is adjacent but does not own while-sentinel loops. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. The supported read/termination loop has one binding and preserved termination semantics; legacy targets are excluded. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
     },
     {
+      "task": "rule-audit/python/prefer-whole-model-comparison",
+      "family": "python",
+      "ruleId": "prefer-whole-model-comparison",
+      "state": "pending",
+      "evidence": "On four Sarj repositories the rule reports 16 tests: 13, 3, 0 and 0. All were read. In each, two or three fields of a stored or returned record are compared with the same fields of an earlier record of the same model, and the other fields are not checked at all: an update test that would not notice a lost persona prompt, a refused save that is checked on two of about twenty fields. About 65 more tests with the same form stay silent, because the two values have different models, are dataclasses or are returned by an inherited method or a generic helper, which the resolver does not follow.",
+      "outcome": "Introduce at WARNING without an edit, because the fields that are meant to change can't be derived. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/prefer-whole-outcome-assertion",
       "family": "python",
       "ruleId": "prefer-whole-outcome-assertion",
