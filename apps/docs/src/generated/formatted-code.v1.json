@@ -9243,7 +9243,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-identical-conditional-branches": {
-      "sourceSha256": "e3e65570d23de2f320af5c4686b2231f0c2c1a636790f9529abdef578143a654",
+      "sourceSha256": "c54c679751a637b06a284d04e2098b57cb71396423bb4c4f07511bb743a3bf32",
       "examples": [
         {
           "expectedCount": 0,
@@ -9264,6 +9264,36 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "src/documents.ts",
+              "source": "export function missingDocuments(claim: string) {\n  if (claim === \"theft\") return [\"police_report\"];\n  if (claim === \"water\") return [\"photos\"];\n  return [\"photos\"];\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/documents.ts",
+          "id": "guard-with-the-same-return",
+          "outcome": "reject",
+          "scenarioId": "same-return",
+          "title": "Do not guard a return with the same return"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/documents.ts",
+              "source": "export function missingDocuments(claim: string) {\n  if (claim === \"theft\") return [\"police_report\"];\n  return [\"photos\"];\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/documents.ts",
+          "id": "one-return",
+          "outcome": "accept",
+          "scenarioId": "same-return",
+          "title": "Return the common value once"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "src/badge-color.ts",
               "source": "export const badgeColor = (isUrgent: boolean) => (isUrgent ? \"red\" : \"red\");\n"
             }
@@ -9274,6 +9304,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not choose between equal values"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/outcome.ts",
+              "source": "export const outcomeCode = (outcome: string) =>\n  outcome === \"no_answer\" ? \"no_answer\" : outcome;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/outcome.ts",
+          "id": "tested-value",
+          "outcome": "reject",
+          "scenarioId": "tested-value",
+          "title": "Do not test for a value only to give it back"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/outcome.ts",
+              "source": "export const outcomeCode = (outcome: string) => outcome;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/outcome.ts",
+          "id": "value-alone",
+          "outcome": "accept",
+          "scenarioId": "tested-value",
+          "title": "Use the value alone"
         }
       ],
       "optionsSchemaSource": null
