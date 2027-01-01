@@ -198,9 +198,9 @@ def split_actions(tokens: Sequence[Token]) -> list[list[Token]] | None:
     current: list[Token] = []
     depth = 0
     for token in tokens:
-        if token.text == "(":
+        if token.text in {"(", "["}:
             depth += 1
-        elif token.text == ")":
+        elif token.text in {")", "]"}:
             depth -= 1
             if depth < 0:
                 return None

@@ -14,6 +14,9 @@ _RULE_ID = "no-raising-protocol-method"
 _PATH = Path("app/sink.py")
 
 
+pytestmark = pytest.mark.usefixtures("outside_this_repository")
+
+
 @pytest.mark.parametrize(
     ("source", "count"),
     [

@@ -19,6 +19,8 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._class_uses import may_be_subclassed_elsewhere
 from sarj_python_lint.rules._exports import mentions_dunder_all
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 
@@ -138,10 +140,10 @@ class NoRaisingProtocolMethod(Rule):
             (
                 "Safe autofix replaces a single-line `raise NotImplementedError(...)` body with `...` only on "
                 "undecorated private module-level Protocols (`_Name`, not `__dunder__`) with only Protocol/Generic "
-                "bases that are not exported in `__all__`, not rebound or mutated, not subclassed locally or in the "
-                "project index, and referenced solely in type annotations. Modules with wildcard imports, dynamic "
+                "bases that are not exported in `__all__`, not rebound or mutated, not subclassed in this or another "
+                "file, and referenced solely in type annotations. Modules with wildcard imports, dynamic "
                 "namespace or reflective access (`getattr`, `vars`, `__subclasses__`, annotation introspection), "
-                "custom method decorators, multiline raises, comments on the raise line, or semicolon neighbors "
+                "custom method decorators, multiline raises, raises that read an imported name, comments on the raise line, or semicolon neighbors "
                 "remain diagnostic-only."
             ),
             (
@@ -316,11 +318,10 @@ def _protocol_is_fixable(node: ast.ClassDef, context: PythonFileContext) -> bool
         or not _binding_is_closed(node, tree, context)
     ):
         return False
-    if (project := context.session.project) is not None:
-        unit = project.unit(context.path)
-        if unit is None or project.may_be_subclassed(unit, node.name):
-            return False
-    return True
+    if (project := context.session.project) is None:
+        return not may_be_subclassed_elsewhere(node.name, context)
+    unit = project.unit(context.path)
+    return unit is not None and not project.may_be_subclassed(unit, node.name)
 
 
 def _is_private_module_protocol(node: ast.ClassDef, tree: ast.Module, context: PythonFileContext) -> bool:
@@ -499,7 +500,7 @@ def _build_fix(
     if (
         tokens is None
         or not _method_allows_autofix(method, context)
-        or not _statement_line_is_clean(statement, tokens)
+        or not _statement_is_replaceable(statement, tokens, context)
         or statement.end_lineno is None
         or statement.end_col_offset is None
     ):
@@ -528,12 +529,22 @@ def _method_allows_autofix(method: ast.FunctionDef | ast.AsyncFunctionDef, conte
     )
 
 
-def _statement_line_is_clean(statement: ast.Raise, tokens: _LineTokens) -> bool:
+def _statement_is_replaceable(statement: ast.Raise, tokens: _LineTokens, context: PythonFileContext) -> bool:
     return (
         statement.lineno == statement.end_lineno
         and statement.lineno not in tokens.comment_lines
         and statement.lineno not in tokens.semicolon_lines
+        and not _reads_an_import(statement, context)
     )
+
+
+def _reads_an_import(statement: ast.Raise, context: PythonFileContext) -> bool:
+    imported = {
+        alias.asname or alias.name.partition(".")[0]
+        for node in context.nodes(ast.Import, ast.ImportFrom)
+        for alias in node.names
+    }
+    return any(isinstance(node, ast.Name) and node.id in imported for node in walk_ast(statement))
 
 
 def _inert_method_decorator(decorator: ast.expr, context: PythonFileContext) -> bool:

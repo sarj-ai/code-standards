@@ -933,6 +933,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-super-linear-regex"),
+        module="sarj_python_lint.rules.no_super_linear_regex",
+        class_name="NoSuperLinearRegex",
+        code="SARJ879",
+        description="Do not write a regular expression that retries the same characters in many ways.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-placeholder-field-default"),
         module="sarj_python_lint.rules.no_placeholder_field_default",
         class_name="NoPlaceholderFieldDefault",

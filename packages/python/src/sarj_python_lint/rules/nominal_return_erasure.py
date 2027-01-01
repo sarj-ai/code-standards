@@ -17,7 +17,10 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._checker_only_names import is_unshadowed
+from sarj_python_lint.rules._class_uses import may_be_subclassed_elsewhere
+from sarj_python_lint.rules._constant_uses import is_used_elsewhere
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_discarded_tagged_outcome import (
     _Function,  # pyright: ignore[reportPrivateUsage] -- reuse the shared function AST alias.
@@ -129,6 +132,17 @@ def label(carrier_id: CarrierId, fallback: str) -> str:
 def text(carrier_id: CarrierId) -> str:
     return str(carrier_id)
 """
+
+_COLLECTING: Final = (
+    ast.Dict,
+    ast.DictComp,
+    ast.GeneratorExp,
+    ast.List,
+    ast.ListComp,
+    ast.NamedExpr,
+    ast.Set,
+    ast.SetComp,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,7 +282,8 @@ class NoErasedNominalReturn(ProjectRule):
                 "suppressed return, stringized or aliased return annotations, `Annotated[...]` wrappers, single-use "
                 "`UUID`/`uuid` imports that would become unused, comments inside the return annotation, or modules "
                 "inspecting `__annotations__`, `get_type_hints`, `get_annotations`, or `inspect.signature` remain "
-                "manual."
+                "manual. So do functions that another file uses, that are passed on, whose result goes into an "
+                "unannotated name, an unannotated return or a collection, or whose class is subclassed."
             ),
         ),
         examples={
@@ -465,6 +480,7 @@ def _eligible_fix(group: _FunctionFinding, env: _FixEnvironment) -> _EligibleFix
         or not _allowed_decorators(group.function, env.origins)
         or not _allows_autofix_owner(group.function, env)
         or _comment_inside_head(group.returns, env.comments)
+        or _is_relied_on(group.function, env.context)
     ):
         return None
     carrier_node = _carrier_node(group.returns, group.returns, group.carrier, env.origins)
@@ -482,6 +498,39 @@ def _eligible_fix(group: _FunctionFinding, env: _FixEnvironment) -> _EligibleFix
     if carrier_import is None:
         return None
     return _EligibleFix(group, carrier_node, brand.declaration.id, carrier_import)
+
+
+def _is_relied_on(function: _Function, context: PythonFileContext) -> bool:
+    fields_read = {
+        id(node)
+        for node in walk_ast(function)
+        if isinstance(node, ast.Attribute) and terminal_name(node.value) not in {"self", "cls"}
+    }
+    return is_used_elsewhere(function.name, context) or any(
+        _is_collected_or_passed_on(node, context)
+        for node in context.nodes(ast.Name, ast.Attribute)
+        if terminal_name(node) == function.name and id(node) not in fields_read
+    )
+
+
+def _is_collected_or_passed_on(use: ast.Name | ast.Attribute, context: PythonFileContext) -> bool:
+    node = context.parents.get(use)
+    if not isinstance(node, ast.Call) or node.func is not use:
+        return True
+    parent: ast.AST | None = node
+    while isinstance(parent := context.parents.get(parent), ast.expr | ast.keyword | ast.comprehension):
+        if isinstance(parent, _COLLECTING):
+            return True
+    return isinstance(parent, ast.Assign | ast.For | ast.AsyncFor | ast.Match) or (
+        isinstance(parent, ast.Return) and _has_no_declared_return(parent, context)
+    )
+
+
+def _has_no_declared_return(statement: ast.Return, context: PythonFileContext) -> bool:
+    scope: ast.AST | None = statement
+    while scope is not None and not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+        scope = context.parents.get(scope)
+    return scope is None or scope.returns is None
 
 
 def _carrier_node(
@@ -540,19 +589,18 @@ def _allows_autofix_owner(function: _Function, env: _FixEnvironment) -> bool:
     owner = env.context.parents.get(function)
     if owner is env.tree:
         return True
-    if not isinstance(owner, ast.ClassDef) or _is_protocol_class(owner, env.origins):
-        return False
-    if _has_staticmethod_decorator(function, env.origins) or _is_private_name(function.name):
-        return True
-    if owner.name in env.local_bases:
+    if not isinstance(owner, ast.ClassDef) or _is_protocol_class(owner, env.origins) or owner.name in env.local_bases:
         return False
     if any(env.origins.qualified(decorator, owner) in _FINAL_DECORATORS for decorator in owner.decorator_list):
         return True
+    if _has_staticmethod_decorator(function, env.origins) or _is_private_name(function.name):
+        return not may_be_subclassed_elsewhere(owner.name, env.context)
     project = env.context.session.project
     if _is_private_name(owner.name):
-        return project is None or (
-            env.context.parents.get(owner) is env.tree
-            and _project_class_not_subclassed(env.context, project, owner.name)
+        if project is None:
+            return not may_be_subclassed_elsewhere(owner.name, env.context)
+        return env.context.parents.get(owner) is env.tree and _project_class_not_subclassed(
+            env.context, project, owner.name
         )
     return (
         project is not None

@@ -2776,6 +2776,14 @@
       "outcome": "Promoted SARJ711 (no-stringified-optional) from warning to error and added match-subject narrowing abstention to avoid false positives on structural match guards."
     },
     {
+      "task": "rule-audit/python/no-super-linear-regex",
+      "family": "python",
+      "ruleId": "no-super-linear-regex",
+      "state": "pending",
+      "evidence": "Run on the 7,311 Python files of three consumer repositories: 34 findings outside tests, among 2,151 literal patterns. A script built a matching start, a long run of the reported character and an end that does not match for each one: doubling the run from 2,000 characters took about four times as long or more, except for one start the script could not build. 409 patterns of the Python 3.14 standard library and pip: 11 findings. In 15 findings most callers pass only the last few dozen characters, which the rule cannot see.",
+      "outcome": "Introduce at WARNING without autofix. F-strings and joined patterns remain open."
+    },
+    {
       "task": "rule-audit/python/no-swallowed-asyncio-cancellation",
       "family": "python",
       "ruleId": "no-swallowed-asyncio-cancellation",
@@ -4807,7 +4815,7 @@
       "family": "text",
       "ruleId": "build-image-digest",
       "state": "complete",
-      "evidence": "On nine repository snapshots of 2027-01-01 (609 YAML files and Dockerfiles) the rule reported 62 images. 48 were untagged gcr.io/cloud-builders steps and two named an image that an earlier step of the same file builds. In recent builds of one project the untagged docker builder took 0 s to pull (median of 47 steps) and the same builder by digest 15 s (median of 30). The untagged gcloud builder took at most 1 s in 73 steps of two other projects. Without both groups 12 findings remain, all in two adopters and all true. A public sample of 683 files from GitHub code search gave 1,079 findings in 510 repositories. Of 32 read at random one was wrong, a Markdown file named like a Dockerfile, and the rule now skips those, which leaves 1,033 findings in 501 repositories.",
+      "evidence": "On nine repository snapshots of 2027-01-01 (609 YAML files and Dockerfiles) the rule reported 62 images. 48 were untagged gcr.io/cloud-builders steps and two named an image that an earlier step of the same file builds. In recent builds of one project the untagged docker builder took 0 s to pull (median of 47 steps) and the same builder by digest 15 s (median of 30). The untagged gcloud builder took at most 1 s in 73 steps of two other projects. Without both groups 12 findings remain, all in two adopters and all true. A public sample of 683 files from GitHub code search gave 1,079 findings in 510 repositories. Of 32 read at random one was wrong, a Markdown file named like a Dockerfile, and the rule now skips those, which leaves 1,033 findings in 501 repositories. Reading COPY --from, RUN mounts and the full list of official images added 329 findings in 318 pinned public repositories and removed four, all on template placeholders that are not image names. 229 of the new findings were read and one was wrong, the placeholder tag buildpack-deps:name in a template. Eight internal repositories gained one finding, which is true.",
       "outcome": "Promote SARJ331 to error. Untagged gcr.io/cloud-builders steps and images built by an earlier step pass. No autofix: resolving a digest needs the registry."
     },
     {
@@ -5095,6 +5103,14 @@
       "state": "complete",
       "evidence": "A fresh review of 80 diagnostics in one pinned private workflow tree found that 27 lone if/else decisions were ordinary CI gating rather than embedded programs. The refined rule reports 53 diagnostics across 17 files, down from 80 across 24 files, while preserving every loop, case statement, function declaration, inline interpreter program, elif chain, and repeated or nested conditional. The 368-case focused text suite passes. Three sequential warm corpus runs had medians of 0.54 seconds before and 0.56 seconds after, within run-to-run noise.",
       "outcome": "Keep SARJ310 at warning and refine its control-flow boundary: one if/else decision is workflow orchestration, while loops, case statements, functions, inline interpreter source, elif chains, and repeated or nested conditionals remain reportable. Preserve direct-workflow path scoping, YAML scalar parsing, quote/comment and heredoc handling, YAML-alias deduplication, one diagnostic per run scalar, and SARJ309 precedence. Workflow topology, ownership, redundancy, long linear command lists, wrapper-indirected behavior, and unrecognized interpreter languages remain explicit review boundaries rather than inferred findings. Rule-quality 2026-12-13: on five consumer snapshots, treating &&, || and | chains and brace groups of plain commands as orchestration removed 96 of 210 findings with none added, a seeded blind label of 68 removed findings was 67 false, and every Make recipe finding now carries its recipe lines instead of a file-level location. SARJ310 stays at error; a blind label of 69 remaining findings was 32 true (46%), mostly command substitutions of simple commands and literal assignments, so the owner should decide whether to narrow those shapes or demote."
+    },
+    {
+      "task": "rule-audit/text/workflow-job-outlives-cancel",
+      "family": "text",
+      "ruleId": "workflow-job-outlives-cancel",
+      "state": "pending",
+      "evidence": "Read over 187 workflows of this repository and five others: 7 findings, 4 in this repository and 3 in two adopters, all read and true. Six replaced pull request runs of this repository made the newer run wait 59 to 245 seconds, because their jobs had an always() condition; a run that replaces nothing starts after 1 to 2 seconds. GitHub documents that a job whose condition stays true is not cancelled and recommends !cancelled(). A code search for always() gave 1,090 public workflows; 212 of them have 364 findings. Of 30 randomly sampled ones, 29 are work that should stop with the run and one uploads files under a name the rule does not know. An earlier version also reported cleanup, reports, gates, deployments and publications, which may have to finish, and workflows that dist generates; names, environments and the dist header now leave them out. A reviewer's own snippets found negated groups, separators inside string literals and name words inside longer words; all are fixed and tested. Neither actionlint nor zizmor reports the condition.",
+      "outcome": "Ship SARJ355 at warning, without autofix, because the ${{ }} around the condition depends on the YAML style. Promote to error after a warning release."
     },
     {
       "task": "rule-audit/text/workflow-job-timeout",
@@ -5518,6 +5534,14 @@
       "state": "complete"
     },
     {
+      "task": "rule-audit/typescript/no-default-before-comparison",
+      "family": "typescript",
+      "ruleId": "no-default-before-comparison",
+      "state": "pending",
+      "evidence": "53 findings in a repository of demo applications, 13 in one of three product repositories and none in the other two: 50 null checks and 16 empty defaults before another fixed value. Every line was read, the 13 and a random part of the others with their surroundings, and the default decides nothing in any of them. Of 25,392 generated comparisons the fix changed 568, and none gave another result for 30 different values. The fix changes 49 of the 66 places. A second run changes nothing, and no other syntax rule reports more on the fixed files. Named defaults such as GET or open were reported at first and are now left alone, because they say what a missing value means.",
+      "outcome": "Introduce at WARNING with a safe autofix. There is no fix where the same function contains the same expression again or uses its owner in a way that the narrower type could turn into an error, or where TypeScript could infer a type predicate."
+    },
+    {
       "task": "rule-audit/typescript/no-default-on-nullable-override",
       "family": "typescript",
       "ruleId": "no-default-on-nullable-override",
@@ -5555,6 +5579,14 @@
       "state": "complete",
       "evidence": "Latest-50 adversarial review inspected all 12 findings in a pinned <private-corpus> snapshot. Receiver-flow refinement reduced them to three actionable raw-fetch member-storage paths while removing harmless aliases, declaration keys and proven forwarding patterns. Fifty-three focused cases cover ambient, explicit-global, shadowed, imported, directly called, forwarded, bound, call/apply, alias, default-parameter, member-storage, test, script and generated forms.",
       "outcome": "Retain warning without autofix. Follow stable ambient aliases and defaulted parameters into member storage and wrong explicit receivers; preserve bare calls, callbacks, returns, forwarding wrappers, and compatible global or undefined bind/call/apply receivers. Unknown interprocedural flows remain manual review."
+    },
+    {
+      "task": "rule-audit/typescript/no-dialog-close-while-saving",
+      "family": "typescript",
+      "ruleId": "no-dialog-close-while-saving",
+      "state": "pending",
+      "evidence": "All four past fixes of this mistake are reported before the fix and none after it. Current code has seven findings in the two product repositories with React code and eleven in eight public applications. All 18 were read: 17 are right and one is debatable, because its dialog drops a late answer on purpose. A review with fresh eyes wrote 45 samples; its crashes and false alarms are fixed or listed as limitations.",
+      "outcome": "Introduce at WARNING without a fixer, because closing may be meant to stop the save. Translated labels, footers in their own component and guards in a parent component stay known limits. Promote after consumers upgrade."
     },
     {
       "task": "rule-audit/typescript/no-discarded-tagged-outcome",
@@ -5889,6 +5921,14 @@
       "outcome": "Retain existing severity. Resolve native Math before diagnosing Math.random, and stop enclosing-name inference at unrelated declarations, branch tests and function boundaries. Names remain a documented sensitivity heuristic, not interprocedural proof. No automatic replacement."
     },
     {
+      "task": "rule-audit/typescript/no-insert-or-ignore",
+      "family": "typescript",
+      "ruleId": "no-insert-or-ignore",
+      "state": "pending",
+      "evidence": "Calibration 2027-01-01 on the TypeScript and JavaScript of seven codebases: 217 findings in four of them, with no false match in the 33 that a reviewer sampled. About 115 write to a table with a NOT NULL or CHECK constraint outside its key and 42 to a table with NOT NULL key columns only. In the other 60 or so both forms do the same. At least 12 read the number of changes or the returned row to tell new rows from duplicates. SQLite was run to confirm that INSERT OR IGNORE skips rows that break NOT NULL and CHECK without an error and that ON CONFLICT DO NOTHING fails for them. No row lost this way was found in stored data, which was not read.",
+      "outcome": "Introduce at WARNING without autofix, because a broken row then fails the statement and the batch around it."
+    },
+    {
       "task": "rule-audit/typescript/no-invalid-typed-mutation",
       "family": "typescript",
       "ruleId": "no-invalid-typed-mutation",
@@ -5935,6 +5975,14 @@
       "state": "complete",
       "evidence": "Latest-50 review inspected all 55 findings in a pinned <private-corpus> snapshot: 50 high-confidence structural-comparison defects, five domain-normalization reviews and zero confirmed false positives. Focused cases cover direct and static-computed native JSON access, object and unknown values, primitive-only collections, shadowing, one-sided comparisons, tests and generated source. Follow-up 2026-10-12 additional thirty-pass campaign: Five judge rounds review strict typing and maintainability admission; bounded native WARNING tiers preserve runtime special signatures, source-visible model effects, variance/Self and frame/regex lifetime where relevant. Exact verification, corpus controls, sampling, performance and CI gate evidence is recorded in packages/python/benchmarks/error-promotion-next-30-passes.json.",
       "outcome": "Retain the type-aware warning without autofix. Report direct equality comparisons between two native JSON serialization calls when either operand may contain objects or unknown values, including static computed access. Preserve proven primitive arrays and tuples, shadowed JSON, tests, generated source and one-sided comparisons; reviewed canonical domain equality remains an explicit comparator or narrow suppression. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. Object serialization equality can depend on property order or collapse distinct values; compare a domain projection or deliberately reviewed canonical serialization, preserving intentional JSON-text contracts explicitly. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
+    },
+    {
+      "task": "rule-audit/typescript/no-json-throw-before-safe-parse",
+      "family": "typescript",
+      "ruleId": "no-json-throw-before-safe-parse",
+      "state": "pending",
+      "evidence": "53 findings in 20,237 private TypeScript files of demo applications, and none in 5,602 files of product repositories. An independent scan listed 93 calls of this form; in the other 40 a catch in the same file receives the error, every failure path throws anyway, or other code reads the value too.",
+      "outcome": "Introduce at WARNING. No autofix, because the fix decides what callers see."
     },
     {
       "task": "rule-audit/typescript/no-known-value-widening",
@@ -6367,6 +6415,14 @@
       "outcome": "Complete scoped calibration; retain warning without autofix. A copy operation does not prove quadratic work unless the collection grows. Preserve observable snapshots and callback semantics; exclude loops, nested scopes, unknown receivers and non-fresh seeds. No error promotion."
     },
     {
+      "task": "rule-audit/typescript/no-redundant-cloudflare-env-read",
+      "family": "typescript",
+      "ruleId": "no-redundant-cloudflare-env-read",
+      "state": "pending",
+      "evidence": "67 findings in 28 of the applications of a repository of demo applications on Cloudflare Workers, and none in four other repositories. All 67 were read: each second read is dead code. An independent text search finds the same 67. The adapter's own start-up code, run locally, put a string variable into process.env, and left out a boolean and an object.",
+      "outcome": "Introduce at WARNING without an autofix, because the second read sits in helpers of different shapes."
+    },
+    {
       "task": "rule-audit/typescript/no-redundant-cn-wrapper",
       "family": "typescript",
       "ruleId": "no-redundant-cn-wrapper",
@@ -6499,6 +6555,14 @@
       "state": "pending",
       "evidence": "Executable examples and focused controls are maintained in packages/typescript/tests/rules/no-return-disposed-resource.test.ts. Pinned multi-repository field precision/recall and comparative performance calibration remain pending; focused passing tests do not establish those results. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. Require consumption of proven output-changing validation and preserve resource lifetime across returns. Intentional exceptional contracts need an explained local exception; no call deletion or ownership rewrite is automatic. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/typescript/no-rounding-after-unit-choice",
+      "family": "typescript",
+      "ruleId": "no-rounding-after-unit-choice",
+      "state": "pending",
+      "evidence": "77 findings in 23 of the applications of a repository of demo applications, 7 in one product repository and none in two others. Each reported function or expression was run with the value its message names, and all 84 showed a full unit such as 1:60, 60.0 s, 1000K or 1024 KB. 9 findings are rests rounded after a split and 75 are units chosen before rounding, 6 of them for bytes and 6 for relative times limited by an absolute value. 17 of the 84 are wrong for fractions only, because the number itself is rounded.",
+      "outcome": "Introduce at WARNING without an autofix, because rounding first needs a new name and moves the limit to the next unit. Plain numbers without a unit, limits that already allow for rounding, corrected full units and values that were rounded before are accepted."
     },
     {
       "task": "rule-audit/typescript/no-router-refresh-after-revalidating-action",
@@ -6877,6 +6941,14 @@
       "state": "complete",
       "evidence": "React 19.3.1 source: a rejected useTransition() Action is rethrown while rendering and reaches the error boundary, and the standalone startTransition passes it to reportGlobalError. A first version found 66 sites in one consumer web app; all were read, and 10 were wrong: awaited error reporting inside a catch, and cache refreshes after a caught write. Trusting Actions that already handle a rejection removes those 10. The remaining 56 are true positives (53 replace the page, 3 fail silently). A second consumer dashboard has none. The rule misses an unguarded await beside a catch, and a returned promise that is not awaited. A later scan of five consumer repositories left 3 findings in that web app: one replaced the page, and two awaited a callback or an imported helper that already reported its own failure. All three now start through one shared hook that catches, so the scan finds 0.",
       "outcome": "Promoted from warning to error, without autofix, because the message shown to the user belongs to the feature. The warning is released and the known sites are fixed. A callback or imported helper that handles its own rejection is still reported; starting the Action through a hook that catches settles it."
+    },
+    {
+      "task": "rule-audit/typescript/no-unguarded-origin-url-parse",
+      "family": "typescript",
+      "ruleId": "no-unguarded-origin-url-parse",
+      "state": "pending",
+      "evidence": "Read the places in ten consumer repositories that pass the Origin header to new URL (93 TypeScript files that name the header). Eight have no try: one Hono middleware and seven Next.js handlers. The rule reported these eight and nothing else. In a copy with every catch removed it also reported nine of the other 13; one of the four left refuses the text null first, and three take the header as a string parameter. With Hono 4.8.5 and 5.0.1 on Node 24, Origin: null got status 500 from new URL and 403 from URL.parse.",
+      "outcome": "Publish as a warning without autofix, because the comparison with an undefined host needs a look. Skip code in a try with a catch, code that uses the header earlier for anything but a test for a missing value, and new URL with a base. A header passed to another function as text is not followed."
     },
     {
       "task": "rule-audit/typescript/no-unhandled-clipboard-write",

@@ -73,6 +73,10 @@ def has_unstaged_changes(root: Path, files: Sequence[Path]) -> bool:
         return True
 
 
+def is_in_a_repository(path: Path) -> bool:
+    return any((parent / ".git").exists() for parent in path.absolute().parents)
+
+
 def files_with_any_word(path: Path, words: Sequence[str]) -> frozenset[Path] | None:
     if not words or not all(map(_WORD.match, words)) or (git := shutil.which("git")) is None:
         return None
