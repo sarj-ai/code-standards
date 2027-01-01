@@ -359,6 +359,7 @@
       "prefer-immutable-module-constant",
       "prefer-injected-dependency-over-monkeypatch",
       "prefer-injected-service",
+      "prefer-isdecimal-before-int",
       "prefer-itertools-batched",
       "prefer-library-fake",
       "prefer-literal-argument-domain",
@@ -399,6 +400,7 @@
       "prefer-pytest-dependency-fixtures",
       "prefer-pytest-fixture-contract",
       "prefer-pytest-fixture-injection",
+      "prefer-query-parameter-model",
       "prefer-read-only-container-attribute",
       "prefer-read-only-container-parameter",
       "prefer-read-only-mapping-constant",
@@ -1534,8 +1536,10 @@
       "SARJ870",
       "SARJ872",
       "SARJ873",
+      "SARJ874",
       "SARJ875",
-      "SARJ879"
+      "SARJ879",
+      "SARJ880"
     ],
     "sql": [
       "SARJ101",
