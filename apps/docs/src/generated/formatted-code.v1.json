@@ -16047,7 +16047,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-split-sql-writes": {
-      "sourceSha256": "bd8d1a4ad2d2c281798ed45f69f75a0b95d11099125fd0203893766dbcde7668",
+      "sourceSha256": "62449b1292ee4a4b64c22d8d911570879263ad4320b19122650e71b5ba72f42f",
       "examples": [
         {
           "expectedCount": 0,
