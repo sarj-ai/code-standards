@@ -148,3 +148,65 @@ def test_opt_in_still_reports_every_other_comment(tmp_path: Path) -> None:
 
     assert [(item.line, item.code) for item in findings] == [(3, "SARJ216"), (4, "SARJ216")]
     assert all(not item.suppressible for item in findings)
+
+
+_BUCKET = 'resource "google_storage_bucket" "audit" {'
+
+
+@pytest.mark.parametrize(
+    "directive",
+    [
+        "# nosemgrep: rules.terraform.gcp.security.gcp-cloud-storage-logging -- Project audit logs cover it.",
+        "# nosemgrep: terraform.gcp.logging, terraform.gcp.encryption -- Both follow the mirror's settings.",
+    ],
+)
+@pytest.mark.parametrize(
+    "layout", ["{directive}\n{code}\n}}\n", "{code} {directive}\n}}\n", "{code} {directive}\r\n}}\r\n"]
+)
+def test_accepts_an_explained_semgrep_directive(directive: str, layout: str) -> None:
+    source = layout.format(directive=directive, code=_BUCKET)
+
+    assert NoTerraformComments().check(Path("storage.tf"), source) == []
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "# nosemgrep",
+        "# nosemgrep: terraform.gcp.logging",
+        "# nosemgrep: terraform.gcp.logging --",
+        "# nosemgrep: terraform.gcp.logging -- reviewed",
+        "# nosemgrep: terraform.gcp.logging Project audit logs cover it.",
+        "# nosemgrep -- Project audit logs cover it.",
+        "# nosemgrep: everything -- Project audit logs cover it.",
+        "# nosemgrep: terraform.gcp.logging and more -- Project audit logs cover it.",
+        "# Audit logs. nosemgrep: terraform.gcp.logging -- Project audit logs cover it.",
+        "// nosemgrep: terraform.gcp.logging -- Project audit logs cover it.",
+        "/* nosemgrep: terraform.gcp.logging -- Project audit logs cover it. */",
+        "# nosemgrep: terraform.gcp.logging -- Project audit logs cover it. # sarj-noqa: SARJ253",
+        "# nosemgrep: terraform.gcp.logging -- Project audit logs cover it. sarj-noqa: SARJ253",
+        "# nosemgrep: terraform.gcp.logging -- Reviewed by owner checkov:skip=CKV_GCP_62",
+        "# nosemgrep: terraform.gcp.logging -- TODO remove this later",
+        "# nosec: terraform.gcp.logging -- Project audit logs cover it.",
+        "# sarj-noqa: SARJ216 -- Project audit logs cover it.",
+    ],
+)
+def test_reports_every_other_directive_form(comment: str) -> None:
+    assert len(NoTerraformComments().check(Path("storage.tf"), f"{_BUCKET} {comment}\n}}\n")) == 1
+
+
+def test_an_accepted_directive_does_not_hide_the_comments_around_it() -> None:
+    directive = "# nosemgrep: terraform.gcp.logging -- Project audit logs cover it."
+    source = f"# Audit bucket\n{directive}\n# It has no log bucket.\n{_BUCKET} # private\n}}\n"
+
+    assert [item.line for item in NoTerraformComments().check(Path("storage.tf"), source)] == [1, 3, 4]
+
+
+def test_a_semgrep_directive_cannot_carry_a_hidden_exception(tmp_path: Path) -> None:
+    path = tmp_path / "main.tf"
+    path.write_text(
+        'resource "google_project_iam_policy" "x" {'
+        " # nosemgrep: terraform.gcp.iam -- Reviewed by owner # sarj-noqa: SARJ253\n}\n"
+    )
+
+    assert [item.code for item in analyze([NoTerraformComments.id], [path])] == ["SARJ216"]
