@@ -77,6 +77,16 @@ def _is_hcl_code(body: str) -> bool:
     return _HCL_CODE_RE.match(code) is not None
 
 
+_BUCKET = (
+    'resource "google_storage_bucket" "records" {\n'
+    '  name                        = "records"\n'
+    "  location                    = var.region\n"
+    "  uniform_bucket_level_access = true\n"
+    '  deletion_policy             = "PREVENT"\n'
+    "}\n"
+)
+
+
 @final
 class NoCommentCruft(Rule):
     id = "no-comment-cruft"
@@ -112,7 +122,7 @@ class NoCommentCruft(Rule):
                     '#   location      = "US"\n'
                     "#   force_destroy = true\n"
                     "# }\n"
-                    'resource "google_storage_bucket" "new" {}\n'
+                    f"{_BUCKET}"
                 },
                 focus_path="main.tf",
                 expected_count=1,
@@ -121,10 +131,7 @@ class NoCommentCruft(Rule):
             "reason-comment": RuleExample(
                 title="Comment explaining an infrastructure constraint",
                 outcome=ExampleOutcome.NO_MATCH,
-                files={
-                    "main.tf": "# Keep this bucket in us-central1 for data residency.\n"
-                    'resource "google_storage_bucket" "records" {}\n'
-                },
+                files={"main.tf": f"# Keep this bucket in the customer's region for data residency.\n{_BUCKET}"},
                 focus_path="main.tf",
                 expected_count=0,
                 public=True,
