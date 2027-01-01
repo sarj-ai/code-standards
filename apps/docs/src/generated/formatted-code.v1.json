@@ -5114,7 +5114,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-scheduler-retry-count": {
-      "sourceSha256": "0ebb1b7f0ffd0b0be4fee65c4a181a39060d9e5cffd7dde166fd09dcd2eb476b",
+      "sourceSha256": "c99ed9b05fe8ec220f2342390662208fab6d3db4a0b718453066072635bfbc75",
       "examples": [
         {
           "expectedCount": 0,
