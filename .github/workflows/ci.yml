@@ -21,6 +21,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'full-audit' || github.event_name == 'push' && github.sha || 'validation' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# A cancelled run still finishes every job whose condition is always(), and the
+# newer run of the group waits for it. Jobs that do work therefore use
+# !cancelled(); only the jobs that report a verdict use always().
 jobs:
   size:
     if: github.event_name == 'pull_request'
@@ -149,7 +152,7 @@ jobs:
 
   bootstrap:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.bootstrap != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.bootstrap != 'false') }}
     name: bootstrap package
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -194,7 +197,7 @@ jobs:
 
   bootstrap-portability:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.bootstrap != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.bootstrap != 'false') }}
     name: bootstrap portability (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -230,7 +233,7 @@ jobs:
 
   contracts:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.python != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python != 'false') }}
     name: rule contracts package
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -279,7 +282,7 @@ jobs:
 
   python:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.python != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python != 'false') }}
     name: python package
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -332,7 +335,7 @@ jobs:
 
   sql:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.sql != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.sql != 'false') }}
     name: sql package
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -383,7 +386,7 @@ jobs:
 
   iac:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.iac != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.iac != 'false') }}
     name: iac package
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -440,7 +443,7 @@ jobs:
   typescript:
     needs: changes
     # Expand required check names even when their expensive steps are skipped.
-    if: always()
+    if: ${{ !cancelled() }}
     name: typescript plugin (${{ matrix.node }})
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -525,7 +528,7 @@ jobs:
 
   tsconfig:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.tsconfig != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.tsconfig != 'false') }}
     name: tsconfig package
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -555,7 +558,7 @@ jobs:
 
   portability-smoke:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false') }}
     name: standards portability (ubuntu-26.04)
     # Exact-SHA macOS and Windows portability runs gate publication in release.yml.
     runs-on: ubuntu-26.04
@@ -605,7 +608,7 @@ jobs:
         run: bash ../../.github/scripts/ci-portability-smoke.sh
   mobile-kotlin-smoke:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.mobile != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.mobile != 'false') }}
     name: managed Kotlin mobile analyzers
     runs-on: ubuntu-26.04
     timeout-minutes: 40
@@ -644,7 +647,7 @@ jobs:
         run: bash ../../.github/scripts/ci-kotlin-smoke.sh
   mobile-swift-smoke:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.mobile != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.mobile != 'false') }}
     name: managed Swift mobile analyzers
     runs-on: macos-15
     timeout-minutes: 60
@@ -686,7 +689,7 @@ jobs:
         run: bash ../../.github/scripts/ci-swift-smoke.sh
   static-analysis:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false') }}
     name: standards static analysis
     runs-on: ubuntu-26.04
     timeout-minutes: 40
@@ -794,7 +797,7 @@ jobs:
 
   package-tests:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false') }}
     # Shard 1 keeps the job name that release and reviewed-tree reuse look up,
     # and owns the uploads; every shard builds the same reproducible bytes.
     name: standards wheel and integration${{ matrix.shard > 1 && format(' (shard {0})', matrix.shard) || '' }}
@@ -965,7 +968,7 @@ jobs:
 
   adoption-smoke:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false') }}
     name: standards adoption smoke
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -1043,7 +1046,7 @@ jobs:
     needs: changes
     # Minimum-runtime coverage is a nightly and manual audit lane; it is not a
     # per-commit release barrier.
-    if: always() && github.event_name != 'pull_request' && github.event_name != 'push' && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'push' && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -1139,7 +1142,7 @@ jobs:
 
   docs-build:
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.docs != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs != 'false') }}
     name: documentation build
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -1349,7 +1352,7 @@ jobs:
   npm-audit:
     name: npm-audit (apps/docs)
     needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.docs-audit != 'false')
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs-audit != 'false') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     defaults:
@@ -1379,7 +1382,7 @@ jobs:
 
   codeql:
     needs: changes
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
