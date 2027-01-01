@@ -56588,7 +56588,7 @@
       "optionsSchemaSource": null
     },
     "text:workflow-stored-cloud-key": {
-      "sourceSha256": "624e2836745ef2bbe14644e95451859c4588b3746a39a73d227dd60c300727a8",
+      "sourceSha256": "bd153d51a30f815a559497796d4a80ab6186f51c79781250bbdd38db0d0b5d38",
       "examples": [
         {
           "expectedCount": 0,

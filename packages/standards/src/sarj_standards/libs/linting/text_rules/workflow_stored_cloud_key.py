@@ -136,7 +136,7 @@ class WorkflowStoredCloudKey(Rule):
         references=(
             "https://docs.github.com/en/actions/concepts/security/openid-connect",
             "https://github.com/google-github-actions/auth#workload-identity-federation-through-a-service-account",
-            "https://github.com/aws-actions/configure-aws-credentials#oidc",
+            "https://github.com/aws-actions/configure-aws-credentials#oidc-configuration-details",
             "https://github.com/Azure/login#login-with-openid-connect-oidc-recommended",
         ),
         examples={
@@ -162,8 +162,9 @@ class WorkflowStoredCloudKey(Rule):
             "Reports a key that comes from secrets, from an env variable of the step, job or workflow that holds a secret, or from an input of a composite action. Step outputs and variables written to GITHUB_ENV pass, because they can hold temporary credentials. An env variable that only repeats another env variable is not followed further.",
             "An AWS step that sets role-to-assume next to a stored key is still reported, because the action then uses the key, not OIDC, to assume the role. A step with aws-session-token passes, because its credentials are temporary.",
             "A Google step that also sets workload_identity_provider passes, and so does an Azure step that sets client-id, tenant-id or subscription-id, because azure/login then ignores creds.",
+            "The README of google-github-actions/auth says that the Firebase Admin SDK doesn't support workload identity federation and needs the key JSON. A job that uses the SDK is reported too; suppress the finding there and give that reason.",
             "A composite action that signs in to the same cloud with an identity input in any step passes, because its callers choose between the identity and the key.",
-            "Skips AWS keys in a job that sets its own endpoint, such as --endpoint-url, AWS_ENDPOINT_URL, STORAGE_ENDPOINT, sts-endpoint or a Cloudflare R2 address, or the region auto, because many S3-compatible stores don't accept GitHub's OIDC token. Endpoints of AWS itself and names of outputs don't count. An endpoint that only appears in a script file, a plain endpoint input, a Terraform backend setting or a --host option is not recognized, so the key is reported.",
+            "Skips AWS keys in a job that sets its own endpoint, such as --endpoint-url, AWS_ENDPOINT_URL, STORAGE_ENDPOINT, sts-endpoint or a Cloudflare R2 address, or the region auto, because many S3-compatible stores don't accept GitHub's OIDC token. Any env name that ends in _ENDPOINT or _ENDPOINT_URL counts as such a store, so an unrelated one silences the check, unless the name contains API, APP, CLUSTER, DB, GRAPHQL, OTLP, RDS or SAGEMAKER as a word before the ending. Endpoints of AWS itself and names of outputs don't count. An endpoint that only appears in a script file, a plain endpoint input, a Terraform backend setting or a --host option is not recognized, so the key is reported.",
             "Skips Azure Stack, whose documented login uses creds.",
         ),
     )
