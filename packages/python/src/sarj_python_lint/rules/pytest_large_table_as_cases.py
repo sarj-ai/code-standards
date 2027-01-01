@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 
 _MIN_ROWS = 8
-_MIN_LITERAL_ROWS = 4
+_MIN_LITERAL_OR_NAMED_ROWS = 4
 _MIN_NAMED_LITERAL_ROWS = 3
 _MAX_STATEMENTS = 3
 _PYTEST_WITH_SUBTESTS = (9, 1)
@@ -142,7 +142,8 @@ class PytestLargeTableAsCases(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             f"Reports synchronous default-collected tests whose only decorator is one parametrize with a literal table, whose only parameters are the table's columns, and whose body is at most {_MAX_STATEMENTS} straight-line statements.",
-            f"The limit is {_MIN_LITERAL_ROWS} rows when every row contains only literal data (constants, signed numbers, and tuples, lists, sets, or dicts of literal data, including rows named with pytest.param). With distinct literal string IDs for every row, the literal-data limit is {_MIN_NAMED_LITERAL_ROWS}. Other tables use {_MIN_ROWS} rows.",
+            f"The limit is {_MIN_LITERAL_OR_NAMED_ROWS} rows for literal data or distinct literal string IDs on every row, {_MIN_NAMED_LITERAL_ROWS} when both apply, and {_MIN_ROWS} otherwise. Literal data includes constants, signed numbers and nested tuples, lists, sets or dicts of literals, including rows named with pytest.param.",
+            f"Below {_MIN_ROWS} rows, only literal data gets a fix. For named rows built by calls, check that moving construction from collection into the test is safe.",
             "The nearest pyproject.toml must require pytest 9.1 or later. Pytest 9.0 added the subtests fixture but fails under pytest-xdist when a row value, such as an enum member, cannot be serialized.",
             "Tests with loops, branches, nested functions, attribute or item assignment, returns or awaits are not reported. Neither are decorated classes. An autouse fixture, setup or teardown function, or pytestmark exempts its whole module when declared at module level and only its own class when declared inside a class. Either way, the fix is withheld throughout the file.",
             "The fix is withheld when a conftest.py up to the pytest configuration holds an autouse fixture or a per-test hook, or when that configuration sets `usefixtures`: these would run once for the whole table. A pytest-timeout limit then covers the whole table. Autouse fixtures and hooks of plugins or imported from another module are not visible to the rule. Suppress the finding when a row needs state they reset.",
@@ -196,9 +197,7 @@ class PytestLargeTableAsCases(Rule):
             context.path, "pytest", _PYTEST_WITH_SUBTESTS
         ):
             return []
-        isolated = (
-            not prepared and _runs_each_case_alone(context) and not _shadows_subtests(tree) and not _reads_scope(tree)
-        )
+        fixes = self._table_fixes(tables, tree, context) if not prepared else {}
         return [
             Diagnostic(
                 path=context.path,
@@ -210,11 +209,24 @@ class PytestLargeTableAsCases(Rule):
                     f"`{table.test.name}` registers one test for each of its {len(table.rows)} rows; loop over the "
                     "table and check each row in `with subtests.test(...)`."
                 ),
-                fixes=_fixes(table, context) if isolated and _keeps_names_in_use(table, tables, tree, context) else (),
+                fixes=fixes.get(table, ()),
             )
             for table in tables
             if not context.suppressions.is_suppressed(table.test.lineno, self.code)
         ]
+
+    def _table_fixes(
+        self, tables: Sequence[_Table], tree: ast.Module, context: PythonFileContext
+    ) -> dict[_Table, tuple[Fix, ...]]:
+        candidates = [table for table in tables if len(table.rows) >= _MIN_ROWS or _literal_table(table, context)]
+        if not candidates or not _runs_each_case_alone(context) or _shadows_subtests(tree) or _reads_scope(tree):
+            return {}
+        return {
+            table: _fixes(table, context)
+            for table in candidates
+            if not context.suppressions.is_suppressed(table.test.lineno, self.code)
+            and _keeps_names_in_use(table, candidates, tree, context)
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,8 +355,13 @@ def _table(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileCont
 def _large_table(table: _Table, context: PythonFileContext) -> bool:
     if len(table.rows) >= _MIN_ROWS:
         return True
-    if len(table.rows) < _MIN_LITERAL_ROWS and not _row_names(table, context):
-        return False
+    enough_rows = len(table.rows) >= _MIN_LITERAL_OR_NAMED_ROWS
+    if enough_rows and _literal_table(table, context):
+        return True
+    return bool(_row_names(table, context)) and (enough_rows or _literal_table(table, context))
+
+
+def _literal_table(table: _Table, context: PythonFileContext) -> bool:
     return all(_literal_row(row, context) for row in table.rows)
 
 
