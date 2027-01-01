@@ -10594,7 +10594,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-map-has-then-get": {
-      "sourceSha256": "40d3979fc6165bd88e46e247c71760e784f1e296090b767eb4cd0ba463cf6516",
+      "sourceSha256": "99293485242c440bcb9948d930e63eb496239f1598716151bed7e2a8a207e942",
       "examples": [
         {
           "expectedCount": 1,
