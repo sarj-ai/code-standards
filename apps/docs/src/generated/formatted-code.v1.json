@@ -2397,7 +2397,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-reserved-serverless-env-name": {
-      "sourceSha256": "109b0ebada3a2e207d8a9d3f13570e1ea8ab6dd1d874aafc37b703599e583600",
+      "sourceSha256": "4ff28e1f3e692114686fb09e3d62aa2da166c1e8e6bba135fa4cccc84bc790f6",
       "examples": [
         {
           "expectedCount": 0,
@@ -2434,6 +2434,21 @@
           "files": [
             {
               "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n      ports {\n        container_port = 8080\n      }\n\n      env {\n        name  = \"PORT\"\n        value = \"8080\"\n      }\n    }\n\n    containers {\n      image = var.sidecar_image\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ingress-port-beside-sidecar",
+          "outcome": "reject",
+          "scenarioId": "sidecar",
+          "title": "The container that receives the requests sets the reserved port variable"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
               "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name  = \"PORT\"\n        value = \"8080\"\n      }\n    }\n  }\n}\n"
             }
           ],
@@ -2458,6 +2473,21 @@
           "outcome": "reject",
           "scenarioId": "env-map",
           "title": "A map of settings contains the reserved port variable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n      ports {\n        container_port = 8080\n      }\n    }\n\n    containers {\n      image = var.sidecar_image\n\n      env {\n        name  = \"PORT\"\n        value = \"8081\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "sidecar-port",
+          "outcome": "accept",
+          "scenarioId": "sidecar",
+          "title": "A sidecar listens on its own port"
         }
       ],
       "optionsSchemaSource": null
@@ -8412,6 +8442,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Branch on a typed error subclass instead of message prose"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-every-assertion-on-possibly-empty": {
+      "sourceSha256": "530df8821d01e21e268bcf151d208c9df18dc215f447072353bb8b855011bb07",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.test.ts",
+              "source": "import { expect, test } from \"vitest\";\nimport { cancelAll } from \"./orders.js\";\n\ntest(\"cancels every order\", async () => {\n  const orders = await cancelAll();\n  expect(orders.every((order) => order.status === \"cancelled\")).toBe(true);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.test.ts",
+          "id": "possibly-empty",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An empty result passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.test.ts",
+              "source": "import { expect, test } from \"vitest\";\nimport { cancelAll } from \"./orders.js\";\n\ntest(\"cancels every order\", async () => {\n  const orders = await cancelAll();\n  expect(orders.map((order) => order.status)).toEqual([\"cancelled\", \"cancelled\"]);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.test.ts",
+          "id": "values-compared",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The values are compared"
         }
       ],
       "optionsSchemaSource": null
@@ -30709,7 +30775,7 @@
       "optionsSchemaSource": null
     },
     "python:no-escaped-json-for-model": {
-      "sourceSha256": "6ec36e4b27f5d7e451af9808f96c83ee8f3191406fcdf0a885380b13e2c04971",
+      "sourceSha256": "e1b0546a19295d4460d14b94f8aeaf1e1a2863ea9c0db15cf4c6cc0517351d53",
       "examples": [
         {
           "expectedCount": 1,
@@ -54515,6 +54581,72 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not grep Terraform source in a shell test"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:install-signature-check-disabled": {
+      "sourceSha256": "d80e6262866a74b998cae65466ff1368ecc98a7e5cacb8b866a73767599c32f5",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nwget --no-check-certificate -O /usr/local/bin/tool https://example.com/tool-1.2.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "certificate-check-off",
+          "outcome": "reject",
+          "scenarioId": "certificate",
+          "title": "The tool is installed from whichever server answers"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nwget -O /usr/local/bin/tool https://example.com/tool-1.2.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "certificate-check-on",
+          "outcome": "accept",
+          "scenarioId": "certificate",
+          "title": "wget rejects a server without a valid certificate"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\napk add --allow-untrusted --repository https://packages.example.com/alpine example-agent\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "package-signature-off",
+          "outcome": "reject",
+          "scenarioId": "package",
+          "title": "apk accepts an unsigned package from the repository"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncp example.rsa.pub /etc/apk/keys/\napk add --repository https://packages.example.com/alpine example-agent\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "package-signature-on",
+          "outcome": "accept",
+          "scenarioId": "package",
+          "title": "The publisher's key is installed before the package"
         }
       ],
       "optionsSchemaSource": null

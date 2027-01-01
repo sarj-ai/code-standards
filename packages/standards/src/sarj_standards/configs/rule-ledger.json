@@ -692,6 +692,7 @@
       "no-erased-zod-literal-union",
       "no-erased-zod-number-domain",
       "no-error-message-dispatch",
+      "no-every-assertion-on-possibly-empty",
       "no-exception-text-in-5xx-response",
       "no-excess-jsx-props",
       "no-excessive-cognitive-complexity",
@@ -1002,6 +1003,7 @@
       "gh-list-filter-without-limit",
       "hidden-markdown-heading",
       "iac-source-coupled-test",
+      "install-signature-check-disabled",
       "large-shell-program",
       "no-bare-python-script-launch",
       "no-collapsed-secrets-baseline",
@@ -1492,7 +1494,7 @@
       "SARJ863",
       "SARJ864",
       "SARJ868",
-      "SARJ868"
+      "SARJ872"
     ],
     "sql": [
       "SARJ101",
@@ -1678,7 +1680,8 @@
       "SARJ345",
       "SARJ346",
       "SARJ347",
-      "SARJ348"
+      "SARJ348",
+      "SARJ349"
     ]
   },
   "retired": [

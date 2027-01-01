@@ -66,7 +66,7 @@ def tool_message(call_id: str, goals: list[str]) -> dict[str, str]:
 @final
 class NoEscapedJsonForModel(Rule):
     id = "no-escaped-json-for-model"
-    code = "SARJ868"
+    code = "SARJ872"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
         summary="Do not give a language model JSON with escaped Arabic.",

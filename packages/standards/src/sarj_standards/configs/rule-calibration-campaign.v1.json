@@ -309,8 +309,8 @@
       "family": "iac",
       "ruleId": "no-reserved-serverless-env-name",
       "state": "pending",
-      "evidence": "Labeled cases cover reserved service, job and function names, the legacy service resource, environment maps, lookalike names, case, other resources, dynamic names and unparseable input. The detector reported zero findings across 311 consumer Terraform files, so no true or false positive was observed. No public Terraform corpus was available locally. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ228 at WARNING without autofix as a preventive check. Keep broader field calibration pending, since no live defect exists in the sampled sources."
+      "evidence": "Cloud Run refuses the name with error 400, 'The following reserved env names were provided: PORT' (public report hashicorp/terraform-provider-google#26877, which also says that terraform validate accepts it). One consumer's history shows PORT added to a service and removed again by the next infrastructure fix. The Terraform sample in the Cloud Run documentation on containers sets PORT in two sidecars, which the rule reported by mistake; it now skips PORT in a container without ports when there are several. Labeled cases cover reserved service, job and function names, the legacy service resource, environment maps, sidecars, build variables, lookalike names, case, other resources, dynamic names and unparseable input. A scan of three consumers reports nothing.",
+      "outcome": "Promote SARJ228 to ERROR without autofix. Keep broader field calibration pending, since the current consumer sources hold no finding."
     },
     {
       "task": "rule-audit/iac/no-restated-comment",
@@ -4883,6 +4883,14 @@
       "outcome": "Exclude literal heredoc data and distinguish complete shell variable tokens from longer names. Preserve bounded source-oracle analysis without general shell dataflow claims. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/text/install-signature-check-disabled",
+      "family": "text",
+      "ruleId": "install-signature-check-disabled",
+      "state": "pending",
+      "evidence": "235 pinned public repositories give 34 findings in ten repositories: 18 apt, four yum, four apk and eight wget. All 34 were read and each turns off the check for a network source. Two apk commands name a local package file as well. Three adopter snapshots give none.",
+      "outcome": "Ship SARJ349 as a warning. Local package files, local repositories, downloads with discarded output and scripts that run a checksum or signature command pass. A variable is followed only when every assignment of it in the file is a public https URL. curl --insecure is left out because health checks use it legitimately. No autofix because the missing certificate or key must be installed first."
+    },
+    {
       "task": "rule-audit/text/large-shell-program",
       "family": "text",
       "ruleId": "large-shell-program",
@@ -5563,6 +5571,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (16 inspected findings across 4 files, 16 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-error-message-dispatch from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-every-assertion-on-possibly-empty",
+      "family": "typescript",
+      "ruleId": "no-every-assertion-on-possibly-empty",
+      "state": "pending",
+      "evidence": "Three consumer repositories were scanned. The rule reported 8 assertions in 6 test files, and all 8 were read. In each one the checked list can be empty without failing the test. A first version without the limit on conditions reported 20. The 12 it dropped only rule something out, are it.each cases where an empty list is right, or have their number asserted through a slice or rowCount.",
+      "outcome": "Publish as a warning without autofix, because the expected number of elements is not in the code. It matches the Python rule no-assert-all-of-possibly-empty in what counts as proof and in leaving out parametrized tests. It also reports truthy conditions, which the Python rule does not."
     },
     {
       "task": "rule-audit/typescript/no-exception-text-in-5xx-response",

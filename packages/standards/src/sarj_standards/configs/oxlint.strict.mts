@@ -1029,6 +1029,7 @@ const RULES = {
   "@sarj/no-enum": ["error", {}],
   "@sarj/no-erased-zod-literal-union": "error",
   "@sarj/no-erased-zod-number-domain": "error",
+  "@sarj/no-every-assertion-on-possibly-empty": "warn",
   "@sarj/no-exception-text-in-5xx-response": "error",
   "@sarj/no-excess-jsx-props": "error",
   "@sarj/no-excessive-cognitive-complexity": "error",

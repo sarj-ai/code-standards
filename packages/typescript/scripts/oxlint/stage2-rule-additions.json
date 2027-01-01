@@ -973,6 +973,9 @@
     "@sarj/no-duplicate-type-declaration": {
       "level": "error"
     },
+    "@sarj/no-every-assertion-on-possibly-empty": {
+      "level": "warn"
+    },
     "@sarj/no-erased-zod-number-domain": {
       "level": "error"
     },
