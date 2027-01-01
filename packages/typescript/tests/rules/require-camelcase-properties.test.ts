@@ -65,7 +65,7 @@ RULE_TESTER.run("require-camelcase-properties", rule, {
     {
       name: "preserves native URL query keys and nested serialized request-body keys",
       code: `new URLSearchParams({ organization_id: id });
-        fetch(url, { body: JSON.stringify({ filter: [{ email_addresses: email }] }) });`,
+        fetch(url, { body: JSON.stringify({ filter: [{ email_addresses: email }], ...(id && { organization_id: id }) }) });`,
     },
     {
       name: "preserves direct array elements and objects returned with an SDK annotation",
@@ -73,8 +73,66 @@ RULE_TESTER.run("require-camelcase-properties", rule, {
         function one(): Options { return { user_id: 'one' }; }
         const many = (): Options[] => [{ user_id: 'one' }];`,
     },
+    ...[
+      ["an annotated variable", "const row: Row = { user_id: 1 };"],
+      ["an annotated pattern", "const { id }: Row = { user_id: 1 };"],
+      ["a class property", "class Store { row: Row = { user_id: 1 }; accessor next: Row = { user_id: 1 }; }"],
+      ["a parameter default", "function read(row: Row = { user_id: 1 }) {} function pick({ id }: Row = { user_id: 1 }) {}"],
+      ["an assertion", "send({ user_id: 1 } as Row); send({ user_id: 1 } as unknown as Row);"],
+      ["a satisfies expression", "send({ user_id: 1 } as const satisfies Row);"],
+      ["nested literals", "const row: Row = { items: [{ user_id: 1, owner: { user_name: '' } }] };"],
+      ["conditional branches", "const row: Row = ready ? { user_id: 1 } : { user_id: 2 };"],
+      ["logical branches", "const row: Row = { ...(ready && { user_id: 1 }), owner: saved ?? { user_id: 2 } };"],
+      ["a return type", "function read(): Row { return { user_id: 1 }; } const next = (): Row => ({ user_id: 1 });"],
+      ["a promised return type", "async function read(): Promise<Row> { return { user_id: 1 }; } const next = async (): Promise<Row[]> => [{ user_id: 1 }];"],
+      ["a generator", "function* read(): Generator<Row, Total> { yield { user_id: 1 }; return { total_count: 1 }; }"],
+      ["an iterable", "async function* read(): AsyncIterable<Row> { yield { user_id: 1 }; }"],
+      ["a generator type from elsewhere", "function* read(): Rows { yield { user_id: 1 }; return { total_count: 1 }; }"],
+      ["a record", "const labels: Readonly<Record<Status, string>> = { under_review: '' }; const counts: Record<string, number> = { under_review: 1 }; const rest: Record<Status, unknown> = { under_review: 1 };"],
+      ["an array", "const rows: readonly Row[] = [{ user_id: 1 }]; const more: Array<Row> = [{ user_id: 1 }];"],
+      ["a nullable type", "const row: Row | null = { user_id: 1 }; const next: Row & Total = { user_id: 1 };"],
+      ["a typed index signature", "interface Labels { [key: string]: string } const labels: Labels = { under_review: '' }; const more: { [key: string]: string } = { under_review: '' };"],
+      ["a type literal", "const row: { 'user_id': number } = { user_id: 1 };"],
+      ["a qualified type", "const row: Api.Row = { user_id: 1 };"],
+      ["a global type", "const row: RequestInit = { user_id: 1 };"],
+      ["a local type", "interface Local { 'user_id': number } type Alias = Local; const row: Alias = { user_id: 1 };"],
+      ["a local type named like a global", "interface Promise<T> { 'user_id': T } const row: Promise<unknown> = { user_id: 1 };"],
+    ].map(([label, code]) => ({ name: `leaves the names of a literal to ${label}`, code: `import type { Api, Row, Rows, Status, Total } from '@/rows'; ${code}` })),
   ],
   invalid: [
+    {
+      name: "reports literals that no written type covers",
+      code: `send({ user_id: 1 });
+        const schema = z.object({ user_id: z.string() });
+        const read = () => ({ user_id: 1 });
+        function pick(row = { user_id: 1 }) { return { user_id: 1 }; }
+        class Store { row = { user_id: 1 }; }
+        const id: Id = { user_id: 1 }[key];
+        const both: Row = send({ user_id: 1 });
+        const one: Row = { user_id: 1 } ? first : second;`,
+      errors: Array.from({ length: 9 }, () => ERROR),
+    },
+    ...[
+      ["any", "const row: any = { user_id: 1 };"],
+      ["unknown", "const row: unknown = { user_id: 1 };"],
+      ["object", "const row: object | null | undefined = { user_id: 1 };"],
+      ["an empty type literal", "const row: {} = { user_id: 1 };"],
+      ["a record of unknown", "const row: Record<string, unknown> = { user_id: 1 };"],
+      ["a record of any", "const row = { user_id: 1 } satisfies Readonly<Record<string, any>>;"],
+      ["a promised alias of an open record", "type Json = Record<string, unknown>; async function read(): Promise<Json> { return { user_id: 1 }; }"],
+      ["an interface that takes any key", "interface Result { [key: string]: unknown; ok: boolean } const row: Result = { ok: true, user_id: 1 };"],
+      ["a type literal that takes any key", "const row: { [key: string]: any; ok: boolean } = { ok: true, user_id: 1 };"],
+      ["an intersection with an open record", "const row: Record<string, unknown> & Row = { user_id: 1 };"],
+      ["a const assertion", "const row = { user_id: 1 } as const;"],
+      ["an assertion to any", "const row = { user_id: 1 } as any;"],
+      ["an array of unknown", "const rows: readonly unknown[] = [{ user_id: 1 }];"],
+      ["a promise of unknown", "async function read(): Promise<unknown> { return { user_id: 1 }; }"],
+      ["an alias of unknown", "type Json = unknown; type Body = Json; const row: Body = { user_id: 1 };"],
+      ["a recursive alias", "type Loop = Loop; const row: Loop = { user_id: 1 };"],
+      ["an iterator of unknown", "function* read(): Generator<unknown, Row> { yield { user_id: 1 }; }"],
+      ["the return value of an iterable", "function* read(): Iterable<Row> { return { user_id: 1 }; }"],
+      ["the function around a callback", "function read(): Row { return map(() => { return { user_id: 1 }; }); }"],
+    ].map(([label, code]) => ({ name: `reports a literal typed only by ${label}`, code: `import type { Row } from '@/rows'; ${code}`, errors: [ERROR] })),
     { name: "preserves polymorphic this key dependencies", code: "export {}; interface Local { user_id: string; selected: this['user_id'] }", output: null, errors: [{ messageId: "requireCamelcaseProperty" }] },
     { name: "preserves quoted camelCase collisions", code: "export {}; interface Local { 'userId': number; user_id: string }", output: null, errors: [{ messageId: "requireCamelcaseProperty" }] },
     { name: "preserves merged interface contracts", code: "export {}; interface Local { user_id: string } interface Local { userId: number }", output: null, errors: [{ messageId: "requireCamelcaseProperty" }] },
@@ -131,9 +189,11 @@ RULE_TESTER.run("require-camelcase-properties", rule, {
     {
       name: "checks JSON snapshots, fetch options, and bodies sent through a shadowed fetch",
       code: `JSON.stringify({ user_id: id });
+        new URLSearchParams(query, { user_id: id });
+        fetch(url, { body: JSON.stringify(row, { user_id: id }) });
         fetch(url, { body: JSON.stringify({ label: id }), user_id: id });
         function local(fetch: Transport) { fetch(url, { body: JSON.stringify({ user_id: id }) }); }`,
-      errors: [ERROR, ERROR, ERROR],
+      errors: [ERROR, ERROR, ERROR, ERROR, ERROR],
     },
     {
       name: "checks values explicitly recast to an application type",

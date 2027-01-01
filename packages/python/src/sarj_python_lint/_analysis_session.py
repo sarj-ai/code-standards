@@ -8,6 +8,7 @@ from sarj_python_lint.rules._local_source import LocalSourceFacts
 from sarj_python_lint.rules._nominal_project import NominalProjectFacts
 from sarj_python_lint.rules._parametrize_readers import ParametrizeReaderFacts
 from sarj_python_lint.rules._paths import GeneratedPathFacts
+from sarj_python_lint.rules._production_modules import CheckoutFacts
 from sarj_python_lint.rules._pytest_config import PytestConfigFacts
 from sarj_python_lint.vendor_boundary_options import VendorBoundaryFacts
 
@@ -34,6 +35,7 @@ class AnalysisSession:
         self.local_source = (
             LocalSourceFacts() if source_inputs is None else LocalSourceFacts(source_inputs=source_inputs)
         )
+        self.checkouts = CheckoutFacts()
         self.python_target = PythonTargetFacts()
         self.pytest_config = PytestConfigFacts()
         self.parametrize_readers = ParametrizeReaderFacts()

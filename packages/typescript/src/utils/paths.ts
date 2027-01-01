@@ -25,7 +25,7 @@ const GENERATED_FILE_RE =
 const EXTERNAL_TREE_RE = /[\\/]external[\\/]/;
 
 const GENERATED_MARKER_RE =
-  /(?:@generated\b|this file (?:is|was|has been)[\w\s,'-]{0,40}?generated|auto-?generated file\b|code\s+generated (?:with|by)|^generated\s+(?:with|by)\b|generated (?:graphql )?types|\bgenerated\b.*\bdo not edit\b|\bdo not edit\b.*\bgenerated\b|do not (?:modify|change) this file)/i;
+  /(?:@generated\b|this file (?:is|was|has been)[\w\s,'-]{0,40}?generated|auto-?generated file\b|code\s+generated (?:with|by)|^generated\s+(?:with|by)\b|^auto-?generated\s+(?:from|by|with|using)\s+\S*(?:\/|\.(?:[cm]?[jt]sx?|py|sh|sql|json|ya?ml|csv|xlsx?)\b)|generated (?:graphql )?types|\bgenerated\b.*\bdo not edit\b|\bdo not edit\b.*\bgenerated\b|do not (?:modify|change) this file)/i;
 const DO_NOT_EDIT_RE = /^do not edit(?: directly| manually)?[.!]?$/i;
 const AI_ATTRIBUTION_RE =
   /\b(?:@?generated|authored|written)(?:\s+\w+){0,2}\s+(?:by|with|using|via)\s+(?:an?\s+)?(?:ai|llm|openai|anthropic|chatgpt|chat-gpt|claude|codex|(?:github\s+)?copilot|gemini|gpt\s*-?\s*\d[\w.]*|cursor|amazon\s+q|language\s+model|assistant)\b/i;

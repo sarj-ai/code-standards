@@ -24,7 +24,7 @@ from sarj_python_lint.rules._suite_flow import following_statements
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -171,13 +171,26 @@ class _FileHints:
     has_wait_for: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _IOLoop:
+    node: ast.While
+    function: ast.FunctionDef | ast.AsyncFunctionDef
+    cursor: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _PageFeedback:
+    helper: str
+    cursor: str
+
+
 @dataclass(slots=True)
 class _LoopFacts:
     has_anext: bool = False
     anext_default_targets: dict[str, str | None] = field(default_factory=dict)
     counters: set[str] = field(default_factory=set)
     deadline_names: set[str] = field(default_factory=set)
-    added_sets: set[str] = field(default_factory=set)
+    added_sets: dict[str, set[str]] = field(default_factory=dict)
     grown_cols: set[str] = field(default_factory=set)
     shrunk_cols: set[str] = field(default_factory=set)
     catches_stop_async: bool = False
@@ -267,14 +280,12 @@ class RequireBoundedWhileLoop(Rule):
         )
         bounded_helpers: dict[ast.FunctionDef | ast.AsyncFunctionDef, bool] = {}
         diagnostics: list[Diagnostic] = []
-        for node in context.nodes(ast.While):
-            if not _loop_performs_io(node, context, hints):
-                continue
-            func = enclosing_function(node, context)
-            if func is None or _DAEMON_FUNC_RE.search(func.name) or _returns_never(func, context, hints):
-                continue
+        for candidate in _production_io_loops(context, hints):
+            node, func = candidate.node, candidate.function
             facts = _collect_loop_facts(node, context)
-            if _is_keeper_loop(node, func, facts) or _loop_has_termination_bound(node, facts, context):
+            if _is_keeper_loop(node, func, facts) or _loop_has_termination_bound(
+                node, facts, context, cursor=candidate.cursor
+            ):
                 continue
             if _is_private_helper_bounded(func, context, hints, bounded_helpers):
                 continue
@@ -293,6 +304,19 @@ class RequireBoundedWhileLoop(Rule):
                 )
             )
         return diagnostics
+
+
+def _production_io_loops(context: PythonFileContext, hints: _FileHints) -> Iterator[_IOLoop]:
+    for loop in context.nodes(ast.While):
+        performs_io = _loop_performs_io(loop, context, hints)
+        if not performs_io and not hints.has_io_import:
+            continue
+        func = enclosing_function(loop, context)
+        if func is None or _DAEMON_FUNC_RE.search(func.name) or _returns_never(func, context, hints):
+            continue
+        cursor = None if performs_io else _sync_http_feedback_cursor(loop, func, context)
+        if performs_io or cursor is not None:
+            yield _IOLoop(node=loop, function=func, cursor=cursor)
 
 
 def _is_keeper_loop(loop: ast.While, func: ast.FunctionDef | ast.AsyncFunctionDef, facts: _LoopFacts) -> bool:
@@ -353,6 +377,85 @@ def _loop_performs_io(loop: ast.While, context: PythonFileContext, hints: _FileH
                 continue
             stack.append(child)
     return False
+
+
+def _sync_http_feedback_cursor(
+    loop: ast.While, func: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> str | None:
+    match context.parents.get(func):
+        case ast.ClassDef(body=members) if not func.decorator_list:
+            pass
+        case _:
+            return None
+    positional = func.args.posonlyargs + func.args.args
+    if not positional:
+        return None
+    conditions = [loop.test]
+    if isinstance(loop.test, ast.BoolOp) and isinstance(loop.test.op, ast.And):
+        conditions = loop.test.values
+    cursor_keys = {_expr_key(condition) for condition in conditions}
+    for statement in loop.body:
+        if (feedback := _page_replacement_feedback(statement, positional[0].arg)) is None:
+            continue
+        if feedback.cursor in cursor_keys and _uses_http_request_params(members, feedback.helper, context):
+            return feedback.cursor
+    return None
+
+
+def _page_replacement_feedback(statement: ast.stmt, receiver: str) -> _PageFeedback | None:
+    match statement:
+        case ast.Assign(targets=[ast.Name(id=page)], value=ast.Call(args=[ast.Call() as call], keywords=[])):
+            pass
+        case _:
+            return None
+    match call:
+        case ast.Call(
+            func=ast.Attribute(value=ast.Name(id=owner), attr=helper),
+            args=[_, ast.Dict(keys=[*_, ast.Constant(value=str())], values=[*_, token])],
+            keywords=[],
+        ) if owner == receiver and helper.startswith("_"):
+            pass
+        case _:
+            return None
+    match token:
+        case ast.Attribute(value=ast.Name(id=previous), attr=attribute) if previous == page:
+            return _PageFeedback(helper=helper, cursor=f"{page}.{attribute}")
+        case _:
+            return None
+
+
+def _uses_http_request_params(members: Sequence[ast.stmt], helper: str, context: PythonFileContext) -> bool:
+    methods = [
+        member
+        for member in members
+        if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef) and member.name == helper
+    ]
+    match methods:
+        case [
+            ast.FunctionDef(
+                args=arguments,
+                decorator_list=[],
+                body=[
+                    ast.Assign(targets=[ast.Name(id=request_name)], value=ast.Call(func=constructor) as request),
+                    ast.Return(value=ast.Attribute(value=ast.Call(args=transport_args), attr="text")),
+                ],
+            )
+        ]:
+            pass
+        case _:
+            return False
+    match arguments.posonlyargs + arguments.args:
+        case [_, _, ast.arg(arg=params), *_]:
+            return (
+                context.imports.resolves(constructor, sources=frozenset({"httpx"}), symbol="Request")
+                and any(
+                    keyword.arg == "params" and isinstance(keyword.value, ast.Name) and keyword.value.id == params
+                    for keyword in request.keywords
+                )
+                and any(isinstance(arg, ast.Name) and arg.id == request_name for arg in transport_args)
+            )
+        case _:
+            return False
 
 
 def _collect_loop_facts(loop: ast.While, context: PythonFileContext) -> _LoopFacts:
@@ -433,7 +536,9 @@ def _record_call(call: ast.Call, facts: _LoopFacts) -> None:
         return
     attr = call.func.attr
     if attr == "add":
-        facts.added_sets.add(key)
+        values = facts.added_sets.setdefault(key, set())
+        if len(call.args) == 1 and not call.keywords and (value := _expr_key(call.args[0])) is not None:
+            values.add(value)
         facts.grown_cols.add(key)
     elif attr in _GROW_METHODS:
         facts.grown_cols.add(key)
@@ -532,7 +637,9 @@ def _is_sync_io_call(call: ast.Call, context: PythonFileContext, hints: _FileHin
     )
 
 
-def _loop_has_termination_bound(loop: ast.While, facts: _LoopFacts, context: PythonFileContext) -> bool:
+def _loop_has_termination_bound(
+    loop: ast.While, facts: _LoopFacts, context: PythonFileContext, *, cursor: str | None
+) -> bool:
     if (
         _enclosed_in_timeout_context(loop, context)
         or _expr_has_stop_or_deadline(loop.test)
@@ -540,9 +647,10 @@ def _loop_has_termination_bound(loop: ast.While, facts: _LoopFacts, context: Pyt
         or _drains_condition_collection(loop, facts.shrunk_cols)
     ):
         return True
+    caps_items = cursor is None and _has_len_cap(loop.test, facts.grown_cols)
     if (
-        _has_len_cap(loop.test, facts.grown_cols)
-        or _has_cycle_seen_guard(loop, facts)
+        caps_items
+        or _has_cycle_seen_guard(loop, facts, cursor=cursor)
         or _expr_compares_any(loop.test, facts.counters, _COUNTER_COMPARE_OPS)
         or _expr_compares_any(loop.test, facts.deadline_names, _DEADLINE_COMPARE_OPS)
         or _expr_compares_any(loop.test, facts.timeout_budgets & facts.assigned.keys(), _ORDER_COMPARE_OPS)
@@ -551,7 +659,8 @@ def _loop_has_termination_bound(loop: ast.While, facts: _LoopFacts, context: Pyt
     if facts.has_anext and (facts.catches_stop_async or _enclosed_in_stop_async_try(loop, context)):
         return True
     if any(
-        _exiting_if_bounds_loop(sub.test, facts) or _requires_cursor_progress(sub, facts) for sub in facts.exiting_ifs
+        _exiting_if_bounds_loop(sub.test, facts, cursor=cursor) or _requires_cursor_progress(sub, facts)
+        for sub in facts.exiting_ifs
     ):
         return True
     latches = _deadline_latches(facts)
@@ -608,10 +717,10 @@ def _requires_cursor_progress(guard: ast.If, facts: _LoopFacts) -> bool:
     return any(ast.dump(value) == expected for value in facts.assigned.get(key, ()))
 
 
-def _exiting_if_bounds_loop(test: ast.expr, facts: _LoopFacts) -> bool:
+def _exiting_if_bounds_loop(test: ast.expr, facts: _LoopFacts, *, cursor: str | None) -> bool:
     return (
         _expr_has_stop_or_deadline(test)
-        or _has_len_cap(test, facts.grown_cols)
+        or (cursor is None and _has_len_cap(test, facts.grown_cols))
         or _expr_compares_any(test, facts.counters, _COUNTER_COMPARE_OPS)
         or _expr_compares_any(test, facts.deadline_names, _DEADLINE_COMPARE_OPS)
         or _is_anext_sentinel_exit(test, facts.anext_default_targets)
@@ -959,22 +1068,32 @@ def _drains_condition_collection(loop: ast.While, shrunk_cols: AbstractSet[str])
     return target is not None and target in shrunk_cols
 
 
-def _has_cycle_seen_guard(loop: ast.While, facts: _LoopFacts) -> bool:
-    if not facts.added_sets:
+def _has_cycle_seen_guard(loop: ast.While, facts: _LoopFacts, *, cursor: str | None) -> bool:
+    sets: AbstractSet[str] = facts.added_sets.keys()
+    if cursor is not None:
+        sets = {
+            name
+            for name, values in facts.added_sets.items()
+            if cursor in values and name not in facts.assigned and name not in facts.shrunk_cols
+        }
+    if not sets:
         return False
-    if _expr_tests_membership(loop.test, facts.added_sets, (ast.NotIn,)):
+    if _expr_tests_membership(loop.test, sets, (ast.NotIn,), cursor=cursor):
         return True
-    return any(_expr_tests_membership(sub.test, facts.added_sets, (ast.In, ast.NotIn)) for sub in facts.exiting_ifs)
+    return any(_expr_tests_membership(sub.test, sets, (ast.In, ast.NotIn), cursor=cursor) for sub in facts.exiting_ifs)
 
 
 def _expr_tests_membership(
     expr: ast.expr,
     names: AbstractSet[str],
     op_types: tuple[type[ast.cmpop], ...],
+    *,
+    cursor: str | None,
 ) -> bool:
     for node in walk_ast(expr):
         if (
             isinstance(node, ast.Compare)
+            and (cursor is None or _expr_key(node.left) == cursor)
             and any(isinstance(op, op_types) for op in node.ops)
             and any(_expr_key(comp) in names for comp in node.comparators)
         ):

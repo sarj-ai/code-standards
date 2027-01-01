@@ -243,6 +243,142 @@ def test_warns_for_returns_with_only_conditional_literal_tokens(source: str, cou
     assert f"Returns only {count} fixed tokens" in diagnostic.message
 
 
+_LANE = 'return "freight" if parcel.heavy else "standard"\n'
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"from psycopg2.sql import Identifier\ndef _lane(parcel) -> str:\n    {_LANE}order = Identifier(_lane(parcel))\n",
+        f"import sqlalchemy as sa\ndef _lane(parcel) -> str:\n    {_LANE}order = sa.literal_column(_lane(parcel))\n",
+        f"class Relay:\n    def __str__(self, parcel) -> str:\n        {_LANE}",
+        f"import functools\n@functools.singledispatch\ndef lane(parcel) -> str:\n    {_LANE}",
+        (
+            "from functools import singledispatchmethod\nclass Courier:\n    @singledispatchmethod\n"
+            f"    def lane(self, parcel) -> str:\n        {_LANE}"
+        ),
+        f"@lane.register\ndef _box(parcel: Box) -> str:\n    {_LANE}",
+        f"@lane.register(Box)\ndef _box(parcel) -> str:\n    {_LANE}",
+        f"def _lane(parcel) -> str:\n    {_LANE}order = t'ORDER BY {{_lane(parcel):i}}'\n",
+        f"from sqlalchemy import column\ndef _lane(parcel) -> str:\n    {_LANE}order = column(_lane(parcel), String)\n",
+        (
+            "from psycopg import sql\nclass Store:\n"
+            f"    def _lane(self, parcel) -> str:\n        {_LANE}"
+            "    def read(self, parcel):\n        return sql.Identifier(self._lane(parcel))\n"
+        ),
+        (
+            f"class Courier:\n    def lane(self, parcel) -> str:\n        {_LANE}"
+            "class Regional(Courier):\n    def lane(self, parcel) -> str:\n        return self.region\n"
+        ),
+        (
+            f"class Courier:\n    async def lane(self, parcel) -> str:\n        {_LANE}"
+            "class Regional(Courier[Box]):\n    pass\n"
+            "class Local(Regional):\n    async def lane(self, parcel) -> str:\n        return self.region\n"
+        ),
+    ],
+    ids=[
+        "psycopg2",
+        "sqlalchemy-literal",
+        "dunder",
+        "dispatch",
+        "dispatch-method",
+        "registered",
+        "registered-type",
+        "template",
+        "sqlalchemy",
+        "psycopg-method",
+        "overridden",
+        "overridden-by-grandchild",
+    ],
+)
+def test_literal_returns_leave_open_contracts_alone(source: str) -> None:
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"class Relay:\n    def __lane(self, parcel) -> str:\n        {_LANE}",
+        f"class Relay:\n    def lane__(self, parcel) -> str:\n        {_LANE}",
+        f"@router.get('/lane')\ndef lane(parcel) -> str:\n    {_LANE}",
+        f"class Relay:\n    @staticmethod\n    def lane(parcel) -> str:\n        {_LANE}",
+        f"@cached(ttl=5)\ndef lane(parcel) -> str:\n    {_LANE}",
+        f"def _lane(parcel) -> str:\n    {_LANE}query = t'WHERE lane = {{_lane(parcel)}}'\n",
+        f"from tables import column\ndef _lane(parcel) -> str:\n    {_LANE}order = column(_lane(parcel))\n",
+        (
+            "from sqlalchemy import column\n"
+            f"def _lane(parcel) -> str:\n    {_LANE}order = column(_order(parcel), String)\n"
+        ),
+        (
+            f"class Courier:\n    def lane(self, parcel) -> str:\n        {_LANE}"
+            "class Regional(Courier):\n    def region(self) -> str:\n        return self.name\n"
+            "class Other(Van):\n    def lane(self, parcel) -> str:\n        return self.name\n"
+        ),
+        f"import base\nclass Courier(base.Courier):\n    def lane(self, parcel) -> str:\n        {_LANE}",
+        (
+            f"import base\nclass Courier:\n    def lane(self, parcel) -> str:\n        {_LANE}"
+            "class Regional(base.Courier):\n    def lane(self, parcel) -> str:\n        return self.region\n"
+        ),
+        f"class Courier(Courier):\n    def lane(self, parcel) -> str:\n        {_LANE}",
+    ],
+    ids=[
+        "private",
+        "trailing",
+        "route",
+        "static",
+        "decorated",
+        "bound-value",
+        "other-column",
+        "other-call",
+        "extended-only",
+        "same-name-base",
+        "foreign-base",
+        "rebuilt-base",
+    ],
+)
+def test_literal_returns_report_closed_contracts(source: str) -> None:
+    [diagnostic] = _check(source)
+    assert "Returns only 2 fixed tokens" in diagnostic.message
+
+
+def test_literal_returns_follow_an_override_in_another_module(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    _write(tmp_path / "pyproject.toml", "[project]\nname = 'parcels'\n")
+    _write(tmp_path / "parcels/__init__.py", "")
+    base = _write(
+        tmp_path / "parcels/courier.py", f"class Courier:\n    def lane(self, parcel) -> str:\n        {_LANE}"
+    )
+    child = _write(
+        tmp_path / "parcels/regional.py",
+        "from parcels.courier import Courier\nclass Regional(Courier):\n    pass\nclass Other:\n    def lane(self, parcel) -> str:\n        return self.region\n",
+    )
+    assert len(analyze(["prefer-str-enum"], [base, child])) == 1
+    _write(child, child.read_text().replace("pass", "def lane(self, parcel) -> str:\n        return self.region"))
+    assert analyze(["prefer-str-enum"], [base, child]) == []
+    double = _write(tmp_path / "tests/test_courier.py", child.read_text())
+    child.unlink()
+    assert len(analyze(["prefer-str-enum"], [base, double])) == 1
+
+
+@pytest.mark.parametrize(
+    ("member", "expected"),
+    [
+        ("    @property\n    def text(self) -> str:\n        return self.raw\n", 0),
+        ("    @cached_property\n    def text(self) -> str:\n        return self.raw\n", 0),
+        ("    def text(self) -> str:\n        return self.raw\n", 1),
+        ("    @property\n    def raw(self) -> str:\n        return ''\n", 1),
+    ],
+    ids=["property", "cached-property", "method", "other-property"],
+)
+def test_compared_field_ignores_a_name_shared_with_a_property(member: str, expected: int) -> None:
+    source = (
+        f"class Reply:\n    text: str\n\nclass Node:\n{member}\n"
+        "def waiting(message):\n    return message.at('status').text == 'pending'\n\n"
+        "def running(message):\n    return message.at('status').text == 'executing'\n"
+    )
+    assert len(_check(source)) == expected
+
+
 @pytest.mark.parametrize(
     ("annotation", "body"),
     [

@@ -37,6 +37,7 @@ RULE_TESTER.run("require-button-accessible-name", rule, {
     "<button><svg><title>Close</title></svg></button>",
     "<button hidden><svg /></button>",
     "<button aria-hidden={true}><svg /></button>",
+    { name: "a bare aria-hidden hides the button and its descendants", code: "<><button aria-hidden><svg /></button><div aria-hidden><button /></div></>" },
     "<button hidden={true}><svg /></button>",
     { name: "preserves shadowed undefined and unknown hidden values", code: "function render(undefined, visible) { return <><button hidden={undefined} /><button hidden={visible} /></>; }" },
     { name: "preserves nonliteral void evaluation and forwarded props", code: "<><button hidden={void effect()} /><button hidden={undefined} {...props} /></>" },
@@ -91,6 +92,8 @@ RULE_TESTER.run("require-button-accessible-name", rule, {
     { name: "reports an unnamed button with global undefined or void zero hidden props", code: "<><button hidden={undefined} /><button hidden={void 0} /></>", errors: [{ messageId: "missingName" }, { messageId: "missingName" }] },
     { name: "global undefined and void zero do not hide unnamed descendants", code: "<><div hidden={undefined}><button /></div><div hidden={void 0}><button /></div></>", errors: [{ messageId: "missingName" }, { messageId: "missingName" }] },
     { name: "local undefined keeps child and ancestor hidden behavior", code: "function render() { const undefined = true; return <><div hidden={undefined}><button /></div><button><span hidden={undefined}>Save</span></button></>; }", errors: [{ messageId: "missingName" }] },
+    { name: "text under a bare aria-hidden names nothing", code: "<button><span aria-hidden>Close</span></button>", errors: [{ messageId: "missingName" }] },
+    { name: "aria-hidden set to false hides nothing", code: "<div aria-hidden={false}><button /></div>", errors: [{ messageId: "missingName" }] },
     { code: "<Button />", errors: [{ messageId: "missingName" }] },
     {
       code: "<Button><svg /></Button>",

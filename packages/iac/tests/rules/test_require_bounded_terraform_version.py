@@ -51,6 +51,29 @@ def test_reports_floor_only_required_providers(tmp_path: Path, version: str, exp
     assert len(analyze([RequireBoundedTerraformVersion.id], [target])) == expected
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ('">= 3.9"', ["has no upper bound"]),
+        ('(">= 3.9")', ["has no upper bound"]),
+        ('"~> 3.7"', ["before 3.9.0"]),
+        ('"~> 3.9"', []),
+        ('"3.9.0"', []),
+        ('">= 3.9, < 4.0"', []),
+        ("var.random_version", []),
+        ('">= ${var.random_version}"', []),
+    ],
+)
+def test_checks_legacy_string_provider_constraints(tmp_path: Path, value: str, expected: list[str]) -> None:
+    versions = f"terraform {{\n  required_providers {{\n    random = {value}\n  }}\n}}\n"
+
+    messages = _messages(tmp_path, {"versions.tf": versions, "main.tf": _BYTES})
+
+    assert [
+        part for message in messages for part in ("has no upper bound", "before 3.9.0") if part in message
+    ] == expected
+
+
 def _versions(
     terraform: str, version: str, *, name: str = "random", source: str = '\n      source  = "hashicorp/random"'
 ) -> str:

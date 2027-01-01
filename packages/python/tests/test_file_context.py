@@ -15,7 +15,7 @@ from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import Rule
 from sarj_python_lint.rules import REGISTRY
-from sarj_python_lint.rules._ast_index import nodes, parent_map, walk
+from sarj_python_lint.rules._ast_index import nodes, parent_map, share_module, walk
 from sarj_python_lint.rules._comments import all_comments, comment_line_numbers
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
@@ -266,18 +266,29 @@ def test_shared_facts_preserve_findings_and_rule_order() -> None:
 
 
 def test_project_tree_is_reused_only_for_the_same_source() -> None:
-
     path = Path("app.py")
     source = "class Record:\n    value = 1\n"
     session = AnalysisSession()
     session.project = ProjectIndexSet.single(path, source)
     unit = session.project.unit(path)
     assert unit is not None
-    assert PythonFileContext(path, source, session).tree is unit.tree
+    assert unit.tree is not None
+    original = PythonFileContext(path, source, session)
+    assert original.tree is unit.tree
+    inventory = original.binding_inventory
     changed = PythonFileContext(path, "value = 2\n", session)
     assert changed.tree is not unit.tree
     assert changed.tree is not None
     assert ast.unparse(changed.tree) == "value = 2"
+    assert changed.binding_inventory is not inventory
+    assert PythonFileContext(path, source, session).binding_inventory is inventory
+    copied = PythonFileContext(Path("copy.py"), source, session)
+    assert copied.binding_inventory is not inventory
+    assert not original.dynamic_namespace
+    share_module(unit.tree).dynamic_namespace = True
+    assert PythonFileContext(path, source, session).dynamic_namespace
+    assert not copied.dynamic_namespace
+    assert not changed.dynamic_namespace
 
 
 def test_index_does_not_supply_nodes_from_another_tree() -> None:

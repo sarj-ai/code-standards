@@ -115,7 +115,9 @@ def direct_call(reference: ast.Name | ast.Attribute, context: PythonFileContext)
     return parent
 
 
-def call_matches(function: ast.FunctionDef | ast.AsyncFunctionDef, call: ast.Call, *, receivers: int = 0) -> bool:
+def call_matches(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, call: ast.Call, *, receivers: int = 0, is_complete: bool = True
+) -> bool:
     positional = [*function.args.posonlyargs, *function.args.args][receivers:]
     keywords = {arg.arg for arg in (*function.args.args, *function.args.kwonlyargs)}
     required = {arg.arg for arg in positional[: len(positional) - len(function.args.defaults)]}
@@ -131,7 +133,7 @@ def call_matches(function: ast.FunctionDef | ast.AsyncFunctionDef, call: ast.Cal
         if keyword.arg not in keywords or keyword.arg in supplied:
             return False
         supplied.add(keyword.arg)
-    return required <= supplied
+    return not is_complete or required <= supplied
 
 
 def stable_class(context: PythonFileContext, declaration: ast.ClassDef, provenance: ResourceProvenance) -> bool:

@@ -46,6 +46,7 @@ from .result_cache import (
     notice_outcomes,
 )
 from .shell_policy import ACTION_EXCLUSIONS, SHELLCHECK_ARGS, quotes_foreign_program
+from .text_paths import is_dockerfile_name
 
 
 if TYPE_CHECKING:
@@ -61,6 +62,7 @@ _SHELLS: Final[Mapping[str, ShellDialect]] = {
     "ksh": "mksh",
     "zsh": "zsh",
 }
+_LEADING_HEREDOC: Final = re.compile(r"(<<-?)[ \t]*((['\"]?)\w+\3)[ \t]*")
 _OTHER_INTERPRETERS: Final = frozenset({"python", "python3", "node", "ruby", "perl", "pwsh", "powershell", "cmd"})
 
 
@@ -178,7 +180,7 @@ def analyze_sources(
 
     def analyze_file(item: _ShellFile) -> tuple[ToolReport, ...]:
         reports: list[ToolReport] = []
-        if "shellcheck" in item.active and not _dockerfile(item.path):
+        if "shellcheck" in item.active and not is_dockerfile_name(item.path.name):
             reports.append(_shellcheck_report(root, item.path, item.candidates, item.document, executable=executable))
         if "shfmt" in item.active:
             reports.append(
@@ -193,7 +195,7 @@ def analyze_sources(
     outcomes: list[bool] = []
 
     def inputs(item: _ShellFile) -> tuple[str, ...]:
-        tools = sorted(name for name in item.active if name != "shellcheck" or not _dockerfile(item.path))
+        tools = sorted(name for name in item.active if name != "shellcheck" or not is_dockerfile_name(item.path.name))
         return (
             *shared,
             f"path={item.path.relative_to(root).as_posix()}",
@@ -250,7 +252,7 @@ def runs_on_any(name: str, *, root: Path, paths: Sequence[str]) -> bool:
         path = Path(raw)
         path = (path if path.is_absolute() else root / path).resolve()
         if name not in _selected_analyzers(root, path, frozenset({name}), policy) or (
-            name == "shellcheck" and _dockerfile(path)
+            name == "shellcheck" and is_dockerfile_name(path.name)
         ):
             continue
         try:
@@ -259,11 +261,6 @@ def runs_on_any(name: str, *, root: Path, paths: Sequence[str]) -> bool:
         except OSError, UnicodeError, ValueError, UnprovableCommandError:
             continue
     return False
-
-
-def _dockerfile(path: Path) -> bool:
-    name = path.name.casefold()
-    return name == "dockerfile" or name.startswith("dockerfile.") or name.endswith(".dockerfile")
 
 
 def _failed(name: str, error: BaseException, root: Path, path: Path) -> ToolReport:
@@ -432,7 +429,7 @@ def _format_block(
         return None
     if _only_projected_make_suffix(path, candidate, document, source, formatted):
         return None
-    if _only_joined_docker_spacing(path, candidate, source, formatted):
+    if _only_docker_layout(path, candidate, source, formatted):
         return None
     finding = _ShellSourceMap(candidate.block, document).map_finding(
         shell_format.format_diagnostic(path=relative, source=source, formatted=formatted)
@@ -456,10 +453,13 @@ def _block_location(location: Location, block: ExecutionBlock, document: SourceD
     return Location(location.path, region=Region(start, end if end is not None and end.line > start.line else start))
 
 
-def _only_joined_docker_spacing(path: Path, candidate: ShellBlock, source: str, formatted: str) -> bool:
+def _only_docker_layout(path: Path, candidate: ShellBlock, source: str, formatted: str) -> bool:
     block = candidate.block
-    if not _dockerfile(path) or block.literal is not None or (block.end_line or block.line) == block.line:
+    if not is_dockerfile_name(path.name) or block.literal is not None or (block.end_line or block.line) == block.line:
         return False
+    if (heredoc := _LEADING_HEREDOC.match(source)) is not None:
+        source = source[heredoc.end() :]
+        formatted = formatted.replace(f" {heredoc[1]}{heredoc[2]}", "", 1)
 
     def spaced(text: str) -> str:
         return re.sub(r"(?<=\S)[ \t]+(?=\S)", " ", text.rstrip("\n"))

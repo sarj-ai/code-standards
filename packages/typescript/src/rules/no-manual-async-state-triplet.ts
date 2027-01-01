@@ -5,6 +5,7 @@
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { calleeName } from "../utils/logging.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 
@@ -12,6 +13,8 @@ const NAME = "no-manual-async-state-triplet";
 const EFFECT_HOOK_NAMES: ReadonlySet<string> = new Set(["useEffect", "useLayoutEffect"]);
 const LOADING_NAME_RE = /^(?:is|has)?(?:loading|fetching|pending)(?:[A-Z0-9_].*)?$/iu;
 const ERROR_NAME_RE = /^(?:(?:load|fetch|request|query)?error(?:Message)?|err)$/iu;
+/** An error slot that starts as `false`. It can also belong to another action, so the effect has to set all three slots. */
+const FAILED_NAME_RE = /^(?:(?:is|has|load|fetch|request|query|list)?failed)$/iu;
 
 type FnNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 
@@ -24,6 +27,7 @@ interface StateSlot {
 interface TripletCandidate {
   readonly loading: StateSlot[];
   readonly error: StateSlot[];
+  readonly failed: StateSlot[];
   readonly data: StateSlot[];
   readonly effects: ESTree.CallExpression[];
   readonly helpers: Map<string, Node>;
@@ -38,10 +42,13 @@ interface SetterBuckets {
 export function inspectFunction(node: FnNode, report: (target: Node) => void): void {
   if (node.body?.type !== "BlockStatement") return;
   const candidate = collectCandidate(node.body);
+  const isFlagged = candidate.error.length === 0;
+  const errors = isFlagged ? candidate.failed : candidate.error;
+  const data = isFlagged ? candidate.data : [...candidate.data, ...candidate.failed];
   if (
     candidate.loading.length === 0 ||
-    candidate.error.length === 0 ||
-    candidate.data.length === 0 ||
+    errors.length === 0 ||
+    data.length === 0 ||
     candidate.effects.length === 0
   ) {
     return;
@@ -49,12 +56,12 @@ export function inspectFunction(node: FnNode, report: (target: Node) => void): v
 
   const buckets: SetterBuckets = {
     loading: new Set(candidate.loading.map((slot) => slot.setterName)),
-    error: new Set(candidate.error.map((slot) => slot.setterName)),
-    data: new Set(candidate.data.map((slot) => slot.setterName)),
+    error: new Set(errors.map((slot) => slot.setterName)),
+    data: new Set(data.map((slot) => slot.setterName)),
   };
 
   for (const effect of candidate.effects) {
-    if (effectDrivesAsyncTriplet(effect, candidate.helpers, buckets)) {
+    if (effectDrivesAsyncTriplet(effect, candidate.helpers, buckets, isFlagged)) {
       report(effect);
       return;
     }
@@ -65,6 +72,7 @@ function effectDrivesAsyncTriplet(
   effect: ESTree.CallExpression,
   helpers: ReadonlyMap<string, Node>,
   buckets: SetterBuckets,
+  needsAll: boolean,
 ): boolean {
   const callback = effect.arguments[0];
   if (callback === undefined) return false;
@@ -83,16 +91,16 @@ function effectDrivesAsyncTriplet(
   for (const helperBody of helperBodies) {
     for (const name of collectCalledIdentifiers(helperBody)) calledSetters.add(name);
   }
-  return (
-    hasIntersection(calledSetters, buckets.data) &&
-    (hasIntersection(calledSetters, buckets.loading) || hasIntersection(calledSetters, buckets.error))
-  );
+  const setsLoading = hasIntersection(calledSetters, buckets.loading);
+  const setsError = hasIntersection(calledSetters, buckets.error);
+  return hasIntersection(calledSetters, buckets.data) && (needsAll ? setsLoading && setsError : setsLoading || setsError);
 }
 
 function collectCandidate(body: ESTree.BlockStatement): TripletCandidate {
   const candidate: TripletCandidate = {
     loading: [],
     error: [],
+    failed: [],
     data: [],
     effects: [],
     helpers: new Map(),
@@ -114,6 +122,7 @@ function recordStatement(statement: ESTree.Statement, candidate: TripletCandidat
       if (slot !== null) {
         if (LOADING_NAME_RE.test(slot.stateName)) candidate.loading.push(slot);
         else if (ERROR_NAME_RE.test(slot.stateName)) candidate.error.push(slot);
+        else if (FAILED_NAME_RE.test(slot.stateName) && startsFalse(slot.call)) candidate.failed.push(slot);
         else candidate.data.push(slot);
         continue;
       }
@@ -127,10 +136,15 @@ function recordStatement(statement: ESTree.Statement, candidate: TripletCandidat
   }
 }
 
+function startsFalse(call: ESTree.CallExpression): boolean {
+  const initial = call.arguments[0];
+  return initial?.type === "Literal" && initial.value === false;
+}
+
 function recordHelperDeclarator(declarator: ESTree.VariableDeclarator, helpers: Map<string, Node>): void {
   if (declarator.id.type !== "Identifier" || declarator.init === null) return;
   let init = unwrapExpression(declarator.init);
-  if (init.type === "CallExpression" && callName(init) === "useCallback") {
+  if (init.type === "CallExpression" && calleeName(init.callee) === "useCallback") {
     const firstArg = init.arguments[0];
     if (firstArg === undefined || firstArg.type === "SpreadElement") return;
     init = unwrapExpression(firstArg);
@@ -143,7 +157,7 @@ function recordHelperDeclarator(declarator: ESTree.VariableDeclarator, helpers: 
 function extractStateSlot(declarator: ESTree.VariableDeclarator): StateSlot | null {
   if (declarator.init === null || declarator.id.type !== "ArrayPattern" || declarator.id.elements.length < 2) return null;
   const init = unwrapExpression(declarator.init);
-  if (init.type !== "CallExpression" || callName(init) !== "useState") return null;
+  if (init.type !== "CallExpression" || calleeName(init.callee) !== "useState") return null;
   const stateId = declarator.id.elements[0];
   const setterId = declarator.id.elements[1];
   if (stateId?.type !== "Identifier" || setterId?.type !== "Identifier") return null;
@@ -181,15 +195,8 @@ function hasIntersection(left: ReadonlySet<string>, right: ReadonlySet<string>):
 }
 
 function isEffectCall(call: ESTree.CallExpression): boolean {
-  const name = callName(call);
+  const name = calleeName(call.callee);
   return name !== null && EFFECT_HOOK_NAMES.has(name);
-}
-
-function callName(call: ESTree.CallExpression): string | null {
-  const callee = unwrapExpression(call.callee);
-  if (callee.type === "Identifier") return callee.name;
-  if (callee.type === "MemberExpression") return getPropertyName(callee);
-  return null;
 }
 
 export default defineRule({

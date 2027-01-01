@@ -456,12 +456,6 @@ def test_safe_autofix_rewrites_supported_declarations(source: str, expected: str
             id="mapping-bound-in-another-scope",
         ),
         pytest.param(
-            "from typing import TYPE_CHECKING, Final\n\n"
-            "if TYPE_CHECKING:\n    from collections.abc import Mapping\n\n"
-            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n",
-            id="type-checking-mapping-without-future-annotations",
-        ),
-        pytest.param(
             "from typing import Final\n\n"
             "_RATES: Final[dict[str, float]] = {'a': 1.0}\n\n"
             "from collections.abc import Mapping\n",

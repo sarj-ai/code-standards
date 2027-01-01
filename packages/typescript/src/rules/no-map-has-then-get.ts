@@ -6,11 +6,12 @@ import type { FixFn } from "@oxlint/plugins";
 import type { Type } from "tsrs/sync";
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, isErasedExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { collectReferencedIdentifiers, declarationBindsAny, forEachAstChild, isErasedExpression, isFunction, parentOf, patternBindsAny, unwrapExpression } from "../utils/ast.js";
 import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasSideEffect } from "../utils/has-side-effect.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { runtimeExports } from "../utils/runtime-exports.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
@@ -191,12 +192,19 @@ export default defineRule({
             const native = nativeTypes(file);
             const types = native.file.typesOf(candidates.map((item) => item.hasCall.receiver)) as (Type | undefined)[];
             const typeVerdicts = new Map<Type, CollectionVerdict>();
-            return types.map((type) => {
+            return candidates.map((candidate, index) => {
+              const type = types[index];
               if (type === undefined) return UNMATCHED_VERDICT;
-              const cached = typeVerdicts.get(type);
-              if (cached !== undefined) return cached;
-              const verdict = inspectCollectionType(native, type);
-              typeVerdicts.set(type, verdict);
+              let verdict = typeVerdicts.get(type);
+              if (verdict === undefined) {
+                verdict = inspectCollectionType(native, type);
+                typeVerdicts.set(type, verdict);
+              }
+              const { receiver, key } = candidate.hasCall;
+              if (verdict.autofixable && candidate.fix !== null &&
+                  mayInvokeOperatorHook(native, context.sourceCode, [receiver, key])) {
+                return { ...verdict, autofixable: false };
+              }
               return verdict;
             });
           });
@@ -341,65 +349,11 @@ function negatedHasTerms(node: Node, source: SourceCode): HasCall[] {
   return hasCall === null ? [] : [hasCall];
 }
 
-function isFunctionBoundary(node: Node): boolean {
-  return (
-    node.type === "FunctionDeclaration" ||
-    node.type === "FunctionExpression" ||
-    node.type === "ArrowFunctionExpression"
-  );
-}
-
-function collectReferencedIdentifiers(node: Node, source: SourceCode, names: Set<string>): void {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped.type === "Identifier") {
-    names.add(unwrapped.name);
-    return;
-  }
-  if (unwrapped.type === "MemberExpression") {
-    collectReferencedIdentifiers(unwrapped.object, source, names);
-    if (unwrapped.computed) collectReferencedIdentifiers(unwrapped.property, source, names);
-    return;
-  }
-  forEachAstChild(unwrapped, source.visitorKeys, (child) => {
-    collectReferencedIdentifiers(child, source, names);
-  });
-}
-
 function trackedIdentifierNames(hasCall: HasCall, source: SourceCode): Set<string> {
   const names = new Set<string>();
   collectReferencedIdentifiers(hasCall.receiver, source, names);
   collectReferencedIdentifiers(hasCall.key, source, names);
   return names;
-}
-
-function patternBindsAny(pattern: Node | null | undefined, names: ReadonlySet<string>): boolean {
-  if (pattern == null) return false;
-  switch (pattern.type) {
-    case "Identifier":
-      return names.has(pattern.name);
-    case "ObjectPattern":
-      return pattern.properties.some((prop) =>
-        prop.type === "RestElement" ? patternBindsAny(prop.argument, names) : patternBindsAny(prop.value, names),
-      );
-    case "ArrayPattern":
-      return pattern.elements.some((element) => patternBindsAny(element, names));
-    case "AssignmentPattern":
-      return patternBindsAny(pattern.left, names);
-    case "RestElement":
-      return patternBindsAny(pattern.argument, names);
-    default:
-      return false;
-  }
-}
-
-function declarationBindsAny(statement: ESTree.Statement, names: ReadonlySet<string>): boolean {
-  if (statement.type === "VariableDeclaration") {
-    return statement.declarations.some((declarator) => patternBindsAny(declarator.id, names));
-  }
-  if (statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") {
-    return statement.id !== null && names.has(statement.id.name);
-  }
-  return false;
 }
 
 function blockDeclaresAny(statements: readonly ESTree.Statement[], names: ReadonlySet<string>): boolean {
@@ -463,7 +417,7 @@ function scanForMatchingGet(
 
   function visit(node: Node): boolean {
     if (result !== "none") return true;
-    if (isFunctionBoundary(node) || isShadowedScope(node, trackedNames)) return false;
+    if (isFunction(node) || isShadowedScope(node, trackedNames)) return false;
 
     if (node.type === "ForInStatement" || node.type === "ForOfStatement") {
       return visitForInOrOf(node);
@@ -596,7 +550,7 @@ function containsReceiverOrKeyWrite(root: Node, hasCall: HasCall, source: Source
   let written = false;
   function visit(node: Node): boolean {
     if (written) return true;
-    if (isFunctionBoundary(node)) return false;
+    if (isFunction(node)) return false;
     if (isWriteToHasCall(node, hasCall)) {
       written = true;
       return true;
@@ -611,7 +565,7 @@ function containsInitInvalidation(root: Node, hasCall: HasCall, source: SourceCo
   let mutated = false;
   function visit(node: Node): boolean {
     if (mutated) return true;
-    if (isFunctionBoundary(node)) return false;
+    if (isFunction(node)) return false;
     if (isWriteToHasCall(node, hasCall)) {
       mutated = true;
       return true;
@@ -641,7 +595,7 @@ function containsDisallowedMutation(
   let mutated = false;
   function visit(node: Node): boolean {
     if (mutated) return true;
-    if (isFunctionBoundary(node)) return false;
+    if (isFunction(node)) return false;
     if (
       isWriteToHasCall(node, hasCall) ||
       (node.type === "CallExpression" && isCollectionMutation(node, hasCall.receiver) && !isMatchingSetCall(node, allowedSet, source))
@@ -865,6 +819,84 @@ function hasCommentInRange(source: SourceCode, start: number, end: number): bool
   return source.getAllComments().some((comment) => comment.range[0] < end && comment.range[1] > start);
 }
 
+function mayInvokeOperatorHook(native: NativeTypes, source: SourceCode, expressions: readonly Node[]): boolean {
+  const operands: Node[] = [];
+  function visit(expression: Node): boolean {
+    const node = unwrapExpression(expression);
+    switch (node.type) {
+      case "BinaryExpression":
+        // A proxy or Symbol.hasInstance can run user code even without coercing either operand.
+        if (node.operator === "in" || node.operator === "instanceof") return true;
+        if (node.operator !== "===" && node.operator !== "!==") {
+          markOperand(node.left);
+          markOperand(node.right);
+        }
+        break;
+      case "UnaryExpression":
+        if (node.operator === "+" || node.operator === "-" || node.operator === "~") {
+          markOperand(node.argument);
+        }
+        break;
+      case "TemplateLiteral":
+        for (const operand of node.expressions) markOperand(operand);
+        break;
+    }
+    return forEachAstChild(node, source.visitorKeys, visit);
+  }
+  function markOperand(expression: Node): void {
+    // Read through assertions so a cast to a primitive cannot hide an object.
+    const operand = unwrapExpression(expression);
+    switch (operand.type) {
+      case "Literal":
+        if ("regex" in operand) operands.push(operand);
+        break;
+      case "BinaryExpression":
+      case "UnaryExpression":
+      case "TemplateLiteral":
+        // These produce primitives. The recursive walk checks their own operands.
+        break;
+      default:
+        operands.push(operand);
+    }
+  }
+  if (expressions.some(visit)) return true;
+  if (operands.length === 0) return false;
+  // A sloppy function can box a primitive `this`, including when a typed alias is used here.
+  if (!hasStrictEvaluation(source)) return true;
+  const types = native.file.typesOf(operands) as (Type | undefined)[];
+  return types.some((type) => type === undefined || !isPrimitiveOperandType(native, type));
+}
+
+function hasStrictEvaluation(source: SourceCode): boolean {
+  const program = source.ast;
+  return program.body.some((statement) => {
+    switch (statement.type) {
+      case "ExpressionStatement":
+        return statement.directive === "use strict";
+      case "ImportDeclaration":
+        return statement.importKind !== "type" && (statement.specifiers.length === 0 ||
+          statement.specifiers.some((specifier) => specifier.type !== "ImportSpecifier" || specifier.importKind !== "type"));
+      case "ExportAllDeclaration":
+        return statement.exportKind !== "type";
+      case "ExportNamedDeclaration":
+        return statement.exportKind !== "type" && statement.declaration === null && statement.specifiers.length === 0;
+      default:
+        return false;
+    }
+  }) || runtimeExports(program).exports.length > 0;
+}
+
+function isPrimitiveOperandType(native: NativeTypes, type: Type): boolean {
+  const flags = native.sync.TypeFlags;
+  const primitive = flags.StringLike | flags.NumberLike | flags.BooleanLike | flags.BigIntLike |
+    flags.ESSymbolLike | flags.Null | flags.Undefined;
+  const constrained = (type.flags & flags.TypeParameter) === 0 ? type : native.checker.getBaseConstraintOfType(type);
+  return constrained !== undefined && unionMembers(constrained).every((member) => {
+    const parts = member.isIntersectionType() ? member.getTypes() : [member];
+    return parts.some((part) => (part.flags & primitive) !== 0);
+  });
+}
+
 function buildMatchingGetText(node: Node, hasCall: HasCall, source: SourceCode): string | null {
   const call = unwrapNonNullGetCall(node);
   if (call === null || call.optional) return null;
@@ -874,9 +906,11 @@ function buildMatchingGetText(node: Node, hasCall: HasCall, source: SourceCode):
   if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "get") return null;
   const receiver = unwrapExpression(callee.object);
   const key = unwrapExpression(arg);
+  // The replacement evaluates each expression once. A property read can invoke a getter each time.
+  const sideEffectOptions = { considerGetters: true };
   if (
-    hasSideEffect(receiver, source) ||
-    hasSideEffect(key, source) ||
+    hasSideEffect(receiver, source, sideEffectOptions) ||
+    hasSideEffect(key, source, sideEffectOptions) ||
     !sameExpression(receiver, hasCall.receiver) ||
     !sameExpression(key, hasCall.key)
   ) {

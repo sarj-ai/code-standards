@@ -275,10 +275,17 @@ def _order_message(statement: ast.Match, cases: Sequence[ast.match_case], proven
     if len(statement.cases) == _BINARY_CASES and (
         _catchall(following[0]) or _guards_presence(following[0], statement.subject, bind_on_present=True)
     ):
-        message = _binary_message(absent, following[0])
-        if isinstance(capture := following[0].pattern, ast.MatchAs) and capture.name is not None:
-            return f"{message} Preserve the binding of `{capture.name}` on the present path."
-        return message
+        subject = statement.subject.id if isinstance(statement.subject, ast.Name) else None
+        message = _binary_message(absent, following[0], subject)
+        capture = following[0].pattern.name if isinstance(following[0].pattern, ast.MatchAs) else None
+        if capture is None or capture == subject:
+            return message
+        if subject is None:
+            return f"{message} Preserve the binding of `{capture}` on the present path."
+        return (
+            f"{message} Read `{subject}` instead of `{capture}`. If `{capture}` is assigned elsewhere or read "
+            f"after the match, or `{subject}` is reassigned, preserve the binding of `{capture}` on the present path."
+        )
     if all(
         (statement.cases[0] is absent and _guards_presence(case, statement.subject))
         or all(_disjoint_from_none(atom, proven) for atom in _alternatives(case.pattern))
@@ -288,17 +295,20 @@ def _order_message(statement: ast.Match, cases: Sequence[ast.match_case], proven
     return None
 
 
-def _binary_message(absent: ast.match_case, present: ast.match_case) -> str:
+def _binary_message(absent: ast.match_case, present: ast.match_case, subject: str | None) -> str:
+    checked = "(value := ...)" if subject is None else subject
     match absent.body[-1], present.body:
         case ast.Return() | ast.Raise() | ast.Continue() | ast.Break(), _:
             return (
-                "Use a guard clause, `if (value := ...) is None:` followed by the exit, then continue "
+                f"Use a guard clause, `if {checked} is None:` followed by the exit, then continue "
                 "with the present value. Do not use `case None:` for an early exit."
             )
         case _, [ast.Pass()]:
-            return "Use `if (value := ...) is None:` for the absence branch, without `else:`."
+            return f"Use `if {checked} is None:` for the absence branch, without `else:`."
         case ast.Pass(), _:
-            return "Use `if (value := ...) is not None:` for the present branch, without `else:`."
+            return f"Use `if {checked} is not None:` for the present branch, without `else:`."
+        case _ if subject is not None:
+            return f"Use `if {subject} is not None:` for the present case and `else:` for absence."
         case _:
             return (
                 "Use `if value is not None:` for the present case and `else:` for absence. "

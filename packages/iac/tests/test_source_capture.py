@@ -33,5 +33,7 @@ def test_invalid_utf8_cannot_qualify(tmp_path: Path, capture: bool) -> None:
     path = tmp_path / "main.tf"
     path.write_bytes(b"# invalid UTF-8: \xff\nlocals {}\n")
 
-    with pytest.raises(UnicodeDecodeError):
+    with pytest.raises(UnicodeDecodeError) as failure:
         analyze(["no-environment-conditional"], [path], sources=SourceCatalog() if capture else None)
+
+    assert str(failure.value).endswith(f": {path}")

@@ -60,8 +60,8 @@ export default defineRule({
         const legal = frontend ? null : legalNoticeComments(comments);
         let jsxIndex = 0;
         for (const [index, comment] of comments.entries()) {
-          if (legal !== null && (
-            comment.type === "Shebang" || ADDITIONAL_DIRECTIVE.test(comment.value.trim().replace(/^\*\s*/u, "")) ||
+          if (comment.type === "Shebang" || legal !== null && (
+            ADDITIONAL_DIRECTIVE.test(comment.value.trim().replace(/^\*\s*/u, "")) ||
             (comment.type === "Block" && comment.value.startsWith("*") && DEPRECATED_TAG.test(comment.value)) ||
             isDirectiveOrLegalComment(comment, sourceCode.text, legal)
           )) continue;

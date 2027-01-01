@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 type _Loop = ast.For | ast.AsyncFor | ast.While
+type _GroupingOutput = ast.ListComp | ast.SetComp | ast.DictComp
 
 _SMALL_ITERATION: Final = 8
 _SEQUENCE_BUILDERS: Final = frozenset({"list", "sorted", "tuple"})
@@ -319,17 +320,16 @@ class NoQuadraticLookupInLoop(Rule):
         if tree is None or context.generated or is_test_path(context.path) or is_test_support_path(context.path):
             return []
         sorts = ".index" in context.source and "sort" in context.source and "key" in context.source
+        groups = "==" in context.source and "for" in context.source
         loops = any(token in context.source for token in (" in ", ".index(", ".count(", ".pop(", ".remove(", "del "))
-        if not sorts and not loops:
+        if not sorts and not loops and not groups:
             return []
         names = RuntimeNames(context)
         constants = _small_module_constants(tree)
         rebuilds = _REBUILT_TEST.search(context.source) is not None
         searches = loops and _ITEM_SEARCH.search(context.source) is not None
         findings: list[Diagnostic] = []
-        for function in walk(tree):
-            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
+        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             scan = _FunctionScan(function, names, constants, rebuilds=rebuilds)
             errors: dict[ast.expr, str] = dict(scan.findings()) if loops else {}
             findings.extend(self._finding(context, node, message, Severity.ERROR) for node, message in errors.items())
@@ -338,6 +338,8 @@ class NoQuadraticLookupInLoop(Rule):
                 for node, message in scan.warnings(searches=searches, sorts=sorts).items()
                 if node not in errors
             )
+        if groups:
+            findings.extend(_GroupingScan(names).findings())
         return findings
 
     def _finding(
@@ -494,13 +496,7 @@ class _FunctionScan:
     def _ranking(self, order: ast.Name) -> bool:
         match self._names.declarations(order):
             case [ast.arg(annotation=ast.expr() as annotation)]:
-                base = annotation.value if isinstance(annotation, ast.Subscript) else annotation
-                kind = self._names.imported_qualified(base)
-                match annotation:
-                    case ast.Subscript(slice=ast.Tuple(elts=[_, ast.Constant(value=value)])) if value is Ellipsis:
-                        return kind in {"builtins.tuple", "typing.Tuple"}
-                    case _:
-                        return kind in {"builtins.list", "typing.List", "typing.Sequence", "collections.abc.Sequence"}
+                return _sequence_annotation(annotation, self._names)
             case [ast.Name()] if order.id in self._sequences:
                 match self._names.assigned_value(order):
                     case ast.Call(args=[ast.Name() as source]):
@@ -652,6 +648,129 @@ class _FunctionScan:
         if (rebound := self._rebound.get(loop)) is None:
             rebound = self._rebound[loop] = _rebound_names(loop)
         return rebound
+
+
+@final
+class _GroupingScan:
+    def __init__(self, names: RuntimeNames) -> None:
+        self._names = names
+
+    def findings(self) -> Iterator[Diagnostic]:
+        for inner in self._names.context.nodes(ast.ListComp, ast.GeneratorExp):
+            match inner.generators:
+                case [
+                    ast.comprehension(
+                        target=ast.Name() as item,
+                        iter=ast.Name() as source,
+                        ifs=[ast.Compare(left=left, ops=[ast.Eq()], comparators=[right])],
+                        is_async=0,
+                    )
+                ]:
+                    pass
+                case _:
+                    continue
+            if not isinstance(inner.elt, ast.Name) or self._names.declarations(inner.elt) != (item,):
+                continue
+            output = self._eager_grouping_call(inner) if isinstance(inner, ast.GeneratorExp) else inner
+            if output is None or (outer := self._outer_grouping(output)) is None:
+                continue
+            match outer.generators:
+                case [
+                    ast.comprehension(
+                        target=ast.Name() as group,
+                        iter=ast.Name() as keys,
+                        ifs=[],
+                        is_async=0,
+                    )
+                ]:
+                    pass
+                case _:
+                    continue
+            if self._group_keys(left, right, item, group) and self._stable_group_inputs(outer, source, keys):
+                yield Diagnostic(
+                    self._names.context.path,
+                    output.lineno,
+                    output.col_offset + 1,
+                    NoQuadraticLookupInLoop.code,
+                    f"`{source.id}` is scanned for every group. For stable, hashable keys, "
+                    "group the items in a dict once before building the results.",
+                    severity=Severity.WARNING,
+                )
+
+    def _eager_grouping_call(self, generator: ast.GeneratorExp) -> ast.Call | None:
+        parent = self._names.context.parents.get(generator)
+        match parent:
+            case ast.Call(func=builder, args=[argument], keywords=[]) if (
+                argument is generator and self._names.imported_qualified(builder) in {"builtins.tuple", "builtins.list"}
+            ):
+                return parent
+            case _:
+                return None
+
+    def _outer_grouping(self, output: ast.expr) -> _GroupingOutput | None:
+        node: ast.AST = output
+        while (parent := self._names.context.parents.get(node)) is not None:
+            match parent:
+                case ast.DictComp(value=value) | ast.ListComp(elt=value) | ast.SetComp(elt=value):
+                    return parent if node is value else None
+                case ast.Call() | ast.Dict() | ast.List() | ast.Tuple() | ast.keyword():
+                    node = parent
+                case _:
+                    return None
+        return None
+
+    def _group_keys(self, left: ast.expr, right: ast.expr, item: ast.Name, group: ast.Name) -> bool:
+        roots: list[tuple[ast.AST, ...]] = []
+        for part in (left, right):
+            match part:
+                case (ast.Name() as root) | ast.Attribute(value=ast.Name() as root):
+                    roots.append(self._names.declarations(root))
+                case _:
+                    return False
+        return roots in ([(item,), (group,)], [(group,), (item,)])
+
+    def _stable_group_inputs(self, outer: _GroupingOutput, source: ast.Name, keys: ast.Name) -> bool:
+        source_binding = self._group_sequence(source)
+        key_binding = self._group_sequence(keys)
+        if source_binding is None or key_binding is None or source_binding is key_binding:
+            return False
+        return not any(
+            isinstance(use, ast.Name)
+            and isinstance(use.ctx, ast.Load)
+            and use not in {source, keys}
+            and self._group_sequence(use) in {source_binding, key_binding}
+            for use in walk(outer)
+        )
+
+    def _group_sequence(self, value: ast.Name) -> ast.AST | None:
+        seen: set[ast.AST] = set()
+        while len(declarations := self._names.declarations(value)) == 1:
+            binding = declarations[0]
+            if binding in seen:
+                return None
+            seen.add(binding)
+            source = self._names.assigned_value(value)
+            if isinstance(source, ast.Name):
+                value = source
+                continue
+            if isinstance(binding, ast.arg) and binding.annotation is not None:
+                return binding if _sequence_annotation(binding.annotation, self._names) else None
+            if isinstance(source, ast.Await):
+                parent = self._names.context.parents.get(binding)
+                if isinstance(parent, ast.AnnAssign) and _sequence_annotation(parent.annotation, self._names):
+                    return binding
+            return None
+        return None
+
+
+def _sequence_annotation(annotation: ast.expr, names: RuntimeNames) -> bool:
+    base = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    kind = names.imported_qualified(base)
+    match annotation:
+        case ast.Subscript(slice=ast.Tuple(elts=[_, ast.Constant(value=value)])) if value is Ellipsis:
+            return kind in {"builtins.tuple", "typing.Tuple"}
+        case _:
+            return kind in {"builtins.list", "typing.List", "typing.Sequence", "collections.abc.Sequence"}
 
 
 def _index_key(key: ast.expr, names: RuntimeNames) -> ast.Name | None:

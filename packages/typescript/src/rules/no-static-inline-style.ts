@@ -2,28 +2,56 @@
  * @fileoverview no-static-inline-style — disallow static inline JSX style objects whose values can be expressed with CSS classes or tokens.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
+import { parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
+import { localValue, typeOnlyReference } from "../utils/stable-value-binding.js";
+import { findVariable } from "../utils/static-string.js";
 import { staticPropertyKey } from "../utils/tailwind.js";
 
 const NAME = "no-static-inline-style";
 
-function isStaticStyleExpression(node: Node): boolean {
+const STYLE_TYPE_RE = /^(?:const|(?:React\.)?CSSProperties)$/u;
+const STYLE_VALUE_PATH_RE = /^(?:ConditionalExpression|LogicalExpression|TS(?:As|Satisfies|NonNull)Expression|JSXExpressionContainer)$/u;
+
+function isStaticStyleExpression(node: Node, sourceCode: SourceCode): boolean {
   const expr = unwrapTypeAssertion(node);
   if (expr.type === "ObjectExpression") return isStaticStyleObject(expr);
+  if (expr.type === "Identifier") {
+    const style = styleConstant(expr, sourceCode);
+    return style !== null && isStaticStyleObject(style);
+  }
   if (expr.type === "LogicalExpression" && expr.operator === "&&") {
-    return isStaticStyleExpression(expr.right);
+    return isStaticStyleExpression(expr.right, sourceCode);
   }
   if (expr.type === "ConditionalExpression") {
-    const leftStatic = isStaticStyleExpression(expr.consequent);
-    const rightStatic = isStaticStyleExpression(expr.alternate);
+    const leftStatic = isStaticStyleExpression(expr.consequent, sourceCode);
+    const rightStatic = isStaticStyleExpression(expr.alternate, sourceCode);
     return (
       (leftStatic && (rightStatic || isNullishOrFalsyStyle(expr.alternate))) ||
       (rightStatic && isNullishOrFalsyStyle(expr.consequent))
     );
   }
   return false;
+}
+
+/** The object of a private constant that is only used as a `style`. */
+function styleConstant(identifier: Identifier, sourceCode: SourceCode): ESTree.ObjectExpression | null {
+  let value = localValue(sourceCode, identifier);
+  const declaration = value === null ? null : parentOf(value);
+  if (value === null || declaration?.type !== "VariableDeclarator" || declaration.parent.parent?.type === "ExportNamedDeclaration") return null;
+  const types = [declaration.id.typeAnnotation?.typeAnnotation];
+  for (; value.type === "TSAsExpression" || value.type === "TSSatisfiesExpression"; value = value.expression) types.push(value.typeAnnotation);
+  if (value.type !== "ObjectExpression" || types.some((type) => type != null && !STYLE_TYPE_RE.test(sourceCode.getText(type)))) return null;
+  const references = findVariable(sourceCode.getScope(identifier), identifier.name)?.references ?? [];
+  return references.every((reference) => reference.isWrite() || typeOnlyReference(reference) || isStyleValue(reference.identifier)) ? value : null;
+}
+
+function isStyleValue(identifier: Node): boolean {
+  let node = parentOf(identifier);
+  while (node !== null && STYLE_VALUE_PATH_RE.test(node.type)) node = parentOf(node);
+  return node?.type === "JSXAttribute" && node.name.name === "style";
 }
 
 function isStaticStyleObject(node: ESTree.ObjectExpression): boolean {
@@ -107,7 +135,7 @@ export default defineRule({
       },
       "JSXAttribute[name.name='style']"(node: ESTree.JSXAttribute): void {
         if (node.value?.type !== "JSXExpressionContainer") return;
-        if (isStaticStyleExpression(node.value.expression)) {
+        if (isStaticStyleExpression(node.value.expression, context.sourceCode)) {
           context.report({ node, messageId: "staticInlineStyle" });
         }
       },

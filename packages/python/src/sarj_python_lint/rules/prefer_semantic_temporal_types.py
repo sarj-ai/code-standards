@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING, final, override
+from typing import TYPE_CHECKING, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
+
+type _TemporalKind = Literal["instant", "duration"]
 
 _UNITS = frozenset({"ms", "milliseconds", "us", "microseconds", "s", "seconds", "minutes", "hours"})
 _INSTANTS = frozenset({"created", "updated", "expires", "expired", "deleted", "received", "sent", "timestamp"})
@@ -392,7 +394,7 @@ def _temporal_diagnostic(
     )
 
 
-def _temporal_kind(name: str) -> str | None:
+def _temporal_kind(name: str) -> _TemporalKind | None:
     tokens = name.lower().split("_")
     if not tokens or tokens[-1] not in _UNITS:
         return None

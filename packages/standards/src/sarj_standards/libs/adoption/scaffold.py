@@ -1677,7 +1677,7 @@ def _plan_typescript(repository: Path, root: Path, plan: Plan) -> None:
 
 
 class _PackageMigration(NamedTuple):
-    retired: frozenset[str] = frozenset()
+    retired: frozenset[str]
     scripts: Callable[[Mapping[str, JsonValue]], dict[str, JsonValue]] | None = None
 
 

@@ -11,7 +11,15 @@ import { dirname, join, parse } from "path";
 
 import { defineRule, type ESTree, type Node, type ObjectPropertyNode } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { classTokens, tailwindBase, tailwindVariantPrefix } from "../utils/tailwind.js";
+import {
+  ARBITRARY_COLOR_RE,
+  classTokens,
+  COLOR_FN,
+  COLOR_PREFIXES,
+  OPACITY_MODIFIER,
+  tailwindBase,
+  tailwindVariantPrefix,
+} from "../utils/tailwind.js";
 
 const NAME = "prefer-semantic-colors";
 
@@ -26,19 +34,11 @@ interface Options {
   readonly requireSemanticTokens?: boolean;
 }
 
-const COLOR_PREFIXES =
-  "text|bg|border(?:-[trblxyse])?|ring(?:-offset)?|fill|stroke|from|via|to|divide|decoration|placeholder|accent|caret|shadow|outline";
 const PALETTE =
   "red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone";
-const COLOR_FN = "rgba?|hsla?|hwb|oklch|oklab|lab|lch|color";
 
 const PALETTE_STEP = "50|[1-9]00|950";
-const OPACITY_MODIFIER = "(?:/(?:\\d{1,3}|\\[[^\\]]+\\]))?";
 const RAW_PALETTE_RE = new RegExp(`^(?:${COLOR_PREFIXES})-(?:${PALETTE})-(?:${PALETTE_STEP})${OPACITY_MODIFIER}$`);
-const ARBITRARY_COLOR_RE = new RegExp(
-  `^(?:${COLOR_PREFIXES})-\\[(?:color:)?(?:#[0-9a-fA-F]{3,8}|(?:${COLOR_FN})\\([^\\]]*\\))\\]${OPACITY_MODIFIER}$`,
-  "i",
-);
 const ARBITRARY_COLOR_PROPS =
   "color|background(?:-color)?|border(?:-(?:top|right|bottom|left|inline(?:-start|-end)?|block(?:-start|-end)?))?-color|accent-color|outline-color|caret-color|text-decoration-color|column-rule-color|fill|stroke|stop-color|flood-color|lighting-color";
 const ARBITRARY_COLOR_PROP_RE = new RegExp(

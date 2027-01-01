@@ -3,9 +3,11 @@ from __future__ import annotations
 import ast
 import copy
 from dataclasses import dataclass, field
+import hashlib
 import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
+from weakref import WeakKeyDictionary
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -104,7 +106,7 @@ class _Index:
     project: ProjectIndexSet
     production_units: tuple[SourceUnit, ...]
     candidates: dict[tuple[str, ...], list[_Candidate]] = field(default_factory=dict)
-    helpers: dict[tuple[str, ...], Mapping[str, tuple[_Helper, ...]]] = field(default_factory=dict)
+    helpers: dict[tuple[str, ...], Mapping[bytes, tuple[_Helper, ...]]] = field(default_factory=dict)
     unit_candidates: dict[Path, tuple[_ShapedFunction, ...]] = field(default_factory=dict)
     scanned_paths: set[Path] = field(default_factory=set)
     complete: bool = False
@@ -606,8 +608,8 @@ def _unrelated(context: PythonFileContext, project: ProjectIndexSet, other: Path
     return session.nominal_project.proves_unlinked(_resolved(context.path), other, session.first_party, project)
 
 
-def _grouped(candidates: tuple[_Candidate, ...]) -> Mapping[str, tuple[_Helper, ...]]:
-    grouped: dict[str, list[_Helper]] = {}
+def _grouped(candidates: tuple[_Candidate, ...]) -> Mapping[bytes, tuple[_Helper, ...]]:
+    grouped: dict[bytes, list[_Helper]] = {}
     for candidate in candidates:
         function = candidate.function
         grouped.setdefault(_fingerprint(function), []).append(_Helper(candidate.path, function.name, function.lineno))
@@ -729,7 +731,17 @@ class _Normalizer(ast.NodeTransformer):
         return self.generic_visit(ast.Assign(targets=[node.target], value=node.value))
 
 
-def _fingerprint(function: _Function) -> str:
+_FINGERPRINTS: WeakKeyDictionary[_Function, bytes] = WeakKeyDictionary()
+
+
+def _fingerprint(function: _Function) -> bytes:
+    known = _FINGERPRINTS.get(function)
+    if known is None:
+        known = _FINGERPRINTS[function] = hashlib.sha256(_normalized(function).encode()).digest()
+    return known
+
+
+def _normalized(function: _Function) -> str:
     clone = copy.deepcopy(function)
     clone.name, clone.decorator_list, clone.returns, clone.type_params = "", [], None, []
     clone.body = _body(clone)

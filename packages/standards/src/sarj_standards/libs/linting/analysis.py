@@ -80,6 +80,7 @@ _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR = "Keep agent instructions within 1
 _LINE_REFERENCE = re.compile(r"(\bline |(?:\.(?:py|[cm]?tsx?)|<path>):)\d+")
 _LINE_REFERENCE_RULES = frozenset(
     {
+        ("oxlint", "@sarj/no-duplicate-module-function"),
         ("oxlint", "@sarj/no-duplicate-type-declaration"),
         ("oxlint", "@sarj/no-redeclared-zod-brand"),
         ("sarj-python-lint", "duplicate-module-helper"),
@@ -168,6 +169,10 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
     ),
 }
 _FORMER_WORDING: Final[Mapping[str, tuple[str, str]]] = {
+    "sarj-python-lint:no-copied-record-expression": (
+        "give that property a public name and read it.",
+        "read that property.",
+    ),
     "sarj-python-lint:no-numbered-row-columns": (
         "give each selected expression an alias and read `result.named_results()`.",
         "let the driver match columns by name, for example with `class_row(Model)`.",

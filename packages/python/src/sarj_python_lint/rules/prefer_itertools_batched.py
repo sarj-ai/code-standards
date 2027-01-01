@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import root_name as sequence_root
+from sarj_python_lint.rules._comments import script_metadata
 from sarj_python_lint.rules._sequence_iteration import only_index_reads, stable_iteration_nodes
 
 
@@ -81,6 +82,7 @@ class PreferItertoolsBatched(Rule):
             return []
         findings: list[Diagnostic] = []
         target = context.session.python_target
+        script_requirement = _script_requirement(context.source)
         for loop in context.nodes(ast.For, ast.ListComp, ast.SetComp, ast.GeneratorExp):
             if _shadowed_builtins(context, loop):
                 continue
@@ -97,10 +99,14 @@ class PreferItertoolsBatched(Rule):
                 width is None
                 or not _sliced_as_list(context, loop, sequence)
                 or context.suppressions.is_suppressed(loop.lineno, self.code)
-                or target.has_declared_support_before(context.path, (3, 12))
+                or target.has_script_support_before(context.path, script_requirement, python_minor=12)
             ):
                 continue
-            strict = "" if target.has_declared_support_before(context.path, (3, 13)) else ", strict=False"
+            strict = (
+                ""
+                if target.has_script_support_before(context.path, script_requirement, python_minor=13)
+                else ", strict=False"
+            )
             subject = ast.unparse(sequence)
             drift = (
                 f" and the slice width `{ast.unparse(width)}` differs from the step `{ast.unparse(step)}`"
@@ -118,6 +124,11 @@ class PreferItertoolsBatched(Rule):
                 )
             )
         return sorted(findings, key=lambda item: (item.line, item.col))
+
+
+def _script_requirement(source: str) -> str | None:
+    metadata = script_metadata(source)
+    return metadata.requires_python if metadata is not None else None
 
 
 _LIST_LIKE_TYPES = frozenset({"list", "tuple", "Sequence", "MutableSequence"})

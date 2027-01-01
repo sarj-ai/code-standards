@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, final, override
+from typing import TYPE_CHECKING, ClassVar, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
 
+
+type _ExceptionDriver = Literal["psycopg", "asyncpg"]
 
 _PSYCOPG_ERROR_SOURCES = frozenset({"psycopg.errors", "psycopg2.errors"})
 _ASYNCPG_ERROR_SOURCES = frozenset({"asyncpg", "asyncpg.exceptions"})
@@ -143,7 +145,7 @@ def _caught_driver(node: ast.expr | None, imports: ImportIndex) -> str | None:
     return drivers.pop() if len(drivers) == 1 else "supported PostgreSQL driver"
 
 
-def _exception_driver(node: ast.expr, imports: ImportIndex) -> str | None:
+def _exception_driver(node: ast.expr, imports: ImportIndex) -> _ExceptionDriver | None:
     if imports.resolves(node, sources=_PSYCOPG_ERROR_SOURCES, symbol="UniqueViolation"):
         return "psycopg"
     if imports.resolves(node, sources=_ASYNCPG_ERROR_SOURCES, symbol="UniqueViolationError"):

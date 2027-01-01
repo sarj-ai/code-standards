@@ -6,10 +6,11 @@
  * environment value into the fallback. A callback that reads the parse error is not silent.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
 import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { ZOD_PARSE_METHODS, ZOD_STANDALONE_PARSE_FUNCTIONS, zodFactory, zodSchemaChain } from "./_zod-schema.js";
 
@@ -33,34 +34,41 @@ function filtersFailedRows(callback: Node, source: Readonly<SourceCode>): boolea
   const [param] = callback.params;
   const body = callback.body;
   if (param?.type !== "Identifier" || body === null) return false;
-  return findNode(body, (node) => isRowSafeParseCall(node, param.name, source)) !== null;
+  return findNode(body, (node) => isRowSafeParseCall(node, param, source)) !== null;
 }
 
-/** `(row) => { const p = S.safeParse(row); … return []; }` or `… ? [p.data] : []` or `!p.success ? [] : [p.data]`. */
+/** `(row) => { const p = S.safeParse(row); … return []; }`, `… ? [p.data] : []`, `!p.success ? [] : [p.data]` or `S.safeParse(row).data ?? []`. */
 function dropsFailedRows(callback: Node, source: Readonly<SourceCode>): boolean {
   if (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression") return false;
   const [param] = callback.params;
   const body = callback.body;
   if (param?.type !== "Identifier" || body === null) return false;
-  const parses = findNode(body, (node) => isRowSafeParseCall(node, param.name, source)) !== null;
+  const parses = findNode(body, (node) => isRowSafeParseCall(node, param, source)) !== null;
   return parses && findNode(body, (node) =>
     (node.type === "ReturnStatement" && isEmptyArray(node.argument)) ||
     (node.type === "ConditionalExpression" && (isEmptyArray(node.consequent) || isEmptyArray(node.alternate))) ||
+    (node.type === "LogicalExpression" && node.operator === "??" && isEmptyArray(node.right) && readsRowData(node.left, param, source)) ||
     (node === body && isEmptyArray(node))) !== null;
 }
 
-function isRowSafeParseCall(node: Node, paramName: string, source: Readonly<SourceCode>): boolean {
+/** `S.safeParse(row).data`, directly or through a constant. */
+function readsRowData(node: Node, param: Identifier, source: Readonly<SourceCode>): boolean {
+  if (node.type !== "MemberExpression" || getPropertyName(node) !== "data") return false;
+  const result = node.object.type === "Identifier" ? stableConstInitializer(source, node.object)?.value : node.object;
+  return result !== undefined && isRowSafeParseCall(result, param, source);
+}
+
+function isRowSafeParseCall(node: Node, param: Identifier, source: Readonly<SourceCode>): boolean {
   if (node.type !== "CallExpression" || node.optional) return false;
   const callee = unwrapExpression(node.callee);
-  if (zodFactory(callee, source) === "safeParse") {
-    const [, value] = node.arguments;
-    const unwrapped = value !== undefined && value.type !== "SpreadElement" ? unwrapExpression(value) : null;
-    return unwrapped?.type === "Identifier" && unwrapped.name === paramName;
-  }
-  if (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "safeParse") return false;
-  const [argument] = node.arguments;
-  const unwrapped = argument !== undefined && argument.type !== "SpreadElement" ? unwrapExpression(argument) : null;
-  return unwrapped?.type === "Identifier" && unwrapped.name === paramName;
+  const standalone = zodFactory(callee, source) === "safeParse";
+  if (!standalone && (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "safeParse")) return false;
+  const argument = node.arguments[standalone ? 1 : 0];
+  const input = argument !== undefined && argument.type !== "SpreadElement" ? unwrapExpression(argument) : null;
+  if (input?.type !== "Identifier" || input.name !== param.name) return false;
+  const callback = parentOf(param);
+  return callback !== null && source.getDeclaredVariables(callback).some((variable) =>
+    variable.identifiers.includes(param) && variable.references.some((reference) => reference.identifier === input));
 }
 
 function isEmptyArray(input: Node | null | undefined): boolean {

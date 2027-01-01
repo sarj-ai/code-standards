@@ -340,6 +340,112 @@ def test_subquery_stays_silent_when_a_bare_column_can_belong_to_another_outer_ta
             assert _check(_module(_last(first, _BARE_COLUMNS), _last(second, _BARE_COLUMNS))) == []
 
 
+_CLOSE = "UPDATE job SET state = 'closed', closed_at = NOW() WHERE id = %s AND state = 'open'"
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param(
+            _CLOSE,
+            "UPDATE job AS j SET closed_at = now(), state = 'closed' FROM team WHERE team.job_id = j.id AND j.state = 'open'",
+            id="one-row-and-joined-rows",
+        ),
+        pytest.param(_CLOSE, _CLOSE.replace("= %s", "= ANY(%(ids)s::uuid[])") + " RETURNING id", id="many-keys"),
+        pytest.param(
+            _CLOSE,
+            "WITH closed AS (CLOSE RETURNING id) SELECT {fields} FROM closed".replace("CLOSE", _CLOSE),
+            id="inside-a-cte",
+        ),
+        pytest.param(
+            _CLOSE,
+            "WITH closed AS (CLOSE RETURNING id) {rest} SELECT id FROM closed".replace("CLOSE", _CLOSE),
+            id="inside-a-query-that-does-not-parse",
+        ),
+        pytest.param(
+            "UPDATE job SET started_at = COALESCE(started_at, NOW()) WHERE id = %s",
+            "UPDATE job SET started_at = COALESCE(started_at, NOW()) WHERE id = %s "
+            "RETURNING (SELECT name FROM team WHERE team.id = job.team_id)",
+            id="value-worked-out-from-the-row",
+        ),
+        pytest.param(
+            "UPDATE job SET tries = LEAST(tries + 1, max_tries), updated_at = NOW() WHERE id = %s RETURNING {fields}",
+            "WITH picked AS (SELECT job_id FROM task) UPDATE job AS j SET tries = LEAST(j.tries + 1, j.max_tries), "
+            "updated_at = NOW() FROM picked WHERE j.id = picked.job_id",
+            id="counter-moved-by-a-cte",
+        ),
+    ],
+)
+def test_reports_an_update_repeated_in_another_query(first: str, second: str) -> None:
+    diagnostics = _check(_module(_sql(first), _sql(second)))
+
+    assert [(item.line, item.code) for item in diagnostics] == [(3, "SARJ830")]
+    assert "an update of `job`" in diagnostics[0].message
+
+
+def test_reports_a_repeated_update_of_columns_written_together_or_an_array_element(subtests: pytest.Subtests) -> None:
+    updates = {
+        "columns-written-together": (
+            "UPDATE job SET (state, note) = ('closed', NULL) WHERE id = %s AND live",
+            "UPDATE job AS j SET (state, note) = ('closed', NULL) FROM team WHERE j.id = team.job_id AND j.live",
+        ),
+        "array-element": (
+            "UPDATE job SET tags[1] = 'closed', live = FALSE WHERE id = %s",
+            "UPDATE job SET tags[1] = 'closed', live = FALSE WHERE id = ANY(%s)",
+        ),
+    }
+    for name, (first, second) in updates.items():
+        with subtests.test(name):
+            assert [item.line for item in _check(_module(_sql(first), _sql(second)))] == [3]
+
+
+def test_update_stays_silent_when_it_is_small_different_or_not_certain(subtests: pytest.Subtests) -> None:
+    named = "UPDATE job SET state = 'closed', reason = %(reason)s WHERE id = %(id)s AND state = %(open)s AND live"
+    joined = "UPDATE job AS j SET state = 'closed' FROM team WHERE j.id = team.job_id AND j.state = 'open'"
+    together = "UPDATE job SET (state, note) = ('closed', NULL), live = FALSE WHERE id = %s AND state = 'open'"
+    element = "UPDATE job SET tags[1] = 'closed', live = FALSE WHERE id = %s"
+    field = "UPDATE job SET home.city = 'none', live = FALSE WHERE id = %s"
+    updates = {
+        "touch": ("UPDATE job SET updated_at = NOW() WHERE id = %s",),
+        "given-value": ("UPDATE job SET name = %(name)s, updated_at = NOW() WHERE id = %(id)s",),
+        "one-constant": ("UPDATE job SET state = 'closed' WHERE id = %s",),
+        "no-where": ("UPDATE job SET state = 'closed', live = FALSE",),
+        "another-table": (_CLOSE, _CLOSE.replace("job", "task")),
+        "another-value": (_CLOSE, _CLOSE.replace("'closed'", "'cancelled'")),
+        "another-state": (_CLOSE, _CLOSE.replace("'open'", "'failed'")),
+        "one-more-assignment": (_CLOSE, _CLOSE.replace("closed_at", "reason = NULL, closed_at")),
+        "one-more-key": (_CLOSE, _CLOSE + " AND team_id = %s"),
+        "another-key": (_CLOSE, _CLOSE.replace("WHERE id", "WHERE team_id")),
+        "another-named-value": (named, named.replace("%(reason)s", "%(note)s")),
+        "another-named-state": (named, named.replace("%(open)s", "%(failed)s")),
+        "positional-state": (_CLOSE.replace("'open'", "%s") + " AND live",),
+        "positional-assignment": (_CLOSE.replace("'closed'", "%s") + " AND live",),
+        "inserted-condition": (_CLOSE + " AND {condition}",),
+        "inserted-table": (_CLOSE.replace("job", "{table}"),),
+        "subquery": (_CLOSE.replace("id = %s", "id IN (SELECT job_id FROM team)"),),
+        "value-of-another-table": (joined.replace("'closed'", "'closed', name = team.name"),),
+        "other-use-of-another-table": (f"{joined} AND j.created_at < team.closed_at",),
+        "column-that-two-tables-can-own": (joined.replace("j.state", "state"),),
+        "delete": ("DELETE FROM job WHERE id = %s AND state = 'open' AND live",),
+        "other-columns-written-together": (together, together.replace("note", "reason")),
+        "columns-in-another-order": (together, together.replace("(state, note)", "(note, state)")),
+        "another-array-element": (element, element.replace("[1]", "[2]")),
+        "another-array": (element, element.replace("tags", "labels")),
+        "positional-array-element": (element.replace("[1]", "[%s]"),),
+        "another-named-array-element": (element.replace("[1]", "[%(a)s]"), element.replace("[1]", "[%(b)s]")),
+        "field-of-another-composite": (field, field.replace("home.", "work.")),
+        "inserted-column": (field.replace("home.city", "{column}"),),
+    }
+    for name, pair in updates.items():
+        with subtests.test(name):
+            assert _check(_module(_sql(pair[0]), _sql(pair[-1] + " RETURNING id"))) == []
+    with subtests.test("repeated-inside-one-query"):
+        twice = "WITH a AS (CLOSE RETURNING id), b AS (CLOSE RETURNING id) SELECT id FROM a, b".replace("CLOSE", _CLOSE)
+        assert _check(_module(_sql(twice), _sql("SELECT id FROM job"))) == []
+    with subtests.test("same-text"):
+        assert _check(_module(_sql(_CLOSE), _sql(_CLOSE))) == []
+
+
 def test_reports_each_later_query_once() -> None:
     query = _sql("SELECT id FROM job WHERE DUE")
 
