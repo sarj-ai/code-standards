@@ -9836,7 +9836,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"attributes\": {\n      \"description\": \"JSX attributes whose value is a condition.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"names\": {\n      \"description\": \"Regular expression matched against the last name of a compared value (for example `model`, `selectedModel`). Add `provider` to also check provider names.\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-identical-conditional-branches": {
-      "sourceSha256": "65877b5837271a1ba8af580d4fdef19364d1d30d1ce3f206f5c0d485082a8e14",
+      "sourceSha256": "86ea3c049d4db8015ff510c3b1ca115a699202b7b537ea3247c0fa9edd4c75b6",
       "examples": [
         {
           "expectedCount": 0,
@@ -9852,36 +9852,6 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Choose between different values"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "src/documents.ts",
-              "source": "export function missingDocuments(claim: string) {\n  if (claim === \"theft\") return [\"police_report\"];\n  if (claim === \"water\") return [\"photos\"];\n  return [\"photos\"];\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/documents.ts",
-          "id": "guard-with-the-same-return",
-          "outcome": "reject",
-          "scenarioId": "same-return",
-          "title": "Do not guard a return with the same return"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "src/documents.ts",
-              "source": "export function missingDocuments(claim: string) {\n  if (claim === \"theft\") return [\"police_report\"];\n  return [\"photos\"];\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/documents.ts",
-          "id": "one-return",
-          "outcome": "accept",
-          "scenarioId": "same-return",
-          "title": "Return the common value once"
         },
         {
           "expectedCount": 1,
