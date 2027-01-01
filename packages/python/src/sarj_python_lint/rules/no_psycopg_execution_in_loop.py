@@ -16,12 +16,15 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
-from sarj_python_lint.rules._ast_names import empty_literal_iterable as _empty, unqualified_name
+from sarj_python_lint.rules._ast_names import empty_literal_iterable as _empty, terminal_name, unqualified_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._sql import spliced_sql, template_parameters
 from sarj_python_lint.rules._store_writes import depends_on_target, discarded_call, known_single_iteration, sql_query
 from sarj_python_lint.rules._test_composition import direct_nodes
-from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
+from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import (
+    execution_query,
+    psycopg_execution_calls,
+)
 
 
 if TYPE_CHECKING:
@@ -51,6 +54,7 @@ class NoPsycopgExecutionInLoop(Rule):
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.NONE,
         limitations=(
+            "A call that hands a pool, connection or cursor and a t-string to a function counts as an execute call.",
             "Checks import-proven Psycopg execute calls in for/async-for bodies and repeated comprehension expressions, including injected pools, connections and cursors. Explicit executemany batch loops remain valid for bounded chunking.",
             "In-memory preparation, one-shot iteration inputs, known zero/single-item loops, deferred nested functions, unrelated execute methods and generated code are excluded. While retry/stream loops and interprocedural helper execution are not inferred.",
             "A serial loop of one invariant parameterized write on a typed cursor parameter receives the specific executemany message instead of the general one at the same call. Unknown SQL and result-consuming loops still require bulk-query review; no automatic rewrite changes database semantics.",
@@ -110,11 +114,7 @@ class NoPsycopgExecutionInLoop(Rule):
         findings = self._batchable_writes(context)
         specific_positions = {(finding.line, finding.col) for finding in findings}
         executions = psycopg_execution_calls(context, include_injected=True, include_probes=False)
-        calls = [
-            call
-            for call in executions
-            if isinstance(call.func, ast.Attribute) and call.func.attr == "execute" and _repeated(call, context)
-        ]
+        calls = [call for call in executions if not _executes_many(call) and _repeated(call, context)]
         unique = {(call.lineno, call.col_offset): call for call in calls}
         findings.extend(
             Diagnostic(
@@ -143,14 +143,14 @@ class NoPsycopgExecutionInLoop(Rule):
                 for found in _helper_calls_in_loops(context, executions)
             }.values()
             if not context.suppressions.is_suppressed(found.call.lineno, self.code)
+            and (found.call.lineno, found.call.col_offset) not in unique
         )
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
 
     def _batchable_writes(self, context: PythonFileContext) -> list[Diagnostic]:
         findings: list[Diagnostic] = []
         for loop in context.nodes(ast.For):
-            candidate = discarded_call(loop)
-            if candidate is None:
+            if (candidate := discarded_call(loop)) is None:
                 continue
             call, awaited = candidate
             if (
@@ -167,10 +167,8 @@ class NoPsycopgExecutionInLoop(Rule):
                 qualified not in {"psycopg.Cursor", "psycopg.AsyncCursor"}
                 or awaited != (qualified == "psycopg.AsyncCursor")
                 or not _cursor_uses_are_batch_safe(call.func.value, call, context, provenance)
+                or (query := sql_query(call.args[0], context.imports)) is None
             ):
-                continue
-            query = sql_query(call.args[0], context.imports)
-            if query is None:
                 continue
             from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
 
@@ -231,8 +229,7 @@ def _helper_calls_in_loops(context: PythonFileContext, executions: Sequence[ast.
         owner = _enclosing_function(loop, context)
         task_groups = _task_group_names(owner, context, task_group_names_by_fn)
         for node in _loop_body_nodes(loop):
-            scheduled = _awaited_or_scheduled_call(node, context, task_groups)
-            if scheduled is None:
+            if (scheduled := _awaited_or_scheduled_call(node, context, task_groups)) is None:
                 continue
             helper = resolver.resolve(scheduled, owner)
             if helper in helpers and helper is not owner and _per_item_argument(scheduled, loop.target):
@@ -421,8 +418,12 @@ def _enclosing_function(node: ast.AST, context: PythonFileContext) -> _Function 
     return None
 
 
+def _executes_many(call: ast.Call) -> bool:
+    return terminal_name(call.func) == "executemany"
+
+
 def _advisory_lock(call: ast.Call, context: PythonFileContext) -> bool:
-    query = call.args[0] if call.args else None
+    query = execution_query(call, context)
     return query is not None and _advisory_lock_query(query, context)
 
 
@@ -536,12 +537,7 @@ def _repeated(call: ast.Call, context: PythonFileContext) -> bool:
 
 
 def _statement_loop_exception(call: ast.Call, loop: ast.For | ast.AsyncFor, context: PythonFileContext) -> bool:
-    query = (
-        call.args[0]
-        if call.args
-        else next((keyword.value for keyword in call.keywords if keyword.arg == "query"), None)
-    )
-    if query is None:
+    if (query := execution_query(call, context)) is None:
         return False
     if any(depends_on_target(part, loop.target) for part in spliced_sql(query)) or _chunk_iteration(loop):
         return True

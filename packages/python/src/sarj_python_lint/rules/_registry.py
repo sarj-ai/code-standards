@@ -65,6 +65,7 @@ from sarj_python_lint.rules.no_duplicate_test_record_factory import NoDuplicateT
 from sarj_python_lint.rules.no_erased_enum_argument import NoErasedEnumArgument
 from sarj_python_lint.rules.no_erased_nominal_argument import NoErasedNominalArgument
 from sarj_python_lint.rules.no_erased_numeric_bound import NoErasedNumericBound
+from sarj_python_lint.rules.no_escaped_json_for_model import NoEscapedJsonForModel
 from sarj_python_lint.rules.no_excessive_cognitive_complexity import NoExcessiveCognitiveComplexity
 from sarj_python_lint.rules.no_fail_open_settings import NoFailOpenSettings
 from sarj_python_lint.rules.no_fastapi_on_event import NoFastapiOnEvent
@@ -239,6 +240,7 @@ from sarj_python_lint.rules.prefer_walrus_comprehension_filter import (
 )
 from sarj_python_lint.rules.prefer_walrus_regex_match import PreferWalrusRegexMatch
 from sarj_python_lint.rules.prefer_walrus_stream_loop import PreferWalrusStreamLoop
+from sarj_python_lint.rules.prefer_whole_model_comparison import PreferWholeModelComparison
 from sarj_python_lint.rules.prefer_whole_outcome_assertion import PreferWholeOutcomeAssertion
 from sarj_python_lint.rules.production_derived_test_cases import ProductionDerivedTestCases
 from sarj_python_lint.rules.psycopg_sql_format_field_mismatch import PsycopgSqlFormatFieldMismatch
@@ -253,6 +255,7 @@ from sarj_python_lint.rules.require_constrained_api_integer import RequireConstr
 from sarj_python_lint.rules.require_explicit_contract_implementation import RequireExplicitContractImplementation
 from sarj_python_lint.rules.require_explicit_psycopg_transaction import RequireExplicitPsycopgTransaction
 from sarj_python_lint.rules.require_explicit_service_contract import RequireExplicitServiceContract
+from sarj_python_lint.rules.require_explicit_session_recording import RequireExplicitSessionRecording
 from sarj_python_lint.rules.require_injectable_retry_sleep import RequireInjectableRetrySleep
 from sarj_python_lint.rules.require_keyword_only_swap_prone_params import (
     RequireKeywordOnlySwapProneParams,
@@ -383,6 +386,7 @@ from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_model_dump_json_default import NoModelDumpJsonDefault
 from sarj_python_lint.rules.no_model_dump_revalidate import NoModelDumpRevalidate
 from sarj_python_lint.rules.no_model_fields_set_merge import NoModelFieldsSetMerge
+from sarj_python_lint.rules.no_module_reexport import NoModuleReexport
 from sarj_python_lint.rules.no_mutable_field_on_frozen_model import NoMutableFieldOnFrozenModel
 from sarj_python_lint.rules.no_mutable_module_state import NoMutableModuleState
 from sarj_python_lint.rules.no_nested_pool_acquisition import NoNestedPoolAcquisition
@@ -548,11 +552,13 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferHashlibFileDigest.id: PreferHashlibFileDigest,
         NoDefaultServerPollInTest.id: NoDefaultServerPollInTest,
         SipCreateSentOnce.id: SipCreateSentOnce,
+        RequireExplicitSessionRecording.id: RequireExplicitSessionRecording,
         NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,
         NoUtcDateAsToday.id: NoUtcDateAsToday,
         NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,
         PreferLiteralRecordField.id: PreferLiteralRecordField,
         NoUnreadFailureReason.id: NoUnreadFailureReason,
+        PreferWholeModelComparison.id: PreferWholeModelComparison,
         PreferWholeOutcomeAssertion.id: PreferWholeOutcomeAssertion,
         NoSkipForMissingRepositoryFile.id: NoSkipForMissingRepositoryFile,
         NoLoguruDiagnoseDefault.id: NoLoguruDiagnoseDefault,
@@ -637,6 +643,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferOptionalSlotComposite.id: PreferOptionalSlotComposite,
         NoMirrorModel.id: NoMirrorModel,
         NoErasedNumericBound.id: NoErasedNumericBound,
+        NoEscapedJsonForModel.id: NoEscapedJsonForModel,
         NoPlaceholderFieldDefault.id: NoPlaceholderFieldDefault,
         PreferNominalIndexKey.id: PreferNominalIndexKey,
         PreferLiteralOverChoicePattern.id: PreferLiteralOverChoicePattern,
@@ -644,6 +651,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoUnguardedSplitIndex.id: NoUnguardedSplitIndex,
         NoUnguardedNext.id: NoUnguardedNext,
         RequireBoundedWhileLoop.id: RequireBoundedWhileLoop,
+        NoModuleReexport.id: NoModuleReexport,
         NoMutableModuleState.id: NoMutableModuleState,
         NoImpureValueModelOrProperty.id: NoImpureValueModelOrProperty,
         NoLogicalOrFallback.id: NoLogicalOrFallback,

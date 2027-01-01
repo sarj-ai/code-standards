@@ -29,7 +29,6 @@ interface DeclaredLength {
   readonly constants: readonly TsVariable[];
 }
 
-/** `request.headers.get("content-length")` or `c.req.header("content-length")`. */
 function headerRead(call: ESTree.CallExpression, source: SourceCode): DeclaredLength | null {
   const [name] = call.arguments;
   if (name === undefined || scopedStaticString(name, source)?.toLowerCase() !== "content-length") return null;
@@ -40,7 +39,6 @@ function headerRead(call: ESTree.CallExpression, source: SourceCode): DeclaredLe
   return path === "req.header" && isHonoContext(request, source) ? { request, missing: undefined, constants: [] } : null;
 }
 
-/** The variable and property names of `request.headers` or `c.req.raw.headers`. */
 function memberPath(node: Node, source: SourceCode): { readonly root: TsVariable; readonly path: string } | null {
   const names: string[] = [];
   let current = unwrapExpression(node);
@@ -61,7 +59,6 @@ function isFetchRequest(variable: TsVariable, source: SourceCode): boolean {
   return type?.type === "TSTypeReference" && type.typeName.type === "Identifier" && isFetchRequestType(type.typeName, source);
 }
 
-/** Follow a compared length back to the header and compute what a missing header makes of it. */
 function declaredLength(input: Node, source: SourceCode): DeclaredLength | null {
   const node = unwrapExpression(input);
   switch (node.type) {
@@ -87,7 +84,6 @@ function declaredLength(input: Node, source: SourceCode): DeclaredLength | null 
   }
 }
 
-/** `Number(...)`, `parseInt(...)` or a schema's `parse(...)` around the header. */
 function convertedLength(call: ESTree.CallExpression, source: SourceCode): DeclaredLength | null {
   const [value] = call.arguments;
   const length = value === undefined ? null : declaredLength(value, source);
@@ -104,14 +100,12 @@ function convertedLength(call: ESTree.CallExpression, source: SourceCode): Decla
   return definition !== undefined && REFUSES_ZERO.test(source.getText(definition)) ? null : { ...length, missing: Number(length.missing) };
 }
 
-/** The name of a called function or method, as in `parseInt(...)` and `Number.parseInt(...)`. */
 function functionName(call: ESTree.CallExpression): string | null {
   const callee = unwrapExpression(call.callee);
   if (callee.type === "Identifier") return callee.name;
   return callee.type === "MemberExpression" ? getPropertyName(callee) : null;
 }
 
-/** Whether a use of the length in the test of the limit may be true for a missing header, as in `!length` or `length < 1`. */
 function mayCatchMissing(mention: Node, missing: Missing): boolean {
   const node = outerExpression(mention);
   const parent = parentOf(node);
@@ -147,7 +141,6 @@ function isNegated(node: Node): boolean {
   return parent?.type === "UnaryExpression" && parent.operator === "!";
 }
 
-/** The outermost member chain that starts at a reference, with its property names. */
 function usedPath(reference: Node): { readonly node: Node; readonly path: string } {
   const names: string[] = [];
   let node = outerExpression(reference);
@@ -163,9 +156,9 @@ function calledWith(node: Node): ESTree.CallExpression | null {
   return call?.type === "CallExpression" && call.callee === node ? call : null;
 }
 
-/** Whether the handler may answer a request that declares no length: any use of the length outside the limit counts. */
 function mayHandleMissing({ constants, missing, request }: DeclaredLength, limit: ESTree.IfStatement, source: SourceCode): boolean {
   const declarations = constants.flatMap((constant) => constant.defs.map(({ node }) => node));
+  // A use of the length outside the limit may refuse a missing header.
   const handles = (mention: Node): boolean => {
     if (contains(limit.test, mention)) return mayCatchMissing(mention, missing);
     return !contains(limit.consequent, mention) && !declarations.some((declaration) => contains(declaration, mention));
@@ -181,7 +174,6 @@ function mayHandleMissing({ constants, missing, request }: DeclaredLength, limit
   });
 }
 
-/** The first call after the limit that loads the whole body, or that passes an unread body to the next Hono handler. */
 function unboundedRead(request: TsVariable, limit: ESTree.IfStatement, source: SourceCode): string | null {
   const hono = isHonoContext(request, source);
   const block = parentOf(limit);
@@ -197,7 +189,6 @@ function unboundedRead(request: TsVariable, limit: ESTree.IfStatement, source: S
   return hono ? nextCall(request, limit, source) : null;
 }
 
-/** What a member chain reads from the request: `text` for `c.req.raw.text`, an empty string for the request itself. */
 function requestMember(path: string, hono: boolean): string | null {
   if (!hono || path === "") return path;
   return /^req(?:\.raw)?(?:$|\.(?!raw\b))(.*)$/u.exec(path)?.[1] ?? null;
@@ -212,7 +203,6 @@ function nextCall(context: TsVariable, limit: Node, source: SourceCode): string 
     identifier.range[0] > limit.range[1] && calledWith(outerExpression(identifier)) !== null) === true ? next.name : null;
 }
 
-/** The `if` in which a comparison, alone or in `&&` and `||`, decides an early exit. */
 function limitStatement(comparison: Node): ESTree.IfStatement | null {
   let node = outerExpression(comparison);
   let parent = parentOf(node);

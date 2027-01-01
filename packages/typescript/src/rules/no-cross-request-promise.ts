@@ -220,8 +220,8 @@ function isWeakMap(variable: TsVariable): boolean {
   return init?.type === "NewExpression" && init.callee.type === "Identifier" && init.callee.name === "WeakMap";
 }
 
-function initializerOf(variable: TsVariable | null): Node | null {
-  const node = variable?.defs[0]?.node;
+function initializerOf(variable: TsVariable): Node | null {
+  const node = variable.defs[0]?.node;
   return node?.type === "VariableDeclarator" ? node.init : null;
 }
 

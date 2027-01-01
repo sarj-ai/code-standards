@@ -369,3 +369,80 @@ def test_skips_a_module_with_an_override() -> None:
     main = Path("edge/main.tf")
     sources = {main: _owner() + _workload(), Path("edge/override.tf"): ""}
     assert RequireConfigChecksum(session=TerraformSession(sources)).check(main, sources[main]) == []
+
+
+_FIRST_START = '"/docker-entrypoint-initdb.d"'
+
+
+def _volume(source: str = f"config_map {{\n name = {_NAME}\n }}", *, name: str = '"init"') -> str:
+    return f"volume {{\n name = {name}\n {source}\n }}\n"
+
+
+def _mount(path: str, *, name: str = '"init"', container: str = "container") -> str:
+    return f"{container} {{\n volume_mount {{\n name = {name}\n mount_path = {path}\n }}\n }}\n"
+
+
+def _dynamic(kind: str, block: str) -> str:
+    return block.replace(f"{kind} {{", f'dynamic "{kind}" {{\n for_each = var.all\n content {{') + "}\n"
+
+
+def _mounted_manifest(*mounts: str, volume: str = f"configMap = {{ name = {_NAME} }}") -> str:
+    containers = ", ".join(f'{{ name = "init", volumeMounts = [{{ {mount} }}] }}' for mount in mounts)
+    return _manifest().replace(
+        f'volumes = [{{ name = "config", configMap = {{ name = {_NAME} }} }}]',
+        f'containers = [{containers}], volumes = [{{ name = "init", {volume} }}]',
+    )
+
+
+def test_accepts_scripts_that_run_only_on_first_start(subtests: pytest.Subtests) -> None:
+    projected = f"projected {{\n sources {{\n config_map {{\n name = {_NAME}\n }}\n }}\n }}"
+    for workload in (
+        _workload(_volume() + _mount(_FIRST_START)),
+        _workload(_volume() + _mount('"/docker-entrypoint-initdb.d/"')),
+        _workload(_volume() + _mount('"/docker-entrypoint-initdb.d/${var.file}"')),
+        _workload(_volume() + _mount(_FIRST_START) + _mount('"/docker-entrypoint-initdb.d/a.sql"')),
+        _workload(_volume() + _mount(_FIRST_START) + _mount('"/data"', name='"data"')),
+        _workload(_volume(projected) + _mount(_FIRST_START)),
+        _workload(_dynamic("volume", _volume()) + _mount(_FIRST_START)),
+        _workload(_volume(name="var.volume") + _mount(_FIRST_START, name="var.volume")),
+        _mounted_manifest('name = "init", mountPath = "/docker-entrypoint-initdb.d"'),
+        _mounted_manifest(
+            'name = "init", mountPath = "/docker-entrypoint-initdb.d"',
+            'name = "data", mountPath = "/data"',
+            volume=f"projected = {{ sources = [{{ configMap = {{ name = {_NAME} }} }}] }}",
+        ),
+    ):
+        with subtests.test(workload=workload):
+            assert _messages(_owner() + workload) == []
+
+
+def test_accepts_a_secret_that_runs_only_on_first_start() -> None:
+    name = "kubernetes_secret_v1.proxy.metadata[0].name"
+    owner = _owner("kubernetes_secret_v1")
+    typed = _workload(_volume(f"secret {{\n secret_name = {name}\n }}") + _mount(_FIRST_START))
+    manifest = _mounted_manifest(
+        'name = "init", mountPath = "/docker-entrypoint-initdb.d"', volume=f"secret = {{ secretName = {name} }}"
+    )
+    assert _messages(owner + typed + manifest) == []
+
+
+def test_reports_scripts_that_are_also_read_elsewhere(subtests: pytest.Subtests) -> None:
+    first = 'name = "init", mountPath = "/docker-entrypoint-initdb.d"'
+    for workload in (
+        _workload(_volume() + _mount('"/etc/mysql/conf.d"')),
+        _workload(_volume() + _mount('"/docker-entrypoint-initdb.d.old"')),
+        _workload(_volume() + _mount("var.path")),
+        _workload(_volume() + _mount(_FIRST_START, name='"other"')),
+        _workload(_volume() + _mount(_FIRST_START) + _mount('"/etc/app"', container="init_container")),
+        _workload(_volume() + _mount(_FIRST_START) + _dynamic("volume_mount", _mount('"/etc/app"'))),
+        _workload(_volume() + _mount(_FIRST_START) + _mount('"/etc/app"', name="var.volume")),
+        _workload(
+            _volume(name="var.volume") + _mount(_FIRST_START, name="var.volume") + _mount('"/etc/app"', name='"config"')
+        ),
+        _workload(_volume() + _mount(_FIRST_START) + _env("config_map_ref")),
+        _mounted_manifest(first, 'name = "init", mountPath = "/etc/app"'),
+        _mounted_manifest('name = "init", mountPath = "/etc/app"'),
+        _mounted_manifest(f"{first} }}], envFrom = [{{ configMapRef = {{ name = {_NAME} }}"),
+    ):
+        with subtests.test(workload=workload):
+            assert len(_messages(_owner() + workload)) == 1

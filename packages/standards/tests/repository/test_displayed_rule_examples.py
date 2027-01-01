@@ -61,7 +61,7 @@ def _format_display_sources(files: tuple[_DisplayFile, ...]) -> tuple[_DisplayFi
     try:
         result = subprocess.run(
             ["node", str(_ROOT / "apps/docs/scripts/format-code-examples.ts"), "--format-json"],
-            input=json.dumps([file.model_dump() for file in files]),
+            input=json.dumps([file.model_dump(mode="json") for file in files]),
             cwd=_ROOT,
             text=True,
             capture_output=True,

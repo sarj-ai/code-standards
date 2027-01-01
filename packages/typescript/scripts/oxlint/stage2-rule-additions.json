@@ -1068,6 +1068,12 @@
     "@sarj/no-spy-outliving-test": {
       "level": "warn"
     },
+    "@sarj/no-server-only-mock": {
+      "level": "warn"
+    },
+    "@sarj/no-redundant-stub-env": {
+      "level": "warn"
+    },
     "@sarj/no-form-get-values-in-render": {
       "level": "error"
     },
@@ -1117,16 +1123,34 @@
     "@sarj/require-fastify-body-limit-unit": {
       "level": "warn"
     },
+    "@sarj/fastify-error-handler-keeps-status": {
+      "level": "warn"
+    },
+    "@sarj/require-dialog-role": {
+      "level": "warn"
+    },
     "@sarj/require-time-unit-in-name": {
       "level": "warn"
     },
     "@sarj/no-check-then-update": {
       "level": "warn"
     },
+    "@sarj/no-dropped-load-failure": {
+      "level": "warn"
+    },
     "@sarj/no-unproven-zod-custom": {
       "level": "warn"
     },
+    "@sarj/no-type-stated-twice": {
+      "level": "warn"
+    },
     "@sarj/no-identical-conditional-branches": {
+      "level": "warn"
+    },
+    "@sarj/no-repeated-search": {
+      "level": "warn"
+    },
+    "@sarj/prefer-form-submit": {
       "level": "warn"
     },
     "@sarj/prefer-safe-parse-data": {
@@ -1136,6 +1160,9 @@
       "level": "warn"
     },
     "@sarj/no-redundant-route-runtime": {
+      "level": "warn"
+    },
+    "@sarj/no-ignored-max-duration": {
       "level": "warn"
     },
     "@sarj/require-pg-client-error-listener": {

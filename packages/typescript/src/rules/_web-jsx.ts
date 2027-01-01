@@ -2,7 +2,7 @@
 import type { ESTree, SourceCode } from "../types.js";
 import { scopedStaticString } from "../utils/static-string.js";
 
-const TEXT_INPUTS: ReadonlySet<string> = new Set([
+export const TEXT_INPUTS: ReadonlySet<string> = new Set([
   "",
   "text",
   "password",
