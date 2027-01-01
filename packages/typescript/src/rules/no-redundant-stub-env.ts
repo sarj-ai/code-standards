@@ -10,19 +10,20 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isVitestTestFile } from "../utils/paths.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
 import { acceptedTestFrameworkName } from "../utils/test-mock-provenance.js";
-import { configuredTestEnvNames } from "../utils/vitest-settings.js";
+import { configuredTestEnv } from "../utils/vitest-settings.js";
 import { testVitestMockMethod } from "./_test-vitest-mock-method.js";
 
 const NAME = "no-redundant-stub-env";
 const HOOKS: ReadonlySet<string> = new Set(["beforeAll", "beforeEach"]);
 const BEHAVIOR_NAMES: ReadonlySet<string> = new Set(["APP_ENV", "MODE", "NODE_ENV", "TZ"]);
-const BEHAVIOR_VALUE = /^(?:true|false)$/iu;
+const FLAG = /^(?:true|false|on|off|yes|no)$/iu;
+const ENV_ACCESS = /\b(?:process|import\.meta)\.env\b/u;
 /** What may stand between a top-level call and the program. */
 const TRANSPARENT: ReadonlySet<string> = new Set([
   "AwaitExpression", "ExportNamedDeclaration", "ExpressionStatement", "VariableDeclaration", "VariableDeclarator",
 ]);
 
-interface Stub { readonly call: ESTree.CallExpression; readonly name: string; readonly value: string }
+interface Stub { readonly call: ESTree.CallExpression; readonly name: string; readonly word: string }
 interface Text { readonly node: Node; readonly text: string }
 
 export default defineRule({
@@ -35,15 +36,16 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    let configured: ReadonlySet<string> = new Set();
+    let configured: ReadonlyMap<string, string> = new Map();
     let stubs: Stub[] = [];
     let texts: Text[] = [];
     let stubbed: Node[] = [];
     return {
       before(): boolean | void {
-        const file = { filename: context.filename, cwd: context.cwd };
-        if (!context.sourceCode.text.includes("stubEnv") || !isVitestTestFile(context.filename) || isGeneratedFile(file, context.sourceCode.text)) return false;
-        configured = configuredTestEnvNames(context.filename);
+        const { text } = context.sourceCode;
+        if (!text.includes("stubEnv") || ENV_ACCESS.test(text) || !isVitestTestFile(context.filename) ||
+          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
+        configured = configuredTestEnv(context.filename);
         if (configured.size === 0) return false;
         stubs = [];
         texts = [];
@@ -53,8 +55,10 @@ export default defineRule({
         if (testVitestMockMethod(context.sourceCode, call) !== "stubEnv") return;
         const [name, value] = call.arguments.map((argument) => staticString(argument));
         stubbed.push(...call.arguments.filter((argument) => staticString(argument) !== null));
-        if (name == null || value == null || !configured.has(name) || changesBehavior(name, value) || !runsForWholeFile(context.sourceCode, call)) return;
-        stubs.push({ call, name, value });
+        if (name == null || BEHAVIOR_NAMES.has(name) || !runsForWholeFile(context.sourceCode, call)) return;
+        const placeholder = asPlaceholder(value);
+        if (placeholder === null || placeholder.kind !== asPlaceholder(configured.get(name))?.kind) return;
+        stubs.push({ call, name, word: placeholder.word });
       },
       Literal(node): void {
         if (typeof node.value === "string") texts.push({ node, text: node.value });
@@ -70,10 +74,10 @@ export default defineRule({
         if (!node.computed) texts.push({ node, text: getPropertyName(node) ?? "" });
       },
       "Program:exit"(): void {
-        const uses = texts.filter(({ node }) => !stubbed.some((argument) => contains(argument, node))).map(({ text }) => decoded(text));
-        for (const { call, name, value } of stubs) {
-          const used = mention(value);
-          if (context.sourceCode.text.split(name).length > 2 || uses.some((text) => used.test(text))) continue;
+        const uses = texts.filter(({ node }) => !stubbed.some((argument) => contains(argument, node)));
+        for (const { call, name, word } of stubs) {
+          const used = mention(word);
+          if (context.sourceCode.text.split(name).length > 2 || uses.some(({ text }) => used.test(text))) continue;
           context.report({ node: call, messageId: "noRedundantStubEnv", data: { name } });
         }
       },
@@ -81,28 +85,17 @@ export default defineRule({
   },
 });
 
-function changesBehavior(name: string, value: string): boolean {
-  return BEHAVIOR_NAMES.has(name) || BEHAVIOR_VALUE.test(value) || !Number.isNaN(Number(value));
+/** An origin or a plain word, the two kinds of value that tests make up; null for a flag and any richer value. */
+function asPlaceholder(value: string | null | undefined): { readonly kind: string; readonly word: string } | null {
+  const { scheme, host, word } = /^(?:(?<scheme>https?):\/\/(?<host>[a-z\d.-]+)\/?|(?<word>[a-z][\w-]*))$/iu.exec(value ?? "")?.groups ?? {};
+  const found = host ?? word;
+  return found === undefined || FLAG.test(found) ? null : { kind: scheme ?? "word", word: found };
 }
 
-/** An item of the value, or the host or path of a URL, but not `test` in `vitest` or `api.test`. */
-function mention(value: string): RegExp {
-  const parts = decoded(value).split(/[\s,]+/u).flatMap((item) => {
-    const url = URL.parse(item);
-    return url === null || url.hostname === "" ? [item] : [url.hostname, url.pathname.replaceAll(/^\/|\/$/gu, "")];
-  });
-  const words = parts.filter((part) => part !== "").map((part) =>
-    (part.includes(".") ? "" : String.raw`(?<!\.)`) + part.replaceAll(/[$()*+./?[\\\]^{|}]/gu, String.raw`\$&`));
-  return new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${words.join("|")})(?![\p{L}\p{N}])`, "iu");
-}
-
-function decoded(text: string): string {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    // A lone percent sign means that the text is not encoded.
-    return text;
-  }
+/** The host or word, also next to a hyphen or below a subdomain, but not `test` in `vitest` or `api.test`. */
+function mention(word: string): RegExp {
+  const start = word.includes(".") ? "" : String.raw`(?<!\.)`;
+  return new RegExp(String.raw`(?<![\p{L}\p{N}])${start}${word.replaceAll(".", String.raw`\.`)}(?![\p{L}\p{N}])`, "iu");
 }
 
 /** At module level, or directly in the callback of a top-level `vi.hoisted`, `beforeAll` or `beforeEach`. */

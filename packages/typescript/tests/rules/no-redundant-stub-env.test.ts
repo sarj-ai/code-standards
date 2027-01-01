@@ -12,7 +12,7 @@ import { ruleTester, withDefaults } from "./_tester.js";
 const PROJECTS = mkdtempSync(join(tmpdir(), "stub-env-projects-"));
 afterAll(() => { rmSync(PROJECTS, { recursive: true }); });
 
-const ENV = 'env: { API_URL: "https://api.example.test", BUCKET: `files`, LEVEL: "a", EMPTY: "", APP_ENV: "test", MODE: "test", NODE_ENV: "test", TZ: "UTC", FROM_CODE: read() }';
+const ENV = 'env: { API_URL: "https://api.example.test", BUCKET: `files`, LEVEL: "a", EMPTY: "", MAIL: "a@example.test", APP_ENV: "test", MODE: "test", NODE_ENV: "test", TZ: "UTC", FROM_CODE: read() }';
 const configured = (test: string) => `import { defineConfig } from "vitest/config"; export default defineConfig({ test: { ${test} } });`;
 
 function testInProject(files: Readonly<Record<string, string>>): string {
@@ -45,14 +45,11 @@ ruleTester().run("no-redundant-stub-env", rule, withDefaults({ filename: withCon
     silent("value after an underscore", 'vi.stubEnv("BUCKET", "media"); expect(name).toBe("old_media");'),
     silent("value as a subdomain", 'vi.stubEnv("BUCKET", "media"); expect(url).toBe("https://media.storage.test");'),
     silent("host below a subdomain", `${STUB} expect(url).toBe("https://t1.users.test/");`),
-    silent("path of the URL", 'vi.stubEnv("API_URL", "https://users.test/v2/"); expect(path).toBe("/v2/me");'),
-    silent("item of a list", 'vi.stubEnv("BUCKET", "b.test, c.test"); expect(allows("c.test")).toBe(true);'),
-    silent("encoded in a string", 'vi.stubEnv("BUCKET", "a/b"); expect(url).toBe("/login?next=a%2Fb");'),
-    silent("encoded in the stub", 'vi.stubEnv("BUCKET", "a%2Fb"); expect(path).toBe("a/b");'),
     silent("object key", 'vi.stubEnv("BUCKET", "media"); expect(sizes).toEqual({ media: 1 });'),
     silent("part of a value built at run time", 'vi.stubEnv("BUCKET", "media"); vi.stubEnv("OTHER", `media-${id}`);'),
-    silent("variable that the config sets to nothing", 'vi.stubEnv("EMPTY", "media");'),
-    silent("name read later", `${STUB} expect(process.env.API_URL).toBeDefined();`),
+    silent("file that replaces process.env", `${STUB} process.env = {};`),
+    silent("file that reads import.meta.env", `${STUB} expect(import.meta.env).toEqual({});`),
+    silent("name read later", `${STUB} expect(setting("API_URL")).toBeDefined();`),
     silent("name stubbed again", `${STUB} it("a", () => { vi.stubEnv("API_URL", "https://other.test"); });`),
     silent("stub in a test", `it("a", () => { ${STUB} });`),
     silent("stub in a helper", `function setUp() { ${STUB} }`),
@@ -68,28 +65,33 @@ ruleTester().run("no-redundant-stub-env", rule, withDefaults({ filename: withCon
     silent("stub without a value", 'vi.stubEnv("API_URL");'),
     silent("variable that the config does not set", 'vi.stubEnv("OTHER_URL", "https://users.test");'),
     silent("variable that the config computes", 'vi.stubEnv("FROM_CODE", "https://users.test");'),
-    ...["true", "FALSE", "", "3000"].map((value) => silent(`behavior value "${value}"`, `vi.stubEnv("LEVEL", "${value}");`)),
+    ...["http://users.test", "https://users.test:4010", "https://reader:pw@users.test", "https://users.test/v2", "https://users.test//", "https://users.test?token=a", "https://users.test#a", "not-a-url"]
+      .map((value) => silent(`${value} for an https origin`, `vi.stubEnv("API_URL", "${value}");`)),
+    ...["true", "OFF", "yes", "", "3000", "15m", "key:pass", "noreply@users.test", "a,b", "https://users.test"]
+      .map((value) => silent(`"${value}" for a word`, `vi.stubEnv("LEVEL", "${value}");`)),
+    silent("word for an empty value", 'vi.stubEnv("EMPTY", "media");'),
+    silent("word for a richer value", 'vi.stubEnv("MAIL", "media");'),
     silent("NODE_ENV", 'vi.stubEnv("NODE_ENV", "production");'),
     silent("APP_ENV", 'vi.stubEnv("APP_ENV", "production");'),
     silent("MODE", 'vi.stubEnv("MODE", "production");'),
-    silent("TZ", 'vi.stubEnv("TZ", "Asia/Riyadh");'),
+    silent("TZ", 'vi.stubEnv("TZ", "GMT");'),
     silent("another vi method", 'vi.stubEnv("OTHER", "a"); vi.stubGlobal("API_URL", "https://users.test");'),
     { name: "file that is not a test", filename: join(dirname(withConfig(configured(ENV))), "tests/setup.ts"), code: HOISTED },
     { name: "generated test", filename: join(dirname(withConfig(configured(ENV))), "generated/user.test.ts"), code: HOISTED },
     silentIn("no config", testInProject({})),
     silentIn("config that does not parse", withConfig(`${configured(ENV)} }`)),
-    silentIn("spread in env", withConfig(configured('env: { API_URL: "a", ...shared }'))),
-    silentIn("computed key in env", withConfig(configured('env: { API_URL: "a", [key]: "b" }'))),
+    silentIn("spread in env", withConfig(configured('env: { API_URL: "https://a.test", ...shared }'))),
+    silentIn("computed key in env", withConfig(configured('env: { API_URL: "https://a.test", [key]: "b" }'))),
     silentIn("spread beside env", withConfig(configured(`${ENV}, ...shared`))),
     silentIn("spread beside test", withConfig(`export default { test: { ${ENV} }, ...shared };`)),
-    silentIn("env from a variable", withConfig(`const env = { API_URL: "a" }; ${configured("env")}`)),
+    silentIn("env from a variable", withConfig(`const env = { API_URL: "https://a.test" }; ${configured("env")}`)),
     silentIn("env changed later", withConfig(`const config = { test: { ${ENV} } }; config.test.env = {}; export default config;`)),
     silentIn("test replaced later", withConfig(`const config = { test: { ${ENV} } }; config.test = shared; export default config;`)),
     silentIn("test replaced when missing", withConfig(`const config = { test: { ${ENV} } }; config["test"] ??= shared; export default config;`)),
     silentIn("test extended later", withConfig(`const config = { test: { ${ENV} } }; Object.assign(config.test, shared); export default config;`)),
     silentIn("config that can be assigned again", withConfig(`let config = { test: { ${ENV} } }; export default config;`)),
     silentIn("config from another function", withConfig(`export default withDefaults({ test: { ${ENV} } });`)),
-    silentIn("env of a project", withConfig(configured('projects: [{ extends: true, test: { env: { API_URL: "a" } } }]'))),
+    silentIn("env of a project", withConfig(configured('projects: [{ extends: true, test: { env: { API_URL: "https://a.test" } } }]'))),
     silentIn("project without the shared settings", withConfig(configured(`${ENV}, projects: [{ extends: true }, { test: { name: "a" } }]`))),
     silentIn("project that extends another file", withConfig(configured(`${ENV}, projects: [{ extends: "./other.ts" }]`))),
     silentIn("project given as a folder", withConfig(configured(`${ENV}, projects: ["packages/*"]`))),
@@ -110,8 +112,9 @@ ruleTester().run("no-redundant-stub-env", rule, withDefaults({ filename: withCon
     reported("beforeEach with a function expression", `beforeEach(function () { ${STUB} });`),
     reported("arrow without a block", 'beforeEach(() => vi.stubEnv("API_URL", "https://users.test"));'),
     reported("value only inside longer words", `${STUB} expect(url).toBe("https://myusers.test/users.tests");`),
-    { name: "value only as a top-level domain", code: `${VI}vi.stubEnv("BUCKET", "test"); load("https://api.test", "%", "vitest");`, errors: [report("BUCKET")] },
+    { name: "value only as a top-level domain", code: `${VI}vi.stubEnv("BUCKET", "test"); load("https://api.test", "vitest");`, errors: [report("BUCKET")] },
     { name: "same value for two variables", code: `${VI}vi.stubEnv("BUCKET", "media"); vi.stubEnv("LEVEL", "media");`, errors: [report("BUCKET"), report("LEVEL")] },
+    reported("origin with a slash", 'vi.stubEnv("API_URL", "https://users.test/");'),
     { name: "global vi", code: STUB, errors: [report()] },
     {
       name: "two variables",
