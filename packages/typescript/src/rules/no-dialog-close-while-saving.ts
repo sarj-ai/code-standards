@@ -237,7 +237,8 @@ function staysOpen(dialog: ESTree.JSXElement, flags: ReadonlySet<string>, source
 function closesDialog({ control, dialog, flags, source }: Candidate): boolean {
   const change = attributeValue(attribute(dialog, "onOpenChange"));
   if (CLOSERS.has(elementName(control))) {
-    if (change !== null && stopsTheSave(change, source)) return false;
+    const hasSpread = dialog.openingElement.attributes.some((entry) => entry.type === "JSXSpreadAttribute");
+    if (hasSpread || (change !== null && stopsTheSave(change, source))) return false;
     return !attributes(dialog).some((entry) => {
       const value = attributeValue(entry);
       return value !== null && mentions(value, flags, source);
@@ -347,8 +348,10 @@ function callsIn(root: Node): readonly ESTree.CallExpression[] {
 }
 
 function mentions(root: Node, flags: ReadonlySet<string>, source: SourceCode): boolean {
+  // A guard may compare the saving state in another way, such as `status !== "saving"`.
+  const reads = new Set([...flags].flatMap((flag) => [flag, flag.split(/\s*===/u, 1).join("")]));
   return reaches(root, source, (node) =>
-    (node.type === "Identifier" || node.type === "MemberExpression" || node.type === "BinaryExpression") && flags.has(flagText(node, source)));
+    (node.type === "Identifier" || node.type === "MemberExpression" || node.type === "BinaryExpression") && reads.has(flagText(node, source)));
 }
 
 function stopsTheSave(root: Node, source: SourceCode): boolean {

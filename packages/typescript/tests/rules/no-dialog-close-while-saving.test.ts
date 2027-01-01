@@ -76,6 +76,14 @@ ruleTester({ lang: "tsx" }).run("no-dialog-close-while-saving", rule, {
       root: "open={open} onOpenChange={(next) => { if (!mutation?.isPending) onOpenChange(next); }}",
       save: SAVE.replaceAll("isPending", "isSaving"),
     })),
+    valid("the guard compares the saving state with !==", dialog("<DialogClose>Cancel</DialogClose>", {
+      root: 'open={open} onOpenChange={(next) => { if (status !== "saving") onOpenChange(next); }}',
+      save: SAVE.replaceAll("isPending", 'status === "saving"'),
+    })),
+    valid("Cancel is shown in every state but saving", dialog(`{status !== "saving" && ${CANCEL}}`, {
+      save: SAVE.replaceAll("isPending", 'status === "saving"'),
+    })),
+    valid("props may hold the dialog open", dialog("<DialogClose>Cancel</DialogClose>", { root: "{...dialogProps}" })),
     valid("a hook builds the guarded handler", dialog("<DialogClose>Cancel</DialogClose>", {
       setup: "const change = useGuardedClose(isPending, onOpenChange);",
       root: "open={open} onOpenChange={change}",

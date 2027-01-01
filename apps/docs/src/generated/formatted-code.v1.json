@@ -7879,7 +7879,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-dialog-close-while-saving": {
-      "sourceSha256": "0d16a0b789e4bca726a0907f84877b814429e53527ef5a8ad4faf0603f2a8d96",
+      "sourceSha256": "affb5644c419c2e3daf97ea02a4cbfcbaaea2948ebfdacae12047e82fde99c97",
       "examples": [
         {
           "expectedCount": 1,
