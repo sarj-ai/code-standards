@@ -741,6 +741,7 @@
       "no-json-stringify-error",
       "no-json-stringify-object-equality",
       "no-json-throw-before-safe-parse",
+      "no-keyless-composite-role",
       "no-known-value-widening",
       "no-layout-copy-in-loading",
       "no-legacy-viewport-height-class",

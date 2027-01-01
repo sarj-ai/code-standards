@@ -1015,6 +1015,9 @@
     "@sarj/prefer-readonly-record-constant": {
       "level": "error"
     },
+    "@sarj/no-keyless-composite-role": {
+      "level": "warn"
+    },
     "@sarj/no-legacy-viewport-height-class": {
       "level": "error",
       "note": "Prefer dynamic or small viewport height utilities (dvh/svh) over legacy h-screen/100vh."
