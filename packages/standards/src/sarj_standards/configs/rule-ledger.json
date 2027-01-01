@@ -302,6 +302,7 @@
       "no-unused-underscored-keyword-parameter",
       "no-unused-value-marker",
       "no-upsert-conflict-key-assignment",
+      "no-utc-date-as-today",
       "no-vague-suppression-description",
       "no-validation-error-text-in-log",
       "no-value-error-forwarder",
@@ -562,6 +563,7 @@
       "no-project-basic-privilege",
       "no-project-privileged-role-for-service-account",
       "no-project-secret-access-for-service-account",
+      "no-redundant-collection-conversion",
       "no-redundant-variable-validation",
       "no-replace-on-file",
       "no-reserved-serverless-env-name",
@@ -1469,7 +1471,8 @@
       "SARJ857",
       "SARJ858",
       "SARJ859",
-      "SARJ860"
+      "SARJ860",
+      "SARJ862"
     ],
     "sql": [
       "SARJ101",
@@ -1608,7 +1611,8 @@
       "SARJ292",
       "SARJ293",
       "SARJ294",
-      "SARJ295"
+      "SARJ295",
+      "SARJ296"
     ],
     "text": [
       "SARJ300",

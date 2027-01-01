@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, final, override
 
-from sarj_iac_lint._hcl import conditional_branches, literal_string
+from sarj_iac_lint._hcl import call_arguments, conditional_branches, literal_string
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -34,12 +35,19 @@ _EMPTY = ('""',)
 _SKIPPED_BY_COALESCE = frozenset({_EMPTY, ("null",)})
 _FAILURE_HANDLERS = frozenset({"try", "can"})
 _TRY_ARGUMENTS = 2
+_LAUNCH_TEMPLATE_VERSIONS = frozenset({"$Default", "$Latest"})
 _INDEX = ("[", "0", "]")
 _TRAVERSAL = frozenset({"[", ".", "*"})
 
 _CHANGE_TOGETHER = 'Change every caller and reader together: "" != null and null != "" are both true.'
 
 _EMPTY_SESSION = TerraformSession({})
+
+
+@dataclass(frozen=True, slots=True)
+class _Call:
+    start: int
+    arguments: tuple[tuple[str, ...], ...]
 
 
 @final
@@ -67,7 +75,7 @@ class NoStringAbsenceSentinel(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             'Reports a type = string variable with no default or default = "" when a reader in the same module directory compares it with "". With default = "", which already marks "" as absent, compact() and coalesce() count too; without a default they do not, because they skip null as well and so do not show which one the caller uses.',
-            'Reports a local whose conditional arm is "" when a reader compares it with "" or compacts it, and try(<reference>[0]..., "<literal>") fallbacks anywhere outside guard blocks.',
+            'Reports a local whose conditional arm is "" when a reader compares it with "" or compacts it, and try(<reference>[0]..., "<literal>") fallbacks anywhere outside guard blocks. "$Default" and "$Latest" are real launch template versions, so such a try() is not reported as the last argument of coalesce().',
             'Reports a literal "" or null argument of coalesce(), except anywhere inside try() or can(). A literal in parentheses and calls inside guard blocks or string templates are not read.',
             "A root module output that is null is left out of the state: terraform output fails for it, and a terraform_remote_state reader needs try(..., null).",
             "A variable passed straight to a provider or module with no such reader is not reported. Readers inside validation, precondition, postcondition and check blocks, and inside string templates, are not read. Native .tf files only; fixtures and generated files are excluded.",
@@ -213,13 +221,15 @@ def _element(items: tuple[str, ...], subject: str) -> bool:
 
 def _fallbacks(own: Sequence[Expression]) -> Iterator[tuple[int, int, str]]:
     for _kind, attribute, parts in own:
+        last_choices = set(_last_choices(parts))
         fallback = next(
             (
                 (reference, sentinel)
-                for args in calls(parts, "try")
-                if len(args) == _TRY_ARGUMENTS
+                for call in _located_calls(parts, "try")
+                if len(args := call.arguments) == _TRY_ARGUMENTS
                 and len(args[1]) == 1
                 and (sentinel := literal_string(args[1][0])) is not None
+                and not (sentinel in _LAUNCH_TEMPLATE_VERSIONS and call.start in last_choices)
                 and (reference := _indexed_reference(args[0])) is not None
             ),
             None,
@@ -231,6 +241,18 @@ def _fallbacks(own: Sequence[Expression]) -> Iterator[tuple[int, int, str]]:
                 attribute.col,
                 f'try() turns a missing {reference} element into the string "{sentinel}"; return null instead (one({reference}[*].attr) or a null fallback) so readers test != null.',
             )
+
+
+def _last_choices(parts: tuple[str, ...]) -> Iterator[int]:
+    for call in _located_calls(parts, "coalesce"):
+        if (choices := call.arguments) and call_arguments(choices[-1]) is not None:
+            yield call.start + len(("coalesce", "(")) + sum(len(choice) + 1 for choice in choices[:-1])
+
+
+def _located_calls(parts: tuple[str, ...], name: str) -> Iterator[_Call]:
+    for index in range(len(parts) - 1):
+        if parts[index : index + 2] == (name, "("):
+            yield _Call(index, next(calls(parts[index:], name), ()))
 
 
 def _indexed_reference(parts: tuple[str, ...]) -> str | None:

@@ -281,6 +281,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing least-privilege and secret-reference policies within statically resolved Terraform resource blocks. No IAM or secret-reference rewrite is automatic. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/iac/no-redundant-collection-conversion",
+      "family": "iac",
+      "ruleId": "no-redundant-collection-conversion",
+      "state": "pending",
+      "evidence": "Three consumer repositories (Terraform sources of 2027-01-01) give 12 findings in 6 files, all read: each inner tolist() or toset() is the whole argument of sort() or of a set function. About 25 more were removed by hand the day before. Terraform 1.14.8 and 1.17.3 agree with and without the inner call on 3,000 random expressions, except for tolist() of a literal list with mixed element types, which the rule skips.",
+      "outcome": "Introduce SARJ296 at WARNING with a safe autofix. Guard blocks, strings and sort(toset(x)) stay out of scope."
+    },
+    {
       "task": "rule-audit/iac/no-redundant-variable-validation",
       "family": "iac",
       "ruleId": "no-redundant-variable-validation",
@@ -2936,6 +2944,14 @@
       "state": "complete",
       "evidence": "After the fixes, a scan of the 137 Python files with an upsert in three consumers and this repository found no remaining diagnostics and no baseline entries for this rule. All 4 historical findings, in one consumer, were read and fixed: upserts whose only assignment was the conflict key. Three of the four tables are referenced by foreign keys; on the fourth the assignment was only redundant. No false positives found, but four findings are a small sample. On PostgreSQL 18 such an upsert held in an open transaction made an insert of a referencing row wait until its lock timeout, and the same upsert with a column outside every unique index did not. Near misses, including partial and expression indexes and names filled in at run time, are tests.",
       "outcome": "Promoted SARJ846 from WARNING to ERROR with unchanged message text once all four repositories reached zero findings. No autofix, because the column to assign instead depends on the schema."
+    },
+    {
+      "task": "rule-audit/python/no-utc-date-as-today",
+      "family": "python",
+      "ruleId": "no-utc-date-as-today",
+      "state": "pending",
+      "evidence": "Run on the 7,298 Python files of three consumer repositories: 5 findings in one of them, all read, all a local date taken from the UTC clock (two request dates, three current months). 2,329 files of other private repositories: 0 findings. Report file names, backup ages, expiry checks and seed data that use the UTC day stay silent.",
+      "outcome": "Introduce at WARNING without autofix, as for the TypeScript rule of the same name. Dates that are returned, kept as date objects or read from an injected clock remain open."
     },
     {
       "task": "rule-audit/python/no-vague-suppression-description",

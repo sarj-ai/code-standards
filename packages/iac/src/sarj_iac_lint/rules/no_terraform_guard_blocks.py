@@ -144,7 +144,7 @@ class NoTerraformGuardBlocks(Rule):
                 title="Keep typed declarations and native lifecycle protection",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "main.tf": 'variable "replicas" { type = number }\nresource "example_service" "app" {\n  count = var.enabled ? 1 : 0\n  replicas = var.replicas\n  deletion_protection = true\n  lifecycle { prevent_destroy = true }\n}\n'
+                    "main.tf": 'variable "replicas" { type = number }\nresource "example_service" "app" {\n  replicas            = var.replicas\n  deletion_protection = true\n  lifecycle { prevent_destroy = true }\n}\n'
                 },
                 focus_path="main.tf",
                 expected_count=0,

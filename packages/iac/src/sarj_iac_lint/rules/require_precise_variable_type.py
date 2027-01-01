@@ -79,7 +79,11 @@ class RequirePreciseVariableType(Rule):
                 title="A bool converts once at the string sink",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "main.tf": 'variable "telemetry_enabled" {\n  type    = bool\n  default = false\n}\n'
+                    "main.tf": 'variable "telemetry_enabled" {\n'
+                    '  description = "Permanent: each deployment decides whether it sends telemetry."\n'
+                    "  type        = bool\n"
+                    "  default     = false\n"
+                    "}\n"
                     "locals {\n  mount_key = var.telemetry_enabled\n  env       = tostring(var.telemetry_enabled)\n}\n"
                 },
                 focus_path="main.tf",
