@@ -11661,6 +11661,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-month-shift-overflow": {
+      "sourceSha256": "6316f9a3c177f1c86ef144991983b32f6dff89167cf3f2dc82f9d4ef04aa327b",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/statement.ts",
+              "source": "export function monthsBefore(now: Date, months: number): Date {\n  const start = new Date(now);\n  start.setMonth(start.getMonth() - months);\n  return start;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/statement.ts",
+          "id": "window-start",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "On 31 March the statement starts on 3 March"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/statement.ts",
+              "source": "export function monthsBefore(now: Date, months: number): Date {\n  const start = new Date(now);\n  start.setMonth(start.getMonth() - months);\n  if (start.getDate() !== now.getDate()) start.setDate(0);\n  return start;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/statement.ts",
+          "id": "window-start-clamped",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "On 31 March the statement starts on the last day of February"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-mutating-container-transform": {
       "sourceSha256": "ad62d2c814b7cff4a9f5cd67ee6e5510a3bc2eba8f61e9d1dc9d940df2160e37",
       "examples": [
@@ -24831,7 +24867,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:route-declares-access": {
-      "sourceSha256": "bbfa1f96e72948db0154c25b065f800e08d7de0211e9575a4eeacb4610566901",
+      "sourceSha256": "ec230906258c9345737ab7d6c0d1d02246028d1d67386f187afefa6cb0609df3",
       "examples": [
         {
           "expectedCount": 1,
@@ -39833,7 +39869,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unnecessary-docstring": {
-      "sourceSha256": "d09c9135a507c17bd0f5b57663b732578a82a729ad6e3a644426e440a5fce8c8",
+      "sourceSha256": "3163659bfb0730ceb34d17b8a49e958c1eb5d56fbaa8dc311a98c1dd294b7c09",
       "examples": [
         {
           "expectedCount": 0,
@@ -39974,6 +40010,36 @@
           "outcome": "accept",
           "scenarioId": "concise-help",
           "title": "Required concise framework help remains observable"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/refunds.py",
+              "source": "from typing import TypedDict\n\nfrom fastapi import APIRouter\n\nrouter = APIRouter()\n\n\nclass RefundBody(TypedDict):\n    \"\"\"Amounts are in cents and include tax.\"\"\"\n\n    amount: int\n\n\n@router.post(\"/refunds\")\nasync def refund(body: RefundBody) -> None:\n    await send(body)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refunds.py",
+          "id": "typed-dict-in-route",
+          "outcome": "accept",
+          "scenarioId": "published-type",
+          "title": "A route publishes the docstring of its body type in the API schema"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/refunds.py",
+              "source": "from typing import TypedDict\n\nfrom fastapi import APIRouter\n\nrouter = APIRouter()\n\n\nclass RefundBody(TypedDict):\n    \"\"\"Amounts are in cents and include tax.\"\"\"\n\n    amount: int\n\n\n@router.post(\"/refunds\")\nasync def refund(body: int) -> None:\n    await send(body)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/refunds.py",
+          "id": "typed-dict-outside-schema",
+          "outcome": "reject",
+          "scenarioId": "published-type",
+          "title": "No schema contains the type, so nothing reads its docstring"
         },
         {
           "expectedCount": 1,
@@ -52611,8 +52677,23 @@
       "optionsSchemaSource": null
     },
     "sql:idempotent-ddl": {
-      "sourceSha256": "d6db422a901121fd4029e4e5e70ade45e6360ad290ba0d83d59a57252b177d7b",
+      "sourceSha256": "47f06ad0928f2ca37b291f812b00f1c136ce2f058265a64204ae235da91869c8",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_orders.sql",
+              "source": "-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n\n-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_orders.sql",
+          "id": "guard-hides-failed-concurrent-build",
+          "outcome": "reject",
+          "scenarioId": "concurrent-index-retry",
+          "title": "A retry that accepts the invalid index of a failed build"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -52642,6 +52723,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Replay-safe table creation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_orders.sql",
+              "source": "-- migrate:up transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n\n-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n\n-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n\n-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS orders_total;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_orders.sql",
+          "id": "retry-rebuilds-concurrent-index",
+          "outcome": "accept",
+          "scenarioId": "concurrent-index-retry",
+          "title": "A retry that removes what a failed build left behind"
         },
         {
           "expectedCount": 1,

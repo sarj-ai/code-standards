@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from sarj_sql_lint.autofix import fix_source
+from sarj_sql_lint.rule_base import DefaultLevel
 from sarj_sql_lint.rules.idempotent_ddl import IdempotentDdl
 
 
@@ -17,6 +18,7 @@ def _check(source: str, path: Path = Path("db/migrations/001.sql")) -> list[Diag
     return IdempotentDdl().check(path, source)
 
 
+_GUARDED_BUILD = "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_u ON orders (user_id);"
 _PUBLIC_EXAMPLES = IdempotentDdl.public_examples()
 
 
@@ -94,13 +96,66 @@ def test_allows_create_index_if_not_exists():
 @pytest.mark.parametrize(
     "src",
     [
-        "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_u ON orders(user_id);",
         "CREATE UNIQUE INDEX CONCURRENTLY idx_u ON orders(user_id);",
         "CREATE INDEX -- built online\nconcurrently idx_u ON orders(user_id);",
+        "DROP INDEX CONCURRENTLY IF EXISTS idx_u;\n{build}",
+        "DROP INDEX IF EXISTS idx_a, public.IDX_U;\n{build}",
+        "{build}\nREINDEX INDEX CONCURRENTLY idx_u;",
+        "{build}\nREINDEX (VERBOSE) INDEX public.idx_u;",
+        (
+            "{build}\nDO $$ BEGIN IF NOT (SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_u'::regclass) "
+            "THEN RAISE EXCEPTION 'invalid'; END IF; END $$;"
+        ),
+        (
+            "-- migrate:up transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS idx_u;\n-- migrate:down\n"
+            "-- migrate:up transaction:false\n{build}\n-- migrate:down transaction:false\n"
+            "DROP INDEX CONCURRENTLY IF EXISTS idx_u;"
+        ),
+        (
+            "-- migrate:up transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS idx_u;\n"
+            "-- migrate:down transaction:false\n{build}"
+        ),
+        "-- {build}",
+        "SELECT '{build}';",
+        "-- dialect: sqlite\n{build}",
     ],
 )
-def test_concurrent_index_retry_must_not_skip_an_invalid_leftover(src: str) -> None:
-    assert _check(src) == []
+def test_concurrent_index_retry_rebuilds_or_fails(src: str) -> None:
+    assert _check(src.replace("{build}", _GUARDED_BUILD)) == []
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "{build}",
+        "create unique index\nconcurrently /* online */ if not exists idx_u on public.orders (user_id);",
+        "{build}\nDROP INDEX CONCURRENTLY IF EXISTS idx_old;",
+        "DROP INDEX CONCURRENTLY IF EXISTS idx_old;\n{build}",
+        'DROP INDEX CONCURRENTLY IF EXISTS "IDX_U";\n{build}',
+        "-- DROP INDEX CONCURRENTLY IF EXISTS idx_u;\n{build}",
+        "-- the retry checks indisvalid\n{build}",
+        "REINDEX INDEX idx_u;\n{build}",
+        "-- migrate:up transaction:false\n{build}\n-- migrate:down\nSELECT indisvalid FROM pg_index;",
+        (
+            "-- migrate:up transaction:false\n{build}\n-- migrate:down transaction:false\n"
+            "DROP INDEX CONCURRENTLY IF EXISTS idx_u;"
+        ),
+    ],
+)
+def test_concurrent_index_guard_must_not_hide_a_failed_build(src: str) -> None:
+    source = src.replace("{build}", _GUARDED_BUILD)
+    [finding] = _check(source)
+    assert finding.severity is DefaultLevel.WARNING
+    assert "Remove `IF NOT EXISTS`" in finding.message
+    assert fix_source(Path("db/migrations/001.sql"), source, rule_ids=["idempotent-ddl"]) == source
+
+
+def test_each_hidden_concurrent_build_is_reported_at_its_statement() -> None:
+    source = f"{_GUARDED_BUILD}\nDROP INDEX idx_b;\n{_GUARDED_BUILD.replace('idx_u', 'idx_b')}\n{_GUARDED_BUILD}"
+    assert [(item.line, item.col) for item in _check(source) if item.severity is DefaultLevel.WARNING] == [
+        (1, 1),
+        (4, 1),
+    ]
 
 
 def test_flags_create_extension_without_if_not_exists():
