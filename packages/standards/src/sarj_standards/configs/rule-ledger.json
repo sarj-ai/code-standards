@@ -279,6 +279,7 @@
       "no-string-concat-in-loop",
       "no-stringified-nominal-id",
       "no-stringified-optional",
+      "no-super-linear-regex",
       "no-swallowed-asyncio-cancellation",
       "no-swallowed-exception",
       "no-sys-path-mutation",
@@ -1521,7 +1522,8 @@
       "SARJ870",
       "SARJ872",
       "SARJ873",
-      "SARJ875"
+      "SARJ875",
+      "SARJ879"
     ],
     "sql": [
       "SARJ101",
