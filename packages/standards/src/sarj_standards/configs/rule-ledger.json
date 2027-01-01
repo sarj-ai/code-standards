@@ -975,6 +975,7 @@
       "docker-uv-sync-cache",
       "ephemeral-execution-artifact",
       "exact-config-comment-restatement",
+      "gcloud-secret-out-file",
       "gh-list-filter-without-limit",
       "hidden-markdown-heading",
       "iac-source-coupled-test",
@@ -1634,7 +1635,8 @@
       "SARJ340",
       "SARJ342",
       "SARJ343",
-      "SARJ344"
+      "SARJ344",
+      "SARJ345"
     ]
   },
   "retired": [

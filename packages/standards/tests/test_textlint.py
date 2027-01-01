@@ -1726,6 +1726,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "docker-uv-sync-cache",
         "ephemeral-execution-artifact",
         "exact-config-comment-restatement",
+        "gcloud-secret-out-file",
         "gh-list-filter-without-limit",
         "require-download-checksum",
         "require-download-retry",

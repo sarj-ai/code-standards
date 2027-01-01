@@ -4747,6 +4747,14 @@
       "outcome": "Kept the canonical exact-config-comment-restatement name and staged SARJ306 as a warning. The detector now shares one validated literal context with SARJ300, abstains on parse failure or masked comment/candidate lines, preserves case and internal whitespace when comparing scalar values, and excludes files with a strong generated and do-not-edit ownership header. Prose-to-identifier key normalization and exact local suppressions remain. SARJ301 behavior, SARJ300 generated-file behavior, autofix policy, and SARJ420 were unchanged."
     },
     {
+      "task": "rule-audit/text/gcloud-secret-out-file",
+      "family": "text",
+      "ruleId": "gcloud-secret-out-file",
+      "state": "pending",
+      "evidence": "Read over 712 shell scripts and Makefiles of this repository and nine others: three findings in one adopter, all read and right, and the scripts that download to a mktemp file or set umask 077 stay silent. A code search for gcloud secrets versions access gave 518 public scripts and Makefiles with 179 findings, 82 of them distinct. Of 45 distinct ones read, two were harmless: a public key, and a helper that writes to a path it receives as a parameter, which the rule now skips. Against a local stand-in for Secret Manager, a refused read empties the old file with a redirect and keeps it with --out-file, the text is the same, and the mode is 600 instead of 644. No existing rule covers this.",
+      "outcome": "Ship SARJ345 at warning, without autofix, because a file that another user or a container reads then needs a chmod. The three sites are fixed in their own repository. Promote to error after a warning release."
+    },
+    {
       "task": "rule-audit/text/gh-list-filter-without-limit",
       "family": "text",
       "ruleId": "gh-list-filter-without-limit",
