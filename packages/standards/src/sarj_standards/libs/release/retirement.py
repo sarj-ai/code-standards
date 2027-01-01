@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter, defaultdict
+import os
 import re
 import stat
 from typing import TYPE_CHECKING, Final, NamedTuple
@@ -92,6 +93,7 @@ def _stale_lines(root: Path, adopted: manifest.Manifest | None, sources: Collect
         root=root,
         policy=Policy.from_manifest(root, adopted),
         rule_selection=RuleSelection(frozenset({RuleSelector(RuleEngine.PYTHON, RuleId(_UNUSED_SUPPRESSION))})),
+        python_jobs=os.process_cpu_count() or 1,
     )
     if report.completion is Completion.FAILED:
         raise ValueError("; ".join(issue.message for issue in report.issues) or "the analysis failed")
