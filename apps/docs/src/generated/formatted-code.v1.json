@@ -22509,7 +22509,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-time-unit-in-name": {
-      "sourceSha256": "853634075becd9564634ca005a755a3ea8425ab44976cbef5c2f0db4fa6544b9",
+      "sourceSha256": "1c9ae592f42a8cf13f255c8b181744796bac6d4552b1961ce0dfb53a94c48173",
       "examples": [
         {
           "expectedCount": 2,
@@ -22570,6 +22570,36 @@
           "outcome": "accept",
           "scenarioId": "schema",
           "title": "The key carries the unit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/banner.ts",
+              "source": "function scheduleRefresh(refresh: () => void, interval: number) {\n  return setInterval(refresh, interval);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/banner.ts",
+          "id": "timer-interval-hides-its-unit",
+          "outcome": "reject",
+          "scenarioId": "timer-parameter",
+          "title": "The timer reads the interval in milliseconds"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/banner.ts",
+              "source": "function scheduleRefresh(refresh: () => void, intervalMs: number) {\n  return setInterval(refresh, intervalMs);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/banner.ts",
+          "id": "timer-interval-names-its-unit",
+          "outcome": "accept",
+          "scenarioId": "timer-parameter",
+          "title": "The parameter carries the timer's unit"
         }
       ],
       "optionsSchemaSource": null
