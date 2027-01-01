@@ -1325,6 +1325,10 @@ def test_free_function_may_not_hand_its_pool_to_a_query_helper(subtests: pytest.
         ('fetch_all(Row, t"SELECT id FROM item")', 0),
         ("fetch_all(pool, Row, statement)", 0),
         ("fetch_all(pool, Row, local)", 1),
+        ('execute(pool, t"SELECT id FROM item")', 1),
+        ('fetch_all(pool, t"SELECT id " + t"FROM item")', 1),
+        ('sql.as_string(t"SELECT id FROM item", pool)', 0),
+        ('log_event(pool, t"Update {statement}")', 0),
         ('Store(pool, t"SELECT id FROM item")', 0),
     ):
         source = "\n".join(
@@ -1346,13 +1350,14 @@ def test_a_helper_that_runs_its_callers_template_leaves_ownership_to_the_call(su
         ("pool: AsyncConnectionPool, query: str", "query", 1),
         ("pool: AsyncConnectionPool, query: Template", 't"SELECT id FROM item"', 1),
         ("query: Template", "query", 1),
+        ("audit: AsyncConnectionPool, query: Template", "query", 1),
     ):
         source = (
             "from string.templatelib import Template\n"
             "from psycopg_pool import AsyncConnectionPool\n"
             "shared = AsyncConnectionPool('')\n"
             f"async def fetch_all({parameters}):\n"
-            f"    async with {'pool' if 'pool' in parameters else 'shared'}.connection() as connection:\n"
+            f"    async with {'pool' if 'pool:' in parameters else 'shared'}.connection() as connection:\n"
             f"        return await (await connection.execute({statement})).fetchall()\n"
         )
         with subtests.test(parameters=parameters, statement=statement):

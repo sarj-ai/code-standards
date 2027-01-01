@@ -18,6 +18,7 @@ from sarj_python_lint.rules._ast_index import nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name as _call_name
 from sarj_python_lint.rules._sql import (
     SQL_LITERALS,
+    is_statement_template,
     is_store_module,
     literal_node_ids,
     sql_string_value,
@@ -89,7 +90,7 @@ class StoreInsertRequiresOnConflict(Rule):
             (
                 "Only SQL literals passed directly, or through a stable local binding, to execute-like calls in "
                 "explicitly replay-named callables in recognized store modules are analyzed. "
-                "A t-string counts as an argument of any call."
+                "A t-string that starts with an uppercase SQL verb counts in any call."
             ),
             "Dynamic SQL policy composition and ordinary create, seed, migration, schedule, and upsert methods are excluded.",
             "Target AS aliases and OVERRIDING clauses preserve INSERT detection. Conflict detection remains lexical within one SQL statement; per-CTE ownership is not established by this embedded-SQL rule.",
@@ -263,7 +264,7 @@ def _select_filters_existing_target(statement: str) -> bool:
 
 
 def _is_sql_call_argument(parent: ast.Call, current: ast.AST) -> bool:
-    if isinstance(current, ast.TemplateStr) and current in parent.args:
+    if is_statement_template(current):
         return True
     name = _call_name(parent.func)
     is_query_argument = (bool(parent.args) and current is parent.args[0]) or (

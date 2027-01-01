@@ -361,3 +361,5 @@ def test_template_handed_to_a_query_helper_is_a_query() -> None:
         len(_check('async def read(self):\n    return await fetch_all(self.pool, Row, t"SELECT * FROM item")\n')) == 1
     )
     assert _check('log("SELECT * FROM item")\n') == []
+    assert len(_check('fetch_all(pool, query=t"SELECT * FROM item")\n')) == 1
+    assert _check('log(t"Select * from the list {items}")\n') == []
