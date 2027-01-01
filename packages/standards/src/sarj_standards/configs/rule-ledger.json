@@ -988,6 +988,7 @@
       "pytest-strict-mode",
       "repeated-instruction-text",
       "require-download-checksum",
+      "require-download-retry",
       "slack-event-text-in-mrkdwn",
       "subshell-masked-pipeline-failure",
       "test-file-outside-testpaths",
@@ -1631,6 +1632,7 @@
       "SARJ339",
       "SARJ340",
       "SARJ342",
+      "SARJ343",
       "SARJ344"
     ]
   },

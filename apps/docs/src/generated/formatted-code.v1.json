@@ -53216,14 +53216,14 @@
       "optionsSchemaSource": null
     },
     "text:require-download-checksum": {
-      "sourceSha256": "6e132e8730fb7cf741e66ff2c57cea64357269caa4e955702d2e24cf22c81284",
+      "sourceSha256": "1b6f5947a09694eeaa50f00e9ee32e41c9ff56850c045992f5d10e9b00984f78",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "install-tool.sh",
-              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\nTOOL_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nprintf '%s  %s\\n' \"$TOOL_SHA256\" \"$tool\" | sha256sum --check\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL --retry 5 --retry-all-errors https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\nTOOL_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nprintf '%s  %s\\n' \"$TOOL_SHA256\" \"$tool\" | sha256sum --check\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
             }
           ],
           "fixedFiles": [],
@@ -53238,7 +53238,7 @@
           "files": [
             {
               "path": "install-tool.sh",
-              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ntool=$(mktemp)\ntrap 'rm -f -- \"$tool\"' EXIT\ncurl -fsSL --retry 5 --retry-all-errors https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o \"$tool\"\ninstall -m 0755 \"$tool\" /usr/local/bin/tool\n"
             }
           ],
           "fixedFiles": [],
@@ -53247,6 +53247,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The release file is installed as it arrives"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:require-download-retry": {
+      "sourceSha256": "4a1d02449faca51b9e5f055d4db9f7b6e8806bd79b39f368e8ef007584f51252",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL --retry 5 --retry-all-errors https://github.com/example/tool/releases/download/v1.4.0/tool.tar.gz -o tool.tar.gz\necho \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  tool.tar.gz\" | sha256sum --check\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "retried",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "curl repeats a failed or cut-off download"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool.tar.gz -o tool.tar.gz\necho \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  tool.tar.gz\" | sha256sum --check\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "single-attempt",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One failed request ends the script"
         }
       ],
       "optionsSchemaSource": null
