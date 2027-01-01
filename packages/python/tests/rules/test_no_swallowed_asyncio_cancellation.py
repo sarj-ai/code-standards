@@ -134,6 +134,29 @@ CASES = (
         ),
         ExpectedOutcome.MATCH,
     ),
+    *(
+        EvaluationCase(name, Language.PYTHON, _join_source().replace("asyncio.Task[None]", annotation))
+        for name, annotation in (
+            ("optional-future", "asyncio.Future[None] | None"),
+            ("quoted-future", '"asyncio.Future[None]"'),
+        )
+    ),
+    EvaluationCase(
+        "executor-future",
+        Language.PYTHON,
+        _join_source("task = asyncio.get_running_loop().run_in_executor(None, work)\n" + _SUPPRESSED_JOIN_BODY).replace(
+            "task: asyncio.Task[None]", ""
+        ),
+    ),
+    EvaluationCase(
+        "handler-reraises-after-join",
+        Language.PYTHON,
+        _join_source(
+            "try:\n    await serve()\nexcept asyncio.CancelledError:\n"
+            + indent(_SUPPRESSED_JOIN_BODY, "    ")
+            + "    raise\n"
+        ),
+    ),
     EvaluationCase(
         "created-future",
         Language.PYTHON,
