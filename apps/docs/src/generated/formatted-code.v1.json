@@ -5943,7 +5943,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-ambient-locale-format": {
-      "sourceSha256": "cd3cabf06736131c06bfb2a7c0014e83521be13c6efb35db87575b6b35e01311",
+      "sourceSha256": "504b615834841dfa19df3a1443adbdb8cfb9fac16f107984c803ffc3da70797b",
       "examples": [
         {
           "expectedCount": 2,
@@ -5974,6 +5974,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Every viewer sees the interface's locale"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/due-date.tsx",
+              "source": "export function DueDate({ at }: { at: Date }) {\n  return (\n    <p>\n      {at.toLocaleDateString(\"ar-SA\", {\n        calendar: \"gregory\",\n        day: \"numeric\",\n        month: \"long\",\n      })}\n    </p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/due-date.tsx",
+          "id": "saudi-date-with-calendar",
+          "outcome": "accept",
+          "scenarioId": "saudi-calendar",
+          "title": "The date names its calendar"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/due-date.tsx",
+              "source": "export function DueDate({ at }: { at: Date }) {\n  return <p>{at.toLocaleDateString(\"ar-SA\", { day: \"numeric\", month: \"long\" })}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/due-date.tsx",
+          "id": "saudi-date-without-calendar",
+          "outcome": "reject",
+          "scenarioId": "saudi-calendar",
+          "title": "The browser's version picks Hijri or Gregorian"
         }
       ],
       "optionsSchemaSource": null
