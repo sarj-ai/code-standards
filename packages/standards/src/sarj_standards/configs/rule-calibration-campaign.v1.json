@@ -4971,6 +4971,14 @@
       "outcome": "Promoted SARJ342 to ERROR. A plain final-stage uv sync now fails the text check. Disabling the cache or mounting it with BuildKit passes. Detection stays limited to simple final-stage commands, so base image settings and project configuration remain outside this check. There is no autofix because the right choice depends on how the image is built."
     },
     {
+      "task": "rule-audit/text/docker-uvicorn-shutdown-timeout",
+      "family": "text",
+      "ruleId": "docker-uvicorn-shutdown-timeout",
+      "state": "pending",
+      "evidence": "Verified on Uvicorn 0.58.0 CLI that --timeout-graceful-shutdown defaults to None (auto_envvar_prefix=UVICORN) and waits forever for open streams on SIGTERM until SIGKILL skips lifespan cleanup. Scanned every Dockerfile across six repositories: 4 findings across 3 repositories (exec-form CMD, sh -c exec wrapper, and shell-form CMD), all verified true positives, and 0 findings on Dockerfiles passing --timeout-graceful-shutdown or commenting on uvicorn.",
+      "outcome": "Introduce SARJ358 at WARNING without autofix because the graceful shutdown limit must fit the deployment platform's SIGTERM-to-SIGKILL grace period, request duration, and lifespan teardown budget."
+    },
+    {
       "task": "rule-audit/text/ephemeral-execution-artifact",
       "family": "text",
       "ruleId": "ephemeral-execution-artifact",

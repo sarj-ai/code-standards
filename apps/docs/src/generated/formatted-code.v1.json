@@ -58207,6 +58207,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:docker-uvicorn-shutdown-timeout": {
+      "sourceSha256": "222a48ad4a8ed30ef97b67c11a3020fd0915beb72c0bbe6269ad82b588dfd109",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\", \"--timeout-graceful-shutdown\", \"8\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "bounded-container-shutdown",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A bounded graceful shutdown leaves room for lifespan cleanup"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM python:3.14-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCMD [\"uvicorn\", \"app.main:app\", \"--host\", \"0.0.0.0\", \"--port\", \"8080\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "unbounded-container-shutdown",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A container CMD without --timeout-graceful-shutdown waits until SIGKILL"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:ephemeral-execution-artifact": {
       "sourceSha256": "c46c32d8e1d2d29f5d2af2436cfc0a696635ca5f73b91f0d1ef26e11ec1545b0",
       "examples": [

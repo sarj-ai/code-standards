@@ -1060,6 +1060,7 @@
       "curl-without-fail",
       "declarative-deployment-boundary",
       "docker-uv-sync-cache",
+      "docker-uvicorn-shutdown-timeout",
       "ephemeral-execution-artifact",
       "exact-config-comment-restatement",
       "gcloud-secret-out-file",
@@ -1769,7 +1770,8 @@
       "SARJ352",
       "SARJ354",
       "SARJ355",
-      "SARJ357"
+      "SARJ357",
+      "SARJ358"
     ]
   },
   "retired": [
