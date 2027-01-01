@@ -5843,6 +5843,14 @@
       "outcome": "Keep as a warning without a fixer until 30 fresh findings outside tests hold at most one wrong one. Consumers delete the old disable comments, or rename them where a loop is still reported. Clients hidden behind a method or a store remain known false positives, and aliases of an object that keeps state are not followed."
     },
     {
+      "task": "rule-audit/typescript/no-inherited-table-handler",
+      "family": "typescript",
+      "ruleId": "no-inherited-table-handler",
+      "state": "pending",
+      "evidence": "24 findings in 20 of our apps and none in three other codebases. The author and a second reviewer read all: 20 right, 4 harmless, because only known names reach the read, 0 wrong. Dispatchers with an own-key check or a second lookup that rejects the key stay silent.",
+      "outcome": "Introduce at WARNING without autofix, because a Map changes other reads of the table and an own-key check changes the answer for an unknown key."
+    },
+    {
       "task": "rule-audit/typescript/no-inline-zod-refinement",
       "family": "typescript",
       "ruleId": "no-inline-zod-refinement",

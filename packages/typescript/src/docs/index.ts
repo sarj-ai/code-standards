@@ -97,6 +97,7 @@ import { NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION } from "./no-imperati
 import { NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION } from "./no-impossible-zod-literal-bounds.js";
 import { NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION } from "./no-in-operator-on-built-in-collections.js";
 import { NO_INDEPENDENT_AWAIT_IN_LOOP_DOCUMENTATION } from "./no-independent-await-in-loop.js";
+import { NO_INHERITED_TABLE_HANDLER_DOCUMENTATION } from "./no-inherited-table-handler.js";
 import { NO_INLINE_ZOD_REFINEMENT_DOCUMENTATION } from "./no-inline-zod-refinement.js";
 import { NO_INSECURE_RANDOM_ID_DOCUMENTATION } from "./no-insecure-random-id.js";
 import { NO_INVALID_TYPED_MUTATION_DOCUMENTATION } from "./no-invalid-typed-mutation.js";
@@ -464,6 +465,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-impossible-zod-literal-bounds": NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION,
   "no-in-operator-on-built-in-collections": NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION,
   "no-independent-await-in-loop": NO_INDEPENDENT_AWAIT_IN_LOOP_DOCUMENTATION,
+  "no-inherited-table-handler": NO_INHERITED_TABLE_HANDLER_DOCUMENTATION,
   "no-inline-zod-refinement": NO_INLINE_ZOD_REFINEMENT_DOCUMENTATION,
   "no-insecure-random-id": NO_INSECURE_RANDOM_ID_DOCUMENTATION,
   "no-invalid-typed-mutation": NO_INVALID_TYPED_MUTATION_DOCUMENTATION,

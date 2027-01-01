@@ -724,6 +724,7 @@
       "no-impossible-zod-literal-bounds",
       "no-in-operator-on-built-in-collections",
       "no-independent-await-in-loop",
+      "no-inherited-table-handler",
       "no-inline-zod-refinement",
       "no-insecure-random-id",
       "no-invalid-typed-mutation",

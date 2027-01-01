@@ -98,6 +98,7 @@ import noImperativeEnumSubsetRejection from "./rules/no-imperative-enum-subset-r
 import noImpossibleZodLiteralBounds from "./rules/no-impossible-zod-literal-bounds.js";
 import noInOperatorOnBuiltInCollections from "./rules/no-in-operator-on-built-in-collections.js";
 import noIndependentAwaitInLoop from "./rules/no-independent-await-in-loop.js";
+import noInheritedTableHandler from "./rules/no-inherited-table-handler.js";
 import noInlineZodRefinement from "./rules/no-inline-zod-refinement.js";
 import noInsecureRandomId from "./rules/no-insecure-random-id.js";
 import noInvalidTypedMutation from "./rules/no-invalid-typed-mutation.js";
@@ -465,6 +466,7 @@ const RULES = {
   "no-impossible-zod-literal-bounds": noImpossibleZodLiteralBounds,
   "no-in-operator-on-built-in-collections": noInOperatorOnBuiltInCollections,
   "no-independent-await-in-loop": noIndependentAwaitInLoop,
+  "no-inherited-table-handler": noInheritedTableHandler,
   "no-inline-zod-refinement": noInlineZodRefinement,
   "no-insecure-random-id": noInsecureRandomId,
   "no-invalid-typed-mutation": noInvalidTypedMutation,

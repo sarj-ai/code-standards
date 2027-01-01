@@ -1171,6 +1171,9 @@
     "@sarj/prefer-abort-signal-any": {
       "level": "warn"
     },
+    "@sarj/no-inherited-table-handler": {
+      "level": "warn"
+    },
     "@sarj/prefer-union-from-list": {
       "level": "warn"
     },
