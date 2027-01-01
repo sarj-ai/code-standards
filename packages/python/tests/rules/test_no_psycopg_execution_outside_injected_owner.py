@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 from sarj_python_lint.rules._store_sql import store_queries
@@ -1137,10 +1136,8 @@ def test_prepared_reachable_native_namespace_mutation_revokes_error_proof(
             path: SourceUnit(path, "app.focus", focus, ast.parse(focus), MappingProxyType({})),
             patch_path: SourceUnit(patch_path, "app.patch", other, ast.parse(other), MappingProxyType({})),
         }
-        session = AnalysisSession()
-        session.project = ProjectIndexSet(units, sealed=True)
         rule = NoPsycopgExecutionOutsideInjectedOwner()
-        rule.prepare_session(session)
+        rule.prepare(ProjectIndexSet(units, sealed=True))
         return rule.check(path, focus)
 
     assert len(check_graph("import app.patch\n" + native, patch)) == expected_count
@@ -1376,3 +1373,149 @@ async def read(pool: AsyncConnectionPool, archived):
     return await fetch_all(pool, Row, query)
 """
     assert len(_check(source)) == 1
+
+
+_POOL_ALIAS_OWNER = """
+from typing import TYPE_CHECKING
+from psycopg import AsyncConnection
+
+if TYPE_CHECKING:
+    from psycopg_pool import AsyncConnectionPool
+    TestPool = AsyncConnectionPool[AsyncConnection]
+"""
+_FREE_HELPER = """
+from psycopg.rows import class_row
+from app.pools import TestPool
+
+async def read(pool: TestPool):
+    async with pool.connection() as conn:
+        await conn.execute("SELECT id FROM task")
+"""
+
+
+def _check_with_pools(owner: str, source: str, patch: str = "") -> list[Diagnostic]:
+    path, owner_path, patch_path = Path("app/rows.py"), Path("app/pools.py"), Path("app/patch.py")
+    rule = NoPsycopgExecutionOutsideInjectedOwner()
+    rule.prepare(
+        ProjectIndexSet(
+            {
+                path: SourceUnit.lazy(path, "app.rows", source),
+                owner_path: SourceUnit.lazy(owner_path, "app.pools", owner),
+                patch_path: SourceUnit.lazy(patch_path, "app.patch", patch),
+            }
+        )
+    )
+    return rule.check(path, source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_FREE_HELPER, id="same-name"),
+        pytest.param(
+            _FREE_HELPER.replace("import TestPool", "import TestPool as Pool").replace("pool: TestPool", "pool: Pool"),
+            id="renamed-import",
+        ),
+        pytest.param(_FREE_HELPER.replace("pool: TestPool", "pool: TestPool | None"), id="optional"),
+        pytest.param(
+            _FREE_HELPER.replace("psycopg.rows import class_row", "typing import Final"), id="without-psycopg-import"
+        ),
+    ],
+)
+def test_follows_a_type_alias_imported_from_another_module(source: str) -> None:
+    assert [finding.line for finding in _check_with_pools(_POOL_ALIAS_OWNER, source)] == [7]
+
+
+def test_an_unrelated_write_to_the_alias_module_keeps_the_imported_alias() -> None:
+    source = _FREE_HELPER.replace("from app.pools", "import app.patch\nfrom app.pools")
+    patch = "import app.pools as pools\npools.limit = 5\n"
+    assert len(_check_with_pools(_POOL_ALIAS_OWNER, source, patch)) == 1
+
+
+def test_imported_connection_and_cursor_aliases_keep_their_kind() -> None:
+    owner = "import psycopg\n\nConn = psycopg.AsyncConnection\nCur = psycopg.AsyncCursor\n"
+    source = """
+from app.pools import Conn, Cur
+
+async def free(conn: Conn, cursor: Cur):
+    await conn.execute("SELECT id FROM task")
+    await cursor.execute("SELECT id FROM task")
+
+class Rows:
+    async def borrowed(self, cursor: Cur):
+        await cursor.execute("SELECT id FROM task")
+"""
+    assert [finding.line for finding in _check_with_pools(owner, source)] == [5, 6]
+
+
+@pytest.mark.parametrize(
+    ("owner", "source"),
+    [
+        pytest.param(
+            _POOL_ALIAS_OWNER,
+            """
+from app.pools import TestPool
+
+class Rows:
+    def __init__(self, pool: TestPool):
+        self._pool = pool
+
+    async def read(self):
+        async with self._pool.connection() as conn:
+            await conn.execute("SELECT id FROM task")
+""",
+            id="injected-owner",
+        ),
+        pytest.param(_POOL_ALIAS_OWNER + "    TestPool = object\n", _FREE_HELPER, id="rebound-alias"),
+        pytest.param("import psycopg\n\nclass TestPool:\n    pass\n", _FREE_HELPER, id="unrelated-class"),
+        pytest.param(
+            _POOL_ALIAS_OWNER,
+            _FREE_HELPER.replace("async def read", "TestPool = object\n\nasync def read"),
+            id="rebound-import",
+        ),
+        pytest.param(
+            _POOL_ALIAS_OWNER,
+            _FREE_HELPER + "\nfrom app import pools\npools.TestPool = object\n",
+            id="replaced-alias",
+        ),
+        pytest.param(
+            _POOL_ALIAS_OWNER,
+            _FREE_HELPER + "\nimport psycopg_pool\npsycopg_pool.AsyncConnectionPool = object\n",
+            id="patched-psycopg",
+        ),
+    ],
+)
+def test_an_unproven_or_injected_imported_alias_is_not_reported(owner: str, source: str) -> None:
+    assert _check_with_pools(owner, source) == []
+
+
+def test_a_query_helper_taking_an_imported_pool_leaves_the_finding_at_its_caller() -> None:
+    source = """
+from string.templatelib import Template
+from app.pools import TestPool
+
+async def fetch_all(pool: TestPool, query: Template):
+    async with pool.connection() as conn:
+        await conn.execute(query)
+
+async def read(pool: TestPool):
+    await fetch_all(pool, t"SELECT id FROM task")
+"""
+    assert [finding.line for finding in _check_with_pools(_POOL_ALIAS_OWNER, source)] == [10]
+
+
+def test_the_linter_reads_a_file_that_never_mentions_psycopg(tmp_path: Path) -> None:
+    files = {
+        "pyproject.toml": '[project]\nname = "example"\n',
+        "app/__init__.py": "",
+        "app/database.py": "from psycopg import Connection\n\nHandle = Connection\n",
+        "app/rows.py": (
+            "from app.database import Handle\n\n\n"
+            'def read(handle: Handle) -> None:\n    handle.execute("SELECT id FROM task")\n'
+        ),
+    }
+    for name, content in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(content, encoding="utf-8")
+    findings = analyze([NoPsycopgExecutionOutsideInjectedOwner.id], [tmp_path / "app/rows.py"], root=tmp_path)
+    assert [finding.line for finding in findings] == [5]

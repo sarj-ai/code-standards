@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, Literal, final, override
+from weakref import WeakKeyDictionary
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
@@ -18,6 +19,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._sql import is_statement_template
 from sarj_python_lint.rules._suppression_comments import node_is_suppressed as _node_is_suppressed
 
@@ -26,7 +28,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._imports import ImportIndex
 
 
 type _NativeKind = Literal["pool", "connection", "cursor"]
@@ -45,6 +46,7 @@ _REFLECTIVE_WRITE_ARG_COUNT = 2
 _LANGUAGE_ROOT_PATH_DEPTH = 2
 _PACKAGE_ROOT_PATH_DEPTH = 3
 _OPERATIONAL_ROOTS = frozenset({"backfill", "backfills", "bin", "scripts", "tools"})
+_DECLARED_ALIAS_KINDS: WeakKeyDictionary[ast.Module, dict[str, str]] = WeakKeyDictionary()
 
 
 class _Origin(StrEnum):
@@ -58,6 +60,7 @@ class _TypeIndex:
     aliases: Mapping[str, ast.expr]
     ambiguous: frozenset[str]
     globals: frozenset[str]
+    imported_kinds: Mapping[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +76,7 @@ class _FunctionScope:
 
 
 @final
-class NoPsycopgExecutionOutsideInjectedOwner(Rule):
+class NoPsycopgExecutionOutsideInjectedOwner(ProjectRule):
     id = "no-psycopg-execution-outside-injected-owner"
     code = "SARJ415"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
@@ -92,7 +95,7 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
         aliases=("sql-requires-injected-pool-owner",),
         limitations=(
             "Only import-proven psycopg connection/cursor and psycopg_pool ConnectionPool or AsyncConnectionPool flows are classified. A free helper receiving an imported Cursor or AsyncCursor retains external execution ownership.",
-            "Execution covers execute, executemany, stream, and copy, including on the connection a cursor exposes. Module type aliases are followed, also inside a TYPE_CHECKING block; aliases imported from another module are not.",
+            "Execution covers execute, executemany, stream, and copy, including on the connection a cursor exposes. Module type aliases are followed, also inside a TYPE_CHECKING block and when an absolute import names them from the first-party module that declares them. Relative imports, module-qualified names, re-exported aliases and aliases of imported aliases are not followed. An imported alias replaced at run time by another module or by setattr keeps its declared type.",
             "A call that hands a pool, connection or cursor together with a t-string that starts with an uppercase SQL verb, a local bound to one, or a parameter annotated as string.templatelib.Template, to a function counts as an execution at the call. Other query types passed to a function are not followed.",
             "A module function that takes both a database and the Template it runs, and uses no module-level database, is not reported: the call that hands them over is the execution. That call is not reported when its Template comes from another function or a conditional expression, or when its pool comes from another module.",
             "Straightforward constructor injection, connection and cursor context managers, aliases, rebindings, and conservative control-flow joins are followed. A function used as a context manager whose first positional argument is an injected pool, connection or cursor is assumed to lend a connection; what it yields is not checked. Classes, tuple targets, keyword arguments and external pools abstain. Mutated module namespaces and class-local annotation shadows abstain. Cursor parameters of class methods have unknown interprocedural ownership and do not establish an external execution origin.",
@@ -128,16 +131,28 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
         path = context.path
         path_parts = {part.lower() for part in path.parts}
         collected_test = path.name == "conftest.py" or path.name.startswith("test_") or path.name.endswith("_test.py")
-        if context.generated or collected_test or not path_parts.isdisjoint({"migration", "migrations"}):
+        if (
+            context.generated
+            or collected_test
+            or not path_parts.isdisjoint({"migration", "migrations"})
+            or not _may_execute(context)
+        ):
             return []
+        imported_kinds = _imported_alias_kinds(context)
         calls = _psycopg_operation_calls(
-            context, include_injected=False, include_probes=False, operations=_OWNED_METHODS
+            context,
+            include_injected=False,
+            include_probes=False,
+            operations=_OWNED_METHODS,
+            imported_kinds=imported_kinds,
         )
         if not calls or _is_operational_path(context):
             return []
         source_lines = context.source_lines
         unique = {(call.lineno, call.col_offset): call for call in calls}
-        lent_queries = _lent_queries(context.tree, context) if context.tree is not None else frozenset[ast.arg]()
+        lent_queries = (
+            _lent_queries(context.tree, context, imported_kinds) if context.tree is not None else frozenset[ast.arg]()
+        )
         return [
             Diagnostic(
                 path=path,
@@ -160,7 +175,11 @@ def psycopg_execution_calls(
     context: PythonFileContext, *, include_injected: bool, include_probes: bool
 ) -> list[ast.Call]:
     return _psycopg_operation_calls(
-        context, include_injected=include_injected, include_probes=include_probes, operations=_EXECUTE_METHODS
+        context,
+        include_injected=include_injected,
+        include_probes=include_probes,
+        operations=_EXECUTE_METHODS,
+        imported_kinds={},
     )
 
 
@@ -222,8 +241,10 @@ def _runs_a_parameter(call: ast.Call, parameters: frozenset[ast.arg], context: P
     return isinstance(query, ast.Name) and context.static_resource_provenance.binding(query.id, query) in parameters
 
 
-def _lent_queries(tree: ast.Module, context: PythonFileContext) -> frozenset[ast.arg]:
-    types = _type_index(tree, context.module_imports, frozenset())
+def _lent_queries(
+    tree: ast.Module, context: PythonFileContext, imported_kinds: Mapping[str, str]
+) -> frozenset[ast.arg]:
+    types = _type_index(tree, context.module_imports, frozenset(), imported_kinds)
     return frozenset(
         argument
         for function in tree.body
@@ -252,31 +273,29 @@ def _required_arguments(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Ite
 
 def psycopg_cursor_calls(context: PythonFileContext) -> list[ast.Call]:
     return _psycopg_operation_calls(
-        context, include_injected=True, include_probes=True, operations=frozenset({"cursor"})
+        context, include_injected=True, include_probes=True, operations=frozenset({"cursor"}), imported_kinds={}
     )
 
 
 def _psycopg_operation_calls(
-    context: PythonFileContext, *, include_injected: bool, include_probes: bool, operations: frozenset[str]
+    context: PythonFileContext,
+    *,
+    include_injected: bool,
+    include_probes: bool,
+    operations: frozenset[str],
+    imported_kinds: Mapping[str, str],
 ) -> list[ast.Call]:
     tree = context.tree
     if tree is None:
         return []
     imports = context.module_imports
-    if _PSYCOPG_MODULES.isdisjoint(target.module for target in imports.bindings.values()):
+    if not imported_kinds and _PSYCOPG_MODULES.isdisjoint(target.module for target in imports.bindings.values()):
         return []
     handed_queries = _calls_handed_a_query(context, operations)
-    if not handed_queries and not any(
-        isinstance(call.func, ast.Attribute) and call.func.attr in operations for call in context.nodes(ast.Call)
-    ):
+    if not handed_queries and not _calls_method(context, operations):
         return []
 
-    mutated_modules: frozenset[str] | None = frozenset()
-    if (project := context.session.project) is not None:
-        unit = project.unit(context.path)
-        if unit is not None and unit.source == context.source:
-            mutated_modules = project.import_namespace_mutations.for_unit(unit)
-    types = _type_index(tree, imports, mutated_modules)
+    types = _type_index(tree, imports, _mutated_modules(context), imported_kinds)
     annotations = {node: _class_annotation_types(node, types) for node in context.nodes(ast.ClassDef)}
     ownership = {node: _class_ownership(node, types, annotations[node]) for node in context.nodes(ast.ClassDef)}
     calls: list[ast.Call] = []
@@ -304,26 +323,100 @@ def _calls_handed_a_query(context: PythonFileContext, operations: frozenset[str]
     return frozenset(call for call in context.nodes(ast.Call) if helper_query(call, context) is not None)
 
 
-def _type_index(tree: ast.Module, imports: ImportIndex, mutated_modules: frozenset[str] | None) -> _TypeIndex:
+def _calls_method(context: PythonFileContext, names: frozenset[str]) -> bool:
+    return any(isinstance(call.func, ast.Attribute) and call.func.attr in names for call in context.nodes(ast.Call))
+
+
+def _may_execute(context: PythonFileContext) -> bool:
+    return context.tree is not None and (
+        _calls_method(context, _OWNED_METHODS)
+        or bool(context.nodes(ast.TemplateStr))
+        or any(target.module in _TEMPLATE_MODULES for target in context.module_imports.bindings.values())
+    )
+
+
+def _mutated_modules(context: PythonFileContext) -> frozenset[str] | None:
+    if (project := context.session.project) is None:
+        return frozenset()
+    unit = project.unit(context.path)
+    if unit is None or unit.source != context.source:
+        return frozenset()
+    return project.import_namespace_mutations.for_unit(unit)
+
+
+def _imported_alias_kinds(context: PythonFileContext) -> dict[str, str]:
+    if (project := context.session.project) is None:
+        return {}
+    kinds: dict[str, str] = {}
+    for name, target in context.module_imports.bindings.items():
+        if (
+            target.symbol is None
+            or (owner := project.source_unit(target.module)) is None
+            or not project.unit_may_contain_all(owner, ("psycopg", target.symbol))
+        ):
+            continue
+        if (
+            owner.tree is not None
+            and _assigns_name(owner.tree, target.symbol)
+            and (kind := _declared_alias_kinds(owner.tree).get(target.symbol)) is not None
+        ):
+            kinds[name] = kind
+    if not kinds or (mutated := _mutated_modules(context)) is None or not _PSYCOPG_MODULES.isdisjoint(mutated):
+        return {}
+    replaced = {node.attr for node in context.nodes(ast.Attribute) if isinstance(node.ctx, ast.Store | ast.Del)}
+    return {name: kind for name, kind in kinds.items() if context.module_imports.bindings[name].symbol not in replaced}
+
+
+def _assigns_name(tree: ast.Module, name: str) -> bool:
+    return any(
+        name in _target_names(target)
+        for statement in _module_alias_statements(tree)
+        for target in _assignment_targets(statement)
+    )
+
+
+def _assignment_targets(statement: ast.stmt) -> Sequence[ast.expr]:
+    match statement:
+        case ast.Assign(targets=targets):
+            return targets
+        case ast.AnnAssign(target=target) | ast.TypeAlias(name=target):
+            return [target]
+        case _:
+            return []
+
+
+def _declared_alias_kinds(tree: ast.Module) -> dict[str, str]:
+    if (cached := _DECLARED_ALIAS_KINDS.get(tree)) is not None:
+        return cached
+    types = _type_index(tree, ImportIndex.from_tree(tree, module_scope_only=True), frozenset(), {})
+    kinds = {name: kind for name in types.aliases if (kind := _annotation_kind(ast.Name(name), types)) is not None}
+    _DECLARED_ALIAS_KINDS[tree] = kinds
+    return kinds
+
+
+def _type_index(
+    tree: ast.Module,
+    imports: ImportIndex,
+    mutated_modules: frozenset[str] | None,
+    imported_kinds: Mapping[str, str],
+) -> _TypeIndex:
     counts = _module_binding_counts(tree)
     for name in _global_writes(tree):
         counts[name] = counts.get(name, 0) + 1
-    aliases = _module_type_aliases(tree, counts)
     preliminary = _TypeIndex(
         imports,
-        aliases,
+        (aliases := _module_type_aliases(tree, counts)),
         frozenset(name for name, count in counts.items() if count > 1)
         | _namespace_mutated_roots(tree, aliases, imports)
         | frozenset(
             name
             for name, target in imports.bindings.items()
-            if mutated_modules is None or target.module in mutated_modules
+            if name not in imported_kinds and (mutated_modules is None or target.module in mutated_modules)
         ),
         frozenset(),
+        imported_kinds,
     )
-    return _TypeIndex(
-        preliminary.imports, aliases, preliminary.ambiguous, _module_database_globals(tree, counts, preliminary)
-    )
+    return replace(preliminary, globals=_module_database_globals(tree, counts, preliminary))
 
 
 def _module_database_globals(tree: ast.Module, counts: Mapping[str, int], types: _TypeIndex) -> frozenset[str]:
@@ -348,7 +441,7 @@ def _module_database_globals(tree: ast.Module, counts: Mapping[str, int], types:
 
 def _class_annotation_types(cls: ast.ClassDef, types: _TypeIndex) -> _TypeIndex:
     bindings = _module_binding_counts(ast.Module(body=cls.body, type_ignores=[]))
-    return _TypeIndex(types.imports, types.aliases, types.ambiguous | frozenset(bindings), types.globals)
+    return replace(types, ambiguous=types.ambiguous | frozenset(bindings))
 
 
 def _namespace_mutated_roots(tree: ast.Module, aliases: Mapping[str, ast.expr], imports: ImportIndex) -> frozenset[str]:
@@ -423,6 +516,8 @@ def _annotation_kind(
             return _subscript_annotation_kind(value, content, types, seen)
         case ast.BinOp(left=left, op=ast.BitOr(), right=right):
             return _compatible_union_kind([left, right], types, seen)
+        case ast.Name(id=name):
+            return types.imported_kinds.get(name)
         case _:
             return None
 

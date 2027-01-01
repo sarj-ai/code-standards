@@ -294,7 +294,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
             None, ((False, ("psycopg",)), (True, _STATEMENT_TOKENS), (False, ("for", "while")))
         ),
         "no-psycopg-execution-outside-injected-owner": RulePrefilter(
-            None, ((False, ("psycopg",)), (True, (*_STATEMENT_TOKENS, "stream", "copy")))
+            None, ((True, (*_STATEMENT_TOKENS, "stream", "copy")),)
         ),
         "no-pydantic-populate-by-name": RulePrefilter(None, ((False, ("populate_by_name",)),)),
         "no-pydantic-validation-opt-out": RulePrefilter("prod"),
