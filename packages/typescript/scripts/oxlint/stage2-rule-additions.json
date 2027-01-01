@@ -1138,6 +1138,9 @@
     "@sarj/no-redundant-route-runtime": {
       "level": "warn"
     },
+    "@sarj/no-ignored-max-duration": {
+      "level": "warn"
+    },
     "@sarj/require-pg-client-error-listener": {
       "level": "warn"
     },

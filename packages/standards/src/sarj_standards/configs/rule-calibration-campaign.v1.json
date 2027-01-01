@@ -5755,6 +5755,14 @@
       "outcome": "Introduce at WARNING without a fixer, because only the author knows whether a branch is wrong. A branch that passes a tested value, or one declared with it, to a call is accepted, which hides three known repeats."
     },
     {
+      "task": "rule-audit/typescript/no-ignored-max-duration",
+      "family": "typescript",
+      "ruleId": "no-ignored-max-duration",
+      "state": "pending",
+      "evidence": "19 findings in 18 of the applications of a repository of demo applications on Cloudflare Workers, and none in three product repositories. All 19 were inspected, and the count matches an independent text search. Six published adapter versions from 1.3.0 to 1.21.2 never read the value.",
+      "outcome": "Introduce at WARNING without an autofix, because a call without its own limit needs one first."
+    },
+    {
       "task": "rule-audit/typescript/no-imperative-enum-subset-rejection",
       "family": "typescript",
       "ruleId": "no-imperative-enum-subset-rejection",

@@ -9895,6 +9895,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-ignored-max-duration": {
+      "sourceSha256": "2b94f3786b49ae80e38d206701ebe766772903e83360311fc72cf7ba892e4950",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/api/chat/route.ts",
+              "source": "export const maxDuration = 60;\n\nexport async function POST(request: Request) {\n  return fetch(\"https://model.example.com/chat\", {\n    method: \"POST\",\n    body: await request.text(),\n  });\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"@opennextjs/cloudflare\": \"1.21.2\", \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/chat/route.ts",
+          "id": "ignored-limit",
+          "outcome": "reject",
+          "scenarioId": "time-limit",
+          "title": "The adapter ignores this limit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/api/chat/route.ts",
+              "source": "export async function POST(request: Request) {\n  return fetch(\"https://model.example.com/chat\", {\n    method: \"POST\",\n    body: await request.text(),\n    signal: AbortSignal.timeout(60_000),\n  });\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"@opennextjs/cloudflare\": \"1.21.2\", \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/api/chat/route.ts",
+          "id": "limit-on-the-call",
+          "outcome": "accept",
+          "scenarioId": "time-limit",
+          "title": "The call has its own limit"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-imperative-enum-subset-rejection": {
       "sourceSha256": "0771a272bdb28fa8e603d569f87d171b3bfaed3b36920a3a63c7a7b723d2bbab",
       "examples": [

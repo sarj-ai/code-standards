@@ -91,6 +91,7 @@ import noHandRolledSpinner from "./rules/no-hand-rolled-spinner.js";
 import noHardcodedModelIdList from "./rules/no-hardcoded-model-id-list.js";
 import noHardcodedModelRenderCondition from "./rules/no-hardcoded-model-render-condition.js";
 import noIdenticalConditionalBranches from "./rules/no-identical-conditional-branches.js";
+import noIgnoredMaxDuration from "./rules/no-ignored-max-duration.js";
 import noImperativeEnumSubsetRejection from "./rules/no-imperative-enum-subset-rejection.js";
 import noImpossibleZodLiteralBounds from "./rules/no-impossible-zod-literal-bounds.js";
 import noInOperatorOnBuiltInCollections from "./rules/no-in-operator-on-built-in-collections.js";
@@ -450,6 +451,7 @@ const RULES = {
   "no-hardcoded-model-id-list": noHardcodedModelIdList,
   "no-hardcoded-model-render-condition": noHardcodedModelRenderCondition,
   "no-identical-conditional-branches": noIdenticalConditionalBranches,
+  "no-ignored-max-duration": noIgnoredMaxDuration,
   "no-imperative-enum-subset-rejection": noImperativeEnumSubsetRejection,
   "no-impossible-zod-literal-bounds": noImpossibleZodLiteralBounds,
   "no-in-operator-on-built-in-collections": noInOperatorOnBuiltInCollections,

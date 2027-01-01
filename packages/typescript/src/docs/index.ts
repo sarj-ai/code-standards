@@ -90,6 +90,7 @@ import { NO_HAND_ROLLED_SPINNER_DOCUMENTATION } from "./no-hand-rolled-spinner.j
 import { NO_HARDCODED_MODEL_ID_LIST_DOCUMENTATION } from "./no-hardcoded-model-id-list.js";
 import { NO_HARDCODED_MODEL_RENDER_CONDITION_DOCUMENTATION } from "./no-hardcoded-model-render-condition.js";
 import { NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION } from "./no-identical-conditional-branches.js";
+import { NO_IGNORED_MAX_DURATION_DOCUMENTATION } from "./no-ignored-max-duration.js";
 import { NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION } from "./no-imperative-enum-subset-rejection.js";
 import { NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION } from "./no-impossible-zod-literal-bounds.js";
 import { NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION } from "./no-in-operator-on-built-in-collections.js";
@@ -449,6 +450,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-hardcoded-model-id-list": NO_HARDCODED_MODEL_ID_LIST_DOCUMENTATION,
   "no-hardcoded-model-render-condition": NO_HARDCODED_MODEL_RENDER_CONDITION_DOCUMENTATION,
   "no-identical-conditional-branches": NO_IDENTICAL_CONDITIONAL_BRANCHES_DOCUMENTATION,
+  "no-ignored-max-duration": NO_IGNORED_MAX_DURATION_DOCUMENTATION,
   "no-imperative-enum-subset-rejection": NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION,
   "no-impossible-zod-literal-bounds": NO_IMPOSSIBLE_ZOD_LITERAL_BOUNDS_DOCUMENTATION,
   "no-in-operator-on-built-in-collections": NO_IN_OPERATOR_ON_BUILT_IN_COLLECTIONS_DOCUMENTATION,

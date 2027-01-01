@@ -715,6 +715,7 @@
       "no-hardcoded-model-id-list",
       "no-hardcoded-model-render-condition",
       "no-identical-conditional-branches",
+      "no-ignored-max-duration",
       "no-imperative-enum-subset-rejection",
       "no-impossible-zod-literal-bounds",
       "no-in-operator-on-built-in-collections",
