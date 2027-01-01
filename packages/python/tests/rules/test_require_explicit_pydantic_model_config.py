@@ -525,6 +525,16 @@ def test_warns_once_when_five_models_write_the_same_config(module: Path, source:
     assert source.splitlines()[finding.line - 1].strip() == _FROZEN
 
 
+def test_warns_once_for_each_repeated_config(module: Path) -> None:
+    other = 'model_config = ConfigDict(frozen=False, extra="ignore")'
+    module.write_text(_models(*[_FROZEN] * 5, *[other] * 5), encoding="utf-8")
+
+    first, second = analyze([_RULE], [module])
+
+    assert "of `Event0`" in first.message
+    assert "of `Event5`" in second.message
+
+
 @pytest.mark.parametrize(
     "source",
     [

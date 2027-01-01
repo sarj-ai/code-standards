@@ -712,7 +712,10 @@ def _pydantic_record(model: ast.ClassDef, context: PythonFileContext, provenance
         and not model.decorator_list
         and not model.keywords
         and len(model.bases) == 1
-        and _pydantic_base(model.bases[0], context, provenance)
+        and (
+            context.module_imports.shares_model_config(model.bases[0])
+            or _pydantic_base(model.bases[0], context, provenance)
+        )
         and all(
             isinstance(member, ast.AnnAssign | ast.Assign | ast.FunctionDef | ast.AsyncFunctionDef | ast.Pass)
             or _plain_member(member)

@@ -421,7 +421,7 @@ def _module_import_index(tree: ast.Module) -> ImportIndex:
         name = _bound_name(statement)
         if name is not None:
             body.append(ast.Assign(targets=[ast.Name(id=name, ctx=ast.Store())], value=ast.Constant(None)))
-    return ImportIndex.from_tree(ast.Module(body=body, type_ignores=[]))
+    return ImportIndex.from_tree(ast.Module(body=body, type_ignores=[])).with_shared_models_of(tree)
 
 
 def _enum_domain(node: ast.ClassDef, imports: ImportIndex) -> frozenset[str] | None:

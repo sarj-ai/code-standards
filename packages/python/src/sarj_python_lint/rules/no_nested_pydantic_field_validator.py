@@ -207,7 +207,7 @@ def _module_scope_imports(tree: ast.Module) -> ImportIndex:
             )
         else:
             body.append(statement)
-    return ImportIndex.from_tree(ast.Module(body=body, type_ignores=[]))
+    return ImportIndex.from_tree(ast.Module(body=body, type_ignores=[])).with_shared_models_of(tree)
 
 
 def _shadowed_in_enclosing_function(

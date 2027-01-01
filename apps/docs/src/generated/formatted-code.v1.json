@@ -49385,7 +49385,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-pydantic-model-config": {
-      "sourceSha256": "24c35b498abfabf55a8a5a00c5c8eb1506d8e1059a3305363dd04ab161866e09",
+      "sourceSha256": "74312cd52cfa2f35c19430ef3d5ab13b7e65dd9a35f3c90512ff42e3cf984685",
       "examples": [
         {
           "expectedCount": 0,

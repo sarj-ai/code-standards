@@ -95,7 +95,10 @@ def doubled_settings(model: ast.ClassDef, module_configs: Mapping[str, ast.expr]
 def _extends_only_base_model(model: ast.ClassDef, context: PythonFileContext) -> bool:
     match model.bases:
         case [base]:
-            return context.module_imports.resolves(base, sources=MODEL_SOURCES, symbol="BaseModel")
+            imports = context.module_imports
+            return not imports.shares_model_config(base) and imports.resolves(
+                base, sources=MODEL_SOURCES, symbol="BaseModel"
+            )
         case _:
             return False
 

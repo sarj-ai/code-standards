@@ -174,7 +174,7 @@ class RequireExplicitPydanticModelConfig(Rule):
     id = "require-explicit-pydantic-model-config"
     code = "SARJ715"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare explicit frozen and extra policy in model_config on Pydantic domain models.",
         rationale=(
             "Pydantic BaseModel defaults to mutable instances (`frozen=False`) and silently drops unknown keys "
@@ -222,9 +222,9 @@ class RequireExplicitPydanticModelConfig(Rule):
             ),
             (
                 "Five or more models of one module that write the same `model_config` receive one warning, on the first of "
-                "them. They must be plain `BaseModel` subclasses whose settings are all constants passed to `ConfigDict`. "
-                "Models that share a module constant, generic models with a `Generic` base, and equal settings in "
-                "different modules are not reported."
+                "them, and a suppression there covers the group. `BaseModel` must be their only base, and their settings "
+                "constants passed to `ConfigDict` or `SettingsConfigDict`. Models that share a module constant and equal "
+                "settings in different modules are not reported."
             ),
             (
                 "When only `frozen` is missing, the suggested edit sets `frozen=True` on a private model whose file never writes or deletes an "
