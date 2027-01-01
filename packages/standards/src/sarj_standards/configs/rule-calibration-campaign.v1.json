@@ -5376,7 +5376,9 @@
       "task": "rule-audit/typescript/no-discarded-tagged-outcome",
       "family": "typescript",
       "ruleId": "no-discarded-tagged-outcome",
-      "state": "pending"
+      "state": "pending",
+      "evidence": "2027-01-01: the check for a discarded fetch Response reports 21 sites in 20,399 private demo files and none in 5,600 product files. All were read and are right: deletes, resets, sign-outs and saves that go on after a refusal. Of 86 synthetic samples, 74 match; the other 12 are misses or reports without a real site.",
+      "outcome": "Keep at ERROR without autofix. Imported helpers, service bindings, Promise.all and unused response variables remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-discarded-validation-result",
