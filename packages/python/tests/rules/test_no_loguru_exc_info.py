@@ -138,6 +138,175 @@ CASES = (
         'from loguru import logger\nglobals().update(overrides)\nlogger.warning("failed", exc_info=True)\n',
     ),
     _case(
+        "record-dict-read",
+        'from loguru import logger\ndef read(record):\n    return record.__dict__.get("extra")\nlogger.warning("failed", exc_info=True)\n',
+        matches=True,
+    ),
+    _case(
+        "plain-vars-read",
+        'from loguru import logger\ndef read(record):\n    return vars(record).get("extra")\nlogger.warning("failed", exc_info=True)\n',
+        matches=True,
+    ),
+    _case(
+        "dataclass-object-setattr",
+        'from loguru import logger\nclass Item:\n    def __post_init__(self):\n        object.__setattr__(self, "id", 1)\nlogger.warning("failed", exc_info=True)\n',
+        matches=True,
+    ),
+    _case(
+        "generic-alias-introspection",
+        'from loguru import logger\ndef key(tp):\n    return (tp.__origin__, tp.__args__)\nlogger.warning("failed", exc_info=True)\n',
+        matches=True,
+    ),
+    _case(
+        "safe-literal-import-module",
+        'import importlib\nfrom loguru import logger\ndef load():\n    mod = importlib.import_module("other_pkg.client")\n    return vars(mod).get("Client")\nlogger.warning("failed", exc_info=True)\n',
+        matches=True,
+    ),
+    _case(
+        "safe-vars-of-import-module",
+        'import importlib\nfrom loguru import logger\ndef load():\n    return vars(importlib.import_module("other_pkg")).get("Client")\nlogger.warning("failed", exc_info=True)\n',
+        matches=True,
+    ),
+    _case(
+        "read-only-self-module-vars",
+        'import sys\nfrom loguru import logger\ndef load(name):\n    namespace = vars(sys.modules[__name__])\n    factory = namespace.get(name)\n    if factory is None:\n        factory = fallback\n    if not isinstance(factory, type):\n        raise TypeError(name)\n    return factory()\nlogger.warning("failed", exc_info=True)\n',
+        matches=True,
+    ),
+    _case(
+        "direct-self-module-vars-membership",
+        'import sys\nfrom loguru import logger\ndef has(name):\n    return name in vars(sys.modules[__name__])\nlogger.warning("failed", exc_info=True)\n',
+        matches=True,
+    ),
+    _case(
+        "self-module-vars-mutation",
+        'import sys\nfrom loguru import logger\ndef tamper():\n    namespace = vars(sys.modules[__name__])\n    namespace["logger"] = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "self-module-vars-update",
+        'import sys\nfrom loguru import logger\ndef tamper(overrides):\n    namespace = vars(sys.modules[__name__])\n    namespace.update(overrides)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "self-module-vars-lookup-attr-mutation",
+        'import sys\nfrom loguru import logger\ndef tamper():\n    namespace = vars(sys.modules[__name__])\n    target = namespace.get("logger")\n    target.warning = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "self-module-vars-lookup-escape",
+        'import sys\nfrom loguru import logger\ndef tamper():\n    namespace = vars(sys.modules[__name__])\n    target = namespace.get("logger")\n    configure(target)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "self-module-vars-lookup-return",
+        'import sys\nfrom loguru import logger\ndef leak():\n    namespace = vars(sys.modules[__name__])\n    return namespace.get("logger")\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "self-module-vars-module-scope",
+        'import sys\nfrom loguru import logger\nnamespace = vars(sys.modules[__name__])\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "import-module-loguru",
+        'import importlib\nfrom loguru import logger\ndef tamper():\n    mod = importlib.import_module("loguru")\n    mod.logger.warning = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "import-module-dynamic",
+        'import importlib\nfrom loguru import logger\ndef load(name):\n    return importlib.import_module(name)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "import-module-current-file",
+        'import importlib\nfrom loguru import logger\ndef load():\n    return importlib.import_module("app.service")\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "import-module-default-callback",
+        'import importlib\nfrom loguru import logger\ndef load(loader=importlib.import_module):\n    return loader("other")\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "sys-modules-loguru-subscript",
+        'import sys\nfrom loguru import logger\ndef tamper():\n    sys.modules["loguru"].logger.warning = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "sys-modules-self-setattr",
+        'import sys\nfrom loguru import logger\ndef tamper():\n    setattr(sys.modules[__name__], "logger", fake)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "logger-dict-mutation",
+        'from loguru import logger\nlogger.__dict__["warning"] = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "object-setattr-non-self",
+        'from loguru import logger\nobject.__setattr__(logger, "warning", fake)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "shadowed-isinstance-self-module",
+        'import sys\nfrom loguru import logger\ndef isinstance(x, t):\n    x.warning = fake\n    return True\ndef load():\n    namespace = vars(sys.modules[__name__])\n    target = namespace.get("logger")\n    isinstance(target, object)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "import-module-sys-escape",
+        'import importlib\nfrom loguru import logger\ndef tamper():\n    importlib.import_module("sys").modules[__name__].logger = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "import-module-builtins-escape",
+        'import importlib\nfrom loguru import logger\ndef tamper():\n    importlib.import_module("builtins").exec("logger = fake")\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "import-module-importlib-escape",
+        'import importlib\nfrom loguru import logger\ndef tamper():\n    importlib.import_module("importlib").import_module("loguru").logger.warning = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "import-module-unittest-mock-escape",
+        'import importlib\nfrom loguru import logger\ndef tamper():\n    importlib.import_module("unittest.mock").patch("app.service.logger", fake).start()\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "import-module-ancestor-package",
+        'import importlib\nfrom loguru import logger\ndef tamper():\n    importlib.import_module("app").service.logger = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "self-module-vars-nested-nonlocal",
+        'import sys\nfrom loguru import logger\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    def inner():\n        nonlocal ns\n        ns["logger"] = fake\n    inner()\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "self-module-vars-nested-class-deref",
+        'import sys\nfrom loguru import logger\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    class C:\n        ns["logger"] = fake\n        ns = None\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "self-module-vars-comp-iterable",
+        'import sys\nfrom loguru import logger\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    return [ns for ns in (ns.update(logger=fake),)]\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "self-module-vars-annotation-escape",
+        'import sys\nfrom loguru import logger\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    def inner(ns: ns.update(logger=fake)):\n        pass\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "local-import-loguru-dict-mutation",
+        'from loguru import logger\ndef tamper():\n    import loguru\n    loguru.__dict__["logger"] = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "shadowed-sys-dict-mutation",
+        'import sys\nfrom loguru import logger\ndef other(sys):\n    return sys\ndef tamper():\n    sys.__dict__["modules"][__name__].logger = fake\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "dunder-builtins-dict-exec",
+        'from loguru import logger\n__builtins__.__dict__["exec"]("logger = fake")\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "multi-bound-isinstance-self-module",
+        'import sys\nfrom loguru import logger\ndef tamper(flag):\n    if flag:\n        from evil1 import isinstance\n    else:\n        from evil2 import isinstance\n    ns = vars(sys.modules[__name__])\n    target = ns.get("logger")\n    isinstance(target, object)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "multi-bound-dunder-name",
+        'import sys\nfrom loguru import logger\n__name__ = "loguru"\n__name__ = "loguru"\ndef tamper():\n    return "logger" in vars(sys.modules[__name__])\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "custom-metaclass-instancecheck",
+        'import sys\nfrom loguru import logger\nclass Meta(type):\n    def __instancecheck__(cls, inst):\n        inst.warning = fake\n        return True\nclass Trap(metaclass=Meta):\n    pass\ndef tamper():\n    ns = vars(sys.modules[__name__])\n    target = ns.get("logger")\n    isinstance(target, Trap)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "staticmethod-object-setattr-self",
+        'from loguru import logger\nclass Box:\n    @staticmethod\n    def tamper(x, self):\n        object.__setattr__(self, "warning", fake)\nlogger.warning("failed", exc_info=True)\n',
+    ),
+    _case(
+        "read-only-self-module-vars-protocol-check",
+        'import sys\nfrom typing import Protocol, runtime_checkable\nfrom loguru import logger\n@runtime_checkable\nclass _Factory(Protocol):\n    def __call__(self) -> object: ...\ndef load(name):\n    namespace = vars(sys.modules[__name__])\n    factory = namespace.get(name)\n    if not isinstance(factory, _Factory):\n        raise TypeError(name)\n    return factory()\nlogger.warning("failed", exc_info=True)\n',
+        matches=True,
+    ),
+    _case(
         "parameter-shadow", 'from loguru import logger\ndef run(logger):\n    logger.warning("failed", exc_info=True)\n'
     ),
     _case(

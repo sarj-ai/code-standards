@@ -892,3 +892,16 @@ def test_opt_binding_suppression_belongs_to_the_original_value_line() -> None:
     )
     assert [(item.line, item.col) for item in _check(source)] == [(3, 11), (4, 14)]
     assert [(item.line, item.col) for item in _unsuppressed(source)] == [(4, 14)]
+
+
+def test_opt_binding_still_detects_secrets_with_read_only_namespace_introspection() -> None:
+    source = (
+        "import sys\n"
+        "from loguru import logger\n"
+        "def load(name: str) -> object:\n"
+        "    namespace = vars(sys.modules[__name__])\n"
+        "    factory = namespace.get(name)\n"
+        "    return factory() if callable(factory) else None\n"
+        'logger.bind(token=access_token).opt(exception=True).info("request")\n'
+    )
+    assert [(item.code, item.line) for item in _check(source)] == [("SARJ012", 7)]
