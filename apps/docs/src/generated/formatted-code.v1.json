@@ -16478,6 +16478,82 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-type-stated-twice": {
+      "sourceSha256": "ea226a7b5a28c2a725ab895cbfdb7b8899e56029287724bad3ac0f2584befd06",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tabs.ts",
+              "source": "type Tab = \"orders\" | \"team\" | \"billing\";\n\nexport const TABS: readonly Tab[] = [\"orders\", \"team\"] as const;\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/tabs.ts",
+              "source": "type Tab = \"orders\" | \"team\" | \"billing\";\n\nexport const TABS: readonly Tab[] = [\"orders\", \"team\"];\n"
+            }
+          ],
+          "focusPath": "src/tabs.ts",
+          "id": "annotated-const-assertion",
+          "outcome": "reject",
+          "scenarioId": "const-assertion",
+          "title": "Do not write `as const` beside an annotation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "type Status = \"open\" | \"paid\" | \"cancelled\";\n\nexport const CLOSED: ReadonlySet<Status> = new Set([\"paid\", \"cancelled\"]);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "inferred-type-argument",
+          "outcome": "accept",
+          "scenarioId": "set",
+          "title": "Let the annotation type the Set"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders.ts",
+              "source": "type Status = \"open\" | \"paid\" | \"cancelled\";\n\nexport const CLOSED: ReadonlySet<Status> = new Set<Status>([\"paid\", \"cancelled\"]);\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/orders.ts",
+              "source": "type Status = \"open\" | \"paid\" | \"cancelled\";\n\nexport const CLOSED: ReadonlySet<Status> = new Set([\"paid\", \"cancelled\"]);\n"
+            }
+          ],
+          "focusPath": "src/orders.ts",
+          "id": "repeated-type-argument",
+          "outcome": "reject",
+          "scenarioId": "set",
+          "title": "Do not repeat the type of a Set"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tabs.ts",
+              "source": "type Tab = \"orders\" | \"team\" | \"billing\";\n\nexport const TABS = [\"orders\", \"team\"] as const satisfies readonly Tab[];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tabs.ts",
+          "id": "satisfies-keeps-literals",
+          "outcome": "accept",
+          "scenarioId": "const-assertion",
+          "title": "Keep the literal types with `satisfies`"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-typed-doc-sections": {
       "sourceSha256": "ef2b736bbe4c6910b5c865af96151eea33dc5393f2edd9e23600f780457ae01b",
       "examples": [

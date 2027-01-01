@@ -832,6 +832,7 @@
       "no-trailing-value-narration",
       "no-transition-all",
       "no-trivial-reexport-module",
+      "no-type-stated-twice",
       "no-typed-doc-sections",
       "no-unbounded-promise-all-fanout",
       "no-unchecked-error-status-in-response",
