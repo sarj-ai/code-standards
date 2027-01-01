@@ -25645,7 +25645,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:route-declares-access": {
-      "sourceSha256": "ec230906258c9345737ab7d6c0d1d02246028d1d67386f187afefa6cb0609df3",
+      "sourceSha256": "0d780b183cf3af2265d6ea6ffba9b388b1097833d72346e9cc765aeda0c1ca05",
       "examples": [
         {
           "expectedCount": 1,
@@ -25661,6 +25661,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Make an endpoint's access decision explicit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/openapi-routes.ts",
+              "source": "import { createRoute, OpenAPIHono } from \"@hono/zod-openapi\";\nimport { requireAdmin } from \"./access.js\";\nconst api = new OpenAPIHono();\nconst route = createRoute({\n  method: \"post\",\n  path: \"/items\",\n  middleware: [requireAdmin] as const,\n});\napi.openapi(route, createItem);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/openapi-routes.ts",
+          "id": "openapi-explicit-policy",
+          "outcome": "accept",
+          "scenarioId": "openapi",
+          "title": "Protect an OpenAPIHono route with middleware"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/openapi-routes.ts",
+              "source": "import { createRoute, OpenAPIHono } from \"@hono/zod-openapi\";\nconst api = new OpenAPIHono();\nconst route = createRoute({ method: \"post\", path: \"/items\" });\napi.openapi(route, createItem);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/openapi-routes.ts",
+          "id": "openapi-implicit-policy",
+          "outcome": "reject",
+          "scenarioId": "openapi",
+          "title": "Make an OpenAPIHono route's access decision explicit"
         },
         {
           "expectedCount": 0,
