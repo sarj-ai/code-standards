@@ -4226,7 +4226,7 @@ def remove_stale_suppressions(
     try:
         unproven = {
             path
-            for path in changed
+            for path in {*changed, *retired_rewrites}
             if (expected := retired_rewrites.get(path)) is None or (repo / path).read_bytes() != expected
         }
         planned = retirement.stale_suppression_rewrites(repo, managed_paths | unproven, target_version=version)

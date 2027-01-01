@@ -227,13 +227,16 @@ def test_upgrade_continues_from_the_retired_rewrite_of_a_file(tmp_path: Path) ->
     assert rewrites == {"guard.py": _STALE_FIXED.encode()}
 
 
-def test_upgrade_does_not_adopt_bytes_that_differ_from_the_retired_rewrite(tmp_path: Path) -> None:
+@pytest.mark.parametrize("changed", [("guard.py",), ()], ids=["edited", "never-migrated"])
+def test_upgrade_does_not_adopt_bytes_that_differ_from_the_retired_rewrite(
+    tmp_path: Path, changed: tuple[str, ...]
+) -> None:
     _consumer(tmp_path, {"guard.py": _STALE + "EXTRA = 1\n"})
 
     rewrites = rollout.remove_stale_suppressions(
         tmp_path,
         __version__,
-        changed=("guard.py",),
+        changed=changed,
         managed_paths=frozenset(),
         retired_rewrites={"guard.py": _STALE.encode()},
         report=_ignore_report,

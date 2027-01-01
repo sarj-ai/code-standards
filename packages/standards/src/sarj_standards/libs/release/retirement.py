@@ -132,7 +132,7 @@ def _without_suppressions(
 def _is_python(contents: bytes) -> bool:
     try:
         ast.parse(contents)
-    except SyntaxError, ValueError:
+    except MemoryError, RecursionError, SyntaxError, ValueError:
         return False
     return True
 
