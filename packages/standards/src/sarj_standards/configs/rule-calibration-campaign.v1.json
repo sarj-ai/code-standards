@@ -4889,6 +4889,14 @@
       "outcome": "Ship SARJ346 at warning. Report only listings that grow with the host or the repository, and variables that hold them. Format checks of a single value, bounded listings and unknown producers are accepted. There is no automatic fix because the listing needs a variable name."
     },
     {
+      "task": "rule-audit/text/poll-read-ends-wait",
+      "family": "text",
+      "ruleId": "poll-read-ends-wait",
+      "state": "pending",
+      "evidence": "Two past release failures had this shape: one HTTP 504 between two polls ended a wait for required checks. The rule reports the three reads in the revisions before the two fixes and none of them after. In four adopter repositories it read 607 shell scripts and workflows and reported ten reads, each in a loop that waits for a remote state and would stop at the first failed read.",
+      "outcome": "Ship SARJ347 at warning. Report only known read commands in loops that sleep and are bounded by a condition or a count. Any handler other than a bare return or exit is accepted. There is no automatic fix because the value that means not ready depends on the loop."
+    },
+    {
       "task": "rule-audit/text/pytest-strict-mode",
       "family": "text",
       "ruleId": "pytest-strict-mode",

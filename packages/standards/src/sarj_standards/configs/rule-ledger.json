@@ -997,6 +997,7 @@
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
       "pipefail-grep-quiet",
+      "poll-read-ends-wait",
       "pytest-strict-mode",
       "repeated-instruction-text",
       "require-download-checksum",
@@ -1652,7 +1653,8 @@
       "SARJ343",
       "SARJ344",
       "SARJ345",
-      "SARJ346"
+      "SARJ346",
+      "SARJ347"
     ]
   },
   "retired": [

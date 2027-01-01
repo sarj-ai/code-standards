@@ -1743,6 +1743,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "no-unsafe-command-argument-interpolation",
         "no-wildcard-secret-read-permission",
         "pipefail-grep-quiet",
+        "poll-read-ends-wait",
         "pytest-strict-mode",
         "repeated-instruction-text",
         "slack-event-text-in-mrkdwn",

@@ -19,6 +19,7 @@ from sarj_standards.libs.linting.text_rules.no_pull_request_voice_in_docs import
 from sarj_standards.libs.linting.text_rules.no_shell_comments import NoShellComments
 from sarj_standards.libs.linting.text_rules.no_tsconfig_strictness_relaxation import NoTsconfigStrictnessRelaxation
 from sarj_standards.libs.linting.text_rules.pipefail_grep_quiet import PipefailGrepQuiet
+from sarj_standards.libs.linting.text_rules.poll_read_ends_wait import PollReadEndsWait
 from sarj_standards.libs.linting.text_rules.pytest_strict_mode import PytestStrictMode
 from sarj_standards.libs.linting.text_rules.repeated_instruction_text import RepeatedInstructionText
 from sarj_standards.libs.linting.text_rules.require_download_checksum import RequireDownloadChecksum
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PollReadEndsWait.id: PollReadEndsWait,
         GcloudSecretOutFile.id: GcloudSecretOutFile,
         PipefailGrepQuiet.id: PipefailGrepQuiet,
         PytestStrictMode.id: PytestStrictMode,
