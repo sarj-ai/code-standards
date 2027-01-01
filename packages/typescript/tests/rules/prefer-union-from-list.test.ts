@@ -1,5 +1,7 @@
+import { join } from "node:path";
+
 import rule from "../../src/rules/prefer-union-from-list.js";
-import { ruleTester } from "./_tester.js";
+import { FIXTURES, ruleTester, typed, untyped } from "./_tester.js";
 
 const VIEW = 'type View = "agent" | "claims" | "overview";';
 const ENTRIES = '["overview", "agent", "claims"]';
@@ -151,3 +153,92 @@ ruleTester({ lang: "tsx" }).run("prefer-union-from-list", rule, {
     { name: "an as const list that is passed on", code: `${VIEW} const VIEWS = ${ENTRIES} as const satisfies readonly View[]; register(VIEWS);` },
   ].map((test) => ({ errors, ...test })),
 });
+
+const imported = (name: string, type = "View", file = "./view") => ({ name, code: `import type { ${type} } from "${file}"; const VIEWS: readonly ${type}[] = ${ENTRIES};` });
+const replaced = (messageId: "share" | "reuse", union: string, source?: string) =>
+  [{ messageId, data: source === undefined ? { list: "VIEWS", union } : { list: "VIEWS", union, source } }];
+const TYPED_TESTER = ruleTester({ lang: "tsx", cwd: join(FIXTURES, "union-list") });
+const IMPORTED_VIEW = 'import type { View } from "./view";';
+const SCHEMA = `import { z } from "zod"; const ViewSchema = z.enum(${ENTRIES}); type View = z.infer<typeof ViewSchema>;`;
+
+TYPED_TESTER.run("prefer-union-from-list with types", rule, typed({
+  valid: [
+    { name: "a missing member", code: `${IMPORTED_VIEW} const VIEWS: readonly View[] = ["overview", "agent"];` },
+    { name: "a missing member in a list of three", code: `import type { Wide } from "./view"; const VIEWS: readonly Wide[] = ${ENTRIES};` },
+    { name: "a union with another union in it", code: 'import type { Wide } from "./view"; const VIEWS: readonly Wide[] = ["overview", "agent", "claims", "help"];' },
+    imported("a comment on a member", "Commented"),
+    imported("a type with parameters", "Choice"),
+    imported("a list without as const", "Loose", "./derived"),
+    imported("a schema that adds to the enum", "Defaulted", "./derived"),
+    imported("a schema of literals, which has no options", "Literal", "./derived"),
+    imported("a module for the browser", "View", "./client"),
+    imported("a schema that is not from Zod", "Decoded", "./kit"),
+    imported("constants that read each other", "Cycled", "./cycle-a"),
+    imported("a module that has the list in another order", "View", "./ranked-list"),
+    { ...imported("a module that loads the list's file", "View", "./imports-list"), filename: join(FIXTURES, "union-list/file.ts") },
+    { ...imported("a module that loads a value and a type from the list's file", "View", "./imports-default"), filename: join(FIXTURES, "union-list/file.ts") },
+    { ...imported("a module that exports from the list's file", "View", "./reexports"), filename: join(FIXTURES, "union-list/file.ts") },
+    { name: "an as const list in another order than the list of the union", code: `const TABS = ["claims", "overview", "agent"] as const; type View = (typeof TABS)[number]; const VIEWS = ${ENTRIES} as const satisfies readonly View[];` },
+    { name: "a module of Node for a browser file", code: `"use client"; import type { View } from "./reads-files"; ${LIST}` },
+    { name: "a comment on an entry that the union's list does not have", code: 'import type { Listed } from "./derived"; const TRIED: readonly Listed[] = ["overview", /* before claims */ "agent", "claims"];' },
+    { name: "a comment above a list that exists already", code: `import type { Listed } from "./derived";\n// The overview must be tried first.\nconst TRIED: readonly Listed[] = ${ENTRIES};` },
+    { name: "a comment above an exported list that exists already", code: `import type { Listed } from "./derived";\n// The overview must be tried first.\nexport const TRIED: readonly Listed[] = ${ENTRIES};` },
+    { name: "two lists of one union with two names", code: `import type { View, Tab } from "./view"; ${LIST} const TABS: readonly Tab[] = ["agent", "overview", "claims"];` },
+    imported("a module of server actions", "View", "./action"),
+    imported("a module for the server", "View", "./server"),
+    imported("a module that only a browser may import", "View", "./browser"),
+    imported("a list in a module for the server", "View", "./from-server-list"),
+    imported("a declaration file", "View", "./declared"),
+    imported("a generated module", "View", "./generated/view"),
+    imported("a module that is not found", "View", "./missing"),
+    { name: "a union that no module exports", code: `/// <reference path="./ambient.ts" />\nexport {}; const VIEWS: readonly AmbientView[] = ${ENTRIES};` },
+    { name: "a union in a declared module", code: `/// <reference path="./ambient.ts" />\nimport type { View } from "declared-views"; ${LIST}` },
+    { name: "a union from a namespace", code: `import type * as view from "./view"; const VIEWS: readonly view.View[] = ${ENTRIES};` },
+    { name: "two full lists", code: `${IMPORTED_VIEW} ${LIST} const TABS: readonly View[] = ["agent", "overview", "claims"];` },
+    { name: "a list in another order than the list of the union", code: 'import type { Listed } from "./derived"; const RANKED: readonly Listed[] = ["claims", "overview", "agent"];' },
+    { name: "a list in another order than the schema", code: 'import type { Inferred } from "./derived"; const RANKED: readonly Inferred[] = ["claims", "overview", "agent"];' },
+    { name: "an unsafe read", code: `${IMPORTED_VIEW} ${LIST} const first = VIEWS[0];` },
+    { name: "an exported list that may change", code: `${IMPORTED_VIEW} export ${MUTABLE}` },
+    { name: "a comment in a union of this file", code: `type View = "agent" /* answers calls */ | "claims" | "overview"; ${LIST}` },
+    { name: "a part of the schema's type", code: `import { z } from "zod"; const Row = z.object({ view: z.enum(${ENTRIES}) }); type View = z.infer<typeof Row>["view"]; ${LIST}` },
+    { name: "a test", filename: "view.test.ts", code: `${IMPORTED_VIEW} ${LIST}` },
+  ],
+  invalid: [
+    { ...imported("an imported union"), errors: replaced("share", "View") },
+    { ...imported("a union through export *", "View", "./index"), errors: replaced("share", "View") },
+    { ...imported("a union with a second export name", "Tab", "./index"), errors: replaced("share", "View") },
+    { name: "a union with a second import name", code: `import { type View as Page } from "./view"; const VIEWS = ${ENTRIES} as const satisfies readonly Page[];`, errors: replaced("share", "View") },
+    { name: "texts in Arabic and with slashes", code: 'import type { Arabic } from "./view"; const VIEWS: readonly Arabic[] = ["وكيل", "عام", "https://sarj.ai"];', errors: replaced("share", "Arabic") },
+    { name: "a default import of a second name", code: `import type View from "./view"; ${LIST}`, errors: replaced("share", "View") },
+    { name: "a second name in this file", code: `${IMPORTED_VIEW} type Tab = View; const VIEWS: readonly Tab[] = ${ENTRIES};`, errors: replaced("share", "View") },
+    { name: "a second name of a union of this file", code: `${VIEW} type Tab = View; const VIEWS: readonly Tab[] = ${ENTRIES};`, errors },
+    { name: "a comment above a list of an imported union", code: `${IMPORTED_VIEW}\n// In the order of the menu.\n${LIST}`, errors: replaced("share", "View") },
+    { ...imported("a module with a typed list", "View", "./typed-list"), errors: replaced("reuse", "View", "ALL") },
+    { ...imported("a module with a list that satisfies the type", "View", "./const-list"), errors: replaced("reuse", "View", "ALL") },
+    { ...imported("a module with the list of another union", "View", "./other-union"), errors: replaced("share", "View") },
+    { ...imported("a module with the list of another union in another order", "View", "./other-ranking"), errors: replaced("share", "View") },
+    { ...imported("a module with a list of any texts", "View", "./string-list"), errors: replaced("share", "View") },
+    { ...imported("a module that has a directive in a text", "View", "./sample"), errors: replaced("share", "View") },
+    { ...imported("a module of Node for a server file", "View", "./reads-files"), errors: replaced("share", "View") },
+    { ...imported("a module that loads only a type from the list's file", "View", "./imports-type"), filename: join(FIXTURES, "union-list/file.ts"), errors: replaced("share", "View") },
+    { name: "two modules for the browser", code: `"use client"; import type { View } from "./client"; ${LIST}`, errors: replaced("share", "View") },
+    { ...imported("a union of another list", "Listed", "./derived"), errors: replaced("reuse", "Listed", "VIEWS") },
+    { ...imported("z.infer", "Inferred", "./derived"), errors: replaced("reuse", "Inferred", "ViewSchema.options") },
+    { ...imported("z.output", "Output", "./derived"), errors: replaced("reuse", "Output", "ViewSchema.options") },
+    { ...imported("z.TypeOf", "Parsed", "./derived"), errors: replaced("reuse", "Parsed", "ViewSchema.options") },
+    { ...imported("a schema of a list", "ListedInferred", "./derived"), errors: replaced("reuse", "ListedInferred", "ListedSchema.options") },
+    { name: "a union of another list in this file", code: `const TABS = ${ENTRIES} as const; type View = (typeof TABS)[number]; ${LIST}`, errors: replaced("reuse", "View", "TABS") },
+    { name: "a schema in this file", code: `${SCHEMA} ${LIST}`, errors: replaced("reuse", "View", "ViewSchema.options") },
+    { name: "a schema in this server file", code: `import "server-only"; ${SCHEMA} ${LIST}`, errors: replaced("reuse", "View", "ViewSchema.options") },
+    { name: "TypeOf without a namespace", code: `import { z, type TypeOf } from "zod"; const ViewSchema = z.enum(${ENTRIES}); type View = TypeOf<typeof ViewSchema>; ${LIST}`, errors: replaced("reuse", "View", "ViewSchema.options") },
+    { ...imported("a module with a schema that is typed with the union", "View", "./typed-schema"), errors: replaced("share", "View") },
+    { name: "a union beside types that name each other", code: `${IMPORTED_VIEW} type Left = Right; type Right = Left; const LOOP: readonly Left[] = ${ENTRIES}; ${LIST}`, errors: replaced("share", "View") },
+    { name: "a schema in this browser file", code: `"use client"; ${SCHEMA} ${LIST}`, errors: replaced("reuse", "View", "ViewSchema.options") },
+    { name: "a union of this file and an imported one", code: `import type { Listed } from "./derived"; ${VIEW} ${LIST} const TABS: readonly Listed[] = ${ENTRIES};`, errors: [...errors, { messageId: "reuse", data: { list: "TABS", union: "Listed", source: "VIEWS" } }] },
+  ],
+}));
+
+TYPED_TESTER.run("prefer-union-from-list without types", rule, untyped({
+  valid: [imported("an imported union"), { name: "a schema in this file", code: `${SCHEMA} ${LIST}` }],
+  invalid: [{ name: "a union of this file", code: `${VIEW} ${LIST}`, errors }],
+}));

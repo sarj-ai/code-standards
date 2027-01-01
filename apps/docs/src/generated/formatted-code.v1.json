@@ -21988,7 +21988,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-union-from-list": {
-      "sourceSha256": "6f8bdb77720926ee14be470e6141e2bb54588fed16cafa717ffaaeb39e08420c",
+      "sourceSha256": "1ad591a6926453f63b63f8063daca2663459badc601a6c1c2ee175b175c20114",
       "examples": [
         {
           "expectedCount": 0,
@@ -22004,6 +22004,44 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Write the members once"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tabs.ts",
+              "source": "import { VIEWS } from \"./types\";\n\nexport const tabAt = (index: number) => VIEWS[index];\n"
+            },
+            {
+              "path": "src/types.ts",
+              "source": "export const VIEWS = [\"overview\", \"agent\", \"claims\"] as const;\n\nexport type View = (typeof VIEWS)[number];\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tabs.ts",
+          "id": "imported-list",
+          "outcome": "accept",
+          "scenarioId": "imported-union",
+          "title": "Import the list from the file of its union"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tabs.ts",
+              "source": "import type { View } from \"./types\";\n\nconst TABS: readonly View[] = [\"overview\", \"agent\", \"claims\"];\n\nexport const tabAt = (index: number) => TABS[index];\n"
+            },
+            {
+              "path": "src/types.ts",
+              "source": "export type View = \"agent\" | \"claims\" | \"overview\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tabs.ts",
+          "id": "imported-union",
+          "outcome": "reject",
+          "scenarioId": "imported-union",
+          "title": "The union is in another file"
         },
         {
           "expectedCount": 1,

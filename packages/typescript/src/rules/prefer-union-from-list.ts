@@ -1,17 +1,22 @@
 /**
  * @fileoverview prefer-union-from-list — derive a string union from the constant list that holds all its members.
  *
- * Syntactic, within one file. The list becomes a readonly tuple, so a read that often stops compiling or gets a
- * narrower type silences the rule. A call or a component that keeps the exact type, and reads in other files, are not
- * seen; the compiler shows those.
+ * Syntactic for a union that the list's file writes. Types find a union of another module, and one that is derived from
+ * another list or from a Zod enum; they are asked only about a list that passes every other check. The list becomes a
+ * readonly tuple, so a read that often stops compiling or gets a narrower type silences the rule. A call or a component
+ * that keeps the exact type, and reads in other files, are not seen; the compiler shows those.
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsReference, tsVariable } from "../types.js";
 import { isErasedExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { isConstDeclaration, stableConstInitializer, writtenMember } from "../utils/stable-value-binding.js";
 import { getPropertyName, isUnshadowedGlobal } from "../utils/static-string.js";
+import { tsrsServices } from "../utils/tsrs-services.js";
+import { typeBinding } from "../utils/type-binding.js";
+import { type Advice, hasMemberComment, isSame, typedAdvice, unionAlias } from "./_union-list-source.js";
 import { MUTATING_METHODS } from "./prefer-immutable-module-constant.js";
 
 const NAME = "prefer-union-from-list";
@@ -24,30 +29,39 @@ const READONLY_CAST = /^[\w$]+\s+(?:as|satisfies)\s+(?:readonly|ReadonlyArray|un
 
 type Alias = ESTree.TSTypeAliasDeclaration;
 
-interface FullList {
+interface List {
   readonly node: ESTree.VariableDeclarator;
-  readonly alias: Alias;
+  readonly name: string;
+  readonly union: ESTree.IdentifierName;
+  /** The union, when this file writes its members. */
+  readonly alias: Alias | undefined;
+  readonly entries: ReadonlySet<string | null>;
   readonly isReadonly: boolean;
+  /** Comments may say why the list is written again. */
+  readonly hasComment: boolean;
 }
 
-/** The list of a declarator, when it holds each member of a union of this file exactly once. */
-function fullList(node: ESTree.VariableDeclarator, aliases: readonly Alias[], source: SourceCode): FullList | null {
+/** A declarator with a list of different texts whose type names its element type. */
+function typedList(node: ESTree.VariableDeclarator, aliases: readonly Alias[], source: SourceCode): List | null {
   const list = node.init === null ? null : unwrapExpression(node.init);
   if (list?.type !== "ArrayExpression" || node.id.type !== "Identifier") return null;
   const annotation = node.id.typeAnnotation?.typeAnnotation;
   const type = annotation ?? (node.init?.type === "TSSatisfiesExpression" ? node.init.typeAnnotation : null);
   const element = type === null ? null : elementOf(type, source);
-  const name = element?.type === "TSTypeReference" && element.typeName.type === "Identifier" ? element.typeName.name : null;
+  if (element?.type !== "TSTypeReference" || element.typeName.type !== "Identifier") return null;
   const entries = new Set(list.elements.map(textOf));
   if (entries.has(null) || entries.size !== list.elements.length || entries.size < MIN_MEMBERS) return null;
-  const alias = aliases.find(({ id, typeAnnotation }) => {
-    const members = new Set(membersOf(typeAnnotation));
-    return id.name === name && entries.size === members.size && entries.isSubsetOf(members);
-  });
   const isReadonly = annotation === undefined
     ? /^[\s)]*as const\b/u.test(source.text.slice(list.range[1]))
     : /^readonly/iu.test(source.getText(annotation));
-  return alias === undefined ? null : { node, alias, isReadonly };
+  const union = element.typeName;
+  const hasComment = hasMemberComment(source.text, list.range[0], list.range[1]) || source.getCommentsBefore(statementOf(node)).length > 0;
+  return { node, name: node.id.name, union, alias: aliases.find(({ id }) => id.name === union.name), entries, isReadonly, hasComment };
+}
+
+function statementOf({ parent }: ESTree.VariableDeclarator): Node {
+  const outer = parentOf(parent);
+  return outer?.type === "ExportNamedDeclaration" ? outer : parent;
 }
 
 /** `U` in `U[]`, `readonly U[]`, `Array<U>`, `ReadonlyArray<U>` and `Readonly<U[]>`. */
@@ -69,12 +83,6 @@ function textOf(node: Node | null): string | null {
 function membersOf(type: Node): readonly (string | null)[] {
   if (type.type === "TSUnionType") return type.types.flatMap(membersOf);
   return [type.type === "TSLiteralType" ? textOf(type.literal) : null];
-}
-
-/** A comment on a member, which has no place left when the union is derived. */
-function hasMemberComment({ id, loc, range }: Alias, source: SourceCode): boolean {
-  return source.getAllComments().some((comment) => comment.range[0] > id.range[1] &&
-    (comment.range[0] < range[1] || loc.start.line < loc.end.line && comment.loc.start.line === loc.end.line));
 }
 
 /**
@@ -120,12 +128,19 @@ function isSafeMember(member: ESTree.MemberExpression, source: SourceCode): bool
 export default defineRule({
   meta: {
     type: "suggestion",
-    docs: { description: "Derive a string union from the constant list that holds all its members.", url: docsUrl(NAME) },
+    docs: { description: "Derive a string union from the constant list that holds all its members, and write that list once.", url: docsUrl(NAME) },
     schema: [],
     messages: {
       derive:
         "`{{list}}` and `{{union}}` repeat the same members by hand, and the type of `{{list}}` does not say when a member of `{{union}}` is missing from it. " +
         "Write the list without a type or `satisfies`, and derive the union from it: `const {{list}} = [...] as const; type {{union}} = (typeof {{list}})[number];`.",
+      share:
+        "`{{list}}` repeats all members of `{{union}}`, and its type does not say when one is missing. " +
+        "Beside the union, write `export const {{list}} = [...] as const; export type {{union}} = (typeof {{list}})[number];`, and import it here and wherever `{{list}}` is used. " +
+        "If another file already has the list in a different order, this one may stay.",
+      reuse:
+        "`{{list}}` repeats all members of `{{union}}`, and its type does not say when one is missing. " +
+        "Use `{{source}}`, which has them in the same order, here and wherever `{{list}}` is used; export it if needed.",
     },
   },
   createOnce(context) {
@@ -137,17 +152,38 @@ export default defineRule({
       Program({ body }) {
         const source = context.sourceCode;
         const statements = body.map((statement) => statement.type === "ExportNamedDeclaration" ? statement.declaration : statement);
-        const aliases = statements.flatMap((statement) => statement?.type === "TSTypeAliasDeclaration" && statement.typeParameters == null ? [statement] : []);
-        const lists = statements
+        const aliases = statements.flatMap((statement) => statement?.type === "TSTypeAliasDeclaration" && statement.typeParameters == null &&
+          !membersOf(statement.typeAnnotation).includes(null) ? [statement] : []);
+        const all = statements
           .flatMap((statement) => statement?.type === "VariableDeclaration" && isConstDeclaration(statement) ? statement.declarations : [])
-          .map((node) => fullList(node, aliases, source)).filter((list) => list !== null);
-        for (const { node, alias, isReadonly } of lists) {
+          .map((node) => typedList(node, aliases, source)).filter((list) => list !== null);
+        const lists = all.filter((list) => {
+          const { node, union, alias, entries, isReadonly } = list;
           const variable = source.getDeclaredVariables(node)[0];
           // Another file may change or cast a list that is exported without `readonly`.
-          const isOpen = !isReadonly && parentOf(node.parent)?.type === "ExportNamedDeclaration";
-          if (variable === undefined || isOpen || lists.some((other) => other.node !== node && other.alias === alias) || hasMemberComment(alias, source) ||
-            !tsVariable(variable).references.every((reference) => isSafeRead(reference, isReadonly, source))) continue;
-          context.report({ node, messageId: "derive", data: { list: variable.name, union: alias.id.name } });
+          const isOpen = !isReadonly && statementOf(node).type === "ExportNamedDeclaration";
+          if (variable === undefined || isOpen || all.some((other) => other !== list && other.union.name === union.name && isSame(other.entries, entries))) return false;
+          const isCandidate = alias === undefined ? typeBinding(source, union) !== null
+            : isSame(entries, new Set(membersOf(alias.typeAnnotation))) && !hasMemberComment(source.text, alias.id.range[1], alias.range[1]);
+          return isCandidate && tsVariable(variable).references.every((reference) => isSafeRead(reference, isReadonly, source));
+        });
+        const derived = lists.filter(({ alias }) => alias === undefined);
+        const typed = derived.length === 0 ? null : tsrsServices(context)?.run((file) => {
+          const native = nativeTypes(file);
+          const unions = new Map(all.map((list) => {
+            const name = native.node(list.union);
+            return [list, name && unionAlias(name, native)] as const;
+          }));
+          return derived.map((list) => {
+            const union = unions.get(list);
+            const isRepeated = all.some((other) => other !== list && unions.get(other) === union && isSame(other.entries, list.entries));
+            return [list, isRepeated ? null : typedAdvice(list, union, native, context.cwd)] as const;
+          });
+        });
+        const advice = new Map(typed ?? []);
+        for (const list of lists) {
+          const found: Advice | null | undefined = list.alias ? { messageId: "derive", union: list.union.name } : advice.get(list);
+          if (found) context.report({ node: list.node, messageId: found.messageId, data: { list: list.name, union: found.union, source: found.source ?? "" } });
         }
       },
     };
