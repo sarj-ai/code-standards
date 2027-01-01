@@ -193,7 +193,7 @@ def _resolve(
             key_tokens: Mapping[str, tuple[StructuralToken, ...]] = local_tokens if top_level_key else {}
             return _member_value(tokens(attribute.value), step.index, key_locals, key_tokens)
         children = [child for child in current.blocks if child.type == step.name]
-        offset = int(step.index) if step.index is not None and step.index.isdigit() else 0
+        offset = int(step.index) if step.index is not None and step.index.isdecimal() else 0
         if offset >= len(children):
             return None
         current = children[offset]

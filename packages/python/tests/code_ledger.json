@@ -618,5 +618,6 @@
   "SARJ867": "no-ungrouped-currency",
   "SARJ868": "no-non-finite-json-log-line",
   "SARJ870": "require-explicit-session-recording",
-  "SARJ872": "no-escaped-json-for-model"
+  "SARJ872": "no-escaped-json-for-model",
+  "SARJ874": "prefer-isdecimal-before-int"
 }
