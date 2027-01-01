@@ -2420,7 +2420,7 @@ def _check_ci_gate(root: Path, *, state: _ManifestState | None) -> Iterator[Find
     yield Finding(
         Level.DRIFT,
         ".github/workflows",
-        "no executable workflow step runs `code-standards ... check`",
+        "no blocking repository-wide workflow step runs `code-standards ... check`",
         "doctor.ci.gate",
         "run `code-standards show ci --output .github/workflows/standards.yml`",
     )
