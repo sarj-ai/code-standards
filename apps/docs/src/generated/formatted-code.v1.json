@@ -8660,7 +8660,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"additionalModulePrefixes\": {\n      \"description\": \"Additional maintained module prefixes that tests must not mock.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-flake-masking": {
-      "sourceSha256": "a941233a4dcb0a583d6084b9de00f8f28c3b37f18a65922f276488878d6ea58c",
+      "sourceSha256": "d8842ad7f91b1b26b2206dcc3789298c627b90bef0ce75267d20cc8a139a79b7",
       "examples": [
         {
           "expectedCount": 0,
