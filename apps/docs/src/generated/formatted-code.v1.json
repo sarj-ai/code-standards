@@ -2872,7 +2872,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-terraform-comments": {
-      "sourceSha256": "6f1dd34f4f76412e7b0cf841c4f616776368e8cdc0c6a756484ba2a7612b8db8",
+      "sourceSha256": "1b75626b1b915a26ea6cf608f23e8995891211b3b19a1b9ef6336ffc65703994",
       "examples": [
         {
           "expectedCount": 1,
@@ -2964,6 +2964,21 @@
           "files": [
             {
               "path": "main.tf",
+              "source": "locals {\n  livekit_url = \"ws://livekit:7880\" # nosemgrep: javascript.lang.security.detect-insecure-websocket -- The traffic stays in the cluster.\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "explained-semgrep-directive",
+          "outcome": "accept",
+          "scenarioId": "semgrep-directive",
+          "title": "The directive names its rule and says why"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
               "source": "resource \"example_bucket\" \"private\" {\n  description = \"Private application storage\"\n}\n"
             }
           ],
@@ -2973,6 +2988,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A resource name and description express intent"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  livekit_url = \"ws://livekit:7880\" # nosemgrep: javascript.lang.security.detect-insecure-websocket\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unexplained-semgrep-directive",
+          "outcome": "reject",
+          "scenarioId": "semgrep-directive",
+          "title": "A Semgrep directive without a reason"
         }
       ],
       "optionsSchemaSource": null
