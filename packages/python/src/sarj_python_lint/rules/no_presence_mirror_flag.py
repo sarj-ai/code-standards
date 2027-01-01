@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import closed_enum_class
@@ -439,7 +439,7 @@ def _hands_over(value: ast.AST, record: str) -> bool:
         case ast.Call() | ast.Lambda():
             return False
         case _:
-            return any(_hands_over(child, record) for child in ast.iter_child_nodes(value))
+            return any(_hands_over(child, record) for child in children(value))
 
 
 def _rewrites(node: ast.AST, flag: str) -> bool:
