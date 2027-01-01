@@ -24,6 +24,17 @@ export const NO_SERVER_ONLY_MOCK_DOCUMENTATION = {
       outcome: "no-match",
       files: [
         {
+          path: "user.test.ts",
+          source: `import { expect, it } from "vitest";
+
+import { displayName } from "./user";
+
+it("joins the names", () => {
+  expect(displayName({ first: "Ada", last: "Lovelace" })).toBe("Ada Lovelace");
+});
+`,
+        },
+        {
           path: "vitest.config.ts",
           source: `import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
@@ -34,17 +45,6 @@ export default defineConfig({
       "server-only": fileURLToPath(new URL("empty.js", import.meta.resolve("server-only"))),
     },
   },
-});
-`,
-        },
-        {
-          path: "user.test.ts",
-          source: `import { expect, it } from "vitest";
-
-import { displayName } from "./user";
-
-it("joins the names", () => {
-  expect(displayName({ first: "Ada", last: "Lovelace" })).toBe("Ada Lovelace");
 });
 `,
         },

@@ -34,8 +34,6 @@ export const NO_REDUNDANT_STUB_ENV_DOCUMENTATION = {
       title: "The test checks the stubbed value",
       outcome: "no-match",
       files: [
-        { path: "package.json", source: "{\"private\":true}" },
-        { path: "vitest.config.ts", source: CONFIG },
         {
           path: "client.test.ts",
           source: `import { expect, it, vi } from "vitest";
@@ -51,6 +49,8 @@ it("uses the configured host", () => {
 });
 `,
         },
+        { path: "package.json", source: "{\"private\":true}" },
+        { path: "vitest.config.ts", source: CONFIG },
       ],
       focusPath: "client.test.ts",
       expectedCount: 0,
@@ -61,8 +61,6 @@ it("uses the configured host", () => {
       title: "The config sets the variable and the test never uses the value",
       outcome: "match",
       files: [
-        { path: "package.json", source: "{\"private\":true}" },
-        { path: "vitest.config.ts", source: CONFIG },
         {
           path: "name.test.ts",
           source: `import { expect, it, vi } from "vitest";
@@ -78,6 +76,8 @@ it("joins the names", () => {
 });
 `,
         },
+        { path: "package.json", source: "{\"private\":true}" },
+        { path: "vitest.config.ts", source: CONFIG },
       ],
       focusPath: "name.test.ts",
       expectedCount: 1,
