@@ -15059,8 +15059,36 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-redundant-route-runtime": {
-      "sourceSha256": "275058b17cd47cdf139b6d3144925ff9796a38b3e70490d11a03701e5d5c8905",
+      "sourceSha256": "f1f56dd0a44ebcac680c42cd98f687442a37a9c3a07e2fcc24bd3c0ade9c9882",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders/page.tsx",
+              "source": "export const runtime = \"nodejs\";\n\nexport default function OrdersPage() {\n  return null;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/orders/page.tsx",
+              "source": "export default function OrdersPage() {\n  return null;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "focusPath": "app/orders/page.tsx",
+          "id": "default-page-runtime",
+          "outcome": "reject",
+          "scenarioId": "page-segment",
+          "title": "Do not repeat the default runtime in a page"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -15107,6 +15135,29 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Export only the handlers"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/layout.tsx",
+              "source": "export const runtime = \"edge\";\n\nexport default function RootLayout({\n  children,\n}: {\n  readonly children: React.ReactNode;\n}) {\n  return children;\n}\n"
+            },
+            {
+              "path": "app/orders/page.tsx",
+              "source": "export const runtime = \"nodejs\";\n\nexport default function OrdersPage() {\n  return null;\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders/page.tsx",
+          "id": "page-overrides-edge-layout",
+          "outcome": "accept",
+          "scenarioId": "page-segment",
+          "title": "Allow restoring Node.js under an Edge layout"
         }
       ],
       "optionsSchemaSource": null

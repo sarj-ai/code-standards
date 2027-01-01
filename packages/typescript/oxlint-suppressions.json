@@ -699,11 +699,6 @@
       "count": 16
     }
   },
-  "src/rules/no-redundant-route-runtime.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 1
-    }
-  },
   "src/rules/no-redundant-stub-env.ts": {
     "@sarj/no-frontend-comments": {
       "count": 3
