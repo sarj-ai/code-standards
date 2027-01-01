@@ -23,7 +23,8 @@ if TYPE_CHECKING:
 _WRITERS: Final = frozenset({"json.dump", "json.dumps"})
 _ENCODER: Final = "json.JSONEncoder"
 _LOGURU_MESSAGE: Final = "loguru.Message"
-_RECORDS: Final = frozenset({_LOGURU_MESSAGE, "logging.LogRecord"})
+_LOGURU_RECORD: Final = "loguru.Record"
+_RECORDS: Final = frozenset({_LOGURU_MESSAGE, _LOGURU_RECORD, "logging.LogRecord"})
 _ENCODING_METHODS: Final = frozenset({"__init__", "encode", "iterencode"})
 _FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
 _MESSAGE: Final = (
@@ -79,7 +80,8 @@ class NoNonFiniteJsonLogLine(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Checks `json.dump` and `json.dumps` inside a function that has a parameter annotated `logging.LogRecord` or `loguru.Message`, and a `json.JSONEncoder(default=...)` created at module or class level in a file that has a Loguru sink. A helper that receives the finished entry is not followed.",
+            "Checks `json.dump` and `json.dumps` inside a function that has a parameter annotated `logging.LogRecord` or `loguru.Message`, and a `json.JSONEncoder(default=...)` created at module or class level in a file that has a Loguru sink.",
+            "A helper in the same file is checked when it writes one of its parameters with `default=` or `cls=` to a stream or `print`, and a function with such a parameter, or one annotated `loguru.Record`, calls it by name or through `self` or `cls`. Helpers in other files, and calls through a second helper, are not followed.",
             "A call counts only when its fields are open-ended: it passes `default=` or `cls=`, or it is in a Loguru sink and the payload is not a dict literal. A payload of known text fields is accepted, and so is a dump that goes straight into `json.loads`, because it is not the line.",
             "An encoder class is followed only when the same file defines it and it does not override `encode`, `iterencode` or `__init__`. Options passed through `**` are accepted.",
             "Loguru's own `serialize=True` and other JSON libraries are not checked. Tests and generated files are excluded.",
@@ -134,8 +136,8 @@ def _writes_non_finite_numbers(call: ast.Call, context: PythonFileContext) -> bo
         return not functions and "default" in options and _has_loguru_sink(context)
     if name not in _WRITERS or _is_read_back(call, context):
         return False
-    records = {record for function in functions for record in _record_types(function, context)}
-    if not records:
+    records = {record for function in functions for record in _record_types(function, context)} - {_LOGURU_RECORD}
+    if not records and not (functions and _writes_entry_of_a_sink(call, functions[0], context)):
         return False
     if "cls" in options:
         return _keeps_number_encoding(options["cls"], context)
@@ -162,6 +164,55 @@ def _record_types(function: ast.FunctionDef | ast.AsyncFunctionDef, context: Pyt
         name = context.annotation_imports.resolved_qualified_name(annotation)
         if name in _RECORDS:
             yield name
+
+
+def _writes_entry_of_a_sink(
+    call: ast.Call, helper: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> bool:
+    parameters = {item.arg for item in (*helper.args.posonlyargs, *helper.args.args, *helper.args.kwonlyargs)}
+    match call.args:
+        case [ast.Name(id=name), *_] if name in parameters:
+            pass
+        case _:
+            return False
+    if not any(
+        _is_write(node, context) and helper in _enclosing_functions(node, context) for node in context.nodes(ast.Call)
+    ):
+        return False
+    return any(
+        _calls_helper(node, helper, context)
+        and any(any(_record_types(function, context)) for function in _enclosing_functions(node, context))
+        for node in context.nodes(ast.Call)
+    )
+
+
+def _is_write(node: ast.AST, context: PythonFileContext) -> bool:
+    match node:
+        case ast.Call(func=ast.Attribute(attr="write")) | ast.Call(func=ast.Name(id="print")):
+            return True
+        case ast.Call(func=function):
+            return context.imports.resolved_qualified_name(function) == "json.dump"
+        case _:
+            return False
+
+
+def _calls_helper(call: ast.Call, helper: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    owner = context.parents.get(helper)
+    match call.func:
+        case ast.Name(id=name) if name == helper.name and isinstance(owner, ast.Module):
+            inventory = context.binding_inventory
+            scope = inventory.scope(call)
+            while scope is not None and scope is not owner:
+                if name in inventory.bindings.get(scope, {}):
+                    return False
+                scope = inventory.scope(scope)
+            return list(inventory.bindings.get(owner, {}).get(name, ())) == [helper]
+        case ast.Attribute(value=ast.Name(id="self" | "cls"), attr=name) if name == helper.name:
+            return isinstance(owner, ast.ClassDef) and any(
+                context.parents.get(function) is owner for function in _enclosing_functions(call, context)
+            )
+        case _:
+            return False
 
 
 def _is_read_back(call: ast.Call, context: PythonFileContext) -> bool:
