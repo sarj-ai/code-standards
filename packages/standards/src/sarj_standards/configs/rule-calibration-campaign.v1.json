@@ -6743,7 +6743,7 @@
       "family": "typescript",
       "ruleId": "prefer-buffer-encoding",
       "state": "pending",
-      "evidence": "172 findings in 146 demo applications and 2 in three product repositories. Of a random 35, all were read and gave the same output. Focused cases cover browser code, Workers without Buffer, changed or skipped bytes, text with characters above U+00FF and lists that are used again.",
+      "evidence": "172 findings in a repository of 140 demo applications and 2 in three product repositories. A random 30 were read and none was wrong; the callers behind all 55 text findings pass only JSON. Focused cases cover browser code, Workers without Buffer, changed or skipped bytes, strings that hold bytes and lists that are used again.",
       "outcome": "Introduce at WARNING without a fixer, because Buffer encodes text as UTF-8 where btoa refuses it, and a reader may have to change too. Files without proof of a server runtime are not reported."
     },
     {

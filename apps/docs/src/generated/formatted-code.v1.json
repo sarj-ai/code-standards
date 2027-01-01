@@ -17343,7 +17343,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-buffer-encoding": {
-      "sourceSha256": "b7fb85b276e90f36cf2b497002e52f3756039c7480389048085bbe6e7be9ae03",
+      "sourceSha256": "a6171cced3794005668d0dbe56c798085ea4a18a54bff769de0298fc176c9c73",
       "examples": [
         {
           "expectedCount": 0,

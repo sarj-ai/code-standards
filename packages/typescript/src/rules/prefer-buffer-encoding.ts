@@ -261,11 +261,10 @@ function isEmpty(node: Node | null): boolean {
   return node?.type === "ArrayExpression" ? node.elements.length === 0 : staticValue(node)?.value === "";
 }
 
-/** Text that is written here, or a parameter of a private function that only receives such text. */
+/** JSON, or a parameter of a private function that only receives JSON. Another template or literal may hold bytes. */
 function isText(node: Node | undefined, source: SourceCode): boolean {
   if (node === undefined) return false;
   const value = unwrapExpression(node);
-  if (value.type === "TemplateLiteral" || staticString(value) !== null) return true;
   const json = methodCall(value, "stringify");
   if (json !== null) return isGlobal(json.object, "JSON", source);
   if (value.type !== "Identifier") return false;
