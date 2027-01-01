@@ -715,7 +715,7 @@ def _spends_clock_budget(loop: ast.While, func: ast.FunctionDef | ast.AsyncFunct
 def _exhausted_budget(stmt: ast.stmt) -> str | None:
     match stmt:
         case ast.If(
-            test=ast.Compare(left=ast.Name(id=budget), ops=[ast.Lt() | ast.LtE()], comparators=[ast.Constant(value=0)]),
+            test=ast.Compare(left=ast.Name(id=budget), ops=[ast.LtE()], comparators=[ast.Constant(value=0)]),
             body=[*_, ast.Break() | ast.Return() | ast.Raise()],
         ):
             return budget

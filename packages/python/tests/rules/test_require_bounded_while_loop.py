@@ -792,6 +792,7 @@ def test_flags_a_wait_budget_that_does_not_bound_the_loop(subtests: pytest.Subte
         "budget-unrelated-to-the-deadline": ("timing.clock() + left", "timing.clock() + 30"),
         "refresh-ignores-the-deadline": ("poll(end, timing)", "poll(timing)"),
         "exit-while-budget-remains": ("left <= 0", "left >= 0"),
+        "exit-never-fires-on-a-clamped-budget": ("left <= 0", "left < 0"),
         "guard-does-not-exit": ("            break", "            await read()"),
         "deadline-moves-in-the-loop": (refresh, f"        end = timing.clock() + left\n{refresh}"),
         "budget-refilled": (refresh, f"{refresh}\n        left = 5"),
