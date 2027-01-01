@@ -3535,7 +3535,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-zero-dashboard-position": {
-      "sourceSha256": "df0c2b6eb63ab6ddf17627c89694275a57c04973c378bddabd4b4abe3bb65e7d",
+      "sourceSha256": "dbd5db33fa8a6afb4f8f0273f6ccdf857c9acd35d27a07b7bba043d484e4c0f5",
       "examples": [
         {
           "expectedCount": 1,
@@ -4610,7 +4610,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-kubernetes-object-reference": {
-      "sourceSha256": "208472eada0ec1e22395b0d092b6e2e0b01915b9bd3fd33f95d37ca434e3281f",
+      "sourceSha256": "b439d75469f5479c1121dffc5c030b4a732e129643b0e79a8577716325d384a0",
       "examples": [
         {
           "expectedCount": 0,

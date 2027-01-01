@@ -446,7 +446,7 @@
       "ruleId": "no-zero-dashboard-position",
       "state": "pending",
       "evidence": "One consumer computed tile positions from a loop index and sent xPos = 0; its plan never became empty until the positions were written out. Replayed over all 21 revisions of modules with tile positions since 2026-06, SARJ295 reports that line in the revision that added it and in the last one before the fix, and nothing else. The current sources of three consumers (871 Terraform files) give no findings.",
-      "outcome": "Introduce SARJ295 at WARNING without autofix. Dashboards in JSON files and positions that read other values stay out of scope."
+      "outcome": "Promote SARJ295 to ERROR without autofix: the plan never becomes empty, so a release that checks for that fails until the code changes. Dashboards whose JSON changes are ignored, dashboards in JSON files and positions that read other values stay out of scope."
     },
     {
       "task": "rule-audit/iac/optional-resource-reference",
@@ -619,8 +619,8 @@
       "family": "iac",
       "ruleId": "require-kubernetes-object-reference",
       "state": "pending",
-      "evidence": "Seeded from modules in which ExternalSecrets write out the name of the secret store declared beside them and Deployments write out the name of the Secret an ExternalSecret creates. On three consumer heads SARJ267 reported 25 sites; each was read and all name an object of the same module. Most repeated the relation in depends_on. Skipped on purpose: other namespaces and provider aliases, for_each, optional owners, ExternalSecrets that merge into a foreign Secret, YAML text and Helm values.",
-      "outcome": "Introduce at WARNING without autofix: a reference can close a dependency cycle, and the fix also removes a depends_on entry."
+      "evidence": "Seeded from modules in which ExternalSecrets write out the name of the secret store declared beside them and Deployments write out the name of the Secret an ExternalSecret creates. On three consumer heads SARJ267 reported 25 sites; each was read and all name an object of the same module. Most repeated the relation in depends_on. Skipped on purpose: other namespaces and provider aliases, for_each, optional owners, ExternalSecrets that merge into a foreign Secret, YAML text and Helm values. Those 25 sites are fixed. On 30 public repositories the rule then reported 142 names in 25 modules. All 142 suggestions were applied in a copy: no module got a new dependency cycle, and terraform validate gave the same result before and after in the 14 modules that only need HashiCorp providers.",
+      "outcome": "Promote SARJ267 to ERROR without autofix, because the fix also removes a depends_on entry. Cycles inside the module, token Secrets of a service account, and claims and certificates that Terraform waits for are skipped."
     },
     {
       "task": "rule-audit/iac/require-load-balancing-scheme",

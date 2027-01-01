@@ -89,6 +89,14 @@ def test_needs_a_dashboard_in_the_same_module() -> None:
     assert elsewhere.check(tiles, source) == []
 
 
+def test_skips_dashboards_whose_changes_are_ignored(subtests: pytest.Subtests) -> None:
+    for ignored, count in (("[dashboard_json]", 0), ("all", 0), ("[project]", 1)):
+        dashboard = _DASHBOARD.replace("\n}\n", f"\n  lifecycle {{\n    ignore_changes = {ignored}\n  }}\n}}\n")
+        with subtests.test(ignored):
+            assert len(_positions("{ xPos = 0 }", dashboard=dashboard)) == count
+            assert len(_positions("{ xPos = 0 }", dashboard=dashboard + _DASHBOARD)) == 1
+
+
 def test_survives_unfinished_source(subtests: pytest.Subtests) -> None:
     for tiles in (
         "[for i, name in",
