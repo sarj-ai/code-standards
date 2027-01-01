@@ -95,10 +95,11 @@ if TYPE_CHECKING:
 _NO_DIRECTIVE_REWRITES: Mapping[str, oxlint_directives.SourcePostimage] = MappingProxyType({})
 
 DEFAULT_REGISTRY = Path(".sarj-standards-rollout.toml")
-DEFAULT_WORKFLOW_RUNNER = "ubuntu-latest"
+DEFAULT_WORKFLOW_RUNNER = "ubuntu-26.04"
 WORKFLOW_RUNNERS = frozenset(
     {
         DEFAULT_WORKFLOW_RUNNER,
+        "ubuntu-latest",
         "ubuntu-24.04",
         "blacksmith-2vcpu-ubuntu-2404",
         "blacksmith-4vcpu-ubuntu-2404",

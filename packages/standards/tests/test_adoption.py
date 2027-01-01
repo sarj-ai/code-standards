@@ -425,7 +425,7 @@ def test_generated_workflows_default_to_github_hosted_linux(tmp_path: Path) -> N
     _python_repo(tmp_path)
 
     for workflow in (scaffold.github_ci_workflow(tmp_path), scaffold.commit_policy_github_workflow()):
-        assert "    runs-on: ubuntu-latest\n" in workflow
+        assert "    runs-on: ubuntu-24.04\n" in workflow
         assert _first_step(workflow) == "      - name: Harden the runner"
 
 
@@ -461,6 +461,14 @@ def test_generated_workflow_reuses_results_written_only_by_default_branch_pushes
     assert str(restore["with"]["key"]).startswith(str(restore["with"]["restore-keys"]))
 
 
+def test_an_explicit_ubuntu_latest_runner_changes_only_the_label(tmp_path: Path) -> None:
+    _typescript_repo(tmp_path)
+    default = scaffold.github_ci_workflow(tmp_path)
+    _write(tmp_path / manifest.MANIFEST_NAME, 'schema = 4\nbundle = "1.2.3"\n[ci]\nrunner = "ubuntu-latest"\n')
+
+    assert scaffold.github_ci_workflow(tmp_path) == default.replace("ubuntu-24.04", "ubuntu-latest")
+
+
 def test_generated_workflows_on_blacksmith_start_at_checkout(tmp_path: Path) -> None:
     _python_repo(tmp_path)
     runner = "blacksmith-2vcpu-ubuntu-2404"
@@ -477,7 +485,7 @@ def test_generated_workflows_on_blacksmith_start_at_checkout(tmp_path: Path) -> 
 @pytest.mark.parametrize(
     ("runner", "checkout"),
     [
-        ("ubuntu-latest", "actions/checkout@"),
+        ("ubuntu-24.04", "actions/checkout@"),
         ("blacksmith-2vcpu-ubuntu-2404", "useblacksmith/checkout@"),
         ("blacksmith-2vcpu-ubuntu-2404-arm", "useblacksmith/checkout@"),
         ("blacksmith-6vcpu-macos-15", "actions/checkout@"),
@@ -502,7 +510,7 @@ def test_commit_policy_reuses_the_blacksmith_git_mirror_only_on_blacksmith_linux
 @pytest.mark.parametrize(
     ("runner", "expected"),
     [
-        ("ubuntu-latest", "ubuntu-latest"),
+        ("ubuntu-24.04", "ubuntu-24.04"),
         ("blacksmith-2vcpu-ubuntu-2404", "blacksmith-2vcpu-ubuntu-2404-arm"),
         ("blacksmith-4vcpu-ubuntu-2204", "blacksmith-2vcpu-ubuntu-2204-arm"),
         ("blacksmith-2vcpu-ubuntu-2404-arm", "blacksmith-2vcpu-ubuntu-2404-arm"),
@@ -3685,7 +3693,7 @@ def test_setup_adopts_mobile_configs_and_staged_hook_only_for_configured_project
     if detected == "swift":
         assert "runs-on: macos-15" in workflow
     else:
-        assert "runs-on: ubuntu-latest" in workflow
+        assert "runs-on: ubuntu-24.04" in workflow
         assert "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880" in workflow
         assert "distribution: temurin" in workflow
         assert "java-version: '21'" in workflow
