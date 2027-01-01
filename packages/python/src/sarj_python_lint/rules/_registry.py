@@ -253,6 +253,7 @@ from sarj_python_lint.rules.require_constrained_api_integer import RequireConstr
 from sarj_python_lint.rules.require_explicit_contract_implementation import RequireExplicitContractImplementation
 from sarj_python_lint.rules.require_explicit_psycopg_transaction import RequireExplicitPsycopgTransaction
 from sarj_python_lint.rules.require_explicit_service_contract import RequireExplicitServiceContract
+from sarj_python_lint.rules.require_explicit_session_recording import RequireExplicitSessionRecording
 from sarj_python_lint.rules.require_injectable_retry_sleep import RequireInjectableRetrySleep
 from sarj_python_lint.rules.require_keyword_only_swap_prone_params import (
     RequireKeywordOnlySwapProneParams,
@@ -544,6 +545,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferHashlibFileDigest.id: PreferHashlibFileDigest,
         NoDefaultServerPollInTest.id: NoDefaultServerPollInTest,
         SipCreateSentOnce.id: SipCreateSentOnce,
+        RequireExplicitSessionRecording.id: RequireExplicitSessionRecording,
         NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,
         NoUtcDateAsToday.id: NoUtcDateAsToday,
         NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,

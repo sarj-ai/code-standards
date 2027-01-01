@@ -48688,6 +48688,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-explicit-session-recording": {
+      "sourceSha256": "37d35d530279726a679e3b7108d5af067a91b8d467211e665f7d0fdc7f4f7e68",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/agent.py",
+              "source": "from livekit.agents import Agent, AgentSession, JobContext\n\n\nasync def entrypoint(ctx: JobContext) -> None:\n    session = AgentSession()\n    await session.start(\n        agent=Agent(instructions=\"Help the caller.\"), room=ctx.room, record=False\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/agent.py",
+          "id": "code-decides",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The code says that nothing is uploaded"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/agent.py",
+              "source": "from livekit.agents import Agent, AgentSession, JobContext\n\n\nasync def entrypoint(ctx: JobContext) -> None:\n    session = AgentSession()\n    await session.start(agent=Agent(instructions=\"Help the caller.\"), room=ctx.room)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/agent.py",
+          "id": "project-setting-decides",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A project setting decides whether the call is uploaded"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-finite-timedelta-input": {
       "sourceSha256": "29969b7734ab09e6060742b5d08558bcf9a50e6ed1db0676b6791da808839316",
       "examples": [
