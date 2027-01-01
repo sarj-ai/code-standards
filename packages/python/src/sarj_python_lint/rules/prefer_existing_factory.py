@@ -142,16 +142,14 @@ class PreferExistingFactory(ProjectRule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         project = self.project_indexes
-        if (
-            project is None
-            or context.tree is None
-            or context.generated
-            or (unit := project.unit(context.path)) is None
-            or not (factories := _project_factories(project))
-        ):
+        if project is None or context.tree is None or context.generated or (unit := project.unit(context.path)) is None:
             return []
+        calls = [call for call in context.nodes(ast.Call) if _has_enough_parts(call)]
+        if not calls:
+            return []
+        factories = _project_factories(project)
         findings: list[Diagnostic] = []
-        for call in context.nodes(ast.Call):
+        for call in calls:
             factory = next(
                 (
                     factory
@@ -178,6 +176,11 @@ class PreferExistingFactory(ProjectRule):
                 )
             )
         return findings
+
+
+def _has_enough_parts(call: ast.Call) -> bool:
+    values = (*call.args, *(keyword.value for keyword in call.keywords))
+    return sum(isinstance(value, ast.Call) for value in values) >= _MINIMUM_PARTS
 
 
 def _project_factories(project: ProjectIndexSet) -> Mapping[str, Sequence[_Factory]]:

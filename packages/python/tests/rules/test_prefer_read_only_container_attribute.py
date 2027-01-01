@@ -17,6 +17,9 @@ if TYPE_CHECKING:
 _RULE = "prefer-read-only-container-attribute"
 
 
+pytestmark = pytest.mark.usefixtures("outside_this_repository")
+
+
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.1.0'\n", encoding="utf-8")

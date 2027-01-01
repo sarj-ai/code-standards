@@ -60,6 +60,14 @@ def test_documented_examples() -> None:
             id="module-imports",
         ),
         pytest.param(
+            _using(
+                "Checkout(orders=orders(db), stock=stock(db), prices=prices(db))",
+                "from app.checkout import Checkout\n"
+                "from app.stores import OrderStore as orders, PriceStore as prices, StockStore as stock\n",
+            ),
+            id="renamed-imports",
+        ),
+        pytest.param(
             _using("Basket(orders=OrderStore(db), stock=StockStore(db), prices=PriceStore(db))").replace(
                 "import Checkout", "import Checkout as Basket"
             ),

@@ -1360,7 +1360,7 @@ def _loguru_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
             continue
         if not provenance.imported(call.func.value, "loguru.logger") or not _literal_call_values(call):
             continue
-        if source.comments_between(call.lineno, _last_line(call)):
+        if source.comments_between(call.lineno, _last_line(call)) or _formats_only_for(call, exc_info):
             continue
         receiver = ast.Call(
             func=ast.Attribute(value=call.func.value, attr="opt", ctx=ast.Load()),
@@ -1378,6 +1378,18 @@ def _loguru_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
 
 def _loguru_exception_keyword(call: ast.Call, diagnostic: Diagnostic) -> ast.keyword | None:
     return next((keyword for keyword in call.keywords if keyword.arg == "exc_info" and _at(keyword, diagnostic)), None)
+
+
+def _formats_only_for(call: ast.Call, exc_info: ast.keyword) -> bool:
+    message = int(isinstance(call.func, ast.Attribute) and call.func.attr == "log")
+    return (
+        len(call.args) <= message + 1
+        and call.keywords == [exc_info]
+        and any(
+            isinstance(value, ast.Constant) and isinstance(value.value, str) and not {"{", "}"}.isdisjoint(value.value)
+            for value in call.args
+        )
+    )
 
 
 def _literal_call_values(call: ast.Call) -> bool:
@@ -1488,6 +1500,8 @@ def _literal_collection_scope(
         return False
     if owner.decorator_list or owner.type_params or not _empty_collection_parameters(owner.args):
         return False
+    if (isinstance(init, ast.Assign) and owner.returns is not None) or _respells_a_literal(source, loop):
+        return False
     match owner.body, init:
         case [first, second, ast.Return(value=ast.Name(id=returned))], (
             ast.Assign(targets=[ast.Name(id=name)], value=value) | ast.AnnAssign(target=ast.Name(id=name), value=value)
@@ -1501,6 +1515,14 @@ def _literal_collection_scope(
             return _literal_collection_mutation(name, value, loop.body[0], names, source)
         case _:
             return False
+
+
+def _respells_a_literal(source: _Source, loop: ast.For) -> bool:
+    return any(
+        "\\" in source.segment(node) if isinstance(node.value, str) else source.segment(node) != ast.unparse(node)
+        for node in ast.walk(loop)
+        if isinstance(node, ast.Constant)
+    )
 
 
 def _empty_collection_parameters(arguments: ast.arguments) -> bool:

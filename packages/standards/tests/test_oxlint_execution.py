@@ -292,6 +292,7 @@ def test_projects_without_an_install_run_the_adopted_projects_tools(tmp_path: Pa
     assert tuple(tools.argv) == (str(binaries / "oxlint"), "-c", "oxlint.config.mts", "--fix", "--", "fix.ts")
     # Standards runs force type-aware rules on; `SARJ_TYPE_AWARE=0` only opts editors out.
     assert oxlint.oxlint_environment(tools.cwd, tmp_path) == {
+        "NODE_COMPILE_CACHE": str(binaries.parent / ".cache/sarj-oxlint"),
         "OXLINT_TSGOLINT_PATH": str(binaries / "tsgolint"),
         "SARJ_TYPE_AWARE": "1",
     }

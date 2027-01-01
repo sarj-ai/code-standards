@@ -806,7 +806,7 @@
   },
   "src/rules/no-server-local-time.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 7
+      "count": 6
     }
   },
   "src/rules/no-server-only-mock.ts": {
@@ -827,11 +827,6 @@
   "src/rules/no-silent-zod-recovery.ts": {
     "@sarj/no-frontend-comments": {
       "count": 7
-    }
-  },
-  "src/rules/no-split-sql-writes.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 12
     }
   },
   "src/rules/no-spy-outliving-test.ts": {
@@ -1031,7 +1026,7 @@
   },
   "src/rules/prefer-constant-time-secret-compare.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 14
+      "count": 13
     }
   },
   "src/rules/prefer-coordinated-react-state.ts": {
@@ -1222,11 +1217,6 @@
   "src/rules/prefer-typed-reflection.ts": {
     "@sarj/no-frontend-comments": {
       "count": 7
-    }
-  },
-  "src/rules/prefer-union-from-list.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 6
     }
   },
   "src/rules/prefer-url-search-params-for-view-state.ts": {

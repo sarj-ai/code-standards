@@ -8,6 +8,7 @@
 import { defineRule, type ESTree, type Node, type ObjectPropertyNode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { isFetchRequestType } from "../utils/is-fetch-request-type.js";
 import { createLogMatcher, LOGGING_OPTION_PROPERTIES, type LoggingOptions, type LogMatcher } from "../utils/logging.js";
 import { isTestFile } from "../utils/paths.js";
 import { FLAG_PREFIXES, INNOCUOUS_WORDS, isSecretName, leadingWord, tokenize } from "../utils/secret-names.js";
@@ -343,11 +344,7 @@ export default defineRule({
       const name = binding?.defs.length === 1 ? binding.defs[0]?.name : undefined;
       const annotation = name?.type === "Identifier" ? name.typeAnnotation?.typeAnnotation : undefined;
       if (annotation?.type !== "TSTypeReference" || annotation.typeName.type !== "Identifier") return null;
-      const type = annotation.typeName;
-      const imported = findVariable(context.sourceCode.getScope(type), type.name)?.defs[0];
-      const request = type.name === "Request" && resolvesToGlobal(type) ||
-        imported?.type === "ImportBinding" && imported.parent?.type === "ImportDeclaration" && imported.parent.source.value === "next/server" &&
-        imported.node.type === "ImportSpecifier" && imported.node.imported.type === "Identifier" && imported.node.imported.name === "NextRequest";
+      const request = isFetchRequestType(annotation.typeName, context.sourceCode);
       return request ? `${receiver.name}.${method}()` : null;
     }
 

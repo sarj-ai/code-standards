@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 
 _FILE_FUNCTIONS = frozenset({"file", "filebase64", "templatefile"})
 _STRING_TRANSFORMS = frozenset({"base64encode", "chomp", "lower", "trimspace", "upper"})
+_SECRET_VERSIONS = frozenset({"google_secret_manager_secret_version", "google_secret_manager_regional_secret_version"})
 _LOCAL_PREFIX = "local."
 _MAX_RENDER_DEPTH = 2
 _MAX_LOCAL_ALIAS_DEPTH = 16
@@ -79,6 +80,7 @@ class NoIgnoredRenderedFile(Rule):
             "Checks resource lifecycle blocks in native .tf files; override files are skipped.",
             "Resolves top-level attributes, nested blocks, string map keys and locals declared in the same file.",
             "ignore_changes = all is reported when any configured attribute of the resource is rendered from a file.",
+            "secret_data = file(...) of a Google Secret Manager version is assumed to seed a secret kept outside the repository and is not reported. A direct templatefile(), path.module or path.root still is.",
         ),
         examples={
             "ignored-startup-script": RuleExample(
@@ -121,7 +123,7 @@ class NoIgnoredRenderedFile(Rule):
                 (
                     item.name
                     for item in _ignored_values(block, ignored.value, local_values, local_tokens)
-                    if _rendered(item.value, local_values)
+                    if not _seeds_secret(block, item) and _rendered(item.value, local_values)
                 ),
                 None,
             )
@@ -144,6 +146,15 @@ class NoIgnoredRenderedFile(Rule):
 class _IgnoredValue:
     name: str
     value: tuple[str, ...]
+
+
+def _seeds_secret(block: Block, item: _IgnoredValue) -> bool:
+    return (
+        item.name == "secret_data"
+        and not _SECRET_VERSIONS.isdisjoint(block.labels[:1])
+        and "file" in item.value
+        and not any("templatefile" in part or "path." in part for part in item.value)
+    )
 
 
 def _ignored_values(

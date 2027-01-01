@@ -19,6 +19,9 @@
     }
   ],
   "rules": {
+    "@sarj/no-content-length-only-body-limit": {
+      "level": "warn"
+    },
     "@sarj/no-layout-copy-in-loading": {
       "level": "error"
     },
@@ -74,6 +77,9 @@
       "level": "error"
     },
     "@sarj/no-per-call-client": {
+      "level": "warn"
+    },
+    "@sarj/no-json-throw-before-safe-parse": {
       "level": "warn"
     },
     "@sarj/no-shared-mutable-zod-default": {
@@ -143,6 +149,9 @@
       "level": "warn"
     },
     "@sarj/no-server-local-time": {
+      "level": "warn"
+    },
+    "@sarj/no-month-shift-overflow": {
       "level": "warn"
     },
     "@sarj/no-fixed-point-currency": {
@@ -588,6 +597,9 @@
     },
     "@sarj/require-draggable-keyboard-alternative": {
       "level": "error"
+    },
+    "@sarj/no-default-before-comparison": {
+      "level": "warn"
     },
     "@sarj/no-default-on-nullable-override": {
       "level": "error"
@@ -1053,6 +1065,9 @@
     "@sarj/no-unguarded-async-transition": {
       "level": "error"
     },
+    "@sarj/no-unguarded-origin-url-parse": {
+      "level": "warn"
+    },
     "@sarj/no-redundant-mock-clear-hook": {
       "level": "error"
     },
@@ -1066,6 +1081,9 @@
       "level": "warn"
     },
     "@sarj/no-server-only-mock": {
+      "level": "warn"
+    },
+    "@sarj/no-redundant-cloudflare-env-read": {
       "level": "warn"
     },
     "@sarj/no-redundant-stub-env": {
@@ -1123,6 +1141,9 @@
     "@sarj/fastify-error-handler-keeps-status": {
       "level": "warn"
     },
+    "@sarj/no-dialog-close-while-saving": {
+      "level": "warn"
+    },
     "@sarj/require-dialog-role": {
       "level": "warn"
     },
@@ -1147,6 +1168,9 @@
     "@sarj/no-repeated-search": {
       "level": "warn"
     },
+    "@sarj/no-rounding-after-unit-choice": {
+      "level": "warn"
+    },
     "@sarj/prefer-form-submit": {
       "level": "warn"
     },
@@ -1159,6 +1183,9 @@
     "@sarj/no-redundant-route-runtime": {
       "level": "warn"
     },
+    "@sarj/no-error-boundary-reset": {
+      "level": "warn"
+    },
     "@sarj/no-ignored-max-duration": {
       "level": "warn"
     },
@@ -1168,7 +1195,13 @@
     "@sarj/prefer-buffer-encoding": {
       "level": "warn"
     },
+    "@sarj/no-insert-or-ignore": {
+      "level": "warn"
+    },
     "@sarj/prefer-abort-signal-any": {
+      "level": "warn"
+    },
+    "@sarj/no-inherited-table-handler": {
       "level": "warn"
     },
     "@sarj/prefer-union-from-list": {

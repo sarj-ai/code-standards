@@ -152,3 +152,26 @@ def test_suppression_only_applies_to_its_member(project: Path) -> None:
         {**_FAMILY, "order_sync_model.py": "# sarj-noqa: SARJ722 -- kept for module users.\n" + _MODEL},
     )
     assert {finding.path for finding in analyze([_RULE], paths)} == set(paths[1:])
+
+
+def test_one_selected_module_finds_siblings_in_another_encoding(project: Path) -> None:
+    names = ["café_menu_models", "café_menu_player", "café_menu_worker"]
+    paths = [project / f"{name}.py" for name in names]
+    paths[0].write_text("class Menu:\n    label: str\n", encoding="utf-8")
+    for path, imported in zip(paths[1:], names, strict=False):
+        path.write_text(f"# -*- coding: latin-1 -*-\nfrom . import {imported}\n", encoding="latin-1")
+
+    assert [item.path for item in analyze([_RULE], [paths[0]])] == [paths[0]]
+
+
+def test_finds_siblings_with_a_dot_in_the_file_name(project: Path) -> None:
+    paths = _write_modules(
+        project,
+        {
+            "order_sync_model.v1.py": _MODEL,
+            "order_sync_input.v1.py": "from app.order_sync_model import v1\n",
+            "order_sync_result.v1.py": "from app.order_sync_input import v1\n",
+        },
+    )
+
+    assert {item.path for item in analyze([_RULE], paths)} == set(paths)

@@ -171,7 +171,7 @@ class NoTypeCheckingOnlyModelAnnotation(Rule):
                 "first-party, third-party, relative, multiline, multi-alias, and plain `import` statements are "
                 "reported without a fix. When the moved import was the sole statement in `if TYPE_CHECKING:`, the "
                 "block is replaced with the unindented import and an unused single-line `TYPE_CHECKING` import is "
-                "deleted or trimmed (or the fix bails out if cleanup cannot avoid leaving an unused import)."
+                "deleted or trimmed unless a quoted expression reads it (or the fix bails out if cleanup cannot avoid leaving an unused import)."
             ),
             "Tests and generated files are excluded.",
         ),
@@ -675,8 +675,10 @@ def _cleanup_from_type_checking(
     plan: _FixPlan,
 ) -> _CleanupOutcome:
     excluded = {id(block.test) for block in emptied_blocks if isinstance(block.test, ast.Name)}
-    if guard_name in plan.exported_names or any(
-        node.id == guard_name and id(node) not in excluded for node in context.nodes(ast.Name)
+    if (
+        guard_name in plan.exported_names
+        or _named_in_text(context, guard_name)
+        or any(node.id == guard_name and id(node) not in excluded for node in context.nodes(ast.Name))
     ):
         return _CleanupOutcome(ok=True)
     tc_import = _sole_top_level_import_binding(context, plan.tree, guard_name)
@@ -688,6 +690,24 @@ def _cleanup_from_type_checking(
     ):
         return _CleanupOutcome(ok=False)
     return _trim_type_checking_import(tc_import, guard_name)
+
+
+def _named_in_text(context: PythonFileContext, name: str) -> bool:
+    return any(
+        isinstance(node.value, str)
+        and name in node.value
+        and not isinstance(context.parents.get(node), ast.Expr | ast.JoinedStr)
+        and _reads_name(node.value, name)
+        for node in context.nodes(ast.Constant)
+    )
+
+
+def _reads_name(text: str, name: str) -> bool:
+    try:
+        expression = ast.parse(text, mode="eval")
+    except SyntaxError, ValueError, RecursionError:
+        return False
+    return any(isinstance(node, ast.Name) and node.id == name for node in walk_ast(expression))
 
 
 def _trim_type_checking_import(tc_import: ast.ImportFrom, guard_name: str) -> _CleanupOutcome:
@@ -734,8 +754,10 @@ def _cleanup_import_typing(
         for block in emptied_blocks
         if isinstance(block.test, ast.Attribute) and isinstance(block.test.value, ast.Name)
     }
-    if module_name in plan.exported_names or any(
-        node.id == module_name and id(node) not in excluded for node in context.nodes(ast.Name)
+    if (
+        module_name in plan.exported_names
+        or _named_in_text(context, module_name)
+        or any(node.id == module_name and id(node) not in excluded for node in context.nodes(ast.Name))
     ):
         return _CleanupOutcome(ok=True)
     tc_import = _sole_top_level_import_binding(context, plan.tree, module_name)
