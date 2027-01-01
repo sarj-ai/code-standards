@@ -1270,6 +1270,7 @@ const RULES = {
   "@sarj/no-query-error-before-data": "error",
   "@sarj/no-filler-toast": "error",
   "@sarj/agree-noun-with-count": "error",
+  "@sarj/no-letter-spacing-on-arabic": "warn",
   "@sarj/no-lost-error-cause": "warn",
   "@sarj/no-independent-await-in-loop": "warn",
   "@sarj/no-async-reduce": "warn",

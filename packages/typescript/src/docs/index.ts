@@ -122,6 +122,7 @@ import { NO_LEAKED_CALL_ROOM_DOCUMENTATION } from "./no-leaked-call-room.js";
 import { NO_LEAKED_MEDIA_TRACK_DOCUMENTATION } from "./no-leaked-media-track.js";
 import { NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION } from "./no-legacy-viewport-height-class.js";
 import { NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION } from "./no-length-guard-index-zero.js";
+import { NO_LETTER_SPACING_ON_ARABIC_DOCUMENTATION } from "./no-letter-spacing-on-arabic.js";
 import { NO_LOG_ONLY_CATCH_DOCUMENTATION } from "./no-log-only-catch.js";
 import { NO_LOGICAL_OR_FALLBACK_DOCUMENTATION } from "./no-logical-or-fallback.js";
 import { NO_LONG_COMMENT_DOCUMENTATION } from "./no-long-comment.js";
@@ -517,6 +518,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-leaked-media-track": NO_LEAKED_MEDIA_TRACK_DOCUMENTATION,
   "no-legacy-viewport-height-class": NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION,
   "no-length-guard-index-zero": NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION,
+  "no-letter-spacing-on-arabic": NO_LETTER_SPACING_ON_ARABIC_DOCUMENTATION,
   "no-log-only-catch": NO_LOG_ONLY_CATCH_DOCUMENTATION,
   "no-logical-or-fallback": NO_LOGICAL_OR_FALLBACK_DOCUMENTATION,
   "no-long-comment": NO_LONG_COMMENT_DOCUMENTATION,
