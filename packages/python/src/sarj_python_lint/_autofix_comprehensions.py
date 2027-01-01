@@ -94,11 +94,23 @@ class ComprehensionFixes:
         call, stem = named
         filters = node.generators[0].ifs
         first, *repeats = [other for other in _calls([*filters, *_results(node)]) if ast.compare(call, other)]
-        if not any(self._always_runs(first, clause) for clause in filters) or any(
-            map(self._text_depends_on, (first, *repeats))
+        if (
+            not any(self._always_runs(first, clause) for clause in filters)
+            or any(map(self._text_depends_on, (first, *repeats)))
+            or (isinstance(self.context.parents.get(first), ast.Compare) and self._is_joined_indirectly(node))
         ):
             return None
         return CallBinding(first, tuple(repeats), self._fresh_name(stem, function))
+
+    def _is_joined_indirectly(self, node: _Comprehension) -> bool:
+        child: ast.AST = node
+        while isinstance(parent := self.context.parents.get(child), ast.expr | ast.keyword):
+            match parent:
+                case ast.Call(func=ast.Attribute(attr="join")) if child is not node and child in parent.args:
+                    return True
+                case _:
+                    child = parent
+        return False
 
     def _outlives_its_expression(self, node: _Comprehension) -> bool:
         child: ast.AST = node

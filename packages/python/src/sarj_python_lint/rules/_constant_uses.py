@@ -3,6 +3,7 @@ from functools import cached_property
 import re
 from typing import TYPE_CHECKING, Final, final
 
+from sarj_python_lint._repository_words import is_in_a_repository
 from sarj_python_lint.rules._ast_index import nodes, parent_map
 from sarj_python_lint.rules._class_uses import sources_naming
 from sarj_python_lint.rules._constant_reads import READING_CALLS, unread_names
@@ -55,6 +56,36 @@ class ConstantUses:
     @cached_property
     def _sources(self) -> Sequence[str] | None:
         return sources_naming(self._names, self._context)
+
+
+def is_used_elsewhere(name: str, context: PythonFileContext) -> bool:
+    if not is_in_a_repository(context.path):
+        return False
+    if (sources := sources_naming((name,), context)) is None:
+        return True
+    module = context.path.parent.name if context.path.stem == "__init__" else context.path.stem
+    try:
+        return any(_takes(ast.parse(source), name, module, reaches_module=module in source) for source in sources)
+    except SyntaxError, ValueError, RecursionError:
+        return True
+
+
+def _takes(tree: ast.Module, name: str, module: str, *, reaches_module: bool) -> bool:
+    word = re.compile(rf"\b{re.escape(name)}\b")
+    return any(
+        alias.name == name or (alias.name == "*" and (node.module or "").endswith(module))
+        for node in nodes(tree, ast.ImportFrom)
+        for alias in node.names
+    ) or any(
+        (isinstance(node, ast.Attribute) and node.attr == name)
+        or (
+            reaches_module
+            and isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and word.search(node.value) is not None
+        )
+        for node in nodes(tree, ast.Attribute, ast.Constant)
+    )
 
 
 def _refers_to(tree: ast.Module, name: str) -> bool:

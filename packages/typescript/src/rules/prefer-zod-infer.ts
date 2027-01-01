@@ -794,7 +794,7 @@ export default defineRule({
     ): { readonly alias: InferredAliasInfo; readonly schema: EnumSchemaInfo } | null {
       const candidates = enumSchemas.filter((schema) =>
         sameDomain(schema.domain, occurrence.domain) && endsWithTokens(schema.tokens, occurrence.propertyTokens) &&
-        (aliasesBySchema.get(schema.name)?.length ?? 0) === 1);
+        aliasesBySchema.get(schema.name)?.length === 1);
       const [schema] = candidates;
       if (candidates.length !== 1 || schema === undefined) return null;
       const [alias] = aliasesBySchema.get(schema.name) ?? [];

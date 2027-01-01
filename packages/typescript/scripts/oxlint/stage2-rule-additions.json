@@ -595,6 +595,9 @@
     "@sarj/require-draggable-keyboard-alternative": {
       "level": "error"
     },
+    "@sarj/no-default-before-comparison": {
+      "level": "warn"
+    },
     "@sarj/no-default-on-nullable-override": {
       "level": "error"
     },
@@ -1062,6 +1065,9 @@
     "@sarj/no-unguarded-async-transition": {
       "level": "error"
     },
+    "@sarj/no-unguarded-origin-url-parse": {
+      "level": "warn"
+    },
     "@sarj/no-redundant-mock-clear-hook": {
       "level": "error"
     },
@@ -1075,6 +1081,9 @@
       "level": "warn"
     },
     "@sarj/no-server-only-mock": {
+      "level": "warn"
+    },
+    "@sarj/no-redundant-cloudflare-env-read": {
       "level": "warn"
     },
     "@sarj/no-redundant-stub-env": {
@@ -1178,6 +1187,9 @@
       "level": "warn"
     },
     "@sarj/prefer-buffer-encoding": {
+      "level": "warn"
+    },
+    "@sarj/no-insert-or-ignore": {
       "level": "warn"
     },
     "@sarj/prefer-abort-signal-any": {

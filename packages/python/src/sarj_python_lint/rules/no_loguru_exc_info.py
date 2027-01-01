@@ -42,7 +42,7 @@ class NoLoguruExcInfo(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes handle only a direct proven Loguru logger call with literal arguments and keywords, replacing unused exc_info=True with opt(exception=True). Existing bind/opt chains, dynamic argument evaluation and commented calls remain review-only.",
+            "Safe fixes handle only a direct proven Loguru logger call with literal arguments and keywords, replacing unused exc_info=True with opt(exception=True). Existing bind/opt chains, dynamic argument evaluation, commented calls and messages with braces but no other value remain review-only.",
             "Only unambiguous Loguru imports and immediate bind/opt chains with literal exc_info=True are checked.",
             "A literal message is required; templates using exc_info or the record, explicit exception capture, and exception() are excluded.",
             "Unknown receivers, stored logger aliases, dynamic exc_info values, ambiguous or escaped imports, and generated files are excluded.",

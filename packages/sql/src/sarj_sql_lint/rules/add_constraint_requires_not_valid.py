@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections.abc import Sequence, Set as AbstractSet
+from itertools import pairwise
 from typing import TYPE_CHECKING, final, override
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
@@ -31,6 +32,7 @@ from sarj_sql_lint.rules._constraint_analysis import (
     embedded_alter_tokens,
     fresh_create_table,
     identifier,
+    is_validating_add_action,
     migration_section_lines,
     sequence,
     table_actions,
@@ -43,6 +45,18 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+_TABLE_CONSTRAINT_STARTS = ("CONSTRAINT", "CHECK", "FOREIGN")
+_SERIAL_TYPES = ("SMALLSERIAL", "SERIAL", "BIGSERIAL", "SERIAL2", "SERIAL4", "SERIAL8")
+_WORDS_BEFORE_OTHER_DEFAULTS = ("SET", "STORAGE", "COMPRESSION", "BY")
+_TABLE_CONSTRAINT_MESSAGE = (
+    "Add this CHECK or foreign-key constraint with `NOT VALID`, commit that "
+    "migration or transaction, then run `VALIDATE CONSTRAINT` in a later one."
+)
+_COLUMN_CONSTRAINT_MESSAGE = (
+    "This constraint inside `ADD COLUMN` makes PostgreSQL scan the existing table while it blocks reads and "
+    "writes. Move it to its own `ADD CONSTRAINT ... NOT VALID` action in this `ALTER TABLE`, then run "
+    "`VALIDATE CONSTRAINT` in a later migration."
+)
 _SAFE_BETWEEN_CREATE_AND_ALTER = frozenset({"COMMENT", "CREATE", "DROP", "GRANT", "REVOKE", "SET"})
 
 
@@ -55,11 +69,15 @@ class AddConstraintRequiresNotValid(Rule):
         summary="CHECK and foreign-key constraints added to existing PostgreSQL tables should defer validation.",
         rationale=(
             "Validating a CHECK or foreign key while adding it scans existing rows while PostgreSQL holds locks "
-            "that can block writes to the altered table and, for a foreign key, the referenced table."
+            "that can block writes to the altered table and, for a foreign key, the referenced table. ADD COLUMN "
+            "scans them too when the column carries its own CHECK, or a default with its own foreign key."
         ),
         remediation=(
             "Add the constraint with NOT VALID and commit that migration or transaction. Validate it in a later "
-            "committed migration or transaction so the lower-lock validation scan does not inherit the ADD lock."
+            "committed migration or transaction so the lower-lock validation scan does not inherit the ADD lock. "
+            "A column constraint cannot be NOT VALID, so move it into its own ADD CONSTRAINT action; the same "
+            "ALTER TABLE can still add the column. If the migration can run twice, put DROP CONSTRAINT IF EXISTS "
+            "before it."
         ),
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.NONE,
@@ -70,6 +88,7 @@ class AddConstraintRequiresNotValid(Rule):
         ),
         limitations=(
             "Only PostgreSQL migration files and ALTER TABLE actions that directly add CHECK or foreign-key constraints are inspected.",
+            "A constraint written inside ADD COLUMN is a warning. A foreign key there is reported only when the column has a default, a serial type or a stored generated value; PostgreSQL skips the scan when every new value is NULL. A default that differs per row rewrites the table even after the constraint is moved.",
             "Foreign keys may use the referenced table's implicit primary key; NOT VALID and NOT ENFORCED constraints do not require deferred validation advice.",
             "A table is treated as fresh only after an unconditional empty CREATE TABLE in the same migration section; ambiguous or populating statements revoke that exemption.",
             "Migration sections, executing table or materialized-view creation, extensions, and existing-table column rewrites revoke earlier empty-table proofs. Relation-resolution settings revoke unqualified proofs while preserving explicit schema identity; nonexecuting DDL retains them.",
@@ -118,6 +137,29 @@ class AddConstraintRequiresNotValid(Rule):
                 focus_path="supabase/migrations/001_age.sql",
                 expected_count=0,
                 public=True,
+            ),
+            "check-inside-added-column": RuleExample(
+                title="A CHECK inside ADD COLUMN scans the existing table",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "supabase/migrations/001_age.sql": "ALTER TABLE public.users ADD COLUMN age integer CHECK (age >= 18);\n"
+                },
+                focus_path="supabase/migrations/001_age.sql",
+                expected_count=1,
+                public=True,
+                scenario="added-column",
+            ),
+            "deferred-check-beside-added-column": RuleExample(
+                title="The column and its deferred CHECK are added together",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "supabase/migrations/001_age.sql": "ALTER TABLE public.users\n    ADD COLUMN age integer,\n    ADD CONSTRAINT check_age CHECK (age >= 18) NOT VALID;\n",
+                    "supabase/migrations/002_validate_age.sql": "ALTER TABLE public.users VALIDATE CONSTRAINT check_age;\n",
+                },
+                focus_path="supabase/migrations/001_age.sql",
+                expected_count=0,
+                public=True,
+                scenario="added-column",
             ),
             "renamed-existing-relation-reuses-fresh-name": RuleExample(
                 title="An existing relation cannot inherit a former fresh spelling",
@@ -175,15 +217,15 @@ class AddConstraintRequiresNotValid(Rule):
                 previous_section = section
 
             _update_fresh_table_proof(tokens, fresh_tables)
-            altered = alter_table(tokens)
+            altered = table_actions(tokens)
             if consume(tokens, 0, "DO"):
                 in_do_body = True
             if altered is None and in_do_body:
-                altered = alter_table(embedded_alter_tokens(tokens))
+                altered = table_actions(embedded_alter_tokens(tokens))
             if consume(tokens, 0, "END"):
                 in_do_body = in_do_body and len(tokens) > 1 and tokens[1].text.upper() in {"IF", "LOOP", "CASE"}
             if altered is not None:
-                table, actions, _, _ = altered
+                table, actions = altered
                 diags.extend(_constraint_action_findings(actions, table, fresh_tables, statement, path, code=self.code))
 
         return diags
@@ -191,7 +233,7 @@ class AddConstraintRequiresNotValid(Rule):
 
 def _may_add_constraint(source: str) -> bool:
     upper = source.upper()
-    return "ALTER" in upper and "ADD" in upper and ("CHECK" in upper or "FOREIGN" in upper)
+    return "ALTER" in upper and "ADD" in upper and ("CHECK" in upper or "REFERENCES" in upper)
 
 
 def _update_fresh_table_proof(tokens: Sequence[Token], fresh_tables: set[TableKey]) -> None:
@@ -292,24 +334,48 @@ def _constraint_action_findings(
     *,
     code: str,
 ) -> list[Diagnostic]:
+    if table in fresh_tables:
+        return []
     diags: list[Diagnostic] = []
     for action in actions:
-        if table in fresh_tables or _action_skips_validation(action):
+        if is_validating_add_action(action):
+            if _action_skips_validation(action):
+                continue
+            offset, message, severity = action[0].start, _TABLE_CONSTRAINT_MESSAGE, DefaultLevel.ERROR
+        elif (constraint := _scanning_column_constraint(action)) is not None:
+            offset, message, severity = constraint.start, _COLUMN_CONSTRAINT_MESSAGE, DefaultLevel.WARNING
+        else:
             continue
-        location = locate(statement, action[0].start)
-        diags.append(
-            Diagnostic(
-                path=path,
-                line=location.line,
-                col=location.column,
-                code=code,
-                message=(
-                    "Add this CHECK or foreign-key constraint with `NOT VALID`, commit that "
-                    "migration or transaction, then run `VALIDATE CONSTRAINT` in a later one."
-                ),
-            )
-        )
+        location = locate(statement, offset)
+        diags.append(Diagnostic(path, location.line, location.column, code, message, severity=severity))
     return diags
+
+
+def _scanning_column_constraint(action: Sequence[Token]) -> Token | None:
+    if not consume(action, 0, "ADD") or any(consume(action, 1, word) for word in _TABLE_CONSTRAINT_STARTS):
+        return None
+    cursor = 2 if consume(action, 1, "COLUMN") else 1
+    if sequence(action, cursor, ("IF", "NOT", "EXISTS")):
+        cursor += 3
+    top = top_level_tokens(action[cursor + 1 :])
+    has_values = _fills_existing_rows(top)
+    starts = [index for index in range(len(top)) if consume(top, index, "CHECK") or consume(top, index, "REFERENCES")]
+    for start, end in pairwise([*starts, len(top)]):
+        scans = has_values or consume(top, start, "CHECK")
+        if scans and not any(sequence(top[:end], index, ("NOT", "ENFORCED")) for index in range(start, end)):
+            return top[start]
+    return None
+
+
+def _fills_existing_rows(definition: Sequence[Token]) -> bool:
+    return any(consume(definition, 0, word) for word in _SERIAL_TYPES) or any(
+        consume(definition, index, "STORED")
+        or (
+            consume(definition, index, "DEFAULT")
+            and not any(consume(definition, index - 1, word) for word in _WORDS_BEFORE_OTHER_DEFAULTS)
+        )
+        for index in range(1, len(definition))
+    )
 
 
 def _action_skips_validation(action: Sequence[Token]) -> bool:

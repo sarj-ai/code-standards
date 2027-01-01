@@ -28,6 +28,12 @@
         "severity": "error"
       }
     ],
+    "@sarj/prefer-axis-shorthand": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
     "@sarj/require-reduced-motion-guard": [
       true,
       {
@@ -136,6 +142,12 @@
       true,
       {
         "severity": "error"
+      }
+    ],
+    "color-function-alias-notation": [
+      "without-alpha",
+      {
+        "severity": "warning"
       }
     ],
     "color-function-notation": [

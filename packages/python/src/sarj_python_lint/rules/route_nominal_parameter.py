@@ -19,6 +19,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._closed_helpers import direct_call
+from sarj_python_lint.rules._constant_uses import is_used_elsewhere
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_nominal_rebrand import (
@@ -316,7 +317,7 @@ class PreferNominalRouteParameter(ProjectRule):
             ),
             (
                 "The fix needs the carrier written in the signature, no default value, only route decorators, a handler "
-                "the file does not otherwise use, and a NewType and `UUID` bound at module level above the handler. A dotted NewType is reported only. "
+                "no file uses in another way, and a NewType and `UUID` bound at module level above the handler. A dotted NewType is reported only. "
                 "A carrier behind a type alias is reported only, because the alias can have other users."
             ),
         ),
@@ -604,6 +605,7 @@ def _fixes(context: PythonFileContext, bindings: _NominalBindings, item: _Wrappe
         or _used_elsewhere(context, item.function)
         or not _names_resolve(context, bindings, item)
         or (declaration := _declaration_edit(context, item)) is None
+        or is_used_elsewhere(item.function.name, context)
     ):
         return ()
     edits = [declaration]

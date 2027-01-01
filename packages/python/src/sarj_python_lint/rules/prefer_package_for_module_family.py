@@ -131,12 +131,11 @@ def _index_directory_families(
     candidates = {
         unit.path.stem: unit for unit in project.source_units if _is_family_candidate_unit(project, directory, unit)
     }
-    if len(candidates) < _MINIMUM_MEMBERS or not _has_candidate_prefix_group(directory, candidates):
-        return {}
+    possible = _possible_members(project, directory, candidates)
     units = {
         stem: unit
         for stem, unit in candidates.items()
-        if not generated.is_generated(unit.path, unit.source) and unit.tree is not None
+        if stem in possible and not generated.is_generated(unit.path, unit.source) and unit.tree is not None
     }
     families: dict[Path, _Family] = {}
     for family in _directory_families(project, directory, units):
@@ -158,14 +157,36 @@ def _is_family_candidate_unit(project: ProjectIndexSet, directory: Path, unit: S
     )
 
 
-def _has_candidate_prefix_group(directory: Path, candidates: Mapping[str, SourceUnit]) -> bool:
-    return any(
-        len(members) >= _MINIMUM_LONGER_NAMES
-        and (len(members) + (1 if prefix in candidates else 0)) >= _MINIMUM_MEMBERS
-        and not (directory / prefix).is_dir()
-        and not (directory / f"{prefix}s").is_dir()
-        for prefix, members in _prefix_groups(candidates).items()
-    )
+def _possible_members(
+    project: ProjectIndexSet, directory: Path, candidates: Mapping[str, SourceUnit]
+) -> AbstractSet[str]:
+    possible: set[str] = set()
+    for prefix, longer in _prefix_groups(candidates).items():
+        members = longer | ({prefix} & candidates.keys())
+        if (
+            len(longer) >= _MINIMUM_LONGER_NAMES
+            and len(members) >= _MINIMUM_MEMBERS
+            and not (directory / prefix).is_dir()
+            and not (directory / f"{prefix}s").is_dir()
+            and _may_be_connected(project, {stem: candidates[stem] for stem in members})
+        ):
+            possible |= members
+    return possible
+
+
+def _may_be_connected(project: ProjectIndexSet, members: Mapping[str, SourceUnit]) -> bool:
+    edges: dict[str, set[str]] = {stem: set() for stem in members}
+    for stem, unit in members.items():
+        for other, imported in members.items():
+            if other != stem and _may_import(project, unit, imported):
+                edges[stem].add(other)
+                edges[other].add(stem)
+    return _largest_component(members.keys(), edges) >= _MINIMUM_MEMBERS
+
+
+def _may_import(project: ProjectIndexSet, unit: SourceUnit, imported: SourceUnit) -> bool:
+    name = (imported.module or "").rpartition(".")[2]
+    return not name.isascii() or project.unit_may_contain_any(unit, (name,))
 
 
 def _directory_families(
