@@ -76,8 +76,8 @@ function fieldAbsence(value: Node, source: SourceCode): FieldAbsence {
   let state: AbsenceState = { nullable: null, optional: null };
   while (node.type === "CallExpression" && !node.optional) {
     const step = absenceWrapperStep(node, source);
-    if (step === null || (!step.isFactory && step.name !== null && !isAllowedFieldWrapper(step.name))) break;
-    if (step.name !== null) state = updateAbsenceState(state, step.name, node, step.isFactory);
+    if (step === null || (!step.isFactory && !isAllowedFieldWrapper(step.name))) break;
+    state = updateAbsenceState(state, step.name, node, step.isFactory);
     if (step.next === null) break;
     node = unwrapSchemaAlias(step.next, source, MAX_DEPTH);
   }
@@ -87,7 +87,7 @@ function fieldAbsence(value: Node, source: SourceCode): FieldAbsence {
 function absenceWrapperStep(
   node: ESTree.CallExpression,
   source: SourceCode,
-): { readonly name: string | null; readonly next: Node | null; readonly isFactory: boolean } | null {
+): { readonly name: string; readonly next: Node | null; readonly isFactory: boolean } | null {
   const factory = zodFactory(node.callee, source);
   if (factory !== null) {
     const inner = node.arguments[0];
@@ -96,9 +96,9 @@ function absenceWrapperStep(
     return { name: factory, next, isFactory: true };
   }
   const callee = unwrapExpression(node.callee);
-  return callee.type === "MemberExpression" && !callee.optional
-    ? { name: getPropertyName(callee), next: callee.object, isFactory: false }
-    : null;
+  if (callee.type !== "MemberExpression" || callee.optional) return null;
+  const name = getPropertyName(callee);
+  return name === null ? null : { name, next: callee.object, isFactory: false };
 }
 
 /** A Boolean function of which fields are present. */

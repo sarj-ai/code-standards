@@ -27,6 +27,8 @@ ruleTester().run("no-zod-presence-refinement", rule, {
     "import { z } from 'zod';\nexport const AliasedEqualitySchema = z.object({ a: z.string().optional(), b: z.string().optional() }).refine((v) => {\n  const left = v.a;\n  const right = v.b;\n  return left === right;\n});\n",
     "import { z } from 'zod';\nexport const NullableArraySchema = z.object({ a: z.string().nullable().array(), b: z.string().nullable().array() }).refine((v) => !(v.a && v.b));\n",
     "import { z } from 'zod';\nexport const RequiredSchema = z.object({ a: z.string().optional(), b: z.string().optional() }).required().refine((v) => (v.a === undefined) === (v.b === undefined));\n",
+    "import { z } from 'zod';\nconst op = 'array' as const;\nexport const ComputedWrapSchema = z.object({ a: z.string().nullable()[op](), b: z.string().nullable()[op]() }).refine((v) => !(v.a && v.b));\n",
+    "import { z } from 'zod';\nexport const MaskedRequiredSchema = z.object({ a: z.string().optional(), b: z.string().optional() }).required({ a: true }).refine((v) => (v.a === undefined) === (v.b === undefined));\n",
   ],
   invalid: [
     {
@@ -87,6 +89,14 @@ ruleTester().run("no-zod-presence-refinement", rule, {
     },
     {
       code: "import { z } from 'zod';\nexport const NullableDefaultSchema = z.object({ a: z.string().nullable().default(null), b: z.string().nullable().default(null) }).refine((v) => (v.a === null) === (v.b === null));\n",
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod';\nexport const LocalAliasSchema = z.object({ a: z.string().optional(), b: z.string().optional() }).refine((v) => {\n  const hasA = v.a !== undefined;\n  const hasB = v.b !== undefined;\n  return !(hasA && hasB);\n});\n",
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod';\nexport const PartialMaskSchema = z.object({ a: z.string(), b: z.string(), id: z.string() }).partial({ a: true, b: true }).refine((v) => (v.a === undefined) === (v.b === undefined));\n",
       errors: [error],
     },
   ],

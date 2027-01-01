@@ -198,6 +198,7 @@ function parseFieldMask(call: ESTree.CallExpression): "all" | ReadonlySet<string
     const val = unwrapExpression(prop.value);
     if (name === null || val.type !== "Literal" || typeof val.value !== "boolean") return null;
     if (val.value) keys.add(name);
+    else keys.delete(name);
   }
   return keys;
 }

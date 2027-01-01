@@ -265,6 +265,12 @@ ruleTester().run(
             "export const OpaquePartialSchema = z.object({ mode: z.enum(['a', 'b']), code: z.string() }).partial(mask).refine((v) => v.mode === 'a' ? v.code !== undefined : v.code === undefined);\n",
         },
         {
+          name: "unmasked partial makes tag optional so schema stays silent",
+          code:
+            "import { z } from 'zod';\n" +
+            "export const AllPartialSchema = z.object({ mode: z.enum(['a', 'b']), detail: z.string() }).partial().refine((v) => v.mode === 'a' ? v.detail !== undefined : v.detail === undefined);\n",
+        },
+        {
           name: "test files are excluded",
           filename: "src/contracts.test.ts",
           code:
@@ -409,6 +415,20 @@ ruleTester().run(
             "import { z } from 'zod';\n" +
             "export const PartialMaskSchema = z.object({ mode: z.enum(['a', 'b']), detail: z.string() }).partial({ detail: true }).refine((v) => v.mode === 'a' ? v.detail !== undefined : v.detail === undefined);\n",
           errors: [err("`mode`", "`detail`")],
+        },
+        {
+          name: "required mask on nullish field still preserves nullability",
+          code:
+            "import { z } from 'zod';\n" +
+            "export const RequiredNullishSchema = z.object({ mode: z.enum(['a', 'b']), code: z.string().nullish() }).required({ code: true }).refine((v) => v.mode === 'a' ? v.code !== null : v.code === null);\n",
+          errors: [err("`mode`", "`code`")],
+        },
+        {
+          name: "nullable or optional field followed by catch still allows null or undefined",
+          code:
+            "import { z } from 'zod';\n" +
+            "export const CatchNullableSchema = z.object({ mode: z.enum(['a', 'b']), code: z.string().nullable().catch('fallback') }).refine((v) => v.mode === 'a' ? v.code !== null : v.code === null);\n",
+          errors: [err("`mode`", "`code`")],
         },
       ],
     },
