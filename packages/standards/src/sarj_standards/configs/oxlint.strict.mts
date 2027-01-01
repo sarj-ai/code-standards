@@ -311,6 +311,7 @@ const RULES = {
   "@sarj/no-redeclared-zod-brand": "error",
   "@sarj/no-redundant-cn-wrapper": "error",
   "@sarj/no-renamed-zod-brand": "error",
+  "@sarj/no-rounding-after-unit-choice": "warn",
   "@sarj/no-router-refresh-after-revalidating-action": "error",
   "@sarj/no-redundant-route-runtime": "warn",
   "@sarj/next-component-names-its-role": "warn",
@@ -1030,6 +1031,7 @@ const RULES = {
     }
   ],
   "@sarj/no-detached-global-fetch": "error",
+  "@sarj/no-dialog-close-while-saving": "warn",
   "@sarj/no-discarded-tagged-outcome": "error",
   "@sarj/no-discarded-validation-result": "error",
   "@sarj/no-duplicate-lifecycle-refresh-listeners": "error",
@@ -1063,6 +1065,7 @@ const RULES = {
   "@sarj/no-invalid-zod-custom-parse": "error",
   "@sarj/no-json-stringify-error": "error",
   "@sarj/no-json-stringify-object-equality": "error",
+  "@sarj/no-json-throw-before-safe-parse": "warn",
   "@sarj/no-keyless-composite-role": "warn",
   "@sarj/no-known-value-widening": "error",
   "@sarj/no-legacy-viewport-height-class": "error",

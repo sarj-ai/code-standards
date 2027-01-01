@@ -62,6 +62,7 @@ import noDefaultRetryOnPostClient from "./rules/no-default-retry-on-post-client.
 import noDeleteFromObjectCopy from "./rules/no-delete-from-object-copy.js";
 import noDeprecatedZodV3Api from "./rules/no-deprecated-zod-v3-api.js";
 import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
+import noDialogCloseWhileSaving from "./rules/no-dialog-close-while-saving.js";
 import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
 import noDroppedLoadFailure from "./rules/no-dropped-load-failure.js";
@@ -111,6 +112,7 @@ import noInvalidZodCustomParse from "./rules/no-invalid-zod-custom-parse.js";
 import noInvertedTypePredicate from "./rules/no-inverted-type-predicate.js";
 import noJsonStringifyError from "./rules/no-json-stringify-error.js";
 import noJsonStringifyObjectEquality from "./rules/no-json-stringify-object-equality.js";
+import noJsonThrowBeforeSafeParse from "./rules/no-json-throw-before-safe-parse.js";
 import noKeylessCompositeRole from "./rules/no-keyless-composite-role.js";
 import noKnownValueWidening from "./rules/no-known-value-widening.js";
 import noLayoutCopyInLoading from "./rules/no-layout-copy-in-loading.js";
@@ -183,6 +185,7 @@ import noRestatedExtendedSchemaType from "./rules/no-restated-extended-schema-ty
 import noRestatedJsdoc from "./rules/no-restated-jsdoc.js";
 import noRestrictedLibraryLoad from "./rules/no-restricted-library-load.js";
 import noReturnDisposedResource from "./rules/no-return-disposed-resource.js";
+import noRoundingAfterUnitChoice from "./rules/no-rounding-after-unit-choice.js";
 import noRouterRefreshAfterRevalidatingAction from "./rules/no-router-refresh-after-revalidating-action.js";
 import noRouterRefreshPolling from "./rules/no-router-refresh-polling.js";
 import noRscSequentialDataWaterfalls from "./rules/no-rsc-sequential-data-waterfalls.js";
@@ -438,6 +441,7 @@ const RULES = {
   "no-delete-from-object-copy": noDeleteFromObjectCopy,
   "no-deprecated-zod-v3-api": noDeprecatedZodV3Api,
   "no-detached-global-fetch": noDetachedGlobalFetch,
+  "no-dialog-close-while-saving": noDialogCloseWhileSaving,
   "no-discarded-tagged-outcome": noDiscardedTaggedOutcome,
   "no-discarded-validation-result": noDiscardedValidationResult,
   "no-dropped-load-failure": noDroppedLoadFailure,
@@ -487,6 +491,7 @@ const RULES = {
   "no-inverted-type-predicate": noInvertedTypePredicate,
   "no-json-stringify-error": noJsonStringifyError,
   "no-json-stringify-object-equality": noJsonStringifyObjectEquality,
+  "no-json-throw-before-safe-parse": noJsonThrowBeforeSafeParse,
   "no-keyless-composite-role": noKeylessCompositeRole,
   "no-known-value-widening": noKnownValueWidening,
   "no-layout-copy-in-loading": noLayoutCopyInLoading,
@@ -559,6 +564,7 @@ const RULES = {
   "no-restated-jsdoc": noRestatedJsdoc,
   "no-restricted-library-load": noRestrictedLibraryLoad,
   "no-return-disposed-resource": noReturnDisposedResource,
+  "no-rounding-after-unit-choice": noRoundingAfterUnitChoice,
   "no-router-refresh-after-revalidating-action": noRouterRefreshAfterRevalidatingAction,
   "no-router-refresh-polling": noRouterRefreshPolling,
   "no-rsc-sequential-data-waterfalls": noRscSequentialDataWaterfalls,

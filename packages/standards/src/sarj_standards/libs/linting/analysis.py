@@ -141,6 +141,10 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "Rows that fail this safeParse vanish from the list, so a producer change hides real records. Parse with "
         "`z.array(RowSchema)` and fail the page, or keep each failed row as an explicit unreadable entry."
     ),
+    "oxlint:@sarj/no-split-sql-writes": (
+        "Each of these SQL writes commits alone, so a failure between them leaves half of the change. Send them "
+        "together: `batch([...])` on D1, a transaction elsewhere."
+    ),
     "oxlint:@sarj/require-camelcase-properties": "Property `{name}` must use camelCase outside an external contract.",
     "sarj-iac-lint:no-increase-over-log-metric": (
         "increase() over a log-based user metric returns nothing on a sparse series; use sum_over_time instead"

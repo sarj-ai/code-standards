@@ -7984,6 +7984,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-dialog-close-while-saving": {
+      "sourceSha256": "affb5644c419c2e3daf97ea02a4cbfcbaaea2948ebfdacae12047e82fde99c97",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "rename-dialog.tsx",
+              "source": "export function RenameDialog({ open, setOpen, isPending, save }: RenameDialogProps) {\n  return (\n    <Dialog open={open} onOpenChange={setOpen}>\n      <DialogContent>\n        <NameField />\n        <DialogFooter>\n          <Button onClick={() => setOpen(false)}>Cancel</Button>\n          <Button disabled={isPending} onClick={save}>\n            {isPending ? \"Saving...\" : \"Save\"}\n          </Button>\n        </DialogFooter>\n      </DialogContent>\n    </Dialog>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rename-dialog.tsx",
+          "id": "cancel-closes-during-the-save",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Cancel closes the dialog while the save is running"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "rename-dialog.tsx",
+              "source": "export function RenameDialog({ open, setOpen, isPending, save }: RenameDialogProps) {\n  return (\n    <Dialog\n      open={open}\n      onOpenChange={(next) => {\n        if (!isPending) setOpen(next);\n      }}\n    >\n      <DialogContent>\n        <NameField />\n        <DialogFooter>\n          <Button disabled={isPending} onClick={() => setOpen(false)}>\n            Cancel\n          </Button>\n          <Button disabled={isPending} onClick={save}>\n            {isPending ? \"Saving...\" : \"Save\"}\n          </Button>\n        </DialogFooter>\n      </DialogContent>\n    </Dialog>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rename-dialog.tsx",
+          "id": "cancel-waits-for-the-save",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Cancel waits until the save has ended"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-discarded-tagged-outcome": {
       "sourceSha256": "8be00228b1d2fa648e99a7bf8099201e3ca2eff2d1e32db2467487cc986b3720",
       "examples": [
@@ -10989,6 +11025,50 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not compare object serialization"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-json-throw-before-safe-parse": {
+      "sourceSha256": "db317ad0d24fc5ebeefcd92e37cdcdd29731a3b381524adda39eaf568466bc99",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/order-schema.ts",
+              "source": "import { z } from \"zod\";\n\nexport const OrderSchema = z.object({ id: z.string() });\n"
+            },
+            {
+              "path": "src/orders.ts",
+              "source": "import { OrderSchema } from \"./order-schema\";\n\nexport async function POST(request: Request): Promise<Response> {\n  const order = OrderSchema.safeParse(await request.json().catch(() => undefined));\n  if (!order.success) return new Response(\"Invalid order\", { status: 400 });\n  return Response.json({ id: order.data.id });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "reaches-branch",
+          "outcome": "accept",
+          "scenarioId": "broken-body",
+          "title": "Send a broken body to the same branch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/order-schema.ts",
+              "source": "import { z } from \"zod\";\n\nexport const OrderSchema = z.object({ id: z.string() });\n"
+            },
+            {
+              "path": "src/orders.ts",
+              "source": "import { OrderSchema } from \"./order-schema\";\n\nexport async function POST(request: Request): Promise<Response> {\n  const order = OrderSchema.safeParse(await request.json());\n  if (!order.success) return new Response(\"Invalid order\", { status: 400 });\n  return Response.json({ id: order.data.id });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/orders.ts",
+          "id": "throws-first",
+          "outcome": "reject",
+          "scenarioId": "broken-body",
+          "title": "Do not decode a body where its error skips the branch"
         }
       ],
       "optionsSchemaSource": null
@@ -14901,6 +14981,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-rounding-after-unit-choice": {
+      "sourceSha256": "1eb2dd238611c81f28a97e40e4edafb8f35b3bba505e5b71d887c506dadad651",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/clock.ts",
+              "source": "export function clock(seconds: number): string {\n  const minutes = Math.floor(seconds / 60);\n  const rest = Math.round(seconds % 60);\n  return `${minutes}:${String(rest).padStart(2, \"0\")}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/clock.ts",
+          "id": "rest-rounded-after-split",
+          "outcome": "reject",
+          "scenarioId": "split",
+          "title": "Round the total before you split it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/clock.ts",
+              "source": "export function clock(seconds: number): string {\n  const total = Math.round(seconds);\n  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, \"0\")}`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/clock.ts",
+          "id": "total-rounded-before-split",
+          "outcome": "accept",
+          "scenarioId": "split",
+          "title": "Split the rounded total"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/took.ts",
+              "source": "export function took(ms: number): string {\n  const tenths = Math.round(ms / 100);\n  if (tenths < 600) return `${(tenths / 10).toFixed(1)} s`;\n  return `${(ms / 60_000).toFixed(1)} min`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/took.ts",
+          "id": "unit-chosen-after-rounding",
+          "outcome": "accept",
+          "scenarioId": "threshold",
+          "title": "Choose the unit by the rounded number"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/took.ts",
+              "source": "export function took(ms: number): string {\n  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;\n  return `${(ms / 60_000).toFixed(1)} min`;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/took.ts",
+          "id": "unit-chosen-before-rounding",
+          "outcome": "reject",
+          "scenarioId": "threshold",
+          "title": "Choose the unit by the rounded number"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-router-refresh-after-revalidating-action": {
       "sourceSha256": "95cf5c11eda2d219dfa9ffb94e87f0b412010014e210e78aa5ef44779dd1654a",
       "examples": [
@@ -16083,7 +16229,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-split-sql-writes": {
-      "sourceSha256": "83adfc50fd478a6ed900497b935737d9a9bb3e4464833fa2aa2e13801f719a1e",
+      "sourceSha256": "62449b1292ee4a4b64c22d8d911570879263ad4320b19122650e71b5ba72f42f",
       "examples": [
         {
           "expectedCount": 0,
@@ -16099,6 +16245,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Send both writes in one batch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/order-lines.ts",
+              "source": "export async function replaceLines(\n  db: D1Database,\n  orderId: string,\n  skus: readonly string[],\n): Promise<void> {\n  await db.prepare(\"DELETE FROM lines WHERE order_id = ?\").bind(orderId).run();\n  for (const sku of skus) {\n    await db\n      .prepare(\"INSERT INTO lines (order_id, sku) VALUES (?, ?)\")\n      .bind(orderId, sku)\n      .run();\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-lines.ts",
+          "id": "replaced-list",
+          "outcome": "reject",
+          "scenarioId": "list-loop",
+          "title": "Do not clear a list and then insert its rows one by one"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/order-lines.ts",
+              "source": "export async function replaceLines(\n  db: D1Database,\n  orderId: string,\n  skus: readonly string[],\n): Promise<void> {\n  const insert = db.prepare(\"INSERT INTO lines (order_id, sku) VALUES (?, ?)\");\n  await db.batch([\n    db.prepare(\"DELETE FROM lines WHERE order_id = ?\").bind(orderId),\n    ...skus.map((sku) => insert.bind(orderId, sku)),\n  ]);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-lines.ts",
+          "id": "replaced-list-batch",
+          "outcome": "accept",
+          "scenarioId": "list-loop",
+          "title": "Clear the list and insert its rows in one batch"
         },
         {
           "expectedCount": 1,

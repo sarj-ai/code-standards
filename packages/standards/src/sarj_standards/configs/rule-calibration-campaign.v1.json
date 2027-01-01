@@ -5581,6 +5581,14 @@
       "outcome": "Retain warning without autofix. Follow stable ambient aliases and defaulted parameters into member storage and wrong explicit receivers; preserve bare calls, callbacks, returns, forwarding wrappers, and compatible global or undefined bind/call/apply receivers. Unknown interprocedural flows remain manual review."
     },
     {
+      "task": "rule-audit/typescript/no-dialog-close-while-saving",
+      "family": "typescript",
+      "ruleId": "no-dialog-close-while-saving",
+      "state": "pending",
+      "evidence": "All four past fixes of this mistake are reported before the fix and none after it. Current code has seven findings in the two product repositories with React code and eleven in eight public applications. All 18 were read: 17 are right and one is debatable, because its dialog drops a late answer on purpose. A review with fresh eyes wrote 45 samples; its crashes and false alarms are fixed or listed as limitations.",
+      "outcome": "Introduce at WARNING without a fixer, because closing may be meant to stop the save. Translated labels, footers in their own component and guards in a parent component stay known limits. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/typescript/no-discarded-tagged-outcome",
       "family": "typescript",
       "ruleId": "no-discarded-tagged-outcome",
@@ -5967,6 +5975,14 @@
       "state": "complete",
       "evidence": "Latest-50 review inspected all 55 findings in a pinned <private-corpus> snapshot: 50 high-confidence structural-comparison defects, five domain-normalization reviews and zero confirmed false positives. Focused cases cover direct and static-computed native JSON access, object and unknown values, primitive-only collections, shadowing, one-sided comparisons, tests and generated source. Follow-up 2026-10-12 additional thirty-pass campaign: Five judge rounds review strict typing and maintainability admission; bounded native WARNING tiers preserve runtime special signatures, source-visible model effects, variance/Self and frame/regex lifetime where relevant. Exact verification, corpus controls, sampling, performance and CI gate evidence is recorded in packages/python/benchmarks/error-promotion-next-30-passes.json.",
       "outcome": "Retain the type-aware warning without autofix. Report direct equality comparisons between two native JSON serialization calls when either operand may contain objects or unknown values, including static computed access. Preserve proven primitive arrays and tuples, shadowed JSON, tests, generated source and one-sided comparisons; reviewed canonical domain equality remains an explicit comparator or narrow suppression. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.33.0 / TypeScript 16.8.0 / Standards 8.52.0. Object serialization equality can depend on property order or collapse distinct values; compare a domain projection or deliberately reviewed canonical serialization, preserving intentional JSON-text contracts explicitly. No unsafe autofix or universal semantic-precision claim; preserve required contracts with the documented alternative or reasoned exact-code exception."
+    },
+    {
+      "task": "rule-audit/typescript/no-json-throw-before-safe-parse",
+      "family": "typescript",
+      "ruleId": "no-json-throw-before-safe-parse",
+      "state": "pending",
+      "evidence": "53 findings in 20,237 private TypeScript files of demo applications, and none in 5,602 files of product repositories. An independent scan listed 93 calls of this form; in the other 40 a catch in the same file receives the error, every failure path throws anyway, or other code reads the value too.",
+      "outcome": "Introduce at WARNING. No autofix, because the fix decides what callers see."
     },
     {
       "task": "rule-audit/typescript/no-keyless-composite-role",
@@ -6539,6 +6555,14 @@
       "state": "pending",
       "evidence": "Executable examples and focused controls are maintained in packages/typescript/tests/rules/no-return-disposed-resource.test.ts. Pinned multi-repository field precision/recall and comparative performance calibration remain pending; focused passing tests do not establish those results. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. Require consumption of proven output-changing validation and preserve resource lifetime across returns. Intentional exceptional contracts need an explained local exception; no call deletion or ownership rewrite is automatic. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/typescript/no-rounding-after-unit-choice",
+      "family": "typescript",
+      "ruleId": "no-rounding-after-unit-choice",
+      "state": "pending",
+      "evidence": "77 findings in 23 of the applications of a repository of demo applications, 7 in one product repository and none in two others. Each reported function or expression was run with the value its message names, and all 84 showed a full unit such as 1:60, 60.0 s, 1000K or 1024 KB. 9 findings are rests rounded after a split and 75 are units chosen before rounding, 6 of them for bytes and 6 for relative times limited by an absolute value. 17 of the 84 are wrong for fractions only, because the number itself is rounded.",
+      "outcome": "Introduce at WARNING without an autofix, because rounding first needs a new name and moves the limit to the next unit. Plain numbers without a unit, limits that already allow for rounding, corrected full units and values that were rounded before are accepted."
     },
     {
       "task": "rule-audit/typescript/no-router-refresh-after-revalidating-action",
