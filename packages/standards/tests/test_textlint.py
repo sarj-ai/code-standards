@@ -1746,6 +1746,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "no-tsconfig-strictness-relaxation",
         "no-unsafe-command-argument-interpolation",
         "no-wildcard-secret-read-permission",
+        "openapi-schema-module-path",
         "install-signature-check-disabled",
         "pipefail-grep-quiet",
         "poll-read-ends-wait",
@@ -3157,6 +3158,7 @@ def test_text_routing_with_known_dialect_never_reprobes(
         (".env.example.py", True),
         ("tsconfig.json", True),
         ("apps/web/tsconfig.app.json", True),
+        ("clients/openapi.json", True),
         (".dockerignore", False),
     ],
 )

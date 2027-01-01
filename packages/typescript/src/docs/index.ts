@@ -112,6 +112,7 @@ import { NO_INVERTED_TYPE_PREDICATE_DOCUMENTATION } from "./no-inverted-type-pre
 import { NO_JSON_STRINGIFY_ERROR_DOCUMENTATION } from "./no-json-stringify-error.js";
 import { NO_JSON_STRINGIFY_OBJECT_EQUALITY_DOCUMENTATION } from "./no-json-stringify-object-equality.js";
 import { NO_JSON_THROW_BEFORE_SAFE_PARSE_DOCUMENTATION } from "./no-json-throw-before-safe-parse.js";
+import { NO_KEYLESS_COMPOSITE_ROLE_DOCUMENTATION } from "./no-keyless-composite-role.js";
 import { NO_KNOWN_VALUE_WIDENING_DOCUMENTATION } from "./no-known-value-widening.js";
 import { NO_LAYOUT_COPY_IN_LOADING_DOCUMENTATION } from "./no-layout-copy-in-loading.js";
 import { NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION } from "./no-legacy-viewport-height-class.js";
@@ -343,6 +344,7 @@ import { REPEATED_STATIC_CALL_CASES_DOCUMENTATION } from "./repeated-static-call
 import { REPEATED_TEST_COMPOSITION_DOCUMENTATION } from "./repeated-test-composition.js";
 import { REPEATED_WIDE_OBJECT_ARGUMENT_IN_TEST_DOCUMENTATION } from "./repeated-wide-object-argument-in-test.js";
 import { REQUIRE_ANALYTICS_POSITION_CONTEXT_DOCUMENTATION } from "./require-analytics-position-context.js";
+import { REQUIRE_ANNOUNCED_ACTION_ERROR_DOCUMENTATION } from "./require-announced-action-error.js";
 import { REQUIRE_ASSERT_NEVER_DOCUMENTATION } from "./require-assert-never.js";
 import { REQUIRE_BRANDED_ID_SCHEMA_DOCUMENTATION } from "./require-branded-id-schema.js";
 import { REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION } from "./require-browser-navigation-base-path.js";
@@ -491,6 +493,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "no-json-stringify-error": NO_JSON_STRINGIFY_ERROR_DOCUMENTATION,
   "no-json-stringify-object-equality": NO_JSON_STRINGIFY_OBJECT_EQUALITY_DOCUMENTATION,
   "no-json-throw-before-safe-parse": NO_JSON_THROW_BEFORE_SAFE_PARSE_DOCUMENTATION,
+  "no-keyless-composite-role": NO_KEYLESS_COMPOSITE_ROLE_DOCUMENTATION,
   "no-known-value-widening": NO_KNOWN_VALUE_WIDENING_DOCUMENTATION,
   "no-layout-copy-in-loading": NO_LAYOUT_COPY_IN_LOADING_DOCUMENTATION,
   "no-legacy-viewport-height-class": NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION,
@@ -722,6 +725,7 @@ export const RULE_DOCUMENTATION: Readonly<Record<keyof typeof PLUGIN.rules, Rule
   "repeated-test-composition": REPEATED_TEST_COMPOSITION_DOCUMENTATION,
   "repeated-wide-object-argument-in-test": REPEATED_WIDE_OBJECT_ARGUMENT_IN_TEST_DOCUMENTATION,
   "require-analytics-position-context": REQUIRE_ANALYTICS_POSITION_CONTEXT_DOCUMENTATION,
+  "require-announced-action-error": REQUIRE_ANNOUNCED_ACTION_ERROR_DOCUMENTATION,
   "require-assert-never": REQUIRE_ASSERT_NEVER_DOCUMENTATION,
   "require-branded-id-schema": REQUIRE_BRANDED_ID_SCHEMA_DOCUMENTATION,
   "require-browser-navigation-base-path": REQUIRE_BROWSER_NAVIGATION_BASE_PATH_DOCUMENTATION,

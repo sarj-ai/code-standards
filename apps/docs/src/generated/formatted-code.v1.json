@@ -3565,7 +3565,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-zero-dashboard-position": {
-      "sourceSha256": "df0c2b6eb63ab6ddf17627c89694275a57c04973c378bddabd4b4abe3bb65e7d",
+      "sourceSha256": "a9c4faa480c4ae153431d197b0d9fe04cb3e421ffc24c72af49e0bb929ed8abf",
       "examples": [
         {
           "expectedCount": 1,
@@ -4640,7 +4640,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-kubernetes-object-reference": {
-      "sourceSha256": "208472eada0ec1e22395b0d092b6e2e0b01915b9bd3fd33f95d37ca434e3281f",
+      "sourceSha256": "5b353721b50460bf4aa0279e7c9d504f1bc7e87cc8b88449ef3d91cbdd89eac7",
       "examples": [
         {
           "expectedCount": 0,
@@ -5114,7 +5114,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-scheduler-retry-count": {
-      "sourceSha256": "0ebb1b7f0ffd0b0be4fee65c4a181a39060d9e5cffd7dde166fd09dcd2eb476b",
+      "sourceSha256": "c99ed9b05fe8ec220f2342390662208fab6d3db4a0b718453066072635bfbc75",
       "examples": [
         {
           "expectedCount": 0,
@@ -8021,7 +8021,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-discarded-tagged-outcome": {
-      "sourceSha256": "8be00228b1d2fa648e99a7bf8099201e3ca2eff2d1e32db2467487cc986b3720",
+      "sourceSha256": "b0452ce63628cfcde2decb9104bfc2af0ae2206da9b68170911a8326736a9ae3",
       "examples": [
         {
           "expectedCount": 0,
@@ -8037,6 +8037,25 @@
           "outcome": "accept",
           "scenarioId": "delete-request",
           "title": "The caller hears that the delete was refused"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/orders-client.ts",
+              "source": "export async function deleteOrder(id: string): Promise<boolean> {\n  try {\n    const response = await fetch(`/api/orders/${id}`, { method: \"DELETE\" });\n    return response.ok;\n  } catch {\n    return false;\n  }\n}\n"
+            },
+            {
+              "path": "src/remove-order.ts",
+              "source": "import { deleteOrder } from \"./orders-client\";\n\nexport async function removeOrder(\n  id: string,\n  hideRow: () => void,\n  showError: (text: string) => void,\n) {\n  const deleted = await deleteOrder(id);\n  if (deleted) hideRow();\n  else showError(\"The order was not deleted. Try again.\");\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/remove-order.ts",
+          "id": "checked-helper",
+          "outcome": "accept",
+          "scenarioId": "helper-request",
+          "title": "The row stays and the failure is shown"
         },
         {
           "expectedCount": 0,
@@ -8082,6 +8101,25 @@
           "outcome": "reject",
           "scenarioId": "delete-request",
           "title": "A refused delete still clears the row"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/orders-client.ts",
+              "source": "export async function deleteOrder(id: string): Promise<boolean> {\n  try {\n    const response = await fetch(`/api/orders/${id}`, { method: \"DELETE\" });\n    return response.ok;\n  } catch {\n    return false;\n  }\n}\n"
+            },
+            {
+              "path": "src/remove-order.ts",
+              "source": "import { deleteOrder } from \"./orders-client\";\n\nexport async function removeOrder(id: string, hideRow: () => void) {\n  await deleteOrder(id);\n  hideRow();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/remove-order.ts",
+          "id": "refused-helper",
+          "outcome": "reject",
+          "scenarioId": "helper-request",
+          "title": "The helper says no, and the row disappears anyway"
         }
       ],
       "optionsSchemaSource": null
@@ -8123,7 +8161,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-dropped-load-failure": {
-      "sourceSha256": "47f6dd2fc2bd3158137a770b859142e4ddce7c9a88a0cc15304070801c345f9e",
+      "sourceSha256": "ea41e74ce39fc16053b1ea5ed3321d93b2b81b5d9042e28b2aa2c3ddee40122e",
       "examples": [
         {
           "expectedCount": 0,
@@ -8519,7 +8557,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"ignoreFiles\": {\n      \"description\": \"Additional generated-file globs to ignore; shared generated paths and header markers are always ignored.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-erased-zod-literal-union": {
-      "sourceSha256": "837964347a128cd7b2cd43f7d442e6352a1e33745e6718f470f65c4f7ab3414e",
+      "sourceSha256": "a9525a66e008d0dc098fb984d300e7fd1834e7336ae31143b2c1fd80622e8320",
       "examples": [
         {
           "expectedCount": 1,
@@ -8741,7 +8779,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-every-assertion-on-possibly-empty": {
-      "sourceSha256": "530df8821d01e21e268bcf151d208c9df18dc215f447072353bb8b855011bb07",
+      "sourceSha256": "5ceeb13f23ae18769e851e3e6c3045c995cfce040969f253cbd71e8ab163c8d5",
       "examples": [
         {
           "expectedCount": 1,
@@ -11069,6 +11107,42 @@
           "outcome": "reject",
           "scenarioId": "broken-body",
           "title": "Do not decode a body where its error skips the branch"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-keyless-composite-role": {
+      "sourceSha256": "291b5d1030068272853ee2a997be2dfecbca452a27ae15fc137029315e18feed",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/status-filter.tsx",
+              "source": "export function StatusFilter({ items, value, onChange }) {\n  return (\n    <div aria-label=\"Status\" role=\"tablist\">\n      {items.map((item) => (\n        <button\n          aria-selected={item.id === value}\n          key={item.id}\n          onClick={() => onChange(item.id)}\n          role=\"tab\"\n        >\n          {item.label}\n        </button>\n      ))}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status-filter.tsx",
+          "id": "filter-called-tabs",
+          "outcome": "reject",
+          "scenarioId": "filter",
+          "title": "A filter that is announced as tabs"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/status-filter.tsx",
+              "source": "export function StatusFilter({ items, value, onChange }) {\n  return (\n    <fieldset aria-label=\"Status\">\n      {items.map((item) => (\n        <button\n          aria-pressed={item.id === value}\n          key={item.id}\n          onClick={() => onChange(item.id)}\n        >\n          {item.label}\n        </button>\n      ))}\n    </fieldset>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/status-filter.tsx",
+          "id": "pressed-buttons",
+          "outcome": "accept",
+          "scenarioId": "filter",
+          "title": "Plain buttons that tell which one is chosen"
         }
       ],
       "optionsSchemaSource": null
@@ -23829,6 +23903,42 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"callees\": {\n      \"description\": \"Regular expression matched against the callee name of an analytics call (a function name, or the property of a member call).\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:require-announced-action-error": {
+      "sourceSha256": "3e30bc8d98f4639bb1520763fc9c4a056e02e6eab3bb4fee2bbd0e5857d67790",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/save-number.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function SaveNumber({ save }) {\n  const [error, setError] = useState(null);\n  const submit = async () => {\n    setError(null);\n    const result = await save();\n    if (!result.ok) setError(result.reason);\n  };\n  return (\n    <div>\n      <button onClick={submit}>Save</button>\n      {error ? (\n        <p className=\"text-red-700\" role=\"alert\">\n          {error}\n        </p>\n      ) : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-number.tsx",
+          "id": "announced-error",
+          "outcome": "accept",
+          "scenarioId": "save",
+          "title": "An alert is usually read when it appears"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/save-number.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function SaveNumber({ save }) {\n  const [error, setError] = useState(null);\n  const submit = async () => {\n    setError(null);\n    const result = await save();\n    if (!result.ok) setError(result.reason);\n  };\n  return (\n    <div>\n      <button onClick={submit}>Save</button>\n      {error ? <p className=\"text-red-700\">{error}</p> : null}\n    </div>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-number.tsx",
+          "id": "silent-error",
+          "outcome": "reject",
+          "scenarioId": "save",
+          "title": "Nothing announces that saving failed"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:require-assert-never": {
       "sourceSha256": "2c7e52f4e1e7a30e4b81eb0adc2a136ba26150ac62f9ea7c389844d0edc98c68",
@@ -44030,6 +44140,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-isdecimal-before-int": {
+      "sourceSha256": "9acf29377882c2693e4e939ab700f44609437cc272572b2f250f54580b8a156c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "slots.py",
+              "source": "def slot_index(name: str) -> int | None:\n    return int(name) if name.isascii() and name.isdigit() else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "slots.py",
+          "id": "ascii-digits",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "isascii leaves only the digits 0 to 9"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "slots.py",
+              "source": "def slot_index(name: str) -> int | None:\n    return int(name) if name.isdigit() else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "slots.py",
+          "id": "digit-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The check accepts text that int rejects"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-itertools-batched": {
       "sourceSha256": "d8eebb4e6965751921182df62e365d2d617ceea968889fe24deebdece7629cf5",
       "examples": [
@@ -47024,6 +47170,50 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A test calls shared generic pool setup"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-query-parameter-model": {
+      "sourceSha256": "05166179a8ef3bcecc942468761e0a1bd0105d571428dfc724eb55f542b05ded",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Query\n\nfrom store import OrderFilters, find_orders\n\n\nrouter = APIRouter()\n\n\n@router.get(\"/orders\", status_code=200)\nasync def list_orders(\n    status: Annotated[str | None, Query()] = None,\n    country: Annotated[str | None, Query()] = None,\n    customer: Annotated[str | None, Query()] = None,\n    search: Annotated[str | None, Query(max_length=100)] = None,\n    limit: Annotated[int, Query(ge=1, le=100)] = 50,\n) -> list[str]:\n    filters = OrderFilters(\n        status=status, country=country, customer=customer, search=search, limit=limit\n    )\n    return await find_orders(filters)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"fastapi>=0.115\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "copied-filters",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Each filter is written three times"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "api.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Query\nfrom pydantic import BaseModel, Field\n\nfrom store import find_orders\n\n\nclass OrderFilters(BaseModel):\n    status: str | None = None\n    country: str | None = None\n    customer: str | None = None\n    search: str | None = Field(default=None, max_length=100)\n    limit: int = Field(default=50, ge=1, le=100)\n\n\nrouter = APIRouter()\n\n\n@router.get(\"/orders\", status_code=200)\nasync def list_orders(filters: Annotated[OrderFilters, Query()]) -> list[str]:\n    return await find_orders(filters)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\nversion = \"0.1\"\ndependencies = [\"fastapi>=0.115\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "api.py",
+          "id": "query-model",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One model is the query string and the filter"
         }
       ],
       "optionsSchemaSource": null
@@ -56197,7 +56387,7 @@
       "optionsSchemaSource": null
     },
     "text:gcloud-secret-out-file": {
-      "sourceSha256": "12eedd37a2b54a507bbc72c6ea2404708a4f0d623189d3dd7c0656072bba57ae",
+      "sourceSha256": "a8fbebebf61e63ad78118a188517cdb3fa17d7fdadd2e05e4db1ce46b23a2ff0",
       "examples": [
         {
           "expectedCount": 0,
@@ -56751,6 +56941,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not preapprove every secret-value read"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:openapi-schema-module-path": {
+      "sourceSha256": "fcd40fe504aa650d2975eaba902a6ee812830d23e58b9df5036c3451d37899ef",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"OrderStatus\": { \"enum\": [\"open\", \"paid\"], \"type\": \"string\" },\n      \"RefundStatus\": { \"enum\": [\"asked\", \"sent\"], \"type\": \"string\" }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "own-class-names",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each class has its own name, so the schema names are short and stable"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "openapi.json",
+              "source": "{\n  \"openapi\": \"3.1.0\",\n  \"components\": {\n    \"schemas\": {\n      \"shop__orders__Status\": { \"enum\": [\"open\", \"paid\"], \"type\": \"string\" },\n      \"shop__refunds__Status\": { \"enum\": [\"asked\", \"sent\"], \"type\": \"string\" }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "openapi.json",
+          "id": "shared-class-name",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two classes named `Status` put their module paths into the schema names"
         }
       ],
       "optionsSchemaSource": null
