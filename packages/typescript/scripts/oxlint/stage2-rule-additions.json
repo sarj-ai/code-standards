@@ -19,6 +19,9 @@
     }
   ],
   "rules": {
+    "@sarj/no-content-length-only-body-limit": {
+      "level": "warn"
+    },
     "@sarj/no-layout-copy-in-loading": {
       "level": "error"
     },

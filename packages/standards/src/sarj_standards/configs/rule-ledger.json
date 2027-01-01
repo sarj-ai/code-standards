@@ -668,6 +668,7 @@
       "no-client-side-data-fetching",
       "no-comment-cruft",
       "no-conditional-empty-object-spread",
+      "no-content-length-only-body-limit",
       "no-contradictory-overload-return",
       "no-contradictory-type-predicate",
       "no-copied-generated-enum",

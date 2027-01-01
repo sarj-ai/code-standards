@@ -285,6 +285,7 @@ const RULES = {
   "@sarj/merge-converging-adjacent-guards": "warn",
   "@sarj/no-arbitrary-tailwind-values": "error",
   "@sarj/no-bloated-classname": "error",
+  "@sarj/no-content-length-only-body-limit": "warn",
   "@sarj/no-copied-generated-enum": "error",
   "@sarj/no-default-on-nullable-override": "error",
   "@sarj/no-default-retry-on-post-client": "error",

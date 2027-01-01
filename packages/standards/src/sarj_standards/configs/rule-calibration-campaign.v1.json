@@ -5384,6 +5384,14 @@
       "outcome": "Complete scoped calibration; retain the existing explicitly requested error policy without autofix. Simplification is a manual readability choice, not proof of a runtime defect. Preserve omitted keys, short-circuit evaluation, order and side effects; use an exact exception for deliberate boundaries."
     },
     {
+      "task": "rule-audit/typescript/no-content-length-only-body-limit",
+      "family": "typescript",
+      "ruleId": "no-content-length-only-body-limit",
+      "state": "pending",
+      "evidence": "Read the 19 request size limits that compare Content-Length in eight consumer repositories (126 files that name the header). Six compare only the header and then load the whole body: two Hono handlers and four Fetch handlers. The rule reported these six and none of the 13 that also count the stream or refuse a missing length. With Hono 4.8.5 and 5.0.1 on Node, a chunked request five times over the limit got status 200 from such a handler and 413 from bodyLimit.",
+      "outcome": "Publish as a warning without autofix, because the replacement depends on the framework. Skip code that may refuse a missing length or count the bytes elsewhere in the function, and files that mention Transfer-Encoding or import hono/body-limit. A body read by a helper function is not seen. On 4,184 web source files two runs took 16.1 and 13.0 seconds, against 14.8 and 13.7 for a similar rule."
+    },
+    {
       "task": "rule-audit/typescript/no-contradictory-overload-return",
       "family": "typescript",
       "ruleId": "no-contradictory-overload-return",

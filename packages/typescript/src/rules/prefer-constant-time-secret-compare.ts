@@ -8,6 +8,7 @@
 import { defineRule, type ESTree, type Node, type SourceCode, type TsDefinition } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { isFetchRequestType } from "../utils/is-fetch-request-type.js";
 import { isTestFile } from "../utils/paths.js";
 import { isAuthSecretName, SECRET_WORDS, tokenize } from "../utils/secret-names.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
@@ -195,9 +196,7 @@ export default defineRule({
     /** `request: Request` (the global) or `request: NextRequest` imported from `next/server`. */
     function isRequestAnnotated(definition: TsDefinition): boolean {
       const name = annotatedName(definition);
-      if (name === null) return false;
-      if (name.name === "Request" && isGlobal(name)) return true;
-      return isNextRequestImport(variableOf(name)?.defs[0]);
+      return name !== null && isFetchRequestType(name, sourceCode);
     }
 
     const isGlobal = (node: Identifier): boolean => (variableOf(node)?.defs.length ?? 0) === 0;
@@ -229,12 +228,6 @@ export default defineRule({
   },
 });
 
-
-/** `import { NextRequest } from "next/server"`. */
-function isNextRequestImport(imported: TsDefinition | undefined): boolean {
-  return imported?.type === "ImportBinding" && imported.parent?.type === "ImportDeclaration" && imported.parent.source.value === "next/server" &&
-    imported.node.type === "ImportSpecifier" && imported.node.imported.type === "Identifier" && imported.node.imported.name === "NextRequest";
-}
 
 /** The plain type name that annotates a binding, as in `headers: Headers`. */
 function annotatedName(definition: TsDefinition | null): Identifier | null {
