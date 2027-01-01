@@ -35,17 +35,21 @@ if TYPE_CHECKING:
 
 
 _FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
-_TOKENS: Final = ("fastapi", "Annotated")
-_MARKER_TOKENS: Final = ("Depends", "Security")
+_FASTAPI_WORD: Final = "fastapi"
+_SURFACE_WORDS: Final = ("Annotated", "dependencies")
+_MARKER_WORDS: Final = ("Depends", "Security")
 _ANNOTATED: Final = frozenset(f"{source}.Annotated" for source in TYPING_SOURCES)
 _DEPENDENCIES: Final = frozenset(
     f"{module}.{marker}"
     for module in ("fastapi", "fastapi.param_functions", "fastapi.params")
-    for marker in _MARKER_TOKENS
+    for marker in _MARKER_WORDS
 )
 _MARKERS: Final = frozenset({"Body", "Cookie", "Depends", "File", "Form", "Header", "Path", "Query", "Security"})
 _MIN_HANDLERS: Final = 3
 _MESSAGE: Final = "This dependency annotation repeats across routes. Define and import one shared annotation."
+_DEPENDENCY_MESSAGE: Final = (
+    "This route dependency repeats across routes. Define and import one shared dependency, or set it on the router."
+)
 _BASE: Final[Mapping[str, str]] = {
     "pyproject.toml": '[project]\nname = "example"\n',
     "app/params.py": "class ItemKey: ...\n\ndef item_key() -> ItemKey: ...\n",
@@ -72,6 +76,26 @@ _INLINE: Final = "Annotated[ItemKey, Depends(item_key)]"
 _SHARED: Final = _ROUTER.replace("router = APIRouter()", f"ItemKeyParam = {_INLINE}\nrouter = APIRouter()").format(
     annotation="ItemKeyParam"
 )
+_DEP_ROUTER: Final = """\
+from fastapi import APIRouter, Security
+
+from app.params import item_key
+
+router = APIRouter()
+
+@router.get("/first", dependencies=[{dependency}])
+def first(): ...
+
+@router.get("/second", dependencies=[{dependency}])
+def second(): ...
+
+@router.get("/third", dependencies=[{dependency}])
+def third(): ...
+"""
+_INLINE_DEP: Final = "Security(item_key)"
+_SHARED_DEP: Final = _DEP_ROUTER.replace(
+    "router = APIRouter()", f"ITEM_ACCESS = {_INLINE_DEP}\nrouter = APIRouter()"
+).format(dependency="ITEM_ACCESS")
 
 
 class _Argument(NamedTuple):
@@ -87,7 +111,7 @@ class _Provider(NamedTuple):
 
 class _Contract(NamedTuple):
     marker: str
-    value_type: str
+    value_type: str | None
     provider: _Provider
 
 
@@ -113,6 +137,7 @@ class _Location(NamedTuple):
     path: Path
     line: int
     column: int
+    message: str
 
 
 _OCCURRENCES: WeakKeyDictionary[ProjectIndexSet, Mapping[Path, tuple[_Location, ...]]] = WeakKeyDictionary()
@@ -124,16 +149,16 @@ class NoRepeatedRouteDependencyAnnotation(ProjectRule):
     code = "SARJ859"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Give an identical FastAPI dependency annotation used by several routes one shared definition.",
+        summary="Give an identical FastAPI route dependency or dependency annotation used by several routes one shared definition.",
         rationale="Copies can drift independently. Changing whether a dependency uses the request cache, for example, can cause one route to call the provider twice while the others reuse its result.",
-        remediation="Define a named Annotated contract beside the provider, or in an API module the routes can use, import it by name and use it in the matching parameters. Keep the provider and metadata the same.",
+        remediation="Define a named Annotated contract or shared dependency constant beside the provider, or in an API module the routes can use, import it by name, and reuse it across routes (or attach a shared dependency to the router). Keep the provider and metadata the same.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Compares three or more distinct handlers within a Python distribution. Recognizes FastAPI decorators on directly constructed routers and direct add_api_route registrations of methods on the same instance.",
-            "Requires static paths and router constructor prefixes with every placeholder declared as a direct handler parameter. Moving an annotation that supplies a path parameter itself can hide the parameter from source-based checks.",
+            "For parameter annotations, requires static paths and router constructor prefixes with every placeholder declared as a direct handler parameter. Moving an annotation that supplies a path parameter itself can hide the parameter from source-based checks.",
             "Compares a called provider factory only when it is undecorated and its body only defines and returns one function without nonlocal variables or calls in its defaults, and with only FastAPI markers called in its annotations. Routes that share another factory result could start to share its state.",
-            "Only compares inline annotations with one Depends or Security call whose sole positional argument is a module-level function defined in the source tree, or a call to one whose arguments are constants, module-level names, or attributes of a class defined in the source tree, such as an enum member. The annotated type must also be defined in the source tree. Named aliases, parameter defaults, other metadata and dependency options, such as security scopes, are left alone. Depends and Security annotations are compared separately.",
+            "Only compares inline parameter annotations and route dependencies=[...] items with one Depends or Security call whose sole positional argument is a module-level function defined in the source tree, or a call to one whose arguments are constants, module-level names, or attributes of a class defined in the source tree, such as an enum member. Parameter annotations also require the annotated type to be defined in the source tree. Named aliases, parameter defaults, other metadata and dependency options, such as security scopes, are left alone. Depends and Security declarations, and parameter annotations versus route dependencies=[...] items, are compared separately.",
         ),
         examples={
             "repeated-annotation": RuleExample(
@@ -152,6 +177,24 @@ class NoRepeatedRouteDependencyAnnotation(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "repeated-route-dependency": RuleExample(
+                title="Three routes repeat the same decorator dependency",
+                outcome=ExampleOutcome.MATCH,
+                files={**_BASE, "app/router.py": _DEP_ROUTER.format(dependency=_INLINE_DEP)},
+                focus_path="app/router.py",
+                expected_count=2,
+                scenario="route-dependencies",
+                public=True,
+            ),
+            "shared-route-dependency": RuleExample(
+                title="Routes use one shared decorator dependency",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={**_BASE, "app/router.py": _SHARED_DEP},
+                focus_path="app/router.py",
+                expected_count=0,
+                scenario="route-dependencies",
+                public=True,
+            ),
         },
     )
     description = documentation.summary
@@ -163,33 +206,29 @@ class NoRepeatedRouteDependencyAnnotation(ProjectRule):
             project is None
             or context.tree is None
             or context.generated
-            or not all(token in context.source for token in _TOKENS)
+            or not _has_candidate_words(context.source)
             or (unit := project.unit(context.path)) is None
         ):
             return []
         occurrences = _occurrences(project, context.session.first_party)
         return [
-            Diagnostic(context.path, item.line, item.column, self.code, _MESSAGE, severity=Severity.WARNING)
+            Diagnostic(context.path, item.line, item.column, self.code, item.message, severity=Severity.WARNING)
             for item in occurrences.get(unit.path, ())
         ]
+
+
+def _has_candidate_words(source: str) -> bool:
+    return (
+        _FASTAPI_WORD in source
+        and any(word in source for word in _SURFACE_WORDS)
+        and any(word in source for word in _MARKER_WORDS)
+    )
 
 
 def _occurrences(project: ProjectIndexSet, facts: FirstPartyFacts) -> Mapping[Path, tuple[_Location, ...]]:
     if (cached := _OCCURRENCES.get(project)) is not None:
         return cached
-    groups: dict[Path, dict[_Contract, list[_Location]]] = defaultdict(lambda: defaultdict(list))
-    for unit in project.source_units:
-        if (
-            _candidate_unit(project, unit)
-            and (root := distribution_root(unit.path, facts=facts)) is not None
-            and (tree := unit.tree_without_keeping_it()) is not None
-        ):
-            for annotation in _RouteAnnotations(tree, unit.module).read():
-                expression = annotation.expression
-                groups[root][annotation.contract].append(
-                    _Location(unit.path, expression.lineno, expression.col_offset + 1)
-                )
-
+    groups = _grouped_occurrences(project, facts)
     by_path: dict[Path, list[_Location]] = defaultdict(list)
     for contracts in groups.values():
         for contract, items in contracts.items():
@@ -201,24 +240,47 @@ def _occurrences(project: ProjectIndexSet, facts: FirstPartyFacts) -> Mapping[Pa
     return result
 
 
+def _grouped_occurrences(
+    project: ProjectIndexSet, facts: FirstPartyFacts
+) -> Mapping[Path, Mapping[_Contract, list[_Location]]]:
+    groups: dict[Path, dict[_Contract, list[_Location]]] = defaultdict(lambda: defaultdict(list))
+    for unit in project.source_units:
+        if (
+            _candidate_unit(project, unit)
+            and (root := distribution_root(unit.path, facts=facts)) is not None
+            and (tree := unit.tree_without_keeping_it()) is not None
+        ):
+            for annotation in _RouteAnnotations(tree, unit.module).read():
+                expression = annotation.expression
+                message = _DEPENDENCY_MESSAGE if annotation.contract.value_type is None else _MESSAGE
+                groups[root][annotation.contract].append(
+                    _Location(unit.path, expression.lineno, expression.col_offset + 1, message)
+                )
+    return groups
+
+
 def _candidate_unit(project: ProjectIndexSet, unit: SourceUnit) -> bool:
     return (
         unit.path.suffix == ".py"
         and not is_test_path(unit.path)
         and not is_test_support_path(unit.path)
-        and project.unit_may_contain_all(unit, _TOKENS)
-        and project.unit_may_contain_any(unit, _MARKER_TOKENS)
+        and project.unit_may_contain_all(unit, (_FASTAPI_WORD,))
+        and project.unit_may_contain_any(unit, _SURFACE_WORDS)
+        and project.unit_may_contain_any(unit, _MARKER_WORDS)
         and not project.is_generated_unit(unit)
     )
 
 
 def _declared_in_project(project: ProjectIndexSet, contract: _Contract) -> bool:
+    if not _provider_is_shareable(project, contract.provider):
+        return False
+    if contract.value_type is None:
+        return True
     value_type = _definition_module(project, contract.value_type)
     return (
         value_type is not None
         and value_type.name in scope_bound_names(value_type.tree.body)
         and value_type.name not in module_rebindings(value_type.tree)
-        and _provider_is_shareable(project, contract.provider)
     )
 
 
@@ -299,26 +361,51 @@ class _RouteAnnotations:
             return
         registered = self._registered_methods()
         for function in nodes(self.tree, *_FUNCTIONS):
-            if function.type_params:
-                continue
-            routes = [route.decorator for route in self.fastapi.routes(function)]
-            routes.extend(registered.get(function, []))
-            parameters = parameters_with_defaults(function.args)
-            direct_names = {parameter.arg for parameter, _ in parameters}
-            if not routes or not all(self._exposes_route_path(route, direct_names) for route in routes):
+            decorator_routes = [route.decorator for route in self.fastapi.routes(function)]
+            explicit_routes = registered.get(function, [])
+            routes = [*decorator_routes, *explicit_routes]
+            if not routes:
                 continue
             scope = self.bindings.scope(function)
-            seen: set[_Contract] = set()
-            for parameter, default in parameters:
-                annotation = parameter.annotation
-                if (
-                    default is None
-                    and annotation is not None
-                    and (contract := self._contract(annotation, scope)) is not None
-                    and contract not in seen
-                ):
+            yield from self._route_dependencies(decorator_routes, explicit_routes, scope)
+            yield from self._parameter_annotations(function, routes, scope)
+
+    def _route_dependencies(
+        self, decorator_routes: Sequence[ast.Call], explicit_routes: Sequence[ast.Call], scope: ast.AST | None
+    ) -> Iterator[_RouteAnnotation]:
+        seen: set[_Contract] = set()
+        scoped_routes = [
+            *((route, scope) for route in decorator_routes),
+            *((route, self.bindings.scope(route)) for route in explicit_routes),
+        ]
+        for route, route_scope in scoped_routes:
+            if not isinstance(route.func, ast.Attribute) or self._router_constructor(route.func.value) is None:
+                continue
+            for item in _route_dependency_items(route):
+                if (contract := self._dependency_contract(item, route_scope)) is not None and contract not in seen:
                     seen.add(contract)
-                    yield _RouteAnnotation(contract, annotation)
+                    yield _RouteAnnotation(contract, item)
+
+    def _parameter_annotations(
+        self, function: Function, routes: Sequence[ast.Call], scope: ast.AST | None
+    ) -> Iterator[_RouteAnnotation]:
+        if function.type_params:
+            return
+        parameters = parameters_with_defaults(function.args)
+        direct_names = {parameter.arg for parameter, _ in parameters}
+        if not all(self._exposes_route_path(route, direct_names) for route in routes):
+            return
+        seen: set[_Contract] = set()
+        for parameter, default in parameters:
+            annotation = parameter.annotation
+            if (
+                default is None
+                and annotation is not None
+                and (contract := self._contract(annotation, scope)) is not None
+                and contract not in seen
+            ):
+                seen.add(contract)
+                yield _RouteAnnotation(contract, annotation)
 
     def _binding(self, name: str, scope: ast.AST | None) -> _Binding | None:
         if name in self.bindings.mutated or name in self.bindings.external_bindings:
@@ -379,6 +466,18 @@ class _RouteAnnotations:
         if dependency is None or value_type is None or provider is None:
             return None
         return _Contract(dependency.rpartition(".")[2], value_type, provider)
+
+    def _dependency_contract(self, item: ast.expr, scope: ast.AST | None) -> _Contract | None:
+        marker = self.fastapi.marker(item)
+        if (
+            marker is None
+            or (dependency := self._imported_name(marker.call.func, scope)) not in _DEPENDENCIES
+            or marker.call.keywords
+            or len(marker.call.args) != 1
+            or (provider := self._provider(marker.call.args[0], scope)) is None
+        ):
+            return None
+        return _Contract(dependency.rpartition(".")[2], None, provider)
 
     def _provider(self, expression: ast.expr, scope: ast.AST | None) -> _Provider | None:
         if not isinstance(expression, ast.Call):
@@ -456,6 +555,11 @@ class _RouteAnnotations:
                 ):
                     registered[endpoint].append(call)
         return registered
+
+
+def _route_dependency_items(route: ast.Call) -> Sequence[ast.expr]:
+    dependencies = next((item.value for item in route.keywords if item.arg == "dependencies"), None)
+    return dependencies.elts if isinstance(dependencies, (ast.List, ast.Tuple)) else ()
 
 
 def _type_parameter_names(scope: Function | ast.ClassDef) -> frozenset[str]:

@@ -38664,7 +38664,7 @@
       "optionsSchemaSource": null
     },
     "python:no-repeated-route-dependency-annotation": {
-      "sourceSha256": "69547cc12599c0cca90de7f90fcf137254356e449274552f783d6fa80de91dec",
+      "sourceSha256": "c9c692c7bc593219ab784160e392f87f1fb77f1ba8375a3b7dccca2806c09522",
       "examples": [
         {
           "expectedCount": 2,
@@ -38690,6 +38690,29 @@
           "title": "Three routes repeat the same dependency"
         },
         {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/params.py",
+              "source": "class ItemKey: ...\n\n\ndef item_key() -> ItemKey: ...\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from fastapi import APIRouter, Security\n\nfrom app.params import item_key\n\nrouter = APIRouter()\n\n\n@router.get(\"/first\", dependencies=[Security(item_key)])\ndef first(): ...\n\n\n@router.get(\"/second\", dependencies=[Security(item_key)])\ndef second(): ...\n\n\n@router.get(\"/third\", dependencies=[Security(item_key)])\ndef third(): ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "repeated-route-dependency",
+          "outcome": "reject",
+          "scenarioId": "route-dependencies",
+          "title": "Three routes repeat the same decorator dependency"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -38711,6 +38734,29 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Routes use one named dependency annotation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/params.py",
+              "source": "class ItemKey: ...\n\n\ndef item_key() -> ItemKey: ...\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from fastapi import APIRouter, Security\n\nfrom app.params import item_key\n\nITEM_ACCESS = Security(item_key)\nrouter = APIRouter()\n\n\n@router.get(\"/first\", dependencies=[ITEM_ACCESS])\ndef first(): ...\n\n\n@router.get(\"/second\", dependencies=[ITEM_ACCESS])\ndef second(): ...\n\n\n@router.get(\"/third\", dependencies=[ITEM_ACCESS])\ndef third(): ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "shared-route-dependency",
+          "outcome": "accept",
+          "scenarioId": "route-dependencies",
+          "title": "Routes use one shared decorator dependency"
         }
       ],
       "optionsSchemaSource": null
