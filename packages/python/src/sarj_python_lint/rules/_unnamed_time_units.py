@@ -92,6 +92,7 @@ _MEMBER_BASES = (
 _DJANGO_ENUM = "IntegerChoices"
 _FRAMEWORK_MODULES = frozenset({"celeryconfig", "conf"})
 _HEXADECIMAL = ("0x", "0X")
+_UNBOUND_METHODS = frozenset({"classmethod", "staticmethod"})
 _SAME_UNIT_CALLS = frozenset({"abs", "float", "int", "max", "min", "round"})
 _RUN = 3
 
@@ -155,7 +156,9 @@ def _instance_owner(target: ast.Attribute, parents: Mapping[ast.AST, ast.AST]) -
     method = parents.get(target)
     while method is not None and not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
         method = parents.get(method)
-    if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef):
+    if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef) or any(
+        terminal_name(decorator) in _UNBOUND_METHODS for decorator in method.decorator_list
+    ):
         return None
     match parents.get(method), [*method.args.posonlyargs, *method.args.args], target.value:
         case ast.ClassDef() as owner, [ast.arg(arg=receiver), *_], ast.Name(id=name) if name == receiver:
