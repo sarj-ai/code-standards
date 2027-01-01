@@ -130,14 +130,13 @@ def test_native_scoped_types_preserve_baseline_and_full_project_diagnostics(tmp_
         selected.write_text(source, encoding="utf-8")
         (reference / "selected.py").write_text(source, encoding="utf-8")
         full = run_process((analyzer, "--baselinemode=auto", "--outputjson"), cwd=reference)
-        reports = analyze_external(
+        [report] = analyze_external(
             [str(selected)], root=project, trust=TrustMode.SAFE, capabilities=frozenset({"pyright"})
         )
-        assert len(reports) == 1
-        assert reports[0].completion is Completion.COMPLETE
-        assert not reports[0].issues
-        assert reports[0].diagnostics == parse_basedpyright(full.stdout, root=reference)
-        assert len(reports[0].diagnostics) == expected
+        assert report.completion is Completion.COMPLETE
+        assert not report.issues
+        assert report.diagnostics == parse_basedpyright(full.stdout, root=reference)
+        assert len(report.diagnostics) == expected
         assert baseline.read_bytes() == before
 
 
@@ -190,13 +189,12 @@ def test_unsupported_project_analyzer_fails_without_touching_baseline(tmp_path: 
     analyzer.write_text("#!/bin/sh\nprintf '%s\\n' 'unsupported option --baselinemode' >&2\nexit 4\n", encoding="utf-8")
     analyzer.chmod(0o755)
 
-    reports = analyze_external(
+    [report] = analyze_external(
         [str(source)], root=tmp_path, trust=TrustMode.TRUSTED, capabilities=frozenset({"pyright"})
     )
 
-    assert len(reports) == 1
-    assert reports[0].completion is Completion.FAILED
-    assert not reports[0].diagnostics
-    assert len(reports[0].issues) == 1
-    assert reports[0].issues[0].kind == "tool-failure"
+    assert report.completion is Completion.FAILED
+    assert not report.diagnostics
+    assert len(report.issues) == 1
+    assert report.issues[0].kind == "tool-failure"
     assert baseline.read_bytes() == before

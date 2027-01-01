@@ -55,17 +55,15 @@ _PATH = Path("supabase/migrations/001_session.sql")
     ],
 )
 def test_flags_unchecked_range_pairs(ddl: str, low: str, high: str) -> None:
-    findings = RequireOrderedRangeCheck().check(_PATH, ddl)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ146"
-    assert findings[0].severity is DefaultLevel.ERROR
-    assert f"`{low}`" in findings[0].message
-    assert f"`{high}`" in findings[0].message
+    [finding] = RequireOrderedRangeCheck().check(_PATH, ddl)
+    assert finding.code == "SARJ146"
+    assert finding.severity is DefaultLevel.ERROR
+    assert f"`{low}`" in finding.message
+    assert f"`{high}`" in finding.message
 
 
-@pytest.mark.parametrize(
-    "ddl",
-    [
+def test_accepts_checked_single_or_non_orderable_columns(subtests: pytest.Subtests) -> None:
+    for ddl in [
         (
             "CREATE TABLE session (\n"
             "  id UUID PRIMARY KEY,\n"
@@ -89,10 +87,9 @@ def test_flags_unchecked_range_pairs(ddl: str, low: str, high: str) -> None:
         "CREATE TABLE event (id UUID PRIMARY KEY, started_at TIMESTAMPTZ NOT NULL);",
         "CREATE TABLE label_bounds (id UUID PRIMARY KEY, min_label TEXT NOT NULL, max_label TEXT NOT NULL);",
         "CREATE TABLE mismatched (id UUID PRIMARY KEY, min_score INTEGER NOT NULL, max_score TEXT NOT NULL);",
-    ],
-)
-def test_accepts_checked_single_or_non_orderable_columns(ddl: str) -> None:
-    assert RequireOrderedRangeCheck().check(_PATH, ddl) == []
+    ]:
+        with subtests.test(ddl=ddl):
+            assert RequireOrderedRangeCheck().check(_PATH, ddl) == []
 
 
 @pytest.mark.parametrize(

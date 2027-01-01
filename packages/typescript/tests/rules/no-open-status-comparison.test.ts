@@ -188,8 +188,8 @@ ruleTester().run("closed-string-dispatch", rule, {
 
 const UNION = 'export type Status = "ready" | "processing" | "failed"; declare const status: Status; declare const text: string;\n';
 const FAILED = 'function failed(value: string) { return value === "failed"; }\n';
-const closedCaller = (type: string, parameter = "value") =>
-  ({ messageId: "closedCallerUnion", data: { parameter, type } }) as const;
+const closedCaller = (type: string) =>
+  ({ messageId: "closedCallerUnion", data: { parameter: "value", type } }) as const;
 
 ruleTester({ cwd: FIXTURES }).run("closed-caller-union", rule, typed({
   valid: [

@@ -44,13 +44,12 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     ],
 )
 def test_flags_corpus_path_restatements(path: str, docstring: str) -> None:
-    findings = _check(f'"""{docstring}"""\n\nVALUE = 1\n', path)
+    [finding] = _check(f'"""{docstring}"""\n\nVALUE = 1\n', path)
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ099"
-    assert findings[0].severity is Severity.ERROR
-    assert (findings[0].line, findings[0].col) == (1, 1)
-    assert "module docstrings" in findings[0].message
+    assert finding.code == "SARJ099"
+    assert finding.severity is Severity.ERROR
+    assert (finding.line, finding.col) == (1, 1)
+    assert "module docstrings" in finding.message
 
 
 @pytest.mark.parametrize(

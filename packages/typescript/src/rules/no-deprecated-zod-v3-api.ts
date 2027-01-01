@@ -248,20 +248,26 @@ function needsStringSchema(schema: Node, source: SourceCode, seen: Set<Node> = n
     parent = parentOf(current);
   }
   switch (parent?.type) {
-    case "MemberExpression": {
-      const name = parent.property.type === "Identifier" ? parent.property.name : null;
-      if (parent.computed || name === null || STRING_FORMAT_TARGETS.has(name)) return true;
-      const next = parentOf(parent);
-      return next?.type === "CallExpression" && next.callee === parent && STRING_SCHEMA_METHODS.has(name) &&
-        needsStringSchema(next, source, seen);
-    }
+    case "MemberExpression":
+      return memberNeedsStringSchema(parent, source, seen);
     case "VariableDeclarator":
       if (parent.id.type !== "Identifier" || parent.id.typeAnnotation != null) return true;
-      return findVariable(source.getScope(parent), parent.id.name)?.references.some((reference) => {
-        const use = parentOf(reference.identifier);
-        return reference.init !== true && (use?.type === "MemberExpression" || use?.type === "CallExpression") &&
-          needsStringSchema(reference.identifier, source, seen);
-      }) ?? false;
+      return findVariable(source.getScope(parent), parent.id.name)?.references.some((reference) =>
+        reference.init !== true && needsStringSchema(reference.identifier, source, seen)) ?? false;
+    case "Property":
+    case "SpreadElement": {
+      const container = parentOf(parent);
+      return container !== null && needsStringSchema(container.type === "ObjectExpression" ? container : parent, source, seen);
+    }
+    case "ArrayExpression":
+    case "ConditionalExpression":
+    case "LogicalExpression":
+      return needsStringSchema(parent, source, seen);
+    case "PropertyDefinition":
+      return parent.typeAnnotation != null;
+    case "AssignmentExpression":
+    case "AssignmentPattern":
+    case "NewExpression":
     case "ReturnStatement":
       return true;
     case "ArrowFunctionExpression":
@@ -271,6 +277,15 @@ function needsStringSchema(schema: Node, source: SourceCode, seen: Set<Node> = n
     default:
       return false;
   }
+}
+
+function memberNeedsStringSchema(member: ESTree.MemberExpression, source: SourceCode, seen: Set<Node>): boolean {
+  if (member.computed || member.property.type !== "Identifier") return true;
+  const { name } = member.property;
+  const call = parentOf(member);
+  // `SHAPE.email` passes a schema on, `schema.email()` needs a string schema.
+  if (call?.type !== "CallExpression" || call.callee !== member) return needsStringSchema(member, source, seen);
+  return STRING_FORMAT_TARGETS.has(name) || (STRING_SCHEMA_METHODS.has(name) && needsStringSchema(call, source, seen));
 }
 
 function fixObjectModeModifier(

@@ -313,10 +313,9 @@ def test_doctor_tells_a_chained_retirement_to_delete_rather_than_renumber(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "service.py").write_text("value = data['k']  # sarj-noqa: SARJ055\n", encoding="utf-8")
-    findings = list(check_retired_rules(tmp_path))
-    assert len(findings) == 1
-    assert "no longer exists" in findings[0].detail
-    assert "SARJ083" not in findings[0].detail.split("--")[0]
+    [finding] = list(check_retired_rules(tmp_path))
+    assert "no longer exists" in finding.detail
+    assert "SARJ083" not in finding.detail.split("--")[0]
 
 
 def test_doctor_names_a_removed_python_hook_and_its_code(tmp_path: Path) -> None:

@@ -893,10 +893,9 @@ _OPTIONAL_RECORD = (
     ],
 )
 def test_optional_open_record_at_actual_parser_use(rule: Rule, parser: str) -> None:
-    findings = rule.check(Path("app/parser.py"), _OPTIONAL_RECORD + f"parsed = {parser}\n")
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ552"
-    assert findings[0].line == 6
+    [finding] = rule.check(Path("app/parser.py"), _OPTIONAL_RECORD + f"parsed = {parser}\n")
+    assert finding.code == "SARJ552"
+    assert finding.line == 6
 
 
 def test_open_record_root_base_is_one_parser_definition(rule: Rule) -> None:

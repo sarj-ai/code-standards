@@ -43,11 +43,10 @@ def test_rule_identity():
 
 
 def test_diag_carries_code_and_message():
-    diags = _check("from collections import namedtuple\nRow = namedtuple('Row', ['id'])\n")
-    assert len(diags) == 1
-    assert diags[0].code == "SARJ015"
-    assert "typing.NamedTuple" in diags[0].message
-    assert diags[0].severity.value == "error"
+    [diag] = _check("from collections import namedtuple\nRow = namedtuple('Row', ['id'])\n")
+    assert diag.code == "SARJ015"
+    assert "typing.NamedTuple" in diag.message
+    assert diag.severity.value == "error"
 
 
 @pytest.mark.parametrize(
@@ -77,10 +76,9 @@ def test_flags_aliased_from_import_call_at_call_site():
 
 def test_flags_qualified_collections_namedtuple_call():
     src = 'import collections\nRow = collections.namedtuple("Row", "id name")\n'
-    diags = _check(src)
-    assert len(diags) == 1
-    assert diags[0].line == 2
-    assert diags[0].col == 7
+    [diag] = _check(src)
+    assert diag.line == 2
+    assert diag.col == 7
 
 
 def test_allows_qualified_call_without_explicit_import():

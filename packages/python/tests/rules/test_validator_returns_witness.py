@@ -47,12 +47,11 @@ def test_flags_true_or_raise_otp_validator_replay(tmp_path: Path) -> None:
         ),
     }
 
-    findings = _run_project(files, "app/service.py", tmp_path)
+    [finding] = _run_project(files, "app/service.py", tmp_path)
 
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ798"
-    assert findings[0].severity is Severity.ERROR
-    assert findings[0].line == 4
+    assert finding.code == "SARJ798"
+    assert finding.severity is Severity.ERROR
+    assert finding.line == 4
 
 
 def test_flags_none_returning_validate_prefix_helper(tmp_path: Path) -> None:

@@ -30,7 +30,7 @@ class DockerUvSyncCache(Rule):
     id = "docker-uv-sync-cache"
     documentation = RuleMeta(
         code="SARJ342",
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Keep the uv package cache out of the final Docker image stage.",
         rationale=(
             "By default uv sync writes a persistent package cache alongside the installed environment. "

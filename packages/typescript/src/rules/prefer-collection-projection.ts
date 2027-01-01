@@ -69,7 +69,7 @@ export default defineRule({
         if (builderKind !== null) {
           comments ??= source.getAllComments();
           const fix =
-            builderKind === "useProjection" && before !== undefined && after !== undefined && !hasAnyType(node.right, tsrs)
+            builderKind === "useProjection" && before !== undefined && after !== undefined && !hasUncheckedType(node.right, tsrs)
               ? buildProjectionFix(node, before, after, source, comments)
               : null;
           context.report({ node, messageId: builderKind, ...(fix !== null && { fix }) });
@@ -158,9 +158,13 @@ function extractProjectionFixParts(
   return { loopParam: loopDecl.id, pushed };
 }
 
-/** With type information, an `any` that arrives through a call or a property is visible too. */
-function hasAnyType(iterable: Node, tsrs: TsrsServices | null): boolean {
-  return tsrs?.run((file) => file.typesOf([iterable]).some((type) => type !== undefined && (type.flags & nativeTypes(file).sync.TypeFlags.Any) !== 0)) ?? false;
+/** With type information, an `any` or a union of collections that arrives through a call or a property is visible too. */
+function hasUncheckedType(iterable: Node, tsrs: TsrsServices | null): boolean {
+  return tsrs?.run((file) => {
+    const { Any, Null, Undefined } = nativeTypes(file).sync.TypeFlags;
+    return file.typesOf([iterable]).some((type) => type !== undefined && ((type.flags & Any) !== 0 ||
+      (type.isUnionType() && (type.getTypes() ?? []).filter((member) => (member.flags & (Null | Undefined)) === 0).length > 1)));
+  }) ?? false;
 }
 
 /** `path.join(…)` and `Math.round(…)`: a plain call needs no check, so only another mention can narrow the function. */

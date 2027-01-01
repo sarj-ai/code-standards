@@ -154,12 +154,11 @@ def test_rebound_nominal_factories_do_not_prove_a_domain_type(rule: PreferTypedS
 
 @pytest.mark.parametrize("name", ["count", "total_count", "length", "size", "attempt", "attempts", "page", "limit"])
 def test_zero_default_count_heuristic_keeps_zero_valid(rule: PreferTypedSettingsField, name: str) -> None:
-    findings = rule.check(
+    [finding] = rule.check(
         Path("app/models.py"), "from pydantic import BaseModel\nclass Result(BaseModel):\n    " + name + ": int = 0\n"
     )
-    assert len(findings) == 1
-    assert "NonNegativeInt when zero is valid" in findings[0].message
-    assert "such as PositiveInt" not in findings[0].message
+    assert "NonNegativeInt when zero is valid" in finding.message
+    assert "such as PositiveInt" not in finding.message
 
 
 @pytest.mark.parametrize(("operator", "expected"), [("<", "NonNegativeInt"), ("<=", "PositiveInt")])
@@ -189,10 +188,9 @@ def test_count_heuristic_does_not_invent_positive_or_nonnegative_contract(
     rule: PreferTypedSettingsField, declaration: str, severity: Severity
 ) -> None:
     source = "from pydantic import BaseModel\nclass Result(BaseModel):\n    " + declaration + "\n"
-    findings = rule.check(Path("app/models.py"), source)
-    assert len(findings) == 1
-    assert "an explicit numeric domain such as" in findings[0].message
-    assert findings[0].severity == severity
+    [finding] = rule.check(Path("app/models.py"), source)
+    assert "an explicit numeric domain such as" in finding.message
+    assert finding.severity == severity
 
 
 def test_plain_function_numeric_annotations_are_not_runtime_validation(rule: PreferTypedSettingsField) -> None:
@@ -1046,10 +1044,9 @@ def test_alias_bound_fix_keeps_validation_and_json_schema(
 )
 def test_function_numeric_domains_cover_duration_and_count_name_parts(name: str) -> None:
     source = f"def f(value_{name}: int | None) -> None:\n    pass\n"
-    findings = PreferTypedSettingsField().check(Path("app/service.py"), source)
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.WARNING
-    assert not findings[0].fixes
+    [finding] = PreferTypedSettingsField().check(Path("app/service.py"), source)
+    assert finding.severity is Severity.WARNING
+    assert not finding.fixes
 
 
 def test_function_numeric_domains_preserve_explicit_contracts(subtests: pytest.Subtests) -> None:

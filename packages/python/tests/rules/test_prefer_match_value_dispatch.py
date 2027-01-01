@@ -526,10 +526,9 @@ def test_assignment_to_a_shadowed_rejection_function_remains_productive() -> Non
 )
 def test_finite_literal_partition_warns_without_autofix(alias: str) -> None:
     source = alias + _FORMAT_PARTITION
-    diagnostics = _check(source)
-    assert len(diagnostics) == 1
-    assert diagnostics[0].severity.value == "warning"
-    assert "enumerate every value" in diagnostics[0].message
+    [diagnostic] = _check(source)
+    assert diagnostic.severity.value == "warning"
+    assert "enumerate every value" in diagnostic.message
     assert fix_source(Path("app/formats.py"), source, rule_ids=[PreferMatchValueDispatch.id]) == source
 
 
@@ -1511,13 +1510,12 @@ def test_deep_ladder_does_not_hide_later_dispatch(selector: str) -> None:
 
 
 def test_two_tests_and_fallback_are_a_warning() -> None:
-    diagnostics = _check(_ladder())
-    assert len(diagnostics) == 1
-    assert diagnostics[0].code == "SARJ439"
-    assert diagnostics[0].severity.value == "warning"
-    assert diagnostics[0].line == 1
-    assert diagnostics[0].col == 1
-    assert "attribute evaluation" in diagnostics[0].message
+    [diagnostic] = _check(_ladder())
+    assert diagnostic.code == "SARJ439"
+    assert diagnostic.severity.value == "warning"
+    assert diagnostic.line == 1
+    assert diagnostic.col == 1
+    assert "attribute evaluation" in diagnostic.message
 
 
 @pytest.mark.parametrize(
@@ -1984,10 +1982,9 @@ _QUALIFIED_SIBLINGS = (
     ],
 )
 def test_terminal_qualified_values_share_one_dispatch_subject(source: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ439"
-    assert "'error_id'" in findings[0].message
+    [finding] = _check(source)
+    assert finding.code == "SARJ439"
+    assert "'error_id'" in finding.message
     assert fix_source(Path("app/dispatch.py"), source, rule_ids=[PreferMatchValueDispatch.id]) == source
 
 

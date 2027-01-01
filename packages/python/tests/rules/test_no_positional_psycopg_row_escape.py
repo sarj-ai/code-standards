@@ -107,10 +107,9 @@ class Store:
     ],
 )
 def test_flags_proven_positional_record_escape(source: str) -> None:
-    findings = _check(source)
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ414"
-    assert findings[0].severity.value == "error"
+    [finding] = _check(source)
+    assert finding.code == "SARJ414"
+    assert finding.severity.value == "error"
 
 
 @pytest.mark.parametrize(

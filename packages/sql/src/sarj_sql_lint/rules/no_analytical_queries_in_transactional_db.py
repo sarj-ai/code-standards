@@ -21,8 +21,10 @@ from sarj_sql_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
     declared_dialect,
+    dollar_quoted_spans,
     has_file_comment_match,
     is_dump_file,
+    mask_sql,
     source_location,
 )
 
@@ -49,6 +51,11 @@ _GROUP_BY = re.compile(r"\bGROUP\s+BY\b", re.IGNORECASE)
 _SET_OPERATION = re.compile(r"\b(?:UNION|INTERSECT|EXCEPT)\b(?!\s+ALL\b)", re.IGNORECASE)
 _PLACEHOLDER = re.compile(r"%(?:\([^)]+\))?s")
 _POSTGRES_PLACEHOLDER = re.compile(r"%%|%(?:\([^)]+\))?[sbt]")
+_PSQL_COMMAND = re.compile(
+    r"\\(?:;|copy\b[^\r\n]*\bfrom\s+stdin\b.*?(?:^\\\.|\Z)|[^\r\n]*)", re.IGNORECASE | re.MULTILINE | re.DOTALL
+)
+_LINE_TEXT = re.compile(r"[^\r\n]")
+_PSQL_EXECUTE = re.compile(r"\\(?:g|gx|gset|gexec|crosstabview|watch)(?![A-Za-z])")
 _JSON_EXPANDERS = frozenset(
     f"{kind}_{name}"
     for kind in ("json", "jsonb")
@@ -86,6 +93,8 @@ def _statements(source: str, dialect: str) -> Iterator[_ParsedStatement]:
     prepared = parameters.sub(lambda match: ("%" if match.group() == "%%" else "?").ljust(len(match.group())), source)
     if dialect == "postgres" and ("CREATE" in prepared.upper() or "COPY" in prepared.upper()):
         prepared = normalize_postgres_ctas(prepared)
+    if dialect == "postgres" and "\\" in prepared:
+        prepared = _blank_psql_commands(prepared)
     try:
         if dialect == "postgres" and "EXPLAIN" in prepared.upper():
             from sarj_sql_lint._explain import normalize_postgres_explain  # ruff: ignore[import-outside-top-level] -- expose only proven executing EXPLAIN queries.
@@ -106,6 +115,21 @@ def _statements(source: str, dialect: str) -> Iterator[_ParsedStatement]:
             if statement is not None:
                 yield _ParsedStatement(start, statement, text, masked[start:end])
         start = end + 1
+
+
+def _blank_psql_commands(source: str) -> str:
+    chunks: list[str] = []
+    start = 0
+    bodies = dollar_quoted_spans(source)
+    for match in _PSQL_COMMAND.finditer(mask_sql(source, mask_dollar_literals=True)):
+        if any(body_start <= match.start() < body_end for body_start, body_end in bodies):
+            continue
+        command = match.group()
+        ends_statement = command == "\\;" or _PSQL_EXECUTE.search(command) is not None
+        blank = _LINE_TEXT.sub(" ", command)
+        chunks.extend((source[start : match.start()], f"{blank[:-1]};" if ends_statement else blank))
+        start = match.end()
+    return "".join((*chunks, source[start:]))
 
 
 def _parse_statement(source: str, dialect: str) -> exp.Expr | None:
@@ -276,6 +300,7 @@ class NoAnalyticalQueriesInTransactionalDb(Rule):
             "One finding is emitted per offending SQL statement. Comments, quoted identifiers and values, scalar dollar-quoted SQL text, and IS DISTINCT FROM do not trigger the policy.",
             "SQLite multi-argument MIN/MAX and MySQL ANY_VALUE retain their scalar semantics; PostgreSQL ANY_VALUE remains an aggregate.",
             "PostgreSQL pg_catalog aggregates and lowercase quoted built-ins retain native identity. Unknown schemas and distinct quoted uppercase PostgreSQL function names abstain. Executing EXPLAIN ANALYZE is analyzed; plan-only EXPLAIN and unsupported PostgreSQL EXPLAIN options abstain.",
+            "psql commands such as \\if and \\gset are skipped, so most SQL around them is still analyzed. A query inside a \\copy command, a statement with a quoted psql variable (:'name'), and CREATE TEMP TABLE ... ON COMMIT ... AS in a file with psql commands are not analyzed.",
             "Tests, generated files, and content-identified database dumps are excluded. Malformed statements, procedural bodies, dynamic grammar, ORM expressions, and user-defined aggregates are not inferred. No automatic datastore migration is safe.",
         ),
         examples={

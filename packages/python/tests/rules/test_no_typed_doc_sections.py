@@ -241,11 +241,10 @@ def test_collapses_multiple_restatements_to_one_warning() -> None:
     """
     return value.encode(encoding)
 '''
-    findings = NoTypedDocSections().check(Path("app.py"), source)
+    [finding] = NoTypedDocSections().check(Path("app.py"), source)
 
-    assert len(findings) == 1
-    assert findings[0].severity is Severity.ERROR
-    assert "3 type label(s)" in findings[0].message
+    assert finding.severity is Severity.ERROR
+    assert "3 type label(s)" in finding.message
 
 
 def test_behavioral_return_prose_that_resembles_a_camelcase_type_is_preserved() -> None:

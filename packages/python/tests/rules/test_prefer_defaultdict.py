@@ -31,10 +31,9 @@ def rule() -> Rule:
 @pytest.mark.parametrize("header", ["groups = {}", "groups: dict[str, list[int]] = {}"])
 def test_owned_grouping_dictionary(rule: Rule, header: str) -> None:
     source = f"def group(rows):\n    {header}\n    for key, value in rows:\n        groups.setdefault(key, []).append(value)\n    return sorted(groups.items())\n"
-    findings = rule.check(Path("app/group.py"), source)
-    assert len(findings) == 1
-    assert findings[0].line == 4
-    assert findings[0].severity is Severity.ERROR
+    [finding] = rule.check(Path("app/group.py"), source)
+    assert finding.line == 4
+    assert finding.severity is Severity.ERROR
 
 
 def test_split_grouping_keeps_blocking_inline_advice(tmp_path: Path) -> None:

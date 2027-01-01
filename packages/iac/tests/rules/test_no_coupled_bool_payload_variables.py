@@ -743,11 +743,10 @@ def test_local_gated_by_different_bool_does_not_flag_outer_bool(tmp_path: Path) 
         ("locals {\n  db_env = var.override_enabled ? { CONN = var.sql_conn } : {}\n}\n") + _DB_ENV_APP
     )
 
-    findings = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "variables.tf"])
+    [finding] = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "variables.tf"])
 
-    assert len(findings) == 1
-    assert '"override_enabled"' in findings[0].message
-    assert '"db_enabled"' not in findings[0].message
+    assert '"override_enabled"' in finding.message
+    assert '"db_enabled"' not in finding.message
 
 
 def test_alternative_source_is_left_out_of_the_named_payloads(tmp_path: Path) -> None:

@@ -21,6 +21,12 @@ export function staticString(node: Node | undefined | null): string | null {
     ? value.quasis[0]?.value.cooked ?? null : null;
 }
 
+/** The fixed text a string or template starts with. */
+export function leadingText(node: Node): string {
+  const value = unwrapExpression(node);
+  return value.type === "TemplateLiteral" ? (value.quasis[0]?.value.cooked ?? "") : (staticString(value) ?? "");
+}
+
 /** Find a variable by name from a scope outward. */
 export function findVariable(initialScope: Scope, name: string): TsVariable | null {
   let scope: Scope | null = initialScope;
@@ -210,7 +216,7 @@ function logicalValue(node: LogicalNode): Static {
 }
 
 /** Whether a logical expression's left operand alone decides its value. */
-function shortCircuits(operator: ESTree.LogicalExpression["operator"], left: unknown): boolean {
+export function shortCircuits(operator: ESTree.LogicalExpression["operator"], left: unknown): boolean {
   switch (operator) {
     case "||": return Boolean(left);
     case "&&": return !left;
@@ -251,7 +257,7 @@ function arrayValue(node: ArrayNode): Static {
   return { value: values };
 }
 
-function binary(operator: ESTree.BinaryExpression["operator"], left: unknown, right: unknown): Static {
+export function binary(operator: ESTree.BinaryExpression["operator"], left: unknown, right: unknown): Static {
   const l = left as never;
   const r = right as never;
   switch (operator) {

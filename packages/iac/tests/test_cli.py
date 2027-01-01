@@ -135,15 +135,18 @@ def test_an_unreadable_baseline_is_an_operator_error(tmp_path: Path, capsys: pyt
     assert "invalid baseline" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(
-    "argv",
-    [[], ["check"], ["check", "missing.tf"], ["unknown"]],
-    ids=("missing-command", "missing-files-and-rule", "missing-rule", "unknown-command"),
-)
-def test_cli_usage_errors_exit_two(argv: list[str]) -> None:
-    with pytest.raises(SystemExit) as failure:
-        main(argv)
-    assert failure.value.code == 2
+def test_cli_usage_errors_exit_two(subtests: pytest.Subtests) -> None:
+    cases: dict[str, list[str]] = {
+        "missing-command": [],
+        "missing-files-and-rule": ["check"],
+        "missing-rule": ["check", "missing.tf"],
+        "unknown-command": ["unknown"],
+    }
+    for case, argv in cases.items():
+        with subtests.test(case):
+            with pytest.raises(SystemExit) as failure:
+                main(argv)
+            assert failure.value.code == 2
 
 
 @pytest.mark.parametrize(
@@ -192,10 +195,9 @@ def test_catalog_warning_remains_visible_without_consuming_literal_error_baselin
     )
 
     assert main(["check", "--rule", _RULE, "--baseline", str(baseline), str(src)]) == 0
-    output = capsys.readouterr().out.strip().splitlines()
-    assert len(output) == 1
-    assert "SARJ204 warning:" in output[0]
-    assert "local.catalog.prod.project" in output[0]
+    [line] = capsys.readouterr().out.strip().splitlines()
+    assert "SARJ204 warning:" in line
+    assert "local.catalog.prod.project" in line
 
 
 @pytest.mark.parametrize(

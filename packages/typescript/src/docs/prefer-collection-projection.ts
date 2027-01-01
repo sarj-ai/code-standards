@@ -12,7 +12,7 @@ export const PREFER_COLLECTION_PROJECTION_DOCUMENTATION = {
   limitations: [
     "Checks single-purpose synchronous for-of loops that build and immediately return a fresh const array, an Object.entries object, or a fresh Map, as well as first-match return loops and boolean-flag break loops.",
     "Awaited operations, iterator-method calls (.values(), .keys(), .entries(), .matchAll()) for search loops, spreads into the accumulator, aliases, extra writes, tests, and generated sources are excluded.",
-    "Safe autofix rewrites unguarded, unannotated array projection loops (`const arr = []; for (const x of iter) { arr.push(expr); } return arr;`) into `return Array.from(iter, (x) => expr);`, parenthesizing object-literal or sequence bodies and wrapping destructured loop bindings. Guarded loops (`if (...) continue`), typed accumulator declarations (`const arr: T[] = []`), `Object.fromEntries`, `new Map`, `.find`, and `.some` patterns, shadowed or mutated `Array` bindings, `eval` or `with`, control transfers in loop patterns, and comments inside the three-statement span are reported without a fix.",
+    "Safe autofix rewrites unguarded, unannotated array projection loops (`const arr = []; for (const x of iter) { arr.push(expr); } return arr;`) into `return Array.from(iter, (x) => expr);`, parenthesizing object-literal or sequence bodies and wrapping destructured loop bindings. Guarded loops (`if (...) continue`), unions of collections, typed accumulator declarations (`const arr: T[] = []`), `Object.fromEntries`, `new Map`, `.find`, and `.some` patterns, shadowed or mutated `Array` bindings, `eval` or `with`, control transfers in loop patterns, and comments inside the three-statement span are reported without a fix.",
   ],
   examples: [
     {

@@ -62,6 +62,7 @@ export function withinTranslation(
   const isText =
     node.type === "JSXText" ||
     node.type === "JSXExpressionContainer";
+  const componentsByModule = Map.groupBy(options?.translationComponents ?? [], (component) => component.module);
   let translateResolved = false;
   for (let current: Node | null = node; current !== null; current = parentOf(current)) {
     if (current.type !== "JSXElement") continue;
@@ -74,11 +75,8 @@ export function withinTranslation(
     }
     const imported = importedComponent(opening.name, source);
     if (
-      options?.translationComponents?.some(
-        (component) =>
-          component.module === imported?.module &&
-          component.export === imported.export,
-      )
+      imported !== null &&
+      componentsByModule.get(imported.module)?.some((component) => component.export === imported.export)
     )
       return true;
   }
