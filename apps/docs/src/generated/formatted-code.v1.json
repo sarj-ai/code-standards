@@ -6037,6 +6037,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:next-component-names-its-role": {
+      "sourceSha256": "010f2029c0d0c2a7d02d185ca8b8c439923923753a8b4c219cf5c3d441b1a90b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            },
+            {
+              "path": "src/app/orders/page.tsx",
+              "source": "export default function OrdersPage() {\n  return <h1>Orders</h1>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/orders/page.tsx",
+          "id": "page-with-role",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The name says that it is the page"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.0.0\" } }\n"
+            },
+            {
+              "path": "src/app/orders/page.tsx",
+              "source": "export default function Orders() {\n  return <h1>Orders</h1>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/orders/page.tsx",
+          "id": "page-without-role",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The page has the name of a list"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-adjacent-boolean-parameters": {
       "sourceSha256": "5774e30595389c4097a35c31c440dc821e4cda95bdaa8f40921abe6a757b5e0b",
       "examples": [

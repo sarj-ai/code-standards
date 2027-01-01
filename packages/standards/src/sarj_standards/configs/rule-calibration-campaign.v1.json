@@ -5188,6 +5188,14 @@
       "outcome": "Keep oxlint:named-child-schema-type at ERROR with its safe autofix, now also inspecting a record wrapped alike in its annotation and initializer."
     },
     {
+      "task": "rule-audit/typescript/next-component-names-its-role",
+      "family": "typescript",
+      "ruleId": "next-component-names-its-role",
+      "state": "pending",
+      "evidence": "A scan of five repositories with Next applications covered every App Router page, layout, template, loading, error and not-found file. 948 of them export a named component, and 901 already name its role. The rule reported the other 47, all read and all correct: 46 pages and one error boundary named Error, which hides the built-in class. No layout, template, loading, not-found or access file was reported. Re-exports and components made by a call stayed silent.",
+      "outcome": "Publish as a warning without autofix, because the new name may already belong to an import. Keep to packages that depend on next. Leave default.tsx, anonymous exports and re-exported components outside the matcher."
+    },
+    {
       "task": "rule-audit/typescript/no-adjacent-boolean-parameters",
       "family": "typescript",
       "ruleId": "no-adjacent-boolean-parameters",
