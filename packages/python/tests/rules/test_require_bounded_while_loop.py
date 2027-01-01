@@ -12,6 +12,102 @@ def _check(source: str, path: str = "app/worker.py"):
     return RequireBoundedWhileLoop().check(Path(path), source)
 
 
+_SYNC_PAGINATION = """\
+from httpx import Request as HttpRequest
+from example_transport import exchange
+
+
+class Reader:
+    def pages(self, url, params, model):
+        page = model.decode(self._read(url, params))
+        yield page
+        while page.next_token:
+            page = model.decode(self._read(url, {**params, "token": page.next_token}))
+            yield page
+
+    def _read(self, url, params):
+        request = HttpRequest("GET", url, params=params)
+        return exchange(request).text
+"""
+
+
+def test_sync_http_wrapper_feeds_response_token_into_next_request() -> None:
+    (diagnostic,) = _check(_SYNC_PAGINATION)
+
+    assert diagnostic.line == 9
+    assert diagnostic.severity == Severity.WARNING
+    assert not diagnostic.fixes
+
+
+def test_sync_http_wrapper_requires_unbounded_cursor_feedback(subtests: pytest.Subtests) -> None:
+    cases = {
+        "helper-ignores-query": ("params=params", "params={}"),
+        "request-is-never-used": ("exchange(request).text", "read_local_file()"),
+        "no-token-feedback": ("page.next_token}))", 'params["last_token"]}))'),
+        "no-page-replacement": (
+            "page = model.decode(self._read(url, {",
+            "other = model.decode(self._read(url, {",
+        ),
+        "cycle-guard": (
+            "        while page.next_token:\n",
+            (
+                "        seen = set()\n"
+                "        while page.next_token:\n"
+                "            if page.next_token in seen:\n"
+                "                raise ValueError\n"
+                "            seen.add(page.next_token)\n"
+            ),
+        ),
+        "page-cap": (
+            "        while page.next_token:\n",
+            "        pages = 0\n        while page.next_token and pages < 10:\n            pages += 1\n",
+        ),
+        "deadline": (
+            "        while page.next_token:\n",
+            "        while page.next_token and time.monotonic() < deadline:\n",
+        ),
+    }
+    for case, (before, after) in cases.items():
+        with subtests.test(case):
+            assert not _check(_SYNC_PAGINATION.replace(before, after))
+
+
+def test_sync_http_wrapper_ignores_bounds_that_do_not_limit_requests(subtests: pytest.Subtests) -> None:
+    cases = {
+        "item-cap": (
+            "        items = []\n"
+            "        while page.next_token and len(items) < 10:\n"
+            "            items.extend(page.items)\n"
+        ),
+        "unrelated-membership": (
+            "        seen = set()\n"
+            "        while page.next_token:\n"
+            "            if page.category in seen:\n"
+            "                raise ValueError\n"
+            "            seen.add(page.category)\n"
+        ),
+        "set-does-not-track-the-token": (
+            "        seen = set()\n"
+            "        while page.next_token:\n"
+            "            if page.next_token in seen:\n"
+            "                raise ValueError\n"
+            "            seen.add(page.category)\n"
+        ),
+        "set-resets-each-iteration": (
+            "        while page.next_token:\n"
+            "            seen = set()\n"
+            "            if page.next_token in seen:\n"
+            "                raise ValueError\n"
+            "            seen.add(page.next_token)\n"
+        ),
+    }
+    for case, loop in cases.items():
+        with subtests.test(case):
+            (diagnostic,) = _check(_SYNC_PAGINATION.replace("        while page.next_token:\n", loop))
+
+            assert diagnostic.severity == Severity.WARNING
+
+
 @pytest.mark.parametrize(
     "source",
     [
@@ -672,6 +768,45 @@ async def copy(reader, remaining: int, out):
     ]:
         with subtests.test(case):
             assert _check(source) == []
+
+
+_CLOCK_BUDGET = """\
+async def wait_for_answer(read, poll, timing, left: float):
+    end = timing.clock() + left
+    while (answer := await read()) is None:
+        if left <= 0:
+            break
+        left = await poll(end, timing)
+    return answer
+"""
+
+
+def test_allows_a_wait_budget_refreshed_from_its_deadline() -> None:
+    assert not _check(_CLOCK_BUDGET)
+
+
+def test_flags_a_wait_budget_that_does_not_bound_the_loop(subtests: pytest.Subtests) -> None:
+    refresh = "        left = await poll(end, timing)"
+    cases = {
+        "deadline-without-a-clock": ("timing.clock() + left", "timing.offset() + left"),
+        "budget-unrelated-to-the-deadline": ("timing.clock() + left", "timing.clock() + 30"),
+        "refresh-ignores-the-deadline": ("poll(end, timing)", "poll(timing)"),
+        "exit-while-budget-remains": ("left <= 0", "left >= 0"),
+        "exit-never-fires-on-a-clamped-budget": ("left <= 0", "left < 0"),
+        "guard-does-not-exit": ("            break", "            await read()"),
+        "deadline-moves-in-the-loop": (refresh, f"        end = timing.clock() + left\n{refresh}"),
+        "budget-refilled": (refresh, f"{refresh}\n        left = 5"),
+        "continue-skips-the-guard": (
+            "        if left <= 0:",
+            "        if answer is None:\n            continue\n        if left <= 0:",
+        ),
+    }
+    for case, (before, after) in cases.items():
+        with subtests.test(case):
+            assert before in _CLOCK_BUDGET
+            (diagnostic,) = _check(_CLOCK_BUDGET.replace(before, after))
+
+            assert diagnostic.line == 3
 
 
 @pytest.mark.parametrize(

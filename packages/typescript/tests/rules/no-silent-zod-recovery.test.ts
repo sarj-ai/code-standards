@@ -7,6 +7,8 @@ const [typedRows, droppedRows, configCatch] = DOCS.examples;
 
 ruleTester().run("no-silent-zod-recovery", rule, {
   valid: [
+    "import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.flatMap((row) => { { const row = sample; Row.safeParse(row); } return keep ? [row] : []; }));",
+    "import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.filter((row) => { { const row = sample; z.safeParse(Row, row); } return keep(row); }));",
     typedRows.files[0].source,
     { filename: "src/routes/list.tsx", code: "import { z } from 'zod'; export const Search = z.object({ page: z.number().catch(0) });" },
     { filename: "src/settings.ts", code: "import { z } from 'zod'; const Ssl = z.enum(['disable', 'require']).optional().catch((context) => { report(context.issues); return undefined; });" },
@@ -25,6 +27,14 @@ ruleTester().run("no-silent-zod-recovery", rule, {
     "import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.flatMap((row) => Row.safeParse(row).data || []));",
   ],
   invalid: [
+    {
+      code: "import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.filter((row) => { switch (Row.safeParse(row).success) { case true: return true; default: return false; } }));",
+      errors: [{ messageId: "droppedRows" }],
+    },
+    {
+      code: "import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.filter((row) => { { type row = string; return Row.safeParse(row).success; } }));",
+      errors: [{ messageId: "droppedRows" }],
+    },
     ...["Row.safeParse(row).data ?? []", "{ const p = Row.safeParse(row); return p.data ?? []; }"].map((body) => ({
       code: `import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.flatMap((row) => ${body}));`,
       errors: [{ messageId: "droppedRows" }],

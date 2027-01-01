@@ -535,10 +535,93 @@ def test_fixes_beside_a_call_that_makes_no_fixture(tmp_path: Path, call: str) ->
         pytest.param(f"@(pytest.mark.parametrize('value', [{_ROWS}]))\n{_CHECK}", id="parenthesised-decorator"),
         pytest.param(f"@pytest.mark.parametrize('msg', [{_ROWS}])\ndef test_value(msg):\n    assert msg\n", id="msg"),
         pytest.param(f"@pytest.mark.parametrize('value', [{_ROWS}, pytest.param(9)])\n{_CHECK}", id="mixed-rows"),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [0, 1, 2, build()], ids=['a', 'b', 'c', 'd'])\n" + _CHECK,
+            id="four-named-rows-with-construction-at-collection",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('value', ["
+            + ", ".join(f"pytest.param(build({n}), id='n{n}')" for n in range(7))
+            + f"])\n{_CHECK}",
+            id="seven-named-parameters-with-construction-at-collection",
+        ),
     ],
 )
 def test_reports_without_a_fix_when_the_rewrite_could_change_the_test(tmp_path: Path, body: str) -> None:
     assert _fixed(tmp_path, body) is None
+
+
+def test_warning_only_table_preserves_an_annotation_import_for_a_sibling_fix(tmp_path: Path) -> None:
+    source = (
+        "import pytest\nfrom models import Token\n\n"
+        f"@pytest.mark.parametrize('value', [{', '.join(f'build({n})' for n in range(8))}])\n"
+        "def test_long(value: Token) -> None:\n    assert check(value)\n\n"
+        "@pytest.mark.parametrize('value', [build(8), build(9), build(10), build(11)], ids=['a', 'b', 'c', 'd'])\n"
+        "def test_short(value: Token) -> None:\n    assert check(value)\n"
+    )
+    long, short = _diagnostics(tmp_path, source)
+    assert long.fixes
+    assert not short.fixes
+
+    fixed = apply_fixes(source, long.fixes)
+    (remaining,) = _diagnostics(tmp_path, fixed)
+    assert remaining.message == short.message
+    assert not remaining.fixes
+
+
+def test_named_nonliteral_table_stays_quiet_when_rows_need_separate_items(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    source = "import pytest\n@pytest.mark.parametrize('value', [0, 1, 2, build()], ids=['a', 'b', 'c', 'd'])\n" + _CHECK
+    for name, filename, config in [
+        ("teardown", "conftest.py", "def pytest_runtest_teardown(item):\n    reset()\n"),
+        ("timeout setting", "pytest.ini", "[pytest]\ntimeout = 30\n"),
+        ("timeout argument", "pytest.ini", "[pytest]\naddopts = --timeout=30\n"),
+        ("timeout override", "pytest.ini", "[pytest]\naddopts = -o timeout=30\n"),
+        ("required fixture", "pytest.ini", "[pytest]\nusefixtures = reset\n"),
+        ("fixture override", "pytest.toml", '[pytest]\naddopts = ["-o", "usefixtures=reset"]\n'),
+        ("long fixture override", "pytest.ini", "[pytest]\naddopts = --override-ini=usefixtures=reset\n"),
+        ("plugin argument", "pytest.ini", "[pytest]\naddopts = -p reset_plugin\n"),
+        ("required plugin", "pytest.toml", '[pytest]\nrequired_plugins = ["reset-plugin"]\n'),
+        ("declared plugin", "conftest.py", 'pytest_plugins = ["reset_plugin"]\n'),
+        (
+            "registered plugin",
+            "conftest.py",
+            "def pytest_configure(config):\n    config.pluginmanager.register(Setup())\n",
+        ),
+    ]:
+        with subtests.test(name):
+            project = tmp_path / name
+            project.mkdir()
+            (project / filename).write_text(config, encoding="utf-8")
+            assert _diagnostics(project, source) == []
+
+
+def test_named_nonliteral_table_stays_quiet_with_a_conftest_above_pytest_config(tmp_path: Path) -> None:
+    project = tmp_path / "nested"
+    project.mkdir()
+    (tmp_path / "conftest.py").write_text("def pytest_runtest_teardown(item):\n    reset()\n", encoding="utf-8")
+    (project / "pytest.toml").write_text('[pytest]\ntestpaths = ["tests"]\n', encoding="utf-8")
+    source = "import pytest\n@pytest.mark.parametrize('value', [0, 1, 2, build()], ids=['a', 'b', 'c', 'd'])\n" + _CHECK
+
+    assert _diagnostics(project, source) == []
+
+
+def test_named_nonliteral_table_stays_quiet_when_another_pytest_config_requires_fixtures(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    source = "import pytest\n@pytest.mark.parametrize('value', [0, 1, 2, build()], ids=['a', 'b', 'c', 'd'])\n" + _CHECK
+    for name, config_path, options in [
+        ("root invocation", "../pyproject.toml", '[tool.pytest]\nusefixtures = ["reset"]\n'),
+        ("explicit config", "tox.ini", "[pytest]\nusefixtures = reset\n"),
+        ("commented ini section", "tox.ini", "[pytest] # see [fixtures]\nusefixtures = reset\n"),
+    ]:
+        with subtests.test(name):
+            project = tmp_path / name / "nested"
+            project.mkdir(parents=True)
+            (project / "pytest.toml").write_text('[pytest]\ntestpaths = ["tests"]\n', encoding="utf-8")
+            (project / config_path).write_text(options, encoding="utf-8")
+            assert _diagnostics(project, source) == []
 
 
 def test_a_class_fixture_only_exempts_its_own_table(tmp_path: Path) -> None:
@@ -569,6 +652,10 @@ def test_a_class_fixture_only_exempts_its_own_table(tmp_path: Path) -> None:
         pytest.param(
             "@pytest.mark.parametrize('value', [0, 1, build()], ids=['a', 'b', 'c'])\n" + _CHECK,
             id="three-labeled-with-call",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [0, 1, 2, build()], ids=['a', 'b', 'c', 'c'])\n" + _CHECK,
+            id="nonliteral-rows-need-distinct-labels",
         ),
         pytest.param(f"@pytest.mark.parametrize('value', [0, 1, 2, -limit])\n{_CHECK}", id="negated-name"),
         pytest.param(
