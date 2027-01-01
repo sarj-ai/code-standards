@@ -246,6 +246,7 @@
       "no-redundant-sql-alias",
       "no-repeated-call-arguments",
       "no-repeated-isinstance-unwrap",
+      "no-repeated-route-dependency-annotation",
       "no-repeated-structured-string-literal",
       "no-repeated-test-body",
       "no-repeated-unseeded-stdlib-random-in-test",
@@ -1450,7 +1451,8 @@
       "SARJ853",
       "SARJ854",
       "SARJ855",
-      "SARJ856"
+      "SARJ856",
+      "SARJ859"
     ],
     "sql": [
       "SARJ101",

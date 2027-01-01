@@ -35169,6 +35169,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-repeated-route-dependency-annotation": {
+      "sourceSha256": "ad74ce302b06097e9a23e17311da04f869f9b7761d85bc1e0cd73348cb5045c4",
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/params.py",
+              "source": "class ItemKey: ...\n\n\ndef item_key() -> ItemKey: ...\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends\n\nfrom app.params import ItemKey, item_key\n\nrouter = APIRouter()\n\n\n@router.get(\"/first\")\ndef first(key: Annotated[ItemKey, Depends(item_key)]): ...\n\n\n@router.get(\"/second\")\ndef second(key: Annotated[ItemKey, Depends(item_key)]): ...\n\n\n@router.get(\"/third\")\ndef third(key: Annotated[ItemKey, Depends(item_key)]): ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "repeated-annotation",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three routes repeat the same dependency"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/params.py",
+              "source": "class ItemKey: ...\n\n\ndef item_key() -> ItemKey: ...\n"
+            },
+            {
+              "path": "app/router.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Depends\n\nfrom app.params import ItemKey, item_key\n\nItemKeyParam = Annotated[ItemKey, Depends(item_key)]\nrouter = APIRouter()\n\n\n@router.get(\"/first\")\ndef first(key: ItemKeyParam): ...\n\n\n@router.get(\"/second\")\ndef second(key: ItemKeyParam): ...\n\n\n@router.get(\"/third\")\ndef third(key: ItemKeyParam): ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/router.py",
+          "id": "shared-annotation",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Routes use one named dependency annotation"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-repeated-structured-string-literal": {
       "sourceSha256": "f8cab336c78a2d749db389845558edb968f154d80cfb071fb7712bbd3bc6fac5",
       "examples": [
