@@ -51,7 +51,7 @@ export const NO_CONDITIONAL_EMPTY_OBJECT_SPREAD_DOCUMENTATION = {
       title: "Apply the proven automatic correction",
       outcome: "match",
       files: [{ path: "src/autofix-example.ts", source: "declare const enabled: boolean; const value = { ...(enabled ? { item: 1 } : {}) };" }],
-      fixedFiles: [{ path: "src/autofix-example.ts", source: "declare const enabled: boolean; const value = { ...(!!(enabled) && ({ item: 1 })) };" }],
+      fixedFiles: [{ path: "src/autofix-example.ts", source: "declare const enabled: boolean; const value = { ...(!!enabled && { item: 1 }) };" }],
       focusPath: "src/autofix-example.ts",
       expectedCount: 1,
     },

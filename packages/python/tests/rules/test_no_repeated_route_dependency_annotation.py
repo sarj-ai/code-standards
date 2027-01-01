@@ -101,7 +101,7 @@ class ItemRouter:
         "scope",
         "metadata",
         "security",
-        "factory",
+        "called-provider",
         "default",
         "alias",
         "rebound",
@@ -250,3 +250,153 @@ def test_requires_path_parameters_to_be_declared_on_the_handler(
     routes = _routes(_INLINE, _INLINE, _INLINE)
     routes = routes.replace("APIRouter()", router).replace('"/2"', path)
     assert _findings(tmp_path, {"app/a.py": routes}) == expected
+
+
+_LOCAL_PROVIDERS = """\
+from enum import Enum
+from typing import Annotated
+from fastapi import APIRouter, Depends, Query
+
+class ItemKey: ...
+
+class Access(Enum):
+    READ = "read"
+    WRITE = "write"
+
+def item_key() -> ItemKey: ...
+
+def key_for(access: Access, *, strict: bool = False):
+    'Return a provider.'
+    def provider(item: Annotated[str | None, Query()] = None) -> ItemKey: ...
+    return provider
+
+router = APIRouter()
+"""
+_IMPORTED_PROVIDERS = """\
+from typing import Annotated
+from fastapi import APIRouter, Depends
+import app.local as local
+from app.local import Access, ItemKey, item_key, key_for
+
+router = APIRouter()
+"""
+
+
+def _handlers(header: str, *annotations: str) -> str:
+    return header + "".join(
+        f'\n@router.get("/{index}")\ndef route_{index}(key: {annotation}): ...\n'
+        for index, annotation in enumerate(annotations)
+    )
+
+
+@pytest.mark.parametrize(
+    ("local", "imported"),
+    [
+        (_INLINE, "Annotated[local.ItemKey, Depends(local.item_key)]"),
+        (
+            "Annotated[ItemKey, Depends(key_for(Access.READ))]",
+            "Annotated[local.ItemKey, Depends(local.key_for(local.Access.READ))]",
+        ),
+        (
+            "Annotated[ItemKey, Depends(key_for(Access.READ, strict=True))]",
+            "Annotated[ItemKey, Depends(key_for(Access.READ, strict=True))]",
+        ),
+    ],
+    ids=["function", "factory", "factory-keyword"],
+)
+def test_groups_the_defining_module_with_modules_that_import_from_it(tmp_path: Path, local: str, imported: str) -> None:
+    files = {
+        "app/local.py": _handlers(_LOCAL_PROVIDERS, local, local),
+        "app/other.py": _handlers(_IMPORTED_PROVIDERS, imported),
+    }
+    warning = Severity.WARNING.value
+    assert _findings(tmp_path, files) == [f"app/local.py:24:{warning}", f"app/other.py:9:{warning}"]
+
+
+@pytest.mark.parametrize(
+    "different", ["key_for(Access.WRITE)", "key_for(Access.READ, strict=True)", "key_for(access=Access.READ)"]
+)
+def test_factory_arguments_are_part_of_the_contract(tmp_path: Path, different: str) -> None:
+    same = "Annotated[ItemKey, Depends(key_for(Access.READ))]"
+    source = _handlers(_LOCAL_PROVIDERS, same, same, f"Annotated[ItemKey, Depends({different})]")
+    assert _findings(tmp_path, {"app/local.py": source}) == []
+
+
+def test_factory_keyword_is_part_of_the_contract(tmp_path: Path) -> None:
+    same = "Annotated[ItemKey, Depends(key_for(access=Access.READ, strict=True))]"
+    other = "Annotated[ItemKey, Depends(key_for(access=Access.READ, other=True))]"
+    assert _findings(tmp_path, {"app/local.py": _handlers(_LOCAL_PROVIDERS, same, same, other)}) == []
+
+
+def test_factory_argument_read_from_a_module_is_left_alone(tmp_path: Path) -> None:
+    annotation = "Annotated[ItemKey, Depends(key_for(config.ACCESS))]"
+    header = f"import app.config as config\n{_LOCAL_PROVIDERS}"
+    files = {
+        "app/config.py": "import os\n\nACCESS = os.environ.get('ACCESS')\n",
+        "app/local.py": _handlers(header, annotation, annotation, annotation),
+    }
+    assert _findings(tmp_path, files) == []
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "key_for(Access('read'))",
+        "key_for(*[Access.READ])",
+        "key_for(Access.READ, **{})",
+        "key_for(settings.access)",
+    ],
+    ids=["call", "starred", "double-starred", "instance-attribute"],
+)
+def test_factory_arguments_that_may_change_are_left_alone(tmp_path: Path, call: str) -> None:
+    annotation = f"Annotated[ItemKey, Depends({call})]"
+    header = _LOCAL_PROVIDERS + "\nsettings = load()\n"
+    source = _handlers(header, annotation, annotation, annotation)
+    assert _findings(tmp_path, {"app/local.py": source}) == []
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        "def limit(count):\n    seen = []\n    def provider() -> ItemKey: ...\n    return provider",
+        "def limit(count):\n    def provider() -> ItemKey:\n        nonlocal count\n        count -= 1\n    return provider",
+        "def limit(count):\n    def provider(seen=Depends(list)) -> ItemKey: ...\n    return provider",
+        "def limit(count):\n    def provider(hits: Annotated[int, Depends(Window(count))]) -> ItemKey: ...\n    return provider",
+        "def limit(count):\n    @cache\n    def provider() -> ItemKey: ...\n    return provider",
+        "@register\ndef limit(count):\n    def provider() -> ItemKey: ...\n    return provider",
+        "def limit(count):\n    def provider() -> ItemKey: ...\n    return count",
+        "class limit:\n    def __init__(self, count): ...\n    def __call__(self) -> ItemKey: ...",
+    ],
+    ids=[
+        "local-state",
+        "nonlocal",
+        "default-call",
+        "annotation-call",
+        "decorated-provider",
+        "decorated-factory",
+        "other-result",
+        "class",
+    ],
+)
+def test_factory_results_that_may_hold_state_stay_separate(tmp_path: Path, factory: str) -> None:
+    annotation = "Annotated[ItemKey, Depends(limit(5))]"
+    stateless = "def limit(count):\n    def provider() -> ItemKey: ...\n    return provider"
+    files = {
+        f"app/{name}.py": _handlers(f"{_LOCAL_PROVIDERS}\n{source}\n", annotation, annotation, annotation)
+        for name, source in (("stateful", factory), ("stateless", stateless))
+    }
+    assert [finding.split(":")[0] for finding in _findings(tmp_path, files)] == ["app/stateless.py"] * 2
+
+
+def test_provider_local_to_the_router_builder_is_excluded(tmp_path: Path) -> None:
+    source = f"""{_LOCAL_PROVIDERS}
+def build(store):
+    def item_key() -> ItemKey: ...
+    @router.get("/first")
+    def first(key: {_INLINE}): ...
+    @router.get("/second")
+    def second(key: {_INLINE}): ...
+    @router.get("/third")
+    def third(key: {_INLINE}): ...
+"""
+    assert _findings(tmp_path, {"app/local.py": source}) == []

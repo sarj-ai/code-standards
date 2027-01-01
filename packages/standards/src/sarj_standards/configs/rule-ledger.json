@@ -29,6 +29,7 @@
       "async-executor-shutdown",
       "async-mock-call-without-await-assertion",
       "async-subprocess-cancellation-cleanup",
+      "async-undo-skips-cancellation",
       "cancel-owned-task-without-join",
       "complex-postgres-query-requires-architecture-review",
       "defect-xfail-requires-explicit-strict",
@@ -226,6 +227,7 @@
       "no-provably-dead-mock-configuration",
       "no-psycopg-execution-in-loop",
       "no-psycopg-execution-outside-injected-owner",
+      "no-pydantic-populate-by-name",
       "no-pydantic-validation-opt-out",
       "no-pydantic-validator-decorator",
       "no-quadratic-lookup-in-loop",
@@ -301,6 +303,7 @@
       "no-unused-underscored-keyword-parameter",
       "no-unused-value-marker",
       "no-upsert-conflict-key-assignment",
+      "no-utc-date-as-today",
       "no-vague-suppression-description",
       "no-validation-error-text-in-log",
       "no-value-error-forwarder",
@@ -524,7 +527,8 @@
       "require-not-null-with-default",
       "require-ordered-range-check",
       "require-org-column-on-child",
-      "require-org-composite-fk"
+      "require-org-composite-fk",
+      "set-not-null-requires-validated-constraint"
     ],
     "iac": [
       "canonical-terraform-declarations",
@@ -613,6 +617,7 @@
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
       "require-pubsub-subscription-expiration-policy",
+      "require-scheduler-retry-count",
       "require-uniform-bucket-level-access",
       "require-uptime-check-create-first",
       "service-account-member",
@@ -912,6 +917,7 @@
       "prefer-total-union-record",
       "prefer-typed-cli",
       "prefer-typed-reflection",
+      "prefer-union-from-list",
       "prefer-url-search-params-for-view-state",
       "prefer-use-over-promise-effect",
       "prefer-whole-object-assertion",
@@ -938,6 +944,7 @@
       "require-button-accessible-name",
       "require-camelcase-properties",
       "require-constrained-schema-integer",
+      "require-disclosure-state",
       "require-draggable-keyboard-alternative",
       "require-each-title-placeholder",
       "require-explicit-contract-implementation",
@@ -948,6 +955,7 @@
       "require-hook-memo-justification",
       "require-ime-safe-enter-handler",
       "require-jwt-lifetime",
+      "require-openapi-body-required",
       "require-pascal-case-zod-schema-name",
       "require-port-for-service",
       "require-request-schema-length-bounds",
@@ -1008,6 +1016,7 @@
       "workflow-artifact-retention",
       "workflow-embedded-program",
       "workflow-job-timeout",
+      "workflow-job-wide-secret",
       "workflow-pull-request-concurrency",
       "workflow-setup-terraform-wrapper",
       "workflow-tool-version-matches-mise"
@@ -1470,7 +1479,10 @@
       "SARJ857",
       "SARJ858",
       "SARJ859",
-      "SARJ863"
+      "SARJ860",
+      "SARJ862",
+      "SARJ863",
+      "SARJ864"
     ],
     "sql": [
       "SARJ101",
@@ -1515,7 +1527,8 @@
       "SARJ146",
       "SARJ147",
       "SARJ148",
-      "SARJ149"
+      "SARJ149",
+      "SARJ150"
     ],
     "iac": [
       "SARJ201",
@@ -1610,7 +1623,8 @@
       "SARJ293",
       "SARJ294",
       "SARJ295",
-      "SARJ296"
+      "SARJ296",
+      "SARJ297"
     ],
     "text": [
       "SARJ300",
@@ -1652,7 +1666,8 @@
       "SARJ343",
       "SARJ344",
       "SARJ345",
-      "SARJ346"
+      "SARJ346",
+      "SARJ347"
     ]
   },
   "retired": [

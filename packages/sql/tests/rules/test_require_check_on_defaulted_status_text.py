@@ -3,6 +3,8 @@ from pathlib import Path
 import pytest
 
 from sarj_sql_lint.rule_base import DefaultLevel
+from sarj_sql_lint.rules.add_constraint_requires_not_valid import AddConstraintRequiresNotValid
+from sarj_sql_lint.rules.mixed_migration_phases import MixedMigrationPhases
 from sarj_sql_lint.rules.require_check_on_defaulted_status_text import RequireCheckOnDefaultedStatusText
 
 
@@ -32,6 +34,55 @@ def test_flags_defaulted_status_text_without_check(ddl: str, expected_col: str) 
     assert finding.code == "SARJ144"
     assert finding.severity is DefaultLevel.ERROR
     assert f"`{expected_col}`" in finding.message
+
+
+def test_message_fits_the_statement(subtests: pytest.Subtests) -> None:
+    for case, ddl, message in [
+        (
+            "create",
+            "CREATE TABLE job (id UUID PRIMARY KEY, status TEXT NOT NULL DEFAULT 'can''t start');",
+            (
+                "Status column `status` declares literal DEFAULT 'can't start' without a CHECK constraint. "
+                "Add CHECK (status IN (...)) to constrain the closed domain."
+            ),
+        ),
+        (
+            "alter",
+            "ALTER TABLE job ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'open';",
+            (
+                "Status column `status` declares literal DEFAULT 'open' without a CHECK constraint. "
+                "Add the constraint with ALTER TABLE ... ADD CONSTRAINT ... CHECK (status IN (...)) NOT VALID, "
+                "then run VALIDATE CONSTRAINT in a later migration."
+            ),
+        ),
+        (
+            "alter-quoted",
+            """ALTER TABLE job ADD COLUMN "Sync_status" TEXT NOT NULL DEFAULT 'can''t start';""",
+            (
+                "Status column `\"Sync_status\"` declares literal DEFAULT 'can''t start' without a CHECK constraint. "
+                'Add the constraint with ALTER TABLE ... ADD CONSTRAINT ... CHECK ("Sync_status" IN (...)) NOT VALID, '
+                "then run VALIDATE CONSTRAINT in a later migration."
+            ),
+        ),
+    ]:
+        with subtests.test(case):
+            (finding,) = RequireCheckOnDefaultedStatusText().check(_PATH, ddl)
+            assert finding.message == message
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [RequireCheckOnDefaultedStatusText(), AddConstraintRequiresNotValid(), MixedMigrationPhases()],
+    ids=["status-check", "not-valid", "phases"],
+)
+def test_alter_advice_passes_the_lock_rules(
+    rule: RequireCheckOnDefaultedStatusText | AddConstraintRequiresNotValid | MixedMigrationPhases,
+) -> None:
+    column = "ALTER TABLE job ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'open';\n"
+    advised = f"-- migrate:up\n{column}{_ADD_CHECK}\n"
+    later = "-- migrate:up\nALTER TABLE job VALIDATE CONSTRAINT job_status_check;\n"
+    assert rule.check(_PATH, advised) == []
+    assert rule.check(Path("supabase/migrations/002_job.sql"), later) == []
 
 
 def test_accepts_checked_or_non_status_columns(subtests: pytest.Subtests) -> None:

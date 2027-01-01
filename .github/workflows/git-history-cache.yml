@@ -1,0 +1,40 @@
+name: Git history cache
+
+# A full clone is a small download, but unpacking every old version of the large
+# generated files keeps a runner busy for 20 seconds or more. Pull request jobs that
+# need full history restore this copy and fetch only what is newer.
+on:
+  schedule:
+    - cron: '41 */4 * * *'
+  push:
+    branches: [main]
+    paths: [.github/workflows/git-history-cache.yml]
+  pull_request:
+    paths: [.github/workflows/git-history-cache.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  save:
+    name: Save Git history
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git
+          key: git-history-v1-${{ github.sha }}

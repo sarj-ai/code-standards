@@ -298,6 +298,7 @@ import preferTestFixtureReuse from "./rules/prefer-test-fixture-reuse.js";
 import preferTotalUnionRecord from "./rules/prefer-total-union-record.js";
 import preferTypedCli from "./rules/prefer-typed-cli.js";
 import preferTypedReflection from "./rules/prefer-typed-reflection.js";
+import preferUnionFromList from "./rules/prefer-union-from-list.js";
 import preferUrlSearchParamsForViewState from "./rules/prefer-url-search-params-for-view-state.js";
 import preferUseOverPromiseEffect from "./rules/prefer-use-over-promise-effect.js";
 import preferWholeObjectAssertion from "./rules/prefer-whole-object-assertion.js";
@@ -324,6 +325,7 @@ import requireBrowserNavigationBasePath from "./rules/require-browser-navigation
 import requireButtonAccessibleName from "./rules/require-button-accessible-name.js";
 import requireCamelcaseProperties from "./rules/require-camelcase-properties.js";
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
+import requireDisclosureState from "./rules/require-disclosure-state.js";
 import requireDraggableKeyboardAlternative from "./rules/require-draggable-keyboard-alternative.js";
 import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.js";
 import requireExplicitContractImplementation from "./rules/require-explicit-contract-implementation.js";
@@ -334,6 +336,7 @@ import requireFieldAccessibleName from "./rules/require-field-accessible-name.js
 import requireHookMemoJustification from "./rules/require-hook-memo-justification.js";
 import requireImeSafeEnterHandler from "./rules/require-ime-safe-enter-handler.js";
 import requireJwtLifetime from "./rules/require-jwt-lifetime.js";
+import requireOpenapiBodyRequired from "./rules/require-openapi-body-required.js";
 import requirePascalCaseZodSchemaName from "./rules/require-pascal-case-zod-schema-name.js";
 import requirePortForService from "./rules/require-port-for-service.js";
 import requireRequestSchemaLengthBounds from "./rules/require-request-schema-length-bounds.js";
@@ -647,6 +650,7 @@ const RULES = {
   "prefer-total-union-record": preferTotalUnionRecord,
   "prefer-typed-cli": preferTypedCli,
   "prefer-typed-reflection": preferTypedReflection,
+  "prefer-union-from-list": preferUnionFromList,
   "prefer-url-search-params-for-view-state": preferUrlSearchParamsForViewState,
   "prefer-use-over-promise-effect": preferUseOverPromiseEffect,
   "prefer-whole-object-assertion": preferWholeObjectAssertion,
@@ -673,6 +677,7 @@ const RULES = {
   "require-button-accessible-name": requireButtonAccessibleName,
   "require-camelcase-properties": requireCamelcaseProperties,
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,
+  "require-disclosure-state": requireDisclosureState,
   "require-draggable-keyboard-alternative": requireDraggableKeyboardAlternative,
   "require-each-title-placeholder": requireEachTitlePlaceholder,
   "require-explicit-contract-implementation": requireExplicitContractImplementation,
@@ -683,6 +688,7 @@ const RULES = {
   "require-hook-memo-justification": requireHookMemoJustification,
   "require-ime-safe-enter-handler": requireImeSafeEnterHandler,
   "require-jwt-lifetime": requireJwtLifetime,
+  "require-openapi-body-required": requireOpenapiBodyRequired,
   "require-pascal-case-zod-schema-name": requirePascalCaseZodSchemaName,
   "require-port-for-service": requirePortForService,
   "require-request-schema-length-bounds": requireRequestSchemaLengthBounds,

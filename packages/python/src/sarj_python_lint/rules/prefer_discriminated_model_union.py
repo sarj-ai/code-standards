@@ -19,7 +19,8 @@ from sarj_python_lint.rules._annotation_origins import annotation_reference
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._data_union_discriminator import data_union_diagnostics
 from sarj_python_lint.rules._data_union_producers import ProducerCorrelations
-from sarj_python_lint.rules._declared_contracts import DeclaredContracts
+from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredContracts
+from sarj_python_lint.rules._enum_declarations import class_enum_members
 from sarj_python_lint.rules._flattened_union import flattened_union_diagnostics
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pydantic_field_contract import (
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
 
 
 _PAIR_ARITY = 2
+_ENUM_BASES = frozenset({"enum.Enum", "enum.StrEnum", "enum.IntEnum"})
 _BUILTIN_SOURCES = frozenset({"builtins"})
 _INHABITED_SCALARS = frozenset({"str", "int", "float", "bool", "bytes", "complex"})
 _EMPTY_CONTAINERS = frozenset({"list", "dict", "set", "frozenset", "tuple"})
@@ -62,6 +64,13 @@ _PASSIVE_FIELD_OPTIONS = frozenset(
 _VALIDATION_APIS = frozenset({"model_validate", "model_validate_json", "model_validate_strings", "model_construct"})
 
 type _Tag = str | int | bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Field:
+    tags: frozenset[_Tag]
+    enum: str | None
+    nullable: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,8 +141,8 @@ class PreferDiscriminatedModelUnion(ProjectRule):
             "A record whose fields are exactly those of a same-module tagged union of its own variants (an Annotated union with a Field discriminator, or variants sharing one Literal field) is a flattened copy of that union when a nullable record field is required in only some variants and absent from the rest. The same holds, whatever its field set, for a record the module builds with `Record.model_validate(value.model_dump(...))` where `value` is typed as that union by a parameter or variable annotation or by a same-module function's return annotation.",
             "For nullable-field dependencies, only stable direct module-level import-proven Pydantic BaseModel subclasses with pure direct after model validators are inspected.",
             "Bounded paths may contain finite tag comparisons or literal-container membership, None identity tests, Boolean combinations, nested guards and returns of the same instance. Every rejection region must prove one tag-dependent nullable-field requirement; joint missing-field or independent-tag-axis conditions abstain.",
-            "Tags must use imported Literal domains, optionally composed through direct unions, with at least two distinct homogeneous string, integer or Boolean values, optionally including an explicit None state. Mixed primitive families, bool/int equality collisions, open or computed tags abstain. Payloads must explicitly include None in a union, imported Union or Optional.",
-            "Every non-null payload member must have a source-proven inhabited built-in scalar or container type; opaque aliases, custom types and None-only or bottom-type unions are excluded.",
+            "Tags must use imported Literal domains, optionally composed through direct unions, with at least two distinct homogeneous string, integer or Boolean values, optionally including an explicit None state. Mixed primitive families, bool/int equality collisions, open or computed tags abstain. A source-resolved Enum, StrEnum or IntEnum with at least two members of distinct constant values is also a tag domain when the validator compares the field with its members; comparisons with raw strings abstain. Payloads must explicitly include None in a union, imported Union or Optional.",
+            "Every non-null payload member must have a source-proven inhabited built-in scalar or container type or be a source-resolved Pydantic model; opaque aliases, other custom types and None-only or bottom-type unions are excluded.",
             "A field required by every admitted tag value is a common field constraint rather than evidence for a discriminated union and is excluded.",
             "Unsupported Field validation constraints cannot prove non-null payload inhabitance; defaults, aliases and passive metadata remain eligible. Literal exception messages or local assignments of those messages are supported with import-proven builtin rejection types.",
             "Opaque helpers, effectful validators, inherited models, model mutation or escape, ambiguous namespaces, tests and generated files are excluded. The analyzer bounds validator nodes, Boolean depth, paths and rejection regions; complex forms abstain.",
@@ -321,10 +330,11 @@ class PreferDiscriminatedModelUnion(ProjectRule):
         if "None" not in context.symbol_source or "model_validator" not in context.symbol_source:
             return diagnostics
         provenance = context.static_resource_provenance
+        contracts = DeclaredContracts(context)
         for model in direct_models(context, methods=True):
             if not _stable_model(model, context, provenance):
                 continue
-            requirements = _model_requirements(model, context)
+            requirements = _model_requirements(model, contracts)
             if not requirements:
                 continue
             first = requirements[0]
@@ -357,7 +367,8 @@ class PreferDiscriminatedModelUnion(ProjectRule):
         return ProducerCorrelations(DeclaredContracts(context).project, grouped=False).diagnostics(context, self.code)
 
 
-def _model_requirements(model: ast.ClassDef, context: PythonFileContext) -> list[_Requirement]:
+def _model_requirements(model: ast.ClassDef, contracts: DeclaredContracts) -> list[_Requirement]:
+    context = contracts.context
     methods = [member for member in model.body if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))]
     if not methods or any(not isinstance(method, ast.FunctionDef) for method in methods):
         return []
@@ -365,7 +376,7 @@ def _model_requirements(model: ast.ClassDef, context: PythonFileContext) -> list
     if any(method.name not in unique for method in methods):
         return []
     fields = {
-        member.target.id: member.annotation
+        member.target.id: _field(member.annotation, contracts)
         for member in model.body
         if isinstance(member, ast.AnnAssign)
         and isinstance(member.target, ast.Name)
@@ -384,7 +395,7 @@ def _model_requirements(model: ast.ClassDef, context: PythonFileContext) -> list
         if admitted is None:
             return []
         requirements.extend(admitted)
-    return _variant_specific_requirements(requirements, fields, context)
+    return _variant_specific_requirements(requirements, fields)
 
 
 def _passive_field(member: ast.AnnAssign, context: PythonFileContext) -> bool:
@@ -426,7 +437,7 @@ def _stable_model_read(read: ast.Name, context: PythonFileContext) -> bool:
 
 
 def _variant_specific_requirements(
-    requirements: Sequence[_Requirement], fields: Mapping[str, ast.expr], context: PythonFileContext
+    requirements: Sequence[_Requirement], fields: Mapping[str, _Field]
 ) -> list[_Requirement]:
     required_tags: dict[tuple[str, str], set[_Tag]] = {}
     for requirement in requirements:
@@ -434,7 +445,7 @@ def _variant_specific_requirements(
     return [
         requirement
         for requirement in requirements
-        if required_tags[requirement.tag, requirement.payload] < _literal_tags(fields[requirement.tag], context)
+        if required_tags[requirement.tag, requirement.payload] < fields[requirement.tag].tags
     ]
 
 
@@ -456,7 +467,7 @@ def _validator_instance(validator: ast.FunctionDef, context: PythonFileContext) 
 
 
 def _validator_requirements(
-    validator: ast.FunctionDef, fields: Mapping[str, ast.expr], instance: str, context: PythonFileContext
+    validator: ast.FunctionDef, fields: Mapping[str, _Field], instance: str, context: PythonFileContext
 ) -> list[_Requirement] | None:
     if any(index >= _MAX_VALIDATOR_NODES for index, _node in enumerate(walk_ast(validator))):
         return None
@@ -481,7 +492,7 @@ def _validator_requirements(
 
 
 def _advance_path(
-    path: _Path, fields: Mapping[str, ast.expr], instance: str, context: PythonFileContext
+    path: _Path, fields: Mapping[str, _Field], instance: str, context: PythonFileContext
 ) -> tuple[list[_Path], list[_Requirement]] | None:
     first, *remaining = path.statements
     if isinstance(first, ast.Return) and _is_instance(first.value, instance):
@@ -493,9 +504,9 @@ def _advance_path(
     if not isinstance(first, ast.If):
         return None
     if first.orelse or not _rejection_body(first.body, context):
-        branches = _branch_paths(first, remaining, path, fields, instance, context=context)
+        branches = _branch_paths(first, remaining, path, fields, instance)
         return (branches, []) if branches is not None else None
-    condition = _condition_regions(first.test, fields, instance, context, truth=True)
+    condition = _condition_regions(first.test, fields, instance, truth=True)
     combined = _combine_regions(path.regions, condition) if condition is not None else None
     found = _region_requirements(combined, path.guard or first) if combined is not None else None
     return ([_Path(tuple(remaining), path.regions, path.guard)], found) if found is not None else None
@@ -505,14 +516,12 @@ def _branch_paths(
     guard: ast.If,
     remaining: Sequence[ast.stmt],
     path: _Path,
-    fields: Mapping[str, ast.expr],
+    fields: Mapping[str, _Field],
     instance: str,
-    *,
-    context: PythonFileContext,
 ) -> list[_Path] | None:
     pending: list[_Path] = []
     for truth, branch in ((True, guard.body), (False, guard.orelse)):
-        condition = _condition_regions(guard.test, fields, instance, context, truth=truth)
+        condition = _condition_regions(guard.test, fields, instance, truth=truth)
         combined = _combine_regions(path.regions, condition) if condition is not None else None
         if combined is None:
             return None
@@ -536,9 +545,8 @@ def _region_requirements(regions: Sequence[_Region], guard: ast.If | None) -> li
 
 def _condition_regions(
     node: ast.expr,
-    fields: Mapping[str, ast.expr],
+    fields: Mapping[str, _Field],
     instance: str,
-    context: PythonFileContext,
     *,
     truth: bool,
     depth: int = 0,
@@ -546,15 +554,15 @@ def _condition_regions(
     if depth > _MAX_CONDITION_DEPTH:
         return None
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-        return _condition_regions(node.operand, fields, instance, context, truth=not truth, depth=depth + 1)
+        return _condition_regions(node.operand, fields, instance, truth=not truth, depth=depth + 1)
     if not isinstance(node, ast.BoolOp):
-        return _comparison_regions(node, fields, instance, context, truth=truth)
+        return _comparison_regions(node, fields, instance, truth=truth)
     conjunction = isinstance(node.op, ast.And) is truth
     result: list[_Region] = [_Region({})] if conjunction else []
     if len(node.values) > _MAX_CONDITIONS:
         return None
     for value in node.values:
-        members = _condition_regions(value, fields, instance, context, truth=truth, depth=depth + 1)
+        members = _condition_regions(value, fields, instance, truth=truth, depth=depth + 1)
         if members is None:
             return None
         combined = _combine_regions(result, members) if conjunction else [*result, *members]
@@ -580,7 +588,7 @@ def _combine_regions(left: Sequence[_Region], right: Sequence[_Region]) -> list[
 
 
 def _comparison_regions(
-    node: ast.expr, fields: Mapping[str, ast.expr], instance: str, context: PythonFileContext, *, truth: bool
+    node: ast.expr, fields: Mapping[str, _Field], instance: str, *, truth: bool
 ) -> list[_Region] | None:
     if not isinstance(node, ast.Compare) or len(node.ops) != 1:
         return None
@@ -589,10 +597,10 @@ def _comparison_regions(
         field = _instance_field(attribute, instance)
         if field is None or field not in fields:
             continue
-        if _is_none(value) and isinstance(operator, (ast.Is, ast.IsNot)) and _nullable(fields[field], context):
+        if _is_none(value) and isinstance(operator, (ast.Is, ast.IsNot)) and fields[field].nullable:
             return [_none_region(field, absent=isinstance(operator, ast.Is) is truth)]
-        domain = _literal_tags(fields[field], context)
-        selected = _selected_tags(value, operator, domain, reversed_operands=attribute is not node.left)
+        domain = fields[field].tags
+        selected = _selected_tags(value, operator, fields[field], reversed_operands=attribute is not node.left)
         if selected is not None:
             values = selected if truth else domain - selected
             return [_Region({field: values})] if values else []
@@ -604,19 +612,21 @@ def _none_region(field: str, *, absent: bool) -> _Region:
 
 
 def _selected_tags(
-    node: ast.expr, operator: ast.cmpop, domain: frozenset[_Tag], *, reversed_operands: bool
+    node: ast.expr, operator: ast.cmpop, field: _Field, *, reversed_operands: bool
 ) -> frozenset[_Tag] | None:
+    domain = field.tags
     if not domain:
         return None
     match operator:
         case ast.In() | ast.NotIn() if not reversed_operands:
             if not isinstance(node, (ast.Tuple, ast.List, ast.Set)):
                 return None
-            literals = [_tag_value(member) for member in node.elts]
+            literals = [_tag_value(member, field.enum) for member in node.elts]
         case ast.Eq() | ast.NotEq() | ast.Is() | ast.IsNot():
-            literal = _tag_value(node)
+            literal = _tag_value(node, field.enum)
             if (
                 literal
+                and field.enum is None
                 and isinstance(operator, (ast.Is, ast.IsNot))
                 and not (literal[0] is None or isinstance(literal[0], bool))
             ):
@@ -644,6 +654,30 @@ def _is_instance(node: ast.expr | None, instance: str) -> bool:
     return isinstance(node, ast.Name) and node.id == instance
 
 
+def _field(annotation: ast.expr, contracts: DeclaredContracts) -> _Field:
+    members = _enum_members(annotation, contracts)
+    return _Field(
+        tags=members or _literal_tags(annotation, contracts.context),
+        enum=ast.unparse(annotation) if members else None,
+        nullable=_nullable(annotation, contracts),
+    )
+
+
+def _enum_members(annotation: ast.expr, contracts: DeclaredContracts) -> frozenset[str]:
+    declared = contracts.class_type(annotation)
+    if declared is None or not contracts.inherits(declared, _ENUM_BASES):
+        return frozenset()
+    members = class_enum_members(declared.declaration)
+    values = {
+        statement.value.value
+        for statement in declared.declaration.body
+        if isinstance(statement, ast.Assign)
+        and isinstance(statement.value, ast.Constant)
+        and any(isinstance(target, ast.Name) and target.id in members for target in statement.targets)
+    }
+    return members if len(members) == len(values) > 1 else frozenset()
+
+
 def _literal_tags(annotation: ast.expr, context: PythonFileContext) -> frozenset[_Tag]:
     values: list[ast.expr] = []
     for member in _union_members(annotation, context):
@@ -663,7 +697,9 @@ def _literal_tags(annotation: ast.expr, context: PythonFileContext) -> frozenset
     )
 
 
-def _tag_value(node: ast.expr) -> tuple[_Tag, ...]:
+def _tag_value(node: ast.expr, enum: str | None = None) -> tuple[_Tag, ...]:
+    if enum is not None:
+        return (node.attr,) if isinstance(node, ast.Attribute) and ast.unparse(node.value) == enum else ()
     if isinstance(node, ast.Constant) and (node.value is None or isinstance(node.value, (str, int))):
         return (node.value,)
     if (
@@ -676,14 +712,21 @@ def _tag_value(node: ast.expr) -> tuple[_Tag, ...]:
     return ()
 
 
-def _nullable(annotation: ast.expr, context: PythonFileContext) -> bool:
-    members = _union_members(annotation, context)
+def _nullable(annotation: ast.expr, contracts: DeclaredContracts) -> bool:
+    members = _union_members(annotation, contracts.context)
     non_null = [member for member in members if not _is_none(member)]
     return (
         len(non_null) < len(members)
         and bool(non_null)
-        and all(_non_none_witness(member, context) for member in non_null)
+        and all(
+            _non_none_witness(member, contracts.context) or _declared_model(member, contracts) for member in non_null
+        )
     )
+
+
+def _declared_model(annotation: ast.expr, contracts: DeclaredContracts) -> bool:
+    declared = contracts.class_type(annotation)
+    return declared is not None and contracts.inherits(declared, MODEL_BASES)
 
 
 def _union_members(annotation: ast.expr, context: PythonFileContext) -> list[ast.expr]:

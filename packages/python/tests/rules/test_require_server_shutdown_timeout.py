@@ -77,5 +77,5 @@ def test_skips_tests() -> None:
 
 
 def test_suppression_is_respected() -> None:
-    source = 'import uvicorn\nuvicorn.run(app, host="0.0.0.0")  # sarj-noqa: SARJ863 — no lifespan\n'
+    source = 'import uvicorn\nuvicorn.run(app, host="0.0.0.0")  # sarj-noqa: SARJ864 — no lifespan\n'
     assert _lines(source) == []

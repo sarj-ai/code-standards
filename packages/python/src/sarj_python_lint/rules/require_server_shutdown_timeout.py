@@ -36,7 +36,7 @@ _LOOPBACK: Final = frozenset({"127.0.0.1", "::1", "localhost"})
 @final
 class RequireServerShutdownTimeout(Rule):
     id = "require-server-shutdown-timeout"
-    code = "SARJ863"
+    code = "SARJ864"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.WARNING,
         summary="A Uvicorn server without timeout_graceful_shutdown waits forever for open requests.",

@@ -41,10 +41,10 @@ class ComposePortAddress(Rule):
         category=RuleCategory.SECURITY,
         languages=frozenset({Language.CONFIG}),
         file_patterns=(
-            "**/compose.*yml",
-            "**/compose.*yaml",
-            "**/docker-compose.*yml",
-            "**/docker-compose.*yaml",
+            "**/compose[._-]*yml",
+            "**/compose[._-]*yaml",
+            "**/docker-compose[._-]*yml",
+            "**/docker-compose[._-]*yaml",
             "**/*.compose.yaml",
             "**/*.compose.yml",
         ),
@@ -73,7 +73,8 @@ class ComposePortAddress(Rule):
         limitations=(
             (
                 "Checks literal host and container port pairs in services.*.ports in compose and docker-compose YAML "
-                "files, including dotted variants and *.compose.yaml or *.compose.yml. Skips ranges and dynamic ports."
+                "files, including names that continue with a dot, hyphen or underscore, and *.compose.yaml or "
+                "*.compose.yml. Skips ranges and dynamic ports."
             ),
             (
                 "Checks directly named services. Skips host_ip resets inside overrides or merged port mappings "
@@ -88,9 +89,7 @@ class ComposePortAddress(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Finding]:
-        if path.suffix not in {".yaml", ".yml"} or not (
-            path.name.startswith(("compose.", "docker-compose.")) or path.stem.endswith(".compose")
-        ):
+        if path.suffix not in {".yaml", ".yml"} or not any(map(path.full_match, self.documentation.file_patterns)):
             return []
         try:
             return [

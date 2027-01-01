@@ -252,42 +252,45 @@ class PreferNamedStateTransition(ProjectRule):
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
         summary=(
-            "Name each state transition instead of choosing it by parameters: a source and target of one state "
-            "enum, or a state with its payload."
+            "Name each state transition instead of choosing it by parameters, and choose a state and its payload in "
+            "one branch."
         ),
         rationale=(
             "A writer that takes a target state and an expected source state of the same enum, and binds both into "
             "one `UPDATE` that sets a column and guards that column, accepts every pair of members. Callers can "
             "request transitions the machine never makes, such as reviving a terminal row or skipping a side "
-            "effect another writer performs for that target, and only review notices. A call that switches a "
-            "state argument and a nullable payload argument on the same condition shows the same open writer from "
-            "the caller's side: the callee accepts every state with every payload, such as a success state that "
-            "carries an error. A writer that takes any state with an optional payload and then special-cases one "
-            "member inside its body has the same hole: only that member needs the payload or the side effect."
+            "effect another writer performs for that target, and only review notices. A writer that takes any "
+            "state with an optional payload and then special-cases one member inside its body has the same hole: only "
+            "that member needs the payload or the side effect. A call that repeats one condition to choose a state and "
+            "its nullable payload hides that the two belong together, whether it writes the state or only builds a "
+            "snapshot: an edit to one of the conditions can pair a success state with an error."
         ),
         remediation=(
             "Give each transition its own method with its source in the SQL, or type the target and source as "
-            "`Literal` subsets (or one transition enum) so only legal pairs type-check. At a switched call, branch "
-            "on the condition and call one named transition per outcome, or pass one variant value (a union of "
-            "frozen models) that carries only its own payload."
+            "`Literal` subsets (or one transition enum) so only legal pairs type-check. At a call that "
+            "repeats the condition, branch on it once. If the call writes the state, use one named transition per "
+            "outcome. If it only builds a value, return a union of frozen models that each carry only their own "
+            "payload; where such a value is serialized, keep the null key if readers expect it. When another package owns "
+            "the type, build it once in each branch."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Only functions with at least two parameters annotated with one first-party closed enum (directly, "
-                "as `T | None`, or as a homogeneous `tuple`/`Sequence`/`set`-style collection of it), at least one "
+                "The source and target check covers only functions with at least two parameters annotated with one "
+                "first-party closed enum (directly, as `T | None`, or as a homogeneous `tuple`/`Sequence`/`set`-style collection of it), at least one "
                 "of them a single member."
             ),
             (
-                "Reports only when a psycopg execution in the function runs an `UPDATE` that sets a column from a "
+                "It reports only when a psycopg execution in the function runs an `UPDATE` that sets a column from a "
                 "placeholder and compares the same column with a placeholder in `WHERE`, and its parameters "
                 "reference two of those enum parameters."
             ),
             (
                 "A switched call is reported when one argument is `A.X if test else A.Y` over a first-party closed "
                 "enum named `*Status`, `*State`, `*Phase` or `*Stage`, and another argument of the same call is a "
-                "conditional expression on the same `test` with a `None` branch."
+                "conditional expression on the same `test` with a `None` branch. The callee is not inspected, so "
+                "constructors and observers are reported too."
             ),
             (
                 "A writer is also reported when it binds one `*Status`/`*State`/`*Phase`/`*Stage` enum parameter "
@@ -296,8 +299,8 @@ class PreferNamedStateTransition(ProjectRule):
                 "picks a transition from its argument."
             ),
             (
-                "Observers (analytics events, assertion records) and in-memory state assignments are not inspected; "
-                "tests and generated files are skipped."
+                "The writer checks skip observers (analytics events, assertion records) and in-memory state "
+                "assignments. Tests and generated files are always skipped."
             ),
         ),
         examples={
@@ -450,10 +453,10 @@ class PreferNamedStateTransition(ProjectRule):
                     call.lineno,
                     call.col_offset + 1,
                     self.code,
-                    f"`{callee}` gets `{switched.state}` and `{switched.payload}` from one condition, so the call "
-                    f"chooses a `{switched.enum}` transition by argument and the callee accepts every other "
-                    "combination too. Call one named transition per outcome, or pass one variant value that carries only "
-                    "its own payload.",
+                    f"`{callee}` gets `{switched.state}` and `{switched.payload}` from copies of one condition, so "
+                    f"an edit to one copy can give a `{switched.enum}` the wrong payload. Branch on the condition once "
+                    f"and make one call per outcome. Where you own `{callee}`, give each outcome its own method or type "
+                    "that takes only its own payload.",
                     severity=Severity.ERROR,
                 )
             )

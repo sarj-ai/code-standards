@@ -87,6 +87,7 @@ from sarj_iac_lint.rules.require_pinned_env_secret_version import RequirePinnedE
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
 from sarj_iac_lint.rules.require_pubsub_subscription_expiration_policy import RequirePubsubSubscriptionExpirationPolicy
+from sarj_iac_lint.rules.require_scheduler_retry_count import RequireSchedulerRetryCount
 from sarj_iac_lint.rules.require_uniform_bucket_level_access import RequireUniformBucketLevelAccess
 from sarj_iac_lint.rules.require_uptime_check_create_first import RequireUptimeCheckCreateFirst
 from sarj_iac_lint.rules.service_account_member import ServiceAccountMember
@@ -109,6 +110,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoNamespaceWideExternalEgress.id: NoNamespaceWideExternalEgress,
         RequireConfigChecksum.id: RequireConfigChecksum,
         RequireCloudRunJobRetries.id: RequireCloudRunJobRetries,
+        RequireSchedulerRetryCount.id: RequireSchedulerRetryCount,
         RequireArtifactRegistryCleanupMode.id: RequireArtifactRegistryCleanupMode,
         RequirePubsubSubscriptionExpirationPolicy.id: RequirePubsubSubscriptionExpirationPolicy,
         RequireUniformBucketLevelAccess.id: RequireUniformBucketLevelAccess,

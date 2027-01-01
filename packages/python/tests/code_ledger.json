@@ -609,5 +609,8 @@
   "SARJ857": "prefer-hashlib-file-digest",
   "SARJ858": "no-loguru-rendered-template",
   "SARJ859": "no-repeated-route-dependency-annotation",
-  "SARJ863": "require-server-shutdown-timeout"
+  "SARJ860": "async-undo-skips-cancellation",
+  "SARJ862": "no-utc-date-as-today",
+  "SARJ863": "no-pydantic-populate-by-name",
+  "SARJ864": "require-server-shutdown-timeout"
 }

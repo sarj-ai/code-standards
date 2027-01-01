@@ -29,6 +29,7 @@ from sarj_standards.libs.linting.text_rules.uncollected_test_file import Uncolle
 from sarj_standards.libs.linting.text_rules.workflow_artifact_missing_files import WorkflowArtifactMissingFiles
 from sarj_standards.libs.linting.text_rules.workflow_artifact_retention import WorkflowArtifactRetention
 from sarj_standards.libs.linting.text_rules.workflow_job_timeout import WorkflowJobTimeout
+from sarj_standards.libs.linting.text_rules.workflow_job_wide_secret import WorkflowJobWideSecret
 from sarj_standards.libs.linting.text_rules.workflow_pull_request_concurrency import WorkflowPullRequestConcurrency
 from sarj_standards.libs.linting.text_rules.workflow_setup_terraform_wrapper import WorkflowSetupTerraformWrapper
 from sarj_standards.libs.linting.text_rules.workflow_tool_version_matches_mise import WorkflowToolVersionMatchesMise
@@ -67,6 +68,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RequireDownloadChecksum.id: RequireDownloadChecksum,
         RequireDownloadRetry.id: RequireDownloadRetry,
         WorkflowJobTimeout.id: WorkflowJobTimeout,
+        WorkflowJobWideSecret.id: WorkflowJobWideSecret,
         BuildImageDigest.id: BuildImageDigest,
         NoTsconfigStrictnessRelaxation.id: NoTsconfigStrictnessRelaxation,
         NoPullRequestVoiceInDocs.id: NoPullRequestVoiceInDocs,
