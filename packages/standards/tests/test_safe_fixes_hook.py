@@ -86,6 +86,14 @@ def test_fixes_of_staged_files_join_the_commit(checkout: Path) -> None:
     assert "other.py" not in _git(checkout, "ls-files")
 
 
+def test_findings_without_a_fix_are_left_to_the_check(checkout: Path) -> None:
+    result = _run(checkout, f"{_FIXES_EVERY_FILE}exit 1\n")
+
+    assert result.returncode == 0, result.stderr
+    assert "error" not in result.stderr
+    assert _staged(checkout, "staged.py") == "fixed\n"
+
+
 def test_nothing_to_fix_leaves_the_index_alone(checkout: Path) -> None:
     before = (checkout / ".git/index").read_bytes()
 

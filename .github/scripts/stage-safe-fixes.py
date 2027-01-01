@@ -9,6 +9,7 @@ from sarj_standards.libs.repository.commit_index import commit_names_paths, git,
 __run_by__ = "lefthook.yml"
 
 _FIX = ("code-standards", "fix", "--staged")
+_FINDINGS_WITHOUT_A_FIX = 1
 
 
 def main() -> int:
@@ -18,7 +19,8 @@ def main() -> int:
     try:
         run_process(_FIX, cwd=Path.cwd())
     except ProcessFailureError as error:
-        return _after_a_failed_fix(_changed(staged), error)
+        if error.returncode != _FINDINGS_WITHOUT_A_FIX:
+            return _after_a_failed_fix(_changed(staged), error)
     if changed := _changed(staged):
         git("--literal-pathspecs", "add", "--", *changed)
         sys.stderr.write(f"Staged safe fixes in {', '.join(changed)}.\n")
