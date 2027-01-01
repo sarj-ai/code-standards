@@ -15,6 +15,7 @@ const reported = (name: string, body: string, at = second) => {
   const code = inFunction(body);
   return { name, code, errors: [{ messageId: "splitWrites", line: 1, column: code.indexOf(at) + at.indexOf("await") + 1 }] };
 };
+const fill = `await db.prepare("INSERT INTO carts (id) VALUES (?)").bind(id).run();`;
 const sql = (text: string): string => `await db.run(${JSON.stringify(text)});`;
 
 ruleTester().run("no-split-sql-writes", rule, {
@@ -86,6 +87,24 @@ ruleTester().run("no-split-sql-writes", rule, {
     silent("one of two branches", `if (paid) { ${first} } else { ${second} }`),
     silent("one of two branches without blocks", `if (paid) ${first} else ${second}`),
     silent("a branch that returns before a write", `if (paid) { ${first} return; } ${second}`),
+    ...[
+      ["paid", "!paid"], ["!paid", "(paid)"], ["!order.paid", "!!order.paid"], ["row === null", "row !== null"], ["row === null", "!(null === row)"],
+      ["kind === 'a'", 'kind !== "a"'], ["kind === 1", "(kind) === 2"], ["'a' === order.kind", "order.kind === 'b'"], ["paid && sent", "!paid"], ["paid", "!(paid || sent)"],
+    ].map(([one = "", two = ""]) => silent(`branches that exclude each other: ${one}, then ${two}`, `if (${one}) { ${first} } if (${two}) { ${second} }`)),
+    silent("three branches that exclude each other", `if (kind === 1) { ${first} } if (kind === 2) { ${second} } if (kind === 3) ${first}`),
+    silent("an else if that excludes a later branch", `if (kind === 1) { ${first} } else if (kind === 2) { ${second} } if (kind === 3) ${first}`),
+    silent("an else beside the same test", `if (paid) { log(id); } else { ${first} } if (paid) { ${second} }`),
+    silent("a loop after another write", `${first} for (const id of ids) { ${second} }`),
+    silent("a loop before a write", `for (const id of ids) { ${first} } ${second}`),
+    silent("a loop between writes", `${first} for (const id of ids) { ${sql("UPDATE jobs SET page = ?")} } ${second}`),
+    silent("a loop that changes the cleared table", `${first} for (const id of ids) { ${sql("UPDATE carts SET open = 1")} }`),
+    silent("a loop that fills another table with the same start", `${first} for (const id of ids) { ${sql("INSERT INTO carts_log (id) VALUES (?)")} }`),
+    silent("a loop that also saves its progress", `${first} for (const id of ids) { if (id > 0) { ${fill} } else { ${sql("UPDATE jobs SET page = ?")} } }`),
+    silent("a loop that fills the table in another database", `await users.prepare(${DELETE}).run(); for (const id of ids) { ${fill} }`),
+    silent("a loop after a write that doesn't clear", `${fill} for (const id of ids) { ${fill} }`),
+    silent("two loops", `for (const id of ids) { ${first} } for (const id of ids) { ${fill} }`),
+    silent("a heartbeat in a loop", `for (const id of ids) { ${first} if (id % 100 === 0) { ${second} } }`),
+    silent("a branch in a while loop", `while (next()) { if (paid) { ${first} if (sent) { ${second} } } }`),
     silent("one write in a loop", `for (const id of ids) { ${second} }`),
     silent("a condition on the result", `const gone = ${first} if (gone.meta.changes > 0) { ${second} }`),
     silent("a condition on a value from the result", `const gone = ${first} const any = gone.meta.changes > 0; if (any) { ${second} }`),
@@ -251,10 +270,13 @@ ruleTester().run("no-split-sql-writes", rule, {
     reported("a write in a nested branch", `${first} if (paid) { if (sent) { ${second} } }`),
     reported("a returned write in a branch", `${first} if (paid) { return ${second} }`),
     reported("a write in a branch in a case", `switch (id) { case 1: ${first} if (paid) { ${second} } }`),
-    reported("a write in for...of", `${first} for (const id of ids) { ${second} }`),
-    reported("a write in for", `${first} for (let id = 0; id < count; id += 1) { ${second} }`),
-    reported("a write in a loop in a branch", `${first} if (paid) { for (const id of ids) { ${second} } }`),
-    reported("a write in a branch in a loop", `${first} for (const id of ids) { if (id > 0) ${second} }`),
+    reported("rows replaced in for...of", `${first} for (const id of ids) { ${fill} }`, fill),
+    reported("rows replaced with REPLACE", `${sql("delete from app.carts")} for (const id of ids) { ${sql("REPLACE INTO app.Carts (id) VALUES (?)")} }`, sql("REPLACE INTO app.Carts (id) VALUES (?)")),
+    reported("rows replaced before another write", `${first} for (const id of ids) { ${fill} } ${second}`, fill),
+    reported("rows replaced after a log", `if (paid) { ${second} } ${first} for (const id of ids) { ${fill} }`, first),
+    reported("rows replaced in for", `${first} for (let id = 0; id < count; id += 1) { ${fill} }`, fill),
+    reported("rows replaced in a loop in a branch", `${first} if (paid) { for (const id of ids) { ${fill} } }`, fill),
+    reported("rows replaced in a branch in a loop", `${first} for (const id of ids) { if (id > 0) ${fill} }`, fill),
     reported("a result that the branch doesn't use", `const gone = ${first} if (paid) { ${second} } return gone.meta.changes;`),
     reported("a branch and a loop once", `${first} if (paid) { ${second} } for (const id of ids) { ${sql("DELETE FROM logs")} }`),
     reported("two writes in a branch after a write", `${first} if (paid) { ${sql("DELETE FROM logs")} ${second} }`),
@@ -263,8 +285,14 @@ ruleTester().run("no-split-sql-writes", rule, {
     reported("a row that is ensured before another table in a branch", `${sql("INSERT OR IGNORE INTO carts (id) VALUES (?)")} if (paid) { ${second} }`),
     reported("a log before a branch", `${sql("INSERT INTO access_log (id) VALUES (?)")} if (paid) { ${second} }`),
     reported("two branches", `if (paid) { ${first} } if (sent) { ${second} }`),
+    ...[
+      ["paid", "paid"], ["kind === 1", "kind === 1"], ["kind === 1", "other === 2"], ["kind === a", "kind === b"], ["kind !== 1", "kind !== 2"],
+      ["kind > 1", "kind === 1"], ["paid || sent", "!paid"], ["!(paid && sent)", "paid"],
+    ].map(([one = "", two = ""]) => reported(`branches that may both run: ${one}, then ${two}`, `if (${one}) { ${first} } if (${two}) { ${second} }`)),
+    reported("a third branch after two that exclude each other", `if (paid) { ${first} } if (!paid) { ${sql("DELETE FROM logs")} } if (sent) { ${second} }`),
+    reported("an else beside the opposite test", `if (paid) { ${first} } else { ${sql("DELETE FROM logs")} } if (!paid) { ${second} }`),
     reported("a branch before a write", `if (paid) { ${first} } ${second}`),
-    reported("a loop before a write", `for (const id of ids) { ${first} } ${second}`),
+    reported("Promise.all in a loop", `for (const id of ids) { await Promise.all([db.run(${DELETE}), db.run(${INSERT})]); }`, "await Promise.all"),
     reported("two sides of a branch before a write", `if (paid) { ${first} } else { ${sql("DELETE FROM logs")} } ${second}`),
     reported("the second plain write after a loop", `for (const id of ids) { ${first} } ${sql("DELETE FROM logs")} ${second}`),
     reported("two writes in a loop before a write", `for (const id of ids) { ${first} ${second} } ${sql("DELETE FROM logs")}`),

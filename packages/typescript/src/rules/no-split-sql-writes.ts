@@ -2,8 +2,9 @@
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachAstChild, isErasedExpression, isFunction, parentOf, unwrapChain } from "../utils/ast.js";
+import { excludeEachOther, factsOf } from "../utils/branch-facts.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { type Place, writtenPlaces } from "../utils/loop-flow.js";
+import { isLoop, type Place, writtenPlaces } from "../utils/loop-flow.js";
 import { isGeneratedFile, isTestFile, scopedFilename } from "../utils/paths.js";
 import { initializerOf, queryText, receiverOf } from "../utils/sql-query.js";
 import { calleeName, fieldTypeOf, isTransaction, opensTransaction, variableOf } from "../utils/sql-transaction.js";
@@ -16,6 +17,8 @@ const WRITE = /^\s*(?:WITH\b.+?\b)?(?:(?:INSERT|REPLACE)\s+(?:\w+\s+){0,2}INTO\b
 const SWEEP = /^\s*DELETE\s+FROM\b.*?(?:<(?!>)|\bNOT\s+IN\s*\(\s*SELECT\b.*\bLIMIT\b)/isu;
 /** An insert that keeps an existing row and then an update of the same table. */
 const ENSURED_UPDATE = /^\s*INSERT\b(?=\s+(?:OR\s+)?IGNORE\b|.*\bDO\s+NOTHING\b).*?\bINTO\s+([\w.]+)(?![\w.]).*;\s*UPDATE\s+\1\s/isu;
+/** Clearing a table and then filling it again. */
+const REPLACED_ROWS = /^\s*DELETE\s+FROM\s+([\w.]+)(?![\w.]).*;\s*(?:INSERT|REPLACE)\s+(?:\w+\s+){0,2}INTO\s+\1(?![\w.])/isu;
 const QUOTED_NAME = /(["`])(\w+)\1/gu;
 const BEGIN = /^\s*(?:BEGIN|START\s+TRANSACTION)(?:\s+(?:DEFERRED|IMMEDIATE|EXCLUSIVE|TRANSACTION|WORK|ISOLATION|READ|CONCURRENT|TRAN|WITH)\b.*)?\s*(?:;.*)?$/isu;
 /** Functions that open a transaction and keep it for the callback, besides those of `opensTransaction`. */
@@ -36,10 +39,11 @@ interface Write {
   readonly result: ReadonlySet<Place> | null;
 }
 
-/** A write of a run: a plain one, or the first one of a branch or loop. */
+/** A write of a run: a plain one, or the first one of a branch or loop with what each of its writes needs to run. */
 interface Step {
   readonly write: Write;
   readonly isPlain: boolean;
+  readonly facts: readonly ReturnType<typeof factsOf>[];
   readonly isReported: boolean;
 }
 
@@ -90,38 +94,62 @@ export default defineRule({
 });
 
 /** The write to report in every run of writes that nothing separates. */
-function* splitWrites(list: Node, writesIn: ReadonlyMap<Node, readonly Write[]>, reported: ReadonlySet<Write>, source: SourceCode): Generator<Write> {
+function splitWrites(list: Node, writesIn: ReadonlyMap<Node, readonly Write[]>, reported: ReadonlySet<Write>, source: SourceCode): readonly Write[] {
   let run: Step[] = [];
+  const runs = [run];
+  const startRun = (): void => void runs.push(run = []);
+  const isRepeated = isInLoop(list);
   for (const statement of statementsIn(list)) {
     const writes = writesIn.get(statement) ?? [];
     const isPlain = writes.every((write) => write.statement === statement);
+    const isLooped = !isPlain && writes.some((write) => statementsAround(write.statement, statement).some(isLoop));
     const leaves = interrupts(statement, source, new Set(writes.flatMap((write) => [write.node, write.statement])));
-    if (leaves || run.some(({ write: { result } }) => result === null || isUsedIn(statement, result))) {
-      yield* secondOf(run);
-      run = [];
+    if (leaves || run.some(({ write: { result } }) => result === null || isUsedIn(statement, result))) startRun();
+    // A loop often saves its progress, so that only the rows of a table that was just cleared belong to the write before it.
+    const joins = isPlain || !leaves && !isRepeated && (!isLooped || replacesRows(run.at(-1)?.write, writes, source));
+    for (const step of joins ? stepsOf(statement, writes, reported, source) : []) {
+      if (!belongsTo(run, step.write, source)) startRun();
+      run.push(step);
     }
-    if (leaves && !isPlain) continue;
-    // Only one branch may run, so a branch or loop counts as one write.
-    for (const write of isPlain ? writes : writes.slice(0, 1)) {
-      const first = run[0]?.write;
-      if (first !== undefined && (source.getText(first.handle) !== source.getText(write.handle) || ENSURED_UPDATE.test(`${first.sql};${write.sql}`))) {
-        yield* secondOf(run);
-        run = [];
-      }
-      run.push({ write, isPlain, isReported: !isPlain && writes.some((inner) => reported.has(inner)) });
-    }
-    if (!isPlain && writes.some(({ result }) => result === null || result.size > 0)) {
-      yield* secondOf(run);
-      run = [];
-    }
+    if (!isPlain && (!joins || isLooped || writes.some(({ result }) => result === null || result.size > 0))) startRun();
   }
-  yield* secondOf(run);
+  return runs.flatMap((steps) => secondOf(steps));
 }
 
-/** The second write that always runs, or else the second one, unless its branch or loop has a report already. */
+/** Every plain write of the statement. Only one branch may run, so a branch or loop counts as one write. */
+function stepsOf(statement: Node, writes: readonly Write[], reported: ReadonlySet<Write>, source: SourceCode): readonly Step[] {
+  if (writes.every((write) => write.statement === statement)) return writes.map((write) => ({ write, isPlain: true, facts: [[]], isReported: false }));
+  const facts = writes.map((write) => factsOf(write.statement, statement, source));
+  const isReported = writes.some((write) => reported.has(write));
+  return writes.slice(0, 1).map((write) => ({ write, isPlain: false, facts, isReported }));
+}
+
+/** Whether the write goes to the database of the run and isn't the update of a row that the run's insert only ensures. */
+function belongsTo(run: readonly Step[], write: Write, source: SourceCode): boolean {
+  const first = run[0]?.write;
+  return first === undefined || (source.getText(first.handle) === source.getText(write.handle) && !ENSURED_UPDATE.test(`${first.sql};${write.sql}`));
+}
+
+/** The second write that always runs, or else the first that can run after another one, unless a branch or loop has a report already. */
 function secondOf(run: readonly Step[]): readonly Write[] {
-  const second = run.filter(({ isPlain }) => isPlain)[1] ?? (run.some(({ isReported }) => isReported) ? undefined : run[1]);
+  const second = run.filter(({ isPlain }) => isPlain)[1] ?? (run.some(({ isReported }) => isReported) ? undefined
+    : run.find((step, index) => run.slice(0, index).some((earlier) => canBothRun(earlier, step))));
   return second === undefined ? [] : [second.write];
+}
+
+function canBothRun(one: Step, other: Step): boolean {
+  return one.facts.some((facts) => other.facts.some((others) => !excludeEachOther(facts, others)));
+}
+
+/** Whether the loop only fills the table that the write before it cleared. */
+function replacesRows(cleared: Write | undefined, writes: readonly Write[], source: SourceCode): boolean {
+  return cleared !== undefined && writes.every(({ handle, sql }) =>
+    source.getText(handle) === source.getText(cleared.handle) && REPLACED_ROWS.test(`${cleared.sql};${sql}`));
+}
+
+function isInLoop(list: Node): boolean {
+  for (let node: Node | null = list; node !== null && !isFunction(node); node = parentOf(node)) if (isLoop(node)) return true;
+  return false;
 }
 
 /** Whether the statement waits for something other than its writes, or may leave the list. */
@@ -147,10 +175,10 @@ function interrupts(node: Node, source: SourceCode, own: ReadonlySet<Node>): boo
   return !isFunction(node) && forEachAstChild(node, source.visitorKeys, (child) => interrupts(child, source, own));
 }
 
-/** The statement and the branches and loops it is in. */
-function statementsAround(statement: Node): readonly Node[] {
+/** The statement and the branches and loops it is in, up to `outer`. */
+function statementsAround(statement: Node, outer?: Node): readonly Node[] {
   const statements = [statement];
-  for (let node = parentOf(statement); node !== null; node = parentOf(node)) {
+  for (let node = parentOf(statement); node !== null && statements.at(-1) !== outer; node = parentOf(node)) {
     if (node.type === "IfStatement" || node.type === "ForStatement" || node.type === "ForOfStatement") statements.push(node);
     else if (node.type !== "BlockStatement") break;
   }
