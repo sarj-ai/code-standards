@@ -355,6 +355,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-unused-underscored-keyword-parameter": RulePrefilter(None, ((False, ("_",)),)),
         "no-unused-value-marker": RulePrefilter(None, ((False, ("_",)), (False, ("=",)))),
         "no-upsert-conflict-key-assignment": RulePrefilter("prod", ((True, ("conflict",)),)),
+        "no-utc-date-as-today": RulePrefilter("prod", ((False, ("now",)),)),
         "no-vague-suppression-description": RulePrefilter(
             None, ((False, ("#",)), (True, ("noqa", "pyright", "ruff", "type:")))
         ),

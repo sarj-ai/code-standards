@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-utc-date-as-today"),
+        module="sarj_python_lint.rules.no_utc_date_as_today",
+        class_name="NoUtcDateAsToday",
+        code="SARJ858",
+        description="Do not send or show the UTC date as today's date.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-default-server-poll-in-test"),
         module="sarj_python_lint.rules.no_default_server_poll_in_test",
         class_name="NoDefaultServerPollInTest",

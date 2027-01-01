@@ -38378,6 +38378,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-utc-date-as-today": {
+      "sourceSha256": "dde65285a922b71daaf123bf0acc9bc5cef35293d9db96673db6291fa7fe3e94",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/statements.py",
+              "source": "from datetime import datetime\nfrom zoneinfo import ZoneInfo\n\n\ndef opening_request(account_id: str) -> dict[str, str]:\n    return {\n        \"account\": account_id,\n        \"statement_date\": datetime.now(ZoneInfo(\"Asia/Riyadh\")).date().isoformat(),\n    }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/statements.py",
+          "id": "riyadh-day",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The date is the customer's date"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/statements.py",
+              "source": "from datetime import UTC, datetime\n\n\ndef opening_request(account_id: str) -> dict[str, str]:\n    return {\n        \"account\": account_id,\n        \"statement_date\": datetime.now(UTC).date().isoformat(),\n    }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/statements.py",
+          "id": "utc-day",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A request made at 01:00 in Riyadh carries yesterday's date"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-vague-suppression-description": {
       "sourceSha256": "bc9f2e9255f6dd6d75b8af7d0befde14e62763e78bdd1526fb9549950dfc7e51",
       "examples": [
