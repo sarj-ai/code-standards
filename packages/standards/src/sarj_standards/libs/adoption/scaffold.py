@@ -6,6 +6,7 @@ from functools import partial
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import shlex
 import tomllib
@@ -1054,12 +1055,19 @@ def _workflow_supports_mobile(path: Path, *, swift: bool, kotlin: bool) -> bool:
         __file__
     ).parents[2]
     jobs = manifest.table_field(manifest.as_table(parsed), "jobs")
+    workflow_working_directory = _defaults_working_directory(manifest.as_table(parsed))
     standards_jobs = tuple(
-        manifest.as_table(raw_job)
+        job
         for raw_job in jobs.values()
+        if is_object_mapping(raw_job)
+        for job in (manifest.as_table(raw_job),)
         if any(
-            _run_value_executes_standards_check(command, source_checkout=source_checkout)
-            for command in _workflow_run_commands(raw_job)
+            _run_value_executes_standards_check(
+                entry.command,
+                source_checkout=source_checkout,
+                working_directory=entry.working_directory,
+            )
+            for entry in _job_run_commands(job, default_working_directory=workflow_working_directory)
         )
     )
     if not standards_jobs:
@@ -2712,6 +2720,38 @@ _YAML_FOLDED_OR_MULTILINE_RUN: Final = re.compile(
     r"""(?m)(?:^|[\s{,])['"]?run['"]?\s*:\s*(?:>[+-]?\d*(?:\s*(?:#.*)?)?$|['"]|(?:#.*)?$)"""
 )
 _YAML_ANCHOR: Final = re.compile(r"(?:^|[\s:,\[{])&[A-Za-z0-9_-]")
+_CHECK_BOOLEAN_OPTIONS: Final = frozenset(
+    {
+        "--skip-eslint",
+        "--skip-python-type-check",
+        "--skip-typescript",
+        "--trust-repository-code",
+    }
+)
+_CHECK_VALUED_OPTIONS: Final = frozenset(
+    {
+        "--format",
+        "--jobs",
+        "--max-annotations-per-level",
+        "--output",
+    }
+)
+_CHECK_DISQUALIFYING_OPTIONS: Final = frozenset({"--fix", "--rule", "--staged", "--tools-only"})
+_FALSE_CONDITION: Final = re.compile(r"(?:false|\$\{\{\s*false\s*\}\})", re.IGNORECASE)
+_OPTIONAL_ROOT_SCOPE: Final = re.compile(
+    r"\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*):(?:\+\$(?P=name)|\+\$\{(?P=name)\}|-\./?)\}"
+)
+
+
+class _WorkflowCommand(NamedTuple):
+    command: str
+    working_directory: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceCheckInvocation:
+    root_option: str | None
+    arguments: tuple[str, ...]
 
 
 def _workflow_runs_standards_check(path: Path, *, source_checkout: bool) -> bool:
@@ -2726,8 +2766,12 @@ def _workflow_runs_standards_check(path: Path, *, source_checkout: bool) -> bool
     except yaml.YAMLError:
         return False
     return any(
-        _run_value_executes_standards_check(command, source_checkout=source_checkout)
-        for command in _workflow_run_commands(parsed)
+        _run_value_executes_standards_check(
+            entry.command,
+            source_checkout=source_checkout,
+            working_directory=entry.working_directory,
+        )
+        for entry in _workflow_run_commands(parsed)
     )
 
 
@@ -2755,7 +2799,12 @@ def _line_may_continue_standards_check(lines: Sequence[str], index: int, line: s
     return (len(next_line) - len(next_line.lstrip(" "))) > (len(line) - len(line.lstrip(" ")))
 
 
-def _run_value_executes_standards_check(command: str, *, source_checkout: bool) -> bool:
+def _run_value_executes_standards_check(
+    command: str,
+    *,
+    source_checkout: bool,
+    working_directory: str | None,
+) -> bool:
     if "code-standards" not in command and "sarj-standards" not in command:
         return False
     for line in command.replace("\\\n", " ").splitlines():
@@ -2768,26 +2817,42 @@ def _run_value_executes_standards_check(command: str, *, source_checkout: bool) 
             tokens = tuple(lexer)
         except ValueError:
             continue
-        if _tokens_execute_standards_check(tokens, source_checkout=source_checkout):
+        if _tokens_execute_standards_check(
+            tokens,
+            source_checkout=source_checkout,
+            working_directory=working_directory,
+        ):
             return True
     return False
 
 
-def _tokens_execute_standards_check(tokens: tuple[str, ...], *, source_checkout: bool) -> bool:
-    if not tokens or "--staged" in tokens or any(token in {";", "&&", "||", "|", "&"} for token in tokens):
+def _tokens_execute_standards_check(
+    tokens: tuple[str, ...],
+    *,
+    source_checkout: bool,
+    working_directory: str | None,
+) -> bool:
+    if not tokens or any(token in {";", "&&", "||", "|", "&"} for token in tokens):
         return False
     prefix = launcher.repository_argv()
     if tokens[: len(prefix)] == prefix:
-        arguments = tokens[len(prefix) :]
-        return bool(arguments) and arguments[0] == "check"
-    if not source_checkout:
+        return _resolves_to_repository_root(working_directory, None) and _check_arguments_cover_repository(
+            tokens[len(prefix) :]
+        )
+    if not source_checkout or (extracted := _source_checkout_check_invocation(tokens)) is None:
         return False
+    return _resolves_to_repository_root(working_directory, extracted.root_option) and _check_arguments_cover_repository(
+        extracted.arguments
+    )
+
+
+def _source_checkout_check_invocation(tokens: tuple[str, ...]) -> _SourceCheckInvocation | None:
     try:
         executable_index = next(
             index for index, token in enumerate(tokens) if Path(token).name in {"code-standards", "sarj-standards"}
         )
     except StopIteration:
-        return False
+        return None
     command_prefix = tokens[:executable_index]
     if command_prefix and not (
         Path(command_prefix[0]).name == "uv"
@@ -2798,11 +2863,64 @@ def _tokens_execute_standards_check(tokens: tuple[str, ...], *, source_checkout:
             valued=frozenset({"--directory", "--project", "--python", "--with"}),
         )
     ):
-        return False
+        return None
     arguments = tokens[executable_index + 1 :]
+    root_option: str | None = None
     while arguments and (arguments[0] == "--root" or arguments[0].startswith("--root=")):
-        arguments = arguments[2:] if arguments[0] == "--root" else arguments[1:]
-    return bool(arguments) and arguments[0] == "check"
+        if arguments[0] == "--root":
+            if not arguments[1:]:
+                return None
+            root_option = arguments[1]
+            arguments = arguments[2:]
+        else:
+            root_option = arguments[0].partition("=")[2]
+            arguments = arguments[1:]
+    return _SourceCheckInvocation(root_option=root_option, arguments=arguments)
+
+
+def _resolves_to_repository_root(working_directory: str | None, root_option: str | None) -> bool:
+    base = "." if working_directory is None else working_directory
+    if not base or posixpath.isabs(base):
+        return False
+    if root_option is None:
+        return posixpath.normpath(base) == "."
+    if not root_option or posixpath.isabs(root_option):
+        return False
+    return posixpath.normpath(posixpath.join(base, root_option)) == "."
+
+
+def _check_arguments_cover_repository(arguments: tuple[str, ...]) -> bool:
+    if not arguments or arguments[0] != "check" or (paths := _parse_check_positional_paths(arguments[1:])) is None:
+        return False
+    if not paths:
+        return True
+    return len(paths) == 1 and (paths[0] in {".", "./"} or _OPTIONAL_ROOT_SCOPE.fullmatch(paths[0]) is not None)
+
+
+def _parse_check_positional_paths(arguments: tuple[str, ...]) -> tuple[str, ...] | None:
+    paths: list[str] = []
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--":
+            paths.extend(arguments[index + 1 :])
+            break
+        option, has_value, _ = argument.partition("=")
+        if option in _CHECK_DISQUALIFYING_OPTIONS:
+            return None
+        if argument in _CHECK_BOOLEAN_OPTIONS or (has_value and option in _CHECK_VALUED_OPTIONS):
+            index += 1
+            continue
+        if argument in _CHECK_VALUED_OPTIONS:
+            if index + 1 >= len(arguments):
+                return None
+            index += 2
+            continue
+        if argument.startswith("-"):
+            return None
+        paths.append(argument)
+        index += 1
+    return tuple(paths)
 
 
 def _launcher_options_are_valid(
@@ -2958,19 +3076,62 @@ def _migrate_legacy_workflow_gate(path: Path) -> str | None:
     return migrated if count else None
 
 
-def _workflow_run_commands(value: object) -> tuple[str, ...]:
-    if is_object_mapping(value):
-        commands: list[str] = []
-        for key, item in manifest.as_table(value).items():
-            if key == "run" and isinstance(item, str):
-                commands.append(item)
-            else:
-                commands.extend(_workflow_run_commands(item))
-        return tuple(commands)
-    if is_object_list(value):
-        items = _object_list(value)
-        return tuple(command for item in items for command in _workflow_run_commands(item))
-    return ()
+def _defaults_working_directory(container: Mapping[str, object]) -> str | None:
+    return manifest.text_field(
+        manifest.table_field(manifest.table_field(container, "defaults"), "run"),
+        "working-directory",
+    )
+
+
+def _job_run_commands(
+    job: Mapping[str, object],
+    *,
+    default_working_directory: str | None,
+) -> tuple[_WorkflowCommand, ...]:
+    if _is_nonblocking_continue_on_error(job.get("continue-on-error")) or _is_disabled_condition(job.get("if")):
+        return ()
+    job_wd = _defaults_working_directory(job)
+    job_working_directory = job_wd if job_wd is not None else default_working_directory
+    commands: list[_WorkflowCommand] = []
+    for raw_step in _object_list(job.get("steps")):
+        if not is_object_mapping(raw_step):
+            continue
+        step = manifest.as_table(raw_step)
+        if _is_nonblocking_continue_on_error(step.get("continue-on-error")) or _is_disabled_condition(step.get("if")):
+            continue
+        run = step.get("run")
+        if isinstance(run, str):
+            step_wd = manifest.text_field(step, "working-directory")
+            commands.append(_WorkflowCommand(run, step_wd if step_wd is not None else job_working_directory))
+    return tuple(commands)
+
+
+def _is_nonblocking_continue_on_error(value: object) -> bool:
+    if value is None or value is False:
+        return False
+    return not (isinstance(value, str) and _FALSE_CONDITION.fullmatch(value.strip()) is not None)
+
+
+def _is_disabled_condition(value: object) -> bool:
+    if value is False:
+        return True
+    return isinstance(value, str) and _FALSE_CONDITION.fullmatch(value.strip()) is not None
+
+
+def _workflow_run_commands(value: object) -> tuple[_WorkflowCommand, ...]:
+    if not is_object_mapping(value):
+        return ()
+    workflow = manifest.as_table(value)
+    jobs = workflow.get("jobs")
+    if not is_object_mapping(jobs):
+        return ()
+    workflow_wd = _defaults_working_directory(workflow)
+    return tuple(
+        command
+        for raw_job in manifest.as_table(jobs).values()
+        if is_object_mapping(raw_job)
+        for command in _job_run_commands(manifest.as_table(raw_job), default_working_directory=workflow_wd)
+    )
 
 
 def _object_list(value: object) -> list[object]:
