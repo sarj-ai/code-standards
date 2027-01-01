@@ -1,8 +1,8 @@
 /**
  * @fileoverview no-fixed-point-currency — an amount of money on screen must not be a currency sign glued to `toFixed()`.
  *
- * `toFixed()` writes no thousands separators and keeps the minus sign on the number, so `$${total.toFixed(2)}` shows
- * $1234567.50 for a large amount and $-3.20 for a credit.
+ * `toFixed()` writes no thousands separators and keeps the minus sign on the number, so a large total is hard to read
+ * and a credit shows its minus sign after the currency.
  */
 
 import { defineRule, type Node } from "../types.js";
