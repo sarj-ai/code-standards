@@ -23260,6 +23260,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:require-openapi-body-required": {
+      "sourceSha256": "9111332a83f885ecbaf3a386a33572bde6ca8b3a02af3d5217646c3472a6a4c5",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { createRoute, z } from \"@hono/zod-openapi\";\n\nconst ImportSchema = z.object({ cursor: z.string().max(200) });\n\nexport const ImportRoute = createRoute({\n  method: \"post\",\n  path: \"/imports\",\n  request: {\n    body: { content: { \"application/json\": { schema: ImportSchema } }, required: true },\n  },\n  responses: { 202: { description: \"The import was queued.\" } },\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "required-body",
+          "outcome": "accept",
+          "scenarioId": "json-body",
+          "title": "A request without a body gets status 400"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/routes.ts",
+              "source": "import { createRoute, z } from \"@hono/zod-openapi\";\n\nconst ImportSchema = z.object({ cursor: z.string().max(200) });\n\nexport const ImportRoute = createRoute({\n  method: \"post\",\n  path: \"/imports\",\n  request: {\n    body: { content: { \"application/json\": { schema: ImportSchema } } },\n  },\n  responses: { 202: { description: \"The import was queued.\" } },\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/routes.ts",
+          "id": "unstated-body",
+          "outcome": "reject",
+          "scenarioId": "json-body",
+          "title": "A request without a body skips the schema"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:require-pascal-case-zod-schema-name": {
       "sourceSha256": "1cb5ede31f7ab2f031c0c7bb2e69869782a2dc3ed0eaaa0391d3c32cae9b6c50",
       "examples": [

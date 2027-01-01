@@ -7610,6 +7610,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce an established bounded browser/server security boundary: valid credentialed CORS, private exception details, exact message-origin comparisons, POST password submission and an explicit verified-JWT lifetime. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/typescript/require-openapi-body-required",
+      "family": "typescript",
+      "ruleId": "require-openapi-body-required",
+      "state": "pending",
+      "evidence": "One of six consumer repositories declares routes with @hono/zod-openapi. It has 42 production request bodies, and 41 set required. The rule reported the other one, which was read and is correct. After every flag was removed from a copy, it reported all 42. Requests to the library at 0.19.10 and 1.6.4 confirm that a body declared without the flag lets a request with no body reach the handler, which reads an empty object.",
+      "outcome": "Publish as a warning without autofix, because required: true changes the response to a request with no body. Accept either value of the flag. Skip bodies that a spread, a computed key or another module may complete, and media types or plain schemas that the library only documents."
+    },
+    {
       "task": "rule-audit/typescript/require-pascal-case-zod-schema-name",
       "family": "typescript",
       "ruleId": "require-pascal-case-zod-schema-name",
