@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -33,7 +34,15 @@ def _routes(*annotations: str) -> str:
     )
 
 
-def _findings(root: Path, files: dict[str, str]) -> list[str]:
+@dataclass(frozen=True, slots=True, order=True)
+class _FoundDiagnostic:
+    path: str
+    line: int
+    severity: str
+    message: str
+
+
+def _diagnostics(root: Path, files: dict[str, str]) -> list[_FoundDiagnostic]:
     (root / ".git").mkdir()
     all_files = {"pyproject.toml": _PROJECT, "app/params.py": _PARAMS, **files}
     paths: list[Path] = []
@@ -44,9 +53,18 @@ def _findings(root: Path, files: dict[str, str]) -> list[str]:
         if path.suffix == ".py":
             paths.append(path)
     return sorted(
-        f"{finding.path.relative_to(root).as_posix()}:{finding.line}:{finding.severity.value}"
+        _FoundDiagnostic(
+            finding.path.relative_to(root).as_posix(),
+            finding.line,
+            finding.severity.value,
+            finding.message,
+        )
         for finding in analyze([NoRepeatedRouteDependencyAnnotation.id], paths)
     )
+
+
+def _findings(root: Path, files: dict[str, str]) -> list[str]:
+    return [f"{item.path}:{item.line}:{item.severity}" for item in _diagnostics(root, files)]
 
 
 @pytest.mark.parametrize(
@@ -548,7 +566,8 @@ def route_c(item_key: str = "shadow-param-in-body-only"): ...
             "def build(allowed):\n    r = APIRouter()\n"
             '    @r.get("/a", dependencies=[Security(allowed)])\n    def a(): ...\n'
             '    @r.get("/b", dependencies=[Security(allowed)])\n    def b(): ...\n'
-            '    @r.get("/c", dependencies=[Security(allowed)])\n    def c(): ...\n'
+            '@router.get("/c", dependencies=[Security(allowed)])\ndef c(): ...\n'
+            '@router.get("/d", dependencies=[Security(allowed)])\ndef d(): ...\n'
         ),
         (
             "class Fake:\n    def build(self, rec):\n"
@@ -615,3 +634,323 @@ def c(key: Annotated[ItemKey, Security(item_key)]): ...
 def d(key: Annotated[ItemKey, Security(item_key)]): ...
 """
     assert _findings(tmp_path, {"app/items.py": source}) == []
+
+
+def test_follows_local_and_module_aliases_of_shareable_providers_and_factories(tmp_path: Path) -> None:
+    factory_module = """\
+from enum import StrEnum
+
+class Permission(StrEnum):
+    READ = "read"
+    WRITE = "write"
+
+class Scope: ...
+
+def require_scope(permission: Permission):
+    def check() -> Scope:
+        return Scope()
+    return check
+
+def direct_scope() -> Scope:
+    return Scope()
+"""
+    router_a = """\
+from typing import Annotated
+from fastapi import APIRouter, Depends, Security
+from app.auth import Permission, Scope, direct_scope, require_scope
+
+_WRITE_SCOPE = require_scope(Permission.WRITE)
+
+
+class ItemsRouter:
+    def build(self) -> APIRouter:
+        router = APIRouter(prefix="/items")
+        allowed = direct_scope
+        reads = require_scope(Permission.READ)
+
+        @router.get("/a")
+        def a(s: Annotated[Scope, Security(allowed)], w: Annotated[Scope, Depends(_WRITE_SCOPE)]): ...
+
+        @router.get("/b")
+        def b(s: Annotated[Scope, Security(allowed)], w: Annotated[Scope, Depends(_WRITE_SCOPE)]): ...
+
+        @router.get("/c")
+        def c(
+            s: Annotated[Scope, Security(allowed)],
+            r: Annotated[Scope, Security(reads)],
+        ): ...
+
+        @router.get("/d")
+        def d(r: Annotated[Scope, Security(reads)]): ...
+
+        @router.get("/e")
+        def e(r: Annotated[Scope, Security(reads)]): ...
+
+        return router
+"""
+    router_b = """\
+from typing import Annotated
+from fastapi import APIRouter, Depends
+from app.auth import Permission, Scope, require_scope
+
+router = APIRouter(prefix="/other")
+
+
+@router.get("/x")
+def x(w: Annotated[Scope, Depends(require_scope(Permission.WRITE))]): ...
+"""
+    diagnostics = _diagnostics(tmp_path, {"app/auth.py": factory_module, "app/a.py": router_a, "app/b.py": router_b})
+    annotation_msg = "This dependency annotation repeats across routes. Define and import one shared annotation."
+    assert [(item.path, item.line, item.message) for item in diagnostics] == [
+        ("app/a.py", 18, annotation_msg),
+        ("app/a.py", 18, annotation_msg),
+        ("app/a.py", 22, annotation_msg),
+        ("app/a.py", 27, annotation_msg),
+        ("app/a.py", 30, annotation_msg),
+        ("app/b.py", 9, annotation_msg),
+    ]
+
+
+def test_flags_repeated_local_and_instance_route_dependencies_within_one_scope(tmp_path: Path) -> None:
+    source = """\
+from fastapi import APIRouter, Depends, Security
+
+
+def make_gate(store):
+    def check():
+        return store
+    return check
+
+
+class ResourceRouter:
+    def __init__(self, store, org_dep) -> None:
+        self.store = store
+        self.org_dep = org_dep
+
+    def check_owner(self):
+        return self.store
+
+    def build(self) -> APIRouter:
+        router = APIRouter(prefix="/resources")
+        gate = make_gate(self.store)
+
+        @router.get("/a", dependencies=[Security(gate), Depends(self.org_dep), Depends(self.check_owner)])
+        def a(): ...
+
+        @router.get("/b", dependencies=[Security(gate), Depends(self.org_dep), Depends(self.check_owner)])
+        def b(): ...
+
+        @router.get("/c", dependencies=[Security(gate), Depends(self.org_dep), Depends(self.check_owner)])
+        def c(): ...
+
+        return router
+"""
+    diagnostics = _diagnostics(tmp_path, {"app/resources.py": source})
+    local_msg = "This route dependency repeats across routes in this scope. Define it once, or set it on the router."
+    assert [(item.line, item.message) for item in diagnostics] == [
+        (25, local_msg),
+        (25, local_msg),
+        (25, local_msg),
+        (28, local_msg),
+        (28, local_msg),
+        (28, local_msg),
+    ]
+
+
+def test_local_route_dependency_uses_shareable_fallback_when_factory_not_pure(tmp_path: Path) -> None:
+    source = """\
+from fastapi import APIRouter, Security
+
+
+def impure_gate(name: str):
+    count = 0
+    def check():
+        nonlocal count
+        count += 1
+        return name
+    return check
+
+
+def build() -> APIRouter:
+    router = APIRouter()
+    gate = impure_gate("write")
+
+    @router.get("/a", dependencies=[Security(gate)])
+    def a(): ...
+
+    @router.get("/b", dependencies=[Security(gate)])
+    def b(): ...
+
+    @router.get("/c", dependencies=[Security(gate)])
+    def c(): ...
+
+    return router
+"""
+    diagnostics = _diagnostics(tmp_path, {"app/impure.py": source})
+    local_msg = "This route dependency repeats across routes in this scope. Define it once, or set it on the router."
+    assert [(item.line, item.message) for item in diagnostics] == [
+        (20, local_msg),
+        (23, local_msg),
+    ]
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        (
+            "def build(make_gate):\n    r = APIRouter()\n"
+            '    g = make_gate("a")\n    @r.get("/a", dependencies=[Security(g)])\n    def a(): ...\n'
+            '    g = make_gate("b")\n    @r.get("/b", dependencies=[Security(g)])\n    def b(): ...\n'
+            '    g = make_gate("c")\n    @r.get("/c", dependencies=[Security(g)])\n    def c(): ...\n'
+        ),
+        (
+            "def build(flag, make_gate):\n    r = APIRouter()\n"
+            "    if flag:\n        g = make_gate()\n"
+            '        @r.get("/a", dependencies=[Security(g)])\n        def a(): ...\n'
+            '        @r.get("/b", dependencies=[Security(g)])\n        def b(): ...\n'
+            '        @r.get("/c", dependencies=[Security(g)])\n        def c(): ...\n'
+        ),
+        (
+            "def build_a(make_gate):\n    r = APIRouter()\n    g = make_gate()\n"
+            '    @r.get("/a", dependencies=[Security(g)])\n    def a(): ...\n'
+            '    @r.get("/b", dependencies=[Security(g)])\n    def b(): ...\n'
+            "def build_b(make_gate):\n    r = APIRouter()\n    g = make_gate()\n"
+            '    @r.get("/c", dependencies=[Security(g)])\n    def c(): ...\n'
+            '    @r.get("/d", dependencies=[Security(g)])\n    def d(): ...\n'
+        ),
+        (
+            "class PropRouter:\n    @property\n    def gate(self): return allowed\n"
+            "    def build(self):\n        r = APIRouter()\n"
+            '        @r.get("/a", dependencies=[Security(self.gate)])\n        def a(): ...\n'
+            '        @r.get("/b", dependencies=[Security(self.gate)])\n        def b(): ...\n'
+            '        @r.get("/c", dependencies=[Security(self.gate)])\n        def c(): ...\n'
+        ),
+        (
+            "class MutRouter:\n    def __init__(self, g): self.gate = g\n"
+            "    def swap(self, g): self.gate = g\n"
+            "    def build(self):\n        r = APIRouter()\n"
+            '        @r.get("/a", dependencies=[Security(self.gate)])\n        def a(): ...\n'
+            '        @r.get("/b", dependencies=[Security(self.gate)])\n        def b(): ...\n'
+            '        @r.get("/c", dependencies=[Security(self.gate)])\n        def c(): ...\n'
+        ),
+        (
+            "class NestedMutRouter:\n    def __init__(self, g):\n        self.gate = g\n"
+            "        def swap(other): self.gate = other\n        self.swap = swap\n"
+            "    def build(self):\n        r = APIRouter()\n"
+            '        @r.get("/a", dependencies=[Security(self.gate)])\n        def a(): ...\n'
+            '        @r.get("/b", dependencies=[Security(self.gate)])\n        def b(): ...\n'
+            '        @r.get("/c", dependencies=[Security(self.gate)])\n        def c(): ...\n'
+        ),
+        (
+            "class Base: ...\nclass SubRouter(Base):\n    def __init__(self, g): self.gate = g\n"
+            "    def build(self):\n        r = APIRouter()\n"
+            '        @r.get("/a", dependencies=[Security(self.gate)])\n        def a(): ...\n'
+            '        @r.get("/b", dependencies=[Security(self.gate)])\n        def b(): ...\n'
+            '        @r.get("/c", dependencies=[Security(self.gate)])\n        def c(): ...\n'
+        ),
+        (
+            "def build(make_gate):\n    r = APIRouter()\n    g = make_gate()\n    g.mode = 1\n"
+            '    @r.get("/a", dependencies=[Security(g)])\n    def a(): ...\n'
+            '    @r.get("/b", dependencies=[Security(g)])\n    def b(): ...\n'
+            '    @r.get("/c", dependencies=[Security(g)])\n    def c(): ...\n'
+        ),
+        (
+            "class DynRouter:\n    def __init__(self, g): self.gate = g\n"
+            '    def touch(self, g): setattr(self, "gate", g)\n'
+            "    def build(self):\n        r = APIRouter()\n"
+            '        @r.get("/a", dependencies=[Security(self.gate)])\n        def a(): ...\n'
+            '        @r.get("/b", dependencies=[Security(self.gate)])\n        def b(): ...\n'
+            '        @r.get("/c", dependencies=[Security(self.gate)])\n        def c(): ...\n'
+        ),
+        (
+            "class InitRebindRouter:\n    def __init__(self, make_gate):\n        r = APIRouter()\n"
+            '        self.gate = make_gate("a")\n'
+            '        @r.get("/a", dependencies=[Security(self.gate)])\n        def a(): ...\n'
+            '        self.gate = make_gate("b")\n'
+            '        @r.get("/b", dependencies=[Security(self.gate)])\n        def b(): ...\n'
+            '        self.gate = make_gate("c")\n'
+            '        @r.get("/c", dependencies=[Security(self.gate)])\n        def c(): ...\n'
+        ),
+        (
+            "class GetAttrRouter:\n    __getattribute__ = object.__getattribute__\n"
+            "    def __init__(self, g): self.gate = g\n"
+            "    def build(self):\n        r = APIRouter()\n"
+            '        @r.get("/a", dependencies=[Security(self.gate)])\n        def a(): ...\n'
+            '        @r.get("/b", dependencies=[Security(self.gate)])\n        def b(): ...\n'
+            '        @r.get("/c", dependencies=[Security(self.gate)])\n        def c(): ...\n'
+        ),
+        (
+            "def final(cls): return cls\n@final\nclass CustomFinalRouter:\n"
+            "    def __init__(self, g): self.gate = g\n"
+            "    def build(self):\n        r = APIRouter()\n"
+            '        @r.get("/a", dependencies=[Security(self.gate)])\n        def a(): ...\n'
+            '        @r.get("/b", dependencies=[Security(self.gate)])\n        def b(): ...\n'
+            '        @r.get("/c", dependencies=[Security(self.gate)])\n        def c(): ...\n'
+        ),
+        (
+            "class DeepMutRouter:\n    def __init__(self, g): self.gate = g\n"
+            "    def tweak(self): self.gate.config.mode = 1\n"
+            "    def build(self):\n        r = APIRouter()\n"
+            '        @r.get("/a", dependencies=[Security(self.gate)])\n        def a(): ...\n'
+            '        @r.get("/b", dependencies=[Security(self.gate)])\n        def b(): ...\n'
+            '        @r.get("/c", dependencies=[Security(self.gate)])\n        def c(): ...\n'
+        ),
+    ],
+    ids=[
+        "rebound-local",
+        "conditional-local",
+        "separate-build-scopes",
+        "property-on-router",
+        "mutated-instance-attr",
+        "nested-init-mutation",
+        "subclass-router",
+        "mutated-local-attr",
+        "setattr-router",
+        "init-rebind-router",
+        "assigned-getattribute",
+        "custom-final-decorator",
+        "deep-nested-attr-mutation",
+    ],
+)
+def test_skips_unsafe_or_rebound_local_and_instance_route_dependencies(tmp_path: Path, snippet: str) -> None:
+    assert _findings(tmp_path, {"app/items.py": _DEP_ONLY_HEADER + "\n" + snippet}) == []
+
+
+def test_per_handler_dedup_happens_after_fallback_resolution(tmp_path: Path) -> None:
+    source = """\
+from fastapi import APIRouter, Security
+
+
+def impure_gate(name: str):
+    count = 0
+    def check():
+        nonlocal count
+        count += 1
+        return name
+    return check
+
+
+def build() -> APIRouter:
+    router = APIRouter()
+    gate_a = impure_gate("write")
+    gate_b = impure_gate("write")
+
+    @router.get("/a", dependencies=[Security(impure_gate("write")), Security(gate_a), Security(gate_b)])
+    def a(): ...
+
+    @router.get("/b", dependencies=[Security(impure_gate("write")), Security(gate_a), Security(gate_b)])
+    def b(): ...
+
+    @router.get("/c", dependencies=[Security(impure_gate("write")), Security(gate_a), Security(gate_b)])
+    def c(): ...
+
+    return router
+"""
+    diagnostics = _diagnostics(tmp_path, {"app/impure_multi.py": source})
+    local_msg = "This route dependency repeats across routes in this scope. Define it once, or set it on the router."
+    assert [(item.line, item.message) for item in diagnostics] == [
+        (21, local_msg),
+        (21, local_msg),
+        (24, local_msg),
+        (24, local_msg),
+    ]
