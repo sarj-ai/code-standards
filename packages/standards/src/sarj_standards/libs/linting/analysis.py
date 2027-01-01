@@ -146,6 +146,9 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "together: `batch([...])` on D1, a transaction elsewhere."
     ),
     "oxlint:@sarj/require-camelcase-properties": "Property `{name}` must use camelCase outside an external contract.",
+    "sarj-iac-lint:no-increase-over-log-metric": (
+        "increase() over a log-based user metric returns nothing on a sparse series; use sum_over_time instead"
+    ),
     "sarj-iac-lint:prefer-terraform-data": (
         "null_resource needs the hashicorp/null provider; use the built-in terraform_data with triggers_replace and a "
         "moved block"

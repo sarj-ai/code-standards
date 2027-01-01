@@ -31,7 +31,7 @@ class WorkflowJobTimeout(Rule):
     id = "workflow-job-timeout"
     documentation = RuleMeta(
         code=_CODE,
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Give every GitHub Actions job that runs on a runner a timeout-minutes bound.",
         rationale="Without timeout-minutes a hung job holds its runner and concurrency group for GitHub's 360-minute default, and a deploy queued behind it waits six hours.",
         remediation="Set job-level timeout-minutes to a small multiple of the job's normal duration.",
@@ -46,7 +46,7 @@ class WorkflowJobTimeout(Rule):
                 title="A runner job without a timeout waits for the 360-minute default",
                 outcome=ExpectedOutcome.MATCH,
                 files={
-                    _WORKFLOW: "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n"
+                    _WORKFLOW: "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: make test\n"
                 },
                 focus_path=_WORKFLOW,
                 expected_count=1,
@@ -56,7 +56,7 @@ class WorkflowJobTimeout(Rule):
                 title="Bounded runner jobs and reusable workflow calls pass",
                 outcome=ExpectedOutcome.NO_MATCH,
                 files={
-                    _WORKFLOW: "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n  deploy:\n    uses: ./.github/workflows/deploy.yml\n"
+                    _WORKFLOW: "on: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - run: make test\n  deploy:\n    uses: ./.github/workflows/deploy.yml\n"
                 },
                 focus_path=_WORKFLOW,
                 expected_count=0,

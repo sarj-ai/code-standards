@@ -63,11 +63,11 @@ function referencedAlias(node: Node, types: ModuleTypes): ESTree.TSTypeAliasDecl
 }
 
 function reportOpenRecords(
-  node: Node | null | undefined,
+  node: Node,
   visitorKeys: VisitorKeys,
   report: (candidate: Node) => boolean,
 ): void {
-  if (node == null || report(node)) return;
+  if (report(node)) return;
   forEachAstChild(node, visitorKeys, (child) => {
     reportOpenRecords(child, visitorKeys, report);
   });
@@ -133,8 +133,7 @@ function isPublicOwnMember(member: ESTree.MethodDefinition | ESTree.PropertyDefi
   );
 }
 
-function isReadonlyWrappedUnknownRecord(typeNode: ESTree.TSType | undefined): boolean {
-  if (typeNode === undefined) return false;
+function isReadonlyWrappedUnknownRecord(typeNode: ESTree.TSType): boolean {
   if (isOpenUnknownBagNode(typeNode)) return true;
   if (
     typeNode.type === "TSTypeReference" &&
@@ -167,8 +166,7 @@ function isOpenUnknownBagNode(node: Node): boolean {
   return false;
 }
 
-function isReadonlyWrappedOpenBag(typeNode: ESTree.TSType | undefined): boolean {
-  if (typeNode === undefined) return false;
+function isReadonlyWrappedOpenBag(typeNode: ESTree.TSType): boolean {
   if (isOpenBagNode(typeNode)) return true;
   if (
     typeNode.type === "TSTypeReference" &&

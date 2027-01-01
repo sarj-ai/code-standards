@@ -490,6 +490,78 @@ describe("@sarj/no-literal-color-outside-token", () => {
   });
 });
 
+describe("obsolete vendor properties", () => {
+  const DEAD = "@sarj/no-dead-vendor-property";
+  const PREFIX = "property-no-vendor-prefix";
+
+  async function fix(code: string) {
+    const report = await stylelint.lint({ code, fix: true, configFile: CONFIG, configBasedir: PACKAGE });
+    return { code: report.code, rules: report.results.flatMap((result) => result.warnings.map((w) => w.rule)) };
+  }
+
+  it.each([
+    ["Internet Explorer", ".a { -ms-overflow-style: none; scrollbar-width: none; }"],
+    ["Presto", ".a { -o-object-fit: cover; object-fit: cover; }"],
+    ["KHTML", ".a { -khtml-opacity: 0.5; opacity: 0.5; }"],
+    ["old iOS scrolling", ".a { -webkit-overflow-scrolling: touch; overflow: auto; }"],
+    ["upper case", ".a { -MS-Overflow-Style: none; scrollbar-width: none; }"],
+    ["escaped", ".a { -m\\73-overflow-style: none; scrollbar-width: none; }"],
+  ])("reports a property only %s read", async (_label, css) => {
+    expect(await warnings(css)).toEqual([DEAD]);
+  });
+
+  it.each([
+    ["background-clip", ".a { -webkit-background-clip: text; background-clip: text; }"],
+    ["appearance", ".a { -webkit-appearance: none; }"],
+    ["mask", ".a { -webkit-mask-image: none; mask-image: none; }"],
+  ])("reports the prefix that every supported browser dropped from %s", async (_label, css) => {
+    expect(await warnings(css)).toEqual([PREFIX]);
+  });
+
+  it.each([
+    ["Safari selection", "-webkit-user-select: none"],
+    ["Safari text sizing", "-webkit-text-size-adjust: 100%"],
+    ["Safari decoration breaks", "-webkit-box-decoration-break: clone"],
+    ["Safari 17 blur", "-webkit-backdrop-filter: blur(4px)"],
+    ["Safari decoration shorthand", "-webkit-text-decoration: underline dotted"],
+    ["different mask keywords", "-webkit-mask-composite: xor"],
+    ["unitless perspective", "-webkit-perspective: 1000"],
+    ["a Firefox name other engines ignore", "-moz-appearance: textfield"],
+    ["no standard property", "-webkit-font-smoothing: antialiased"],
+    ["a token that only looks prefixed", "--ms-gap: 4px"],
+  ])("accepts %s", async (_label, declaration) => {
+    const reported = await warnings(`.a { ${declaration}; }`);
+    expect(reported.filter((rule) => rule === DEAD || rule === PREFIX)).toEqual([]);
+  });
+
+  it.each([
+    [
+      "deletes dead properties",
+      ".a {\n  -ms-overflow-style: none;\n  scrollbar-width: none;\n}\n",
+      ".a {\n  scrollbar-width: none;\n}\n",
+    ],
+    [
+      "keeps one declaration of a prefixed pair",
+      ".a {\n  -webkit-background-clip: text;\n  background-clip: text;\n}\n",
+      ".a {\n  background-clip: text;\n}\n",
+    ],
+    [
+      "keeps the later value of a conflicting pair",
+      ".a {\n  appearance: auto;\n  -webkit-appearance: none;\n}\n",
+      ".a {\n  appearance: none;\n}\n",
+    ],
+    ["renames a prefix without a standard twin", ".a { -webkit-appearance: none; }\n", ".a { appearance: none; }\n"],
+  ])("%s and converges", async (_label, before, after) => {
+    expect(await fix(before)).toEqual({ code: after, rules: [] });
+    expect(await fix(after)).toEqual({ code: after, rules: [] });
+  });
+
+  it("leaves a block that would become empty to the author", async () => {
+    const code = ".a { -ms-overflow-style: none; }\n";
+    expect(await fix(code)).toEqual({ code, rules: [DEAD] });
+  });
+});
+
 describe("managed CSS compatibility", () => {
   it.each([
     ["Tailwind plugin before an import", '@import "tailwindcss";\n@plugin "@tailwindcss/typography";\n@import "tw-animate-css";\n'],

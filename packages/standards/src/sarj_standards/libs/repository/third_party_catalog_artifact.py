@@ -731,7 +731,13 @@ def _stylesheet_projection(root: Path) -> _ToolProjection:
             family="correctness",
             autofix=(
                 "available"
-                if rule in {"function-calc-no-unspaced-operator", "media-feature-range-notation"}
+                if rule
+                in {
+                    "@sarj/no-dead-vendor-property",
+                    "function-calc-no-unspaced-operator",
+                    "media-feature-range-notation",
+                    "property-no-vendor-prefix",
+                }
                 else "none"
             ),
             has_suggestions=False,

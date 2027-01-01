@@ -16,7 +16,7 @@ jobs:
        github.event.workflow_run.head_branch == 'maintenance/standards-8.129' ||
        github.event.workflow_run.head_branch == 'maintenance/standards-8.208') &&
       github.event.workflow_run.head_repository.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -61,7 +61,7 @@ jobs:
   release-safety:
     needs: preflight
     if: needs.preflight.outputs.recovery == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 50
     permissions:
       actions: read
@@ -88,7 +88,7 @@ jobs:
       needs.preflight.result == 'success' &&
       needs.preflight.outputs.recovery == 'true' &&
       needs.release-safety.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
@@ -133,7 +133,7 @@ jobs:
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       actions: read
@@ -167,7 +167,7 @@ jobs:
        (needs.preflight.outputs.recovery == 'true' &&
         needs.release-safety.result == 'success' &&
         needs.tag.result == 'success'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       actions: write

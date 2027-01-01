@@ -99,7 +99,7 @@ jobs:
 
   windows-portability:
     name: Windows consumer portability
-    runs-on: windows-latest
+    runs-on: windows-2025
     timeout-minutes: 20
     steps:
       - name: Harden the runner

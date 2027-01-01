@@ -466,6 +466,9 @@ _HANDLED: Final = _PLAIN.replace("finally", "except OSError:\n    pass\nfinally"
             _source(_HANDLED, header="def read[contextlib](host):").replace(_IMPORTS, "import contextlib\n\n\n"),
             id="type-parameter-shadows-contextlib",
         ),
+        pytest.param(
+            _source("with (\n    lock(host),  # one reader\n):\n" + indent(_PLAIN, "    ")), id="comment-on-outer-item"
+        ),
         pytest.param(_source(_PLAIN.replace("\ntry", "\n# read it\ntry")), id="comment-before-try"),
         pytest.param(_source(_PLAIN.replace("finally", "# always\nfinally")), id="comment-before-finally"),
         pytest.param(_source(_PLAIN.replace("x.close()", "x.close()  # always")), id="comment-behind-close"),

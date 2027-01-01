@@ -16,6 +16,8 @@ const MAX_INIT_OBJECTS = 16;
 /** Uses that can neither change a value nor give it another name. */
 const READING_PARENTS: ReadonlySet<string> = new Set(["BinaryExpression", "Property", "SpreadElement", "TemplateLiteral"]);
 const untouched = new WeakMap<TsVariable, boolean>();
+/** An imported handler that says it does nothing, such as `noop` or `_.noop`. */
+const NO_OP_NAME = /(?:^|[._])(?:no_?op|ignore|swallow)\w*$/i;
 const E2E_TOOL = /(?:^|\/)e2e[-._][^/]*$/;
 
 /** Tests and end-to-end tools assert the effect of a request somewhere else. */
@@ -23,9 +25,20 @@ export function isRequestTest(file: FilePath): boolean {
   return isTestFile(file) || E2E_TOOL.test(scopedFilename(file));
 }
 
-/** `await fetch(...)` as a whole statement, unless a `try` with an empty `catch` declares it best effort. */
+/** `await fetch(...)` or `await fetch(...).catch(report)` as a whole statement, unless an empty handler declares it best effort. */
 export function unreadRequest(statement: ESTree.ExpressionStatement, awaited: Node, source: SourceCode): boolean {
-  return !isBestEffort(statement) && isMutatingRequest(awaited, source);
+  return !isBestEffort(statement) && isMutatingRequest(caughtRequest(awaited, source) ?? awaited, source);
+}
+
+/** The request in `fetch(...).catch(report)`: the handler hears of a network failure, but never of a refusal. */
+function caughtRequest(awaited: Node, source: SourceCode): Node | null {
+  if (awaited.type !== "CallExpression" || awaited.optional || awaited.arguments.length !== 1) return null;
+  const callee = unwrapExpression(awaited.callee);
+  const [onError] = awaited.arguments;
+  if (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "catch" || onError === undefined || onError.type === "SpreadElement") return null;
+  const handler = localFunction(onError, source);
+  const dropsError = handler === null ? NO_OP_NAME.test(source.getText(onError)) : isEmptyStep(handler) || onlyGivesLiteral(handler);
+  return dropsError ? null : callee.object;
 }
 
 /** The request in `fetch(...).then(next)` when `next` takes no Response. */
@@ -69,6 +82,12 @@ function isEmptyStep({ body }: Callable): boolean {
   if (body?.type === "BlockStatement") return body.body.every((statement) => statement.type === "ReturnStatement" && statement.argument === null);
   return body?.type === "Identifier" ? body.name === "undefined"
     : (body?.type === "Literal" && body.value === null) || (body?.type === "UnaryExpression" && body.operator === "void" && body.argument.type === "Literal");
+}
+
+/** `() => false` or `() => { return false; }` */
+function onlyGivesLiteral({ body }: Callable): boolean {
+  const [only] = body?.type === "BlockStatement" && body.body.length === 1 ? body.body : [];
+  return (only?.type === "ReturnStatement" ? only.argument : body)?.type === "Literal";
 }
 
 function ignoresResponse(handler: Callable, source: SourceCode): boolean {

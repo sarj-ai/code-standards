@@ -9,16 +9,19 @@ from sarj_standards.libs.linting.text_rules.build_image_digest import BuildImage
 from sarj_standards.libs.linting.text_rules.cloudbuild_contract import CloudBuildContract
 from sarj_standards.libs.linting.text_rules.cloudbuild_explicit_logging import CloudBuildExplicitLogging
 from sarj_standards.libs.linting.text_rules.compose_port_address import ComposePortAddress
+from sarj_standards.libs.linting.text_rules.cronjob_deadline import CronjobDeadline
 from sarj_standards.libs.linting.text_rules.curl_without_fail import CurlWithoutFail
 from sarj_standards.libs.linting.text_rules.docker_uv_sync_cache import DockerUvSyncCache
 from sarj_standards.libs.linting.text_rules.gcloud_secret_out_file import GcloudSecretOutFile
 from sarj_standards.libs.linting.text_rules.gh_list_filter_without_limit import GhListFilterWithoutLimit
+from sarj_standards.libs.linting.text_rules.install_signature_check_disabled import InstallSignatureCheckDisabled
 from sarj_standards.libs.linting.text_rules.no_bare_python_script_launch import NoBarePythonScriptLaunch
 from sarj_standards.libs.linting.text_rules.no_collapsed_secrets_baseline import NoCollapsedSecretsBaseline
 from sarj_standards.libs.linting.text_rules.no_pull_request_voice_in_docs import NoPullRequestVoiceInDocs
 from sarj_standards.libs.linting.text_rules.no_shell_comments import NoShellComments
 from sarj_standards.libs.linting.text_rules.no_tsconfig_strictness_relaxation import NoTsconfigStrictnessRelaxation
 from sarj_standards.libs.linting.text_rules.pipefail_grep_quiet import PipefailGrepQuiet
+from sarj_standards.libs.linting.text_rules.poll_read_ends_wait import PollReadEndsWait
 from sarj_standards.libs.linting.text_rules.pytest_strict_mode import PytestStrictMode
 from sarj_standards.libs.linting.text_rules.repeated_instruction_text import RepeatedInstructionText
 from sarj_standards.libs.linting.text_rules.require_download_checksum import RequireDownloadChecksum
@@ -31,6 +34,7 @@ from sarj_standards.libs.linting.text_rules.workflow_artifact_retention import W
 from sarj_standards.libs.linting.text_rules.workflow_job_timeout import WorkflowJobTimeout
 from sarj_standards.libs.linting.text_rules.workflow_job_wide_secret import WorkflowJobWideSecret
 from sarj_standards.libs.linting.text_rules.workflow_pull_request_concurrency import WorkflowPullRequestConcurrency
+from sarj_standards.libs.linting.text_rules.workflow_runner_image_version import WorkflowRunnerImageVersion
 from sarj_standards.libs.linting.text_rules.workflow_setup_terraform_wrapper import WorkflowSetupTerraformWrapper
 from sarj_standards.libs.linting.text_rules.workflow_tool_version_matches_mise import WorkflowToolVersionMatchesMise
 
@@ -42,14 +46,17 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PollReadEndsWait.id: PollReadEndsWait,
         GcloudSecretOutFile.id: GcloudSecretOutFile,
         PipefailGrepQuiet.id: PipefailGrepQuiet,
         PytestStrictMode.id: PytestStrictMode,
         DockerUvSyncCache.id: DockerUvSyncCache,
         ComposePortAddress.id: ComposePortAddress,
+        CronjobDeadline.id: CronjobDeadline,
         WorkflowArtifactMissingFiles.id: WorkflowArtifactMissingFiles,
         WorkflowArtifactRetention.id: WorkflowArtifactRetention,
         WorkflowPullRequestConcurrency.id: WorkflowPullRequestConcurrency,
+        WorkflowRunnerImageVersion.id: WorkflowRunnerImageVersion,
         WorkflowSetupTerraformWrapper.id: WorkflowSetupTerraformWrapper,
         SubshellMaskedPipelineFailure.id: SubshellMaskedPipelineFailure,
         AgentInstructionBudget.id: AgentInstructionBudget,
@@ -65,6 +72,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         WorkflowToolVersionMatchesMise.id: WorkflowToolVersionMatchesMise,
         CurlWithoutFail.id: CurlWithoutFail,
         GhListFilterWithoutLimit.id: GhListFilterWithoutLimit,
+        InstallSignatureCheckDisabled.id: InstallSignatureCheckDisabled,
         RequireDownloadChecksum.id: RequireDownloadChecksum,
         RequireDownloadRetry.id: RequireDownloadRetry,
         WorkflowJobTimeout.id: WorkflowJobTimeout,
