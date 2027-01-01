@@ -244,6 +244,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-loguru-diagnose-default": RulePrefilter("prod", ((False, ("loguru",)),)),
         "no-loguru-exc-info": RulePrefilter(None, ((False, ("exc_info",)),)),
         "no-loguru-printf-format": RulePrefilter(None, ((False, ("loguru",)),)),
+        "no-loguru-rendered-template": RulePrefilter("prod", ((False, ("loguru",)),)),
         "no-magic-arithmetic": RulePrefilter("prod"),
         "no-match-for-early-return": RulePrefilter(None, ((False, ("match",)), (False, ("return",)))),
         "no-method-contradicting-route": RulePrefilter(

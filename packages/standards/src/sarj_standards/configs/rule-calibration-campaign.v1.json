@@ -1996,6 +1996,14 @@
       "outcome": "Stage SARJ509 as a warning without autofix. Require a proven module-level Loguru logger import or immediate bind/opt chain, a supported literal percent conversion, supplied positional formatting arguments and no real brace fields. Preserve stdlib logging, escaped-percent-only templates, malformed/dynamic templates, unknown wrappers, expanded arguments, keyword-only fields and ambiguous, escaped or visibly mutated imports. Alternate imported aliases must retain proof. Argument types and printf arity are not inferred; interprocedural effects and runtime patches remain manual-review boundaries. SARJ508 and SARJ509 report distinct exception-capture and message-format defects. Finite calibration does not establish universal precision or fleet-wide performance."
     },
     {
+      "task": "rule-audit/python/no-loguru-rendered-template",
+      "family": "python",
+      "ruleId": "no-loguru-rendered-template",
+      "state": "pending",
+      "evidence": "Loguru 0.8.0 was run on small calls: when any other argument is passed, a brace in an already rendered message raises ValueError and nothing is written, or the placeholder takes another argument. The rule ran on every file that mentions Loguru in four consumer repositories and five older snapshots of two of them. Current code has 2 findings in 1,117 files, both the text of an exception. The snapshots add 10 places that have since changed: 5 carry the text of an exception or a URL path, 5 carry identifiers. All were read. A first version also reported loop indexes and parameters limited by Literal, which cannot hold a brace; both are now accepted and tested.",
+      "outcome": "Introduce at WARNING without autofix. Identifiers are also reported, because the source does not show what a value can contain; the remedy is the same there. Promote after consumers upgrade."
+    },
+    {
       "task": "rule-audit/python/no-magic-arithmetic",
       "family": "python",
       "ruleId": "no-magic-arithmetic",

@@ -250,6 +250,7 @@
 {"code":"SARJ847","family":"python","id":"no-loguru-diagnose-default","source":"packages/python/src/sarj_python_lint/rules/no_loguru_diagnose_default.py","test":"packages/python/tests/rules/test_no_loguru_diagnose_default.py"},
 {"code":"SARJ508","family":"python","id":"no-loguru-exc-info","source":"packages/python/src/sarj_python_lint/rules/no_loguru_exc_info.py","test":"packages/python/tests/rules/test_no_loguru_exc_info.py"},
 {"code":"SARJ509","family":"python","id":"no-loguru-printf-format","source":"packages/python/src/sarj_python_lint/rules/no_loguru_printf_format.py","test":"packages/python/tests/rules/test_no_loguru_printf_format.py"},
+{"code":"SARJ858","family":"python","id":"no-loguru-rendered-template","source":"packages/python/src/sarj_python_lint/rules/no_loguru_rendered_template.py","test":"packages/python/tests/rules/test_no_loguru_rendered_template.py"},
 {"code":"SARJ570","family":"python","id":"no-magic-arithmetic","source":"packages/python/src/sarj_python_lint/rules/no_magic_arithmetic.py","test":"packages/python/tests/rules/test_no_magic_arithmetic.py"},
 {"code":"SARJ806","family":"python","id":"no-match-for-early-return","source":"packages/python/src/sarj_python_lint/rules/no_match_for_early_return.py","test":"packages/python/tests/rules/test_no_match_for_early_return.py"},
 {"code":"SARJ690","family":"python","id":"no-method-contradicting-route","source":"packages/python/src/sarj_python_lint/rules/no_method_contradicting_route.py","test":"packages/python/tests/rules/test_no_method_contradicting_route.py"},
