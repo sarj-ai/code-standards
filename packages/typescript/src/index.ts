@@ -60,6 +60,7 @@ import noDetachedGlobalFetch from "./rules/no-detached-global-fetch.js";
 import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
 import noDuplicateLifecycleRefreshListeners from "./rules/no-duplicate-lifecycle-refresh-listeners.js";
+import noDuplicateModuleFunction from "./rules/no-duplicate-module-function.js";
 import noDuplicateTestCase from "./rules/no-duplicate-test-case.js";
 import noDuplicateTypeDeclaration from "./rules/no-duplicate-type-declaration.js";
 import noDynamicSql from "./rules/no-dynamic-sql.js";
@@ -84,6 +85,7 @@ import noHandRolledSleep from "./rules/no-hand-rolled-sleep.js";
 import noHandRolledSpinner from "./rules/no-hand-rolled-spinner.js";
 import noHardcodedModelIdList from "./rules/no-hardcoded-model-id-list.js";
 import noHardcodedModelRenderCondition from "./rules/no-hardcoded-model-render-condition.js";
+import noIdenticalConditionalBranches from "./rules/no-identical-conditional-branches.js";
 import noImperativeEnumSubsetRejection from "./rules/no-imperative-enum-subset-rejection.js";
 import noImpossibleZodLiteralBounds from "./rules/no-impossible-zod-literal-bounds.js";
 import noInOperatorOnBuiltInCollections from "./rules/no-in-operator-on-built-in-collections.js";
@@ -181,6 +183,7 @@ import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
 import noSpaceBetweenUtilities from "./rules/no-space-between-utilities.js";
 import noSplitSqlWrites from "./rules/no-split-sql-writes.js";
 import noSpyOutlivingTest from "./rules/no-spy-outliving-test.js";
+import noStaleEffectAnswer from "./rules/no-stale-effect-answer.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
 import noStateUpdateBeforeTransitionAwait from "./rules/no-state-update-before-transition-await.js";
 import noStaticFileParserImport from "./rules/no-static-file-parser-import.js";
@@ -219,6 +222,7 @@ import noUnsafeOmit from "./rules/no-unsafe-omit.js";
 import noUnsafeTestDoubleCast from "./rules/no-unsafe-test-double-cast.js";
 import noUnsignaledPoll from "./rules/no-unsignaled-poll.js";
 import noUseClientInPageOrLayout from "./rules/no-use-client-in-page-or-layout.js";
+import noUtcDateAsToday from "./rules/no-utc-date-as-today.js";
 import noVagueSuppressionDescription from "./rules/no-vague-suppression-description.js";
 import noWideInterface from "./rules/no-wide-interface.js";
 import noZodAnyUnknownField from "./rules/no-zod-any-unknown-field.js";
@@ -271,6 +275,7 @@ import preferReadonlyRecordConstant from "./rules/prefer-readonly-record-constan
 import preferReadonlyRecordFields from "./rules/prefer-readonly-record-fields.js";
 import preferRequiredConstructorParameters from "./rules/prefer-required-constructor-parameters.js";
 import preferRequiredPrerequisite from "./rules/prefer-required-prerequisite.js";
+import preferSafeParseData from "./rules/prefer-safe-parse-data.js";
 import preferSchemaForApiPayload from "./rules/prefer-schema-for-api-payload.js";
 import preferSemanticColors from "./rules/prefer-semantic-colors.js";
 import preferServerActions from "./rules/prefer-server-actions.js";
@@ -309,6 +314,7 @@ import repeatedWideObjectArgumentInTest from "./rules/repeated-wide-object-argum
 import requireAnalyticsPositionContext from "./rules/require-analytics-position-context.js";
 import requireAssertNever from "./rules/require-assert-never.js";
 import requireBrandedIdSchema from "./rules/require-branded-id-schema.js";
+import requireBrowserNavigationBasePath from "./rules/require-browser-navigation-base-path.js";
 import requireButtonAccessibleName from "./rules/require-button-accessible-name.js";
 import requireCamelcaseProperties from "./rules/require-camelcase-properties.js";
 import requireConstrainedSchemaInteger from "./rules/require-constrained-schema-integer.js";
@@ -316,7 +322,9 @@ import requireDraggableKeyboardAlternative from "./rules/require-draggable-keybo
 import requireEachTitlePlaceholder from "./rules/require-each-title-placeholder.js";
 import requireExplicitContractImplementation from "./rules/require-explicit-contract-implementation.js";
 import requireExplicitServiceContract from "./rules/require-explicit-service-contract.js";
+import requireFastifyBodyLimitUnit from "./rules/require-fastify-body-limit-unit.js";
 import requireFetchTimeout from "./rules/require-fetch-timeout.js";
+import requireFieldAccessibleName from "./rules/require-field-accessible-name.js";
 import requireHookMemoJustification from "./rules/require-hook-memo-justification.js";
 import requireImeSafeEnterHandler from "./rules/require-ime-safe-enter-handler.js";
 import requireJwtLifetime from "./rules/require-jwt-lifetime.js";
@@ -395,6 +403,7 @@ const RULES = {
   "no-discarded-tagged-outcome": noDiscardedTaggedOutcome,
   "no-discarded-validation-result": noDiscardedValidationResult,
   "no-duplicate-lifecycle-refresh-listeners": noDuplicateLifecycleRefreshListeners,
+  "no-duplicate-module-function": noDuplicateModuleFunction,
   "no-duplicate-test-case": noDuplicateTestCase,
   "no-duplicate-type-declaration": noDuplicateTypeDeclaration,
   "no-dynamic-sql": noDynamicSql,
@@ -419,6 +428,7 @@ const RULES = {
   "no-hand-rolled-spinner": noHandRolledSpinner,
   "no-hardcoded-model-id-list": noHardcodedModelIdList,
   "no-hardcoded-model-render-condition": noHardcodedModelRenderCondition,
+  "no-identical-conditional-branches": noIdenticalConditionalBranches,
   "no-imperative-enum-subset-rejection": noImperativeEnumSubsetRejection,
   "no-impossible-zod-literal-bounds": noImpossibleZodLiteralBounds,
   "no-in-operator-on-built-in-collections": noInOperatorOnBuiltInCollections,
@@ -516,6 +526,7 @@ const RULES = {
   "no-space-between-utilities": noSpaceBetweenUtilities,
   "no-split-sql-writes": noSplitSqlWrites,
   "no-spy-outliving-test": noSpyOutlivingTest,
+  "no-stale-effect-answer": noStaleEffectAnswer,
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
   "no-state-update-before-transition-await": noStateUpdateBeforeTransitionAwait,
   "no-static-file-parser-import": noStaticFileParserImport,
@@ -554,6 +565,7 @@ const RULES = {
   "no-unsafe-test-double-cast": noUnsafeTestDoubleCast,
   "no-unsignaled-poll": noUnsignaledPoll,
   "no-use-client-in-page-or-layout": noUseClientInPageOrLayout,
+  "no-utc-date-as-today": noUtcDateAsToday,
   "no-vague-suppression-description": noVagueSuppressionDescription,
   "no-wide-interface": noWideInterface,
   "no-zod-any-unknown-field": noZodAnyUnknownField,
@@ -606,6 +618,7 @@ const RULES = {
   "prefer-readonly-record-fields": preferReadonlyRecordFields,
   "prefer-required-constructor-parameters": preferRequiredConstructorParameters,
   "prefer-required-prerequisite": preferRequiredPrerequisite,
+  "prefer-safe-parse-data": preferSafeParseData,
   "prefer-schema-for-api-payload": preferSchemaForApiPayload,
   "prefer-semantic-colors": preferSemanticColors,
   "prefer-server-actions": preferServerActions,
@@ -644,6 +657,7 @@ const RULES = {
   "require-analytics-position-context": requireAnalyticsPositionContext,
   "require-assert-never": requireAssertNever,
   "require-branded-id-schema": requireBrandedIdSchema,
+  "require-browser-navigation-base-path": requireBrowserNavigationBasePath,
   "require-button-accessible-name": requireButtonAccessibleName,
   "require-camelcase-properties": requireCamelcaseProperties,
   "require-constrained-schema-integer": requireConstrainedSchemaInteger,
@@ -651,7 +665,9 @@ const RULES = {
   "require-each-title-placeholder": requireEachTitlePlaceholder,
   "require-explicit-contract-implementation": requireExplicitContractImplementation,
   "require-explicit-service-contract": requireExplicitServiceContract,
+  "require-fastify-body-limit-unit": requireFastifyBodyLimitUnit,
   "require-fetch-timeout": requireFetchTimeout,
+  "require-field-accessible-name": requireFieldAccessibleName,
   "require-hook-memo-justification": requireHookMemoJustification,
   "require-ime-safe-enter-handler": requireImeSafeEnterHandler,
   "require-jwt-lifetime": requireJwtLifetime,

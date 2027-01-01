@@ -513,6 +513,7 @@ from sarj_python_lint.rules.require_request_model_length_bounds import RequireRe
 from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMapping
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
 from sarj_python_lint.rules.service_singleton_delegates_to_bulk import ServiceSingletonDelegatesToBulk
+from sarj_python_lint.rules.sip_create_sent_once import SipCreateSentOnce
 from sarj_python_lint.rules.stable_retry_idempotency_key import StableRetryIdempotencyKey
 from sarj_python_lint.rules.stale_docstring_parameter import StaleDocstringParameter
 from sarj_python_lint.rules.store_field_update_reuses_upsert import StoreFieldUpdateReusesUpsert
@@ -526,6 +527,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        SipCreateSentOnce.id: SipCreateSentOnce,
         NoUnknownErrorTextInLog.id: NoUnknownErrorTextInLog,
         NoGuessedEventLoopTurns.id: NoGuessedEventLoopTurns,
         PreferLiteralRecordField.id: PreferLiteralRecordField,

@@ -88,3 +88,7 @@ export function exactMemberCommentRemovalRange(
     ? ownLineCommentRemovalRange(text, comment)
     : null;
 }
+
+export function hasCommentInSpan(comments: readonly Comment[], start: number, end: number): boolean {
+  return comments.some((comment) => comment.range[0] < end && comment.range[1] > start);
+}

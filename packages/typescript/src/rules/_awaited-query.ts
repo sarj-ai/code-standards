@@ -3,7 +3,7 @@
  */
 
 import type { ESTree, Node, SourceCode } from "../types.js";
-import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, isFunction, parentOf, unwrapChain } from "../utils/ast.js";
 import { sqlTextOf } from "../utils/sql.js";
 import { findVariable } from "../utils/static-string.js";
 
@@ -11,14 +11,9 @@ const PROMISE_ALL = /^await\s+Promise\.all\b/u;
 /** A call that returns the row it is given; any other call may compute something new. */
 const PARSER = /parse$/iu;
 
-export function plain(node: Node): Node {
-  const value = unwrapExpression(node);
-  return value.type === "ChainExpression" ? plain(value.expression) : value;
-}
-
 /** Follow `rows[0]`, `parse(await read())`, destructuring and variables back to each awaited expression. */
 export function awaitedCalls(source: SourceCode, input: Node, seen = new Set<Node>()): Node[] {
-  const node = plain(input);
+  const node = unwrapChain(input);
   if (seen.has(node)) return [];
   seen.add(node);
   switch (node.type) {
@@ -49,7 +44,7 @@ export function awaitedCalls(source: SourceCode, input: Node, seen = new Set<Nod
 
 /** What stands behind one name of `const [order, { rows }] = await Promise.all([first(), second()])`. */
 function elementOfAll(name: Node, { id, init }: ESTree.VariableDeclarator): Node | null {
-  const awaited = init === null ? null : plain(init);
+  const awaited = init === null ? null : unwrapChain(init);
   if (id.type !== "ArrayPattern" || awaited?.type !== "AwaitExpression" || awaited.argument.type !== "CallExpression") return null;
   const [list] = awaited.argument.arguments;
   if (list?.type !== "ArrayExpression") return null;
@@ -91,8 +86,4 @@ function definitionOf(source: SourceCode, node: Node): Node | null {
     return method?.type === "MethodDefinition" ? method.value : null;
   }
   return null;
-}
-
-export function isFunction(node: Node): boolean {
-  return node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression" || node.type === "FunctionDeclaration";
 }

@@ -1,9 +1,9 @@
 /** @fileoverview no-split-sql-writes — report SQL writes in one block that are awaited, and so committed, one by one. */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, isErasedExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachAstChild, isErasedExpression, isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { isFunction, type Place, writtenPlaces } from "../utils/loop-flow.js";
+import { type Place, writtenPlaces } from "../utils/loop-flow.js";
 import { isGeneratedFile, isTestFile, scopedFilename } from "../utils/paths.js";
 import { calleeName, fieldTypeOf, isTransaction, opensTransaction, variableOf } from "../utils/sql-transaction.js";
 import { sqlTextOf, stripSqlNoise } from "../utils/sql.js";

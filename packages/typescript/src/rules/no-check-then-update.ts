@@ -6,15 +6,15 @@
  * same open row, both pass and both act. A condition in the WHERE is decided by the database, for one of them.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild, parentOf, unconditionallyTerminates } from "../utils/ast.js";
+import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { contains, forEachOwnAstChild, isFunction, parentOf, unconditionallyTerminates, unwrapChain } from "../utils/ast.js";
 import { splitIdentifier } from "../utils/comments.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { createSqlListener, stripSqlNoise } from "../utils/sql.js";
-import { enclosingFunction, stableConstInitializer } from "../utils/stable-value-binding.js";
+import { enclosingFunction, stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
-import { awaitedCalls, isFunction, plain, reached } from "./_awaited-query.js";
+import { awaitedCalls, reached } from "./_awaited-query.js";
 
 const NAME = "no-check-then-update";
 /** One whole UPDATE: its table, its assignments and its condition. */
@@ -49,6 +49,16 @@ interface Update {
   readonly assigned: readonly RegExpExecArray[];
   readonly assignments: string;
   readonly where: string;
+}
+
+interface ReadField {
+  readonly name: string | null;
+  readonly computed?: Node;
+}
+
+interface ReadPath {
+  readonly root: Node | TsVariable;
+  readonly fields: readonly ReadField[];
 }
 
 export default defineRule({
@@ -155,6 +165,7 @@ function onlyEffect(source: SourceCode, update: Node, checks: readonly Check[], 
   if (statement === null || scope?.body == null) return false;
   const start = Math.min(...tests.map((test) => test.range[0]));
   const answers = new Set(unconditionallyTerminates(scope.body) ? [] : [""]);
+  const columns = checks.map(({ row, column }) => readPath(source, row, [{ name: column }]));
   // The value that fills a column may have to be looked up first.
   const filled = checks.every(({ rejects }) => rejects === "filled");
   const acts = (node: Node): boolean => {
@@ -162,7 +173,7 @@ function onlyEffect(source: SourceCode, update: Node, checks: readonly Check[], 
     if (contains(node, statement)) return LOOP.test(node.type) && node.range[0] > start || forEachOwnAstChild(node, acts);
     const exits = node.range[0] > statement.range[1] || tests.some((test) => contains(parentOf(test) ?? test, node));
     if (node.type === "ReturnStatement" && exits) {
-      if (checks.some((check) => tells(source, node, check))) return true;
+      if (columns.some((column) => tells(source, node, column))) return true;
       answers.add(node.argument === null ? "" : source.getText(node.argument));
     }
     if (node.type === "AwaitExpression") return !(filled && node.range[1] < statement.range[0] && parentOf(node)?.type === "VariableDeclarator");
@@ -173,19 +184,65 @@ function onlyEffect(source: SourceCode, update: Node, checks: readonly Check[], 
 }
 
 /** The value shows the checked column, the whole row or the list it came from, itself or through a variable, so it shows what the caller read. */
-function tells(source: SourceCode, input: Node, check: Check, seen = new Set<Node>()): boolean {
-  const node = plain(input);
+function tells(source: SourceCode, input: Node, checked: ReadPath, seen = new Set<Node>()): boolean {
+  const node = unwrapChain(input);
   if (seen.has(node)) return false;
   seen.add(node);
-  if (node.type === "Property" && !node.computed) return tells(source, node.value, check, seen);
-  const row = source.getText(check.row);
-  const text = source.getText(node);
-  const shown = columnOf(source, node);
-  if (text === row || row.startsWith(`${text}[`) || shown?.column === check.column) return true;
-  if (shown !== null && source.getText(shown.row) === row) return false;
-  const definition = node.type === "Identifier" ? findVariable(source.getScope(node), node.name)?.defs[0] : undefined;
-  const value = definition?.type === "Variable" ? (definition.node as ESTree.VariableDeclarator).init : null;
-  return value === null ? forEachOwnAstChild(node, (child) => tells(source, child, check, seen)) : tells(source, value, check, seen);
+  if (node.type === "Property" && !node.computed) return tells(source, node.value, checked, seen);
+  const shown = readPath(source, node, []);
+  if (shown.root === checked.root) {
+    // A shared prefix can expose the column. Sibling static fields cannot.
+    return shown.fields.every(({ name }, index) => name === null || checked.fields[index]?.name == null || name === checked.fields[index]?.name) ||
+      shown.fields.some(({ computed }) => computed !== undefined && tells(source, computed, checked, seen));
+  }
+  if (node.type === "Identifier") {
+    const binding = findVariable(source.getScope(node), node.name);
+    const initializer = binding === null ? null : earlierInitializer(binding, node);
+    return initializer !== null && tells(source, initializer.value, checked, seen);
+  }
+  const namedMember = node.type === "MemberExpression" && !node.computed;
+  return forEachOwnAstChild(node, (child) => tells(source, child, checked, seen), (key) => !namedMember || key !== "property");
+}
+
+/** Follow aliases and property accesses back to a binding or its initializer. */
+function readPath(source: SourceCode, input: Node, fields: ReadField[]): ReadPath {
+  const node = unwrapChain(input);
+  if (node.type === "MemberExpression") {
+    const name = getPropertyName(node);
+    fields.unshift(name === null && node.computed ? { name, computed: node.property } : { name });
+    return readPath(source, node.object, fields);
+  }
+  if (node.type === "Identifier") {
+    const binding = findVariable(source.getScope(node), node.name);
+    const initializer = binding === null ? null : earlierInitializer(binding, node);
+    if (initializer !== null) {
+      const { value, pattern, name } = initializer;
+      const field = destructuredField(pattern, name);
+      if (field !== null) fields.unshift(field);
+      if (pattern.type === "Identifier" || field !== null) return readPath(source, value, fields);
+    }
+    return { root: binding ?? node, fields };
+  }
+  return { root: node, fields };
+}
+
+function earlierInitializer(binding: TsVariable, use: Node) {
+  const definition = binding.defs.length === 1 ? binding.defs[0] : undefined;
+  if (definition?.type !== "Variable" || !stableValueBinding(binding)) return null;
+  const { id, init } = definition.node as ESTree.VariableDeclarator;
+  return init !== null && init.range[1] < use.range[0] ? { value: init, pattern: id, name: definition.name } : null;
+}
+
+/** A direct field selected by an object or array binding. */
+function destructuredField(pattern: ESTree.VariableDeclarator["id"], name: Node): ReadField | null {
+  if (pattern.type === "ArrayPattern") {
+    const index = pattern.elements.findIndex((element) => element === name);
+    return index < 0 ? null : { name: String(index) };
+  }
+  const property = parentOf(name);
+  if (property?.type !== "Property" || parentOf(property) !== pattern || property.value !== name) return null;
+  const fieldName = getPropertyName(property);
+  return property.computed ? { name: fieldName, computed: property.key } : { name: fieldName };
 }
 
 /** The statement that only runs the UPDATE: not a batch, not `log(await run(sql))`, nothing chained after it. */
@@ -200,10 +257,6 @@ function droppedStatement(update: Node): Node | null {
   }
   if (parent?.type === "AwaitExpression") parent = parentOf(parent);
   return parent?.type === "ExpressionStatement" ? parent : null;
-}
-
-function contains(outer: Node, inner: Node): boolean {
-  return outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];
 }
 
 function canonical(name: string): string {
@@ -243,7 +296,7 @@ function wayTo(node: Node, owner: Node) {
 
 /** Column checks that must succeed for `test` to come out as `outcome`. */
 function checksOf(source: SourceCode, test: Node, outcome: boolean): Found[] {
-  const node = plain(test);
+  const node = unwrapChain(test);
   if (node.type === "UnaryExpression" && node.operator === "!") return checksOf(source, node.argument, !outcome);
   if (node.type === "LogicalExpression") {
     const left = checksOf(source, node.left, outcome);
@@ -251,7 +304,7 @@ function checksOf(source: SourceCode, test: Node, outcome: boolean): Found[] {
     if ((node.operator === "&&") === outcome) return [...left, ...right];
     // Either side is enough, so only a column that both check is required; `row &&` is no condition of its own.
     const columns = new Set(left.map((check) => check.column));
-    return right.filter((check) => columns.has(check.column) || source.getText(plain(node.left)) === source.getText(plain(check.row)));
+    return right.filter((check) => columns.has(check.column) || source.getText(unwrapChain(node.left)) === source.getText(unwrapChain(check.row)));
   }
   if (node.type === "Identifier") {
     const alias = stableConstInitializer(source, node);
@@ -291,7 +344,7 @@ function rejected(constant: Node): string | null {
 function lookedUp(source: SourceCode, node: Node): Found[] {
   const found: Found[] = [];
   const visit = (current: Node): void => {
-    const listed = current.type === "CallExpression" && /^(?:has|includes)$/u.test(getPropertyName(plain(current.callee)) ?? "");
+    const listed = current.type === "CallExpression" && /^(?:has|includes)$/u.test(getPropertyName(unwrapChain(current.callee)) ?? "");
     const key = listed ? current.arguments[0] : current.type === "MemberExpression" && current.computed ? current.property : undefined;
     const check = key === undefined ? null : columnOf(source, key);
     if (check !== null) found.push({ ...check, rejects: null });
@@ -303,7 +356,7 @@ function lookedUp(source: SourceCode, node: Node): Found[] {
 
 /** `row.status`, or a variable that holds it: `const { status } = row`, `const status = row.status`. */
 function columnOf(source: SourceCode, input: Node): Omit<Found, "rejects"> | null {
-  const node = plain(input);
+  const node = unwrapChain(input);
   if (node.type === "MemberExpression") {
     const column = getPropertyName(node);
     return column === null ? null : { column, row: node.object };
@@ -318,7 +371,7 @@ function columnOf(source: SourceCode, input: Node): Omit<Found, "rejects"> | nul
     const column = getPropertyName(property);
     return column === null ? null : { column, row: init };
   }
-  return plain(init).type === "MemberExpression" ? columnOf(source, init) : null;
+  return unwrapChain(init).type === "MemberExpression" ? columnOf(source, init) : null;
 }
 
 /** The value comes out of an `await` whose query, here or in a function of this file, takes the column from the table. */

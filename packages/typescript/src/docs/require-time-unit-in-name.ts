@@ -14,7 +14,8 @@ export const REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION = {
     "Silent when the unit stands in a string of the declaration, such as `.describe(\"in seconds\")`, or in a comment on its line, above it, above its group of constants (which ends at a blank line), on a type member of the same name, or in the `@param` documentation of its function; a comment on a whole props type does not count. The rule does not check what the comment measures, so `the export takes 5 seconds` above a constant silences it too. A comment that speaks of a factor or multiplier also silences it. A type other than `number`, also in `300 as Seconds`, is taken to say the unit.",
     "Names with a counting word (steps, retries, share) or a word for a code (exit, error, status), and the values 408 and 504, are skipped. A probability, a number of hops or an exit code under another name is still reported.",
     "Skipped because others choose the name: quoted keys, `z.looseObject`, a schema with a snake_case key (unless the reported key is in capitals) or in a constant whose name contains FromApi, properties of a type imported from a library, and the exports `maxDuration` and `streamTimeout`. Library props behind a wrapper such as `Omit<TooltipProps, \"id\">` or `ComponentProps<typeof Tooltip>`, a type argument or an interface are still reported. A foreign payload in camelCase in a plain `z.object` is still reported. So is a key whose unit stands in another file, as in `.meta(docs.searchLimit)`.",
-    "A parameter or property without a default, `config.timeout ?? 5000`, class fields, object literals, enum members, `z.bigint()`, a union such as `z.string().or(z.number())` and schemas that pass through `.transform()`, `.refine()` or an alias are not checked. Tests and generated files are skipped.",
+    "Also reports a plain `number` parameter, including one named `interval`, when an unshadowed `setTimeout` or `setInterval` directly reads it as the delay. Each parameter is reported once. Defaults are checked separately. Reassigned or destructured parameters, conversions, timer aliases and member calls are skipped for this check. The rule skips a timer when the current file writes directly to its binding or to its statically resolved property on an unshadowed `globalThis`, `global`, `window` or `self`.",
+    "Other parameters or properties without a default, `config.timeout ?? 5000`, class fields, object literals, enum members, `z.bigint()`, a union such as `z.string().or(z.number())` and schemas that pass through `.transform()`, `.refine()` or an alias are not checked. Tests and generated files are skipped.",
   ],
   examples: [
     {
@@ -40,6 +41,36 @@ export const DISMISS_DELAY = 4000;`,
         path: "src/banner.ts",
         source: `export const FADE_DURATION_SECONDS = 2;
 export const DISMISS_DELAY_MS = 4000;`,
+      }],
+      focusPath: "src/banner.ts",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "timer-interval-hides-its-unit",
+      scenarioId: "timer-parameter",
+      title: "The timer reads the interval in milliseconds",
+      outcome: "match",
+      files: [{
+        path: "src/banner.ts",
+        source: `function scheduleRefresh(refresh: () => void, interval: number) {
+  return setInterval(refresh, interval);
+}`,
+      }],
+      focusPath: "src/banner.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "timer-interval-names-its-unit",
+      scenarioId: "timer-parameter",
+      title: "The parameter carries the timer's unit",
+      outcome: "no-match",
+      files: [{
+        path: "src/banner.ts",
+        source: `function scheduleRefresh(refresh: () => void, intervalMs: number) {
+  return setInterval(refresh, intervalMs);
+}`,
       }],
       focusPath: "src/banner.ts",
       expectedCount: 0,

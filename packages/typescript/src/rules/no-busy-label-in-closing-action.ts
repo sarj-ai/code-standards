@@ -3,11 +3,11 @@
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, unwrapChain, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { stableValueBinding } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName, staticString, staticValue } from "../utils/static-string.js";
+import { localValue } from "../utils/stable-value-binding.js";
+import { getPropertyName, staticString, staticValue } from "../utils/static-string.js";
 
 const NAME = "no-busy-label-in-closing-action";
 const SUMMARY =
@@ -377,15 +377,6 @@ function findAttribute(opening: ESTree.JSXOpeningElement, name: string): ESTree.
   return attribute?.type === "JSXAttribute" ? attribute : undefined;
 }
 
-function localValue(source: SourceCode, identifier: Identifier): Node | null {
-  const variable = findVariable(source.getScope(identifier), identifier.name);
-  if (variable === null || variable.defs.length !== 1 || !stableValueBinding(variable)) return null;
-  const [definition] = variable.defs;
-  if (definition?.type === "FunctionName") return definition.node;
-  const declarator = definition?.type === "Variable" ? definition.node : null;
-  return declarator?.type === "VariableDeclarator" && declarator.id.type === "Identifier" ? declarator.init : null;
-}
-
 function functionBody(node: Node): Node | null {
   if (
     node.type === "ArrowFunctionExpression" ||
@@ -395,12 +386,4 @@ function functionBody(node: Node): Node | null {
     return node.body;
   }
   return null;
-}
-
-function unwrapChain(node: Node): Node {
-  let current = unwrapExpression(node);
-  while (current.type === "ChainExpression") {
-    current = unwrapExpression(current.expression);
-  }
-  return current;
 }

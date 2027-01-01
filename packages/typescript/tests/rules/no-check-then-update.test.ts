@@ -13,6 +13,8 @@ const FINISH = `await db.run("UPDATE tasks SET status = 'done' WHERE id = ?", id
 const inFunction = (...body: string[]): string => `async function take(db, id, input) { ${body.join(" ")} }`;
 const checked = (check: string, update = TAKE): string => inFunction(READ, check, update);
 const write = (sql: string): string => `await db.run(${JSON.stringify(sql)}, id);`;
+const MARK_USED = write("UPDATE tasks SET used = 1 WHERE id = ?");
+const READ_ROWS = 'const rows = await db.all("SELECT * FROM tasks WHERE id = ?", id);';
 const errors = [{ messageId: "checkThenUpdate" }];
 const reported = (column: string) => [{ messageId: "checkThenUpdate", data: { column } }];
 
@@ -73,6 +75,11 @@ ruleTester().run("no-check-then-update", rule, {
     { name: "a repeated flag beside a key of the same name", code: checked("const { used } = row; if (!used) {", `${write("UPDATE tasks SET used = 1 WHERE id = ?")} } return { used: true };`) },
     { name: "a repeated flag and another column in the answer", code: checked("if (!row.used) {", `${write("UPDATE tasks SET used = 1 WHERE id = ?")} } return row.body;`) },
     { name: "a repeated flag and a variable with another column", code: checked("if (!row.used) {", `${write("UPDATE tasks SET used = 1 WHERE id = ?")} } const { body } = row; const text = body.trim(); return { text };`) },
+    { name: "a repeated flag and the same field name on unrelated input", code: checked("const { used } = row; if (!used) {", `${MARK_USED} } return input.used;`) },
+    { name: "a repeated flag and a shadowed row name", code: checked("if (!row.used) {", `${MARK_USED} } { const row = input; return row.used; }`) },
+    { name: "a repeated flag and an alias reassigned to unrelated input", code: checked(`let answer = row.used; answer = input.used; if (!row.used) {`, `${MARK_USED} } return answer;`) },
+    { name: "a repeated flag and a different element in the result", code: inFunction(READ_ROWS, "const row = rows[0];", `if (!row.used) { ${MARK_USED} }`, "return rows[1].used;") },
+    { name: "a repeated flag and another field of the selected row", code: inFunction(READ_ROWS, "const row = rows[0];", `if (!row.used) { ${MARK_USED} }`, "return rows[0].body;") },
     { name: "a cleared column and an answer", code: checked("if (row.code !== null) {", `${write("UPDATE tasks SET code = NULL WHERE id = ?")} } return { ok: true };`) },
     { name: "a repeated flag and a function that calls itself in the answer", code: checked("const retry = () => retry(); if (!row.used) {", `${write("UPDATE tasks SET used = 1 WHERE id = ?")} } return retry;`) },
     { name: "a repeated flag", code: checked("if (!row.verified) {", `${write("UPDATE tasks SET verified = TRUE WHERE id = ?")} }`) },
@@ -199,6 +206,13 @@ ruleTester().run("no-check-then-update", rule, {
     { name: "a repeated flag in the answer after destructuring", code: checked("const { used } = row; if (!used) {", `${write("UPDATE tasks SET used = 1 WHERE id = ?")} } return !used;`), errors: reported("used") },
     { name: "a repeated flag in an object in the answer", code: checked("const { used } = row; if (!used) {", `${write("UPDATE tasks SET used = 1 WHERE id = ?")} } return { was: used };`), errors: reported("used") },
     { name: "a repeated flag in the answer with all rows", code: inFunction('const { rows } = await db.query("SELECT * FROM tasks WHERE id = $1", [id]); if (!rows[0].used) {', `${write("UPDATE tasks SET used = 1 WHERE id = ?")} } return rows;`), errors: reported("used") },
+    { name: "a repeated flag in the answer with the source array", code: inFunction(READ_ROWS, "const row = rows[0];", `if (!row.used) { ${MARK_USED} }`, "return rows;"), errors: reported("used") },
+    { name: "a repeated flag in the answer with the source element", code: inFunction(READ_ROWS, "const row = rows[0];", `if (!row.used) { ${MARK_USED} }`, "return rows[0];"), errors: reported("used") },
+    { name: "a repeated flag after array destructuring", code: inFunction(READ_ROWS, "const [row] = rows;", `if (!row.used) { ${MARK_USED} }`, "return rows[0].used;"), errors: reported("used") },
+    { name: "a repeated flag in a derived answer through a row alias", code: checked("if (!row.used) {", `${MARK_USED} } const answerRow = row; const wasUsed = answerRow.used !== 0; return { wasUsed };`), errors: reported("used") },
+    { name: "a repeated flag used as the key in an unrelated lookup", code: checked("if (!row.used) {", `${MARK_USED} } return input[row.used];`), errors: reported("used") },
+    { name: "a repeated flag used to select another field in the answer", code: checked("if (!row.used) {", `${MARK_USED} } return row.labels[row.used].text;`), errors: reported("used") },
+    { name: "a repeated flag used in a lookup assigned to an alias", code: checked("if (!row.used) {", `${MARK_USED} } const selected = row.labels[row.used]; return selected.text;`), errors: reported("used") },
     { name: "a repeated flag in the answer with the whole row", code: checked("if (!row.used) {", `${write("UPDATE tasks SET used = 1 WHERE id = ?")} } return row;`), errors: reported("used") },
     { name: "a repeated flag in the answer with a copy of the row", code: checked("if (!row.used) {", `${write("UPDATE tasks SET used = 1 WHERE id = ?")} } return { ...row };`), errors: reported("used") },
     { name: "a repeated flag in the answer through an object", code: checked("const state = { first: !row.used }; if (state.first && !row.used) {", `${write("UPDATE tasks SET used = 1 WHERE id = ?")} } return state.first;`), errors: reported("used") },

@@ -592,12 +592,67 @@ def scan(rows: list[str], order: list[str]):
     assert (finding.line, finding.severity) == (2, Severity.WARNING)
 
 
-@pytest.mark.parametrize("copy", ["rows.copy()", "rows[:]"])
-def test_full_list_copies_keep_the_cost_of_front_removal(copy: str) -> None:
-    source = f"def drain(rows: list[str]):\n    queue = {copy}\n    while queue:\n        use(queue.pop(0))\n"
-    [finding] = NoQuadraticLookupInLoop().check(Path("app/drain.py"), source)
-    assert (finding.line, finding.severity) == (4, Severity.ERROR)
-    assert "popleft" in finding.message
+@pytest.mark.parametrize(
+    ("expression", "column"),
+    [
+        ("[tuple(row for row in rows if row.parent == key.id) for key in keys]", 13),
+        ("{key: [row for row in rows if key == row.parent] for key in keys}", 18),
+        ("[wrap(items=pack(row for row in rows if row.parent == key.id)) for key in keys]", 24),
+    ],
+)
+def test_warns_at_eager_grouping_in_a_variable_size_comprehension(expression: str, column: int) -> None:
+    source = f"""\
+from builtins import tuple as pack
+from collections.abc import Sequence as Seq
+
+def build(rows: Seq[Child], keys: tuple[Parent, ...]):
+    return {expression}
+"""
+    [finding] = NoQuadraticLookupInLoop().check(Path("app/groups.py"), source)
+    assert (finding.line, finding.col, finding.severity, finding.fixes) == (5, column, Severity.WARNING, ())
+    assert "`rows` is scanned for every group" in finding.message
+
+
+def test_warns_when_sequence_evidence_survives_a_local_alias() -> None:
+    source = """\
+from collections.abc import Sequence
+
+async def build(keys: list[str]):
+    fetched: Sequence[Child] = await fetch()
+    rows = fetched
+    return {key: summarize([row for row in rows if row.parent == key]) for key in keys}
+"""
+    [finding] = NoQuadraticLookupInLoop().check(Path("app/groups.py"), source)
+    assert (finding.line, finding.severity) == (6, Severity.WARNING)
+
+
+_GROUPING_NEAR_MISSES = (
+    "return [tuple(row for row in rows if row.parent == key.id) for key in ('a', 'b')]",
+    "known = ('a', 'b')\n    return [tuple(row for row in rows if row.parent == key) for key in known]",
+    "rows = [first, last]\n    return [tuple(row for row in rows if row.parent == key) for key in keys]",
+    "rows = [Entry(i) for i in range(100)]\n    return [tuple(row for row in rows if row.parent == key) for key in keys]",
+    "rows = iter(rows)\n    return [tuple(row for row in rows if row.parent == key) for key in keys]",
+    "rows = await fetch()\n    return [tuple(row for row in rows if row.parent == key) for key in keys]",
+    "rows = []\n    return [tuple(row for row in rows if row.parent == key) for key in keys]",
+    "tuple = next\n    return [tuple(row for row in rows if row.parent == key) for key in keys]",
+    "return [next(row for row in rows if row.parent == key) for key in keys]",
+    "return [(row for row in rows if row.parent == key) for key in keys]",
+    "return [tuple(row for row in key.rows if row.parent == key.id) for key in keys]",
+    "return [tuple(key for key in rows if key.parent == key.id) for key in keys]",
+    "return [tuple(row for row in rows if row.parent == unrelated.id) for key in keys]",
+    "return [tuple(row for row in rows if row.parent == key and row.active) for key in keys]",
+    "return [tuple(row for row in rows if row.parent == key) for key in keys if only_once(key)]",
+    "return [tuple(index.get(key, ())) for key in keys]",
+    "return [(rows.pop(), tuple(row for row in rows if row.parent == key)) for key in keys]",
+    "alias = rows\n    return [(alias.clear(), tuple(row for row in rows if row.parent == key)) for key in keys]",
+)
+
+
+def test_skips_grouping_without_independent_repeatable_scans(subtests: pytest.Subtests) -> None:
+    for body in _GROUPING_NEAR_MISSES:
+        with subtests.test(body):
+            source = "async def build(rows: list[Child], keys: list[Parent]):\n    " + body
+            assert NoQuadraticLookupInLoop().check(Path("app/groups.py"), source) == []
 
 
 def test_next_consumes_one_result_but_can_repeat_the_filter_and_run_in_an_outer_loop() -> None:

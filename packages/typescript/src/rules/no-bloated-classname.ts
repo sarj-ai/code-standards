@@ -5,7 +5,7 @@
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
-import { classTokens, isClassCompositorCall, isDesignSystemFile, isVariantBuilderCall } from "../utils/tailwind.js";
+import { classTokens, isClassCompositorCall, isDesignSystemFile, isFalsyLiteralValue, isVariantBuilderCall } from "../utils/tailwind.js";
 
 const NAME = "no-bloated-classname";
 const DEFAULT_MAX_CLASSES = 14;
@@ -121,18 +121,6 @@ function collectObjectKeyNodes(node: ESTree.ObjectExpression, target: Node[]): v
       target.push(property.key);
     }
   }
-}
-
-function isFalsyLiteralValue(
-  value: string | number | bigint | boolean | RegExp | null | undefined,
-): boolean {
-  return (
-    value === false ||
-    value == null ||
-    value === "" ||
-    value === 0 ||
-    value === 0n
-  );
 }
 
 export default defineRule({

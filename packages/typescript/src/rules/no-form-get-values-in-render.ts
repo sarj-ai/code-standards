@@ -7,8 +7,9 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { isFunction, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { calleeName } from "../utils/logging.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { reactHook } from "../utils/react-prop-bindings.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
@@ -84,10 +85,6 @@ function firstRenderOnly(source: SourceCode, read: Node): boolean {
   return false;
 }
 
-function isFunction(node: Node): boolean {
-  return node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression" || node.type === "FunctionDeclaration";
-}
-
 /**
  * A compiled component or hook body, or a callback that runs while one renders. A `useMemo` callback is stale
  * with or without the compiler, because `getValues` is the only dependency it can name.
@@ -96,7 +93,7 @@ function runsOnEveryRender(source: SourceCode, owner: FunctionNode): boolean {
   const call = parentOf(owner);
   if (call?.type === "CallExpression" && call.arguments[0] === owner) {
     if (reactHook(source, call.callee, "useMemo")) return true;
-    const method = unwrapExpression(call.callee).type === "MemberExpression" ? calleeName(call) : null;
+    const method = unwrapExpression(call.callee).type === "MemberExpression" ? calleeName(call.callee) : null;
     if (method !== null && SYNCHRONOUS_ARRAY_METHODS.has(method)) {
       const outer = enclosingFunction(call);
       return outer !== null && runsOnEveryRender(source, outer);
@@ -106,18 +103,12 @@ function runsOnEveryRender(source: SourceCode, owner: FunctionNode): boolean {
   return name !== null && RENDER_NAME.test(name) && !optsOut(owner);
 }
 
-function calleeName(call: ESTree.CallExpression): string | null {
-  const callee = unwrapExpression(call.callee);
-  if (callee.type === "Identifier") return callee.name;
-  return callee.type === "MemberExpression" ? getPropertyName(callee) : null;
-}
-
 /** The name a function is declared under, also through `memo(...)` or `forwardRef(...)`. */
 function functionName(owner: FunctionNode): string | null {
   if (owner.type !== "ArrowFunctionExpression" && owner.id !== null) return owner.id.name;
   const parent = parentOf(owner);
   const wrapped = parent?.type === "CallExpression" && parent.arguments[0] === owner &&
-    COMPONENT_WRAPPERS.has(calleeName(parent) ?? "");
+    COMPONENT_WRAPPERS.has(calleeName(parent.callee) ?? "");
   const holder = wrapped ? parentOf(parent) : parent;
   return holder?.type === "VariableDeclarator" && holder.id.type === "Identifier" ? holder.id.name : null;
 }
