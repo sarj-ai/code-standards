@@ -49,7 +49,7 @@ export function methodUsesTransaction(name: Node, source: SourceCode): boolean {
   return method !== undefined && uses(method);
 }
 
-function classBodyOf(node: Node): ESTree.ClassBody | null {
+export function classBodyOf(node: Node): ESTree.ClassBody | null {
   let owner: Node | null = node;
   while (owner !== null && owner.type !== "ClassBody") owner = parentOf(owner);
   return owner;
@@ -75,7 +75,7 @@ export function fieldTypeOf(node: Node, source: SourceCode): string {
 }
 
 /** The written type of a variable, also of `client` in `({ client }: { client: PoolClient })`. */
-function typeOfVariable(name: Node, source: SourceCode): string {
+export function typeOfVariable(name: Node, source: SourceCode): string {
   const property = parentOf(name);
   const pattern = property?.type === "Property" ? parentOf(property) : null;
   if (property?.type !== "Property" || pattern?.type !== "ObjectPattern") return typeTextOf(name, source);

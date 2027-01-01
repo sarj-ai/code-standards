@@ -657,6 +657,7 @@
       "no-copied-generated-enum",
       "no-cors-wildcard-with-credentials",
       "no-credential-in-browser-storage",
+      "no-cross-request-promise",
       "no-dangerously-allow-svg",
       "no-declaration-comment-wall",
       "no-default-on-nullable-override",

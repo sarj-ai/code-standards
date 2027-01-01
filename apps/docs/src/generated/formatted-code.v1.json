@@ -7095,6 +7095,88 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-cross-request-promise": {
+      "sourceSha256": "fc8bbea82d346a9da32c8c374f2cfbc922351e56e8649116168413f70be9e1d7",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/rates.ts",
+              "source": "const rates = new Map<string, string>();\n\nexport async function rateOf(currency: string): Promise<string> {\n  const known = rates.get(currency);\n  if (known !== undefined) return known;\n  const response = await fetch(`https://rates.example/${currency}`);\n  const rate = await response.text();\n  rates.set(currency, rate);\n  return rate;\n}\n"
+            },
+            {
+              "path": "wrangler.toml",
+              "source": "name = \"rates\"\nmain = \"src/index.ts\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rates.ts",
+          "id": "finished-value",
+          "outcome": "accept",
+          "scenarioId": "fetch",
+          "title": "Share the finished value"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "let schemaReady = false;\n\nexport async function ensureSchema(db: D1Database): Promise<void> {\n  if (schemaReady) return;\n  await db.prepare(\"CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY)\").run();\n  schemaReady = true;\n}\n"
+            },
+            {
+              "path": "wrangler.jsonc",
+              "source": "{\n  \"name\": \"orders\",\n  \"main\": \"src/index.ts\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "flag-after-success",
+          "outcome": "accept",
+          "scenarioId": "schema",
+          "title": "Set a flag after the work succeeded"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/rates.ts",
+              "source": "const running = new Map<string, Promise<string>>();\n\nexport async function rateOf(currency: string): Promise<string> {\n  const known = running.get(currency);\n  if (known !== undefined) return known;\n  const rate = readRate(currency);\n  running.set(currency, rate);\n  return rate;\n}\n\nasync function readRate(currency: string): Promise<string> {\n  const response = await fetch(`https://rates.example/${currency}`);\n  return response.text();\n}\n"
+            },
+            {
+              "path": "wrangler.toml",
+              "source": "name = \"rates\"\nmain = \"src/index.ts\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rates.ts",
+          "id": "shared-fetch",
+          "outcome": "reject",
+          "scenarioId": "fetch",
+          "title": "Do not share a running request"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "let schemaReady: Promise<unknown> | null = null;\n\nexport async function ensureSchema(db: D1Database): Promise<void> {\n  schemaReady ??= db\n    .prepare(\"CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY)\")\n    .run()\n    .catch((error: unknown) => {\n      schemaReady = null;\n      throw error;\n    });\n  await schemaReady;\n}\n"
+            },
+            {
+              "path": "wrangler.jsonc",
+              "source": "{\n  \"name\": \"orders\",\n  \"main\": \"src/index.ts\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "shared-schema-promise",
+          "outcome": "reject",
+          "scenarioId": "schema",
+          "title": "Do not keep the promise for later requests"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-dangerously-allow-svg": {
       "sourceSha256": "2e0e472d796838db87ab1a92dda30d8ce942abc1fd410e62433ea281047d0366",
       "examples": [
