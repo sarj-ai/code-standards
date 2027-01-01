@@ -426,7 +426,7 @@
   },
   "src/rules/no-dropped-load-failure.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 8
+      "count": 7
     }
   },
   "src/rules/no-duplicate-lifecycle-refresh-listeners.ts": {
@@ -447,11 +447,6 @@
   "src/rules/no-dynamic-sql.ts": {
     "@sarj/no-frontend-comments": {
       "count": 5
-    }
-  },
-  "src/rules/no-erased-zod-literal-union.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 1
     }
   },
   "src/rules/no-erased-zod-number-domain.ts": {
@@ -1301,7 +1296,7 @@
   },
   "src/rules/require-dialog-role.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 7
+      "count": 6
     }
   },
   "src/rules/require-disclosure-state.ts": {

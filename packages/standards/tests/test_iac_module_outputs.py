@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 import json
+import os
 import shutil
 import subprocess
 from typing import TYPE_CHECKING
@@ -28,6 +30,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_standards.libs.diagnostics import AnalysisReport
+    from sarj_standards.libs.linting.bounded_query import QueueClock
 
 _RULE = "iac:no-unused-module-outputs"
 
@@ -373,3 +376,36 @@ def test_diagnostic_path_cannot_follow_an_unstaged_symlink(tmp_path: Path) -> No
     assert finding.location.path == "infra/child/outputs.tf"
     assert finding.location.position is not None
     assert finding.location.position.line == 1
+
+
+@pytest.mark.parametrize(
+    ("waited", "issues"),
+    [
+        pytest.param(timedelta(minutes=1), [], id="machine-was-busy"),
+        pytest.param(timedelta(0), ["module-output-consumer-failure"], id="git-itself-was-slow"),
+    ],
+)
+def test_git_that_only_waits_for_the_machine_does_not_stop_the_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, waited: timedelta, issues: list[str]
+) -> None:
+    def waited_so_far(_clock: QueueClock, _now: float) -> timedelta:
+        return waited
+
+    root = _repository(tmp_path)
+    slow_git = tmp_path / "slow" / "git"
+    slow_git.parent.mkdir()
+    slow_git.write_text(f'#!/bin/sh\nsleep 0.3\nexec {shutil.which("git")} "$@"\n')
+    slow_git.chmod(0o755)
+    monkeypatch.setenv("PATH", str(slow_git.parent), prepend=os.pathsep)
+    for target, replacement in (
+        ("iac_module_outputs._GIT_LIMIT", timedelta(seconds=0.05)),
+        ("bounded_query.QueueClock.waited", waited_so_far),
+    ):
+        monkeypatch.setattr(  # sarj-noqa: SARJ445 -- only a simulated clock tells a busy machine from a slow Git without waiting 30 seconds.
+            f"sarj_standards.libs.linting.{target}", replacement
+        )
+
+    report = _report(root)
+
+    assert [issue.kind for issue in report.issues] == issues
+    assert bool(report.diagnostics) is not bool(issues)

@@ -48,7 +48,7 @@ class RequireSchedulerRetryCount(Rule):
     id = "require-scheduler-retry-count"
     code = "SARJ297"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Declare the retry count of each Cloud Scheduler job.",
         rationale=(
             "Cloud Scheduler retries a failed job zero times by default. One refused request, for example while the "
@@ -108,7 +108,7 @@ class RequireSchedulerRetryCount(Rule):
                     f"{_JOB}.{block.labels[1]} does not say what happens when a run fails: the default is no retry. "
                     "Set retry_count in retry_config (1 to 5, or 0 to wait for the next scheduled run)."
                 ),
-                severity=DefaultLevel.WARNING,
+                severity=DefaultLevel.ERROR,
             )
             for block in top
             if block.type == "resource" and len(block.labels) == _ADDRESS_PARTS and block.labels[0] == _JOB

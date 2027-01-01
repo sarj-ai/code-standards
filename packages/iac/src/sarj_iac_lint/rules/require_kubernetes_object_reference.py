@@ -15,7 +15,6 @@ from sarj_iac_lint._hcl import (
 )
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
-    DefaultLevel,
     Diagnostic,
     ExampleOutcome,
     Rule,
@@ -43,6 +42,15 @@ _PER_INSTANCE = re.compile(r"\b(?:each|count)\.")
 _CERT_MANAGER = "cert-manager.io"
 _GATEWAY_API = "gateway.networking.k8s.io"
 _API_GROUPS: Final[Mapping[str, str]] = {"Gateway": _GATEWAY_API, "GatewayClass": _GATEWAY_API, "Service": ""}
+_SERVICE_ACCOUNTS = frozenset(
+    {
+        "kubernetes_default_service_account",
+        "kubernetes_default_service_account_v1",
+        "kubernetes_service_account",
+        "kubernetes_service_account_v1",
+    }
+)
+_READY_AFTER_READER = frozenset({"Certificate", "PersistentVolumeClaim"})
 _ISSUERS = frozenset({"ClusterIssuer", "Issuer"})
 _CLUSTER_SCOPED = frozenset({"ClusterIssuer", "ClusterSecretStore", "GatewayClass"})
 _OWNERS: Final[Mapping[str, str]] = {
@@ -146,7 +154,6 @@ class RequireKubernetesObjectReference(Rule):
     id = "require-kubernetes-object-reference"
     code = "SARJ267"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
         summary="Read the name of a Secret, ConfigMap or other Kubernetes object from the resource that declares it.",
         rationale=(
             "A pod or an ExternalSecret that writes out the name of an object declared in the same module gives Terraform "
@@ -176,8 +183,10 @@ class RequireKubernetesObjectReference(Rule):
             "A Secret counts as declared by a Secret, by an ExternalSecret that owns its target, or by a Certificate. The last two are skipped when their spec or target is not a plain object.",
             "In a google_ resource, a member that spells out namespace/name in svc.id.goog[...] is compared with service accounts declared as typed resources; the namespace is followed through locals, namespace resources and Helm releases. The project of the identity pool is not compared. A members list, a name read from a local and an account declared as a manifest are not.",
             "A declaration with count is matched only by a resource with the same count expression. Those with for_each are skipped.",
-            "A typed volume claim counts only with wait_until_bound = false. By default Terraform waits until the claim is bound, and a claim whose storage class waits for its first Pod would then block the workload that reads its name.",
-            "References back to the reader are skipped, including paths through locals, resources, data sources and ephemeral resources in this module. A loop variable that shadows an address can hide a safe suggestion. Dependencies through child modules, provider configurations and variable validations are not followed. The parentRefs of an issuer's HTTP solver are skipped, because the Gateway usually waits for its certificate.",
+            "A typed volume claim counts only with wait_until_bound = false. By default Terraform waits until the claim is bound, and a claim whose storage class waits for its first Pod would then block the workload that reads its name. A claim or Certificate declared as a manifest is skipped when it has wait or wait_for, for the same reason: a certificate can need the Gateway that reads its Secret.",
+            "The secret block of a service account is not read: Kubernetes deletes a token Secret whose account does not exist.",
+            "A reference with optional = true is skipped, because its reader may start before the object exists.",
+            "References back to the reader are skipped, including paths through locals, resources, data sources, ephemeral resources and module calls in this directory. Two reports can close a cycle together: an issuer that reads its Gateway, a Certificate and that Gateway. Fix one and run the check again. A loop variable that shadows an address can hide a safe suggestion. A module call counts as one step, whatever its outputs read. Dependencies through provider configurations and variable validations are not followed. The parentRefs of an issuer's HTTP solver are skipped, because the Gateway usually waits for its certificate.",
             "Modules with an override file are skipped. .tf.json files are not reported.",
         ),
         examples={
@@ -230,7 +239,6 @@ class RequireKubernetesObjectReference(Rule):
                 self.code,
                 f'member writes out ServiceAccount "{written["name"]}", which this module declares; '
                 f"use ${{{account}.metadata[0].namespace}}/${{{account}.metadata[0].name}} in the brackets and drop any depends_on entry for that resource",
-                severity=DefaultLevel.WARNING,
             )
 
     def _written_names(self, path: Path, here: Sequence[Block], module_blocks: Sequence[Block]) -> list[Diagnostic]:
@@ -245,7 +253,6 @@ class RequireKubernetesObjectReference(Rule):
                 self.code,
                 f'{reference.field} writes out {reference.kind} "{reference.name}", which this module declares; '
                 f"use {owner.reference} and drop any depends_on entry for that resource",
-                severity=DefaultLevel.WARNING,
             )
             for block in here
             if _is_kubernetes(block)
@@ -329,7 +336,7 @@ def _reads(owner: Block, reader: Block, module_blocks: Sequence[Block]) -> bool:
     remaining = {
         ("" if block.type == "resource" else f"{block.type}.") + ".".join(block.labels): _block_dependencies(block)
         for block in module_blocks
-        if block.type in {"resource", "data", "ephemeral"}
+        if block.type in {"resource", "data", "ephemeral", "module"}
     }
     remaining.update(
         {f"local.{name}": _dependencies(value) for name, value in local_collections(tuple(module_blocks)).items()}
@@ -416,12 +423,15 @@ def _owners(module_blocks: Sequence[Block], local_values: Mapping[str, str]) -> 
         for declared, owners in found.items()
         if len(owners) == 1
         and owners[0].block.attribute("for_each") is None
-        and not _waits_for_a_pod(declared.kind, owners[0].block)
+        and not _waits_for_its_reader(declared.kind, owners[0].block)
     }
 
 
-def _waits_for_a_pod(kind: str, owner: Block) -> bool:
-    if kind != "PersistentVolumeClaim" or owner.labels[0] == _MANIFEST:
+def _waits_for_its_reader(kind: str, owner: Block) -> bool:
+    if owner.labels[0] == _MANIFEST:
+        waits_here = owner.child("wait") is not None or owner.attribute("wait_for") is not None
+        return waits_here and _name(_manifest(owner).get("kind", ())) in _READY_AFTER_READER
+    if kind != "PersistentVolumeClaim":
         return False
     waits = owner.attribute("wait_until_bound")
     return waits is None or literal_token(waits.value) != "false"
@@ -460,9 +470,13 @@ def _manifest_owner(block: Block) -> _Declaration | None:
 
 def _references(block: Block) -> Iterator[_Reference]:
     if block.labels[0] != _MANIFEST:
-        yield from _block_references(block)
+        yield from (found for found in _block_references(block) if not _lists_token(block, found))
     elif (attribute := block.attribute("manifest")) is not None:
         yield from _manifest_references(attribute)
+
+
+def _lists_token(block: Block, reference: _Reference) -> bool:
+    return block.labels[0] in _SERVICE_ACCOUNTS and reference.field == "secret"
 
 
 def _block_references(block: Block) -> Iterator[_Reference]:
@@ -475,6 +489,7 @@ def _block_references(block: Block) -> Iterator[_Reference]:
             kind
             and at is not None
             and child.attribute("namespace") is None
+            and not _is_true(child.attribute("optional"))
             and (name := literal_string(at.value.strip())) is not None
         ):
             yield _Reference(child.type, kind, name, at)
@@ -482,6 +497,10 @@ def _block_references(block: Block) -> Iterator[_Reference]:
         if account is not None and (name := literal_string(account.value.strip())) is not None:
             yield _Reference(account.name, "ServiceAccount", name, account)
         yield from _block_references(child)
+
+
+def _is_true(attribute: Attribute | None) -> bool:
+    return attribute is not None and literal_token(attribute.value) == "true"
 
 
 def _manifest_references(attribute: Attribute) -> Iterator[_Reference]:
@@ -505,7 +524,8 @@ def _manifest_references(attribute: Attribute) -> Iterator[_Reference]:
 def _object_reference(key: str, members: Mapping[str, tuple[str, ...]], attribute: Attribute) -> Iterator[_Reference]:
     kind, *fields = _MANIFEST_REFERENCES.get(key, (_name(members.get("kind", ())) or "", "name"))
     foreign = key == "issuerRef" and _name(members.get("group", (f'"{_CERT_MANAGER}"',))) != _CERT_MANAGER
-    if not foreign and "namespace" not in members and (name := _referenced_name(members, fields)) is not None:
+    skipped = foreign or "namespace" in members or members.get("optional") == ("true",)
+    if not skipped and (name := _referenced_name(members, fields)) is not None:
         yield _Reference(key, kind, name, attribute)
 
 

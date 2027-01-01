@@ -114,6 +114,7 @@ import noInvertedTypePredicate from "./rules/no-inverted-type-predicate.js";
 import noJsonStringifyError from "./rules/no-json-stringify-error.js";
 import noJsonStringifyObjectEquality from "./rules/no-json-stringify-object-equality.js";
 import noJsonThrowBeforeSafeParse from "./rules/no-json-throw-before-safe-parse.js";
+import noKeylessCompositeRole from "./rules/no-keyless-composite-role.js";
 import noKnownValueWidening from "./rules/no-known-value-widening.js";
 import noLayoutCopyInLoading from "./rules/no-layout-copy-in-loading.js";
 import noLegacyViewportHeightClass from "./rules/no-legacy-viewport-height-class.js";
@@ -203,6 +204,7 @@ import noServerOnlyMock from "./rules/no-server-only-mock.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
 import noSilentPromiseCatch from "./rules/no-silent-promise-catch.js";
 import noSilentZodRecovery from "./rules/no-silent-zod-recovery.js";
+import noSingleValueSearchParams from "./rules/no-single-value-search-params.js";
 import noSleepInTestBody from "./rules/no-sleep-in-test-body.js";
 import noSpaceBetweenUtilities from "./rules/no-space-between-utilities.js";
 import noSplitSqlWrites from "./rules/no-split-sql-writes.js";
@@ -493,6 +495,7 @@ const RULES = {
   "no-json-stringify-error": noJsonStringifyError,
   "no-json-stringify-object-equality": noJsonStringifyObjectEquality,
   "no-json-throw-before-safe-parse": noJsonThrowBeforeSafeParse,
+  "no-keyless-composite-role": noKeylessCompositeRole,
   "no-known-value-widening": noKnownValueWidening,
   "no-layout-copy-in-loading": noLayoutCopyInLoading,
   "no-legacy-viewport-height-class": noLegacyViewportHeightClass,
@@ -582,6 +585,7 @@ const RULES = {
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
   "no-silent-promise-catch": noSilentPromiseCatch,
   "no-silent-zod-recovery": noSilentZodRecovery,
+  "no-single-value-search-params": noSingleValueSearchParams,
   "no-sleep-in-test-body": noSleepInTestBody,
   "no-space-between-utilities": noSpaceBetweenUtilities,
   "no-split-sql-writes": noSplitSqlWrites,
