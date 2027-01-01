@@ -287,6 +287,7 @@ const RULES = {
   "@sarj/no-bloated-classname": "error",
   "@sarj/no-content-length-only-body-limit": "warn",
   "@sarj/no-copied-generated-enum": "error",
+  "@sarj/no-default-before-comparison": "warn",
   "@sarj/no-default-on-nullable-override": "error",
   "@sarj/no-default-retry-on-post-client": "error",
   "@sarj/no-delete-from-object-copy": "error",

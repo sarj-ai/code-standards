@@ -383,7 +383,7 @@ export default defineRule({
           hasIdentifierNamed(context.sourceCode, "eval")) return;
         const owner = parentOf(parentOf(node) as Node) as Node;
         if ((owner.type !== "ClassDeclaration" && owner.type !== "ClassExpression") ||
-          owner.decorators.length > 0 || (owner.superClass ?? null) !== null) return;
+          owner.decorators.length > 0 || owner.superClass != null) return;
         candidates.push({ kind: "field", node: node as FieldCandidate["node"], annotation: node.typeAnnotation, owner: owner });
       },
       "Program:exit"() {
