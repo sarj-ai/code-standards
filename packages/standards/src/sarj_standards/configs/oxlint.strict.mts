@@ -368,6 +368,7 @@ const RULES = {
   "@sarj/require-analytics-position-context": "warn",
   "@sarj/require-each-title-placeholder": "error",
   "@sarj/require-ime-safe-enter-handler": "error",
+  "@sarj/require-motion-button-type": "warn",
   "@sarj/no-message-origin-string-matching": "error",
   "@sarj/jsx-no-forbidden-nesting": "error",
   "@sarj/no-imperative-enum-subset-rejection": "error",

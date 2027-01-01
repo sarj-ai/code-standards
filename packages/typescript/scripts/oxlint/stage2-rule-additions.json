@@ -1207,6 +1207,9 @@
     "@sarj/require-maximum-fraction-digits": {
       "level": "warn"
     },
+    "@sarj/require-motion-button-type": {
+      "level": "warn"
+    },
     "@sarj/prefer-buffer-encoding": {
       "level": "warn"
     },
