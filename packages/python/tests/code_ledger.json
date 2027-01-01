@@ -619,5 +619,6 @@
   "SARJ868": "no-non-finite-json-log-line",
   "SARJ870": "require-explicit-session-recording",
   "SARJ872": "no-escaped-json-for-model",
-  "SARJ873": "prefer-whole-model-comparison"
+  "SARJ873": "prefer-whole-model-comparison",
+  "SARJ875": "no-impossible-retry-end"
 }

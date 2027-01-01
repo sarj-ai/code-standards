@@ -1913,6 +1913,14 @@
       "outcome": "Promote to ERROR without autofix after warning-first publication and source-owned contract/mutation/escape exclusions. External signatures, ambiguous provenance and valid cleanup ownership remain preserved; exact explained suppressions remain available. Six-rule semantic approval, full verification and the warning plateau are complete. Exact-head green CI is required before admin merge."
     },
     {
+      "task": "rule-audit/python/no-impossible-retry-end",
+      "family": "python",
+      "ruleId": "no-impossible-retry-end",
+      "state": "pending",
+      "evidence": "Run on the 7,312 Python files of three consumer repositories: 11 findings in ten files, all read, all retry loops that always return or raise in their last attempt (3 over Tenacity, 8 counted by hand). A separate AST search for loops followed by an assertion found the same hand-counted loops and one that the rule rightly leaves out: a stream that can end early. 203 Python files of three other private repositories: 0 findings.",
+      "outcome": "Introduce at WARNING without autofix, because moving the last attempt behind the loop duplicates the call and is a choice for the author. Retryers held in a variable and `while` loops remain open."
+    },
+    {
       "task": "rule-audit/python/no-impure-value-model-or-property",
       "family": "python",
       "ruleId": "no-impure-value-model-or-property",
