@@ -11,6 +11,8 @@ const COMPONENT = "/repo/src/components/sticky-header.tsx";
 ruleTester({ lang: "tsx" }).run("no-magic-z-index", rule, {
   valid: [
     { name: "accepts standard Tailwind z-index scale", code: '<header className="sticky top-0 z-20 z-50" />', filename: COMPONENT },
+    { name: "ignores static constant that is not used in className or a class compositor", code: 'const LABEL = "z-[80]"; export const title = () => LABEL;', filename: COMPONENT },
+    { name: "ignores reassigned local binding used in className", code: 'let cls = "z-[80]"; cls = "z-10"; export const Box = () => <div className={cls} />;', filename: COMPONENT },
     { name: "accepts z-index backed by CSS custom property", code: '<header className="z-[var(--z-sticky)] [z-index:var(--z-sticky)]" />', filename: COMPONENT },
     { name: "accepts bracketed numbers up to maxZIndex", code: '<div className="z-[1] z-[50] -z-[1] z-[-1] [z-index:50] sm:!z-[10]" />', filename: COMPONENT },
     { name: "accepts a custom property after an underscore", code: '<div className="z-[calc(1_+_var(--z-sticky))]" />', filename: COMPONENT },
@@ -31,6 +33,18 @@ ruleTester({ lang: "tsx" }).run("no-magic-z-index", rule, {
       code: '<div className={cn("fixed", "z-[51]")} />',
       filename: COMPONENT,
       errors: [{ messageId: "arbitraryZIndex", data: { utility: "z-[51]" } }],
+    },
+    {
+      name: "flags static const with arbitrary z-[80] passed to className",
+      code: 'const TIP_POPUP = "z-[80] max-w-xs"; export const Tip = () => <div className={TIP_POPUP} />;',
+      filename: COMPONENT,
+      errors: [{ messageId: "arbitraryZIndex", data: { utility: "z-[80]" } }],
+    },
+    {
+      name: "flags static const with z-60 passed to cn and deduplicates repeated uses",
+      code: 'const OVER = "group-has-[[data-slot=dialog]]:z-60"; export const Bar = () => <><div className={cn("flex", OVER)} /><div className={OVER} /></>;',
+      filename: COMPONENT,
+      errors: [{ messageId: "arbitraryZIndex", data: { utility: "group-has-[[data-slot=dialog]]:z-60" } }],
     },
     {
       name: "flags high numeric inline zIndex",
