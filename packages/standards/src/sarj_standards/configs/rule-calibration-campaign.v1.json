@@ -6254,8 +6254,8 @@
       "family": "typescript",
       "ruleId": "no-sentinel-return-on-catch",
       "state": "complete",
-      "evidence": "Three independent source, test and UI reviews accepted the repair; 75 focused cases pass within the 621-case integrated batch. The single corpus finding is intentional storage recovery, not a proven swallowed-error defect. Representative calibration used 2,963 parsed files across five local consumers and three installed public packages, not complete upstream repositories, with zero rule crashes.",
-      "outcome": "Preserve original error severity at user request; exclude shadowed undefined and review fallback contracts manually."
+      "evidence": "Three independent source, test and UI reviews accepted the repair; 75 focused cases pass within the 621-case integrated batch. The single corpus finding is intentional storage recovery, not a proven swallowed-error defect. Representative calibration used 2,963 parsed files across five local consumers and three installed public packages, not complete upstream repositories, with zero rule crashes. A later check for failed SQL reads that are answered like a missing row added 39 findings in 16 demo applications and none in three product repositories. Every distinct form was read; many are copies of one template: 13 lose the position of an event stream and 13 the room of a running call. In one, a loan shows as unpaid when its payment marker can't be read.",
+      "outcome": "Preserve original error severity at user request; exclude shadowed undefined and review fallback contracts manually. The check for SQL reads needs visible SQL and a no-row value that it can derive; queries behind an ORM or an imported function, and awaited setup inside the try, remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-server-data-in-effect",

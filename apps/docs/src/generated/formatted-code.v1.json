@@ -14405,7 +14405,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-sentinel-return-on-catch": {
-      "sourceSha256": "32aa62f8b3fb01e1062428c5c4b2ee6afa99dcff0e3cc967391e2893d5edc5c4",
+      "sourceSha256": "bb4affcf877aa95390be5532881085a4bfab3f616ff9f965b6aa8d0b9f3cb144",
       "examples": [
         {
           "expectedCount": 0,
@@ -14421,6 +14421,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Distinguish a missing value from a failed read"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/loan.ts",
+              "source": "export async function paidAt(db: D1Database, loan: string): Promise<string | null> {\n  try {\n    const row = await db\n      .prepare(\"SELECT paid_at FROM loans WHERE id = ?\")\n      .bind(loan)\n      .first<{ paid_at: string }>();\n    return row?.paid_at ?? null;\n  } catch {\n    return null;\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loan.ts",
+          "id": "failed-sql-read",
+          "outcome": "reject",
+          "scenarioId": "sql-read",
+          "title": "Do not answer a failed query like a missing row"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/loan.ts",
+              "source": "export async function paidAt(db: D1Database, loan: string): Promise<string | null> {\n  const row = await db\n    .prepare(\"SELECT paid_at FROM loans WHERE id = ?\")\n    .bind(loan)\n    .first<{ paid_at: string }>();\n  return row?.paid_at ?? null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/loan.ts",
+          "id": "failed-sql-read-throws",
+          "outcome": "accept",
+          "scenarioId": "sql-read",
+          "title": "Let the failed query reach the caller"
         },
         {
           "expectedCount": 1,

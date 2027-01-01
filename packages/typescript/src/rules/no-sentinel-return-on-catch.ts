@@ -20,6 +20,7 @@ import {
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { enclosingFunction, stableConstInitializer } from "../utils/stable-value-binding.js";
+import { noRowReturn } from "./_no-row-return.js";
 
 const NAME = "no-sentinel-return-on-catch";
 
@@ -404,6 +405,8 @@ export default defineRule({
     messages: {
       noSentinelReturn:
         "This `catch` block swallows the error by returning an empty sentinel without logging it. Rethrow it, log/report it, or return a typed Result.",
+      failedReadAsNoRow:
+        "When this SQL read fails, the caller gets the same value as when no row exists, so an outage reads as \"not there\". Let the error through, log it here, return a result that says the read failed, or say in a comment here why the same answer is right.",
     },
   },
   createOnce(context) {
@@ -445,6 +448,13 @@ export default defineRule({
       },
       CatchClause(node: ESTree.CatchClause): void {
         const sentinel = swallowedSentinel(node);
+        const fn = enclosingFunction(node);
+        const isAccepted = sentinel === null || isSentinelContract(node, sentinel.kind, context.sourceCode);
+        const conflated = isAccepted && fn !== null ? noRowReturn(node, fn, context.sourceCode) : null;
+        if (conflated !== null) {
+          context.report({ node: conflated, messageId: "failedReadAsNoRow" });
+          return;
+        }
         if (sentinel === null || containsThrow(node.body)) return;
         const caughtName = node.param?.type === "Identifier" ? node.param.name : null;
         if (
