@@ -739,6 +739,7 @@
       "no-inverted-type-predicate",
       "no-json-stringify-error",
       "no-json-stringify-object-equality",
+      "no-json-throw-before-safe-parse",
       "no-known-value-widening",
       "no-layout-copy-in-loading",
       "no-legacy-viewport-height-class",
