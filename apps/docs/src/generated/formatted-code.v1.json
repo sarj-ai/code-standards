@@ -25630,7 +25630,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-route-declares-security": {
-      "sourceSha256": "0b4992a1df686db7a4cbc94ef3369faf4b1b199db3ba24c69b1f69e6cf6f1f7c",
+      "sourceSha256": "352da736b2c1b9d8ae88ecee64cb79513aba33e961b5080e19930e74064706af",
       "examples": [
         {
           "expectedCount": 0,

@@ -922,3 +922,65 @@ def test_loopback_server_imports_the_factory_inside_main(tmp_path: Path, host: s
     )
 
     assert len(analyze([FastapiRouteDeclaresSecurity.id], [factory, server], jobs=1)) == expected
+
+
+_MOUNTED_ITEMS = (
+    "from fastapi import APIRouter\n"
+    "class Items:\n"
+    "    def __init__(self) -> None:\n"
+    "        self.direct = APIRouter()\n"
+    "        self.direct.add_api_route('/direct', self.create, methods=['POST'])\n"
+    "        self.built = self.build()\n"
+    "        self.rebound = self.build()\n"
+    "        self.rebound = pick()\n"
+    "    def build(self) -> APIRouter:\n"
+    "        router = APIRouter()\n"
+    "        router.add_api_route('/built', self.create, methods=['POST'])\n"
+    "        return router\n"
+    "    def create(self) -> None: ...\n"
+    "shared = Items()\n"
+    "router = Items().build()\n"
+    "swapped = Items().build()\n"
+    "swapped = pick()\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("setup", "router", "line"),
+    [
+        ("", "Items().direct", 5),
+        ("", "Items().built", 11),
+        ("items = Items()", "items.direct", 5),
+        ("items = Items()", "items.built", 11),
+        ("items = Items()", "items.build()", 11),
+        ("items: Items = Items()", "items.build()", 11),
+        ("built = Items().build()", "built", 11),
+        ("", "module.router", 11),
+        ("", "router", 11),
+        ("", "shared.build()", 11),
+        ("", "Items().rebound", None),
+        ("", "Items().missing", None),
+        ("", "module.swapped", None),
+        ("items = Items()\n    items = pick()", "items.build()", None),
+        ("items = loop = Items()", "items.missing()", None),
+        ("first = second\n    second = first", "first", None),
+    ],
+)
+@pytest.mark.parametrize("guard", ["", ", dependencies=[Security(require_user)]"], ids=["open", "guarded"])
+def test_routers_held_by_an_instance_or_a_name_are_mounted(
+    tmp_path: Path, setup: str, router: str, line: int | None, guard: str
+) -> None:
+    package = _package(tmp_path, "")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\nversion = "0"\n', encoding="utf-8")
+    (package / "items.py").write_text(_MOUNTED_ITEMS, encoding="utf-8")
+    (package / "main.py").write_text(
+        "from fastapi import FastAPI, Security\nfrom . import items as module\n"
+        "from .items import Items, router, shared\n"
+        f"def create_app() -> FastAPI:\n    app = FastAPI()\n    {setup or 'pass'}\n"
+        f"    app.include_router({router}{guard})\n    return app\n",
+        encoding="utf-8",
+    )
+
+    findings = analyze([FastapiRouteDeclaresSecurity.id], [package], jobs=1)
+
+    assert [finding.line for finding in findings] == ([] if guard or line is None else [line])
