@@ -11,7 +11,7 @@ import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-repeated-search";
-const SEARCHES: ReadonlySet<string> = new Set(["every", "filter", "find", "findIndex", "findLast", "findLastIndex", "reduce", "some"]);
+const SEARCHES: ReadonlySet<string> = new Set(["filter", "find", "findIndex", "findLast", "findLastIndex", "some"]);
 
 export default defineRule({
   meta: {
@@ -76,12 +76,8 @@ function firstRepeat(same: readonly ESTree.CallExpression[], source: SourceCode)
 
 /** Whether a callback in the search makes the values of a result, which would then be new objects each time. */
 function makesValues(node: Node, source: SourceCode): boolean {
-  return node.type === "CallExpression" && /^(?:flatMap|map|reduce(?:Right)?)$/u.test(methodName(node)) && !startsFromPrimitive(node) ||
+  return node.type === "CallExpression" && /^(?:flatMap|map|reduce(?:Right)?)$/u.test(methodName(node)) ||
     forEachAstChild(node, source.visitorKeys, (child) => makesValues(child, source));
-}
-
-function startsFromPrimitive({ arguments: [, start] }: ESTree.CallExpression): boolean {
-  return start?.type === "Literal" && typeof start.value !== "object";
 }
 
 function isRepeat(first: ESTree.CallExpression, second: ESTree.CallExpression, source: SourceCode): boolean {
@@ -268,7 +264,11 @@ class Between {
   #callChanges(call: ESTree.CallExpression | ESTree.NewExpression): boolean {
     const callee = unwrapExpression(call.callee);
     const isLog = callee.type === "MemberExpression" && callee.object.type === "Identifier" && callee.object.name === "console";
-    return !isLog && !isBuiltInRead(call, this.#source);
+    // A built-in read whose answer nobody uses, as in `room.join(user);`, is a method of another kind with the same name.
+    const holder = parentOf(outerExpression(call));
+    const statement = holder?.type === "ChainExpression" ? parentOf(holder) : holder;
+    const isUnread = statement?.type === "ExpressionStatement" && !call.arguments.some(isFunction);
+    return !isLog && (isUnread || !isBuiltInRead(call, this.#source));
   }
 }
 

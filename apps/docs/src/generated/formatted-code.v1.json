@@ -13980,7 +13980,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-repeated-search": {
-      "sourceSha256": "22e69017d2d49a347d604ccefeb2fa63560716067520d53ebad4e3a1124bc24a",
+      "sourceSha256": "3ef895574760fed3e2c8c5086d64b03f2cf40bca4a0682eed0a8757ccb8228e1",
       "examples": [
         {
           "expectedCount": 0,
