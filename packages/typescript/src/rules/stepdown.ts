@@ -13,7 +13,6 @@ import { forEachAstChild, isFunction, parentOf, type VisitorKeys } from "../util
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
-import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
 
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
 type ReportFix = (fixer: Fixer) => Fix;
@@ -31,12 +30,30 @@ interface Definition {
   readonly bindingNode?: ESTree.Function | ESTree.VariableDeclarator;
 }
 
-interface FunctionStatement {
-  readonly name: string;
-  readonly statement: ScopeStatement;
-  readonly node: ESTree.Function;
-  readonly exported: boolean;
+/** A helper and its only caller in the same scope. */
+interface SoleCall {
+  readonly helper: Definition;
+  readonly caller: Definition;
 }
+
+/** A statement with the comments above it and the comments that end its last line. */
+interface StatementBlock {
+  readonly statement: ScopeStatement;
+  readonly range: readonly [number, number];
+  /** The whitespace above it. */
+  readonly gap: string;
+  readonly movable: boolean;
+}
+
+interface ScopeFix {
+  readonly moved: ReadonlySet<Definition>;
+  readonly fix: ReportFix;
+}
+
+// Comments whose meaning depends on the statements around them, or that switch this rule off.
+const POSITIONAL_COMMENT_RE =
+  /(?:es|ox)lint-(?:enable|disable(?!-(?:next-)?line\s+[@\w]))|\bstepdown\b|^\s*#?(?:end)?region\b|\bignore[- ](?:start|stop|end)\b|^\s*@ts-(?:no)?check\b|^\/\s*</u;
+const CONTINUES_PREVIOUS_LINE_RE = /^[([{`+\-/*<]/u;
 
 /** Per-file state the visitors and helpers share. */
 interface FileState {
@@ -105,33 +122,42 @@ function declaredVariable(state: FileState, node: Node): TsVariable | undefined 
   return variable === undefined ? undefined : tsVariable(variable);
 }
 
-function reportMisordered(
-  state: FileState,
+function soleCalls(
   candidates: readonly Definition[],
   scopeDefinitions: readonly Definition[],
   calls: CallGraph,
   pinned: ReadonlySet<string>,
-  canMove: (helper: Definition, caller: Definition) => boolean,
-): void {
+): SoleCall[] {
   const byName = new Map(scopeDefinitions.map((definition) => [definition.key, definition]));
   const cycles = cycleComponents(calls);
   const callers = callersByCallee(calls);
-  // The original builds the fix before the loop; building it on the first report gives the same fix.
-  let fix: ReportFix | null | undefined;
-  for (const helper of candidates) {
+  return candidates.flatMap((helper) => {
     const helperCallers = callers.get(helper.key);
-    if (pinned.has(helper.key) || helperCallers?.size !== 1) continue;
+    if (pinned.has(helper.key) || helperCallers?.size !== 1) return [];
     const callerName = helperCallers.values().next().value as string;
     const helperCycle = cycles.get(helper.key);
-    if (helperCycle !== undefined && helperCycle === cycles.get(callerName)) continue;
+    if (helperCycle !== undefined && helperCycle === cycles.get(callerName)) return [];
     const caller = byName.get(callerName);
-    if (caller === undefined || helper.node.range[0] >= caller.node.range[0] || !canMove(helper, caller)) continue;
-    if (fix === undefined) fix = declarationOrderFix(state.sourceCode, scopeDefinitions, calls, pinned);
+    return caller === undefined ? [] : [{ helper, caller }];
+  });
+}
+
+function reportMisordered(
+  state: FileState,
+  pairs: readonly SoleCall[],
+  canMove: (helper: Definition, caller: Definition) => boolean,
+  orderFix?: () => ScopeFix | null,
+): void {
+  const misordered = pairs.filter(({ helper, caller }) =>
+    helper.node.range[0] < caller.node.range[0] && canMove(helper, caller));
+  if (misordered.length === 0) return;
+  const order = orderFix?.();
+  for (const { helper, caller } of misordered) {
     state.context.report({
       node: helper.node,
       messageId: "helperAboveOnlyCaller",
       data: { helper: helper.name, caller: caller.name },
-      ...(fix !== null && { fix }),
+      ...(order?.moved.has(helper) === true && { fix: order.fix }),
     });
   }
 }
@@ -153,65 +179,130 @@ function addEdge(graph: Map<string, Set<string>>, { from, to }: { readonly from:
   else targets.add(to);
 }
 
-function declarationOrderFix(
+// Move every hoisted helper of one scope below its caller at once, so that siblings keep their order.
+function hoistedOrderFix(
+  state: FileState,
+  scope: DeclarationScope,
+  pairs: readonly SoleCall[],
+  statementIndex: (definition: Definition) => number | undefined,
+): ScopeFix | null {
+  const { sourceCode } = state;
+  const blocks = statementBlocks(sourceCode, scope);
+  if (blocks === null) return null;
+  const movable = new Set<number>();
+  const indexes = new Map<Definition, number>();
+  const helpersByCaller = new Map<number, number[]>();
+  for (const { helper, caller } of pairs) {
+    const index = statementIndex(helper);
+    const callerIndex = statementIndex(caller);
+    if (index === undefined || callerIndex === undefined) return null;
+    indexes.set(helper, index);
+    const helpers = helpersByCaller.get(callerIndex);
+    if (helpers === undefined) helpersByCaller.set(callerIndex, [index]);
+    else helpers.push(index);
+    if (blocks[index]?.movable === true && blocks[index + 1]?.gap.includes("\n") === true &&
+      declaredVariable(state, helper.node)?.defs.length === 1) movable.add(index);
+  }
+  const moved = movedStatements(helpersByCaller, movable);
+  const order = callerFirstOrder(blocks.length, helpersByCaller, moved);
+  const first = order.findIndex((index, place) => index !== place);
+  const last = order.findLastIndex((index, place) => index !== place);
+  const start = blocks[first]?.range[0];
+  const end = blocks[last]?.range[1];
+  if (start === undefined || end === undefined ||
+    order.some((index, place) => joinsPreviousStatement(sourceCode, blocks, { index, previous: order[place - 1] }))) return null;
+  // A run of moved helpers trades its first gap for the one below it; the other gaps stay with their helper.
+  const gaps = blocks.map((block) => block.gap);
+  let runStart = 0;
+  for (const [index, block] of blocks.entries()) {
+    if (moved.has(index)) continue;
+    gaps[index] = blocks[runStart]?.gap ?? "";
+    gaps[runStart] = block.gap;
+    runStart = index + 1;
+  }
+  const replacement = order.slice(first, last + 1).map((index, offset) =>
+    (offset === 0 ? "" : gaps[index] ?? "") + sourceCode.text.slice(...blocks[index]?.range ?? [0, 0])).join("");
+  return {
+    moved: new Set([...indexes].flatMap(([helper, index]) => moved.has(index) ? [helper] : [])),
+    fix: (fixer) => fixer.replaceTextRange([start, end], replacement),
+  };
+}
+
+// The helpers that are above the place of their caller, which may move itself.
+function movedStatements(helpersByCaller: ReadonlyMap<number, readonly number[]>, movable: ReadonlySet<number>): Set<number> {
+  const helpers = new Set([...helpersByCaller.values()].flat());
+  const pending = [...helpersByCaller.keys()].filter((caller) => !helpers.has(caller))
+    .map((index) => ({ index, place: index }));
+  const moved = new Set<number>();
+  for (const caller of pending) {
+    for (const index of helpersByCaller.get(caller.index) ?? []) {
+      const place = index < caller.place && movable.has(index) ? caller.place : index;
+      if (place !== index) moved.add(index);
+      pending.push({ index, place });
+    }
+  }
+  return moved;
+}
+
+function callerFirstOrder(
+  size: number,
+  helpersByCaller: ReadonlyMap<number, readonly number[]>,
+  moved: ReadonlySet<number>,
+): number[] {
+  const order: number[] = [];
+  for (let root = 0; root < size; root += 1) {
+    const pending = moved.has(root) ? [] : [root];
+    for (let index = pending.pop(); index !== undefined; index = pending.pop()) {
+      order.push(index);
+      pending.push(...(helpersByCaller.get(index) ?? []).filter((helper) => moved.has(helper)).reverse());
+    }
+  }
+  return order;
+}
+
+// The statements of a scope, or null when moving one could change how the others are read.
+function statementBlocks(sourceCode: SourceCode, scope: DeclarationScope): StatementBlock[] | null {
+  const statements: readonly ScopeStatement[] = scope.body;
+  const fileStart = sourceCode.ast.body[0]?.range[0] ?? 0;
+  if (statements.some((statement, index) => index > 0 && isStringStatement(statement) &&
+    !isStringStatement(statements[index - 1])) || sourceCode.getAllComments().some((comment) =>
+    comment.range[0] > fileStart && POSITIONAL_COMMENT_RE.test(comment.value))) return null;
+  const blocks: StatementBlock[] = [];
+  for (const [index, statement] of statements.entries()) {
+    const previousEnd = blocks.at(-1)?.range[1];
+    const above = sourceCode.getCommentsBefore(statement).filter((comment) => comment.range[0] >= (previousEnd ?? 0));
+    const sameLine = sourceCode.getCommentsAfter(statement).filter((comment) =>
+      comment.loc.start.line === statement.loc.end.line);
+    const start = (previousEnd === undefined ? statement : above[0] ?? statement).range[0];
+    const gap = previousEnd === undefined ? "" : sourceCode.text.slice(previousEnd, start);
+    if (/\S/u.test(gap)) return null;
+    blocks.push({
+      statement,
+      range: [start, (sameLine.at(-1) ?? statement).range[1]],
+      gap,
+      movable: statement.type === "FunctionDeclaration" && above.length === 0 && sameLine.length === 0 &&
+        (index === 0 || gap.includes("\n")),
+    });
+  }
+  return blocks;
+}
+
+// A string below other statements becomes a directive when they move away.
+function isStringStatement(statement: ScopeStatement | undefined): boolean {
+  return statement?.type === "ExpressionStatement" && statement.expression.type === "Literal";
+}
+
+// Without a semicolon, `const a = b` and a next line that starts with `(` are one statement.
+function joinsPreviousStatement(
   sourceCode: SourceCode,
-  definitions: readonly Definition[],
-  calls: CallGraph,
-  pinned: ReadonlySet<string>,
-): ReportFix | null {
-  if (pinned.size > 0 || sourceCode.getAllComments().length > 0 || hasIdentifierNamed(sourceCode, "eval")) {
-    return null;
-  }
-  const statements = ordinaryFunctionStatements(sourceCode.ast);
-  if (statements === null || definitions.length !== statements.length) return null;
-  const nodes = new Set<Node>(statements.map((entry) => entry.node));
-  if (definitions.some((definition) => !nodes.has(definition.node))) return null;
-  const [entry, extra] = statements.filter((item) => item.exported);
-  if (entry === undefined || extra !== undefined) return null;
-  const ordered = callerFirstStatements(statements, calls, entry.name);
-  if (ordered === null) return null;
-  const first = sourceCode.ast.body[0];
-  const last = sourceCode.ast.body.at(-1);
-  if (first === undefined || last === undefined) return null;
-  const newline = sourceCode.text.includes("\r\n") ? "\r\n" : "\n";
-  const replacement = ordered.map((statement) => sourceCode.getText(statement)).join(newline);
-  return (fixer) => fixer.replaceTextRange([first.range[0], last.range[1]], replacement);
-}
-
-function ordinaryFunctionStatements(program: ESTree.Program): FunctionStatement[] | null {
-  const definitions: FunctionStatement[] = [];
-  for (const statement of program.body) {
-    const exported = statement.type === "ExportNamedDeclaration";
-    const node = exported ? statement.declaration : statement;
-    // TS-ESTree leaves `typeParameters` undefined when absent; Oxlint sets it to null.
-    if (node?.type !== "FunctionDeclaration" || node.id === null || node.declare === true || node.async ||
-      node.generator || (node.typeParameters !== undefined && node.typeParameters !== null)) return null;
-    definitions.push({ name: node.id.name, statement, node, exported });
-  }
-  return new Set(definitions.map((definition) => definition.name)).size === definitions.length ? definitions : null;
-}
-
-function callerFirstStatements(
-  definitions: readonly FunctionStatement[],
-  calls: CallGraph,
-  entry: string,
-): ScopeStatement[] | null {
-  const byName = new Map(definitions.map((definition) => [definition.name, definition]));
-  const ordered: ScopeStatement[] = [];
-  const seen = new Set<string>();
-  const pending = [entry];
-  while (pending.length > 0) {
-    const name = pending.pop();
-    if (name === undefined || seen.has(name)) return null;
-    const definition = byName.get(name);
-    if (definition === undefined) return null;
-    seen.add(name);
-    ordered.push(definition.statement);
-    const children = [...(calls.get(name) ?? [])].sort((first, second) =>
-      (byName.get(first)?.node.range[0] ?? 0) - (byName.get(second)?.node.range[0] ?? 0));
-    pending.push(...children.reverse());
-  }
-  return ordered.length === definitions.length ? ordered : null;
+  blocks: readonly StatementBlock[],
+  { index, previous }: { readonly index: number; readonly previous: number | undefined },
+): boolean {
+  if (previous === undefined || previous === index - 1) return false;
+  const statement = blocks[index]?.statement;
+  const above = blocks[previous]?.statement;
+  return statement !== undefined && above !== undefined && above.type !== "FunctionDeclaration" &&
+    CONTINUES_PREVIOUS_LINE_RE.test(sourceCode.getText(statement)) && !sourceCode.getText(above).endsWith(";");
 }
 
 /** Iterative Kosaraju SCC index; self recursion is not an ordering cycle. */
@@ -353,7 +444,8 @@ function declarationScope(state: FileState, program: DeclarationScope): void {
     }
     return statementIndexes.get(current);
   };
-  reportMisordered(state, definitions, scopeDefinitions, calls, pinned, canMove);
+  const pairs = soleCalls(definitions, scopeDefinitions, calls, pinned);
+  reportMisordered(state, pairs, canMove, () => hoistedOrderFix(state, program, pairs, statementIndex));
 }
 
 function moduleCallGraph(
@@ -721,7 +813,7 @@ function classScope(
     if (name !== null || domain !== null) pinNames(name, domain);
   }
 
-  reportMisordered(state, definitions, scopeDefinitions, calls, pinned, classMemberMove(node.body, privateBandOnly));
+  reportMisordered(state, soleCalls(definitions, scopeDefinitions, calls, pinned), classMemberMove(node.body, privateBandOnly));
 }
 
 /** A helper method may move below its caller only within one run of members between runtime barriers. */
