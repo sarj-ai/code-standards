@@ -29,7 +29,9 @@ _OFFICIAL = frozenset(
     {"alpine", "busybox", "debian", "golang", "nginx", "node", "postgres", "python", "redis", "rust", "ubuntu"}
 )
 _PRELOADED = re.compile(r"gcr\.io/cloud-builders/[\w-]+(?::latest)?")
-_BUILT = re.compile(r"(?<!\S)(?:-t|--tag)[=\s]\s*[\"']?(?P<image>[^\s\"']+)")
+_COMMAND_END = re.compile(r"[;&|()\n]+")
+_BUILD = re.compile(r"(?:^\s*|\b(?:docker|podman|buildx)\s+)build\s(?P<options>.*)")
+_BUILT = re.compile(r"(?<!\S)(?:--tag[=\s]|-\w*t\s|-t=?)\s*[\"']?(?P<image>[^\s\"']+)")
 _PINNED = "gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
 
@@ -210,9 +212,10 @@ def _is_available(image: str, built: AbstractSet[str]) -> bool:
     return "$" in image or _PRELOADED.fullmatch(image) is not None or image.removesuffix(":latest") in built
 
 
-def _built_images(command: str) -> Iterator[str]:
-    if "build" in command.split():
-        yield from (match["image"].removesuffix(":latest") for match in _BUILT.finditer(command))
+def _built_images(commands: str) -> Iterator[str]:
+    for command in _COMMAND_END.split(commands.replace("\\\n", " ")):
+        if not command.lstrip().startswith("#") and (build := _BUILD.search(command)) is not None:
+            yield from (match["image"].removesuffix(":latest") for match in _BUILT.finditer(build["options"]))
 
 
 def _command(step: Node) -> str:

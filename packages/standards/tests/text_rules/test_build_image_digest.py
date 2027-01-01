@@ -159,6 +159,10 @@ def test_reports_a_google_builder_as_dockerfile_base(lines: Callable[[str, str],
         pytest.param("  args: [build, --tag=app-ci:latest, .]\n", id="long-option"),
         pytest.param("  entrypoint: bash\n  args:\n  - -c\n  - docker build -t app-ci - <Dockerfile\n", id="shell"),
         pytest.param('  script: docker build -t "app-ci" .\n', id="script"),
+        pytest.param('  script: "docker build . -t app-ci; docker images"\n', id="next-command"),
+        pytest.param("  args: [build, -tapp-ci, .]\n", id="joined-option"),
+        pytest.param("  args: [buildx, build, -qt, app-ci, .]\n", id="combined-options"),
+        pytest.param("  script: |\n    docker build \\\n      -t app-ci .\n", id="continued-line"),
     ],
 )
 def test_step_image_built_by_an_earlier_step_passes(lines: Callable[[str, str], list[int]], build: str) -> None:
@@ -169,10 +173,18 @@ def test_step_image_built_by_an_earlier_step_passes(lines: Callable[[str, str], 
     assert lines("cloudbuild.yaml", f"steps:\n{use}{docker}") == [2]
 
 
-def test_running_an_image_does_not_build_it(lines: Callable[[str, str], list[int]]) -> None:
-    source = (
-        "steps:\n- name: gcr.io/cloud-builders/docker\n  args: [run, -t, 'node:24', node, --version]\n- name: node:24\n"
-    )
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param("  args: [run, -t, 'node:24', node, --version]\n", id="run"),
+        pytest.param("  args: [run, -t, 'node:24', npm, run, build]\n", id="run-build-script"),
+        pytest.param('  script: "docker build -t app . && docker run -t node:24 node -v"\n', id="build-then-run"),
+        pytest.param('  script: "# docker build -t node:24 ."\n', id="comment"),
+        pytest.param("  args: [build, --target, 'node:24', .]\n", id="target"),
+    ],
+)
+def test_image_that_no_earlier_step_builds_is_reported(lines: Callable[[str, str], list[int]], command: str) -> None:
+    source = f"steps:\n- name: gcr.io/cloud-builders/docker\n{command}- name: node:24\n"
 
     assert lines("cloudbuild.yaml", source) == [4]
 
