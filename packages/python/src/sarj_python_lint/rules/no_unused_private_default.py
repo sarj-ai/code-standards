@@ -195,7 +195,7 @@ class NoUnusedPrivateDefault(ProjectRule):
             ),
             (
                 "For a public function the rule stays silent when a use is not a plain call, when another module may hold "
-                "its module as an object, when a string or a file in another language names it, when its name is in more "
+                "its module as an object (a test module that only reads named members of it may), when a string or a file in another language names it, when its name is in more "
                 "than 20 files, and in a package that is published or whose `pyproject.toml` has publishing metadata. "
                 "A call through a name that is built at run time is not seen."
             ),
