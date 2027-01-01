@@ -9,7 +9,8 @@ import { scopedFilename } from "../utils/paths.js";
 import { findVariable, staticString } from "../utils/static-string.js";
 
 const NAME = "no-redundant-route-runtime";
-const ROUTE_HANDLER = /(?:^|\/)app\/(?:.*\/)?route\.[jt]sx?$/u;
+/** Next.js makes no routes from folders that start with an underscore. */
+const ROUTE_HANDLER = /(?:^|\/)app\/(?:[^_/][^/]*\/)*route\.[jt]sx?$/u;
 const NEXT: ReadonlySet<string> = new Set(["next"]);
 /** A line that starts with one of these continues the line above, unless that line ends with a semicolon. */
 const CONTINUES_LINE = /^[(`[+\-*/<,.]/u;
@@ -34,7 +35,7 @@ export default defineRule({
         if (!ROUTE_HANDLER.test(scopedFilename(context)) || !declaresPackage(context.filename, NEXT)) return false;
       },
       ExportNamedDeclaration(statement): void {
-        if (statement.declaration?.type !== "VariableDeclaration" || statement.declaration.kind !== "const") return;
+        if (statement.parent.type !== "Program" || statement.declaration?.type !== "VariableDeclaration" || statement.declaration.kind !== "const") return;
         const { declarations } = statement.declaration;
         for (const { id, init } of declarations) {
           if (id.type !== "Identifier" || id.name !== "runtime" || staticString(init) !== "nodejs") continue;

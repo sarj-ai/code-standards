@@ -37,6 +37,8 @@ ruleTester().run("no-redundant-route-runtime", rule, {
     silent("page, which can override its layout", RUNTIME, join(NEXT_APP, "src/app/orders/page.tsx")),
     silent("file whose name only ends in route", RUNTIME, join(NEXT_APP, "src/app/api/orders/my-route.ts")),
     silent("route file outside the app folder", RUNTIME, join(NEXT_APP, "src/lib/route.ts")),
+    silent("private folder", RUNTIME, join(NEXT_APP, "src/app/_lib/route.ts")),
+    silent("export of a namespace", `namespace Edge { export const runtime = "nodejs"; }\nexport const GET = () => new Response(Edge.runtime);`),
     silent("package without Next.js", RUNTIME, join(OTHER_APP, "src/app/api/orders/route.ts")),
   ],
   invalid: [
