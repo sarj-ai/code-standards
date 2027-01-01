@@ -92,6 +92,9 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
 
 
+_BASELINE_PATH_WORD = "baseline"
+_EXCLUSION_PATH_WORD = "exclusion"
+_PROTECTED_PATH_WORDS = (_BASELINE_PATH_WORD, _EXCLUSION_PATH_WORD)
 _NO_DIRECTIVE_REWRITES: Mapping[str, oxlint_directives.SourcePostimage] = MappingProxyType({})
 
 DEFAULT_REGISTRY = Path(".sarj-standards-rollout.toml")
@@ -1824,14 +1827,20 @@ def reject_unsafe_diff(
         source_is_unsafe = (
             rendered not in allowed_source_paths and rendered not in allowed_paths and path.suffix in SOURCE_SUFFIXES
         )
-        baseline_is_unsafe = "baseline" in lowered and rendered not in allowed_baseline_paths
+        baseline_is_unsafe = _BASELINE_PATH_WORD in lowered and rendered not in allowed_baseline_paths
         path_is_unsafe = (
             rendered not in allowed_paths
             and rendered not in allowed_baseline_paths
             and rendered not in allowed_workflow_paths
             and rendered not in allowed_source_paths
         )
-        if workflow_is_unsafe or source_is_unsafe or baseline_is_unsafe or path_is_unsafe or "exclusion" in lowered:
+        if (
+            workflow_is_unsafe
+            or source_is_unsafe
+            or baseline_is_unsafe
+            or path_is_unsafe
+            or _EXCLUSION_PATH_WORD in lowered
+        ):
             unsafe.append(rendered)
     if unsafe:
         msg = "update touched protected paths: " + ", ".join(unsafe)
@@ -2697,6 +2706,15 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
                     )
                 else:
                     report("leaving Oxlint directives unchanged: canonical rewrites require POSIX privacy checks")
+                report("removing Python suppressions the new release makes stale")
+                retired_rewrites |= remove_stale_suppressions(
+                    repo,
+                    version,
+                    changed=changed_paths(repo, candidate_runner, deletions=deletions),
+                    managed_paths=allowed_paths | pin_scripts,
+                    retired_rewrites=retired_rewrites,
+                    report=report,
+                )
             assert_baseline_unchanged(baseline_path, expected_baseline)
             assert_baselines_unchanged(repository_baselines)
             report("diagnosing adoption")
@@ -4195,6 +4213,35 @@ def _expected_retirement_rewrites(
         return Success(retirement.expected_rewrites(repo, allowed_paths, target_version=version))
     except ValueError as exc:
         return Failure(str(exc))
+
+
+def remove_stale_suppressions(
+    repo: Path,
+    version: str,
+    *,
+    changed: Sequence[str],
+    managed_paths: frozenset[str],
+    retired_rewrites: Mapping[str, bytes],
+    report: Callable[[str], None],
+) -> dict[str, bytes]:
+    try:
+        unproven = {
+            path
+            for path in {*changed, *retired_rewrites}
+            if (expected := retired_rewrites.get(path)) is None or (repo / path).read_bytes() != expected
+        }
+        planned = retirement.stale_suppression_rewrites(repo, managed_paths | unproven, target_version=version)
+    except (OSError, SyntaxError, TypeError, ValueError) as exc:
+        report(f"leaving stale suppressions: {exc}")
+        return {}
+    rewrites = {
+        relative: contents
+        for relative, contents in planned.items()
+        if not relative.startswith(".github/") and not any(word in relative.lower() for word in _PROTECTED_PATH_WORDS)
+    }
+    for relative, contents in rewrites.items():
+        adoption_transaction.atomic_write_bytes(repo, repo / relative, contents)
+    return rewrites
 
 
 def _validate_rollout_retirements(repo: Path, retired_rewrites: Mapping[str, bytes]) -> Result[frozenset[str], str]:
