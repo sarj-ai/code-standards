@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from sarj_rule_contracts.examples import verify_examples
 
+from sarj_standards.libs.linting import textlint
 from sarj_standards.libs.linting.text_rules.workflow_job_timeout import WorkflowJobTimeout
 from sarj_standards.libs.repository.rule_examples import selected
 from sarj_standards.libs.rules import RuleSelector
@@ -87,3 +88,15 @@ def test_ignores_files_outside_workflows(rule: WorkflowJobTimeout, path: Path) -
 
 def test_ignores_unparseable_workflows(rule: WorkflowJobTimeout) -> None:
     assert rule.check(_WORKFLOW, "jobs: [\n") == []
+
+
+@pytest.mark.parametrize(
+    ("bound", "exit_code"),
+    [pytest.param("", 1, id="unbounded"), pytest.param("    timeout-minutes: 15\n", 0, id="bounded")],
+)
+def test_exit_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bound: str, exit_code: int) -> None:
+    monkeypatch.chdir(tmp_path)
+    _WORKFLOW.parent.mkdir(parents=True)
+    _WORKFLOW.write_text(f"on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n{bound}", encoding="utf-8")
+
+    assert textlint.run([str(_WORKFLOW)], rule_ids=frozenset({WorkflowJobTimeout.id})) == exit_code
