@@ -42675,7 +42675,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-model-validate-json": {
-      "sourceSha256": "3279a32a1741639afeefa25f4a267843de7f35c2490ef216ec1cced91aa541bb",
+      "sourceSha256": "a7168c71452fc5c7c303086c3e2107ef9464fa95b857eb3456ce0c82eb07b9fb",
       "examples": [
         {
           "expectedCount": 1,
@@ -42736,6 +42736,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "model_validate wraps json.loads directly"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "from fastapi import HTTPException, Request\nfrom pydantic import BaseModel, ValidationError\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\nasync def read_event(request: Request) -> EventPayload:\n    try:\n        return EventPayload.model_validate_json(await request.body())\n    except ValidationError as error:\n        raise HTTPException(status_code=422, detail=\"Invalid event\") from error\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/events.py",
+          "id": "request-body-validate-json",
+          "outcome": "accept",
+          "scenarioId": "request-json",
+          "title": "One handler covers broken JSON and invalid fields"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "from fastapi import HTTPException, Request\nfrom pydantic import BaseModel, ValidationError\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\nasync def read_event(request: Request) -> EventPayload:\n    try:\n        return EventPayload.model_validate(await request.json())\n    except ValidationError as error:\n        raise HTTPException(status_code=422, detail=\"Invalid event\") from error\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/events.py",
+          "id": "request-json-uncaught-decode-error",
+          "outcome": "reject",
+          "scenarioId": "request-json",
+          "title": "Broken JSON escapes the handler for invalid bodies"
         }
       ],
       "optionsSchemaSource": null
