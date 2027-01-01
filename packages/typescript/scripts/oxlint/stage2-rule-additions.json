@@ -1162,6 +1162,9 @@
     "@sarj/no-redundant-route-runtime": {
       "level": "warn"
     },
+    "@sarj/no-error-boundary-reset": {
+      "level": "warn"
+    },
     "@sarj/no-ignored-max-duration": {
       "level": "warn"
     },

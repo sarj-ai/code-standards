@@ -699,6 +699,7 @@
       "no-enum",
       "no-erased-zod-literal-union",
       "no-erased-zod-number-domain",
+      "no-error-boundary-reset",
       "no-error-message-dispatch",
       "no-every-assertion-on-possibly-empty",
       "no-exception-text-in-5xx-response",

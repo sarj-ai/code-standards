@@ -8518,6 +8518,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-error-boundary-reset": {
+      "sourceSha256": "3ca8da920e72c038f9381bcbad3905da2844ab98a2d1413e7d6403a31942feb7",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/orders/error.tsx",
+              "source": "\"use client\";\n\nexport default function OrdersError({ reset }: { readonly reset: () => void }) {\n  return (\n    <button onClick={reset} type=\"button\">\n      Try again\n    </button>\n  );\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders/error.tsx",
+          "id": "reset-only",
+          "outcome": "reject",
+          "scenarioId": "retry-button",
+          "title": "The button shows the same failure again"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/orders/error.tsx",
+              "source": "\"use client\";\n\nexport default function OrdersError({ retry }: { readonly retry: () => void }) {\n  return (\n    <button onClick={retry} type=\"button\">\n      Try again\n    </button>\n  );\n}\n"
+            },
+            {
+              "path": "package.json",
+              "source": "{ \"dependencies\": { \"next\": \"16.5.3\" } }\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/orders/error.tsx",
+          "id": "retry",
+          "outcome": "accept",
+          "scenarioId": "retry-button",
+          "title": "The button fetches the page again"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-error-message-dispatch": {
       "sourceSha256": "f49ad1f736fc7d17c103402c8819f8469e97a4dac541390f0fa16aea2176a592",
       "examples": [
