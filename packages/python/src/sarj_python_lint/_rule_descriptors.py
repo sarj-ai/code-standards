@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-hashlib-file-digest"),
+        module="sarj_python_lint.rules.prefer_hashlib_file_digest",
+        class_name="PreferHashlibFileDigest",
+        code="SARJ856",
+        description="Hash a whole file with hashlib.file_digest instead of a hand-written read loop.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("sip-create-sent-once"),
         module="sarj_python_lint.rules.sip_create_sent_once",
         class_name="SipCreateSentOnce",

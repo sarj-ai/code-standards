@@ -40425,6 +40425,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-hashlib-file-digest": {
+      "sourceSha256": "7953c6c84f76f284e4334dd9ddcf30acabe4afe1e7de794573c331265b01b25e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "checksums.py",
+              "source": "import hashlib\nfrom pathlib import Path\n\n\ndef copy(source: Path, target: Path) -> str:\n    digest = hashlib.sha256()\n    with source.open(\"rb\") as reader, target.open(\"wb\") as writer:\n        while chunk := reader.read(65536):\n            digest.update(chunk)\n            writer.write(chunk)\n    return digest.hexdigest()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "checksums.py",
+          "id": "copy-and-hash",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The loop also writes each chunk"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "checksums.py",
+              "source": "import hashlib\nfrom pathlib import Path\n\n\ndef sha256_file(path: Path) -> str:\n    digest = hashlib.sha256()\n    with path.open(\"rb\") as stream:\n        while chunk := stream.read(65536):\n            digest.update(chunk)\n    return digest.hexdigest()\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "checksums.py",
+              "source": "import hashlib\nfrom pathlib import Path\n\n\ndef sha256_file(path: Path) -> str:\n    with path.open(\"rb\") as stream:\n        digest = hashlib.file_digest(stream, \"sha256\")\n    return digest.hexdigest()\n"
+            }
+          ],
+          "focusPath": "checksums.py",
+          "id": "read-loop",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The function repeats what file_digest does"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-immutable-module-constant": {
       "sourceSha256": "390818f37de67d35e7599c2b7d51737681a8b0de8beff59a7854f61564a4bf08",
       "examples": [
