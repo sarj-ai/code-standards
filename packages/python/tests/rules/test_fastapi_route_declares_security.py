@@ -184,6 +184,12 @@ _CASES = (
         "read-only-route",
         Language.PYTHON,
         _ROUTER + "@router.get('/items')\ndef items(): ...\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "metadata-only-route",
+        Language.PYTHON,
+        _ROUTER + "@router.head('/items')\n@router.options('/items')\ndef items(): ...\n",
     ),
     EvaluationCase(
         "handler-rejects-unauthorized",
@@ -358,6 +364,28 @@ def test_labeled_route_cases(case: EvaluationCase) -> None:
 )
 def test_public_examples_are_executable(example: RuleExample) -> None:
     assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
+
+
+def test_reads_are_warnings_and_health_checks_are_exempt(subtests: pytest.Subtests) -> None:
+    for prefix, path, severities in (
+        ("", "/runs/{run_id}", [Severity.WARNING]),
+        ("", "/patients/{patient_id}/health", [Severity.WARNING]),
+        ("", "/healthcare", [Severity.WARNING]),
+        ("prefix='/runs'", "/health", [Severity.WARNING]),
+        ("prefix=BASE", "/runs", [Severity.WARNING]),
+        ("dependencies=[Security(public_route)]", "/runs", []),
+        ("", "/health", []),
+        ("", "/health/voice", []),
+        ("", "/api/v1/readyz", []),
+        ("prefix='/health'", "", []),
+    ):
+        with subtests.test(prefix=prefix, path=path):
+            findings = _check(
+                "from fastapi import APIRouter, Security\n"
+                f"router = APIRouter({prefix})\n@router.get('{path}')\ndef read(): ...\n"
+            )
+
+            assert [finding.severity for finding in findings] == severities
 
 
 def test_finding_points_at_the_decorator_and_names_the_route() -> None:
@@ -856,8 +884,8 @@ def test_add_api_route_registrations(subtests: pytest.Subtests) -> None:
         ("'/items', self.create, methods=['POST'], **options", "", "...", 0),
         ("'/items', self.create, methods=['POST']", "", "raise HTTPException(status_code=403)", 0),
         ("'/items', self.create, methods=['POST']", "", "self._admit()", 0),
-        ("'/items', self.create", "", "...", 0),
-        ("'/items', self.create, methods=['GET']", "", "...", 0),
+        ("'/items', self.create", "", "...", 1),
+        ("'/items', self.create, methods=['GET']", "", "...", 1),
         ("'/items', self.create, methods=verbs", "", "...", 0),
         ("'/items', self.inherited, methods=['POST']", "", "...", 0),
         ("'/items', handlers['create'], methods=['POST']", "", "...", 0),
