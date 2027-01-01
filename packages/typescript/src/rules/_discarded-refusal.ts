@@ -166,7 +166,7 @@ class Client {
     return !this.#mayTell && this.refusal !== null && this.#hasOtherAnswer && (isTested || !reads(/^status/u));
   }
 
-  /** Whether it may answer that there is nothing, as after a 404. */
+  /** Whether it may answer that there is nothing, such as a missing resource. */
   get knowsMissing(): boolean {
     if (!NO_DATA.test(this.refusal ?? "")) return false;
     return hasMissingSignal(this.helper.node) || this.inner?.knowsMissing === true;
