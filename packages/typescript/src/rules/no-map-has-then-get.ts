@@ -820,9 +820,11 @@ function buildMatchingGetText(node: Node, hasCall: HasCall, source: SourceCode):
   if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "get") return null;
   const receiver = unwrapExpression(callee.object);
   const key = unwrapExpression(arg);
+  // The replacement evaluates each expression once. A property read can invoke a getter each time.
+  const sideEffectOptions = { considerGetters: true };
   if (
-    hasSideEffect(receiver, source) ||
-    hasSideEffect(key, source) ||
+    hasSideEffect(receiver, source, sideEffectOptions) ||
+    hasSideEffect(key, source, sideEffectOptions) ||
     !sameExpression(receiver, hasCall.receiver) ||
     !sameExpression(key, hasCall.key)
   ) {

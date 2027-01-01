@@ -16,6 +16,7 @@ export const NO_MAP_HAS_THEN_GET_DOCUMENTATION = {
     "Exempts `Map` and `WeakMap` whose value type allows `undefined` (including explicit `V | undefined` unions and unconstrained or undefined-allowing generic type parameters), because `get(key) === undefined` cannot distinguish an absent key from a stored `undefined`.",
     "Skips calls where the receiver or key has potential side effects or where an intervening `set`, `delete`, `clear`, or reassignment occurs before `get()`. Test files and generated files are excluded.",
     "Autofix rewrites single-condition ternaries (`map.has(k) ? map.get(k)! : fallback` and `!map.has(k) ? fallback : map.get(k)!`) and adjacent or `if`/`else` single-return guards (`if (!map.has(k)) return fallback; return map.get(k)!;` and `if (map.has(k)) { return map.get(k)!; } return fallback;`) into `map.get(k) ?? fallback`, preserving optional chaining and inserting parentheses where operator precedence requires them.",
+    "Autofix also abstains when evaluating the receiver or key reads a property, because combining two evaluations could skip a getter invocation.",
     "Autofix abstains when a `Map`/`ReadonlyMap`/`WeakMap` value type allows `null` (or when `strictNullChecks` is disabled), when the positive branch is not a bare `get(k)!` non-null assertion, when compound conditions or extra statements are present, or when comments appear inside the replaced span.",
   ],
   examples: [
