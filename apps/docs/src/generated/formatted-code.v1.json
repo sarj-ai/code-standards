@@ -27850,6 +27850,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-default-server-poll-in-test": {
+      "sourceSha256": "bfe372540c4089dee0cadcf7b5e93ca797d73e9b330d8332cad616787a40cd5c",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_client.py",
+              "source": "from http.server import BaseHTTPRequestHandler, HTTPServer\nfrom threading import Thread\n\nimport pytest\n\n\n@pytest.fixture\ndef server_url():\n    with HTTPServer((\"127.0.0.1\", 0), BaseHTTPRequestHandler) as server:\n        Thread(target=server.serve_forever).start()\n        yield f\"http://127.0.0.1:{server.server_port}\"\n        server.shutdown()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_client.py",
+          "id": "default-interval",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Each test waits for the default interval"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_client.py",
+              "source": "from http.server import BaseHTTPRequestHandler, HTTPServer\nfrom threading import Thread\n\nimport pytest\n\n\n@pytest.fixture\ndef server_url():\n    with HTTPServer((\"127.0.0.1\", 0), BaseHTTPRequestHandler) as server:\n        Thread(target=server.serve_forever, kwargs={\"poll_interval\": 0.01}).start()\n        yield f\"http://127.0.0.1:{server.server_port}\"\n        server.shutdown()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_client.py",
+          "id": "short-interval",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The server notices the shutdown at once"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-defaulted-environment-setting": {
       "sourceSha256": "f9a98577b991d5f555925091d4d6ff9f14c38933223bd780a78321d2e26c7733",
       "examples": [

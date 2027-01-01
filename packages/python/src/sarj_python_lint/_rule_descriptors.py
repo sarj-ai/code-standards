@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-default-server-poll-in-test"),
+        module="sarj_python_lint.rules.no_default_server_poll_in_test",
+        class_name="NoDefaultServerPollInTest",
+        code="SARJ856",
+        description="Set a short poll_interval on a server thread that a test shuts down.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("sip-create-sent-once"),
         module="sarj_python_lint.rules.sip_create_sent_once",
         class_name="SipCreateSentOnce",
