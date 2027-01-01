@@ -58,6 +58,7 @@ import noCrossRequestPromise from "./rules/no-cross-request-promise.js";
 import noDangerouslyAllowSvg from "./rules/no-dangerously-allow-svg.js";
 import noDeclarationCommentWall from "./rules/no-declaration-comment-wall.js";
 import noDefaultBeforeComparison from "./rules/no-default-before-comparison.js";
+import noDefaultInSqlCoalesce from "./rules/no-default-in-sql-coalesce.js";
 import noDefaultOnNullableOverride from "./rules/no-default-on-nullable-override.js";
 import noDefaultRetryOnPostClient from "./rules/no-default-retry-on-post-client.js";
 import noDeleteFromObjectCopy from "./rules/no-delete-from-object-copy.js";
@@ -264,6 +265,7 @@ import noZodEmptyStringDefault from "./rules/no-zod-empty-string-default.js";
 import noZodNativeEnum from "./rules/no-zod-native-enum.js";
 import noZodParseTypedObject from "./rules/no-zod-parse-typed-object.js";
 import noZodPresenceRefinement from "./rules/no-zod-presence-refinement.js";
+import noZodStateDependentNullable from "./rules/no-zod-state-dependent-nullable.js";
 import noZustandUnselectedStore from "./rules/no-zustand-unselected-store.js";
 import preferAbortSignalAny from "./rules/prefer-abort-signal-any.js";
 import preferAwaitInAsyncReturn from "./rules/prefer-await-in-async-return.js";
@@ -448,6 +450,7 @@ const RULES = {
   "no-dangerously-allow-svg": noDangerouslyAllowSvg,
   "no-declaration-comment-wall": noDeclarationCommentWall,
   "no-default-before-comparison": noDefaultBeforeComparison,
+  "no-default-in-sql-coalesce": noDefaultInSqlCoalesce,
   "no-default-on-nullable-override": noDefaultOnNullableOverride,
   "no-default-retry-on-post-client": noDefaultRetryOnPostClient,
   "no-delete-from-object-copy": noDeleteFromObjectCopy,
@@ -654,6 +657,7 @@ const RULES = {
   "no-zod-native-enum": noZodNativeEnum,
   "no-zod-parse-typed-object": noZodParseTypedObject,
   "no-zod-presence-refinement": noZodPresenceRefinement,
+  "no-zod-state-dependent-nullable": noZodStateDependentNullable,
   "no-zustand-unselected-store": noZustandUnselectedStore,
   "prefer-abort-signal-any": preferAbortSignalAny,
   "prefer-await-in-async-return": preferAwaitInAsyncReturn,

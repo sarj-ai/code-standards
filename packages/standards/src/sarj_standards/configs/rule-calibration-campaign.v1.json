@@ -1992,6 +1992,14 @@
       "outcome": "Retain warning severity without autofix. Preserve every legitimate domain/public state and existing native ownership. Canonical verification and latest exact-head CI remain required before administrative merge; finite calibration does not guarantee universal precision."
     },
     {
+      "task": "rule-audit/python/no-json-log-envelope-overwrite",
+      "family": "python",
+      "ruleId": "no-json-log-envelope-overwrite",
+      "state": "pending",
+      "evidence": "Merging caller-supplied log extras after setting top-level JSON envelope keys lets a colliding field replace `severity`, `message`, `time` or trace fields. Ran across 145 production files mentioning both `json` and `severity` in five consumer repositories (2.48s total): 4 findings, all read and all genuine envelope overwrites. Five older snapshots of three repositories added 35 files and 7 findings, all genuine earlier versions of log sinks. Labeled cases cover filtered updates, pre-envelope unpacking, `**kwargs` bound by named parameters, closed TypedDict parameters, constant-key comprehensions, fixed-pair generators, non-logging domain dicts and suppressions.",
+      "outcome": "Introduce SARJ887 at WARNING without autofix: callers may rely on field ordering or collision handling, so authors should unpack extras first or skip colliding keys explicitly. Promote after paired consumer fixes land and warning rollout confirms zero false positives."
+    },
+    {
       "task": "rule-audit/python/no-json-schema-example-values",
       "family": "python",
       "ruleId": "no-json-schema-example-values",
@@ -5614,6 +5622,14 @@
       "outcome": "Introduce at WARNING with a safe autofix. There is no fix where the same function contains the same expression again or uses its owner in a way that the narrower type could turn into an error, or where TypeScript could infer a type predicate."
     },
     {
+      "task": "rule-audit/typescript/no-default-in-sql-coalesce",
+      "family": "typescript",
+      "ruleId": "no-default-in-sql-coalesce",
+      "state": "pending",
+      "evidence": "45 findings across 16 files (6+ independent origins) in 20,400 TypeScript files of demo applications, and 0 findings across 5,704 TypeScript files in three product repositories. All 45 findings were read alongside their table schemas and every one binds a provably non-null default into a keep-existing COALESCE, defeating the keep branch. First-write-wins COALESCE(col, ?), NULLIF, CASE sentinel guards, PostgreSQL casts with trailing operators, and nullable bindings stay silent.",
+      "outcome": "Introduce at WARNING without an autofix, because only the author knows whether to bind null and default at read time, guard a sentinel with CASE/NULLIF, or remove COALESCE."
+    },
+    {
       "task": "rule-audit/typescript/no-default-on-nullable-override",
       "family": "typescript",
       "ruleId": "no-default-on-nullable-override",
@@ -7243,6 +7259,14 @@
       "state": "complete",
       "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 8 findings (5 + 0 + 3), all 8 read and true (refinements that only test which optional fields are present); 0 dogfood findings. Campaign lane sample 7/7.",
       "outcome": "Promoted no-zod-presence-refinement from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-zod-state-dependent-nullable",
+      "family": "typescript",
+      "ruleId": "no-zod-state-dependent-nullable",
+      "state": "pending",
+      "evidence": "Measured across four consumer repositories without tests (26,593 TypeScript files, ~17 s warm / ~38 s cold): 11 findings (2 + 0 + 7 + 2), all 11 inspected and confirmed true positives where a Zod object refinement ties an optional or nullable field's presence to a tag field value; 0 false positives. Forty-seven focused rule tests and executable documentation examples cover ternary, biconditional, implication, open-string, boolean-tag, superRefine local aliases, array `.some`/`.every`, chained same-file schemas and near misses.",
+      "outcome": "Publish as a warning without autofix, because splitting a flat schema into a discriminated union changes inferred types and error paths. Keep options of same-file discriminated unions and helper-backed checks excluded."
     },
     {
       "task": "rule-audit/typescript/no-zustand-unselected-store",

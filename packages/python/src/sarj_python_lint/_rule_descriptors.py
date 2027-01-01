@@ -15,6 +15,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-json-log-envelope-overwrite"),
+        module="sarj_python_lint.rules.no_json_log_envelope_overwrite",
+        class_name="NoJsonLogEnvelopeOverwrite",
+        code="SARJ887",
+        description="Do not let extra fields overwrite JSON log envelope keys.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-splitlines-for-json-lines"),
         module="sarj_python_lint.rules.no_splitlines_for_json_lines",
         class_name="NoSplitlinesForJsonLines",

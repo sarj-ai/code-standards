@@ -161,7 +161,7 @@
   },
   "src/rules/_no-row-return.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 10
+      "count": 8
     }
   },
   "src/rules/_owned-sql-projection-fix.ts": {
@@ -422,11 +422,6 @@
   "src/rules/no-discarded-validation-result.ts": {
     "@sarj/no-frontend-comments": {
       "count": 2
-    }
-  },
-  "src/rules/no-dropped-load-failure.ts": {
-    "@sarj/no-frontend-comments": {
-      "count": 7
     }
   },
   "src/rules/no-duplicate-lifecycle-refresh-listeners.ts": {
@@ -976,7 +971,7 @@
   },
   "src/rules/no-zod-presence-refinement.ts": {
     "@sarj/no-frontend-comments": {
-      "count": 10
+      "count": 8
     }
   },
   "src/rules/prefer-abort-signal-any.ts": {

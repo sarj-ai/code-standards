@@ -627,5 +627,6 @@
   "SARJ880": "prefer-query-parameter-model",
   "SARJ882": "no-partial-json-guard",
   "SARJ884": "no-splitlines-for-json-lines",
-  "SARJ886": "failed-close-skips-next"
+  "SARJ886": "failed-close-skips-next",
+  "SARJ887": "no-json-log-envelope-overwrite"
 }

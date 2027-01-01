@@ -180,6 +180,7 @@
       "no-invalid-argument-name-suppression",
       "no-invalid-pydantic-bypass",
       "no-invalid-pydantic-validator-return",
+      "no-json-log-envelope-overwrite",
       "no-json-schema-example-values",
       "no-keyed-accessor-helper",
       "no-length-assert-before-unpacking",
@@ -692,6 +693,7 @@
       "no-dangerously-allow-svg",
       "no-declaration-comment-wall",
       "no-default-before-comparison",
+      "no-default-in-sql-coalesce",
       "no-default-on-nullable-override",
       "no-default-retry-on-post-client",
       "no-delete-from-object-copy",
@@ -898,6 +900,7 @@
       "no-zod-native-enum",
       "no-zod-parse-typed-object",
       "no-zod-presence-refinement",
+      "no-zod-state-dependent-nullable",
       "no-zustand-unselected-store",
       "prefer-abort-signal-any",
       "prefer-await-in-async-return",
@@ -1557,7 +1560,8 @@
       "SARJ880",
       "SARJ882",
       "SARJ884",
-      "SARJ886"
+      "SARJ886",
+      "SARJ887"
     ],
     "sql": [
       "SARJ101",

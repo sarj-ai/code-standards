@@ -6,15 +6,16 @@ export const NO_DROPPED_LOAD_FAILURE_DOCUMENTATION = {
   defaultLevel: "warning",
   summary: "Give a load that fails a state of its own, so the screen doesn't keep loading or look empty",
   rationale:
-    "`if (result.ok) setOrder(result.data)` in an effect knows that the load can fail, but tells nobody. While `order` is `null` the screen draws its loading view, so after a failure it loads for ever, without a message or a way to try again. If a loading flag ends in both cases, or the failure is stored as an empty value (`setOrders(answer ?? [])`, `.catch(() => setOrders([]))`), or a `catch` leaves the list as empty as it started, the failure looks like an empty list: people read \"no orders\" when nobody knows.",
+    "`if (result.ok) setOrder(result.data)` in an effect knows that the load can fail, but tells nobody. While `order` is `null` the screen draws its loading view, so after a failure it loads for ever, without a message or a way to try again. If a loading flag ends in both cases, or the failure is stored as an empty value (`setOrders(answer ?? [])`, `.catch(() => setOrders([]))`), or a `catch` leaves the list as empty as it started, the failure looks like an empty list: people read \"no orders\" when nobody knows. A request helper can hide it earlier: after `return result.ok ? result.data.orders : []` the screen can't tell a failure from no orders.",
   remediation:
-    "Store the outcome of every answer, good or bad, after the check for a cancelled run: `if (!current) return; setOrderFailed(!result.ok);`. Use the failure state that the component already has, such as the one that its `catch` sets, instead of a second one, and set it back to false after a good answer. An `else` of `if (current && result.ok)` also runs for a cancelled load and would report a failure that never happened. Draw the failure before the loading or empty view, with a button that loads again. `fetch` doesn't reject for a refused request (4xx or 5xx), so throw if `!response.ok` before the body is read, or the `catch` never runs. If a route answers a failure with 200, test the body too, such as its `ok`. If the load also runs again for a refresh or for another key, don't replace loaded data by the empty value: keep them and show the failure beside them. An empty value in place of a failed answer isn't a fix. With a query library, its `error` already is this state.",
+    "Store the outcome of every answer, good or bad, after the check for a cancelled run: `if (!current) return; setOrderFailed(!result.ok);`. Use the failure state that the component already has, such as the one that its `catch` sets, instead of a second one, and set it back to false after a good answer. An `else` of `if (current && result.ok)` also runs for a cancelled load and would report a failure that never happened. Draw the failure before the loading or empty view, with a button that loads again. `fetch` doesn't reject for a refused request (4xx or 5xx), so throw if `!response.ok` before the body is read, or the `catch` never runs. If a route answers a failure with 200, test the body too, such as its `ok`. If the load also runs again for a refresh or for another key, don't replace loaded data by the empty value: keep them and show the failure beside them. An empty value in place of a failed answer isn't a fix. If a request helper puts it there, let the helper return `null` or the tagged result for a failure, and test that in the component: `setOrdersFailed(orders === null); if (orders !== null) setOrders(orders);`. With a query library, its `error` already is this state.",
   category: "correctness",
   requiresTypeInformation: false,
   limitations: [
     "Only loads that `useEffect` or `useLayoutEffect` starts are read: the effect itself and the functions of the same component that it runs, also in `useCallback`, `.then` and `startTransition`. Event handlers, loads that are passed to another function, and hooks that take the loader as an argument are missed.",
     "A dropped failure is a test of the awaited answer (`result`, `result !== null`, `result.ok`, `result.success`, or a type guard: `Array.isArray(result)`, `isRecord(result)`, `isObject(result)` or a function that the file declares with `x is …`) as `if (good) setX(…)`, or as `if (bad) return;` before the setter. `if (response.status === 200)`, `result.ok === true`, `switch`, `result.ok && setX(…)`, a `throw` that an empty `catch` ends, and the answer of a second try after a first one failed are missed.",
-    "A failure stored as an empty value is `setX(answer ?? [])`, `setX(answer?.list ?? [])`, `setX(good ? answer : [])`, an update such as `setX((old) => answer ?? old ?? [])`, or an empty value stored where the test fails or in a `catch`. `setX(answer.list ?? [])` is silent, because there the answer exists; so is an update that ends in the old value or adds to it, and `answer ?? []` if a `catch`, `.catch` or the second function of `.then` for the same request tells the failure, because `null` then means that there is nothing. A library that answers `undefined` for nothing stored, such as device storage, is reported if nobody handles its rejection. A request helper that returns an empty list by itself isn't seen.",
+    "A failure stored as an empty value is `setX(answer ?? [])`, `setX(answer?.list ?? [])`, `setX(good ? answer : [])`, an update such as `setX((old) => answer ?? old ?? [])`, or an empty value stored where the test fails or in a `catch`. `setX(answer.list ?? [])` is silent, because there the answer exists; so is an update that ends in the old value or adds to it, and `answer ?? []` if a `catch`, `.catch` or the second function of `.then` for the same request tells the failure, because `null` then means that there is nothing. A library that answers `undefined` for nothing stored, such as device storage, is reported if nobody handles its rejection.",
+    "A request helper of this file or of another file of the package is read if it sends one request, itself or through another helper, and answers a refusal or an outage with `[]`, `{}`, an object of empty values such as `{ rows: [], total: 0 }`, or `null`. Its answer must reach the state untested: `setX(answer)`, `setX(answer.list)`, `setX(answer.filter(…))`, `.then(setX)`, or its place in `Promise.all([…])`. An empty value needs a view for no data. `null` needs a loading view or a view for no data that also covers null, and a state that starts as `null`: one that starts as `undefined` can draw null as the failure. Silent if the helper throws for a failure, tells it, marks it in its answer, or knows a 404 or `not found`, which may mean that there is nothing. A helper that answers with a constant such as `EMPTY_PAGE`, collects several requests, or sends them through a variable that can change, and an answer that another function or a spread puts into a new value, are missed.",
     "A `catch` or `.catch` that does no more than end a loading flag or log is reported if the list starts empty and has a view for no data, also when the load polls. It is silent if the good answer alone sets another state to a constant, such as `setReady(true)`; storing only a load time, as in `setLoadedAt(Date.now())`, doesn't count as telling the failure. It is also silent if another load that an effect starts fills the same state and tells its rejection, as with a quiet refresh after the first load, and for a request written directly in an inline function given to `setInterval`. A rejection that nobody catches, such as that of a promise that a `try` doesn't await, a state that stays `null` after the `catch`, and a `catch` more than one call away from the setter are missed. `no-log-only-catch` and `no-silent-promise-catch` can report the same `catch`; storing the failure answers them too.",
     "The component must show the consequence in the same file. A state that is only returned from a hook or put in a context is missed, and so is an object that starts with `loading: true`.",
     "Loading: the state starts as `null` or `undefined`, and the branch for the missing value has a component, class or key named after loading, such as a skeleton or a spinner, or a text or `label` that starts with loading in English or Arabic. A view with only `aria-busy` is missed. A missing value renamed by `useMemo` or an alias, and a list whose `length === 0` is the loading view, are missed.",
@@ -85,6 +86,121 @@ export function OrderCard({ id }: { readonly id: string }) {
 `,
       }],
       focusPath: "src/order-card.tsx",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "helper-gives-null-for-failure",
+      scenarioId: "request-helper",
+      title: "Let a request helper tell a failure from no data",
+      outcome: "no-match",
+      files: [{
+        path: "src/order-list.tsx",
+        source: `import { useEffect, useState } from "react";
+import { fetchOrders, type Order } from "./orders";
+
+export function OrderList() {
+  const [orders, setOrders] = useState<readonly Order[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const load = async () => {
+      const next = await fetchOrders();
+      setFailed(next === null);
+      if (next !== null) setOrders(next);
+      setLoading(false);
+    };
+    void load();
+  }, []);
+  if (loading) return <p>Loading orders…</p>;
+  if (failed) return <p>The orders didn't load</p>;
+  return orders.length === 0 ? <p>No orders yet</p> : <ul>{orders.map((order) => <li key={order.id}>{order.title}</li>)}</ul>;
+}
+`,
+      }, {
+        path: "src/orders.ts",
+        source: `import { request } from "./request";
+
+export interface Order { readonly id: string; readonly title: string }
+export async function fetchOrders(): Promise<readonly Order[] | null> {
+  const result = await request("/api/orders");
+  return result.ok ? result.data : null;
+}
+`,
+      }, {
+        path: "src/request.ts",
+        source: `import { z } from "zod";
+
+const OrdersSchema = z.array(z.object({ id: z.string(), title: z.string() }));
+
+export async function request(url: string) {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return { ok: false } as const;
+    return { data: OrdersSchema.parse(await response.json()), ok: true } as const;
+  } catch {
+    return { ok: false } as const;
+  }
+}
+`,
+      }],
+      focusPath: "src/order-list.tsx",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "helper-hides-failure",
+      scenarioId: "request-helper",
+      title: "Do not answer a failure with an empty list",
+      outcome: "match",
+      files: [{
+        path: "src/order-list.tsx",
+        source: `import { useEffect, useState } from "react";
+import { fetchOrders, type Order } from "./orders";
+
+export function OrderList() {
+  const [orders, setOrders] = useState<readonly Order[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    const load = async () => {
+      const next = await fetchOrders();
+      setOrders(next);
+      setLoading(false);
+    };
+    void load();
+  }, []);
+  if (loading) return <p>Loading orders…</p>;
+  return orders.length === 0 ? <p>No orders yet</p> : <ul>{orders.map((order) => <li key={order.id}>{order.title}</li>)}</ul>;
+}
+`,
+      }, {
+        path: "src/orders.ts",
+        source: `import { request } from "./request";
+
+export interface Order { readonly id: string; readonly title: string }
+export async function fetchOrders(): Promise<readonly Order[]> {
+  const result = await request("/api/orders");
+  return result.ok ? result.data : [];
+}
+`,
+      }, {
+        path: "src/request.ts",
+        source: `import { z } from "zod";
+
+const OrdersSchema = z.array(z.object({ id: z.string(), title: z.string() }));
+
+export async function request(url: string) {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return { ok: false } as const;
+    return { data: OrdersSchema.parse(await response.json()), ok: true } as const;
+  } catch {
+    return { ok: false } as const;
+  }
+}
+`,
+      }],
+      focusPath: "src/order-list.tsx",
       expectedCount: 1,
       public: true,
     },

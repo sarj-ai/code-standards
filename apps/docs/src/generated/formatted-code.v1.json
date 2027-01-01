@@ -7892,6 +7892,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-default-in-sql-coalesce": {
+      "sourceSha256": "79f3ada821988a21dc61bdd202a4c33f0ea05ccaed9d00d803053484258d97ec",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/webhook-store.ts",
+              "source": "export async function saveCall(\n  db: D1Database,\n  id: string,\n  direction?: string | null,\n  endedAt?: string | null,\n): Promise<void> {\n  await db\n    .prepare(\n      `UPDATE calls SET\n         direction = COALESCE(?, direction),\n         ended_at = COALESCE(?, ended_at)\n       WHERE id = ?`,\n    )\n    .bind(direction ?? null, endedAt ?? null, id)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook-store.ts",
+          "id": "bind-null-when-absent",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Bind null when the incoming value is missing"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/webhook-store.ts",
+              "source": "export async function upsertCall(\n  db: D1Database,\n  id: string,\n  rawDirection?: string | null,\n): Promise<void> {\n  const direction = rawDirection ?? \"inbound\";\n  await db\n    .prepare(\n      `INSERT INTO calls (id, direction) VALUES (?, ?)\n       ON CONFLICT(id) DO UPDATE SET\n         direction = COALESCE(excluded.direction, calls.direction)`,\n    )\n    .bind(id, direction)\n    .run();\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook-store.ts",
+          "id": "non-null-default-defeats-coalesce",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not bind a non-null default into COALESCE(incoming, col)"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-default-on-nullable-override": {
       "sourceSha256": "eba729422156f270d37b3b37b2a9eb69b6ddd5b47210276c087aa47d7867f344",
       "examples": [
@@ -8259,7 +8295,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-dropped-load-failure": {
-      "sourceSha256": "ea41e74ce39fc16053b1ea5ed3321d93b2b81b5d9042e28b2aa2c3ddee40122e",
+      "sourceSha256": "5b8e8eea2f89d07b4596b3f5d37d680a21b8344cae692889237b09f235e5f573",
       "examples": [
         {
           "expectedCount": 0,
@@ -8290,6 +8326,52 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not drop a failed answer"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/order-list.tsx",
+              "source": "import { useEffect, useState } from \"react\";\nimport { fetchOrders, type Order } from \"./orders\";\n\nexport function OrderList() {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [loading, setLoading] = useState(true);\n  const [failed, setFailed] = useState(false);\n  useEffect(() => {\n    const load = async () => {\n      const next = await fetchOrders();\n      setFailed(next === null);\n      if (next !== null) setOrders(next);\n      setLoading(false);\n    };\n    void load();\n  }, []);\n  if (loading) return <p>Loading orders…</p>;\n  if (failed) return <p>The orders didn't load</p>;\n  return orders.length === 0 ? (\n    <p>No orders yet</p>\n  ) : (\n    <ul>\n      {orders.map((order) => (\n        <li key={order.id}>{order.title}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            },
+            {
+              "path": "src/orders.ts",
+              "source": "import { request } from \"./request\";\n\nexport interface Order {\n  readonly id: string;\n  readonly title: string;\n}\nexport async function fetchOrders(): Promise<readonly Order[] | null> {\n  const result = await request(\"/api/orders\");\n  return result.ok ? result.data : null;\n}\n"
+            },
+            {
+              "path": "src/request.ts",
+              "source": "import { z } from \"zod\";\n\nconst OrdersSchema = z.array(z.object({ id: z.string(), title: z.string() }));\n\nexport async function request(url: string) {\n  try {\n    const response = await fetch(url);\n    if (!response.ok) return { ok: false } as const;\n    return { data: OrdersSchema.parse(await response.json()), ok: true } as const;\n  } catch {\n    return { ok: false } as const;\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-list.tsx",
+          "id": "helper-gives-null-for-failure",
+          "outcome": "accept",
+          "scenarioId": "request-helper",
+          "title": "Let a request helper tell a failure from no data"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/order-list.tsx",
+              "source": "import { useEffect, useState } from \"react\";\nimport { fetchOrders, type Order } from \"./orders\";\n\nexport function OrderList() {\n  const [orders, setOrders] = useState<readonly Order[]>([]);\n  const [loading, setLoading] = useState(true);\n  useEffect(() => {\n    const load = async () => {\n      const next = await fetchOrders();\n      setOrders(next);\n      setLoading(false);\n    };\n    void load();\n  }, []);\n  if (loading) return <p>Loading orders…</p>;\n  return orders.length === 0 ? (\n    <p>No orders yet</p>\n  ) : (\n    <ul>\n      {orders.map((order) => (\n        <li key={order.id}>{order.title}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            },
+            {
+              "path": "src/orders.ts",
+              "source": "import { request } from \"./request\";\n\nexport interface Order {\n  readonly id: string;\n  readonly title: string;\n}\nexport async function fetchOrders(): Promise<readonly Order[]> {\n  const result = await request(\"/api/orders\");\n  return result.ok ? result.data : [];\n}\n"
+            },
+            {
+              "path": "src/request.ts",
+              "source": "import { z } from \"zod\";\n\nconst OrdersSchema = z.array(z.object({ id: z.string(), title: z.string() }));\n\nexport async function request(url: string) {\n  try {\n    const response = await fetch(url);\n    if (!response.ok) return { ok: false } as const;\n    return { data: OrdersSchema.parse(await response.json()), ok: true } as const;\n  } catch {\n    return { ok: false } as const;\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/order-list.tsx",
+          "id": "helper-hides-failure",
+          "outcome": "reject",
+          "scenarioId": "request-helper",
+          "title": "Do not answer a failure with an empty list"
         }
       ],
       "optionsSchemaSource": null
@@ -16352,7 +16434,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-silent-zod-recovery": {
-      "sourceSha256": "2f1e92200939d993d71f2fd10965e2866b2c6ab4ab645bbd1d1573dcb87ca185",
+      "sourceSha256": "b0d1153aa39c69dc5ee82d95f5923f1747f1f74f0c31a61d7900672c366f3a66",
       "examples": [
         {
           "expectedCount": 1,
@@ -16368,6 +16450,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not drop rows that fail to parse"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/tickets.ts",
+              "source": "import { z } from \"zod\";\nconst TicketSchema = z.object({ id: z.string(), status: z.enum([\"open\", \"closed\"]) });\nexport async function findTicket(db, id) {\n  const row = await db\n    .prepare(\"SELECT id, status FROM tickets WHERE id = ?\")\n    .bind(id)\n    .first();\n  const parsed = TicketSchema.safeParse(row);\n  return parsed.success ? parsed.data : null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tickets.ts",
+          "id": "hidden-row",
+          "outcome": "reject",
+          "scenarioId": "stored-row",
+          "title": "Do not answer a broken stored row with null"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/tickets.ts",
+              "source": "import { z } from \"zod\";\nconst TicketSchema = z.object({ id: z.string(), status: z.enum([\"open\", \"closed\"]) });\nconst MaybeTicketSchema = TicketSchema.nullable();\nexport async function findTicket(db, id) {\n  const row = await db\n    .prepare(\"SELECT id, status FROM tickets WHERE id = ?\")\n    .bind(id)\n    .first();\n  return MaybeTicketSchema.parse(row);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/tickets.ts",
+          "id": "nullable-row",
+          "outcome": "accept",
+          "scenarioId": "stored-row",
+          "title": "Let a broken stored row throw"
         },
         {
           "expectedCount": 0,
@@ -19187,6 +19299,42 @@
           "outcome": "accept",
           "scenarioId": "exclusive-optionals",
           "title": "A union of the allowed shapes states the exclusion in the type"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-zod-state-dependent-nullable": {
+      "sourceSha256": "fec950940caad70fb30049729fc098459fb70259be8ccb0322c8dea177df00b5",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/job-status.ts",
+              "source": "import { z } from \"zod\";\nexport const JobStatusSchema = z.discriminatedUnion(\"status\", [\n  z.strictObject({ status: z.literal(\"pending\"), failureCode: z.null() }),\n  z.strictObject({ status: z.literal(\"succeeded\"), failureCode: z.null() }),\n  z.strictObject({\n    status: z.literal(\"failed\"),\n    failureCode: z.enum([\"timeout\", \"conflict\"]),\n  }),\n]);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/job-status.ts",
+          "id": "discriminated-union-variants",
+          "outcome": "accept",
+          "scenarioId": "status-failure-code",
+          "title": "A discriminated union makes failureCode non-nullable only in the failed variant"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/job-status.ts",
+              "source": "import { z } from \"zod\";\nexport const JobStatusSchema = z\n  .strictObject({\n    status: z.enum([\"pending\", \"succeeded\", \"failed\"]),\n    failureCode: z.enum([\"timeout\", \"conflict\"]).nullable(),\n  })\n  .refine(\n    (job) =>\n      job.status === \"failed\" ? job.failureCode !== null : job.failureCode === null,\n    \"failureCode is present only when status is failed\",\n  );\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/job-status.ts",
+          "id": "tag-dependent-nullable-refinement",
+          "outcome": "reject",
+          "scenarioId": "status-failure-code",
+          "title": "A refinement hides a status-dependent nullable field from the inferred type"
         }
       ],
       "optionsSchemaSource": null
@@ -23481,7 +23629,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-union-from-list": {
-      "sourceSha256": "fba4512f9ac3e06bf18fdb53ad8438a5046e2b8b558984cfb17b6dd50601e299",
+      "sourceSha256": "7621203ff17aff0ffa50b28c091f07400e6f9eebed86096505d5674a2f616f39",
       "examples": [
         {
           "expectedCount": 0,
@@ -23497,6 +23645,44 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Write the members once"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/claim.ts",
+              "source": "export const STATUSES = [\"open\", \"paid\", \"refused\"] as const;\n\nexport interface Claim {\n  id: string;\n  status: (typeof STATUSES)[number];\n}\n"
+            },
+            {
+              "path": "src/parse.ts",
+              "source": "import { STATUSES } from \"./claim\";\n\nexport const statusOf = (text: string) => STATUSES.find((status) => status === text);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/parse.ts",
+          "id": "field-list",
+          "outcome": "accept",
+          "scenarioId": "field-union",
+          "title": "Derive the field from a list beside its type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/claim.ts",
+              "source": "export interface Claim {\n  id: string;\n  status: \"open\" | \"paid\" | \"refused\";\n}\n"
+            },
+            {
+              "path": "src/parse.ts",
+              "source": "import type { Claim } from \"./claim\";\n\nconst STATUSES: readonly Claim[\"status\"][] = [\"open\", \"paid\", \"refused\"];\n\nexport const statusOf = (text: string) => STATUSES.find((status) => status === text);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/parse.ts",
+          "id": "field-union",
+          "outcome": "reject",
+          "scenarioId": "field-union",
+          "title": "The union is written in a field"
         },
         {
           "expectedCount": 0,
@@ -34835,6 +35021,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-json-log-envelope-overwrite": {
+      "sourceSha256": "0d54b9c714f0ef25c02999d7266e8ee55864f9a8eef5edd023fc712f86b23c6b",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/logs.py",
+              "source": "import json\nimport sys\nfrom typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from loguru import Message\n\n\ndef write_json(message: Message) -> None:\n    record = message.record\n    entry: dict[str, object] = {\n        \"severity\": record[\"level\"].name,\n        \"message\": record[\"message\"],\n    }\n    entry.update(record[\"extra\"])\n    sys.stdout.write(json.dumps(entry, default=str, allow_nan=False) + \"\\n\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logs.py",
+          "id": "envelope-overwritten-by-extra",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Extra fields overwrite the JSON log envelope"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/logs.py",
+              "source": "import json\nimport sys\nfrom typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from loguru import Message\n\n\ndef write_json(message: Message) -> None:\n    record = message.record\n    entry: dict[str, object] = {\n        \"severity\": record[\"level\"].name,\n        \"message\": record[\"message\"],\n    }\n    entry.update(\n        {key: value for key, value in record[\"extra\"].items() if key not in entry}\n    )\n    sys.stdout.write(json.dumps(entry, default=str, allow_nan=False) + \"\\n\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/logs.py",
+          "id": "envelope-protected-from-extra",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Envelope keys are preserved when extras collide"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-json-schema-example-values": {
       "sourceSha256": "fbc42fd2a38e82f6c3c2caf879ae4f90129c041654a9d86aa9135551864d010b",
       "examples": [
@@ -35565,8 +35787,46 @@
       "optionsSchemaSource": null
     },
     "python:no-module-reexport": {
-      "sourceSha256": "95d60e695e3e7944e68fe1f4b930ea4d26ee1ac0ac04a0978ed0f65538658f03",
+      "sourceSha256": "2b67b1a42b29683a8556643b99addd80366b03cd3bad5a8d858a0ac33c90b527",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "models.py",
+              "source": "class Invoice:\n    pass\n"
+            },
+            {
+              "path": "store.py",
+              "source": "import models\n\n\nInvoice = models.Invoice\n\n\nclass InvoiceStore:\n    def load(self) -> Invoice:\n        return Invoice()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "store.py",
+          "id": "service-assigns-model",
+          "outcome": "reject",
+          "scenarioId": "assignment",
+          "title": "A store module re-exports the model through an assignment"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "models.py",
+              "source": "class Limits:\n    PAGE_SIZE = 50\n"
+            },
+            {
+              "path": "store.py",
+              "source": "from models import Limits\n\n\nPAGE_SIZE = Limits.PAGE_SIZE\n\n\ndef pages(total: int) -> int:\n    return -(-total // PAGE_SIZE)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "store.py",
+          "id": "service-assigns-new-constant",
+          "outcome": "accept",
+          "scenarioId": "assignment",
+          "title": "The store derives its own constant from a class"
+        },
         {
           "expectedCount": 0,
           "files": [
