@@ -11,7 +11,7 @@ type Callable = ESTree.Function | ESTree.ArrowFunctionExpression;
 /** A call to a helper in this file, so the helper's parameters can be read as the caller's arguments. */
 interface HelperCall { readonly helper: Callable; readonly call: ESTree.CallExpression; }
 
-const MUTATING_METHODS: ReadonlySet<string> = new Set(["DELETE", "PATCH", "POST", "PUT"]);
+export const MUTATING_METHODS: ReadonlySet<string> = new Set(["DELETE", "PATCH", "POST", "PUT"]);
 const MAX_INIT_OBJECTS = 16;
 /** Uses that can neither change a value nor give it another name. */
 const READING_PARENTS: ReadonlySet<string> = new Set(["BinaryExpression", "Property", "SpreadElement", "TemplateLiteral"]);
@@ -31,7 +31,7 @@ export function unreadRequest(statement: ESTree.ExpressionStatement, awaited: No
 }
 
 /** The request in `fetch(...).catch(report)`: the handler hears of a network failure, but never of a refusal. */
-function caughtRequest(awaited: Node, source: SourceCode): Node | null {
+export function caughtRequest(awaited: Node, source: SourceCode): Node | null {
   if (awaited.type !== "CallExpression" || awaited.optional || awaited.arguments.length !== 1) return null;
   const callee = unwrapExpression(awaited.callee);
   const [onError] = awaited.arguments;
@@ -68,7 +68,7 @@ function isErrorDropped(step: ESTree.CallExpression, source: SourceCode): boolea
   }
 }
 
-function isBestEffort(statement: ESTree.ExpressionStatement): boolean {
+export function isBestEffort(statement: ESTree.ExpressionStatement): boolean {
   let child: Node = statement;
   for (let parent = parentOf(child); parent !== null && !isFunction(parent); parent = parentOf(child)) {
     if (parent.type === "TryStatement" && parent.block === child && parent.handler !== null) return parent.handler.body.body.length === 0;

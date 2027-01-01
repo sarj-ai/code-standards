@@ -10,6 +10,7 @@ import { stableConstInitializer, stableFunctionDeclaration } from "../utils/stab
 import { findVariable } from "../utils/static-string.js";
 import { typeBinding } from "../utils/type-binding.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
+import { discardedRefusal } from "./_discarded-refusal.js";
 import { isRequestTest, unreadRequest, unseenRequest } from "./_discarded-response.js";
 
 const NAME = "no-discarded-tagged-outcome";
@@ -109,15 +110,19 @@ export default defineRule({
     messages: {
       noDiscardedTaggedOutcome: 'Consume a closed tagged success or failure outcome instead of discarding it.',
       discardedResponse: "`fetch` also resolves on 4xx and 5xx, so a refused request looks like success here and no `catch` hears of it. Await the response in a `try` and handle `!response.ok`.",
+      discardedRefusal: "`{{helper}}` doesn't throw when the server refuses the change: it gives back {{refusal}}. This line throws that away, so the code after it runs the same way whether the change was saved or not. Keep the answer and show the failure instead of the result; still undo a busy state in both cases.",
+      discardedUntestedAnswer: "`{{helper}}` doesn't test `response.ok`, so a refused change can look like an ordinary answer. This line also throws away {{refusal}}, which it gives back when the request fails, so the code after it runs the same way whether the change was saved or not. First test `response.ok` where `{{helper}}` gets its response. Then keep the answer here and show the failure instead of the result; still undo a busy state in both cases.",
     },
   },
   createOnce(context) {
     let checksRequests = false;
+    let isTest = false;
     return {
       before() {
         if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text) ||
           hasIdentifierNamed(context.sourceCode, "eval") || hasIdentifierNamed(context.sourceCode, "Function")) return false;
-        checksRequests = context.sourceCode.text.includes("fetch") && !isRequestTest({ filename: context.filename, cwd: context.cwd });
+        isTest = isRequestTest({ filename: context.filename, cwd: context.cwd });
+        checksRequests = !isTest && context.sourceCode.text.includes("fetch");
         return undefined;
       },
       CallExpression(node: ESTree.CallExpression) {
@@ -136,8 +141,12 @@ export default defineRule({
         }
         const fn = callable(expression.callee, context.sourceCode);
         const type = fn === null ? null : returnType(fn, awaited, context.sourceCode);
-        if (type !== null && outcome(type, context.sourceCode, awaited))
+        if (type !== null && outcome(type, context.sourceCode, awaited)) {
           context.report({ node: expression, messageId: "noDiscardedTaggedOutcome" });
+          return;
+        }
+        const refusal = awaited && !isTest ? discardedRefusal(statement, expression, context.filename, context.sourceCode) : null;
+        if (refusal !== null) context.report({ node: expression, ...refusal });
       },
     };
   },
