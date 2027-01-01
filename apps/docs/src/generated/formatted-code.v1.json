@@ -33603,6 +33603,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-module-reexport": {
+      "sourceSha256": "95d60e695e3e7944e68fe1f4b930ea4d26ee1ac0ac04a0978ed0f65538658f03",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "models.py",
+              "source": "class Invoice:\n    pass\n"
+            },
+            {
+              "path": "store.py",
+              "source": "from models import Invoice\n\n\nclass InvoiceStore:\n    def load(self) -> Invoice:\n        return Invoice()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "store.py",
+          "id": "service-imports-model",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The store imports the model for its own use"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "models.py",
+              "source": "class Invoice:\n    pass\n"
+            },
+            {
+              "path": "store.py",
+              "source": "from models import Invoice as Invoice\n\n\nclass InvoiceStore:\n    def load(self) -> Invoice:\n        return Invoice()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "store.py",
+          "id": "service-reexports-model",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A store module re-exports the model it uses"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-mutable-field-on-frozen-model": {
       "sourceSha256": "0b3f6fa57723942087ae31e172f5be08cb6afc2867e69268f4980bb42c2ec766",
       "examples": [

@@ -383,6 +383,7 @@ from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
 from sarj_python_lint.rules.no_model_dump_json_default import NoModelDumpJsonDefault
 from sarj_python_lint.rules.no_model_dump_revalidate import NoModelDumpRevalidate
 from sarj_python_lint.rules.no_model_fields_set_merge import NoModelFieldsSetMerge
+from sarj_python_lint.rules.no_module_reexport import NoModuleReexport
 from sarj_python_lint.rules.no_mutable_field_on_frozen_model import NoMutableFieldOnFrozenModel
 from sarj_python_lint.rules.no_mutable_module_state import NoMutableModuleState
 from sarj_python_lint.rules.no_nested_pool_acquisition import NoNestedPoolAcquisition
@@ -644,6 +645,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoUnguardedSplitIndex.id: NoUnguardedSplitIndex,
         NoUnguardedNext.id: NoUnguardedNext,
         RequireBoundedWhileLoop.id: RequireBoundedWhileLoop,
+        NoModuleReexport.id: NoModuleReexport,
         NoMutableModuleState.id: NoMutableModuleState,
         NoImpureValueModelOrProperty.id: NoImpureValueModelOrProperty,
         NoLogicalOrFallback.id: NoLogicalOrFallback,

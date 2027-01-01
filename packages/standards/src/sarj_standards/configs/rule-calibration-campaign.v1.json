@@ -2108,6 +2108,14 @@
       "outcome": "Shipped SARJ783 at WARNING in 9.260.1; promoted to ERROR (15/15 meets the error bar)."
     },
     {
+      "task": "rule-audit/python/no-module-reexport",
+      "family": "python",
+      "ruleId": "no-module-reexport",
+      "state": "pending",
+      "evidence": "Run on every tracked Python file of three consumer repositories (7,301 files): 125 findings (122, 3 and 0). A separate script that resolves importers found the same 122 in the first: 104 are used by other modules, 18 by none. For the 109 whose both modules could be resolved, the static import closure is 276 first-party modules (median) through the re-export and 65 from the defining module. No finding was a package facade, a pytest fixture or a third-party name. This repository has 64 findings.",
+      "outcome": "Introduce at WARNING without autofix, because the callers are in other files. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-mutable-field-on-frozen-model",
       "family": "python",
       "ruleId": "no-mutable-field-on-frozen-model",
