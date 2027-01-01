@@ -5264,6 +5264,14 @@
       "outcome": "Keep the rule warning-only without autofix. Storage wrappers and neutral key names stay in review."
     },
     {
+      "task": "rule-audit/typescript/no-cross-request-promise",
+      "family": "typescript",
+      "ruleId": "no-cross-request-promise",
+      "state": "complete",
+      "evidence": "A pinned Oxlint 1.99.0 scan of 26,028 files in four private TypeScript repositories reported 55 sites: 54 in 30 small applications and one in a product. Every distinct form was read, and each shares pending database or network work between requests. Of 165 synthetic fixtures from six adversarial rounds, 151 match; the rule documents the rest as limits.",
+      "outcome": "Candidate severity is WARNING. Sharing a finished result requires knowing whether the work may safely repeat, so the rule offers no automatic edit."
+    },
+    {
       "task": "rule-audit/typescript/no-dangerously-allow-svg",
       "family": "typescript",
       "ruleId": "no-dangerously-allow-svg",
